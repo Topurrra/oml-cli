@@ -110,6 +110,13 @@ return {"same": False}
   $r = Invoke-Code @('run', '--json', '-f', '.oml/code/forms.py', '--arg', 'file=modules/A.oml', '--arg', 'mods=A|B', '--arg', 'n=40')
   $x = $r.Json.result
   Assert ($r.Exit -eq 0 -and $x.same -and $x.big -eq 2000001 -and $x.file -eq 'modules/A.oml' -and ($x.mods -join ',') -eq 'A,B' -and $x.n -eq 41) "list forms, return, --arg: exit $($r.Exit) $($r.Out) $($r.Err)"
+  # A failed read raises ToolError whose text is "OmlFailed: " and oml's own message, nothing else in front (programs
+  # often keep only the first ~100 characters of str(e)); the exit code is e.exit.
+  $r = Invoke-Code @('run', '--json', '-') 'try:
+    helpers.oml.read("inspect", "NoSuchModule.oml")
+except ToolError as e:
+    return {"text": str(e), "exit": e.exit}'
+  Assert ($r.Exit -eq 0 -and $r.Json.result.text -like 'OmlFailed: *NoSuchModule.oml*' -and $r.Json.result.text -notmatch 'oml exited' -and $r.Json.result.exit -eq 2) "a caught failure: exit $($r.Exit) $($r.Out) $($r.Err)"
   $r = Invoke-Code @('run', '--json', '-') 'held = "x" * 20_000_000
 raise ValueError("own error")'
   Assert ($r.Exit -eq 1 -and $r.Json.error.message -eq 'own error' -and $r.Json.variables.held -eq 'str[20000000]') "20 MB of variables at a failure: exit $($r.Exit) $($r.Out.Substring(0, [Math]::Min(600, $r.Out.Length)))"

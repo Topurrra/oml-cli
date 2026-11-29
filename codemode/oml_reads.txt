@@ -7,3 +7,5 @@ What the main reads return (helpers.oml.read gives this; read these keys, do not
   find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
   check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}
   A name two elements share fails with the exact paths to use (RestClient:BankModel, SiteProperty:BankModel).
+A failed command raises ToolError; str(e) is "OmlFailed: " and oml's message, which is short and starts with the
+answer (the path, names or fix to use). When you catch it, keep str(e) whole: never cut it. e.exit is the exit code.

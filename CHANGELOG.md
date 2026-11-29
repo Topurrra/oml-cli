@@ -69,7 +69,10 @@ an agent calls them.
   (`--detach`) now get the same oml handling as foreground runs. `oml.many()` also takes a command without its tool,
   `["map", "uses", "X"]` or `("map", ["uses", "X"])`, and runs it with the tool oml names for it; the code-mode guide
   lists what `inspect`, `describe`, `flow`, `tree`, `find` and `check` return, so a program reads the right keys
-  without probing (a small model wrote shape probes and failed twice on them).
+  without probing (a small model wrote shape probes and failed twice on them). A failed oml command raises
+  `ToolError` whose text is `OmlFailed: ` and oml's own message (it put `oml exited 2: ` in front); the exit code is
+  `e.exit`. Programs often keep only the first ~100 characters of `str(e)` (a small model cut them at 110 to 140), and
+  oml's messages put the answer first; `oml code --help` says to keep them whole.
 - **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
   straight down; at an If, the branch that ends or rejoins soon goes right on the If's own row; a loop's body sits right
   of its For Each; an exception handler sits right of the main flow; positions are on Service Studio's snap grid, with

@@ -30,7 +30,11 @@ def out(result):
         # A typed failure (oml doc read: unsupported, encrypted, ...) keeps its code, so a program can tell the cases apart.
         if isinstance(value, dict) and isinstance(value.get("code"), str):
             message += " [code: %s]" % value["code"]
-        raise ToolError("OmlFailed", "oml exited %s: %s" % (result["exit"], message), str(hint))
+        # The message is oml's own text, nothing before it: programs often keep only the first ~100 characters of
+        # str(e), and oml's messages put the answer first. The exit code is e.exit.
+        error = ToolError("OmlFailed", message, str(hint))
+        error.exit = result["exit"]
+        raise error
     return value
 
 
