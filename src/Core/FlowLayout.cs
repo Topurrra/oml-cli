@@ -66,8 +66,13 @@ static class FlowLayout
     });
 
     // Returns how many flows tidyFlows laid out whole (the named ones; new flows and edit placement are not counted).
-    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems)
+    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems) =>
+        Apply(m, before, requests, problems, out _);
+
+    // endsAdded: End nodes the whole-flow layout added (tidyFlows and new flows), see SplitEnds.
+    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems, out int endsAdded)
     {
+        endsAdded = 0;
         var flows = Flows(m).ToList();
         var selected = new HashSet<IObjectSignature>();
         foreach (var pattern in requests ?? new())
@@ -96,8 +101,8 @@ static class FlowLayout
         var keep = string.Equals(Environment.GetEnvironmentVariable("OML_FLOW_LAYOUT"), "keep", StringComparison.OrdinalIgnoreCase);
         foreach (var flow in flows)
         {
-            if (selected.Contains(flow)) { Layout(flow); continue; }
-            if (!before.TryGetValue(Key(flow), out var old)) { Layout(flow, fresh: true); continue; }
+            if (selected.Contains(flow)) { endsAdded += Layout(flow); continue; }
+            if (!before.TryGetValue(Key(flow), out var old)) { endsAdded += Layout(flow, fresh: true); continue; }
             // An existing flow keeps the developer's positions: only new and moved nodes are placed, at the change, and
             // only what is below or beside the change moves to make room. A deletion leaves its gap.
             if (Changed(flow, old)) PlaceChanges(flow, old, keep);
@@ -291,17 +296,19 @@ static class FlowLayout
         return result;
     }
 
-    internal static void Layout(IObjectSignature owner) => Layout(owner, fresh: false);
+    // Returns how many End nodes the layout added (an End shared by paths it would sit far from: each gets its own).
+    internal static int Layout(IObjectSignature owner) => Layout(owner, fresh: false);
 
-    static void Layout(IObjectSignature owner, bool fresh)
+    static int Layout(IObjectSignature owner, bool fresh, bool split = true)
     {
         var all = FlowOrder(Nodes(owner));
         var nodes = all.Where(n => !IsComment(n)).ToList();
-        if (nodes.Count == 0) return;
+        if (nodes.Count == 0) return 0;
         var steps = fresh ? Default : InferCurrent(nodes);
         var engine = new Engine(nodes);
         if (!fresh) steps = steps with { HandlerGap = engine.HandlerGap(steps) };
         engine.Run(steps);
+        if (split && SplitEnds(owner, engine.FarEnds()) is var added && added > 0) return added + Layout(owner, fresh, split: false);
         // Each comment keeps its offset to its nearest node (it moves with it); in a new flow it goes beside the Start row
         // (RowPhase steps lower, on the grid), right of the flow.
         var comments = all.Where(IsComment).ToList();
@@ -333,6 +340,40 @@ static class FlowLayout
             c.VerticalPosition = y;
             placedComments.Add((x - w / 2, y - h / 2, x + w / 2, y + h / 2));
         }
+        return 0;
+    }
+
+    // ---------- an End per path where a shared End sits far away ----------
+
+    // An End that several paths reach, placed two or more columns or three or more rows from one of them, draws a long
+    // line across the flow; the owner's pick: "we can use more than 1 End node if needed". Each far path gets its own
+    // End (the near ones keep the old End; when all are far, the nearest does). Only plain logic-flow Ends without a
+    // description are split; a link that cannot be moved leaves that End shared. Whole-flow layout only (new flows,
+    // tidyFlows): an edit keeps the developer's Ends.
+    static int SplitEnds(IObjectSignature owner, List<(IFlowNode end, List<IFlowNode> far)> far)
+    {
+        if (far.Count == 0 || !Reflect.HasGeneric(owner, "CreateNode", 2)) return 0;
+        var added = 0;
+        foreach (var (end, paths) in far)
+        {
+            if (end is not L.IEndNode || ElementPaths.Kind(end) != "End" || Reflect.Get(end, "Description") is string { Length: > 0 }) continue;
+            foreach (var p in paths)
+            {
+                // The node's own typed target property for each link to the End (as the builder links nodes); a link
+                // without one (a Switch case) leaves this path on the shared End.
+                var props = Edges(p).Where(e => ReferenceEquals(e.target, end)).Select(e => e.kind switch
+                {
+                    "True" => "TrueTarget", "False" => "FalseTarget", "Sequence" => "Target", "Otherwise" => "OtherwiseTarget", _ => null,
+                }).Distinct().ToList();
+                if (props.Count == 0 || props.Any(x => x is null)) continue;
+                var setters = props.Select(x => Reflect.Property(p, x!, writable: true)).ToList();
+                if (setters.Any(x => x is null || !x.PropertyType.IsInstanceOfType(end))) continue;
+                var made = (IFlowNode)Reflect.CallGeneric(owner, "CreateNode", typeof(L.IEndNode), "End", Model.Services().NewKey())!;
+                foreach (var x in setters) x!.SetValue(p, made);
+                added++;
+            }
+        }
+        return added;
     }
 
     // Whether a comment box (centred at x, y) would touch a node, its label or a comment placed already.
@@ -398,7 +439,7 @@ static class FlowLayout
         if (!kept.Any(n => !IsStart(n) && n is not L.IEndNode))
         {
             // Nothing of the old flow is left but its Start: the flow was written again.
-            if (!keep) Layout(owner, fresh: false);
+            if (!keep) Layout(owner, fresh: false, split: false);
             return;
         }
         var preds = nodes.ToDictionary(n => n, _ => new List<IFlowNode>());
@@ -687,6 +728,26 @@ static class FlowLayout
         }
 
         public int Order(IFlowNode node) => order[ix[node]];
+
+        // Shared Ends far from a path that reaches them: two or more columns or three or more rows away, by cell. With the
+        // paths that should get their own End (all far ones but the nearest when none is near).
+        public List<(IFlowNode end, List<IFlowNode> far)> FarEnds()
+        {
+            var result = new List<(IFlowNode, List<IFlowNode>)>();
+            for (var j = 0; j < n; j++)
+            {
+                if (nodes[j] is not L.IEndNode || fwd[j].Count > 0 || backOut[j] || cell[j] is not { } e) continue;
+                var ps = preds[j].Distinct().Where(p => cell[p] is not null).ToList();
+                if (ps.Count < 2) continue;
+                int D(int p) => Math.Abs(cell[p]!.Value.c - e.c) + Math.Abs(cell[p]!.Value.r - e.r);
+                bool Far(int p) => Math.Abs(cell[p]!.Value.c - e.c) >= 2 || Math.Abs(cell[p]!.Value.r - e.r) >= 3;
+                var far = ps.Where(Far).OrderBy(D).ThenBy(p => order[p]).ToList();
+                if (far.Count == 0) continue;
+                if (far.Count == ps.Count) far.RemoveAt(0);
+                if (far.Count > 0) result.Add((nodes[j], far.Select(p => nodes[p]).ToList()));
+            }
+            return result;
+        }
         public bool IsBack(IFlowNode a, IFlowNode b) => ix.TryGetValue(a, out var i) && ix.TryGetValue(b, out var j) && back.Contains((i, j));
 
         // The developer's gap between the main flow and the handlers, in columns.
@@ -728,7 +789,7 @@ static class FlowLayout
             var on = fig.TryGetValue(i, out var f);   // a fan node: off the cells, at its offset from the For Each
             var (c, r) = cell[on ? f.anchor : i] ?? (0, 0);
             var x = colX[Math.Min(c, colX.Length - 1)] + (on ? f.dx : 0);
-            var y = r * steps.R + (on ? f.dy : 0);
+            var y = (r + halfRow.GetValueOrDefault(i)) * steps.R + (on ? f.dy : 0);
             return snap ? (Snap(x, Grid), Snap(y, Grid)) : ((int)Math.Round(x), (int)Math.Round(y));
         }
 
@@ -744,7 +805,7 @@ static class FlowLayout
             if (links.Count == 0 || links.Count > 400) return;
             var half = IconPx / 2 * Px;
             (double x, double y) P(int i) => At(i);
-            var pinned = fig.Keys.Concat(fig.Values.Select(f => f.anchor)).ToHashSet();   // a fan stays whole
+            var pinned = fig.Keys.Concat(fig.Values.Select(f => f.anchor)).Concat(shaped).ToHashSet();   // a fan, lobes, a ring stay whole
             bool Cross((double x, double y) a, (double x, double y) b, (double x, double y) c, (double x, double y) d)
             {
                 static double Ccw((double x, double y) p, (double x, double y) q, (double x, double y) r) => (r.y - p.y) * (q.x - p.x) - (q.y - p.y) * (r.x - p.x);
@@ -927,7 +988,8 @@ static class FlowLayout
             {
                 if (strict && failed) return;
                 (c, r) = Put(i, c, r, dir, from);
-                if (isLoop[i]) { (i, c, r) = Loop(i, c, r, stop); dir = Dir.Down; from = -1; continue; }
+                // The loop's next node goes straight down from the For Each: its link must not run through a node.
+                if (isLoop[i]) { var loop = i; (i, c, r) = Loop(i, c, r, stop); dir = Dir.Down; from = cell[loop] is { } lc && lc.c == c ? loop : -1; continue; }
                 var outs = fwd[i];
                 if (outs.Count == 0) return;
                 if (outs.Count >= 2)
@@ -936,7 +998,9 @@ static class FlowLayout
                     dir = Dir.Down; from = -1;
                     continue;
                 }
-                if (isIf[i]) dir = Dir.Down;   // the other branch returns into a loop: go on down
+                // The other branch returns into a loop: go on down; but a short plain path to an End or Raise runs right
+                // along the If's row (the owner's pick: a loop body's exit path laid along the For Each's row).
+                if (isIf[i]) dir = ExitRow(i, outs[0].to) ? Dir.Right : Dir.Down;
                 from = i;
                 i = outs[0].to;
                 (c, r) = dir == Dir.Down ? (c, r + 1) : (c + 1, r);
@@ -954,6 +1018,9 @@ static class FlowLayout
             bool et = Exit(t), ef = Exit(f);
             int side;
             if (et != ef) side = et ? t : f;                                       // the branch that exits
+            else if (!et && t != to && f != to && Plain(t, to) != Plain(f, to) && (Plain(t, to) ? f : t) is var other
+                     && Size(other, to) > HorizontalMax && !isIf[other] && !preds[i].Any(p => isIf[p]))
+                side = other;   // a plain chain that rejoins stays on the trunk; the long branch with logic goes aside (not in a run of checks)
             else if (!et) side = t == to ? f : f == to ? t : Size(t, to) <= Size(f, to) ? t : f;   // the body; the shorter body
             else
             {
@@ -978,7 +1045,67 @@ static class FlowLayout
                 Fit(c + 1, cc => Chain(side, cc, r, d, to, i));
             }
             if (join < 0 || join == stop || cell[join] is not null) return (-1, 0, 0);
+            if (MiddleEnd(join, c)) return (-1, 0, 0);
             return (join, c, JoinRow(join, c, r + 1));
+        }
+
+        // A plain chain from b to the join: every node leads on to one node only and only the node before it leads to it,
+        // none decides or loops.
+        bool Plain(int b, int to)
+        {
+            for (var x = b; ; x = fwd[x][0].to)
+            {
+                if (x == to) return true;
+                if (cell[x] is not null || isIf[x] || isLoop[x] || outs[x].Count != 1 || fwd[x].Count != 1 || preds[x].Distinct().Count() != 1) return false;
+            }
+        }
+
+        // A short plain path to an End or Raise (up to HorizontalMax nodes); null when the path from b is not that.
+        List<int>? EndPath(int b, int max)
+        {
+            var line = new List<int>();
+            for (var x = b; line.Count < max; x = fwd[x][0].to)
+            {
+                if (cell[x] is not null || isIf[x] || isLoop[x] || outs[x].Count > 1 || backOut[x] || preds[x].Distinct().Count() != 1) return null;
+                line.Add(x);
+                if (fwd[x].Count == 0) return nodes[x] is L.IEndNode or L.IRaiseExceptionNode ? line : null;
+            }
+            return null;
+        }
+
+        // An If in a loop body whose other branch returns to the loop, and whose branch on is a short plain path to an End
+        // or Raise: that path runs right along the If's row.
+        bool ExitRow(int i, int on) => outs[i].Count == 2 && outs[i].Any(e => back.Contains((i, e.to))) && EndPath(on, HorizontalMax) is not null;
+
+        // An End (or Raise) that branches from three side-by-side columns reach, one in each: it sits in the middle column
+        // under the middle branch, the other two level with it on either side (they move down their columns when nothing
+        // is below them there and each only leads to it).
+        bool MiddleEnd(int j, int c)
+        {
+            if (nodes[j] is not (L.IEndNode or L.IRaiseExceptionNode) || fwd[j].Count > 0 || backOut[j]) return false;
+            var ps = preds[j].Distinct().ToList();
+            if (ps.Count != 3 || ps.Any(p => cell[p] is null || fig.ContainsKey(p) || halfRow.ContainsKey(p))) return false;
+            if (ps.Select(p => cell[p]!.Value.c).Distinct().Count() != 3) return false;
+            var byCol = ps.ToDictionary(p => cell[p]!.Value.c);
+            if (byCol.Count != 3 || !byCol.ContainsKey(c) || !byCol.ContainsKey(c + 1) || !byCol.ContainsKey(c + 2)) return false;
+            var m = cell[byCol[c + 1]]!.Value;
+            var row = Math.Max(m.r + 1, Math.Max(cell[byCol[c]]!.Value.r, cell[byCol[c + 2]]!.Value.r));
+            for (var rr = m.r + 1; rr <= row; rr++) if (occ.ContainsKey((c + 1, rr))) return false;
+            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            {
+                var (pc, pr) = cell[p]!.Value;
+                if (pr == row) continue;
+                if (outs[p].Count != 1 || isIf[p] || isLoop[p] || preds[p].Any(q => cell[q] is not { } qc || qc.c != pc || qc.r >= pr)) return false;
+                if (occ.Keys.Any(k => k.c == pc && k.r > pr)) return false;
+            }
+            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            {
+                var at = cell[p]!.Value;
+                if (at.r == row) continue;
+                occ.Remove(at); occ[(at.c, row)] = p; cell[p] = (at.c, row);
+            }
+            occ[(c + 1, row)] = j; cell[j] = (c + 1, row); journal.Add(j);
+            return true;
         }
 
         // Checks that fail into one shared exit (a Raise or an End that only they lead to): the checks run straight down
@@ -1050,7 +1177,8 @@ static class FlowLayout
             var next = fwd[i].Where(e => e.to != body).Select(e => e.to).FirstOrDefault(-1);
             var to = next >= 0 ? next : stop;
             var fanned = body >= 0 && body != to && cell[body] is null && Spread(i, body, c, r);
-            if (!fanned && body >= 0 && body != to && cell[body] is null)
+            if (!fanned && body >= 0 && body != to && cell[body] is null && (Lobes(i, body, ref c, ref r) || HalfRing(i, body, ref c, ref r))) { }
+            else if (!fanned && body >= 0 && body != to && cell[body] is null)
             {
                 // A short straight body: right on the For Each row, then back along the next row (a snake); else down
                 // the side column.
@@ -1072,6 +1200,141 @@ static class FlowLayout
             if (next < 0 || next == stop || cell[next] is not null) return (-1, 0, 0);
             while (occ.ContainsKey((c, row))) row++;
             return (next, c, row);
+        }
+
+        // Nodes drawn half a row off their cell (a half-height ring): the row offset, in rows.
+        readonly Dictionary<int, double> halfRow = new();
+        // Nodes the shapes below place as a whole: Repair leaves them where they are.
+        readonly HashSet<int> shaped = new();
+
+        void Set(int k, int c, int r)
+        {
+            occ[(c, r)] = k; cell[k] = (c, r); journal.Add(k); shaped.Add(k);
+        }
+
+        // Moves a For Each just placed down its column, a row at a time, until `free` holds (at most `rows` times);
+        // false (and the For Each back where it was) when it does not. The cell below must be free each time.
+        bool Lower(int f, ref int r, int c, int rows, Func<int, bool> free)
+        {
+            var r0 = r;
+            for (var k = 0; ; k++)
+            {
+                if (free(r)) break;
+                if (k == rows || occ.ContainsKey((c, r + 1)) || occ.ContainsKey((c + 1, r + 1))) { Move(f, c, r, r0); r = r0; return false; }
+                Move(f, c, r, r + 1); r++;
+            }
+            return true;
+        }
+
+        // A node on the row, between the columns, with a way on not placed yet (an If above the For Each whose side branch
+        // comes later): the row is kept for it.
+        bool Waiting(int f, int row, int c0, int c1)
+        {
+            for (var cc = c0; cc <= c1; cc++)
+                if (occ.TryGetValue((cc, row), out var k) && !reserved.Contains((cc, row)) && fwd[k].Any(e => e.to != f && cell[e.to] is null)) return true;
+            return false;
+        }
+
+        void Move(int f, int c, int from, int to)
+        {
+            if (from == to) return;
+            if (occ.TryGetValue((c, from), out var o) && o == f) occ.Remove((c, from));
+            occ[(c, to)] = f; cell[f] = (c, to);
+        }
+
+        // A loop body that starts with a decision (If, or Switch) with exactly two branches that hold nodes, each returning
+        // to the For Each (any other branch goes straight back): the lobes. The decision sits on the For Each's row, as far
+        // right as the longer branch is long; its first branch (True, the first case) runs from straight above it back
+        // left along the row above, its second from straight below it along the row below, each last node returning to the
+        // For Each. The first node of a branch may be an If whose other way is a short path to an End or Raise: that path
+        // runs right on its row. When the row above is taken, the For Each moves down (up to two rows).
+        bool Lobes(int f, int d, ref int c, ref int r)
+        {
+            if (!(isIf[d] && fwd[d].Count == 2) && nodes[d] is not L.ISwitchNode) return false;
+            if (preds[d].Distinct().Count() != 1 || outs[d].Any(e => back.Contains((d, e.to)) && e.to != f)) return false;
+            var heads = fwd[d].Select(e => e.to).Distinct().ToList();
+            if (isIf[d])
+            {
+                var t = fwd[d].FirstOrDefault(e => e.kind == "True", fwd[d][0]).to;
+                heads = [t, fwd[d].FirstOrDefault(e => e.to != t, fwd[d][0]).to];
+            }
+            if (heads.Count != 2 || heads[0] == heads[1]) return false;
+            var paths = new List<(List<int> path, List<int> exit)>();
+            foreach (var h in heads)
+            {
+                if (LobePath(h, f) is not { } p) return false;
+                paths.Add(p);
+            }
+            var len = Math.Max(paths[0].path.Count, paths[1].path.Count);
+            var c0 = c;
+            var cells = new List<(int k, int c, int r)>();
+            List<(int k, int c, int r)> Want(int row)
+            {
+                var w = new List<(int k, int c, int r)> { (d, c0 + len, row) };
+                for (var s = 0; s < 2; s++)
+                {
+                    var rr = row + (s == 0 ? -1 : 1);
+                    var (path, exit) = paths[s];
+                    for (var j = 0; j < path.Count; j++) w.Add((path[j], c0 + len - j, rr));
+                    for (var j = 0; j < exit.Count; j++) w.Add((exit[j], c0 + len + 1 + j, rr));
+                }
+                return w;
+            }
+            var right = c0 + len + 1 + Math.Max(paths[0].exit.Count, paths[1].exit.Count);
+            bool Free(int row) => row >= 1 && Want(row).All(w => !occ.ContainsKey((w.c, w.r)))
+                && Enumerable.Range(c0 + 1, len - 1).All(cc => !occ.ContainsKey((cc, row))) && !Waiting(f, row - 1, c0, right);
+            if (!Lower(f, ref r, c, 2, Free)) return false;
+            foreach (var (k, wc, wr) in Want(r)) Set(k, wc, wr);
+            shaped.Add(f);
+            return true;
+        }
+
+        // A lobe: from h, nodes that each lead on to one node (the first may be an If with a short way out to an End or
+        // Raise), up to the last, which returns to the For Each f; null when the branch is not that.
+        (List<int> path, List<int> exit)? LobePath(int h, int f)
+        {
+            var path = new List<int>();
+            var exit = new List<int>();
+            for (var x = h; path.Count < 3;)
+            {
+                if (cell[x] is not null || isLoop[x] || nodes[x] is L.ISwitchNode || preds[x].Distinct().Count() != 1) return null;
+                path.Add(x);
+                var on = fwd[x].Select(e => e.to).Distinct().ToList();
+                if (isIf[x])
+                {
+                    if (path.Count > 1) return null;
+                    var way = on.Select(t => EndPath(t, 2)).FirstOrDefault(p => p is not null);
+                    if (way is null) return null;
+                    exit = way;
+                    on = on.Where(t => t != way[0]).ToList();
+                    if (on.Count == 0) return back.Contains((x, f)) && outs[x].Count == 2 ? (path, exit) : null;
+                    if (on.Count != 1) return null;
+                }
+                else if (outs[x].Count != 1) return null;
+                if (on.Count == 0) return back.Contains((x, f)) ? (path, exit) : null;
+                x = on[0];
+            }
+            return null;
+        }
+
+        // A two-node body of a For Each that several paths join: a half-height ring, the first node half a row above the
+        // For Each's row, the second half a row below, both one column right (the cells above, beside and below kept free).
+        bool HalfRing(int f, int a, ref int c, ref int r)
+        {
+            if (preds[f].Distinct().Count() < 2) return false;
+            if (isIf[a] || isLoop[a] || nodes[a] is L.ISwitchNode || outs[a].Count != 1 || fwd[a].Count != 1 || preds[a].Distinct().Count() != 1) return false;
+            var b = fwd[a][0].to;
+            if (cell[b] is not null || isIf[b] || isLoop[b] || nodes[b] is L.ISwitchNode || outs[b].Count != 1 || fwd[b].Count != 0
+                || !back.Contains((b, f)) || preds[b].Distinct().Count() != 1) return false;
+            var cc = c;
+            bool Free(int row) => row >= 1 && !occ.ContainsKey((cc + 1, row - 1)) && !occ.ContainsKey((cc + 1, row)) && !occ.ContainsKey((cc + 1, row + 1))
+                && !Waiting(f, row - 1, cc, cc + 1);
+            if (!Lower(f, ref r, c, 3, Free)) return false;
+            Set(a, c + 1, r - 1); halfRow[a] = 0.5;
+            Set(b, c + 1, r + 1); halfRow[b] = -0.5;
+            occ[(c + 1, r)] = f; reserved.Add((c + 1, r));
+            shaped.Add(f);
+            return true;
         }
 
         // A big Switch's branch as a straight line: from b on, each node has one way on and only its predecessor leads to
@@ -1257,7 +1520,7 @@ static class FlowLayout
         (double x, double y) At(int i)
         {
             var on = fig.TryGetValue(i, out var f);
-            return cell[on ? f.anchor : i] is { } p ? (p.c * steps.C + (on ? f.dx : 0), p.r * steps.R + (on ? f.dy : 0)) : (0, 0);
+            return cell[on ? f.anchor : i] is { } p ? (p.c * steps.C + (on ? f.dx : 0), (p.r + halfRow.GetValueOrDefault(i)) * steps.R + (on ? f.dy : 0)) : (0, 0);
         }
 
         // The comb: a Switch whose branches are straight lines that each end (End or Raise). One row per branch, in case

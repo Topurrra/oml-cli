@@ -84,6 +84,14 @@ an agent calls them.
   Nodes an edit adds take the place of the statement after them, and only the rows below move down; a removed node leaves
   its gap; nothing above moves. Before, every flow an apply changed was laid out again from scratch.
   `{ "tidyFlows": ["*"] }` lays out every flow of a module in the new style (all 497 flows of a large real module in about 7 s, saved with no new errors).
+- **Tidy and new flows follow six reading rules the owner chose by eye** (from drawings of the same flows by people, by
+  oml and by the two forks of the OutSystems MCP): a short exit path inside a loop runs along its If's row; a loop body
+  that opens with a two-way If or Switch whose branches both return puts them above and below the loop's row; a
+  two-node body that several paths join is drawn as a small ring; where two branches meet again, a plain chain stays on
+  the trunk and the longer branch goes to the side; an End reached from three side-by-side columns sits under the
+  middle one; a shared End far from a path gets an End of its own for that path (the report counts them as
+  `endsAdded`). Edits still keep the developer's drawing. The aim is readable, not perfect: a developer fine-tunes the
+  rest by hand.
 - **New nodes read as developers label them.** An Assign a spec adds without a name gets a label: `Set Total`,
   `Set Total, Count`, `Set Total and 3 more` (30 characters at most); other unnamed nodes get Studio's own default. A
   spec's name always wins and tidy never renames. Two unnamed nodes of one kind in a flow (two Assigns, two Ifs, two

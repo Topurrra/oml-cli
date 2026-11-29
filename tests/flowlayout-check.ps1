@@ -114,9 +114,42 @@ Require ($r.saved -and -not $r.newErrors) "Unnamed nodes did not build: $($r | C
 $kinds = @((RunJson @('tree',$unnamed,'FxUnnamed')).children | Where-Object { $null -ne $_.horizontalPosition } | ForEach-Object kind)
 Require (@($kinds | Where-Object { $_ -eq 'If' }).Count -eq 2 -and @($kinds | Where-Object { $_ -eq 'ForEach' }).Count -eq 2 -and
   @($kinds | Where-Object { $_ -eq 'ExecuteAction' }).Count -eq 2) "Unnamed nodes are missing: $($kinds -join ', ')"
+# The owner's picks: an early exit that shares a far End gets its own End (reported as endsAdded), and a loop body's short
+# path to an End runs along the For Each's row.
+$taste = Join-Path $work 'taste.oml'
+Set-Content $spec @'
+{"serverActions":[{"name":"FxEnds","locals":[{"name":"N","type":"Integer"}],"flow":[
+  {"kind":"if","name":"Have","condition":"N > 0","true":"End","false":"S1"},
+  {"kind":"assign","name":"S1","assign":{"N":"1"}},
+  {"kind":"assign","name":"S2","assign":{"N":"2"}},
+  {"kind":"assign","name":"S3","assign":{"N":"3"}},
+  {"kind":"assign","name":"S4","assign":{"N":"4"},"next":"End"}]},
+ {"name":"FxExitRow","locals":[{"name":"Rows","type":"List of Integer"},{"name":"N","type":"Integer"}],"flow":[
+  {"kind":"forEach","name":"Loop","recordList":"Rows","cycle":"Match","next":"End"},
+  {"kind":"if","name":"Match","condition":"N > 0","true":"Pick","false":"Loop"},
+  {"kind":"assign","name":"Pick","assign":{"N":"1"},"next":"Found"},
+  {"kind":"end","name":"Found"}]}]}
+'@
+$r = RunJson @('apply',$blank,$spec,$taste)
+Require ($r.saved -and $r.endsAdded -eq 1) "A far shared End was not split once: endsAdded $($r.endsAdded)"
+CheckFlow $taste 'FxEnds'; CheckFlow $taste 'FxExitRow'
+$t = @((RunJson @('tree',$taste,'FxEnds')).children | Where-Object { $null -ne $_.horizontalPosition })
+$have = @($t | Where-Object name -eq 'Have')[0]
+$ends = @($t | Where-Object kind -eq 'End')
+Require ($ends.Count -eq 2 -and @($ends | Where-Object { $_.verticalPosition -eq $have.verticalPosition -and $_.horizontalPosition -gt $have.horizontalPosition }).Count -eq 1) 'Have has no End of its own right of it'
+$t = @((RunJson @('tree',$taste,'FxExitRow')).children | Where-Object { $null -ne $_.horizontalPosition })
+$loop = @($t | Where-Object kind -eq 'ForEach')[0]
+Require (@($t | Where-Object { $_.name -in @('Match','Pick') -or ($_.kind -eq 'End' -and $_.horizontalPosition -gt $loop.horizontalPosition) } |
+  Where-Object { $_.verticalPosition -eq $loop.verticalPosition }).Count -eq 3) 'The loop body''s exit path does not run along the For Each''s row'
+# A second tidy adds no End and keeps the drawing.
+$again = Join-Path $work 'taste-again.oml'
+Set-Content $spec '{"tidyFlows":["FxEnds","FxExitRow"]}'
+$r = RunJson @('apply',$taste,$spec,$again)
+Require ($r.saved -and -not $r.endsAdded) "A second tidy added Ends: $($r.endsAdded)"
+Require ((Positions $again 'FxEnds') -eq (Positions $taste 'FxEnds')) 'A second tidy moved FxEnds'
 Set-Content $spec '{"tidyFlows":["NoSuchFlow*"]}'
 $bad = Join-Path $work 'bad.oml'
 $r = & $Oml apply $built $spec $bad | ConvertFrom-Json
 Require ($LASTEXITCODE -eq 1 -and -not $r.saved -and -not (Test-Path $bad)) 'Unmatched tidyFlows pattern was accepted'
-Write-Host 'ok   flow layout: action kinds, preparation, BPT and nested flows, sizes, selection, grid after layout, tidy and insert, Assign labels, comments beside their node, checks sharing a Raise, unnamed nodes'
+Write-Host 'ok   flow layout: action kinds, preparation, BPT and nested flows, sizes, selection, grid after layout, tidy and insert, Assign labels, comments beside their node, checks sharing a Raise, unnamed nodes, an End per far path, a loop exit along the row'
 } finally { Remove-TestWorkFolder $Tmp }

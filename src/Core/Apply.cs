@@ -460,7 +460,8 @@ static class Apply
         }
 
         Timings.Measure("content", () => Content.After(m, spec, created, existing, problems));
-        var tidied = Timings.Measure("flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems));
+        var endsAdded = 0;
+        var tidied = Timings.Measure("flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems, out endsAdded));
 
         // Service Studio's "Remove Unused Dependencies" (module context menu); runs last so new usages count.
         var removedDependencies = spec.RemoveUnusedDependencies ? RemoveUnused(m) : null;
@@ -549,6 +550,7 @@ static class Apply
             author,
             removedDependencies,
             tidied = spec.TidyFlows is null ? (int?)null : tidied, // flows laid out whole by tidyFlows (oml tidy)
+            endsAdded = endsAdded > 0 ? endsAdded : (int?)null, // End nodes the layout added: a shared End far from a path, one per path
             existing,
             warnings,
             baselineErrors = baseline.Length,

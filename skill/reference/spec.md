@@ -382,8 +382,15 @@ The main path runs down; at an If the branch that exits (End, Raise) or holds a 
 on the If's row and the branch that continues runs down, whichever of True or False it is.
 Switch branches use separate columns, loop bodies run to the right, and exception handlers sit beside
 the main flow. Checks that fail into one shared Raise (or End) run straight down, with the Raise right of the middle check.
-A big Switch whose cases end (a comb) leaves room between the Switch and its cases for the case conditions. Shared joins and End nodes sit below their incoming branches. Layout changes positions
-through the typed Model API; it keeps the connectors and expressions.
+A big Switch whose cases end (a comb) leaves room between the Switch and its cases for the case conditions. Shared joins and End nodes sit below their incoming branches.
+In a loop body, a short path from an If to an End or Raise runs along the For Each's row; a body that starts with an If or
+Switch with two branches that each return draws them as lobes, one on the row above the For Each and one below; a two-node
+body of a For Each that several paths join sits half a row above and below its row. A plain chain that rejoins stays on
+the main path while a longer branch with logic goes beside it (not within a run of checks); an End that three side-by-side
+paths reach sits between them on one row. Layout changes positions
+through the typed Model API; it keeps the connectors and expressions, with one exception: a whole-flow layout (new flows,
+`tidyFlows`) gives a path its own End when the End it shares would sit two or more columns or three or more rows away
+(only plain logic-flow Ends without a description); the report's `endsAdded` counts them. Edits never add Ends.
 
 #### tidyFlows
 

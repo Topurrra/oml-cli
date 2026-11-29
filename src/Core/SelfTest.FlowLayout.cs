@@ -45,9 +45,10 @@ static partial class SelfTest
             foreach (var start in nodes.OfType<IStartNode>())
             foreach (var (target, _) in FlowLayout.Edges(start))
                 Require(After(start, target), "Start is not above its successor");
+            // An End beside its predecessor on its row may sit on either side (an End between two paths on one row).
             foreach (var from in nodes)
             foreach (var (target, _) in FlowLayout.Edges(from).Where(e => e.target is IEndNode))
-                Require(After(from, target), "End is not below its predecessor");
+                Require(After(from, target) || from.VerticalPosition == target.VerticalPosition, "End is not below its predecessor");
             foreach (var note in FlowLayout.Nodes(owner).Where(FlowLayout.IsComment))
             foreach (var node in nodes)
                 Require(Math.Abs(note.HorizontalPosition - node.HorizontalPosition) >= 914
@@ -138,7 +139,102 @@ static partial class SelfTest
               {"kind":"comment","text":"A note on no node"}
             ]}
             """));
+        // The owner's picks (taste): a loop body's exit path along the row, lobes, a half-height ring, a plain chain on the
+        // trunk with the End between three paths, an End per path where a shared End sits far away.
+        foreach (var taste in new[]
+        {
+            """
+            {"name":"FxExitRow","locals":[{"name":"Rows","type":"List of Integer"},{"name":"N","type":"Integer"}],"flow":[
+              {"kind":"forEach","name":"Loop","recordList":"Rows","cycle":"Match","next":"End"},
+              {"kind":"if","name":"Match","condition":"N > 0","true":"Pick","false":"Loop"},
+              {"kind":"assign","name":"Pick","assign":{"N":"1"},"next":"Keep1"},
+              {"kind":"assign","name":"Keep1","assign":{"N":"2"},"next":"Found"},
+              {"kind":"end","name":"Found"}]}
+            """,
+            """
+            {"name":"FxLobes","locals":[{"name":"Rows","type":"List of Integer"},{"name":"N","type":"Integer"}],"flow":[
+              {"kind":"assign","name":"Prep","assign":{"N":"0"}},
+              {"kind":"forEach","name":"Loop","recordList":"Rows","cycle":"Has","next":"End"},
+              {"kind":"if","name":"Has","condition":"N > 0","true":"Take","false":"Need"},
+              {"kind":"assign","name":"Take","assign":{"N":"1"},"next":"Kept"},
+              {"kind":"assign","name":"Kept","assign":{"N":"2"},"next":"Loop"},
+              {"kind":"if","name":"Need","condition":"N < 0","true":"Fail","false":"Skip"},
+              {"kind":"raiseException","name":"Fail","exception":"SelfTestError","message":"\"need\""},
+              {"kind":"assign","name":"Skip","assign":{"N":"3"},"next":"Loop"}]}
+            """,
+            """
+            {"name":"FxHalf","locals":[{"name":"Rows","type":"List of Integer"},{"name":"N","type":"Integer"}],"flow":[
+              {"kind":"if","name":"Gate","condition":"N > 0","true":"Prep","false":"Loop"},
+              {"kind":"assign","name":"Prep","assign":{"N":"0"},"next":"Loop"},
+              {"kind":"forEach","name":"Loop","recordList":"Rows","cycle":"Fill","next":"End"},
+              {"kind":"assign","name":"Fill","assign":{"N":"1"},"next":"Save"},
+              {"kind":"assign","name":"Save","assign":{"N":"2"},"next":"Loop"}]}
+            """,
+            """
+            {"name":"FxTrunk","locals":[{"name":"N","type":"Integer"}],"flow":[
+              {"kind":"if","name":"Ask","condition":"N > 0","true":"ToChat","false":"Build1"},
+              {"kind":"assign","name":"ToChat","assign":{"N":"0"},"next":"End"},
+              {"kind":"assign","name":"Build1","assign":{"N":"1"}},
+              {"kind":"assign","name":"Build2","assign":{"N":"2"}},
+              {"kind":"if","name":"Failed","condition":"N > 2","true":"ShowErr","false":"Place"},
+              {"kind":"assign","name":"ShowErr","assign":{"N":"3"},"next":"End"},
+              {"kind":"switch","name":"Place","cases":[{"condition":"N = 4","next":"Fees"},{"condition":"N = 5","next":"Freeze"}],"otherwise":"Other"},
+              {"kind":"assign","name":"Fees","assign":{"N":"4"},"next":"Done"},
+              {"kind":"assign","name":"Freeze","assign":{"N":"5"},"next":"Done"},
+              {"kind":"assign","name":"Other","assign":{"N":"6"},"next":"Done"},
+              {"kind":"assign","name":"Done","assign":{"N":"7"},"next":"End"}]}
+            """,
+            """
+            {"name":"FxEnds","locals":[{"name":"N","type":"Integer"}],"flow":[
+              {"kind":"if","name":"Have","condition":"N > 0","true":"End","false":"S1"},
+              {"kind":"assign","name":"S1","assign":{"N":"1"}},
+              {"kind":"assign","name":"S2","assign":{"N":"2"}},
+              {"kind":"assign","name":"S3","assign":{"N":"3"}},
+              {"kind":"assign","name":"S4","assign":{"N":"4"},"next":"End"}]}
+            """,
+        })
+            json["clientActions"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse(taste));
         json["exceptions"] = new System.Text.Json.Nodes.JsonArray("SelfTestError");
+        void Taste(IESpace module, string when)
+        {
+            Dictionary<string, IFlowNode> Named(string flow) => FlowLayout.Nodes(ElementPaths.Resolve(module, flow))
+                .Where(n => !FlowLayout.IsComment(n) && n is not IEndNode && Model.NameOf(n) is { Length: > 0 }).ToDictionary(n => Model.NameOf(n)!);
+            IFlowNode EndOf(IFlowNode n) => FlowLayout.Edges(n).Select(e => e.target).First(t => t is IEndNode);
+            var x = Named("FxExitRow");
+            var found = EndOf(x["Keep1"]);
+            Require(new[] { x["Match"], x["Pick"], x["Keep1"], found }.All(n => n.VerticalPosition == x["Loop"].VerticalPosition)
+                && x["Loop"].HorizontalPosition < x["Match"].HorizontalPosition && x["Match"].HorizontalPosition < x["Pick"].HorizontalPosition
+                && x["Pick"].HorizontalPosition < x["Keep1"].HorizontalPosition && x["Keep1"].HorizontalPosition < found.HorizontalPosition,
+                $"{when}: the loop body's exit path does not run along the For Each's row");
+            var l = Named("FxLobes");
+            var raise = FlowLayout.Edges(l["Need"]).Select(e => e.target).Single(t => t is IRaiseExceptionNode);
+            Require(l["Has"].VerticalPosition == l["Loop"].VerticalPosition && l["Has"].HorizontalPosition > l["Kept"].HorizontalPosition
+                && l["Take"].HorizontalPosition == l["Has"].HorizontalPosition && l["Take"].VerticalPosition < l["Has"].VerticalPosition
+                && l["Kept"].VerticalPosition == l["Take"].VerticalPosition && l["Kept"].HorizontalPosition > l["Loop"].HorizontalPosition
+                && l["Need"].HorizontalPosition == l["Has"].HorizontalPosition && l["Need"].VerticalPosition > l["Has"].VerticalPosition
+                && l["Skip"].VerticalPosition == l["Need"].VerticalPosition && l["Skip"].HorizontalPosition == l["Kept"].HorizontalPosition
+                && raise.VerticalPosition == l["Need"].VerticalPosition && raise.HorizontalPosition > l["Need"].HorizontalPosition,
+                $"{when}: the loop body's two branches are not lobes above and below the For Each's row");
+            var h = Named("FxHalf");
+            Require(h["Fill"].HorizontalPosition == h["Save"].HorizontalPosition && h["Fill"].HorizontalPosition > h["Loop"].HorizontalPosition
+                && h["Fill"].VerticalPosition < h["Loop"].VerticalPosition && h["Save"].VerticalPosition > h["Loop"].VerticalPosition
+                && Math.Abs((h["Loop"].VerticalPosition - h["Fill"].VerticalPosition) - (h["Save"].VerticalPosition - h["Loop"].VerticalPosition)) <= 1
+                && h["Save"].VerticalPosition - h["Fill"].VerticalPosition < 2 * 6 * FlowLayout.Grid,
+                $"{when}: a two-node body of a joined For Each is not a half-height ring");
+            var t = Named("FxTrunk");
+            var end = EndOf(t["ToChat"]);
+            Require(t["ToChat"].HorizontalPosition == t["Ask"].HorizontalPosition && t["Build1"].HorizontalPosition > t["Ask"].HorizontalPosition
+                && t["Build1"].VerticalPosition == t["Ask"].VerticalPosition, $"{when}: the plain chain does not stay on the trunk");
+            Require(ReferenceEquals(EndOf(t["ShowErr"]), end) && ReferenceEquals(EndOf(t["Done"]), end)
+                && end.VerticalPosition == t["ToChat"].VerticalPosition && end.VerticalPosition == t["Done"].VerticalPosition
+                && t["ToChat"].HorizontalPosition < end.HorizontalPosition && end.HorizontalPosition < t["Done"].HorizontalPosition
+                && t["ShowErr"].HorizontalPosition == end.HorizontalPosition, $"{when}: the End is not between ToChat and Done on one row");
+            var e = Named("FxEnds");
+            var ends = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxEnds")).OfType<IEndNode>().ToList();
+            var early = EndOf(e["Have"]);
+            Require(ends.Count == 2 && !ReferenceEquals(early, EndOf(e["S4"])) && early.VerticalPosition == e["Have"].VerticalPosition
+                && early.HorizontalPosition > e["Have"].HorizontalPosition, $"{when}: the far shared End was not split ({ends.Count} Ends)");
+        }
         void Drawn(IESpace module, string when, bool notesToo)
         {
             var flow = ElementPaths.Resolve(module, "FxDraw");
@@ -210,6 +306,7 @@ static partial class SelfTest
             foreach (var flow in FlowLayout.Flows(module)) { Check(flow); OnGrid(flow, "new flow"); }
             Figures(module, "new flow");
             Drawn(module, "new flow", true);
+            Taste(module, "new flow");
             var action = ElementPaths.Resolve(module, "FxComplex");
             var nodes = FlowLayout.Nodes(action).Where(n => n is not IEndNode && !FlowLayout.IsComment(n))
                 .ToDictionary(n => Model.NameOf(n)!);
@@ -312,6 +409,7 @@ static partial class SelfTest
             }
             Figures(module, "tidyFlows");
             Drawn(module, "tidyFlows", false);
+            Taste(module, "tidyFlows");
             Require(!Positions(ElementPaths.Resolve(module, "FxComplex")).OrderBy(p => p.Key).SequenceEqual(complex.OrderBy(p => p.Key)), "tidy pattern had no effect");
             Require(!Positions(ElementPaths.Resolve(module, "Showcase/CopyText/Copy")).OrderBy(p => p.Key).SequenceEqual(copy.OrderBy(p => p.Key)), "qualified tidy path had no effect");
             // A comment moves with the node it sits beside: the same offset (further right only to clear a node).
