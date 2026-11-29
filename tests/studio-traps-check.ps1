@@ -42,8 +42,12 @@ try {
   Assert ($r.Exit -eq 0 -and @($r.Json.apps | Where-Object { $_.isReference }).Count -eq 2) "contract 1 rows with references: $($r.Out)"
   $r = Run 0 @('publish', 'Orders')
   Assert ($r.Exit -eq 0 -and $r.Json.published -eq $true -and $null -eq $r.Json.warning) "publish took the reference row (version 0 warning): $($r.Out)"
-  $r = Run 0 @('publish', 'OutSystemsUI')
+  $r = Run 0 @('publish', 'SharedTheme')
   Assert ($r.Exit -eq 2 -and $r.Out -match 'not open' -and @(Calls 0 | Where-Object { $_ -eq 'omlPublish' }).Count -eq 1) "publish of a reference row: $($r.Out)"
+  # An OutSystems module is refused by oml itself, before Service Studio is asked anything.
+  $callsBefore = @(Calls 0).Count
+  $r = Run 0 @('publish', 'OutSystemsUI')
+  Assert ($r.Exit -eq 2 -and $r.Out -match 'belongs to OutSystems UI' -and @(Calls 0).Count -eq $callsBefore) "publish of an OutSystems module: $($r.Out)"
   Write-Host "ok   studio traps: a contract 1 reference row is never the module"
 
   # 2. Contract 2: one row per open tab, no isReference; a blocked publish says what the user does, and nothing is retried.

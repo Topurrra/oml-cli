@@ -1,7 +1,8 @@
 # A local stand-in for Service Studio's MCP server, for tests/studio-check.ps1 and tests/studio-traps-check.ps1. Two
 # servers on two ports:
 #   $Port      an early contract 1 build (11.55.97): listApps, no searchApps or openModule, no contract line; its rows
-#              carry isReference and include a loaded reference (OutSystemsUI, isOpen false, no tabId);
+#              carry isReference and include a loaded reference (SharedTheme, isOpen false, no tabId; not an
+#              OutSystems module, which oml refuses to publish before it asks Service Studio anything);
 #   $Port + 1  a newer build (11.55.99.65452+): listOpenModules, searchApps, openModule, closeModule, "MCP contract 2";
 #              one row per open tab and no reference rows (official skill 91c9e09; contract 2 from 11.55.99: 5ded562).
 # Shapes follow the official skill (OutSystems/outsystems11-mcp, servicestudio-mcp-oml/reference/module-discovery.md,
@@ -25,7 +26,7 @@ function Row($key, $tab, $name, [bool]$open, [bool]$ref = $false, [string]$versi
 }
 function OpenRows([int]$mode) {
     # Contract 1 lists a loaded reference too; contract 2 one row per open tab (two tabs here, so both list two rows).
-    $rows = if ($mode -eq 0) { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-osui' $null 'OutSystemsUI' $false $true)) }
+    $rows = if ($mode -eq 0) { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-theme' $null 'SharedTheme' $false $true)) }
             else { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-customers' 't-3' 'Customers' $true)) }
     if ($Scenario -eq 'traps') {
         if ($mode -eq 0) { $rows = @((Row 'k-orders-ref' $null 'Orders' $false $true '0')) + $rows }
