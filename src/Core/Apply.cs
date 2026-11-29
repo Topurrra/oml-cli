@@ -124,6 +124,8 @@ static class Apply
         if (inPlace)
         {
             if (!File.Exists(source)) throw new CliError($"File not found: {source}", 2);
+            // An OutSystems application's module is never changed (a staged output of it is fine).
+            if (!dryRun) PlatformGuard.RefuseFile(source);
             if (!dryRun && !InPlaceAllowed) throw new CliError(InPlaceRefused, 2);
             if (new FileInfo(source).IsReadOnly) throw new CliError($"The module is read-only: {source}. Nothing changed.", 2);
             output = Path.Combine(Path.GetTempPath(), $"oml-apply-{Guid.NewGuid():N}.oml");

@@ -96,6 +96,7 @@ static class PublishBatch
         var order = ReadOrder(File.ReadAllText(orderFile));
         var files = Directory.EnumerateFiles(dir, "*.oml", SearchOption.AllDirectories).ToList();
         var plan = Plan(order, files, path => { using var m = Model.Load(path); return ((OutSystems.Model.Applications.IModule)m).Name; });
+        foreach (var item in plan) PlatformGuard.RefuseFile(item.file);   // before anything is published
         RefuseOpen(plan, Studio.OpenModuleNames());
         var (code, report) = Run(plan, file => Studio.PublishOne(file));
         TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!); // as a built tree: empty lists and a null stoppedAt stay in the output

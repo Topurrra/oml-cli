@@ -135,6 +135,8 @@ public static partial class Cli
             throw new CliError($"The arguments look swapped: the target {target} is in a staged folder and the file to install is not. The order is oml install <staged.oml> <target.oml>. Nothing installed.", 2);
         if (Model.IsModulePath(target) && !target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
             throw new CliError($"The target {target} is a backup. Install over the module itself; to go back to a backup, install the backup as the staged file. Nothing installed.", 2);
+        // An OutSystems application's module is never changed: the staged file stays a staged file.
+        PlatformGuard.RefuseFile(target);
 
         var bytes = File.ReadAllBytes(staged);
         var validatedHash = Convert.ToHexString(SHA256.HashData(bytes));
@@ -178,6 +180,7 @@ public static partial class Cli
     // bytes over it (checked against validatedHash), the target restored from the backup on failure. Returns the backup.
     internal static string WriteWithBackup(string target, byte[] bytes, string validatedHash)
     {
+        PlatformGuard.RefuseFile(target);   // every write over a module comes here: the last check
         // Two changes of one module in the same second (applies in place in one oml batch) each keep their own backup.
         var stamp = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}";
         var backup = stamp + ".bak";

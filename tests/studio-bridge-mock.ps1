@@ -4,7 +4,7 @@
 # getApplicationDependencies with Result a list, downloadModule with Path, Bytes, Sha256, Version, IsPublishedVersion.
 # Three bridges on three ports: $Port full, $Port+1 without getApplicationDependencies (as an older bridge), $Port+2 a
 # Service Studio not signed in. Every request needs "Authorization: Bearer $Token" (else 401). The environment is read
-# from $StateFile on every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture}; a module's
+# from $StateFile on every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture, and optionally AppKey and AppFlag}; a module's
 # file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line "<Name> <version>" in $DownloadLog.
 # listModules answers as server-sent events (as an MCP server may); a write tool, or a request of the wrong shape, is
 # written to $ProblemFile, so the check fails with the reason.
@@ -23,6 +23,8 @@ function Page($items, $limit) {
     [ordered]@{ Total = $all.Count; Returned = $some.Count; Note = $(if ($all.Count -gt $some.Count) { "The first $($some.Count) of $($all.Count)." } else { $null }); Items = $some }
 }
 function Wrap($result) { [ordered]@{ Environment = $envInfo; Result = $result } }
+# An application's key: AppKey on its modules when the state gives one (a real OutSystems key), else app-<name>.
+function AppKey($module) { if ($module.AppKey) { $module.AppKey } else { "app-$($module.App)" } }
 function Fail-Tool($text) { throw [System.ArgumentException]::new($text) }
 
 function Invoke-Tool($name, $a, $mode, $state) {
@@ -36,7 +38,10 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'listApplications' {
             $apps = @($mods | ForEach-Object { $_.App } | Where-Object { $_ } | Sort-Object -Unique)
             if ($a.filter) { $apps = @($apps | Where-Object { $_ -like "*$($a.filter)*" }) }
-            $items = @($apps | ForEach-Object { $app = $_; [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; Key = "app-$app"; Modules = @($mods | Where-Object App -eq $app | ForEach-Object Name | Sort-Object) } })
+            $items = @($apps | ForEach-Object { $app = $_; $first = @($mods | Where-Object App -eq $app)[0]
+                $row = [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; Key = (AppKey $first); Modules = @($mods | Where-Object App -eq $app | ForEach-Object Name | Sort-Object) }
+                if ($first.AppFlag) { $row[$first.AppFlag] = $true }   # a flag Studio may expose (IsSystem, ...): read by oml when present
+                $row })
             return Wrap (Page $items $a.limit)
         }
         'listModules' {
@@ -46,7 +51,7 @@ function Invoke-Tool($name, $a, $mode, $state) {
             $items = @($list | ForEach-Object {
                 $row = [ordered]@{ Name = $_.Name; Kind = 'Espace'; ESpaceKind = 'CrossDevice'; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Version = $_.Version; IsActive = $true
                                    UploadDate = '2026-11-08T23:34:56.0230000+04:00'; UploaderUsername = 'dev@example.com'; NewField = 1 }
-                if ($a.details) { $row.Description = ''; $row.Key = $_.Key; $row.ApplicationKey = "app-$($_.App)" }
+                if ($a.details) { $row.Description = ''; $row.Key = $_.Key; $row.ApplicationKey = (AppKey $_) }
                 $row })
             return Wrap (Page $items $a.limit)
         }

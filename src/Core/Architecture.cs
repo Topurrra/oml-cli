@@ -311,7 +311,11 @@ static class Architecture
     // looked for in the file's folder and the two above it; null when none names the file. A package's membership wins.
     internal const string ApplicationsFile = "oml-applications.json";
 
-    internal static string? ApplicationHint(string omlFile)
+    internal static string? ApplicationHint(string omlFile) => ApplicationEntry(omlFile).application;
+
+    // The file's application and whether oml studio pull marked it protected (an OutSystems application's module:
+    // "protected": {"<path>": true} in the same file; PlatformGuard refuses to change it).
+    internal static (string? application, bool isProtected) ApplicationEntry(string omlFile)
     {
         try
         {
@@ -321,16 +325,19 @@ static class Architecture
             {
                 var candidate = Path.Combine(dir, ApplicationsFile);
                 if (!File.Exists(candidate)) continue;
-                if (JsonNode.Parse(File.ReadAllText(candidate))?["files"] is not JsonObject files) return null;
+                var doc = JsonNode.Parse(File.ReadAllText(candidate));
+                if (doc?["files"] is not JsonObject files) return (null, false);
                 var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
+                bool Same(string path) => string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase);
+                var marked = doc["protected"] is JsonObject marks && marks.Any(p => Same(p.Key) && p.Value?.GetValueKind() == JsonValueKind.True);
                 foreach (var (path, app) in files)
-                    if (string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase) && app?.GetValueKind() == JsonValueKind.String && app.GetValue<string>() is { Length: > 0 } name)
-                        return name;
-                return null;
+                    if (Same(path) && app?.GetValueKind() == JsonValueKind.String && app.GetValue<string>() is { Length: > 0 } name)
+                        return (name, marked);
+                return (null, marked);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException) { }
-        return null;
+        return (null, false);
     }
 
     static bool IsInput(string path) => Path.GetExtension(path).ToLowerInvariant() is ".oml" or ".oap";

@@ -12,6 +12,7 @@ Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` l
 
 - Keep extra files to a minimum: one change spec and one staged output. Do not leave copies of modules behind; keep the backups oml makes (`.bak`).
 - Never overwrite the source. Run `apply` to a separate, new staged file for each attempt.
+- Never change a module of an OutSystems application (System Components, Users, LifeTime, OutSystems UI, Charts, Templates, ...): oml refuses it. Put a copy of what you need in your own application or a new one.
 - Before `install`, `publish`, `references`, `lifetime deploy|tag|abort|continue`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
 - Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused however it is called: name the manual step instead, and never turn it on or edit the file yourself.
 - Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. Show candidates and parameters. Ask the user which to use, even for one match. Use its approved `Module.Name`.

@@ -46,6 +46,15 @@ an agent calls them.
   run downloads only what changed (one application of 5 modules: 21 s, then 1.7 s), modules moved to another app are
   moved, and `oml-applications.json` gives `map build`, `architecture` and `check` each module's application. Without the
   bridge it says how to start Service Studio with it.
+- **OutSystems applications are read only.** oml never changes a module of a platform, system or OutSystems-owned
+  application (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Maps, Templates, Sample Data,
+  ...): apply and tidy in place, `apply --batch` in place, `install` onto one, `publish` (and the publish batch) and
+  `references` refuse it with exit 2, before Service Studio is asked anything, and say to put a copy in your own
+  application or a new one. A staged output of such a module is fine. A module is recognised by its key in its header
+  (OutSystems' keys are the same in every environment: 24 applications and 153 modules ship inside oml), by the
+  applications file `oml studio pull` writes, or by a flag the bridge gives. `oml studio pull --all` skips these
+  applications and lists them under `skipped`; `--app <Name>` or `pull <Module>` downloads one you name (marked
+  `protected`). Independent Modules, where modules of no application live, is yours: never protected.
 - **`commands.server` is off by default.** `oml server` needs the platform server's REST API permission; its refusal
   names the `oml studio` command that does the same through the bridge. A project that has the permission turns it on.
 - **`oml map api` answers for an API the application exposes** (`map api mcp.Rpc`): the exposing module, verb, url,

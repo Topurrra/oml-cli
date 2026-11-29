@@ -324,6 +324,11 @@ Unit 'inplace-check' {
   try { & (Join-Path $tests 'inplace-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL apply in place checks: $_" }
 }
+# platform-guard-check: oml never changes a module of an OutSystems application (apply/tidy in place, install, publish, references).
+Unit 'platform-guard-check' {
+  try { & (Join-Path $tests 'platform-guard-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL platform guard checks: $_" }
+}
 Unit 'profile-next-check' {
   try { & (Join-Path $tests 'profile-next-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL profile next-step checks: $_" }

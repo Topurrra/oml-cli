@@ -119,7 +119,13 @@ static class Studio
     });
 
     // One publish, without printing: `publish` prints it, and the batch publish (PublishBatch) collects it.
-    public static PublishBatch.PublishResult PublishOne(string target, bool close = false) => Guard("Publishing through Service Studio", ManualPublish, () =>
+    public static PublishBatch.PublishResult PublishOne(string target, bool close = false)
+    {
+        PlatformGuard.RefuseTarget(target);   // before Service Studio is asked anything
+        return PublishOneGuarded(target, close);
+    }
+
+    static PublishBatch.PublishResult PublishOneGuarded(string target, bool close) => Guard("Publishing through Service Studio", ManualPublish, () =>
     {
         var (name, how, pushed) = OpenModule(target, close: close);
         JsonNode? apps = null;
@@ -194,7 +200,13 @@ static class Studio
 
     static bool Busy(JsonNode result) => result.ToJsonString().Contains("busy", StringComparison.OrdinalIgnoreCase);
 
-    public static int References(string target) => Guard("Refreshing references through Service Studio", ManualRefresh, () =>
+    public static int References(string target)
+    {
+        PlatformGuard.RefuseTarget(target);   // before Service Studio is asked anything
+        return ReferencesGuarded(target);
+    }
+
+    static int ReferencesGuarded(string target) => Guard("Refreshing references through Service Studio", ManualRefresh, () =>
     {
         var name = OpenModule(target, push: false).name;
         var result = Call("omlRefreshReferences", new JsonObject { ["eSpaceName"] = name });

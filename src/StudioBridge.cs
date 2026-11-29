@@ -14,7 +14,8 @@ namespace OmlCli;
 // port in config.json ("port", default 48720). Only the bridge's read tools are called (status, listApplications,
 // listModules, getModuleVersions, getConsumers, getElementConsumers, searchPublicElements, getApplicationDependencies,
 // downloadModule), by name: a field the bridge adds is ignored, a field it drops reads as empty, and a tool it lacks is
-// named in the error. The other `oml studio` forms (tabs, focus, open, close) talk to Service Studio's own MCP server (Core).
+// named in the error. A write tool, if oml ever calls one, first refuses a module or application of OutSystems
+// (PlatformApps.ModuleApplication / Application, the refusal PlatformApps.Refusal). The other `oml studio` forms (tabs, focus, open, close) talk to Service Studio's own MCP server (Core).
 static class StudioBridge
 {
     internal static readonly string[] Verbs = ["bridge", "apps", "modules", "versions", "consumers", "search", "deps", "pull"];
@@ -193,12 +194,20 @@ static class StudioBridge
             TerminalProgress.Message($"Downloading {module}...");
             var got = Download(client, module, wanted, staging);
             File.Move(got.Path, outFile);
-            return (new JsonObject
+            var o = new JsonObject
             {
                 ["module"] = got.Module ?? module, ["version"] = got.Version, ["published"] = got.Published, ["uploadedBy"] = got.UploadedBy,
                 ["file"] = outFile, ["bytes"] = new FileInfo(outFile).Length, ["sha256"] = got.Sha256,
                 ["next"] = $"oml inspect --header \"{outFile}\"", ["publish"] = ServerApi.PublishNote(got.Module ?? module, null),
-            }, 0);
+            };
+            // A module of an OutSystems application: pulled because it was named, for reading only (PlatformApps).
+            if (PlatformApps.ModuleApplication(null, got.Module ?? module) is { } app)
+            {
+                o["application"] = app;
+                o["protected"] = true;
+                o["note"] = PlatformApps.Refusal(got.Module ?? module, app);
+            }
+            return (o, 0);
         }
         finally { TryDeleteFolder(staging); }
     }
@@ -218,16 +227,26 @@ static class StudioBridge
         var all = page.Items.OfType<JsonNode>().ToArray();
         var warnings = new JsonArray();
         if (page.Total is { } total && total > all.Length) warnings.Add($"The environment has {total} modules; the bridge returned {all.Length}, so the rest were not pulled.");
-        JsonNode[] mine;
-        if (apps is null) mine = all;
+        JsonNode[] selected;
+        if (apps is null) selected = all;
         else
         {
             var names = all.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var app in apps)
                 if (!names.Contains(app, StringComparer.OrdinalIgnoreCase)) throw UnknownApp(names, app);
-            mine = all.Where(m => apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).ToArray();
+            selected = all.Where(m => apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).ToArray();
         }
-        mine = mine.OrderBy(AppOf, StringComparer.OrdinalIgnoreCase).ThenBy(m => Text(m, "Name"), StringComparer.OrdinalIgnoreCase).ToArray();
+        // OutSystems applications (PlatformApps): --all leaves them out; --app names them, so they are pulled (read only)
+        // and marked protected in the manifest and the applications file.
+        var appRows = AppRows(client);
+        var protectedApp = selected.ToDictionary(m => m, m => ProtectedApp(m, appRows));
+        var protectedSkips = new JsonArray();
+        if (apps is null)
+            foreach (var group in selected.Where(m => protectedApp[m] is not null).GroupBy(AppOf, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+                protectedSkips.Add(Row(("application", group.Key), ("modules", group.Count()),
+                    ("reason", $"An OutSystems application: oml never changes it, and pull --all leaves it out. To read it, name it: oml studio pull --app {Quote(group.Key)} --out <folder>.")));
+        var mine = selected.Where(m => apps is not null || protectedApp[m] is null)
+            .OrderBy(AppOf, StringComparer.OrdinalIgnoreCase).ThenBy(m => Text(m, "Name"), StringComparer.OrdinalIgnoreCase).ToArray();
         CreateFolder(folder);
         var manifest = Manifest.Read(folder);
         var host = Page.HostOf(listing) ?? "";
@@ -249,6 +268,8 @@ static class StudioBridge
                 var entry = manifest.Modules.GetValueOrDefault(key);
                 var oldRel = entry?["file"]?.GetValue<string>();
                 var ours = oldRel is not null && File.Exists(Path.Combine(folder, oldRel)) && Sha256(Path.Combine(folder, oldRel)) == entry!["sha256"]?.GetValue<string>();
+                var isProtected = protectedApp[m] is not null;
+                if (entry is not null) { if (isProtected) entry["protected"] = true; else entry.Remove("protected"); }
                 try
                 {
                     // Same mode, same latest upload as last time, and the file is still the one pulled: nothing to download.
@@ -288,6 +309,7 @@ static class StudioBridge
                         ["latestSeen"] = latest, ["published"] = got.Published, ["bytes"] = new FileInfo(target).Length, ["sha256"] = got.Sha256,
                         ["pulledAt"] = DateTime.UtcNow.ToString("o"),
                     };
+                    if (isProtected) manifest.Modules[key]!["protected"] = true;
                     downloaded.Add(Row(("name", name), ("application", app), ("version", got.Version), ("file", rel)));
                 }
                 catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { failed.Add(Row(("name", name), ("reason", e.Message))); }
@@ -297,24 +319,57 @@ static class StudioBridge
         finally { TryDeleteFolder(staging); }
         manifest.Write(folder);
         WriteApplications(folder, manifest);
-        var listed = new HashSet<string>(mine.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
+        // Listed: also the protected modules --all left out, so a file an earlier --app pulled is not "notListed".
+        var listed = new HashSet<string>(selected.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
         var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null || apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
             .Select(p => (JsonNode)(p.Value?["file"]?.GetValue<string>() ?? p.Key)).ToArray();
         var o = new JsonObject
         {
             ["environment"] = host, ["folder"] = folder, ["version"] = wanted, ["modules"] = mine.Length,
-            ["applications"] = new JsonArray(mine.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).Select(a => (JsonNode)new JsonObject { ["name"] = a, ["folder"] = manifest.FolderOf(a) }).ToArray()),
+            ["applications"] = new JsonArray(mine.GroupBy(AppOf, StringComparer.OrdinalIgnoreCase).Select(g => (JsonNode)Row(("name", g.Key), ("folder", manifest.FolderOf(g.Key)),
+                ("protected", g.Any(m => protectedApp[m] is not null) ? true : null))).ToArray()),
             ["downloaded"] = downloaded.Count, ["unchanged"] = unchanged,
         };
         if (downloaded.Count > 0) o["files"] = Capped(downloaded, 100);
         if (moved.Count > 0) o["moved"] = moved;
+        var problems = skipped.Count + failed.Count;   // the protected applications --all leaves out are no problem (exit 0)
+        foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
         if (skipped.Count > 0) o["skipped"] = skipped;
         if (failed.Count > 0) o["failed"] = failed;
         if (gone.Length > 0) o["notListed"] = new JsonArray(gone);   // in the manifest, no longer in the environment's list: left as it is
         if (warnings.Count > 0) o["warnings"] = warnings;
         o["manifest"] = Path.Combine(folder, ManifestName);
         o["next"] = $"oml map build <project> --in \"{folder}\" (then oml map overview), or oml check --in and oml architecture --in that folder";
-        return (o, skipped.Count + failed.Count > 0 ? 1 : 0);
+        return (o, problems > 0 ? 1 : 0);
+    }
+
+    // The application rows by key and by name, for the flags a bridge may put on them (PlatformApps.Flagged); empty when
+    // the bridge lacks listApplications or refuses it (the module rows and oml's list still decide).
+    static Dictionary<string, JsonNode> AppRows(Client client)
+    {
+        var rows = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var x in Page.Of(client.Call("pull", "listApplications", Args(("limit", MaxLimit)))).Items.OfType<JsonNode>())
+            {
+                if (Text(x, "Key") is { Length: > 0 } key) rows.TryAdd("key:" + key, x);
+                if (Text(x, "Name") is { Length: > 0 } name) rows.TryAdd("name:" + name, x);
+            }
+        }
+        catch (BridgeError e) when (!e.NotRunning) { }
+        return rows;
+    }
+
+    // The protected application of a module row (null: oml may change it): its application by key, flags or (no key)
+    // name, else the module by key or (no key) name. Independent Modules never.
+    static string? ProtectedApp(JsonNode m, Dictionary<string, JsonNode> appRows)
+    {
+        var (appKey, appName, key) = (Text(m, "ApplicationKey"), Text(m, "ApplicationName"), Text(m, "Key"));
+        if (appKey == PlatformApps.IndependentModulesKey || appKey.Length == 0 && appName == PlatformApps.IndependentModules) return null;
+        var appRow = appRows.GetValueOrDefault("key:" + appKey) ?? appRows.GetValueOrDefault("name:" + appName);
+        return PlatformApps.Application(appKey.Length > 0 ? appKey : null, appName.Length > 0 ? appName : null, appRow)
+            ?? (PlatformApps.Flagged(m) ? AppOf(m) : null)
+            ?? PlatformApps.ModuleApplication(key.Length > 0 ? key : null, Text(m, "Name"));
     }
 
     static JsonArray Capped(JsonArray rows, int cap)
@@ -355,10 +410,16 @@ static class StudioBridge
 
     static void WriteApplications(string folder, Manifest manifest)
     {
-        var files = new JsonObject();
+        var (files, marks) = (new JsonObject(), new JsonObject());
         foreach (var e in manifest.Modules.Values.OfType<JsonObject>().OrderBy(e => e["file"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
-            if (e["file"]?.GetValue<string>() is { } file) files[file] = e["application"]?.GetValue<string>() ?? NoApplication;
+            if (e["file"]?.GetValue<string>() is { } file)
+            {
+                files[file] = e["application"]?.GetValue<string>() ?? NoApplication;
+                if (e["protected"]?.GetValueKind() == JsonValueKind.True) marks[file] = true;
+            }
         var doc = new JsonObject { ["schema"] = 1, ["about"] = "The application of each .oml file here, by its path; written by oml studio pull, read by oml map build, architecture and check.", ["files"] = files };
+        // The modules of OutSystems applications: oml never changes them (apply in place, install, tidy, publish refuse).
+        if (marks.Count > 0) doc["protected"] = marks;
         WriteAtomic(Path.Combine(folder, ApplicationsName), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 

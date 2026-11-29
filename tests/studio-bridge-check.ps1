@@ -5,7 +5,8 @@
 # missing tool, pull of one module (refusals, no partial file), pull --app and --all into <folder>/<App>/<Module>.oml
 # (safe folder names: characters Windows refuses, a trailing dot, CON, two names on one folder; a module in no
 # application; the manifest; a second run downloads nothing; a new version downloads one module; a module that moved
-# to another application moves with it; a file oml did not write is never overwritten), commands.studio off, and the
+# to another application moves with it; a file oml did not write is never overwritten), OutSystems applications (pull --all
+# skips them, a named one is pulled and marked protected, an apply in place on it is refused), commands.studio off, and the
 # applications file reaching oml map build (that last part loads modules, so it needs Service Studio's libraries).
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
@@ -240,6 +241,36 @@ try {
     Assert ($r.setting -eq 'commands.server' -and $r.next -match 'oml studio pull Reg --version <v1> --out before\.oml') "review --server names oml studio pull: $($r.next)"
     Set-Location $Tmp
     Write-Host 'ok   studio-bridge: commands.studio off refuses the bridge commands; commands.server is off by default and names oml studio'
+
+    # 12. OutSystems applications (src/Data/platform-apps.json): pull --all leaves them out (skipped, with the reason,
+    #     exit 0), --app names one and pulls it, marked protected in the manifest and the applications file; pull <Module>
+    #     of one says so; an apply in place on the pulled file is refused. Independent Modules is the user's: pulled,
+    #     also when the bridge flags it.
+    $guarded = @($mods) + @(
+        [ordered]@{ Name = 'OutSystemsUI'; Key = '8be17f2a-431c-4958-b894-c77b988a7271'; App = 'OutSystems UI'; AppKey = '992ce6c4-c3c4-4021-930a-ecd2a103cead'; Version = 2; Published = 2; Fixture = '' },
+        [ordered]@{ Name = 'VendorCore'; Key = 'k-vendor'; App = 'Vendor Kit'; AppFlag = 'IsSystem'; Version = 1; Published = 1; Fixture = '' },
+        [ordered]@{ Name = 'MyLoose'; Key = 'k-loose'; App = 'Independent Modules'; AppKey = '00000000-0000-0000-0000-006f74686572'; AppFlag = 'IsSystem'; Version = 1; Published = 1; Fixture = '' })
+    Set-State $guarded
+    $plat = Join-Path $Tmp 'platform'
+    $r = Studio @('pull', '--all', '--out', $plat)
+    $skips = @($r.skipped)
+    Assert ($r.modules -eq 6 -and $r.downloaded -eq 6 -and $skips.Count -eq 2 -and (($skips.application | Sort-Object) -join ',') -eq 'OutSystems UI,Vendor Kit' -and $skips[0].modules -eq 1 -and $skips[0].reason -match 'OutSystems application: oml never changes it, and pull --all leaves it out' -and $skips[0].reason -match 'oml studio pull --app') "pull --all skips the OutSystems applications: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert (-not (Test-Path -LiteralPath (Join-Path $plat 'OutSystems UI')) -and (Test-Path -LiteralPath (Join-Path $plat 'Independent Modules/MyLoose.oml'))) 'pull --all: no OutSystems UI folder; Independent Modules pulled'
+    $r = Studio @('pull', '--app', 'OutSystems UI', '--out', $plat)
+    Assert ($r.downloaded -eq 1 -and $r.applications[0].name -eq 'OutSystems UI' -and $r.applications[0].protected -eq $true -and $null -eq $r.skipped) "pull --app names an OutSystems application: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $manifest = Get-Content -LiteralPath (Join-Path $plat 'oml-studio.json') -Raw | ConvertFrom-Json -AsHashtable
+    $appsFile = Get-Content -LiteralPath (Join-Path $plat 'oml-applications.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($manifest.modules['8be17f2a-431c-4958-b894-c77b988a7271'].protected -eq $true -and -not $manifest.modules['k-loose'].ContainsKey('protected')) "manifest marks the protected module only: $($manifest.modules | ConvertTo-Json -Depth 5 -Compress)"
+    Assert ($appsFile.files['OutSystems UI/OutSystemsUI.oml'] -eq 'OutSystems UI' -and $appsFile.protected['OutSystems UI/OutSystemsUI.oml'] -eq $true -and $appsFile.protected.Count -eq 1) "applications file marks it: $($appsFile | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('pull', '--all', '--out', $plat)
+    Assert ($r.downloaded -eq 0 -and @($r.skipped).Count -eq 2 -and $null -eq $r.notListed -and (Test-Path -LiteralPath (Join-Path $plat 'OutSystems UI/OutSystemsUI.oml'))) "pull --all again: the named one stays, not notListed: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('pull', 'OutSystemsUI', '--out', (Join-Path $plat 'one/OutSystemsUI.oml'))
+    Assert ($r.protected -eq $true -and $r.application -eq 'OutSystems UI' -and $r.note -match 'oml never changes it') "pull <Module> of an OutSystems module: $($r | ConvertTo-Json -Compress)"
+    Set-Content -LiteralPath (Join-Path $Tmp 'guard-spec.json') -Value '{ "entities": [ { "name": "X" } ] }'
+    $out = & $Oml apply (Join-Path $plat 'OutSystems UI/OutSystemsUI.oml') (Join-Path $Tmp 'guard-spec.json') 2> $stderr
+    Assert ($LASTEXITCODE -eq 2 -and ($out -join "`n") -match 'OutSystemsUI belongs to OutSystems UI, an OutSystems application: oml never changes it\. Put a copy of what you need in your own application or a new one\.') "apply in place on a pulled protected module: $out"
+    Set-State $mods
+    Write-Host 'ok   studio-bridge: OutSystems applications: --all skips them (exit 0), --app and pull <Module> pull them marked protected, apply in place refuses; Independent Modules pulled'
 
     # 11. The applications file reaches oml map build: modules grouped by application (this part loads modules).
     $pulled = Join-Path $Tmp 'map-pull'

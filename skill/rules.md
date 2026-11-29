@@ -14,3 +14,5 @@ Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always re
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
 10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
 11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.
+
+**OutSystems applications are read only.** Never change a module of an OutSystems platform, system or OutSystems-owned application (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Maps, Templates, Sample Data, ...). Read them; put a copy of what you need in your own application or a new one. Apply in place, `install`, `tidy`, `publish` and `references` refuse them. Independent Modules holds the user's own modules: not one of them.

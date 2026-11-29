@@ -52,6 +52,7 @@
     <EmbeddedResource Include="Core\Data\verify-message-ids.txt" LogicalName="OmlCli.verifymessageids.txt" />
     <!-- oml migrate: what each Traditional UI library element (OutSystemsUIWeb, RichWidgets, OutSystemsChartsWeb) becomes in Reactive. -->
     <EmbeddedResource Include="Data\ui-library-map.json" LogicalName="OmlCli.ui-library-map.json" />
+    <EmbeddedResource Include="Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
     <!-- Double-click shortcut that starts `oml dashboard`. -->
     <None Include="oml-dashboard.cmd" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
