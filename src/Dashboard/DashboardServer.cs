@@ -227,6 +227,7 @@ static partial class Dashboard
         var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");
         if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
         var project = CodeMode.ProjectRoot(dir);
+        if (typed is not null) Opened(dir);
         return new Reply(200, new JsonObject
         {
             ["folder"] = project,

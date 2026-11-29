@@ -30,6 +30,11 @@ public static partial class Cli
         ["app"] = CmdApp, ["extension"] = CmdExtension, ["templates"] = CmdTemplates, ["translations"] = CmdTranslations,
     };
 
+    // Set by the launcher when it loads Core (Program.LoadCore): the project's commands.* gate (ProjectConfig.Gate), the
+    // refusal as JSON or null. Core runs install, publish, references, pull and studio, and every way into Core (the
+    // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here.
+    public static Func<string[], string?>? Gate;
+
     public static int Run(string serviceStudioDir, string[] argv)
     {
         Model.ServiceStudioDir = serviceStudioDir;
@@ -43,6 +48,7 @@ public static partial class Cli
             TerminalOutput.Command = command;
             if (CliUsage.IsHelp(args.ToArray())) { TerminalOutput.PrintHelp(CliUsage.HelpText(args.ToArray()), null); return 0; }
             if (args.Contains("--help") || args.Contains("-h")) { TerminalOutput.PrintHelp(CliUsage.For(command), command); return 0; }
+            if (Gate?.Invoke(args.ToArray()) is { } refused) { Console.WriteLine(TerminalOutput.Render(refused)); return 2; }
             if (command is "new" or "inspect" or "stats" or "validate" or "apply" or "tidy" or "install")
                 Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
             if (command is null || !Dispatch.TryGetValue(command, out var handler)) { Console.Error.WriteLine(Usage); return 2; }

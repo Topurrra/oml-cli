@@ -10,6 +10,8 @@ namespace OmlCli;
 //   oml config                    the profile for an agent: only the lines that differ from the default work
 //   oml config show               every setting: value, default, choices and what it does
 //   oml config set <key> <value>  change one setting (the file is made when it is missing)
+//   oml config presets            the work styles (careful, solo, devfast, readonly) and which one the project matches
+//   oml config preset <name>      set the approval and command keys of one work style (--dry-run: only show them)
 //   oml config init               write the file with every default, to edit by hand
 // The file holds only settings: no secrets, no paths outside the project. A missing file or key means the default.
 // autoApprove.* true means agents run that step without asking; commands.* off makes oml refuse the command. The .oml
@@ -18,7 +20,7 @@ namespace OmlCli;
 // Up to 1.22 the file was .oml/config.json: that name is still read, and the next change writes the new one.
 static class ProjectConfig
 {
-    const string Usage = "Usage: oml config [show | init | example | set <key> <value>] [--dir <project folder>]";
+    const string Usage = "Usage: oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project folder>]";
     internal const string FileName = "oml-config.json";
     internal const string LegacyFileName = "config.json";
 
@@ -60,6 +62,7 @@ static class ProjectConfig
         new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
         new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
+        new("commands.server", "bool", "true", null, "oml server may run (modules, versions, pull, check, review --server). Off: it is refused; the user does it in Service Studio or the environment's own pages."),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),
         new("migrate.serverStore", "bool", "true", null, "oml migrate keeps session variables that server logic writes (or sensitive, or records) in a server store (entity SessionValue). Off: they stay manual."),
         new("migrate.mergeServerCalls", "bool", "true", null, "oml migrate merges consecutive server calls of a screen action into one server action (one request). Off: each call stays."),
@@ -74,6 +77,9 @@ static class ProjectConfig
         new("outsystems.lifetimeHost", "text", "", null, "The LifeTime server, such as lifetime.example.com (https:// is dropped). oml lifetime and the dashboard read environments, applications and deployments there; OML_LIFETIME_HOST wins over it. The token stays in OML_LIFETIME_TOKEN, never in this file.", Max: 255),
         new("outsystems.odcMcpServer", "url", "", null, "Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it."),
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
+        new("code.maxResultChars", "number", "24000", null, "oml code: the most characters of a program's result that reach the agent (limits.max_result_chars). .oml/codemode.json wins over it.", Max: 1_000_000, Min: 1000),
+        new("code.maxValueBytes", "number", "67108864", null, "oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it.", Max: 1_073_741_824, Min: 1_048_576),
+        new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json wins over it."),
         new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task."),
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
@@ -221,6 +227,79 @@ static class ProjectConfig
         }
     }
 
+    // Work-style presets: the approval and command keys of a project set together. Every preset names every one of these
+    // keys, so `current` is the one whose keys all match. They touch no ui.*, checks.* or author setting.
+    internal sealed record Preset(string Name, string Title, string Summary, (string Key, string Value)[] Set);
+
+    static string Flag(bool on) => on ? "true" : "false";
+
+    static (string Key, string Value)[] Style(bool apply, bool install, bool publish, bool references, bool deploy, bool commands) =>
+    [
+        ("autoApprove.apply", Flag(apply)), ("autoApprove.install", Flag(install)), ("autoApprove.publish", Flag(publish)), ("autoApprove.references", Flag(references)),
+        ("autoApprove.deploy", Flag(deploy)), ("autoApprove.deletes", "false"), ("autoApprove.dataDeletion", "false"),
+        ("commands.install", Flag(commands)), ("commands.publish", Flag(commands)), ("commands.references", Flag(commands)), ("commands.lifetime", Flag(commands)),
+    ];
+
+    internal static readonly Preset[] Presets =
+    [
+        new("careful", "Careful", "The defaults: apply writes a staged copy, and agents ask before install, publish, references, LifeTime steps, deletes and data deletion.",
+            Style(true, false, false, false, false, true)),
+        new("solo", "Solo", "One developer on their own DEV: apply changes the module itself after a backup and install needs no question; agents still ask before publish, references, LifeTime steps, deletes and data deletion.",
+            Style(true, true, false, false, false, true)),
+        new("devfast", "Dev fast", "Solo, plus publish and reference refresh without asking (a personal DEV environment); agents still ask before LifeTime steps, deletes and data deletion.",
+            Style(true, true, true, true, false, true)),
+        new("readonly", "Read only", "Agents read and suggest only: install, publish, references and LifeTime commands are off and refused, and apply asks first.",
+            Style(false, false, false, false, false, false)),
+    ];
+
+    // The preset whose keys all match the project's values; null when none does.
+    internal static string? CurrentPreset(Values v) =>
+        Presets.FirstOrDefault(p => p.Set.All(kv => v.Get(kv.Key) == kv.Value))?.Name;
+
+    // One preset applied: the keys that change, the ones already so, the ones a lock keeps. Writes the file unless dryRun.
+    internal static (string? Problem, Dictionary<string, string> Changed, List<string> Unchanged, List<string> Locked) ApplyPreset(string root, Preset preset, bool dryRun)
+    {
+        var changed = new Dictionary<string, string>();
+        var unchanged = new List<string>();
+        var locked = new List<string>();
+        var current = Load(root);
+        if (current.Error is not null) return (current.Error + " Fix or remove the file first. Nothing was changed.", changed, unchanged, locked);
+        if (!dryRun && TurnOnRefusal(current, preset.Set) is { } refused) return (refused, changed, unchanged, locked);
+        foreach (var (key, value) in preset.Set)
+        {
+            var setting = Find(key)!;
+            if (setting.Locked && value != setting.Default) { locked.Add(key); continue; }
+            if (current.Get(key) == value) { unchanged.Add(key); continue; }
+            changed[key] = value;
+            current.Put(key, value);
+        }
+        if (!dryRun) Save(root, current);
+        return (null, changed, unchanged, locked);
+    }
+
+    static JsonObject SetNode(IEnumerable<KeyValuePair<string, string>> pairs)
+    {
+        var node = new JsonObject();
+        foreach (var (key, value) in pairs) node[key] = value;
+        return node;
+    }
+    static JsonObject SetNode((string Key, string Value)[] pairs) => SetNode(pairs.Select(p => new KeyValuePair<string, string>(p.Key, p.Value)));
+
+    // The answer of `oml config preset`: set, unchanged and locked are always there, empty or not.
+    static JsonObject PresetReport(Preset preset, string file, Dictionary<string, string> changed, List<string> unchanged, List<string> locked, string? next) => new()
+    {
+        ["preset"] = preset.Name, ["file"] = file, ["set"] = SetNode(changed),
+        ["unchanged"] = new JsonArray(unchanged.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()),
+        ["locked"] = new JsonArray(locked.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()),
+        ["next"] = next,
+    };
+
+    // The warning a setting's new value earns, or null.
+    internal static string? Warning(Setting setting, string value) =>
+        setting.Key == "code.requireTerminal" && value == "false"
+            ? "code.requireTerminal is off: agents can now approve their own gated calls (install, publish, references, LifeTime) in oml code."
+            : null;
+
     // The lines an agent follows. Only what differs from the default work is said, so a default project costs
     // almost nothing to read; the locked line is always there.
     internal static List<string> Profile(Values v)
@@ -281,7 +360,7 @@ static class ProjectConfig
 
         var off = Commands.Where(c => !v.On(c.Key)).Select(c => c.Command).ToList();
         if (off.Count > 0)
-            lines.Add($"Commands turned off for this project: {Join(off)}. They are refused. Do not run or offer them; name the step for the user to do in Service Studio or LifeTime.");
+            lines.Add($"Commands turned off for this project: {Join(off)}. They are refused, however they are called (--no-profile, oml mcp, oml code, oml batch). Do not run or offer them, and never turn them on yourself; name the step for the user to do in Service Studio or LifeTime.");
         if (!v.On("apply.autoLayout")) lines.Add("oml apply keeps the layout of flows that already exist. Do not add tidyFlows unless the user asks.");
         var migrate = new List<string>();
         if (!v.On("migrate.serverStore")) migrate.Add("no server store for session variables (they stay manual)");
@@ -299,8 +378,11 @@ static class ProjectConfig
     static readonly (string Key, string Command)[] Commands =
     [
         ("commands.install", "oml install"), ("commands.publish", "oml publish"), ("commands.references", "oml references"), ("commands.pull", "oml pull"),
-        ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"),
+        ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.server", "oml server"),
     ];
+
+    // The commands.* settings that are off.
+    internal static IEnumerable<string> OffCommands(Values v) => Commands.Where(c => !v.On(c.Key)).Select(c => c.Key);
 
     // The approval lines: what agents run without asking (autoApprove.* on) and what still needs a yes. A step whose command
     // is turned off is in neither.
@@ -388,44 +470,135 @@ static class ProjectConfig
 
     static string SizeOf(int width) => width < 600 ? "phone" : width < 1024 ? "tablet" : "desktop";
 
+    // A command the project turned off (commands.*), refused: what the user and the agent are told.
+    internal sealed record GateRefusal(string Error, string Setting, string Next);
+
+    // The commands.* setting that guards these arguments (command first), with the command as an agent types it; null
+    // when none does. review --server signs in to the platform server (oml server); check and architecture with --team
+    // download through LifeTime (oml lifetime).
+    internal static (string Key, string Command)? GateOf(string[] args)
+    {
+        if (args.Length == 0) return null;
+        var name = CliUsage.NewName(args[0]);
+        if (name == "review" && args.Contains("--server")) return ("commands.server", "oml review --server");
+        if (name is "check" or "architecture" && args.Contains("--team")) return ("commands.lifetime", $"oml {name} --team");
+        var command = Commands.FirstOrDefault(c => c.Command == "oml " + name);
+        return command.Key is null ? null : command;
+    }
+
+    // The one gate of commands.*. Every route asks it (the launcher's dispatch, which oml mcp, oml code, the menu and
+    // a warm worker's sender go through; Core's Cli.Run, which oml batch steps and the dashboard reach; the entries of
+    // oml server, lifetime, migrate and review --server), so a route nobody listed is still refused. --no-profile never
+    // passes it; --help only prints the usage. Only the user turns a command on (TurnOnRefusal).
+    internal static GateRefusal? Gate(string[] args, string? start = null)
+    {
+        if (GateOf(args) is not { } gate || args.Contains("--help") || args.Contains("-h")) return null;
+        var v = Load(start);
+        if (v.File is null) return null;
+        // A profile that cannot be read cannot say the command is on, so it does not run (breaking the file is no way past a gate).
+        if (v.Error is not null)
+            return new GateRefusal($"The project profile {v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
+                "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio, LifeTime or the environment's own pages. An agent must not change this file.");
+        if (v.On(gate.Key)) return null;
+        return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
+            $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
+    }
+
+    static object GateOutput(GateRefusal r) => new { error = r.Error, setting = r.Setting, next = r.Next };
+
+    // The gate at a command's own entry: prints the refusal and returns 2, or null when the command may run.
+    internal static int? Refuse(string[] args)
+    {
+        if (Gate(args) is not { } refusal) return null;
+        TerminalOutput.PrintObject(GateOutput(refusal));
+        return 2;
+    }
+
+    // The same refusal as JSON text, for Core (Cli.Gate), which cannot call the launcher's types itself.
+    internal static string? GateJson(string[] args) => Gate(args) is { } refusal ? JsonOutput.Serialize(GateOutput(refusal)) : null;
+
     // browser and test scenarios follow the profile: a command whose checks.* setting is off is refused, and so is
     // a width or theme that ui.targets and ui.themes do not support, each with the reason (--no-profile skips this
-    // once). test scenarios runs in Core, so the launcher is the only place that can refuse it. Returns the arguments to run, or the refusal.
-    internal static (string[] Args, string? Refusal) Adjust(string[] args)
+    // once; it never skips a commands.* gate, see Gate). test scenarios runs in Core, so the launcher is the only place
+    // that can refuse it. Returns the arguments to run, and the refusal (the JSON fields to print) or null.
+    internal static (string[] Args, object? Refusal) Adjust(string[] args)
     {
         if (args.Length == 0) return (args, null);
-        var command = Commands.FirstOrDefault(c => c.Command == "oml " + args[0]);
-        if (command.Key is null && args[0] is not ("browser" or "qa") && args is not ["test", "scenarios", ..]) return (args, null);
+        if (Gate(args) is { } gated) return (args, GateOutput(gated));
+        if (args[0] is not ("browser" or "qa") && args is not ["test", "scenarios", ..]) return (args, null);
         if (args.Contains("--no-profile")) return (args.Where(a => a != "--no-profile").ToArray(), null);
         if (args.Contains("--help") || args.Contains("-h")) return (args, null);
         var v = Load(null);
         if (v.File is null || v.Error is not null) return (args, null);
-        if (command.Key is not null)
-            return (args, v.On(command.Key) ? null
-                : $"{command.Key} is off for this project ({v.File}), so {command.Command} is not run. Do this step in Service Studio or LifeTime, or ask the user; oml config set {command.Key} on turns it on, and --no-profile runs it once when the user asked for it in this task.");
         // Only the commands that do the check: browser start, stop and the bare browser only manage the browser session.
         var check = args[0] == "test" ? "checks.testScenarios" : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "checks.browser" : null;
         if (check is not null && !v.On(check))
-            return (args, $"{check} is off for this project ({v.File}), so oml {(args[0] == "test" ? "test scenarios" : args[0])} is not run. Turn it on with oml config set {check} on, or add --no-profile to run it once when the user asked for it in this task.");
+            return (args, new { error = $"{check} is off for this project ({v.File}), so oml {(args[0] == "test" ? "test scenarios" : args[0])} is not run. Turn it on with oml config set {check} on, or add --no-profile to run it once when the user asked for it in this task." });
         string[] targets = v.List("ui.targets"), themes = v.List("ui.themes");
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         if (Value("--width") is { } w && int.TryParse(w, out var width) && !targets.Contains(SizeOf(width)))
-            return (args, $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", targets)} (ui.targets in {v.File}). Leave it out, or add --no-profile when the user asked for this size in this task.");
+            return (args, new { error = $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", targets)} (ui.targets in {v.File}). Leave it out, or add --no-profile when the user asked for this size in this task." });
         if (Value("--theme") is { } theme && theme is "light" or "dark" && !themes.Contains(theme))
-            return (args, $"--theme {theme}: this project supports only the {string.Join(", ", themes)} theme (ui.themes in {v.File}). Leave it out, or add --no-profile when the user asked for this theme in this task.");
+            return (args, new { error = $"--theme {theme}: this project supports only the {string.Join(", ", themes)} theme (ui.themes in {v.File}). Leave it out, or add --no-profile when the user asked for this theme in this task." });
         return (args, null);
+    }
+
+    // Only a person turns a commands.* gate on (an agent must not let itself run what the user turned off). A person is
+    // at a terminal: stdin and stdout are not redirected, no agent session variable is set, and this is not oml mcp (or
+    // oml code, which reaches oml through it). No variable makes an agent a person here (OML_ASK does not count). The
+    // dashboard is a person's page too when a person started it (Dashboard.startedByPerson, the same test): it passes
+    // DashboardToken, made in its own process and never printed, so an oml started anywhere else cannot show it, and a
+    // dashboard an agent started never passes it.
+    internal static readonly string DashboardToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+    [ThreadStatic] static bool fromDashboard;
+    // Set while `oml config` runs from the command line (Run), not the menu's settings screen.
+    [ThreadStatic] static bool askAtTerminal;
+
+    internal static bool PersonAtTerminal() =>
+        fromDashboard || !McpServer.Active && !Console.IsInputRedirected && !Console.IsOutputRedirected && !Prompt.AgentSession();
+
+    // The refusal when these changes would turn a commands.* gate on and no person asks for it; null otherwise. Turning
+    // one off, or setting one that is already on, is always allowed.
+    internal static string? TurnOnRefusal(Values current, IEnumerable<(string Key, string Value)> changes)
+    {
+        var on = changes.Where(c => c.Key.StartsWith("commands.", StringComparison.OrdinalIgnoreCase) && c.Value == "true" && !current.On(c.Key)).Select(c => c.Key).ToList();
+        if (on.Count == 0 || fromDashboard) return null;
+        if (PersonAtTerminal())
+        {
+            // An agent can drive a real terminal too (an editor's terminal tool), so oml config set asks the person to
+            // type the answer. The menu's own screen does not ask: the person's Enter on the setting is the answer there.
+            if (!askAtTerminal) return null;
+            var answer = Prompt.Ask($"{string.Join(", ", on)}: the user turned this off for {current.File}. Only the user turns it on; type on to turn it on, anything else keeps it off:");
+            return answer?.Trim().Equals("on", StringComparison.OrdinalIgnoreCase) == true ? null : $"{string.Join(", ", on)} stays off (the answer was not on). Nothing was changed.";
+        }
+        return $"{string.Join(", ", on)} would turn a command on that the user turned off ({current.File}), and only the user does that: at their own terminal (oml config set {on[0]} on) or in the Settings page of a dashboard they started themselves (oml dashboard at their terminal). An agent must not change this setting. Nothing was changed.";
     }
 
     public static int Run(string[] args)
     {
         if (args is ["--help" or "-h"]) { Console.WriteLine(CliUsage.For("config")); return 0; }
         string? dir = null;
+        var dryRun = false;
         var rest = new List<string>();
+        string? token = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--dir" && i + 1 < args.Length) dir = args[++i];
+            else if (args[i] == "--dry-run") dryRun = true;
+            else if (args[i] == "--from-dashboard" && i + 1 < args.Length) token = args[++i];
             else rest.Add(args[i]);
         }
+        if (token is not null && token != DashboardToken)
+            return Fail("--from-dashboard is for the dashboard's own Settings page; its proof is valid only inside that dashboard. Nothing was changed.");
+        var previous = fromDashboard;
+        fromDashboard = token is not null;
+        askAtTerminal = true;
+        try { return RunConfig(rest, dir, dryRun); }
+        finally { fromDashboard = previous; askAtTerminal = false; }
+    }
+
+    static int RunConfig(List<string> rest, string? dir, bool dryRun)
+    {
         if (dir is not null && !Directory.Exists(dir)) return Fail($"Folder not found: {dir}");
         var start = Path.GetFullPath(dir ?? Environment.CurrentDirectory);
         switch (rest)
@@ -434,7 +607,7 @@ static class ProjectConfig
                 var v = Load(start);
                 TerminalOutput.PrintObject(new
                 {
-                    profile = Profile(v), file = v.File, error = v.Error, problems = v.Problems.Count == 0 ? null : v.Problems,
+                    summary = ProfileSteps.Summary(v.On), profile = Profile(v), file = v.File, error = v.Error, problems = v.Problems.Count == 0 ? null : v.Problems,
                     note = v.File is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file."
                         : Path.GetFileName(v.File) == LegacyFileName ? $"{v.File} is the older name: oml config init renames it to {FileName}, and oml config set writes the new name." : null,
                 });
@@ -456,6 +629,28 @@ static class ProjectConfig
             case ["example"]:
                 Console.Write(Example());
                 return 0;
+            case ["presets"]:
+                var known = Load(start);
+                // Built as a tree: PrintObject drops empty values, and `current` null and empty lists belong to the shape.
+                TerminalOutput.PrintNode(new JsonObject
+                {
+                    ["presets"] = new JsonArray(Presets.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["title"] = p.Title, ["summary"] = p.Summary, ["set"] = SetNode(p.Set) }).ToArray()),
+                    ["current"] = CurrentPreset(known),
+                });
+                return known.Error is null ? 0 : 1;
+            case ["preset", var presetName]:
+            {
+                if (Presets.FirstOrDefault(p => p.Name.Equals(presetName, StringComparison.OrdinalIgnoreCase)) is not { } chosenPreset)
+                    return Fail($"Unknown preset '{presetName}'. The presets are {string.Join(", ", Presets.Select(p => p.Name))}.", "oml config presets lists them with what each sets.");
+                var presetRoot = RootOf(start) ?? start;
+                var (presetProblem, presetChanged, presetSame, presetLocked) = ApplyPreset(presetRoot, chosenPreset, dryRun);
+                if (presetProblem is not null) return Fail(presetProblem);
+                TerminalOutput.PrintNode(PresetReport(chosenPreset, PathIn(presetRoot), presetChanged, presetSame, presetLocked,
+                    dryRun ? $"Dry run: nothing was written. oml config preset {chosenPreset.Name} writes it." : "Agents see it in a new session (the session-start hook), or at once with oml config."));
+                return 0;
+            }
+            case ["preset"]:
+                return Fail($"Name a preset: {string.Join(", ", Presets.Select(p => p.Name))}. {Usage}");
             case ["init"]:
                 var root = RootOf(start) ?? start;
                 if (File.Exists(PathIn(root))) return Fail($"{PathIn(root)} exists.", "Change it with oml config set <key> <value>, or edit the file.");
@@ -466,7 +661,16 @@ static class ProjectConfig
                 return 0;
             case ["set"] or ["set", _] when Prompt.Person():
             {
-                var asked = rest.Count > 1 ? rest[1] : Prompt.Ask("Setting (such as ui.targets or checks.browser; oml config show lists them)");
+                var asked = rest.Count > 1 ? rest[1] : Prompt.Ask("Setting (such as ui.targets or checks.browser; oml config show lists them), or a work style: " + string.Join(", ", Presets.Select(p => p.Name)));
+                if (asked is not null && Presets.FirstOrDefault(p => p.Name.Equals(asked, StringComparison.OrdinalIgnoreCase)) is { } asPreset)
+                {
+                    Prompt.Same($"oml config preset {asPreset.Name}");
+                    var askedRoot = RootOf(start) ?? start;
+                    var (askedProblem, askedChanged, askedSame, askedLocked) = ApplyPreset(askedRoot, asPreset, false);
+                    if (askedProblem is not null) return Fail(askedProblem);
+                    TerminalOutput.PrintNode(PresetReport(asPreset, PathIn(askedRoot), askedChanged, askedSame, askedLocked, null));
+                    return 0;
+                }
                 if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : $"Unknown setting '{asked}'.", "oml config show lists the settings.");
                 Console.WriteLine(TerminalColors.Paint("  " + chosen.About, TerminalColors.Dim));
                 var now = Load(RootOf(start) ?? start).Get(chosen.Key);
@@ -481,7 +685,8 @@ static class ProjectConfig
                 Prompt.Same($"oml config set {chosen.Key} {(value.Contains(' ') ? $"\"{value}\"" : value)}");
                 var (askedBad, askedHint, askedSaved, askedCurrent) = Change(RootOf(start) ?? start, chosen, value);
                 if (askedBad is not null) return Fail(askedBad, askedHint);
-                TerminalOutput.PrintObject(new { file = PathIn(RootOf(start) ?? start), key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!) });
+                if (Warning(chosen, askedSaved) is { } askedWarning) Console.Error.WriteLine("oml config: " + askedWarning);
+                TerminalOutput.PrintObject(new { file = PathIn(RootOf(start) ?? start), key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!), warning = Warning(chosen, askedSaved) });
                 return 0;
             }
             case ["set", var key, .. var words] when words.Count > 0:
@@ -489,7 +694,8 @@ static class ProjectConfig
                 var target = RootOf(start) ?? start;
                 var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : " ", words));
                 if (bad is not null) return Fail(bad, hint);
-                TerminalOutput.PrintObject(new { file = PathIn(target), key = setting.Key, value = saved, profile = Profile(current!), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
+                if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
+                TerminalOutput.PrintObject(new { file = PathIn(target), key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
                 return 0;
             default:
                 return Fail($"Unknown or incomplete config command. {Usage}");
@@ -504,6 +710,7 @@ static class ProjectConfig
         if (setting.Locked && value != setting.Default) return ($"{setting.Key} cannot be turned off.", setting.About, value, null);
         var current = Load(root);
         if (current.Error is not null) return (current.Error, "Fix or remove the file first. Nothing was changed.", value, null);
+        if (TurnOnRefusal(current, [(setting.Key, value)]) is { } refused) return (refused, $"{setting.Key}: {setting.About}", value, null);
         current.Put(setting.Key, value);
         Save(root, current);
         return (null, null, value, current);

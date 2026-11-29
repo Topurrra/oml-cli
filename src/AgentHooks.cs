@@ -64,6 +64,15 @@ static class AgentHooks
             @"|\bsed\b[^|;&]*\s-i\b[^|;&]*\.oml\b" +
             @"|\bWriteAll(?:Bytes|Text|Lines)\s*\([^)]*\.oml\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // A shell command that writes, deletes or replaces the project profile (a copy or move only when the profile is the
+        // destination: copying it out is a read).
+        internal static readonly Regex ProfileWrite = new(
+            @">{1,2}\s*[""']?[^\s""'|;&>]*oml-config\.json\b" +
+            @"|\b(?:Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|rm|del|erase)\b[^|;&]*oml-config\.json\b" +
+            @"|\b(?:cp|mv|copy|move|Copy-Item|Move-Item)\b[^|;&]*\s[""']?[^\s""'|;&]*oml-config\.json[""']?\s*$" +
+            @"|\bsed\b[^|;&]*\s-i\b[^|;&]*oml-config\.json\b" +
+            @"|\bWriteAll(?:Bytes|Text|Lines)\s*\([^)]*oml-config\.json\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     public static int Run(string[] args)
@@ -275,6 +284,13 @@ static class AgentHooks
         const string Accounts = "test-accounts.local.json holds the app's test passwords: never read or write it. Use a browser script step {\"login\": \"<role>\"} (oml browser accounts lists the roles); the user fills the file.";
         if (kind is Kind.Read or Kind.Edit or Kind.Grep && path is not null && path.Replace('\\', '/').EndsWith("/" + Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase)) return Accounts;
         if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } shown && shown.Contains(Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase) && !Rx.OmlCommand.IsMatch(shown)) return Accounts;
+        // The project profile is the user's: an agent changes a setting with oml config set, which never lets it turn on a
+        // command the user turned off (ProjectConfig.TurnOnRefusal); editing the file would be a way past that.
+        const string Profile = "the project profile (.oml/oml-config.json) is the user's: change a setting with oml config set <key> <value>, never by editing the file. A command the user turned off (commands.*) stays off until the user turns it on.";
+        if (kind == Kind.Edit && path is not null && "/" + path.Trim().Replace('\\', '/') is var p
+            &&(p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase) || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase))) return Profile;
+        if (kind == Kind.Edit && Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)) return Profile;
+        if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p))) return Profile;
         switch (kind)
         {
             case Kind.Read when bigDocs && BigDoc(path) is { } doc && !Ranged(input):

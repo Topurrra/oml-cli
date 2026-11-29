@@ -101,6 +101,7 @@ static class CreateCommand
         if (server is { Length: > 0 }) profile.Put("outsystems.serverHost", server);
         ProjectConfig.Save(root, profile);
         created.Add(".oml/oml-config.json");
+        RecentProjects.Add(root); // the dashboard's Settings page offers it in its project picker
         // The app's test accounts per role, for the person to fill in; agents never read it, and it stays out of git.
         File.WriteAllText(Path.Combine(root, ".oml", Qa.TestAccounts.FileName), Qa.TestAccounts.Template());
         created.Add(".oml/" + Qa.TestAccounts.FileName);

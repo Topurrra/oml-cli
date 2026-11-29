@@ -145,7 +145,8 @@ internal static class CodeMode
     internal static string WriteConfig(string root, string home, string folder, bool needsConnector, out string? note)
     {
         note = null;
-        var config = Defaults(root, folder, McpAvailable());
+        var settings = ProjectConfig.Load(root);
+        var config = Defaults(root, folder, McpAvailable(), settings);
         var own = Path.Combine(root, ".oml", "codemode.json");
         if (File.Exists(own)) Merge(config, ReadProjectConfig(own));
         var connectors = config["connectors"]!.AsObject();
@@ -164,6 +165,9 @@ internal static class CodeMode
             Prepend(policy, "ask", "oml.gated");
         }
         policy.Remove("replace");
+        // A command the project turned off (commands.*) comes back denied at once, not paused for an approval: oml
+        // refuses it anyway (ProjectConfig.Gate), so a yes could not help. Added even with "replace": they are the user's.
+        if (connectors["oml"] is not null) DenyTurnedOff(policy, settings);
         Directory.CreateDirectory(home);
         var path = Path.Combine(home, "config.json");
         var text = config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
@@ -176,7 +180,7 @@ internal static class CodeMode
         return path;
     }
 
-    static JsonObject Defaults(string root, string folder, bool mcp)
+    static JsonObject Defaults(string root, string folder, bool mcp, ProjectConfig.Values settings)
     {
         // The runtime starts a server with a short list of host variables. oml needs its own settings (OML_*: Service
         // Studio's folder and port, the platform server, the usage log), .NET's (DOTNET_*) and the Windows folders.
@@ -206,11 +210,11 @@ internal static class CodeMode
             ["policy"] = new JsonObject { ["mode"] = "enforce", ["default"] = "ask", ["allow"] = new JsonArray(), ["ask"] = new JsonArray(), ["deny"] = new JsonArray() },
             // max_value_bytes: one tool result or value inside the program. A large module's inspect is several MB, and a
             // value that stays in the program costs the agent nothing. max_result_chars (the runtime's own default) is
-            // what reaches the agent. require_terminal: an agent must not approve its own gated calls. All three can be
-            // set in .oml/codemode.json, which wins (commands.md, Code mode).
+            // what reaches the agent. require_terminal: an agent must not approve its own gated calls. Each comes from
+            // oml config (code.*), and .oml/codemode.json wins over it (commands.md, Code mode).
             ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60,
-                ["max_value_bytes"] = MaxValueBytes, ["max_result_chars"] = 24_000 },
-            ["approval"] = new JsonObject { ["require_terminal"] = true },
+                ["max_value_bytes"] = long.Parse(settings.Get("code.maxValueBytes")), ["max_result_chars"] = int.Parse(settings.Get("code.maxResultChars")) },
+            ["approval"] = new JsonObject { ["require_terminal"] = settings.On("code.requireTerminal") },
             ["helpers"] = Slash(Path.Combine(folder, "oml_helpers")),
             ["work_dir"] = ".oml/code",
         };
@@ -264,6 +268,25 @@ internal static class CodeMode
                 foreach (var (k, v) in section.ToList()) { section.Remove(k); existing[k] = v; }
             else config[key] = mine;
         }
+    }
+
+    // The deny rules of the gated tool for each commands.* setting that is off: the command word (and its old name), and
+    // the options that reach the server or LifeTime (review --server, check and architecture --team), matched on the
+    // whole argument list as compact JSON. The read and write tools need none: oml itself refuses there with the setting.
+    static void DenyTurnedOff(JsonObject policy, ProjectConfig.Values settings)
+    {
+        var rules = new List<JsonNode>();
+        JsonNode Rule(string path, string glob) => new JsonObject { ["tool"] = "oml.gated", ["args"] = new JsonObject { [path] = glob } };
+        foreach (var key in ProjectConfig.OffCommands(settings))
+        {
+            var word = key["commands.".Length..];
+            if (word != "migrate") rules.Add(Rule("args.0", word));
+            if (word == "lifetime") rules.AddRange([Rule("args.0", "lt"), Rule("args", "[[]\"check\",*\"--team\"*"), Rule("args", "[[]\"architecture\",*\"--team\"*")]);
+            if (word == "server") rules.Add(Rule("args", "[[]\"review\",*\"--server\"*"));
+        }
+        var deny = policy["deny"] as JsonArray ?? new JsonArray();
+        foreach (var rule in rules) if (!deny.Any(e => JsonNode.DeepEquals(e, rule))) deny.Add(rule);
+        policy["deny"] = deny;
     }
 
     // oml's own rules go first, so a person reads them first in `oml code config`.

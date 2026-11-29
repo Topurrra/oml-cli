@@ -9,7 +9,7 @@ static class CliUsage
     public const string Text = """
         Project:
         oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--server <host>] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; alone in a terminal it asks)
-        oml config [show | init | example | set <key> <value>] [--dir <project>]   (the project profile, .oml/oml-config.json: what agents do, skip, ask; example: all settings; bare: what agents follow)
+        oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the project profile, .oml/oml-config.json: what agents do, skip, ask; presets: work styles; example: all settings; bare: summary, then what agents follow)
         oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)

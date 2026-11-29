@@ -84,10 +84,11 @@ public static class Program
             TerminalOutput.PrintHelp(filtered[0] == "lifetime" ? LifeTime.Usage.Replace(" | ", Environment.NewLine + "oml lifetime ") : CliUsage.For(filtered[0]), filtered[0]);
             return 0;
         }
-        // qa, test scenarios and the commands a project can turn off (commands.*) follow the project configuration (ProjectConfig.Adjust).
+        // qa, test scenarios and the commands a project can turn off (commands.*, ProjectConfig.Gate: --no-profile never
+        // passes it) follow the project configuration (ProjectConfig.Adjust).
         {
             var (adjusted, refusal) = ProjectConfig.Adjust(filtered);
-            if (refusal is not null) { TerminalOutput.PrintObject(new { error = refusal }); return 2; }
+            if (refusal is not null) { TerminalOutput.PrintObject(refusal); return 2; }
             if (adjusted.Length != filtered.Length) args = args.Where(a => a != "--no-profile").ToArray();
             filtered = adjusted;
         }
@@ -171,8 +172,15 @@ public static class Program
     // One load context per process: `oml dashboard` calls Core many times and must not load Service Studio again each time.
     static Assembly? core;
     internal static Assembly? LoadedCore => core;
-    internal static Assembly LoadCore(string ss) => core ??=
-        new ServiceStudioContext(ss, Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")).LoadFromAssemblyName(new AssemblyName("OmlCli.Core"));
+    internal static Assembly LoadCore(string ss)
+    {
+        if (core is not null) return core;
+        core = new ServiceStudioContext(ss, Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")).LoadFromAssemblyName(new AssemblyName("OmlCli.Core"));
+        // The commands.* gate inside Core: every Core command (a CLI call, an oml batch step, the dashboard, oml mcp, a
+        // warm worker) asks it, whoever loaded Core.
+        core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Gate")!.SetValue(null, (Func<string[], string?>)(a => ProjectConfig.GateJson(a)));
+        return core;
+    }
 
     internal static string RuntimeInstallHint(int major) => $"Install it: winget install Microsoft.DotNet.Runtime.{major}";
 

@@ -92,13 +92,28 @@ Set-Content -LiteralPath (Join-Path $executions 'ex_20261123T083010000001_c3d4.j
     '{"type":"start","id":"ex_20261123T083010000001_c3d4","agent":"claude","code":"print(1)","ts":"2026-11-23T08:30:10Z"}',
     '{"type":"call","seq":1,"kind":"tool","name":"oml.read","args":{"args":["version"]},"state":"error"}',
     '{"type":"end","status":"completed"}')
+# Settings page and log clearing: the dashboard starts in a project of its own; the recent projects come from a file of
+# this check (OML_RECENT_PROJECTS): a project, the code-mode project, and a folder that is gone (it must drop out).
+# The usage log is a file of this check with its rotated .1 file and a file beside them that is not a log.
+$startProject = Join-Path $Tmp "dash-$id-start"; $recentProject = Join-Path $Tmp "dash-$id-recent"
+foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1 }' -Encoding utf8NoBOM }
+$memoryLog = Join-Path $startProject '.oml\memory\memory.log'; New-Item -ItemType Directory -Force (Split-Path $memoryLog) | Out-Null; Set-Content -LiteralPath $memoryLog -Value 'data, never cleared'
+$recentFile = Join-Path $Tmp "dash-$id-recent.json"
+@{ version = 1; projects = @($recentProject, (Join-Path $Tmp "dash-$id-gone"), $codeProject) } | ConvertTo-Json | Set-Content -LiteralPath $recentFile -Encoding utf8NoBOM
+$recentSaved = $env:OML_RECENT_PROJECTS; $env:OML_RECENT_PROJECTS = $recentFile
+$logFolder = Join-Path $Tmp "dash-$id-log"; New-Item -ItemType Directory -Force $logFolder | Out-Null
+$usageLog = Join-Path $logFolder 'usage.jsonl'
+Set-Content -LiteralPath $usageLog -Value '{"ts":"2026-11-23T09:15:02.000Z","cmd":"inspect","exit":0,"ms":12,"bytes":100}' -Encoding utf8NoBOM
+Set-Content -LiteralPath "$usageLog.1" -Value '{"ts":"2026-11-22T09:15:02.000Z","cmd":"stats","exit":0,"ms":12,"bytes":100}' -Encoding utf8NoBOM
+Set-Content -LiteralPath (Join-Path $logFolder 'keep.txt') -Value 'not a log'
+$env:OML_LOG = $usageLog
 $serverSaved = @{}; foreach ($name in 'OML_SERVER_CACHE', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_INSECURE_LOCALHOST') { $serverSaved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $serverPassword = 'pw-' + [guid]::NewGuid().ToString('N')
 $env:OML_SERVER_CACHE = $serverCache; $env:OML_SERVER_HOST = '127.0.0.1:9'; $env:OML_SERVER_USER = 'dash.user'; $env:OML_SERVER_PASSWORD = $serverPassword; $env:OML_SERVER_INSECURE_LOCALHOST = '1'
 # --module (used by the Explorer entry "oml: Open in dashboard") adds #/explorer?module=<path> to the address.
-$process = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--module', "`"$module`"" -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
+$process = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--module', "`"$module`"" -WorkingDirectory $startProject -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
 $null = $process.Handle # without this, ExitCode stays empty after the process ends
-$env:OML_DASHBOARD_DOWNLOAD_SECONDS = $null; $env:TEMP, $env:TMP = $savedTemp
+$env:OML_DASHBOARD_DOWNLOAD_SECONDS = $null; $env:TEMP, $env:TMP = $savedTemp; $env:OML_LOG = '0'; $env:OML_RECENT_PROJECTS = $recentSaved
 foreach ($name in $serverSaved.Keys) { [Environment]::SetEnvironmentVariable($name, $serverSaved[$name]) }
 try {
     $first = $null
@@ -189,7 +204,7 @@ try {
     Require ($code.folder -eq $codeProject -and @($code.programs).Count -eq 2 -and $code.programs[0].status -eq 'paused' -and $code.programs[0].pending[0].command -eq 'oml publish C:/Work/Orders.oml' -and
         $code.programs[0].calls -eq 2 -and $code.programs[1].status -eq 'completed' -and $code.programs[1].failed -eq 1) "code endpoint: $($code | ConvertTo-Json -Depth 5 -Compress)"
     $overview = Api 'overview'
-    Require ($overview.score.score -eq 88 -and $overview.score.change -eq 0 -and $overview.score.host -eq 'dev.example.com' -and $overview.log.enabled -eq $false -and $overview.server.configured) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
+    Require ($overview.score.score -eq 88 -and $overview.score.change -eq 0 -and $overview.score.host -eq 'dev.example.com' -and $overview.log.enabled -eq $true -and $overview.server.configured) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
     Write-Host 'ok   dashboard: platform server history, report, refusals and redaction; code-mode programs; Home overview'
 
     # Bad input is refused with a clear message, not run.
@@ -515,6 +530,53 @@ try {
     Remove-Item -LiteralPath $cfgDir -Recurse -Force
     Write-Host 'ok   dashboard: project settings (config show, set, host clean-up, locked, range and input refusals)'
 
+    # The project picker: the start project and the recent ones (a gone folder drops out); a change for a picked project
+    # lands in that project's file only; another folder is checked, and config init makes it a project.
+    $projects = Api 'projects'
+    $listed = @($projects.projects | ForEach-Object { $_.path })
+    Require ($projects.start -eq $startProject -and $projects.projects[0].from -eq 'start' -and $listed -contains $recentProject -and $listed -contains $codeProject -and
+        -not ($listed -match '-gone$') -and @($projects.projects | Where-Object path -eq $recentProject)[0].name -eq (Split-Path $recentProject -Leaf)) "projects: $($projects | ConvertTo-Json -Depth 4 -Compress)"
+    $startBefore = Get-Content -LiteralPath (Join-Path $startProject '.oml\oml-config.json') -Raw
+    $pickedSet = Api 'config/set' @{ dir = $recentProject; key = 'checks.browser'; value = 'off' }
+    Require ($pickedSet.code -eq 0 -and $pickedSet.output.file -eq (Join-Path $recentProject '.oml\oml-config.json') -and (Get-Content -LiteralPath $pickedSet.output.file -Raw | ConvertFrom-Json).checks.browser -eq $false -and
+        (Get-Content -LiteralPath (Join-Path $startProject '.oml\oml-config.json') -Raw) -eq $startBefore) "config set for a picked project: $($pickedSet | ConvertTo-Json -Depth 3 -Compress)"
+    $plain = Join-Path $Tmp "dash-$id-plain"; New-Item -ItemType Directory -Force $plain | Out-Null
+    $checked = Api 'projects/check' @{ dir = $plain }
+    Require ($checked.project -eq $false -and $checked.folder -eq $plain) "projects/check of a plain folder: $($checked | ConvertTo-Json -Compress)"
+    $inited = Api 'config/init' @{ dir = $plain }
+    Require ($inited.code -eq 0 -and (Test-Path -LiteralPath (Join-Path $plain '.oml\oml-config.json')) -and $inited.entry.path -eq $plain -and @((Api 'projects').projects.path) -contains $plain) "config init: $($inited | ConvertTo-Json -Depth 3 -Compress)"
+    Require ((Api 'projects/check' @{ dir = $recentProject }).entry.path -eq $recentProject) 'projects/check of a project'
+    Refused 'projects/check' @{ dir = (Join-Path $Tmp 'no-such-project') } 'projects/check of a missing folder'
+    # Presets: with the CLI commands, the list and a dry run that writes nothing; without them, a quiet "not available".
+    $presets = Api "config/presets?dir=$([uri]::EscapeDataString($recentProject))"
+    if ($presets.available) {
+        Require (@($presets.output.presets).Count -ge 4 -and $presets.output.presets[0].name) "config presets: $($presets | ConvertTo-Json -Depth 4 -Compress)"
+        $before = Get-Content -LiteralPath $pickedSet.output.file -Raw
+        $dry = Api 'config/preset' @{ dir = $recentProject; name = $presets.output.presets[0].name; dryRun = $true }
+        Require ($dry.code -eq 0 -and $dry.cli -like '*--dry-run' -and (Get-Content -LiteralPath $pickedSet.output.file -Raw) -eq $before) "config preset --dry-run: $($dry | ConvertTo-Json -Depth 4 -Compress)"
+    } else {
+        Require ($presets.available -eq $false -and $presets.output.error -match '^Unknown') "config presets without the CLI command: $($presets | ConvertTo-Json -Depth 3 -Compress)"
+        Require ((Api 'config/preset' @{ dir = $recentProject; name = 'careful'; dryRun = $true }).available -eq $false) 'config preset without the CLI command'
+    }
+    Refused 'config/preset' @{ dir = $recentProject; name = '--force' } 'config preset with an option as the name'
+    # Log clearing: by allow-list key only. The usage log and its .1 go; the file beside them and the memory stay.
+    $usageInfo = Api 'logs?log=usage'
+    Require (@($usageInfo.files).Count -eq 2 -and $usageInfo.files -contains $usageLog -and $usageInfo.files -contains "$usageLog.1") "logs?log=usage: $($usageInfo | ConvertTo-Json -Compress)"
+    $cleared = Api 'logs/clear' @{ log = 'usage' }
+    Require (@($cleared.deleted).Count -eq 2 -and -not (Test-Path -LiteralPath $usageLog) -and -not (Test-Path -LiteralPath "$usageLog.1") -and (Test-Path -LiteralPath (Join-Path $logFolder 'keep.txt')) -and
+        (Test-Path -LiteralPath $memoryLog)) "logs/clear usage: $($cleared | ConvertTo-Json -Compress)"
+    # Code mode: the finished program's log goes, the one that waits for an approval stays.
+    $codeCleared = Api 'logs/clear' @{ log = 'code'; dir = $codeProject }
+    $codeAfter = Api "code?dir=$([uri]::EscapeDataString($codeProject))"
+    Require (@($codeCleared.deleted).Count -eq 1 -and $codeCleared.kept -eq 1 -and @($codeAfter.programs).Count -eq 1 -and $codeAfter.programs[0].status -eq 'paused') "logs/clear code: $($codeCleared | ConvertTo-Json -Compress)"
+    foreach ($bad in @(@{ log = 'memory' }, @{ log = '..\usage' }, @{ log = $usageLog }, @{ log = 'staged' }, @{}, @{ log = 'code'; dir = $plain + '-unknown' })) { Refused 'logs/clear' $bad "logs/clear $($bad | ConvertTo-Json -Compress)" }
+    $unknownProject = Join-Path $Tmp "dash-$id-unknown"; New-Item -ItemType Directory -Force (Join-Path $unknownProject '.oml\codemode') | Out-Null
+    Set-Content -LiteralPath (Join-Path $unknownProject '.oml\codemode.json') -Value '{}' -Encoding utf8NoBOM
+    Refused 'logs/clear' @{ log = 'code'; dir = $unknownProject } 'logs/clear code of a project the dashboard does not know'
+    Refused 'logs?log=doc-cache' $null 'logs of a key not in the allow-list'
+    Require ((Test-Path -LiteralPath $memoryLog) -and (Test-Path -LiteralPath (Join-Path $executions 'ex_20261123T091502000001_a1b2.jsonl'))) 'log clearing removed data'
+    Write-Host 'ok   dashboard: project picker (start, recent, gone, another folder, init), settings of the picked project, presets or their quiet note, log clearing by allow-list only'
+
     # Timings, and a tree depth that is not a number.
     $timed = Api 'inspect' @{ path = $module; timings = $true }
     Require ($timed.code -eq 0 -and $timed.output.timings.total -gt 0 -and $timed.cli -like '*--timings') 'inspect with timings'
@@ -587,6 +649,12 @@ try {
         Require ($recipesDom -match '\[oml\] Small task' -and $recipesDom -match '\[oml\] Architect task') 'Recipe gallery: the prompt templates are missing'
         Require ($recipesDom -match 'Copy the Small task prompt' -and $recipesDom -match 'Copy the Architect prompt') 'Recipe gallery: template cards lack a Copy button'
         Require (-not ($recipesDom -match 'Copy prompt')) 'Recipe gallery: the per-recipe "Copy prompt" must be gone'
+        # Settings: the picker lists the start and a recent project and opens the start one; presets or their quiet note.
+        $configDom = Get-Content (Join-Path $Tmp 'dashboard-config-light.html') -Raw
+        Require ($configDom -match 'id="cfg-project"' -and $configDom -match [regex]::Escape("data-project=`"$startProject`"") -and $configDom -match [regex]::Escape("<option value=`"$recentProject`"") -and
+            $configDom -match 'data-presets="(on|off)"') "Settings page: picker, picked project or presets missing"
+        $activityDom = Get-Content (Join-Path $Tmp 'dashboard-activity-light.html') -Raw
+        Require ($activityDom -match 'data-log="usage"' -and $activityDom -match 'data-log="code"') 'Agent activity: a Clear button per log is missing'
         foreach ($theme in 'light', 'dark') {
             $promptDom = Get-Content (Join-Path $Tmp "dashboard-prompt-$theme.html") -Raw
             Require ($promptDom -match 'data-selftest="ok"') "Prompt self-test (working set API and prompt text) did not pass ($theme): $([regex]::Match($promptDom, 'Prompt self-test[^<]*').Value)"

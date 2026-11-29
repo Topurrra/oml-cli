@@ -5,6 +5,7 @@ import { onLeave } from '../core/lifecycle.js';
 import { store } from '../core/store.js';
 import { when } from '../core/chart.js';
 import { dataTable, section, iconButton } from '../core/table.js';
+import { clearLogButton } from '../core/logs.js';
 
 const STATUS = { completed: ['ok', 'Done'], paused: ['warn', 'Waits for you'], running: ['', 'Running'], error: ['fail', 'Failed'], unknown: ['', 'Unknown'] };
 const time = ms => ms === undefined || ms === null ? '' : ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms';
@@ -64,7 +65,7 @@ export default {
     };
     const showCode = iconButton('refresh', 'Read the programs again', () => loadCode(showCode), { small: true });
     dir.addEventListener('keydown', e => { if (e.key === 'Enter') loadCode(showCode); });
-    add(codeSection.head, showCode);
+    add(codeSection.head, showCode, clearLogButton('code', 'Clear the logs of finished programs', () => dir.value.trim(), () => loadCode(showCode)));
     add(codeSection.body, h('div', { class: 'field' }, h('label', { for: 'code-dir', class: 'sr-only' }, 'Project folder'), dir), waiting, programs.el, codeOut);
 
     if (!first.enabled) {
@@ -84,7 +85,7 @@ export default {
       live = !live; store.set('activity-live', live); liveButton.setAttribute('aria-pressed', String(live));
     }, { small: true });
     liveButton.setAttribute('aria-pressed', String(live));
-    add(commandsSection.head, liveButton);
+    add(commandsSection.head, liveButton, clearLogButton('usage', 'Clear the usage log', null, async () => { draw(await api('log')); await loadSummary(); }));
     const commands = dataTable({
       caption: 'Latest commands', empty: 'No commands yet.', searchPlaceholder: 'Search commands, modules, problems',
       columns: [

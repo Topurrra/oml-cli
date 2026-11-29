@@ -22,6 +22,9 @@ static partial class Dashboard
     const long MaxBody = 200L * 1024 * 1024; // per request, uploads included
     static string key = "";
     static int port;
+    // A person started this dashboard at their terminal (ProjectConfig.PersonAtTerminal): only then may its Settings page
+    // turn a commands.* setting back on (PersonConfig). A dashboard an agent started reads its key from the output.
+    static bool startedByPerson;
     static readonly ManualResetEventSlim Stopping = new();
 
     public static int Run(string[] args)
@@ -51,6 +54,7 @@ static partial class Dashboard
         }
 
         key = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        startedByPerson = ProjectConfig.PersonAtTerminal();
         HttpListener listener;
         try { listener = Listen(requested); }
         catch (HttpListenerException e)

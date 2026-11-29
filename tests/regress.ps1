@@ -43,6 +43,8 @@ foreach ($child in @(Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.
 $base = Join-Path $tmp "base"; New-Item -ItemType Directory -Force $base | Out-Null
 $env:TEMP = $tmp; $env:TMP = $tmp
 $env:OML_LOG = '0' # the suite must not write to a person's usage log (it is on by default)
+# Nor add its temporary projects (oml create, the dashboard) to the person's recent projects (src/Project/RecentProjects.cs).
+$env:OML_RECENT_PROJECTS = Join-Path $tmp 'recent-projects.json'
 # Every unit runs its commands cold, as they always did: what a unit checks (timing phases, the self-test record, process
 # and file behavior) is the behavior of a fresh oml process, and no unit then depends on which other units keep a warm
 # worker busy. warm-check turns warm workers on for its own commands and compares them with cold runs byte for byte.
@@ -447,6 +449,14 @@ Unit 'memory-check' {
 Unit 'create-check' {
   try { & (Join-Path $tests 'create-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL create checks: $_" }
+}
+Unit 'config-check' {
+  try { & (Join-Path $tests 'config-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL config checks: $_" }
+}
+Unit 'gate-check' {
+  try { & (Join-Path $tests 'gate-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL gate checks: $_" }
 }
 Unit 'prompt-check' {
   try { & (Join-Path $tests 'prompt-check.ps1') -Oml $oml -Tmp $tmp }

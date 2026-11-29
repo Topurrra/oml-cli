@@ -13,7 +13,7 @@ Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` l
 - Keep extra files to a minimum: one change spec and one staged output. Do not leave copies of modules behind; keep the backups oml makes (`.bak`).
 - Never overwrite the source. Run `apply` to a separate, new staged file for each attempt.
 - Before `install`, `publish`, `references`, `lifetime deploy|tag|abort|continue`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
-- Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused: name the manual step instead.
+- Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused however it is called: name the manual step instead, and never turn it on or edit the file yourself.
 - Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. Show candidates and parameters. Ask the user which to use, even for one match. Use its approved `Module.Name`.
 - Read `saved`, `problems`, `newErrors`, `reopenNewErrors`, `warnings`, and `newWarnings`. Warnings can mean a wrong model. Each entry may carry a `hint`: the fix. Never install a failed result.
 - Do not retry an unchanged spec. Use the reported failure to change it first.

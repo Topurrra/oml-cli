@@ -33,7 +33,8 @@ static partial class ServerApi
     // In a folder that oml server pull --app (or check, or review --keep) filled: which module version each file is.
     const string ManifestName = "oml-server.json";
 
-    public static int Run(string[] args) => Guarded(ctx =>
+    // commands.server off: refused here too, whichever route called (ProjectConfig.Gate).
+    public static int Run(string[] args) => ProjectConfig.Refuse(["server", .. args]) ?? Guarded(ctx =>
     {
         var (verb, module, options) = Parse(args);
         string? One(string option) => options.TryGetValue(option, out var values) ? values[0] : null;

@@ -41,3 +41,10 @@ oml was updated. Do not change any module in this session.
   `Parse.Current.<Column>`. There is no `.Result`.
 - Note: oml 2.2.2: a block instance's input is set with `setArgs` by its name, never `set` on `Argument[n]`. After a
   delete or insert in one spec, later widget paths may have moved: write them as the module is then.
+- Note: oml 2.2.2: follow each command's `next`. When the project profile turns `autoApprove.install` (or publish,
+  references) on, that is the user's yes in advance: run the step without asking and report it. `oml config` starts with
+  a short summary of what runs without asking.
+- Note: oml 2.2.2: a command the project turned off (`commands.*`, now also `commands.server` for `oml server` and
+  `review --server`) is refused however it is called, `--no-profile` too. Tell the user the step to do in Service Studio,
+  LifeTime or the environment. Never turn a `commands.*` setting on or edit `.oml/oml-config.json` yourself: only the
+  user does that.

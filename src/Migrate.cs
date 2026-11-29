@@ -20,6 +20,7 @@ static partial class Migrate
 
     public static int Run(string[] args)
     {
+        if (ProjectConfig.Refuse(["migrate", .. args]) is { } refused) return refused;   // commands.migrate (ProjectConfig.Gate)
         if (args.Length == 0 || args[0] is "--help" or "-h") { Console.WriteLine(CliUsage.For("migrate")); return args.Length == 0 ? 2 : 0; }
         try
         {

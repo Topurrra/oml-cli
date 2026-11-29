@@ -221,7 +221,7 @@ static partial class ServerApi
     }
 
     // `oml review --server <Module> <v1> <v2> [--keep <folder>] [review options]`: args without "review".
-    public static int Review(string[] args) => Guarded(ctx =>
+    public static int Review(string[] args) => ProjectConfig.Refuse(["review", "--server", .. args]) ?? Guarded(ctx =>
     {
         string? module = null;
         var versions = new List<string>();

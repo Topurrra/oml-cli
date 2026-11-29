@@ -7,7 +7,9 @@ Keep a Changelog style: one section per release, newest first.
 Flows drawn the way developers draw them, and bug fixes found during the 3.0.0 work: flow edits that failed or changed
 the wrong thing, Traditional Web specs that built something else, a spec check that passed what apply refuses, a stale
 module read, and output that changed from one run to the next. Also: requirement documents read as Markdown, flows
-redrawn with one command, and a prompt that tells an agent what is new after an update.
+redrawn with one command, a prompt that tells an agent what is new after an update, settings that are easier to set
+(work-style presets, a dashboard Settings page for any project), and commands a project turns off that stay off however
+an agent calls them.
 
 ### Added
 
@@ -26,6 +28,21 @@ redrawn with one command, and a prompt that tells an agent what is new after an 
 - **`PromptAfterUpdate.md`:** after an update, the prompt that makes an agent learn what is new in each version and save
   it to the project's oml memory; `FirstPrompt.md` now also has the agent read the project's requirement documents.
   `AGENTS.md` names `oml tidy`, `oml doc read` and document search, for agents that skip the command reference.
+- **Work-style presets:** `oml config presets` lists them and says which one the project matches; `oml config preset
+  <name> [--dry-run]` sets it. `careful` (the defaults: a staged copy, ask before every gated step), `solo` (change the
+  module itself, install without asking), `devfast` (solo, plus publish and reference refresh without asking: a personal
+  DEV) and `readonly` (install, publish, references and LifeTime turned off). They set only `autoApprove.*` and
+  `commands.install`, `publish`, `references` and `lifetime`; a locked setting stays. The menu's settings screen lists
+  them first.
+- **`commands.server`** (default on) turns off `oml server` and `review --server`, like the other `commands.*`.
+- **The dashboard's Settings page works on any project:** pick the folder the dashboard started in, a recent project
+  (kept by `oml create` and the dashboard in `%LOCALAPPDATA%\oml-cli\projects.json`, the newest 20; a folder that is
+  gone drops out) or another folder (checked, with `oml config init` when it has no profile). Every change is written to
+  that project's `.oml/oml-config.json` and shown back. The page starts with the plain summary and has the presets, with
+  a preview of what a preset changes before it is applied.
+- **Clear buttons for the dashboard's logs:** the agent activity page clears the usage log and the logs of finished
+  `oml code` programs, after a confirmation that names the files. Only oml's own logs, by a fixed list; never the
+  project memory, staged-output records or caches.
 
 ### Changed
 
@@ -34,8 +51,9 @@ redrawn with one command, and a prompt that tells an agent what is new after an 
   (`helpers.oml.read(["inspect", "A.oml"])`). A value inside a program may be up to 64 MB (was 1 MB: a large module's
   `inspect` did not fit), and a failed program that holds a big value keeps its error message. What reaches the agent
   stays cut at 24,000 characters, with the command that reads the rest, and an agent still cannot approve its own gated
-  call. All three are set in `.oml/codemode.json` (`limits.max_value_bytes`, `limits.max_result_chars`,
-  `approval.require_terminal`), which wins over the generated config. `--arg name=value` gives a typed value when the
+  call. All three are settings of the project profile (`oml config set code.maxValueBytes`, `code.maxResultChars`,
+  `code.requireTerminal`; turning the last off warns that agents can then approve their own gated calls), and
+  `.oml/codemode.json` (`limits.max_value_bytes`, `limits.max_result_chars`, `approval.require_terminal`) still wins. `--arg name=value` gives a typed value when the
   value is JSON (`n=40` is a number); `--arg-text` keeps any value as text, `--arg-json` asks for JSON. Detached runs
   (`--detach`) now get the same oml handling as foreground runs.
 - **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
@@ -68,6 +86,17 @@ redrawn with one command, and a prompt that tells an agent what is new after an 
   records, Dropdown labels and values, and the theme styling every screen. Five claims of OutSystems' official skill
   did not hold on this build (characters lost after the Theme Editor block, `mapTo` for charts, the anonymous-access
   warning on Login, the Upload default image, Pagination's `NewStartIndex`) and are not taught.
+- **A command the project turned off is refused however it is called.** `--no-profile` no longer runs it (it still skips
+  the `checks.*` and `ui.*` limits), and the same gate now refuses it through `oml mcp`, `oml code` (the gated call is
+  denied at once instead of waiting for an approval), `oml batch` steps, warm workers, the dashboard and the menu. The
+  refusal is `{error, setting, next}`: the setting and the file, and to do the step in Service Studio, LifeTime or the
+  environment's own pages, or ask the user. A profile that cannot be read refuses these commands until it is fixed.
+  Only the user turns one on again: `oml config set` or `preset` from an agent (output not a terminal, an agent session
+  variable, `oml mcp` or `oml code`) is refused; at a terminal oml asks to type `on`; in the dashboard it works only when
+  a person started the dashboard. `oml hooks` refuses an agent's edit, write or shell write of `.oml/oml-config.json`.
+  Next steps no longer tell the user to add `--no-profile`.
+- **`oml config` starts with a plain summary:** three or four lines on how the next change is made: how apply writes,
+  and whether install, publish, references and deletes are asked, run without asking or the user's step.
 - **Service Studio client:** a reference row is never taken for an open module; a publish that Service Studio blocks
   says not to retry and to ask the user to allow it; a live read retries once when the open module's file is not there
   yet.

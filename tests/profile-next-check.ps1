@@ -66,7 +66,7 @@ try {
   # 5. commands.install off: a staged apply leaves the install to the user, with the command.
   & $Oml config set commands.install off | Out-Null
   $r = Oml-Json @('apply', $m, 'c.json', (Join-Path $Tmp 's5.oml'))
-  Require ($r.Code -eq 0 -and $r.Json.next -match 'the user installs \(project profile: commands\.install is off\)' -and $r.Json.next -match '--no-profile\.' -and $null -eq $r.Json.profile) "install turned off: $($r.Text)"
+  Require ($r.Code -eq 0 -and $r.Json.next -match 'the user installs \(project profile: commands\.install is off\)' -and $r.Json.next -match 'only the user does: oml config set commands\.install on' -and $r.Json.next -notmatch '--no-profile' -and $null -eq $r.Json.profile) "install turned off: $($r.Text)"
   Write-Host 'ok   staged apply, commands.install off: the user installs'
 }
 finally { Pop-Location }

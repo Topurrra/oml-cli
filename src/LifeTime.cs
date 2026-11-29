@@ -16,6 +16,8 @@ static class LifeTime
     // runCore runs one Core command (for `download --extract`: `app extract`); null when Core is not available here.
     public static int Run(string[] args, Func<string[], int>? runCore = null)
     {
+        // commands.lifetime off: refused here too, whichever route called (ProjectConfig.Gate).
+        if (ProjectConfig.Refuse(["lifetime", .. args]) is { } refused) return refused;
         string? token = Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN");
         string? deploymentKey = null;
         void Emit(object value, bool progress = false)
@@ -206,6 +208,8 @@ static class LifeTime
     // Runs before loading Core. Only this invocation owns the temporary package folder.
     public static int Architecture(string[] args, Func<string[], int> runCore)
     {
+        // --team downloads through LifeTime: commands.lifetime off refuses it here too, whichever route called (ProjectConfig.Gate).
+        if (ProjectConfig.Refuse([args.FirstOrDefault(a => a is "check" or "architecture") ?? "architecture", "--team"]) is { } refused) return refused;
         string? folder = null;
         var token = Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN");
         int Unavailable(string reason)

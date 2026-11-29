@@ -14,8 +14,11 @@ internal static class Prompt
         if (Console.IsInputRedirected || Console.IsOutputRedirected) return false;
         if (string.Equals(Environment.GetEnvironmentVariable("OML_OUTPUT")?.Trim(), "json", StringComparison.OrdinalIgnoreCase)) return false;
         if (Environment.GetEnvironmentVariable("OML_MENU")?.Trim().ToLowerInvariant() is "0" or "off" or "false" or "no") return false;
-        return !AgentVariables.Any(v => Environment.GetEnvironmentVariable(v) is { Length: > 0 });
+        return !AgentSession();
     }
+
+    // An agent session or CI variable is set (an agent's shell, a script in CI).
+    internal static bool AgentSession() => AgentVariables.Any(v => Environment.GetEnvironmentVariable(v) is { Length: > 0 });
 
     // One line of text; Enter keeps `keep`. Null when the input ended (the person stopped).
     internal static string? Ask(string question, string keep = "")

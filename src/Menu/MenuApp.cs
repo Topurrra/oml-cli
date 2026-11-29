@@ -228,9 +228,16 @@ internal static class MenuApp
         {
             var v = ProjectConfig.Load(root);
             if (v.Error is not null) { s.Clear(); s.Confirm("Project settings", [v.Error, "Fix or remove the file first."], "Enter or Esc goes back"); return; }
-            var items = ProjectConfig.Settings.Select(x => new Item(x.Key, x.About, x, MenuModel.Show(x, v.Get(x.Key)) + (x.Locked ? " (locked)" : ""), Dim: x.Locked)).ToList();
+            var items = ProjectConfig.Presets.Select(p => new Item("work style: " + p.Name, p.Summary, p, ProjectConfig.CurrentPreset(v) == p.Name ? "current" : "")).ToList();
+            items.AddRange(ProjectConfig.Settings.Select(x => new Item(x.Key, x.About, x, MenuModel.Show(x, v.Get(x.Key)) + (x.Locked ? " (locked)" : ""), Dim: x.Locked)));
             var hint = "Space or Enter changes it, and saves   type to filter   Esc goes back";
             if (s.Pick("Project settings: " + file, items, st, hint, status, bad, space: true) is not { } picked) return;
+            if (picked.Item.Tag is ProjectConfig.Preset preset)
+            {
+                var (problem, changed, _, _) = ProjectConfig.ApplyPreset(root, preset, false);
+                (status, bad) = problem is not null ? (problem, true) : ($"Saved: work style {preset.Name} ({changed.Count} settings changed)", false);
+                continue;
+            }
             (status, bad) = Edit(s, root, (ProjectConfig.Setting)picked.Item.Tag!, v);
         }
     }
@@ -253,6 +260,6 @@ internal static class MenuApp
             text = typed;
         }
         var (problem, _, value, _) = ProjectConfig.Change(root, set, text);
-        return problem is not null ? (problem, true) : ($"Saved: {set.Key} = {MenuModel.Show(set, value)} (.oml/oml-config.json)", false);
+        return problem is not null ? (problem, true) : ($"Saved: {set.Key} = {MenuModel.Show(set, value)} (.oml/oml-config.json)" + (ProjectConfig.Warning(set, value) is { } warning ? ". " + warning : ""), false);
     }
 }

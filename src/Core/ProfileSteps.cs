@@ -23,7 +23,7 @@ static class ProfileSteps
     internal static string Install(string command) => Of("install", "OML_AUTO_APPROVE_INSTALL") switch
     {
         Mode.Now => $"then install without asking: {command} (project profile: autoApprove.install).",
-        Mode.User => $"the user installs (project profile: commands.install is off): tell them the command, {command} --no-profile.",
+        Mode.User => $"the user installs (project profile: commands.install is off): tell them the command, {command}, for after they turn it on (only the user does: oml config set commands.install on).",
         _ => "ask before " + (command.Contains("--batch") ? "oml install --batch." : "oml install."),
     };
 
@@ -57,6 +57,29 @@ static class ProfileSteps
         Environment.GetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL") == "1"
             ? $"autoApprove.install is on: next time run oml apply {module} {specs} without a staged path; it backs up, changes and checks the module in one step."
             : null;
+
+    // The plain summary `oml config` starts with: what the next change will do, in four lines. `on` answers a setting key
+    // (autoApprove.*, commands.*) with true or false; the words are the ones the next steps above use.
+    internal static string[] Summary(Func<string, bool> on)
+    {
+        bool inPlace = on("autoApprove.install") && on("commands.install");
+        string Say(string command, string approve)
+        {
+            if (!on("commands." + command)) return $"the user's step (commands.{command} is off)";
+            return on(approve) ? "no question (autoApprove." + approve.Split('.')[1] + ")" : "ask first";
+        }
+        var apply = inPlace ? "Apply changes the module itself after a backup, with no staged copy" : "Apply writes a staged copy; the module changes only at install";
+        apply += on("autoApprove.apply") ? "; agents run it without asking." : "; agents show the spec and ask before each apply.";
+        var install = inPlace ? "Install: part of apply, no question."
+            : "Install: " + (on("commands.install") ? "agents ask first." : "the user's step (commands.install is off).");
+        return
+        [
+            apply,
+            install,
+            $"Publish: {Say("publish", "autoApprove.publish")}. References: {Say("references", "autoApprove.references")}. LifeTime steps: {Say("lifetime", "autoApprove.deploy")}.",
+            $"Deleting an existing element: {(on("autoApprove.deletes") ? "no question" : "ask first")}. Changing or deleting data: {(on("autoApprove.dataDeletion") ? "no question" : "ask first")}.",
+        ];
+    }
 
     // `oml profile-steps-test`: each sentence under each profile, with the variables set here and restored after.
     internal static string SelfTest()
@@ -95,7 +118,7 @@ static class ProfileSteps
 
             // A command turned off wins over its autoApprove setting.
             Set("install,publish,references,lifetime", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES", "OML_AUTO_APPROVE_DEPLOY");
-            Expect("install off", Install("oml install S.oml M.oml"), "the user installs (project profile: commands.install is off): tell them the command, oml install S.oml M.oml --no-profile.");
+            Expect("install off", Install("oml install S.oml M.oml"), "the user installs (project profile: commands.install is off): tell them the command, oml install S.oml M.oml, for after they turn it on (only the user does: oml config set commands.install on).");
             Expect("publish off", Publish("M"), "The user publishes M in Service Studio (project profile: commands.publish is off).");
             Expect("references off", References("C"), "The user refreshes references in Service Studio (project profile: commands.references is off).");
             Expect("lifetime off", LifeTime("continue K"), "The user does this step in LifeTime (project profile: commands.lifetime is off).");

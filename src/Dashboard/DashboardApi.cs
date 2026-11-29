@@ -10,7 +10,8 @@ namespace OmlCli;
 
 // The dashboard's API: one handler per action of the page. Each builds the arguments of a normal oml command from checked
 // input and runs it through Dashboard.Oml. Read-only by design: no install, publish, references, apply, or LifeTime write
-// (tag, deploy, abort, continue) is reachable from here. The platform server endpoints (DashboardServer.cs) only read. To add an endpoint, add a case to Api and a handler below.
+// (tag, deploy, abort, continue) is reachable from here. It writes only the picked project's settings and clears oml's own
+// allow-listed logs (DashboardSettings.cs). The platform server endpoints (DashboardServer.cs) only read. To add an endpoint, add a case to Api and a handler below.
 static partial class Dashboard
 {
     internal sealed record Reply(int Status, JsonNode Body);
@@ -75,6 +76,13 @@ static partial class Dashboard
                 (false, "server/review") => await ServerReview(Body()),
                 (true, "config") => await ConfigShow(request.QueryString["dir"]),
                 (false, "config/set") => await ConfigSet(Body()),
+                (false, "config/init") => await ConfigInit(Body()),
+                (true, "config/presets") => await ConfigPresets(request.QueryString["dir"]),
+                (false, "config/preset") => await ConfigPreset(Body()),
+                (true, "projects") => Projects(),
+                (false, "projects/check") => ProjectCheck(Body()),
+                (true, "logs") => LogInfo(request.QueryString["log"], request.QueryString["dir"] is { Length: > 0 } logDir ? logDir : null),
+                (false, "logs/clear") => LogClear(Body()),
                 (true, "code") => CodePrograms(request.QueryString["dir"] is { Length: > 0 } dir ? dir : null),
                 (true, "evolve") => await Evolve("show", request.QueryString["dir"]),
                 (true, "evolve/report") => await Evolve("report", request.QueryString["dir"]),
@@ -689,6 +697,7 @@ static partial class Dashboard
     // ---- the project settings (.oml/oml-config.json) ----
     // `oml config show` and `oml config set`: the only settings file the dashboard writes, one key at a time, with the
     // checks of oml config itself (unknown keys, kinds, ranges, locked settings). Never a login or a token: none is a setting.
+    // The page passes the picked project as --dir (DashboardSettings.cs: the picker, init and presets).
 
     static string? ProjectDir(string? dir)
     {
@@ -703,8 +712,14 @@ static partial class Dashboard
     static async Task<Reply> ConfigShow(string? dir)
     {
         var args = new List<string> { "config", "show" };
-        if (ProjectDir(dir) is { } d) args.AddRange(["--dir", d]);
-        return Wrap(await Oml([.. args]), new JsonObject { ["folder"] = ProjectDir(dir) ?? Environment.CurrentDirectory });
+        var folder = ProjectDir(dir);
+        if (folder is not null) args.AddRange(["--dir", folder]);
+        var shown = await Oml([.. args]);
+        Opened(folder);
+        // The plain summary lines of `oml config` (an oml that has them puts them first in its output).
+        var profile = await Oml(folder is null ? ["config"] : ["config", "--dir", folder]);
+        var summary = (profile.Output as JsonObject)?["summary"] is JsonArray lines ? lines.DeepClone() : null;
+        return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory, ["summary"] = summary });
     }
 
     static async Task<Reply> ConfigSet(JsonObject body)
@@ -715,9 +730,19 @@ static partial class Dashboard
         if (value.Length > 500 || value.Any(char.IsControl)) throw new BadInput("The value is longer than 500 characters or has a control character.");
         if (value.StartsWith("--")) throw new BadInput("A value cannot start with --.");
         var args = new List<string> { "config", "set", key, value };
-        if (ProjectDir(Str(body, "dir")) is { } d) args.AddRange(["--dir", d]);
-        return Wrap(await Oml([.. args]));
+        var folder = ProjectDir(Str(body, "dir"));
+        if (folder is not null) args.AddRange(["--dir", folder]);
+        var r = await PersonConfig(args);
+        if (r.Code == 0) Opened(folder);
+        return Wrap(r);
     }
+
+    // `oml config set` and `oml config preset` from the Settings page are a person's clicks, so they may turn a
+    // commands.* setting back on, which an agent may not (ProjectConfig.TurnOnRefusal). The proof is
+    // ProjectConfig.DashboardToken: made in this process and never printed, so an oml started anywhere else cannot have
+    // it, and only a dashboard a person started passes it (startedByPerson). The command line shown on the page leaves it out.
+    static async Task<Result> PersonConfig(List<string> args) =>
+        (await Oml(startedByPerson ? [.. args, "--from-dashboard", ProjectConfig.DashboardToken] : [.. args])) with { Cli = CliText(args) };
 
     // ---- agent activity ----
 

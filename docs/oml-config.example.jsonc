@@ -79,7 +79,9 @@
     // oml studio may drive Service Studio (open, close, tabs, focus). Off: it is refused.
     "studio": true,
     // oml migrate may run. Off: it is refused.
-    "migrate": true
+    "migrate": true,
+    // oml server may run (modules, versions, pull, check, review --server). Off: it is refused; the user does it in Service Studio or the environment's own pages.
+    "server": true
   },
 
   "apply": {
@@ -130,7 +132,13 @@
 
   "code": {
     // Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch.
-    "use": true
+    "use": true,
+    // oml code: the most characters of a program's result that reach the agent (limits.max_result_chars). .oml/codemode.json wins over it. A whole number from 1000 to 1000000.
+    "maxResultChars": 24000,
+    // oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it. A whole number from 1048576 to 1073741824.
+    "maxValueBytes": 67108864,
+    // oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json wins over it.
+    "requireTerminal": true
   },
 
   "memory": {

@@ -1,0 +1,119 @@
+# oml config made comfortable: work-style presets (list, apply, current, --dry-run, a refused name), the plain summary that
+# starts `oml config`, and the code.* settings that reach .oml/codemode/config.json (.oml/codemode.json still wins).
+# Throws on the first failure.
+param([string]$Oml, [string]$Tmp)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib.ps1')
+$Tmp = New-TestFolder $Tmp 'config'
+$savedLog = $env:OML_LOG
+try {
+  function Require($condition, $message) { if (-not $condition) { throw "config: $message" } }
+  $env:OML_LOG = '0'
+  function Fresh([string]$name) { $d = Join-Path $Tmp $name; New-Item -ItemType Directory -Force (Join-Path $d '.oml') | Out-Null; '{}' | Set-Content (Join-Path $d '.oml\oml-config.json') -Encoding utf8NoBOM; $d }
+  function Run([string]$dir, [string[]]$a) {
+    $all = & $Oml @a --dir $dir 2>&1; $exit = $LASTEXITCODE
+    $o = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Out-String)
+    $e = (@($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) | Out-String)
+    [pscustomobject]@{ Exit = $exit; Text = $o + $e; Json = try { $o | ConvertFrom-Json } catch { $null } }
+  }
+
+  # 1. The list: four presets with name, title, summary and set; every preset names the same keys; current is careful for {}.
+  $p1 = Fresh 'p1'
+  $r = Run $p1 @('config', 'presets')
+  Require ($r.Exit -eq 0 -and (@($r.Json.presets.name) -join ',') -eq 'careful,solo,devfast,readonly') "presets: $($r.Text)"
+  Require ($r.Json.current -eq 'careful') "current of an empty project: $($r.Json.current)"
+  foreach ($p in $r.Json.presets) {
+    Require ($p.title -and $p.summary -and @($p.set.PSObject.Properties).Count -eq 11) "preset $($p.name) shape"
+    Require (-not (@($p.set.PSObject.Properties.Name) -match '^(ui|checks)\.|^author$')) "preset $($p.name) touches ui, checks or author"
+  }
+  $keys = @($r.Json.presets[0].set.PSObject.Properties.Name)
+  Require (@($r.Json.presets | Where-Object { (@($_.set.PSObject.Properties.Name) -join ',') -ne ($keys -join ',') }).Count -eq 0) 'every preset names the same keys'
+  Write-Host 'ok   config: presets list'
+
+  # 2. Each preset applied to a fresh project: the keys in the file, current = it, other settings untouched.
+  foreach ($name in 'solo', 'devfast', 'readonly', 'careful') {
+    $d = Fresh "apply-$name"
+    & $Oml config set author "Test Author" --dir $d | Out-Null
+    & $Oml config set ui.targets desktop --dir $d | Out-Null
+    $r = Run $d @('config', 'preset', $name)
+    Require ($r.Exit -eq 0 -and $r.Json.preset -eq $name -and @($r.Json.locked).Count -eq 0) "preset $name : $($r.Text)"
+    Require (@($r.Json.set.PSObject.Properties).Count + @($r.Json.unchanged).Count -eq 11) "preset $name set + unchanged: $($r.Text)"
+    $cur = Run $d @('config', 'presets')
+    Require ($cur.Json.current -eq $name) "current after $name is '$($cur.Json.current)'"
+    $file = Get-Content (Join-Path $d '.oml\oml-config.json') -Raw | ConvertFrom-Json
+    Require ($file.author -eq 'Test Author' -and ($file.ui.targets -join ',') -eq 'desktop') "preset $name left author or ui.targets alone"
+    $want = $cur.Json.presets | Where-Object { $_.name -eq $name }
+    foreach ($kv in $want.set.PSObject.Properties) {
+      $group, $leaf = $kv.Name -split '\.', 2
+      Require ([string]($file.$group.$leaf).ToString().ToLower() -eq $kv.Value) "preset $name : $($kv.Name) is $($file.$group.$leaf), expected $($kv.Value)"
+    }
+  }
+  # Once more: nothing changes.
+  $r = Run (Join-Path $Tmp 'apply-careful') @('config', 'preset', 'careful')
+  Require (@($r.Json.set.PSObject.Properties).Count -eq 0 -and @($r.Json.unchanged).Count -eq 11) "same preset twice: $($r.Text)"
+  # One key changed by hand: no preset is current.
+  $d = Join-Path $Tmp 'apply-solo'; & $Oml config set autoApprove.publish on --dir $d | Out-Null
+  Require ((Run $d @('config', 'presets')).Json.current -eq $null) 'a hand-changed key leaves no current preset'
+  Write-Host 'ok   config: each preset applies and is current; other settings untouched'
+
+  # 3. --dry-run writes nothing, not even the file; it still names what would change.
+  $dry = Join-Path $Tmp 'dry'; New-Item -ItemType Directory -Force $dry | Out-Null
+  $r = Run $dry @('config', 'preset', 'devfast', '--dry-run')
+  Require ($r.Exit -eq 0 -and $r.Json.set.'autoApprove.publish' -eq 'true' -and -not (Test-Path (Join-Path $dry '.oml'))) "dry run: $($r.Text)"
+  $d = Fresh 'dry2'; $before = Get-Content (Join-Path $d '.oml\oml-config.json') -Raw
+  Run $d @('config', 'preset', 'readonly', '--dry-run') | Out-Null
+  Require ((Get-Content (Join-Path $d '.oml\oml-config.json') -Raw) -eq $before) 'dry run changed the file'
+  Write-Host 'ok   config: --dry-run writes nothing'
+
+  # 4. An unknown name exits 2 and lists the names; no name exits 2.
+  $r = Run $p1 @('config', 'preset', 'nope')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match 'careful, solo, devfast, readonly') "unknown preset: $($r.Text)"
+  $r = Run $p1 @('config', 'preset')
+  Require ($r.Exit -eq 2) "preset without a name: exit $($r.Exit)"
+  Write-Host 'ok   config: unknown preset refused'
+
+  # 5. The summary: four lines first, the profile after; careful and solo differ in apply and install.
+  $c = Fresh 'sum'
+  & $Oml config preset careful --dir $c | Out-Null
+  $careful = (Run $c @('config')).Json
+  Require (@($careful.summary).Count -eq 4 -and $careful.PSObject.Properties.Name[0] -eq 'summary' -and @($careful.profile).Count -ge 1) "summary shape: $($careful | ConvertTo-Json -Compress)"
+  Require ($careful.summary[0] -match 'staged copy' -and $careful.summary[1] -match 'ask first' -and $careful.summary[2] -match 'Publish: ask first') "careful summary: $($careful.summary -join ' | ')"
+  & $Oml config preset solo --dir $c | Out-Null
+  $solo = (Run $c @('config')).Json
+  Require ($solo.summary[0] -match 'module itself after a backup' -and $solo.summary[1] -match 'no question' -and $solo.summary[2] -match 'Publish: ask first') "solo summary: $($solo.summary -join ' | ')"
+  & $Oml config preset devfast --dir $c | Out-Null
+  Require (((Run $c @('config')).Json.summary[2]) -match 'Publish: no question .*References: no question .*LifeTime steps: ask first') 'devfast summary'
+  & $Oml config preset readonly --dir $c | Out-Null
+  $ro = (Run $c @('config')).Json
+  Require ($ro.summary[0] -match 'ask before each apply' -and $ro.summary[1] -match 'the user''s step' -and $ro.summary[2] -match 'Publish: the user''s step') "readonly summary: $($ro.summary -join ' | ')"
+  Write-Host 'ok   config: the summary follows the profile'
+
+  # 6. code.* settings: set and warn; they reach .oml/codemode/config.json; .oml/codemode.json wins.
+  $set = Run $c @('config', 'set', 'code.requireTerminal', 'off')
+  Require ($set.Exit -eq 0 -and $set.Text -match 'approve their own gated calls' -and $set.Json.warning) "requireTerminal off warns: $($set.Text)"
+  $set = Run $c @('config', 'set', 'code.maxResultChars', '5000')
+  Require ($set.Exit -eq 0 -and -not $set.Json.warning) 'maxResultChars set'
+  Require ((Run $c @('config', 'set', 'code.maxResultChars', '5')).Exit -eq 2) 'maxResultChars below the minimum is refused'
+  Run $c @('config', 'set', 'code.maxValueBytes', '3000000') | Out-Null
+  $shown = (Run $c @('config', 'show')).Json.settings | Where-Object { $_.key -like 'code.*' }
+  Require (@($shown).Count -eq 4) 'config show lists the code.* keys'
+  $python = $null
+  foreach ($cand in @(@('py', '-3'), @('python'), @('python3'))) {
+    try { $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1); $a = & $exe @rest -I -c "import sys; print(sys.version_info >= (3, 9))" 2>$null; if ($LASTEXITCODE -eq 0 -and $a -eq 'True') { $python = $exe; break } } catch { }
+  }
+  if (-not $python -and -not $env:OML_PYTHON) { Write-Host 'skip config: no Python 3.9 or newer, so the code.* keys were not followed into .oml/codemode/config.json' }
+  else {
+    Push-Location $c
+    try {
+      $j = (& $Oml code config --json | Out-String) | ConvertFrom-Json
+      Require ($j.limits.max_result_chars -eq 5000 -and $j.limits.max_value_bytes -eq 3000000 -and $j.approval.require_terminal -eq $false) "code.* in the generated config: $($j.limits | ConvertTo-Json -Compress) $($j.approval | ConvertTo-Json -Compress)"
+      $written = Get-Content (Join-Path $c '.oml\codemode\config.json') -Raw | ConvertFrom-Json
+      Require ($written.limits.max_result_chars -eq 5000 -and $written.approval.require_terminal -eq $false) 'generated file'
+      # .oml/codemode.json wins over oml config.
+      '{"limits": {"max_result_chars": 700}, "approval": {"require_terminal": true}}' | Set-Content (Join-Path $c '.oml\codemode.json') -Encoding utf8NoBOM
+      $j = (& $Oml code config --json | Out-String) | ConvertFrom-Json
+      Require ($j.limits.max_result_chars -eq 700 -and $j.limits.max_value_bytes -eq 3000000 -and $j.approval.require_terminal -eq $true) "codemode.json wins: $($j.limits | ConvertTo-Json -Compress)"
+    } finally { Pop-Location }
+  }
+  Write-Host 'ok   config: code.* keys reach the code mode config, and .oml/codemode.json wins'
+} finally { $env:OML_LOG = $savedLog }

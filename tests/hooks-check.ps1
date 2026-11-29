@@ -130,7 +130,12 @@ try {
   $x = (& $Oml publish Orders.oml 2>&1) -join ''
   Require ($LASTEXITCODE -eq 2 -and $x -match 'commands.publish is off') "commands.publish off did not refuse oml publish: $x"
   Require (((& $Oml config) -join ' ') -match 'Commands turned off for this project: oml publish') 'commands.publish off is not in the profile'
-  & $Oml config set commands.publish on | Out-Null
+  # Only the user turns it on again: an agent (stdout is a pipe here) is refused; the file is the person's way.
+  & $Oml config set commands.publish on 2>&1 | Out-Null
+  Require ($LASTEXITCODE -eq 2) 'an agent-style config set turned commands.publish on'
+  $cfgFile = Join-Path (Get-Location) '.oml\oml-config.json'
+  $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json; $cfg.commands.publish = $true
+  Set-Content $cfgFile ($cfg | ConvertTo-Json -Depth 5) -Encoding utf8NoBOM
   # qa follows the sizes and themes; the MCP address stays on this computer
   $x = (& $Oml browser page http://127.0.0.1:9 --width 390 2>&1) -join ''
   Require ($LASTEXITCODE -eq 2 -and $x -match 'phone size') "qa --width 390 in a desktop-only project: $x"
@@ -170,6 +175,18 @@ try {
   $x = (& $Oml test scenarios a.oml b.oml --no-profile 2>&1) -join ''
   Require ($x -notmatch 'checks\.testScenarios is off') "test scenarios --no-profile was refused by the profile: $x"
   & $Oml config set checks.testScenarios on | Out-Null
+  # The profile file is the user's: an agent changes it with oml config set, never by writing the file.
+  $x = Hook 'check' @{ tool_name = 'Write'; cwd = $prof; tool_input = @{ file_path = (Join-Path $prof '.oml\oml-config.json') } }
+  Require ($x.Exit -eq 2 -and $x.Out -match 'project profile') "a Write to .oml/oml-config.json: $($x.Out)"
+  Require ((Hook 'check' @{ tool_name = 'Edit'; cwd = $prof; tool_input = @{ file_path = '.oml/config.json' } }).Exit -eq 2) 'an Edit of the older profile name was allowed'
+  foreach ($c in @("echo '{}' > .oml/oml-config.json", "Set-Content .oml\oml-config.json '{}'", 'Remove-Item .oml/oml-config.json', 'cp mine.json .oml/oml-config.json')) {
+    $x = Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = $c } }
+    Require ($x.Exit -eq 2 -and $x.Out -match 'project profile') "a shell write of the profile was allowed: $c $($x.Out)"
+  }
+  foreach ($c in @('cat .oml/oml-config.json', 'cp .oml/oml-config.json backup.json', 'oml config set ui.targets desktop')) {
+    Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = $c } }).Exit -eq 0) "a read or oml config set of the profile was refused: $c"
+  }
+  Require ((Hook 'check' @{ tool_name = 'Read'; cwd = $prof; tool_input = @{ file_path = '.oml/oml-config.json' } }).Exit -eq 0) 'reading the profile was refused'
   Set-Content (Join-Path $prof '.oml\oml-config.json') '{ broken'
   Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'ls' } }).Exit -eq 0) 'a broken config file blocked the agent'
 } finally { Pop-Location }
