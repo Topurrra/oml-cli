@@ -197,18 +197,6 @@ internal static class MenuTest
                 Check(MenuApp.PickPath(s2, "Which?", [".oml"], false, work) == typed, "Type a path... takes a path");
             });
 
-            // 6. A bare oml opens the menu only for a person at a terminal.
-            Try("bare", () =>
-            {
-                Func<string, string?> Env(params string[] set) => n => set.Contains(n) ? "1" : n == "OML_OUTPUT" && set.Contains("json") ? "json" : null;
-                Check(MenuModel.Bare(false, false, Env()) == BareChoice.Menu, "a terminal gets the menu");
-                Check(MenuModel.Bare(true, false, Env()) == BareChoice.Overview, "redirected input gets the overview");
-                Check(MenuModel.Bare(false, true, Env()) == BareChoice.Overview, "redirected output gets the overview");
-                Check(MenuModel.Bare(false, false, n => n == "OML_OUTPUT" ? "json" : null) == BareChoice.Overview, "OML_OUTPUT=json gets the overview");
-                Check(MenuModel.Bare(false, false, n => n == "OML_MENU" ? "0" : null) == BareChoice.Overview, "OML_MENU=0 gets the overview");
-                foreach (var v in new[] { "OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CI", "GITHUB_ACTIONS" })
-                    Check(MenuModel.Bare(false, false, Env(v)) == BareChoice.Overview, $"{v} gets the overview");
-            });
         }
         finally
         {

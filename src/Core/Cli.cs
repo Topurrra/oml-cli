@@ -82,6 +82,7 @@ public static partial class Cli
         var args = CliUsage.Normalize(argv.Where(a => a is not ("--pretty" or "--timings")).ToArray()).ToList(); // an old name (census, run, ...) becomes the new one here
         if (TerminalOutput.ForceJsonFlag(args.ToArray())) { TerminalOutput.ForceJson = true; args = TerminalOutput.StripJson(args.ToArray()).ToList(); }
         args = TerminalOutput.TakeHuman(args.ToArray()).ToList();
+        args = Prompt.TakeAsk(args.ToArray()).ToList();
         try
         {
             var command = args.FirstOrDefault();

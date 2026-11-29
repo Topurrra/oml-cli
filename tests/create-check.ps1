@@ -85,10 +85,12 @@ try {
   Require (@($r.ready | Where-Object { $_.step -eq 'hooks' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.optional | Where-Object { $_ -like 'oml hooks install*' -or $_ -like '*serverHost*' }).Count -eq 0) "create hooks step and optional: $($r | ConvertTo-Json -Compress)"
   $r = Json create (Join-Path $Tmp 'Upper')
   Require ($LASTEXITCODE -eq 2 -and $r.hint -eq 'Use upper.') "a path with an upper-case name: $($r | ConvertTo-Json -Compress)"
-  # Asked, for a person (OML_ASK=1 lets a pipe answer): name, folder, modules, author, server, agent, yes.
+  # No name and no --ask: the usage, never a question (an agent's console would wait for an answer).
+  $out = "Zeta`n" | & $Oml create --no-library --no-doctor 2>&1 | Out-String
+  Require ($LASTEXITCODE -eq 2 -and $out -match 'oml create \[<project' -and $out -notmatch '\?' -and -not (Test-Path (Join-Path $Tmp 'zeta'))) "create without a name or --ask: $out"
+  # Asked, for a person who adds --ask (OML_ASK=1 does the same for the tests): name, folder, modules, author, server, agent, yes.
   $answers = "Delta`n$Tmp`n`nAna Dev`ndev.example.com`n1`ny`n"
-  $env:OML_ASK = '1'
-  try { $out = $answers | & $Oml create --no-library --no-doctor 2>&1 | Out-String } finally { $env:OML_ASK = $null }
+  $out = $answers | & $Oml create --ask --no-library --no-doctor 2>&1 | Out-String
   $delta = Join-Path $Tmp 'delta'
   Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $delta '.claude\settings.local.json')) -and $out -match 'The same as: oml create delta') "create asked: $out"
   Require ((Get-Content (Join-Path $delta '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Dev') 'create asked: author'

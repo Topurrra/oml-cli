@@ -150,7 +150,7 @@ for ($y = 0; $y -le $cells.GetUpperBound(0); $y++) {
 }
 [IO.File]::WriteAllText((Join-Path $env:ENC_DIR 'console.out'), $sb.ToString(), [Text.UTF8Encoding]::new($false))
 '@
-$screen = $utf8.GetString((In-Console 'cmd.exe' @('/c', "chcp 437 >nul & `"%ENC_OML%`" inspect `"%ENC_MOD%`" --own --pretty & `"%ENC_OML%`" inspect `"%ENC_MOD%`" --own --human & `"%ENC_OML%`" version & chcp & pwsh -NoProfile -File `"$dump`"") 'console'))
+$screen = $utf8.GetString((In-Console 'cmd.exe' @('/c', "chcp 437 >nul & `"%ENC_OML%`" inspect `"%ENC_MOD%`" --own --pretty & `"%ENC_OML%`" inspect `"%ENC_MOD%`" --own --human & `"%ENC_OML%`" version & `"%ENC_OML%`" & chcp & pwsh -NoProfile -File `"$dump`"") 'console'))
 # The screen shows the BMP characters; System.Text.Json itself writes characters outside the BMP (the emoji) as \u escapes.
 $screen = $screen.Replace("`n", '') # a long line wraps onto the next row of the buffer
 $shown = $want.description.Replace('\', '\\').Replace([char]::ConvertFromUtf32(0x1F600), '\uD83D\uDE00')
@@ -160,6 +160,7 @@ $humanText = 'M' + [char]0x00F3 + 'dulo ' + [char]0x201C + 'Licenses' + [char]0x
 Require ($screen.Contains($humanText)) 'encoding: the human view in a console window did not show the real characters'
 Require (-not $screen.Contains('\\u00F3')) 'encoding: the human view in a console window kept a JSON escape'
 Require ($screen.Contains('{"oml":"')) 'encoding: oml version in a console window did not print JSON (the default)'
+Require ($screen.Contains('Commands by area')) 'encoding: a bare oml in a console window did not print the overview (the menu is oml menu)'
 Require ($screen.Contains('Active code page: 437')) 'encoding: oml changed the console code page'
 Write-Host 'ok   encoding: console window shows real characters (--pretty and --human), JSON by default, keeps code page 437'
 Remove-Item Env:ENC_OML, Env:ENC_MOD, Env:ENC_DIR, Env:ENC_STEPS, Env:ENC_MISSING -ErrorAction SilentlyContinue

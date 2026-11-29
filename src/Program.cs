@@ -18,6 +18,7 @@ public static class Program
         // JSON by default; `--human` (or OML_OUTPUT=human) asks for the terminal view, `--json` forces JSON; see TerminalOutput.
         if (TerminalOutput.ForceJsonFlag(filtered)) { TerminalOutput.ForceJson = true; filtered = TerminalOutput.StripJson(filtered); }
         filtered = TerminalOutput.TakeHuman(filtered);
+        filtered = Prompt.TakeAsk(filtered); // --ask: ask the person for what is missing (oml create, config set, ...)
         // These commands run in the launcher (or print their own output) and have no phases to time.
         if (filtered.Contains("--timings") && filtered.FirstOrDefault() is { } command && TimingsRefused.Contains(command))
         {
@@ -27,14 +28,14 @@ public static class Program
         if (filtered.FirstOrDefault() == "log" && CommandTable.Find(filtered) is { } log) return log.Run!(args, filtered);
         // The agent hooks run before every tool call: no usage log line (no file write, no lock to wait for) and no menu.
         if (filtered is ["hooks", "check" or "session" or "stop"]) return AgentHooks.Run(filtered[1..]);
-        // The menu is for a person at a terminal: taken here, before the usage log copies stdout, and a bare `oml` only when MenuModel.Bare says so.
+        // The menu is for a person at a terminal: taken here, before the usage log copies stdout. A bare `oml` prints the
+        // overview for everyone (no guess whether a person or an agent typed it); `oml menu` opens the menu.
         if (filtered.FirstOrDefault() == "menu" && CommandTable.Find(filtered) is { } menu) return menu.Run!(args, filtered);
         // oml mcp: a long-running server; the usage log must not copy its protocol stream. Each call is logged on its own.
         if (filtered.FirstOrDefault() == "mcp" && CommandTable.Find(filtered) is { } mcp) return mcp.Run!(args, filtered);
         // A warm worker (started by WarmPool): long-running too, and each command is logged by the oml process that sent it.
         // It ends with Environment.Exit, so no thread that Service Studio started can keep it alive.
         if (filtered is ["warm", "serve", .. var serve]) Environment.Exit(WarmWorker.Serve(serve));
-        if (args.Length == 0 && MenuModel.Bare(Console.IsInputRedirected, Console.IsOutputRedirected, Environment.GetEnvironmentVariable) == BareChoice.Menu) return MenuApp.Run([]);
         // The usage log: one line per command, written after it ends (on unless OML_LOG=0; then nothing is wrapped or written).
         return UsageLog.Enabled ? UsageLog.Measure(filtered, () => Dispatch(args, filtered)) : Dispatch(args, filtered);
     }

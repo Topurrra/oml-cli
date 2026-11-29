@@ -241,7 +241,7 @@ internal static class McpServer
         var watch = Stopwatch.StartNew();
         var (output, error) = (new StringWriter(), new StringWriter());
         var (previousOut, previousError) = (Console.Out, Console.Error);
-        var filtered = TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human")).ToArray());
+        var filtered = TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask")).ToArray());
         var code = 2;
         Console.SetOut(output);
         Console.SetError(error);

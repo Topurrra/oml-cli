@@ -3,10 +3,9 @@ using System.Text;
 namespace OmlCli;
 
 // The menu as plain data and pure functions: groups, tasks, how a task turns answers into an argument array, the
-// filter, the "does a bare oml open the menu" decision and the settings rows. No console here, so `oml menu-test`
+// filter and the settings rows. No console here, so `oml menu-test`
 // can check all of it without a terminal. Every command line is built from options that appear in CliUsage.Text.
 internal enum AskKind { Text, Module, Folder, Font, Image }
-internal enum BareChoice { Overview, Menu }
 
 internal sealed record Ask(string Key, string Prompt, AskKind Kind, bool Optional = false);
 
@@ -131,20 +130,6 @@ internal static class MenuModel
     public static List<(string Name, string[] Lines)> Commands() =>
         UsageLines().Select(l => l[4..].Split(' ')[0]).Where(w => w.Length > 0 && char.IsLetter(w[0])).Distinct()
             .Select(n => (n, UsageLines().Where(l => l == "oml " + n || l.StartsWith("oml " + n + " ")).ToArray())).ToList();
-
-    // ---------------------------------------------------------------- bare oml
-
-    // Session variables of agents (the list the usage log reads) and of CI runners: a bare oml there prints the overview.
-    static readonly string[] AgentVariables = [.. UsageLog.SessionVariables, "CLAUDECODE", "QWEN_CODE", "GEMINI_CLI", "CI", "GITHUB_ACTIONS"];
-
-    // The menu only for a person at a real terminal: stdin and stdout are not redirected and nothing says agent, CI or "no menu".
-    public static BareChoice Bare(bool inputRedirected, bool outputRedirected, Func<string, string?> env)
-    {
-        if (inputRedirected || outputRedirected) return BareChoice.Overview;
-        if (string.Equals(env("OML_OUTPUT")?.Trim(), "json", StringComparison.OrdinalIgnoreCase)) return BareChoice.Overview;
-        if (env("OML_MENU")?.Trim().ToLowerInvariant() is "0" or "off" or "false" or "no") return BareChoice.Overview;
-        return AgentVariables.Any(v => env(v) is { Length: > 0 }) ? BareChoice.Overview : BareChoice.Menu;
-    }
 
     // ---------------------------------------------------------------- candidates for the file picker
 

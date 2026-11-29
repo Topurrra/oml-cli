@@ -98,7 +98,7 @@ The agent saves decisions, your answers and traps with `oml memory`, so the next
 
 ## 4. Check things yourself
 
-oml answers in JSON, for agents. Add `--human` to any command for a readable view (`oml check modules\Orders.oml --human`), or set `OML_OUTPUT=human` to always get it. `oml menu` shows everything readable.
+oml answers in JSON, for agents. Add `--human` to any command for a readable view (`oml check modules\Orders.oml --human`), or set `OML_OUTPUT=human` to always get it. Add `--ask` to be asked for what is missing (`oml create --ask`). `oml menu` shows everything readable.
 
 | Question | Run this |
 |---|---|

@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace OmlCli;
 
 // `oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"] [--server <host>]
-// [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]`; `oml create` alone, run by a person in
-// a terminal, asks for each of these (Ask). A path (C:\work\orders) is the parent folder and the name; missing
+// [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]`; `oml create --ask` asks a person for each
+// of these (Ask). A path (C:\work\orders) is the parent folder and the name; missing
 // folders are created. a project that is ready to work in, from one command. The output's `ready` list has one row per
 // step (done, skipped or failed, with the command that repeats it): folders, memory (as oml memory init), the project
 // profile (.oml/oml-config.json, see ProjectConfig), the skill, the OutSystems docs for oml doc --search
@@ -36,6 +36,8 @@ static class CreateCommand
             args = [.. asked, .. args];
         }
         if (args.Length == 0 || args[0] is "--help" or "-h") { Console.WriteLine(CliUsage.For("create")); return args.Length == 0 ? 2 : 0; }
+        // Options but no name (oml create --in X): the name is missing, not "--in".
+        if (args[0].StartsWith("--")) { Console.WriteLine(CliUsage.For("create")); Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value."); return 2; }
         var name = args[0];
         string? parent = null, author = null, server = null, hooks = null;
         // A path: its last part is the name, the rest is the parent folder.
@@ -236,7 +238,7 @@ static class CreateCommand
         return 0;
     }
 
-    // A person at a terminal, not an agent or a script: the same test as the bare `oml` menu.
+    // The person asked for questions (--ask, or OML_ASK=1 in the tests).
     // OML_ASK=1 asks also with redirected input (the tests answer through a pipe).
     static bool Person() => Prompt.Person();
 

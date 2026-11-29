@@ -1,8 +1,8 @@
 namespace OmlCli;
 
 // `oml menu`: the flows (groups, tasks, file picker, settings editor, every command) on top of Screen, and the real
-// console behind IKeys. For people only: agents and scripts call the commands, and a bare oml opens this menu only
-// at a real terminal (MenuModel.Bare). A task runs through the same dispatch as `oml <command>`, in this process.
+// console behind IKeys. For people only: agents and scripts call the commands; a person opens it with oml menu (a
+// bare oml prints the overview, so an agent that types oml never waits on a menu). A task runs through the same dispatch as `oml <command>`, in this process.
 internal sealed class ConsoleKeys : IKeys
 {
     public ConsoleKeyInfo Read() => Console.ReadKey(true);

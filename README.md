@@ -69,7 +69,7 @@ A minimal `specs\change.json`:
 
 `apply` never changes the source file. `install` replaces it only when the staged file has zero validation errors, and keeps a backup. With `oml config set autoApprove.install on`, `apply` without the staged path does both in one step: a backup, then the module itself, only when the change adds no errors. No module file yet? Open the module in Service Studio and run `oml pull`, or get the published version with `oml server pull`.
 
-Not a terminal person? Type `oml` for a menu that shows each command it runs, or `oml dashboard` for a local web page.
+Not a terminal person? Type `oml menu` for a menu that shows each command it runs, or `oml dashboard` for a local web page.
 
 ## Use with AI agents
 

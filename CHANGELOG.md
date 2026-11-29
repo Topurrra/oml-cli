@@ -159,6 +159,12 @@ an agent calls them.
   oml no longer guesses: a person adds `--human` (`oml doctor --human`) or sets `OML_OUTPUT=human`; `--json` still
   forces JSON, and the menu shows its commands in the human view. Qwen Code (`QWEN_CODE`) and Gemini CLI (`GEMINI_CLI`)
   are also known agent sessions now, for the questions oml asks only a person (such as turning a command back on).
+- **Questions and the menu only when a person asks for them.** A bare `oml` opened the interactive menu, and
+  `oml create`, `config set`, `hooks install`, `team-rules add` and `studio open` without their argument asked
+  questions, whenever the console looked like a person's; an agent in a real console would wait on them for ever. A bare
+  `oml` now prints the overview (`oml menu` opens the menu), and those commands ask only with the global `--ask`
+  (`oml create --ask`); without it they print their usage. `oml create --in X` without a name took `--in` as the name;
+  it now says the name comes first.
 - **An unknown command gets a short answer** (`error`, the `closest` command names, `next`) instead of the whole usage
   (17 KB, about 4,400 tokens). Several oml commands in one line, as cmd.exe passes `oml version; oml doctor` (it does
   not split on `;`), get the line to run instead: `oml version & oml doctor`.

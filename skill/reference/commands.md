@@ -99,7 +99,7 @@ oml image batch <folder> [same options] [--out folder]
 
 oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
 oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build; stops with exit 2 after 10 minutes)
-oml menu   (for people: an interactive menu of everyday tasks that shows the command it runs; a bare oml in a terminal opens it; agents never use it)
+oml menu   (for people: an interactive menu of everyday tasks that shows the command it runs; agents never use it)
 oml dashboard [--port N] [--no-open] [--module <file.oml>]   (local web dashboard for developers; reads only, on 127.0.0.1)
 oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough on the dashboard)
 oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
@@ -1436,7 +1436,7 @@ One `oml memory recall --module Orders` process on 100,000 records took 266 ms w
 
 ## Create a project
 
-`oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"] [--server <host>] [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]` is the starting point of a project, such as `oml create falcon --in C:\Downloads\falcon` or `oml create C:\work\falcon`. The name is 1-40 lower-case letters, digits and hyphens; a path gives the parent folder and the name, and missing folders are made; the folder `<parent>\<project>` must be new or empty, and nothing is created when an input is wrong. `--server` sets `outsystems.serverHost`; `--hooks` installs one agent's hooks (as `oml hooks install --agent`). A person who runs `oml create` alone in a terminal is asked for each of these, one question at a time, and sees the command line it stands for; agents and scripts get the usage instead.
+`oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"] [--server <host>] [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]` is the starting point of a project, such as `oml create falcon --in C:\Downloads\falcon` or `oml create C:\work\falcon`. The name is 1-40 lower-case letters, digits and hyphens; a path gives the parent folder and the name, and missing folders are made; the folder `<parent>\<project>` must be new or empty, and nothing is created when an input is wrong. `--server` sets `outsystems.serverHost`; `--hooks` installs one agent's hooks (as `oml hooks install --agent`). `oml create --ask` asks a person for each of these, one question at a time, and shows the command line it stands for; without `--ask`, a missing name prints the usage.
 
 - **Folders:** `modules/` (the project's `.oap` and `.oml` files), `staged/`, `specs/`, `browser/`, `mocks/`, `scenarios/`.
 - **Memory:** `.oml/memory/memory.log`, as `oml memory init` makes it.
@@ -1611,7 +1611,7 @@ Not covered: the Copilot cloud agent (it runs on GitHub's Linux machines, where 
 The files hold this machine's `oml.exe` path, so they are personal and not committed (`oml create` adds them to `.gitignore`). `install` keeps your other settings and hooks and replaces only oml's entry; run it again after you move `oml.exe` (`status` says `exeFound: false`). `remove` takes out only oml's entries and deletes a file that held nothing else. A settings file that is not valid JSON is never changed, and then no file is changed. Agents read hooks when a session starts.
 ## Menu
 
-`oml menu` is an interactive menu for people at a terminal: tasks in groups, each with a one-line description, the exact command line shown before it runs, a project settings editor and a list of every command. **Agents must not use it** (it waits for keys and never prints JSON). A bare `oml` opens it only when stdin and stdout are not redirected, `OML_OUTPUT` is not `json`, `OML_MENU` is not `0` and no agent or CI variable is set (`OML_SESSION`, `CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `CLAUDECODE`, `CI`, `GITHUB_ACTIONS`); otherwise a bare `oml` prints the overview, as before. `oml menu` with redirected input exits 2 with one error line. The menu does not offer anything that needs a yes from a person (install, publish, deploy, changing a module or environment).
+`oml menu` is an interactive menu for people at a terminal: tasks in groups, each with a one-line description, the exact command line shown before it runs, a project settings editor and a list of every command. **Agents must not use it** (it waits for keys and never prints JSON). A bare `oml` prints the overview for everyone; a person types `oml menu`. Commands that miss an argument ask for it only with the global `--ask` (`oml create --ask`, `oml config set --ask`, `oml hooks install --ask`, `oml team-rules add --ask`, `oml studio open --ask`); without it they print their usage, so an agent never waits on a question. `oml menu` with redirected input exits 2 with one error line. The menu does not offer anything that needs a yes from a person (install, publish, deploy, changing a module or environment).
 
 ## OutSystems docs
 

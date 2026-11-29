@@ -8,7 +8,7 @@ static class CliUsage
     // areas with the same commands (`oml commands --check` compares them). A command word belongs to one area.
     public const string Text = """
         Project:
-        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--server <host>] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; alone in a terminal it asks)
+        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--server <host>] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the project profile, .oml/oml-config.json: what agents do, skip, ask; presets: work styles; example: all settings; bare: summary, then what agents follow)
         oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
@@ -139,16 +139,16 @@ static class CliUsage
         For people:
         oml dashboard [--port N] [--no-open] [--module <file.oml>]   (local web dashboard for developers; reads only, on 127.0.0.1)
         oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough on the dashboard: call stacks, flows, element links, review, comments)
-        oml menu   (an interactive menu of everyday tasks that shows the command it runs; a bare oml in a terminal opens it; agents never use it)
+        oml menu   (an interactive menu of everyday tasks that shows the command it runs; agents never use it)
         oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
-        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
+        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people; --ask asks a person for a missing argument (oml create --ask, oml config set --ask). Exit 0 ok, 1 model/validation failure, 2 usage/environment.
         --timings on a command that loads a module adds "timings": milliseconds per phase.
         """;
 
     // `oml`, `oml help` and `oml --help`: the overview, about 600 tokens. The areas of Text in its order, each with every
     // command word of its lines (tests/doc-check.ps1 and `oml commands --check` check it). `oml help --all` prints Text instead.
     public const string Overview = """
-        Commands by area (OutSystems 11 modules; compact JSON out, a readable view in a console):
+        Commands by area (OutSystems 11 modules; compact JSON out, --human for a readable view; oml menu for a menu):
         Project: create, config, skill, hooks, doctor, version (a folder ready to work in; what agents do, skip and ask; refresh skill/; agent guards; the setup and build check)
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
@@ -164,7 +164,7 @@ static class CliUsage
 
         Usage of one command, with its options: oml <command> --help
         Every usage line, by area: oml help --all
-        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
+        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people; --ask asks a person for a missing argument (oml create --ask, oml config set --ask). Exit 0 ok, 1 model/validation failure, 2 usage/environment.
         --timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings": milliseconds per phase.
         """;
 
