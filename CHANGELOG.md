@@ -152,10 +152,13 @@ an agent calls them.
   modules beside packages it now names the packages too. `inspect --header` takes `--in <folder>` and refuses an option
   it does not know (it read `--in` as a file name). Seen with a small model that tried five commands before it found
   `app extract`.
-- **An agent's shell that is a real console gets JSON.** Qwen Code and Gemini CLI run commands in a console and set
-  `QWEN_CODE` / `GEMINI_CLI`; oml took them for a person and printed tables for `version`, `doctor`, `check`,
-  `architecture`, `team-rules` and `inspect --header`, with long values cut ("C:\Program …"). Any agent session now gets
-  JSON; the gates count these sessions as agents too.
+- **Every command prints JSON by default, in a console too; `--human` gives the terminal view.** `version`, `doctor`,
+  `check`, `architecture`, `team-rules`, `inspect --header` and the other commands people type printed tables whenever
+  stdout was a console, and an agent whose shell is a real console (Copilot in VS Code, Cursor, Qwen Code) got those
+  tables, with long values cut ("C:\Program …"). No list of environment variables can tell every agent from a person, so
+  oml no longer guesses: a person adds `--human` (`oml doctor --human`) or sets `OML_OUTPUT=human`; `--json` still
+  forces JSON, and the menu shows its commands in the human view. Qwen Code (`QWEN_CODE`) and Gemini CLI (`GEMINI_CLI`)
+  are also known agent sessions now, for the questions oml asks only a person (such as turning a command back on).
 - **An unknown command gets a short answer** (`error`, the `closest` command names, `next`) instead of the whole usage
   (17 KB, about 4,400 tokens). Several oml commands in one line, as cmd.exe passes `oml version; oml doctor` (it does
   not split on `;`), get the line to run instead: `oml version & oml doctor`.

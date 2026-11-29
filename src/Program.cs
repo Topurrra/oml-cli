@@ -15,8 +15,9 @@ public static class Program
         args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
         JsonOutput.Pretty = args.Contains("--pretty");
         var filtered = args.Where(a => a != "--pretty").ToArray();
-        // `--json` (force JSON) and OML_OUTPUT=json|human decide the human view; see TerminalOutput.
+        // JSON by default; `--human` (or OML_OUTPUT=human) asks for the terminal view, `--json` forces JSON; see TerminalOutput.
         if (TerminalOutput.ForceJsonFlag(filtered)) { TerminalOutput.ForceJson = true; filtered = TerminalOutput.StripJson(filtered); }
+        filtered = TerminalOutput.TakeHuman(filtered);
         // These commands run in the launcher (or print their own output) and have no phases to time.
         if (filtered.Contains("--timings") && filtered.FirstOrDefault() is { } command && TimingsRefused.Contains(command))
         {

@@ -2,10 +2,11 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// Decides between JSON (today's machine output) and the human terminal view, and owns the shared state.
-// The human view runs only when ALL of these hold: stdout is a console (not redirected), the command is not inside
-// `oml batch`, and nobody asked for JSON. Otherwise the exact JSON of today is printed, byte for byte.
-// `--json` forces JSON; OML_OUTPUT=json|human overrides the default either way.
+// Decides between JSON (the machine output) and the human terminal view, and owns the shared state.
+// Every command prints JSON by default, in a console too: an agent's shell is often a real console (Copilot in VS Code,
+// Cursor, Qwen Code), and no guess from environment variables can tell every agent from a person. A person asks for
+// the terminal view with --human (or OML_OUTPUT=human for every command); the menu turns it on for what it runs.
+// `--json` forces JSON over OML_OUTPUT=human; inside `oml batch` it is always JSON.
 internal static class TerminalOutput
 {
     // True while a step of `oml batch`, a dashboard call or another captured run is executing: always JSON there.
@@ -14,7 +15,7 @@ internal static class TerminalOutput
     // The command being run, when known: the renderer uses it for tailored views (validate, apply, check, ...).
     public static string? Command;
 
-    // Set by --json or OML_OUTPUT=json. ForceHuman caches OML_OUTPUT=human.
+    // Set by --json or OML_OUTPUT=json. ForceHuman: --human, OML_OUTPUT=human or the menu.
     internal static bool ForceJson;
     internal static bool? ForceHuman;
 
@@ -27,9 +28,15 @@ internal static class TerminalOutput
         var env = Environment.GetEnvironmentVariable("OML_OUTPUT");
         if (env == "json") return false;
         if (env == "human") { ForceHuman = true; return true; }
-        // An agent's shell can be a real console (Qwen Code, Copilot in VS Code): its tables would cut values with "…",
-        // so an agent session gets JSON for every command.
-        return !ConsoleFacts.OutputRedirected && ForDevelopers(Command) && !Prompt.AgentSession();
+        return false;
+    }
+
+    // The global --human flag: the terminal view for a person. Taken out of the arguments before the command sees them.
+    public static string[] TakeHuman(string[] args)
+    {
+        if (!args.Contains("--human")) return args;
+        ForceHuman = true;
+        return args.Where(a => a != "--human").ToArray();
     }
 
     // A warm worker, before each command: the state a fresh oml process starts with.
@@ -37,17 +44,6 @@ internal static class TerminalOutput
     {
         (InRun, ForceJson, ForceHuman, Command) = (false, false, null, command);
     }
-
-    // Commands developers type themselves. Every other command (the agent loop: inspect, describe, apply, spec, batch,
-    // validate, review, memory, doc, ...) prints JSON in a console too, because some harnesses (Copilot in VS Code,
-    // Cursor) run agent commands in a real terminal. OML_OUTPUT=human gives the human view for those as well.
-    static readonly HashSet<string> DeveloperCommands = new(StringComparer.Ordinal)
-    {
-        "--help", "-h", "help", "version", "doctor", "check", "architecture", "image", "font", "explorer-menu", "log",
-        "outsystems-docs", "team-rules", "templates", "header", "expression", "model-types", "widget-types",
-    };
-
-    internal static bool ForDevelopers(string? command) => command is null || DeveloperCommands.Contains(command);
 
     // The text to write to stdout: the exact JSON, or its human rendering (JSON fallback on any render error).
     public static string Render(string json)

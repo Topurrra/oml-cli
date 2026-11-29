@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// Renders a command's JSON as readable terminal text. It only runs when the output goes to a person's console (or
-// OML_OUTPUT=human): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
+// Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, OML_OUTPUT=human,
+// the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
 // carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap or truncate. Nested lists are
 // indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted.
 internal static class TerminalRender
@@ -761,9 +761,6 @@ internal static class TerminalRender
             var name = text.IndexOf("name:", StringComparison.Ordinal);
             return error >= 0 && hint > error && name > hint;
         });
-        Check("agent-loop commands stay JSON in a console", () =>
-            !TerminalOutput.ForDevelopers("inspect") && !TerminalOutput.ForDevelopers("apply") && !TerminalOutput.ForDevelopers("batch")
-            && TerminalOutput.ForDevelopers("doctor") && TerminalOutput.ForDevelopers(null));
         Check("a table that would cut a cell becomes stacked blocks", () =>
             Human("""{"items":[{"name":"a","path":"C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"}]}""")
                 .Contains("C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"));

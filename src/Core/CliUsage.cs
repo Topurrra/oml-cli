@@ -141,7 +141,7 @@ static class CliUsage
         oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough on the dashboard: call stacks, flows, element links, review, comments)
         oml menu   (an interactive menu of everyday tasks that shows the command it runs; a bare oml in a terminal opens it; agents never use it)
         oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
-        Output is compact JSON on stdout. Global --pretty includes empty fields and indents. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
+        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
         --timings on a command that loads a module adds "timings": milliseconds per phase.
         """;
 
@@ -164,7 +164,7 @@ static class CliUsage
 
         Usage of one command, with its options: oml <command> --help
         Every usage line, by area: oml help --all
-        Output is compact JSON on stdout. Global --pretty includes empty fields and indents. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
+        Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people. Exit 0 ok, 1 model/validation failure, 2 usage/environment.
         --timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings": milliseconds per phase.
         """;
 

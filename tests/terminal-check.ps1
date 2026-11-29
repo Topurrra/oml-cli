@@ -63,6 +63,15 @@ if ($human -match '\x1b\[') { throw 'human view contains escape sequences' }
 if ($human -notmatch 'Name') { throw 'human view is missing the module fields' }
 Write-Host 'ok   OML_OUTPUT=human renders a human view'
 
+# --- 2b. --human asks for the human view on one command; without it, a developer command (version) prints JSON. ---
+$human = (& $Oml version --human) -join "`n"
+if ($human -match '^\s*\{' -or $human -notmatch 'serviceStudio') { throw "--human did not render a human view: $human" }
+$plain = (& $Oml version) -join "`n"
+if ($plain -notmatch '^\s*\{"oml":') { throw "oml version without --human is not JSON: $plain" }
+$human = (& $Oml header $reactive --human) -join "`n"
+if ($human -match '^\s*\{' -or $human -notmatch 'Name') { throw "--human on a Core command did not render a human view: $human" }
+Write-Host 'ok   --human renders a human view for one command (launcher and Core); JSON without it'
+
 # --- 3. --json beats OML_OUTPUT=human. ---
 $env:OML_OUTPUT = 'human'
 $forced = (& $Oml header $reactive --json) -join "`n"

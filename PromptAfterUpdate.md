@@ -49,6 +49,8 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.2.2: an `.oap` holds several modules; no module command reads it. Run
   `oml app extract modules/<App>.oap modules/<App>` once and work on the `.oml` files there (`oml create --in <App>.oap`
   already did it). A command given an `.oap` says the exact extract command.
+- Note: oml 2.2.2: every oml command prints JSON, also in a console (`version`, `doctor`, `check` too). Never add
+  `--human`: it is the view for people.
 - Note: oml 2.2.2: follow each command's `next`. When the project profile turns `autoApprove.install` (or publish,
   references) on, that is the user's yes in advance: run the step without asking and report it. `oml config` starts with
   a short summary of what runs without asking.
