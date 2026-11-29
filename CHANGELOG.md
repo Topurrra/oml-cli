@@ -50,9 +50,11 @@ an agent calls them.
   application (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Maps, Templates, Sample Data,
   ...): apply and tidy in place, `apply --batch` in place, `install` onto one, `publish` (and the publish batch) and
   `references` refuse it with exit 2, before Service Studio is asked anything, and say to put a copy in your own
-  application or a new one. A staged output of such a module is fine. A module is recognised by its key in its header
-  (OutSystems' keys are the same in every environment: 24 applications and 153 modules ship inside oml), by the
-  applications file `oml studio pull` writes, or by a flag the bridge gives. `oml studio pull --all` skips these
+  application or a new one; `oml lifetime tag` and `deploy` refuse an OutSystems application before any request. A
+  staged output of such a module is fine. A module is recognised by Service Studio's own predicates on its key (the ones
+  Studio uses to hide and grey them, read from the installed Service Studio with no server call, even with Studio
+  closed), by the key list that ships inside oml (24 applications, 153 modules; it adds OutSystems Maps, which Studio's
+  predicates leave out), or by the applications file `oml studio pull` writes. `oml studio pull --all` skips these
   applications and lists them under `skipped`; `--app <Name>` or `pull <Module>` downloads one you name (marked
   `protected`). Independent Modules, where modules of no application live, is yours: never protected.
 - **`commands.server` is off by default.** `oml server` needs the platform server's REST API permission; its refusal
