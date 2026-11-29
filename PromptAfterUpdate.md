@@ -58,7 +58,17 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.2.2: follow each command's `next`. When the project profile turns `autoApprove.install` (or publish,
   references) on, that is the user's yes in advance: run the step without asking and report it. `oml config` starts with
   a short summary of what runs without asking.
+- Note: oml 2.2.2: `oml studio` reads the whole environment through Service Studio's own sign-in, once the user started
+  Service Studio with `oml studio start`: `studio apps`, `studio modules --app <App>`, `studio versions <Module>`,
+  `studio consumers A,B [--element X,Y]`, `studio search "<text>"`, `studio deps <App>`. `oml studio pull --all --out
+  modules` downloads every application into `modules/<App>/`, and only what changed on the next run: ask the user first.
+  When bare `oml studio` says it is not ready, ask the user to run `oml studio start`; never start or close Service
+  Studio yourself.
+- Note: oml 2.2.2: OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI,
+  Charts, Templates, ...) are read only. apply and tidy in place, install, publish, references, lifetime tag and deploy
+  refuse their modules (exit 2). Read them freely; put a copy of what you need in the user's own application or a new
+  one. Independent Modules is the user's.
 - Note: oml 2.2.2: a command the project turned off (`commands.*`, now also `commands.server` for `oml server` and
-  `review --server`) is refused however it is called, `--no-profile` too. Tell the user the step to do in Service Studio,
+  `review --server`, off by default) is refused however it is called, `--no-profile` too. Tell the user the step to do in Service Studio,
   LifeTime or the environment. Never turn a `commands.*` setting on or edit `.oml/oml-config.json` yourself: only the
   user does that.

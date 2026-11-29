@@ -4,12 +4,16 @@ Keep a Changelog style: one section per release, newest first.
 
 ## 2.2.2
 
-Flows drawn the way developers draw them, and bug fixes found during the 3.0.0 work: flow edits that failed or changed
-the wrong thing, Traditional Web specs that built something else, a spec check that passed what apply refuses, a stale
-module read, and output that changed from one run to the next. Also: requirement documents read as Markdown, flows
-redrawn with one command, a prompt that tells an agent what is new after an update, settings that are easier to set
-(work-style presets, a dashboard Settings page for any project), and commands a project turns off that stay off however
-an agent calls them.
+oml now also works inside Service Studio: `oml studio` downloads every application and module of an environment into
+one folder per application with one command, and reads versions, consumers and public elements across the environment,
+through Service Studio's own sign-in (no password, no API permission). OutSystems' own applications are read only: oml
+refuses to change them, with the same checks Service Studio uses. Every command answers in JSON for agents (`--human`
+for people), `oml map brief` gives an agent the whole project in one call, and flows are drawn the way developers draw
+them. Plus the bug fixes found during the 3.0.0 work: flow edits that failed or changed the wrong thing, Traditional Web
+specs that built something else, a spec check that passed what apply refuses, a stale module read, and output that
+changed from one run to the next. Also: requirement documents read as Markdown, flows redrawn with one command, a prompt
+that tells an agent what is new after an update, settings that are easier to set (work-style presets, a dashboard
+Settings page for any project), and commands a project turns off that stay off however an agent calls them.
 
 ### Added
 
@@ -36,16 +40,20 @@ an agent calls them.
   commands to run next with real module paths (`oml flow modules/App/M.oml <path>`). `--module <Name>` narrows it;
   every long list says what was cut and how to get the rest. A small model needed 7 programs, 4 `--help` calls and a
   shape probe to build this picture, and 15 calls failed on the way; FirstPrompt now starts from it.
-- **`oml studio` reads the environment through the Service Studio MCP Bridge**, with Service Studio's own signed-in
-  session: no password and no API permission, which most developers lack for `oml server`. The bridge (MIT,
-  caiosm1005/o11-mcp) runs inside Service Studio; oml finds it from its token folder (`SSBRIDGE_HOME`, else
-  `%LOCALAPPDATA%\ServiceStudioBridge`). `oml studio bridge` (status), `apps`, `modules [--app]`, `versions <Module>`,
-  `consumers <Module> [--element <Name> [--kind]]` (references across the environment; `oml map uses` says where a
-  flow calls it), `search "<text>" [--producer]`, `deps <App>`, and `pull <Module> [--version N] --out <file>` or
-  `pull --app A,B | --all --out <folder>`: every module into `<folder>/<App>/<Module>.oml` with a manifest, so a second
-  run downloads only what changed (one application of 5 modules: 21 s, then 1.7 s), modules moved to another app are
-  moved, and `oml-applications.json` gives `map build`, `architecture` and `check` each module's application. Without the
-  bridge it says how to start Service Studio with it.
+- **`oml studio`: oml inside Service Studio.** `oml studio start` starts Service Studio with oml's part loaded (for that
+  one Service Studio process: no user or machine setting changes); `oml studio setup` adds a Start-menu shortcut
+  "Service Studio (oml)" that does the same (`--remove` takes it away). It uses Service Studio's own signed-in session: no
+  password and no API permission, which most developers lack for `oml server`. Bare `oml studio` reports Service Studio's
+  MCP server and oml's part (`omlStudio`: version, environment, user). Then `apps`, `modules [--app]`, `versions
+  <Module>`, `consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind]]` (references across the
+  environment; `oml map uses` says where a flow calls it), `search "<text>" [--producer]`, `deps <App>`, and `pull
+  <Module> [--version N] --out <file>` or `pull --app A,B | --all --out <folder>`: every module into
+  `<folder>/<App>/<Module>.oml`, four at a time, with one manifest (`oml-studio.json`), so a second run downloads only
+  what changed (a whole environment of 140 modules, 287 MB: 96 s, then 28 s with nothing to download); a module moved to
+  another application is moved, and `oml-applications.json` gives `map build`, `architecture` and `check` each module's
+  application. Reads are cached for 5 minutes (`--refresh` reads again; `cacheAgeSeconds` says how old). Its source is
+  in `studio/` and ships in the zip (`bin/studio`); it carries oml's version, and an older one running in Service Studio
+  is named with `oml studio start` to restart it. It started from caiosm1005/o11-mcp (MIT).
 - **OutSystems applications are read only.** oml never changes a module of a platform, system or OutSystems-owned
   application (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Maps, Templates, Sample Data,
   ...): apply and tidy in place, `apply --batch` in place, `install` onto one, `publish` (and the publish batch) and
@@ -58,7 +66,7 @@ an agent calls them.
   applications and lists them under `skipped`; `--app <Name>` or `pull <Module>` downloads one you name (marked
   `protected`). Independent Modules, where modules of no application live, is yours: never protected.
 - **`commands.server` is off by default.** `oml server` needs the platform server's REST API permission; its refusal
-  names the `oml studio` command that does the same through the bridge. A project that has the permission turns it on.
+  names the `oml studio` command that does the same. A project that has the permission turns it on.
 - **`oml map api` answers for an API the application exposes** (`map api mcp.Rpc`): the exposing module, verb, url,
   the flow that implements it and what it calls, and which consumed method reaches the same url. It said "No consumed
   REST method".
@@ -68,7 +76,8 @@ an agent calls them.
   DEV) and `readonly` (install, publish, references and LifeTime turned off). They set only `autoApprove.*` and
   `commands.install`, `publish`, `references` and `lifetime`; a locked setting stays. The menu's settings screen lists
   them first.
-- **`commands.server`** (default on) turns off `oml server` and `review --server`, like the other `commands.*`.
+- **`commands.server`** turns off `oml server` and `review --server`, like the other `commands.*` (off by default,
+  above).
 - **The dashboard's Settings page works on any project:** pick the folder the dashboard started in, a recent project
   (kept by `oml create` and the dashboard in `%LOCALAPPDATA%\oml-cli\projects.json`, the newest 20; a folder that is
   gone drops out) or another folder (checked, with `oml config init` when it has no profile). Every change is written to

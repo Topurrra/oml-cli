@@ -16,7 +16,9 @@ A short tour of every feature, grouped by job. Each command has more options: `o
 | Check a module before install | `oml check M.oml` |
 | See what changed between two versions | `oml review before.oml after.oml` |
 | Compare two published versions on the server | `oml review --server <Module> 4 published` |
-| Get a module without opening Service Studio | `oml server pull <Module> --out M.oml` |
+| Download every application of an environment | `oml studio start`, then `oml studio pull --all --out modules` |
+| Who references a module across the environment | `oml studio consumers <Module>` |
+| Get a module without opening Service Studio | `oml server pull <Module> --out M.oml` (needs the API permission; `commands.server` on) |
 | Check the whole environment every evening | `oml server check` |
 | Fix a Service Studio error | `oml doc warning <id>` |
 | Move a Traditional Web module to Reactive | `oml migrate plan old.oml --name NewModule` |
@@ -104,7 +106,7 @@ More:
 
 ## Platform server
 
-Reads the platform server directly, with Service Studio closed. Credentials come from `OML_SERVER_HOST`, `OML_SERVER_USER` and `OML_SERVER_PASSWORD`, set once as Windows user variables.
+Reads the platform server directly, with Service Studio closed. It needs the server's REST API permission, which most developers do not have, so it is off by default (`commands.server`); `oml studio` does the same reads through Service Studio's own sign-in. Credentials come from `OML_SERVER_HOST`, `OML_SERVER_USER` and `OML_SERVER_PASSWORD`, set once as Windows user variables.
 
 | Command | What it does |
 |---|---|
@@ -122,7 +124,10 @@ Publish stays in Service Studio. The usual flow is `server pull` → `apply` →
 | `pull` | Saves the module open in Service Studio to a file. |
 | `publish` | 1-Click Publish through Service Studio's MCP server; `--in` with `--order` publishes many in order. Asks first. |
 | `references` | Refresh All through Service Studio. Asks first. |
-| `studio` | Is Service Studio reachable, which modules are open; focus or close a tab. |
+| `studio` | Is Service Studio reachable, which modules are open, and is oml running inside it; focus or close a tab. |
+| `studio start`, `studio setup` | Start Service Studio with oml inside it (for that one process; no user or machine setting changes), or add a "Service Studio (oml)" Start-menu shortcut that does it. |
+| `studio apps`, `studio modules`, `studio versions`, `studio consumers`, `studio search`, `studio deps` | The whole environment through Service Studio's own sign-in: applications, modules, versions, who references a module or element (several in one call), public elements, application dependencies. Cached for 5 minutes; `--refresh` reads again. |
+| `studio pull` | One module, or `--app A,B` / `--all` into `<folder>\<App>\<Module>.oml`, four at a time, with a manifest so the next run downloads only what changed. OutSystems' own applications are left out of `--all` unless you name them. |
 | `lifetime` | LifeTime API v2: environments, teams, applications, download an `.oap`, tag, deploy, status, abort, continue. The token stays in environment variables. |
 
 ## Migrate Traditional Web to Reactive
@@ -282,6 +287,8 @@ Agents must assume everything in a module is already in production, with data an
 - SQL that changes data (`DELETE`, `UPDATE`, `TRUNCATE`, `DROP`, `ALTER`, `MERGE`).
 
 The project profile can save these without the question: `autoApprove.deletes` and `autoApprove.dataDeletion`. Everything else saves: renames, edits, restructures and public signature changes. The report lists what changed in existing elements (`changed`, `approved`) and, in `breaking`, each change that breaks the modules using a public element, with what they must do (refresh references, fix callers). A server action that becomes public gets a warning, and the agent asks you. All 11 rules: [skill/rules.md](skill/rules.md).
+
+OutSystems' own applications are read only: System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates, Sample Data and the rest. oml recognises them with Service Studio's own checks (read from the installed Service Studio, even with Studio closed) and a key list it ships, and refuses with exit 2 to apply or tidy in place, install over, publish, refresh references, tag or deploy them. A staged copy is fine; a change you need goes into your own application or a new one. Independent Modules is yours.
 
 | Step | Who |
 |---|---|
