@@ -89,6 +89,7 @@ static class MapCommand
         public List<FlowRef> Flows = [];
         public List<string> Stale = [];
         public List<string> Missing = [];
+        public List<string> Repeated = [];               // a module also found in another input (the newest input is used)
     }
 
     static Map Load(string? project)
@@ -106,26 +107,57 @@ static class MapCommand
         if (!File.Exists(projectFile)) throw new MapException($"No map named '{project}'.", 1, $"Build it: oml map build {project} --in <folder of the project's .oap files>");
         var map = new Map { Project = project, Info = JsonNode.Parse(File.ReadAllText(projectFile))!.AsObject() };
         var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json").Order(StringComparer.Ordinal))
+        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json").Order(StringComparer.Ordinal)
+            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject()).ToList();
+        // One module in two inputs (an .oap and the same module extracted or pulled next to it) counts once: the facts of
+        // the newest input win, so the map neither repeats the module nor fails on it. A lone .oml knows no application;
+        // the winner then keeps the application another input names. Only copies that differ are reported.
+        var owner = new Dictionary<string, (JsonObject Doc, JsonObject Fact)>(StringComparer.OrdinalIgnoreCase);
+        var application = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        static bool Known(JsonNode? app) => S(app) is { Length: > 0 } a && a != "(no application)";
+        foreach (var doc in docs)
+            foreach (var f in doc["facts"]!.AsArray().OfType<JsonObject>())
+            {
+                var name = S(f["name"]);
+                if (Known(f["application"])) application.TryAdd(name, f["application"]!);
+                if (!owner.TryGetValue(name, out var have) || (doc["mtime"]?.GetValue<long>() ?? 0) > (have.Doc["mtime"]?.GetValue<long>() ?? 0))
+                    owner[name] = (doc, f);
+            }
+        foreach (var (name, (_, fact)) in owner)
+            if (!Known(fact["application"]) && application.TryGetValue(name, out var app)) fact["application"] = app.DeepClone();
+        static string Content(JsonObject f) => new JsonObject(f.Where(p => p.Key != "application").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))).ToJsonString();
+        var edges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var doc in docs)
         {
-            var doc = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
             var input = doc["file"]!.GetValue<string>();
             if (!File.Exists(input)) map.Missing.Add(input);
             else if (new FileInfo(input) is var fi && (fi.Length != doc["size"]?.GetValue<long>() || fi.LastWriteTimeUtc.Ticks != doc["mtime"]?.GetValue<long>())) map.Stale.Add(input);
             foreach (var m in doc["modules"]!.AsArray().OfType<JsonObject>())
             {
                 var name = m["name"]!.GetValue<string>();
-                // An own module wins over the same module seen from outside (a reference of another input).
-                if (!modules.TryGetValue(name, out var have) || have["external"]?.GetValue<bool>() == true) modules[name] = m;
+                // An own module wins over the same module seen from outside (a reference of another input), and of two own
+                // copies the one of the newest input (the facts' owner) wins.
+                var own = m["external"]?.GetValue<bool>() != true;
+                if (!modules.TryGetValue(name, out var have) || have["external"]?.GetValue<bool>() == true
+                    || own && owner.TryGetValue(name, out var o) && ReferenceEquals(o.Doc, doc)) modules[name] = m;
             }
-            map.Edges.AddRange(doc["edges"]!.AsArray().OfType<JsonObject>());
+            map.Edges.AddRange(doc["edges"]!.AsArray().OfType<JsonObject>().Where(e => edges.Add(e.ToJsonString())));
             foreach (var f in doc["facts"]!.AsArray().OfType<JsonObject>())
             {
+                var won = owner[S(f["name"])];
+                if (!ReferenceEquals(won.Fact, f))
+                {
+                    if (Content(f) != Content(won.Fact))
+                        map.Repeated.Add($"{S(f["name"])} ({Path.GetFileName(input)}; read from the newer {Path.GetFileName(won.Doc["file"]!.GetValue<string>())})");
+                    continue;
+                }
                 map.Facts.Add(f);
                 foreach (var flow in f["flows"]!.AsArray().OfType<JsonObject>())
                     map.Flows.Add(new FlowRef(f["name"]!.GetValue<string>(), f["application"]?.GetValue<string>() ?? "", flow));
             }
         }
+        foreach (var (name, m) in modules)
+            if (!Known(m["application"]) && application.TryGetValue(name, out var app)) m["application"] = app.DeepClone();
         map.Modules = modules.Values.Where(m => m["external"]?.GetValue<bool>() != true).ToList();
         return map;
     }
@@ -147,6 +179,8 @@ static class MapCommand
         var o = new JsonObject { ["project"] = map.Project, ["builtAt"] = map.Info["builtAt"]?.DeepClone() };
         if (map.Stale.Count + map.Missing.Count > 0)
             o["stale"] = $"{map.Stale.Count} input file(s) changed and {map.Missing.Count} are gone since the map was built. Run: oml map build {map.Project}";
+        if (map.Repeated.Count > 0)
+            o["repeated"] = $"{map.Repeated.Count} module(s) differ between inputs; the newest input is used: {string.Join(", ", map.Repeated.Take(5))}{(map.Repeated.Count > 5 ? ", ..." : "")}";
         return o;
     }
 

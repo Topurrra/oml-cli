@@ -116,15 +116,25 @@ static class Model
         try { return Timings.Measure(phase, () => Services().LoadESpace(bytes, null, null, null)); }
         catch (InvalidDataException e)
         {
-            var other = Path.GetExtension(path ?? "").ToLowerInvariant() switch
-            {
-                ".xif" => " It is an extension: read it with oml extension inspect.",
-                ".oap" => " It is an application package: list its modules with oml app list.",
-                ".osp" => " It is a solution package: list its modules with oml app list.",
-                _ => "",
-            };
+            if (IsPackage(path)) throw new CliError($"{path} is {PackageKind(path!)}, not a module. {PackageNext(path!)}", 2);
+            var other = Path.GetExtension(path ?? "").ToLowerInvariant() is ".xif" ? " It is an extension: read it with oml extension inspect." : "";
             throw new CliError($"Cannot read {path ?? "the module"}: it is not a valid .oml module ({e.Message}).{other}", 2);
         }
+    }
+
+    // An application (.oap) or solution (.osp) package holds several modules; no module command reads it directly.
+    internal static bool IsPackage(string? path) => Path.GetExtension(path ?? "").ToLowerInvariant() is ".oap" or ".osp";
+    internal static string PackageKind(string path) =>
+        Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase) ? "a solution package (.osp)" : "an application package (.oap)";
+
+    // What to do with a package where a module is expected: the exact commands, with a folder named after the package next to it.
+    internal static string PackageNext(string path)
+    {
+        // The path as it was given (shorter for the agent than the full path), with / so every shell takes it.
+        var file = path.Replace('\\', '/');
+        var folder = (Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir.Replace('\\', '/') + "/" : "") + Path.GetFileNameWithoutExtension(path);
+        static string Q(string p) => p.Contains(' ') ? "\"" + p + "\"" : p;
+        return $"Extract its modules as .oml files: oml app extract {Q(file)} {Q(folder)}, then use them: oml inspect --in {Q(folder)}, oml describe {Q(folder + "/<Module>.oml")} <Element>. oml app list {Q(file)} shows what it holds.";
     }
 
     // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length (a hit is then checked

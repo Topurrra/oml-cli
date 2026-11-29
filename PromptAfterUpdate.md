@@ -43,6 +43,9 @@ oml was updated. Do not change any module in this session.
   `Parse.Current.<Column>`. There is no `.Result`.
 - Note: oml 2.2.2: a block instance's input is set with `setArgs` by its name, never `set` on `Argument[n]`. After a
   delete or insert in one spec, later widget paths may have moved: write them as the module is then.
+- Note: oml 2.2.2: an `.oap` holds several modules; no module command reads it. Run
+  `oml app extract modules/<App>.oap modules/<App>` once and work on the `.oml` files there (`oml create --in <App>.oap`
+  already did it). A command given an `.oap` says the exact extract command.
 - Note: oml 2.2.2: follow each command's `next`. When the project profile turns `autoApprove.install` (or publish,
   references) on, that is the user's yes in advance: run the step without asking and report it. `oml config` starts with
   a short summary of what runs without asking.

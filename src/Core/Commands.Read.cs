@@ -137,7 +137,14 @@ public static partial class Cli
             }
         }
         finally { if (!nested) Model.EndSharing(); }
-        Emit(new { modules });
+        // Packages are not read here (each holds several modules): name them and how to get their modules.
+        var packages = Directory.EnumerateFiles(folder, "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
+            .Where(Model.IsPackage).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (packages.Count > 0 && files.Count == 0)
+            throw new CliError($"{folder} has no .oml modules, only {packages.Count} package(s): {string.Join(", ", packages.Select(p => Path.GetRelativePath(folder, p)))}. {Model.PackageNext(packages[0])}", 2);
+        if (packages.Count > 0)
+            Emit(new { modules, packages = packages.Select(p => Path.GetRelativePath(folder, p)).ToList(), next = "The packages were not read. " + Model.PackageNext(packages[0]) });
+        else Emit(new { modules });
         return failed ? 1 : 0;
     }
 
@@ -297,8 +304,21 @@ public static partial class Cli
         }
         var results = new List<object>();
         var failed = false;
-        foreach (var file in args.Skip(1))
+        // --in <folder>: the header of every module file in it (packages get the package note).
+        var files = args[1] == "--in" ? args.Count == 3 && Directory.Exists(args[2])
+                ? Directory.EnumerateFiles(args[2]).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".oap" or ".osp").Order(StringComparer.OrdinalIgnoreCase).ToList()
+                : throw new CliError(args.Count == 3 ? $"Folder not found: {args[2]}" : "inspect --header --in takes one folder.", 2)
+            : args.Skip(1).ToList();
+        if (files.FirstOrDefault(f => f.StartsWith("--")) is { } option) throw new CliError($"inspect --header does not take {option}; it takes module files, --in <folder>, or --diff <a> <b>.", 2);
+        foreach (var file in files)
         {
+            // A package is not a module: its zip would read as an "older ZIP module" with an empty header.
+            if (Model.IsPackage(file))
+            {
+                failed = true;
+                results.Add(new { path = Path.GetFullPath(file), error = $"{Model.PackageKind(file)}, not a module. {Model.PackageNext(file)}" });
+                continue;
+            }
             var info = ModuleHeader.Read(file);
             if (info is null)
             {

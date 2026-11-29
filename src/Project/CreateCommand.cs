@@ -164,6 +164,19 @@ static class CreateCommand
                     copied++;
                 }
             created.Add($"modules/ ({copied} file(s))");
+            // An .oap holds several modules and no module command reads it: its modules go next to it as .oml files
+            // (modules/<package>/), so the agent finds them at once. The map counts each module once.
+            foreach (var package in Directory.EnumerateFiles(modules, "*.oap").Order(StringComparer.OrdinalIgnoreCase).ToList())
+            {
+                var folder = Path.Combine(modules, Path.GetFileNameWithoutExtension(package));
+                var relative = "modules/" + Path.GetFileName(folder) + "/";
+                if (Directory.Exists(folder)) { notes.Add($"{relative} exists already; {Path.GetFileName(package)} was not extracted."); continue; }
+                var (code, text) = Program.RunCoreCaptured(["app", "extract", package, folder]);
+                var count = code == 0 && JsonNode.Parse(text)?["extracted"] is JsonArray list ? list.Count : 0;
+                if (code == 0) created.Add($"{relative} ({count} module(s) from {Path.GetFileName(package)})");
+                Step("extract", code == 0 ? "done" : "failed", $"{Path.GetFileName(package)}: {count} module(s) in {relative}",
+                    code == 0 ? null : $"oml app extract modules/{Path.GetFileName(package)} {relative.TrimEnd('/')}");
+            }
             var previous = Environment.CurrentDirectory;
             Environment.CurrentDirectory = root; // map build remembers the project in the current folder's .oml/map.json
             try
@@ -376,7 +389,7 @@ static class CreateCommand
 
         | Folder | For |
         |---|---|
-        | `modules/` | The project's `.oap` and `.oml` files, as downloaded (`oml lifetime download`) or saved (`oml pull`). Never edited. |
+        | `modules/` | The project's `.oap` and `.oml` files, as downloaded (`oml lifetime download`) or saved (`oml pull`). Never edited. An `.oap` holds several modules and no module command reads it: `oml create` puts its modules next to it as `.oml` files (`modules/<package>/`); for a later download, `oml app extract modules/<App>.oap modules/<App>`. |
         | `staged/` | The agent's staged copies (`oml apply` writes here), installed only after your yes. With `autoApprove.install` on, agents change the module itself instead, after a backup next to it (`<file>.<time>.bak`). |
         | `specs/` | Change specs (JSON). |
         | `browser/` | Browser scripts and saved replays (`oml browser run <file> --save <replay>`). |

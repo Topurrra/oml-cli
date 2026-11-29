@@ -450,6 +450,10 @@ Unit 'create-check' {
   try { & (Join-Path $tests 'create-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL create checks: $_" }
 }
+Unit 'oap-check' {
+  try { & (Join-Path $tests 'oap-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL oap checks: $_" }
+}
 Unit 'config-check' {
   try { & (Join-Path $tests 'config-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL config checks: $_" }

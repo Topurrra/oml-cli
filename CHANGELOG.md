@@ -142,6 +142,18 @@ an agent calls them.
 - **The same module always prints the same output:** `describe` gave a block instance's events, and `inspect` a static
   entity's records and their values, in another order on each load. They are sorted now (events by name, records by
   identifier, values in attribute order).
+- **An application package (`.oap`, `.osp`) where a module is expected says what to do.** `inspect`, `describe` and the
+  other module commands said only "not a valid .oml module" and pointed to `app list`; they now name the exact
+  `oml app extract <App>.oap <App>` command and how to use the modules. `inspect --header` printed a made-up empty
+  header ("older ZIP module") for a package; `inspect --in` on a folder that holds only packages printed `{}`, and with
+  modules beside packages it now names the packages too. `inspect --header` takes `--in <folder>` and refuses an option
+  it does not know (it read `--in` as a file name). Seen with a small model that tried five commands before it found
+  `app extract`.
+- **`oml create --in <App>.oap` puts the package's modules next to it** (`modules/<App>/*.oml`), so an agent finds
+  modules to read at once; PROJECT.md and AGENTS.md say what an `.oap` is.
+- **The map counts a module that is in two inputs once.** `map overview` failed ("An item with the same key has already
+  been added") when a module was both in an `.oap` and in an `.oml` (pulled, or extracted next to the package). The
+  newest input's facts are used, the package's application name is kept, and `repeated` names the copies that differ.
 - **Two changes of one module in the same second each keep their own backup.** A second apply in place (or install)
   within the same second, as in an `oml batch` of applies in place, failed with "Backup already exists"; it now gets
   `<module>.oml.<time>-1.bak`.

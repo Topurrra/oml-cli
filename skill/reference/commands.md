@@ -632,6 +632,7 @@ The shorthand `oml validate --warnings` omits the required module path. Use the 
 #### Packages, templates, and extensions
 
 `oml new --templates` lists the local template and sample modules and bundles for `oml new --template` (old name, still works: `oml templates`).
+An `.oap` (application) or `.osp` (solution) package holds several modules, and no module command reads one: `inspect`, `describe`, `inspect --header` and the others exit 2 with the extract command, and `inspect --in` names the packages of the folder. Extract once, `oml app extract modules/<App>.oap modules/<App>`, and work on the `.oml` files there; `oml create --in <App>.oap` and `oml lifetime download --extract` already put them in `<App>/` next to the package. The map counts a module that is both in a package and in an `.oml` once: the newest file's facts, the package's application, and `repeated` when the copies differ.
 `app list` reads application metadata, modules (name, key, kind, byte size), and application dependencies.
 For `.osp`, it includes every application and loose module. `app extract` writes `.oml` and `.xif` files with SHA-256 hashes.
 It checks all filenames before writing and refuses existing files and duplicate names. Input packages are read only.
