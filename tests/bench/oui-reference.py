@@ -13,6 +13,9 @@ import pathlib
 import sys
 
 KIT = pathlib.Path(__file__).resolve().parents[2] / "oui" / "oui-kit" / "ouikit.py"
+if not KIT.is_file():
+    # The OUI kit is not part of oml: the owner keeps it in oui/oui-kit locally (gitignored).
+    sys.exit(f"{KIT} not found: unzip the OUI kit into oui/oui-kit (it is not in the repository).")
 source = KIT.read_text(encoding="utf-8")
 cut = source.index('if __name__ == "__main__":')
 ns = {"__name__": "ouikit", "__file__": str(KIT), "__doc__": None}

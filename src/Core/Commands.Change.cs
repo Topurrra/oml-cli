@@ -178,8 +178,10 @@ public static partial class Cli
     // bytes over it (checked against validatedHash), the target restored from the backup on failure. Returns the backup.
     internal static string WriteWithBackup(string target, byte[] bytes, string validatedHash)
     {
-        var backup = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-        if (File.Exists(backup)) throw new CliError($"Backup already exists: {backup}", 2);
+        // Two changes of one module in the same second (applies in place in one oml batch) each keep their own backup.
+        var stamp = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}";
+        var backup = stamp + ".bak";
+        for (var n = 1; File.Exists(backup); n++) backup = $"{stamp}-{n}.bak";
         var targetHash = Timings.Measure("backup", () =>
         {
             var hash = Hash(target);

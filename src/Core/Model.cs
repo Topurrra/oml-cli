@@ -190,6 +190,23 @@ static class Model
 
     static string Sha256(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
 
+    // After `apply` in place wrote `bytes` over `path`: the module opened from those bytes becomes the shared copy of the
+    // file, so the next command of an `oml batch` (or oml mcp, a warm worker) reads it without loading the file again, as a
+    // staged output already is (Borrow). A later reader still checks the file's SHA-256 against these bytes.
+    public static void Share(string path, byte[] bytes, IESpace module)
+    {
+        if (!ShareModules) return;
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length != bytes.Length) return;
+        var i = shared.FindIndex(s => string.Equals(s.path, info.FullName, StringComparison.OrdinalIgnoreCase));
+        if (i >= 0)
+        {
+            if (!ReferenceEquals(shared[i].module, module)) shared[i].module.Dispose();
+            shared.RemoveAt(i);
+        }
+        shared.Add((info.FullName, info.LastWriteTimeUtc.Ticks, info.Length, Sha256(bytes), module));
+    }
+
     // A shared module stays open for the next command; any other module is closed now.
     public static void Release(IESpace module)
     {

@@ -1,8 +1,10 @@
 # PromptAfterUpdate
 
-After you update oml, give your agent the prompt below once in each project. It learns what is new and saves it, so
-later sessions use it without reading the whole command reference. Each version has its own section, newest first; the
-agent reads only the sections newer than the version it used before. Copy everything below the line into your agent.
+After you update oml, run `oml skill refresh` in each project first: the project's `skill/` and `AGENTS.md` become this
+oml's (an edit you made to them is replaced; files only the project has stay). Then give your agent the prompt below
+once. It learns what is new and saves it, so later sessions use it without reading the whole command reference. Each
+version has its own section, newest first; the agent reads only the sections newer than the version it used before.
+Copy everything below the line into your agent.
 
 ---
 

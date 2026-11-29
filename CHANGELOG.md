@@ -95,6 +95,8 @@ an agent calls them.
   variable, `oml mcp` or `oml code`) is refused; at a terminal oml asks to type `on`; in the dashboard it works only when
   a person started the dashboard. `oml hooks` refuses an agent's edit, write or shell write of `.oml/oml-config.json`.
   Next steps no longer tell the user to add `--no-profile`.
+- **What agents save to memory:** only what a command showed or the user said, and only when they can name the next
+  task that will use it. The memory reference and the end-of-session reminder say so.
 - **`oml config` starts with a plain summary:** three or four lines on how the next change is made: how apply writes,
   and whether install, publish, references and deletes are asked, run without asking or the user's step.
 - **Service Studio client:** a reference row is never taken for an open module; a publish that Service Studio blocks
@@ -140,6 +142,14 @@ an agent calls them.
 - **The same module always prints the same output:** `describe` gave a block instance's events, and `inspect` a static
   entity's records and their values, in another order on each load. They are sorted now (events by name, records by
   identifier, values in attribute order).
+- **Two changes of one module in the same second each keep their own backup.** A second apply in place (or install)
+  within the same second, as in an `oml batch` of applies in place, failed with "Backup already exists"; it now gets
+  `<module>.oml.<time>-1.bak`.
+- **After an apply in place, the next steps of a batch do not load the module again.** In `oml batch`, `oml mcp` and the
+  warm workers, the module apply wrote is handed to the next command, as a staged output already was (about 0.7 s per
+  step on a 5.5 MB module), and a second apply in place builds on it.
+- **The usage log says why an apply waits for the user's yes** (a delete, a change that can lose data) instead of
+  "(no message)", so `oml log summary` and the learning loop can group these stops.
 - **The apply report groups identical validation messages:** one sample with `count` and `alsoAt`.
 - **A failed apply no longer lists `existing`:** nothing was saved, so an attribute it would have added looked like a
   change that did nothing.
@@ -166,6 +176,9 @@ an agent calls them.
 - Every test that starts a mock server (nine of them) picks and checks its ports through one helper in `tests/lib.ps1`
   that retries on new ports; a unit that runs past `-UnitMinutes` (default 30) is stopped and fails instead of holding the
   run; `oml doc --search-bench --set` explains that it takes `Option=number` instead of crashing.
+- The OUI kit (`oui/`) is no longer in the repository: it is the owner's own design kit, not part of oml (it was never
+  in the release zip). It stays local, gitignored, for the OUI benchmark (`tests/bench/oui-reference.py` says where to
+  put it when it is missing).
 
 ## 2.2.1
 

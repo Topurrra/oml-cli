@@ -211,6 +211,9 @@ static class UsageLog
                     return steps.OfType<JsonObject>().Where(r => r["exitCode"]?.GetValue<int>() is > 0).Select(r => Find(r["output"])).FirstOrDefault(x => x is not null);
                 foreach (var key in new[] { "error", "problems", "newErrors", "reopenNewErrors", "errors", "message", "samples" })
                     if (o.TryGetPropertyValue(key, out var child) && Find(child) is { } found) return found;
+                // An apply that stops only for the user's yes (a delete, a change that can lose data) has no error field.
+                if (o["needsApproval"] is JsonArray { Count: > 0 } pending && pending[0] is JsonObject first && Find(first["what"]) is { } what)
+                    return $"needs the user's yes: {what}" + (pending.Count > 1 ? $" (and {pending.Count - 1} more)" : "");
                 return null;
             default: return null;
         }

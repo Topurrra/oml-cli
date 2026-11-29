@@ -94,7 +94,7 @@ The start module is a blank Reactive module that both sides can use:
 oml new C:\bench\oui-20261123\start\OuiBench.oml --name OuiBench --kind CrossDevice
 ```
 
-The reference is the kit's build of the subset on a copy of that module. `oui-reference.py` runs `oui/oui-kit/ouikit.py` with one change: the chosen template comes alone, without the other templates its menu links to. The module has no OutSystems UI, so the theme is made with `--theme` and an empty current style sheet, and the spec gets `"module": {"defaultTheme": "BenchTheme"}` (the task asks the agents for the same theme):
+The reference is the kit's build of the subset on a copy of that module. `oui-reference.py` runs `oui/oui-kit/ouikit.py` (the OUI kit is not in the repository: unzip it into `oui/oui-kit`, which git ignores) with one change: the chosen template comes alone, without the other templates its menu links to. The module has no OutSystems UI, so the theme is made with `--theme` and an empty current style sheet, and the spec gets `"module": {"defaultTheme": "BenchTheme"}` (the task asks the agents for the same theme):
 
 ```powershell
 python tests/bench/oui-reference.py --screens OuiTplWizard --theme BenchTheme --current empty.css --out <spec folder>

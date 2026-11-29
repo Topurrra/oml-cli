@@ -65,6 +65,35 @@ try {
   Require ($r.Code -eq 0 -and $r.Json.summary.saved -eq 1 -and $r.Json.items[0].installed -eq $n -and (Test-Path $r.Json.items[0].backup) -and (Hash $n) -ne $hn -and $r.Json.next -match 'changed in place') "batch in place: $($r.Text)"
   Write-Host 'ok   batch apply: an item without staged changes its module in place'
 
+  # 5b. In one oml batch, the module an apply in place wrote is the shared copy: the next steps see the change without
+  #     loading the file again (no "load" phase), and a second apply in place builds on the first.
+  Set-Content (Join-Path $dir 'c.json') '{ "entities": [ { "name": "Voucher", "attributes": [ { "name": "Code", "type": "Text" } ] } ] }' -Encoding utf8
+  Set-Content (Join-Path $dir 'd.json') '{ "entities": [ { "name": "Gift", "attributes": [ { "name": "Note", "type": "Text" } ] } ], "structures": [ { "name": "GiftNote", "attributes": [ { "name": "Text" } ] } ] }' -Encoding utf8
+  $steps = @(@('apply', 'Other.oml', 'c.json'), @('describe', 'Other.oml', 'Voucher'), @('apply', 'Other.oml', 'd.json'), @('describe', 'Other.oml', 'Voucher'), @('describe', 'Other.oml', 'Gift'))
+  Set-Content (Join-Path $dir 'steps.json') (ConvertTo-Json -InputObject @{ steps = $steps } -Depth 5 -Compress) -Encoding utf8
+  $r = Oml-Json @('batch', (Join-Path $dir 'steps.json'), '--timings')
+  $res = @($r.Json.results)
+  Require ($r.Code -eq 0 -and $res.Count -eq 5 -and @($res | Where-Object { $_.exitCode -ne 0 }).Count -eq 0) "batch of applies in place and describes: $($r.Text)"
+  foreach ($i in 1, 2, 3, 4) {
+    # describe checks the shared copy against the file ("cache check"); apply takes it over without a phase of its own.
+    $phases = @($res[$i].output.timings.PSObject.Properties.Name)
+    Require ($phases -notcontains 'load' -and ($i -eq 2 -or $phases -contains 'cache check')) "step $($i + 1) loaded the file again after an apply in place: $($phases -join ', ')"
+  }
+  Require (@(Baks $n).Count -ge 3) "two applies in place in the same second did not each keep a backup: $((Baks $n).Name -join ', ')"
+  Write-Host 'ok   batch: an apply in place hands its module to the next steps (no new load), and the next apply builds on it'
+
+  # 5c. The usage log names why an apply stopped for the user's yes (deleting a structure), instead of "(no message)".
+  $saved = $env:OML_LOG
+  $env:OML_LOG = Join-Path $dir 'usage.jsonl'
+  try {
+    Set-Content (Join-Path $dir 'del.json') '{ "edits": [ { "op": "delete", "element": "GiftNote" } ] }' -Encoding utf8
+    $r = Oml-Json @('apply', 'Other.oml', 'del.json')
+    Require ($r.Code -eq 1 -and $null -ne $r.Json.needsApproval -and @($r.Json.needsApproval).Count -gt 0 -and -not $r.Json.problems) "a delete in place did not wait for the user's yes: $($r.Text)"
+    $line = Get-Content $env:OML_LOG | Select-Object -Last 1 | ConvertFrom-Json
+    Require ($line.cmd -eq 'apply' -and $line.error -match "^needs the user's yes: ") "usage log of an apply that waits for a yes: $($line | ConvertTo-Json -Compress)"
+  } finally { $env:OML_LOG = $saved }
+  Write-Host 'ok   usage log: an apply that waits for the user''s yes says so'
+
   # 6. Install turned off: in place is refused again.
   & $Oml config set commands.install off | Out-Null
   $h2 = Hash $m

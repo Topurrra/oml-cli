@@ -532,6 +532,7 @@ static class Apply
             return (1, new { saved = false, phase = "reopen", reopenNewErrors = Model.Grouped(reopenNew), warnings, changed, created, existing,
                 next = "Nothing was changed: these errors show only after the module is saved and opened again. Fix the spec and apply again." });
         var backup = inPlace ? Cli.WriteWithBackup(source, bytes!, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes!))) : null;
+        if (inPlace) Model.Share(source, bytes!, reopened); // the next command of a batch reads the changed module without loading it again
         var (described, describeErrors, describeMore) = Timings.Measure("describe", () => DescribeResults(reopened, options, created));
         return (reopenNew.Length == 0 ? 0 : 1, new
         {

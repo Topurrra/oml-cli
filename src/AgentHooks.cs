@@ -239,7 +239,7 @@ static class AgentHooks
         return $"oml: this session ran {string.Join(", ", changed)} and saved nothing to the project memory. Before you finish: if it found something the next agent should know " +
             "(a decision and why, a trap or error and its fix, what the user wants, how to test or log in to the app), save one to three short records: " +
             "oml memory add \"<one fact>\" --kind decision|trap|fact|pref --module <Name> --why \"<reason>\" (run oml memory recall \"<topic>\" first, and use --supersedes <id> to correct an old one). " +
-            "Do not save what the code or the module already shows. If nothing is worth keeping, say so in one line and finish.";
+            "Save only what a command showed or the user said, and only when you can name the next task that will use it; not what the code or the module already shows. If nothing is worth keeping, say so in one line and finish.";
     }
 
     const string TestDataOnly = "The test-data API is called only through oml test data (create, update, check, cleanup), so every result comes from oml's output.";
