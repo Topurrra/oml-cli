@@ -191,6 +191,7 @@ export const cookbook = [
     ['oml skill refresh', 'Bring the project\'s skill/ and AGENTS.md up to this oml (oml doctor says when they are older); your own files stay.'],
     ['oml map build falcon --in C:\\Work\\falcon-apps', 'An application map of every module of a project (once; later builds read only the changed files).'],
     ['oml map overview', 'The project\'s applications, modules and consumed APIs, in a few lines.'],
+    ['oml map brief', 'The whole project in one answer: entry points, screens and their actions, who writes and reads each entity, names in several modules, what to read next.'],
     ['oml map uses GetClientInfo', 'Where an element is defined and every flow that calls or reads it, across all applications.'],
     ['oml map impact CrmApi.GetCreditLines', 'Everything that runs it: callers, the processes and timers that start them.'],
     ['oml map data Customer', 'Who writes and reads an entity, the processes it launches, and which API values fill its attributes.'],

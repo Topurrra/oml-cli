@@ -106,11 +106,28 @@ static class ElementPaths
         if (failure.Several is { } several)
             throw parts.Length == 1 ? Ambiguous(root, path, several.group)
                 : Ambiguous(root, path, several.group, parts[several.part]);
-        if (hits.Count == 0) throw new ModelError(failure.Message(path));
+        if (hits.Count == 0) throw new ModelError(Elsewhere(root, parts, failure) + failure.Message(path));
         if (hits.Count > 1) throw Ambiguous(root, path, hits);
         if (write && Referenced(hits[0]))
             throw ProductionRules.Consumed(hits[0]);
         return hits[0];
+    }
+
+    // A part that is missing under its parent may be elsewhere in the module (a screen in another UI flow): the full
+    // path that works, first in the message, since an agent may keep only its start.
+    static string Elsewhere(IObjectSignature root, string[] parts, Failure failure)
+    {
+        if (failure.Depth < 0 || failure.Depth >= parts.Length) return "";
+        // The missing part itself, else the part after it (a UI flow that does not exist: Common/Dashboard/...).
+        for (var k = failure.Depth; k < parts.Length && k <= failure.Depth + 1; k++)
+        {
+            var hits = Matches(root, root, [parts[k]], 0, new Failure()).Take(4).ToList();
+            if (hits.Count == 0) continue;
+            var tail = string.Join("", parts[(k + 1)..].Select(p => "/" + p));
+            return $"'{parts[k]}' is at {string.Join(", ", hits.Select(h => $"{CheckRules.PathOf(h)} ({Kind(h)})"))}"
+                + (tail.Length > 0 ? $": {string.Join(", ", hits.Select(h => CheckRules.PathOf(h) + tail))}. " : ". ");
+        }
+        return "";
     }
 
     public static bool Referenced(IObjectSignature o)
@@ -190,6 +207,8 @@ static class ElementPaths
         string? under;
         readonly SortedSet<string> kinds = new(StringComparer.Ordinal);
         readonly List<IObjectSignature> scopes = [];
+        public int Depth => depth;
+        public string Part => part;
         public void Note(int i, string[] parts, IObjectSignature scope, bool fromRoot)
         {
             if (i < depth) return;

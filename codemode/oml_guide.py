@@ -4,6 +4,11 @@
 a worked example. The runtime's own text (codemode_runtime/) stays as it is; this is added after it."""
 
 import json
+import os
+
+# The output shapes of the main reads, shared with `oml code --help` (src/CodeMode.cs reads the same file).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oml_reads.txt"), encoding="utf-8") as _f:
+    _READS = _f.read().rstrip("\n")
 
 # Used when the server cannot be asked for its own descriptions.
 _FALLBACK = [
@@ -32,15 +37,7 @@ The easy way, helpers.oml (parses output, raises ToolError when the command fail
   u, d = oml.many([["map", "uses", "GetOrders"], ["describe", "A.oml", "GetOrders"]])   # the tool may be left out
   outs = [oml.J(r["output"]) for r in rs]   # J parses JSON text, returns anything else as it is
 
-What the main reads return (read these keys; do not probe the shape first):
-  inspect A.oml --only entities   {"entities": [{"name", "public", "attributes", "description"}], ...one key per section}
-  inspect --in <folder> ...       {"modules": [{"file", ...the same sections}]}   (one module: no "modules" wrapper)
-  describe A.oml X                {"element", "kind", "public", "signature": {"inputs", "outputs"}, "text", "calls", "uses"}
-  flow A.oml X                    {"element", "kind", "nodes": [{"id", "name", "kind", "x", "y"}], "edges": [{"from", "to", "kind"}]}
-  tree A.oml X                    {"type", "kind", "name", "path", "children": [...the same]}
-  find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
-  check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}
-  A name two elements share fails with the exact paths to use (RestClient:BankModel, SiteProperty:BankModel).
+{READS}
 
 Rules:
 - Paths are relative to the project folder; use forward slashes.
@@ -64,7 +61,7 @@ def prompt(tools):
             summary = summary[:597] + "..."
         policy = _POLICY.get(action or "")
         lines.append("- oml.%s: %s%s" % (name, summary, (" (%s)" % policy) if policy else ""))
-    return "\n".join(lines) + "\n" + _BODY
+    return "\n".join(lines) + "\n" + _BODY.replace("{READS}", _READS)
 
 
 _SECTION = """\

@@ -65,6 +65,9 @@ try {
   Assert (@($r.Json.checks | Where-Object { $_.check -eq 'connector oml' -and $_.detail -match '3 tools' }).Count -eq 1) "doctor: connector oml $($r.Out)"
   $r = Invoke-Code @('config', '--json')
   Assert (($r.Json.connectors.oml.command -join ' ') -eq (($Oml -replace '\\', '/') + ' mcp')) "default connector: $($r.Out)"
+  # The help an agent reads from a shell shows what the main reads return (the same file as the code-mode guide).
+  $help = (& $Oml code --help) -join "`n"
+  Assert ($help -match 'What the main reads return' -and $help -match 'inspect --in <folder>' -and $help -match 'many\(\) takes commands with or without the tool') "code --help: $help"
 
   # 4. A program from a file: an apply (oml.write), five reads in parallel (helpers.oml.many and parallel itself), a
   #    backslash in a string. -f reads the file as it is, so no shell changes the text.

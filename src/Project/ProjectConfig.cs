@@ -698,7 +698,7 @@ static class ProjectConfig
                 TerminalOutput.PrintObject(new { file = PathIn(target), key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
                 return 0;
             default:
-                return Fail($"Unknown or incomplete config command. {Usage}");
+                return Fail($"Unknown or incomplete config command. {Usage}" + (rest.FirstOrDefault() == "set" ? " A person can add --ask to be asked for the setting and its value." : ""));
         }
     }
 

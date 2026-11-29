@@ -28,6 +28,17 @@ an agent calls them.
 - **`PromptAfterUpdate.md`:** after an update, the prompt that makes an agent learn what is new in each version and save
   it to the project's oml memory; `FirstPrompt.md` now also has the agent read the project's requirement documents.
   `AGENTS.md` names `oml tidy`, `oml doc read` and document search, for agents that skip the command reference.
+- **`oml map brief`: the whole project in one answer**, from the map, without Service Studio, in milliseconds: the
+  applications, modules and layers; the entry points (exposed REST methods and the flow that implements each, timers,
+  processes, screens and blocks with their actions, public actions other modules call); for each entity the flows that
+  write and read it; `notice`: entities never read, never written (static ones left out), read nor written, names
+  defined in several modules, public actions nobody calls; the consumed APIs with their callers; and `next`, the
+  commands to run next with real module paths (`oml flow modules/App/M.oml <path>`). `--module <Name>` narrows it;
+  every long list says what was cut and how to get the rest. A small model needed 7 programs, 4 `--help` calls and a
+  shape probe to build this picture, and 15 calls failed on the way; FirstPrompt now starts from it.
+- **`oml map api` answers for an API the application exposes** (`map api mcp.Rpc`): the exposing module, verb, url,
+  the flow that implements it and what it calls, and which consumed method reaches the same url. It said "No consumed
+  REST method".
 - **Work-style presets:** `oml config presets` lists them and says which one the project matches; `oml config preset
   <name> [--dry-run]` sets it. `careful` (the defaults: a staged copy, ask before every gated step), `solo` (change the
   module itself, install without asking), `devfast` (solo, plus publish and reference refresh without asking: a personal
@@ -168,6 +179,15 @@ an agent calls them.
 - **An unknown command gets a short answer** (`error`, the `closest` command names, `next`) instead of the whole usage
   (17 KB, about 4,400 tokens). Several oml commands in one line, as cmd.exe passes `oml version; oml doctor` (it does
   not split on `;`), get the line to run instead: `oml version & oml doctor`.
+- **`oml flow` on a screen or block names the flows it holds**, the handler of its OnInitialize, OnReady or other
+  lifecycle event first (`MainFlow/Assistant/LoadConfig (OnReady)`), then its data actions, then the rest. It said
+  "has no flow" and an agent guessed names eight times. **A path under the wrong UI flow says where the element is**
+  (`'Login' is at Common/Login`), first in the message: agents often keep only the start of an error.
+- **`oml doc warning <rule>` explains oml's own check rules** (`query-in-loop`): what it catches, the fix and the AI
+  Mentor name; FirstPrompt told agents to look up check findings there, and it answered "no validation message".
+- **`oml code --help` shows what the main reads return**, from the same file as the code-mode guide
+  (`codemode/oml_reads.txt`): agents that run `oml code` from a shell read the help, not the guide. A bare
+  `oml create` (and `config set` without a setting) names `--ask`.
 - **A path that finds nothing names what is there**, closest first: `no element 'Send' under 'Assistant' (Screen) ...;
   under it: AgentSend, ...`. `oml map api <Api>` (an API, not a method) lists its methods.
 - **`oml memory doctor` suggests traps only from this project's modules.** The usage log is per machine, so failures of

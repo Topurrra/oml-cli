@@ -45,6 +45,9 @@ try {
     $u = Json map uses SyncCustomer
     Require (@($u.calledBy | ForEach-Object flow) -match 'CustomerSync' ) "screen action call: $($u | ConvertTo-Json -Compress -Depth 6)"
     Write-Host 'ok   map overview, uses, impact (through the wrapper, the process activity and a screen action)'
+    $br = Json map brief
+    Require ($LASTEXITCODE -eq 0 -and @($br.applications.modules).Count -eq 2 -and @($br.data.'CrmCore.Customer'.writtenBy) -like 'CrmCore/SyncCustomer*' -and @($br.consumedApis) -like 'CrmIS.CrmApi.GetClient GET /customers/{Id} <- CrmIS/GetClientInfo*' -and @($br.entryPoints.processes) -contains 'CrmCore.CustomerCredits (launched on Customer Create)') "brief on the fixture: $($br | ConvertTo-Json -Compress -Depth 6)"
+    Write-Host 'ok   map brief on the fixture map: modules, data, consumed APIs, processes'
 
     # 3. Data lineage: the API output saved in the entity, through the wrapper; the entity feeds the next API.
     $d = Json map data Customer
@@ -137,6 +140,62 @@ try {
     Require ((Json map overview).totals.modules -eq 1) 'removed module left the map'
   } finally { Pop-Location }
   Write-Host 'ok   map build: reuses unchanged files, rereads partial and old reads, reports stale ones, drops removed ones'
+
+  # 8. map brief on a map written for it (no Service Studio): Shop (Core) exposes orders.Get, has a timer, writes Order,
+  # reads Product that nothing writes, writes AuditLog that nothing reads, reads the static Country; Web (EndUser) calls
+  # Shop.ListOrders from a screen, consumes Pay.Charge, and has its own Notify action like Shop.
+  $env:OML_MAPS = Join-Path $Tmp 'maps-brief'
+  $bw = Join-Path $Tmp 'brief'; New-Item -ItemType Directory -Force (Join-Path $env:OML_MAPS 'shop\sources'), $bw | Out-Null
+  function Doc($file, $module, $layer, $kind, $fact) {
+    Set-Content $file 'not a module' -NoNewline
+    $fi = Get-Item $file
+    @{ schema = '2'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
+       modules = @(@{ name = $module; application = 'Shop App'; external = $false; layer = $layer; kind = $kind; counts = @{ entities = @($fact.entities).Count } })
+       facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path $env:OML_MAPS "shop\sources\$module.json")
+  }
+  function Flow($path, $kind, $calls = @(), $reads = @(), $public = $null) { @{ path = $path; kind = $kind; public = $public; inputs = @(); outputs = @(); calls = @($calls); reads = @($reads); assigns = @() } }
+  Doc (Join-Path $bw 'Shop.oml') 'Shop' 'Core' 'Service' @{ name = 'Shop'; application = 'Shop App'; structures = @(); restConsumed = @(); processes = @()
+    entities = @(@{ name = 'Order' }, @{ name = 'Product' }, @{ name = 'AuditLog' }, @{ name = 'Country'; static = $true })
+    restExposed = @(@{ name = 'orders'; methods = @(@{ name = 'Get'; verb = 'GET'; url = '/orders/{Id}' }) })
+    timers = @(@{ name = 'Nightly'; action = 'SaveOrder'; schedule = 'daily' })
+    flows = @(
+      (Flow 'orders/Get' 'RestServiceAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
+      (Flow 'ListOrders' 'ServerAction' @() @(@{ node = 'Q'; entities = @('Order', 'Product', 'Country') }) $true),
+      (Flow 'SaveOrder' 'ServerAction' @(@{ type = 'entity'; node = 'C'; module = 'Shop'; target = 'CreateOrder'; entity = 'Order'; op = 'create' }, @{ type = 'action'; node = 'N'; module = 'Shop'; target = 'LogIt' })),
+      (Flow 'LogIt' 'ServerAction' @(@{ type = 'entity'; node = 'C'; module = 'Shop'; target = 'CreateAuditLog'; entity = 'AuditLog'; op = 'create' })),
+      (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'N'; module = 'Shop'; target = 'LogIt' }) @() $true)) }
+  Doc (Join-Path $bw 'Web.oml') 'Web' 'EndUser' 'Reactive' @{ name = 'Web'; application = 'Shop App'; entities = @(); structures = @(); restExposed = @(); processes = @(); timers = @()
+    restConsumed = @(@{ name = 'Pay'; baseUrl = 'https://pay.example'; methods = @(@{ name = 'Charge'; verb = 'POST'; url = '/charge' }) })
+    flows = @(
+      (Flow 'MainFlow/Home/OnClick' 'ClientAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
+      (Flow 'MainFlow/Home/Pay' 'ClientAction' @(@{ type = 'rest'; node = 'P'; module = 'Web'; api = 'Pay'; target = 'Charge' })),
+      (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' }))) }
+  @{ project = 'shop'; inputs = @($bw); apps = @(); builtAt = '2026-01-01T00:00:00Z'; files = 2 } | ConvertTo-Json | Set-Content (Join-Path $env:OML_MAPS 'shop\project.json')
+  Push-Location $bw
+  try {
+    $b = Json map brief --project shop
+    $show = $b | ConvertTo-Json -Compress -Depth 8
+    Require ($LASTEXITCODE -eq 0 -and $b.applications[0].name -eq 'Shop App' -and @($b.applications[0].modules).Count -eq 2 -and -not $b.stale) "brief applications: $show"
+    Require (@($b.entryPoints.restExposed) -contains 'Shop.orders.Get GET /orders/{Id} -> Shop/orders/Get' -and @($b.entryPoints.timers) -contains 'Shop.Nightly -> SaveOrder (daily)') "brief entry points: $show"
+    Require (@($b.entryPoints.ui) -contains 'Web/MainFlow/Home: OnClick, Pay' -and @($b.entryPoints.publicActions) -like 'Shop.ListOrders <- 2 call(s) from Web') "brief ui and public actions: $show"
+    Require (@($b.data.'Shop.Order'.writtenBy) -contains 'Shop/SaveOrder (create)' -and @($b.data.'Shop.Order'.readBy) -contains 'Shop/ListOrders' -and $b.data.'Shop.Country'.static) "brief data: $show"
+    Require ((@($b.notice.neverWritten) -join ',') -eq 'Shop.Product' -and (@($b.notice.neverRead) -join ',') -eq 'Shop.AuditLog' -and @($b.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web') "brief notice: $show"
+    Require (@($b.consumedApis) -contains 'Web.Pay.Charge POST /charge <- Web/MainFlow/Home/Pay') "brief consumed APIs: $show"
+    Require (@($b.next) -contains 'oml flow Shop.oml orders/Get' -and @($b.next) -contains 'oml flow Shop.oml SaveOrder' -and @($b.next) -contains 'oml check --in .' -and @($b.next).Count -le 8) "brief next: $show"
+    $w = Json map brief --module web --project shop
+    Require ($LASTEXITCODE -eq 0 -and @($w.applications[0].modules).Count -eq 1 -and -not $w.entryPoints.restExposed -and -not $w.data.'Shop.Order' -and @($w.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web' -and @($w.next) -contains 'oml check Web.oml') "brief --module: $($w | ConvertTo-Json -Compress -Depth 8)"
+    $x = Json map brief --module Nope --project shop
+    Require ($LASTEXITCODE -eq 1 -and $x.error -like "No module named 'Nope'*Shop, Web*") "brief unknown module: $($x | ConvertTo-Json -Compress)"
+    # map api on an EXPOSED method answers with the module, the flow that implements it and what it calls.
+    $a = Json map api orders --project shop
+    Require ($LASTEXITCODE -eq 1 -and $a.error -like "'orders' is a REST API exposed by Shop*orders.Get*") "api exposed API name: $($a | ConvertTo-Json -Compress)"
+    $a = Json map api Nope.Nope --project shop
+    Require ($LASTEXITCODE -eq 1 -and $a.error -like 'No REST method named*') "api unknown: $($a | ConvertTo-Json -Compress)"
+    # (last: the script's exit code is the last command's)
+    $a = Json map api orders.Get --project shop
+    Require ($LASTEXITCODE -eq 0 -and $a.exposed -and $a.module -eq 'Shop' -and $a.verb -eq 'GET' -and $a.implementedBy -eq 'Shop/orders/Get' -and @($a.calls) -contains 'Shop.ListOrders' -and @($a.next) -contains 'oml flow Shop.oml orders/Get') "api exposed: $($a | ConvertTo-Json -Compress -Depth 6)"
+  } finally { Pop-Location }
+  Write-Host 'ok   map brief: applications, entry points, data, notice, consumed APIs, next, --module; map api on an exposed method'
 } finally {
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestWorkFolder $Tmp

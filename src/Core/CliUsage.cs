@@ -30,7 +30,7 @@ static class CliUsage
         oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)
         The whole system:
         oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of every module of a project: calls, APIs, entities, processes; rebuilds only changed files)
-        oml map overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio)
+        oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)
         oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
         oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]
         oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)

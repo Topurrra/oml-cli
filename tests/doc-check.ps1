@@ -88,6 +88,9 @@ $r = Run 'explain-warning', 'locked module'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'Stop:') { Fail "warn environment row: $($r.Text)" }
 # oml's own warning ids (apply raises them in newWarnings) have rows too.
 foreach ($id in 'PublicServerAction', 'UniqueIndexOnExistingEntity') { $r = Run 'explain-warning', $id; if ($r.Exit -ne 0 -or $r.Text -notmatch "\| ``$id`` \| \(oml\)") { Fail "warn $id`: $($r.Text)" } }
+# An oml check rule id is explained from the check catalog (agents look up a check finding's rule here too).
+$r = Run 'explain-warning', 'query-in-loop'
+if ($r.Exit -ne 0 -or $r.Text -notmatch '^## query-in-loop \(oml check rule: high, Performance\)' -or $r.Text -notmatch 'Fix: ') { Fail "warn on a check rule: exit $($r.Exit), $($r.Text)" }
 $r = Run 'explain-warning', 'NoSuchMessageId'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'none is a close match' -or $r.Text -match 'Closest:') { Fail "warn unknown: exit $($r.Exit), $($r.Text)" }
 $r = Run 'explain-warning', 'NoErrorHandlingInFlw'

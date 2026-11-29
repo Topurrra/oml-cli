@@ -23,6 +23,10 @@ oml was updated. Do not change any module in this session.
 
 ## 2.2.2
 
+- Note: oml 2.2.2: `oml map brief` shows a whole project in one call (entry points, screens and their actions, who
+  writes and reads each entity, names in several modules, `next` commands); `--module <Name>` narrows it. Start there
+  before reading flows. `flow` on a screen names its flows, the OnReady/OnInitialize handler first.
+- Note: oml 2.2.2: `oml doc warning <rule>` explains an `oml check` rule (query-in-loop) as well as a validation id.
 - Note: oml 2.2.2: `oml tidy <module.oml> <staged.oml> [--flows A*,B]` redraws flows in the developers' style with no
   spec file. Use it when the user asks to clean or beautify flows. It replaces the drawing of the flows it names. Review,
   then install.

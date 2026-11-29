@@ -27,23 +27,23 @@ Steps:
    `oml version`, `oml doctor`, `oml config`, `oml team-rules`, `oml memory list --top 20`
    `oml config` is the project profile: follow it over the defaults. If something is missing, or modules/ is empty, stop
    and tell me. If memory or LEARNING.md already exist, build on them: update what changed, and do not save a fact twice.
-2. See the map: `oml map overview`. It lists the applications, modules, layers and consumed APIs. Only if it reports no
-   map, pick a short project name and run `oml map build <project> --in modules`.
-3. Learn the structure of every module in one program, `.oml/code/structure.py`. Modules are `.oml` files; an `.oap`
-   holds several and no module command reads it: `oml create` put its modules in `modules/<App>/` (if that folder is
-   missing: `oml app extract modules/<App>.oap modules/<App>`).
+2. See the whole project in one call: `oml map brief`. It gives the applications, modules and layers, the entry points
+   (exposed API methods, timers, processes, screens with their actions), which flows write and read each entity, what is
+   never read or never written, names defined in several modules, the consumed APIs, and `next`: the commands to run
+   next. `oml map brief --module <Name>` narrows it. Only if it reports no map, pick a short project name and run
+   `oml map build <project> --in modules`. Modules are `.oml` files; an `.oap` holds several and no module command reads
+   it: `oml create` put its modules in `modules/<App>/` (if missing: `oml app extract modules/<App>.oap modules/<App>`).
+3. Learn how it works: pick the 5-10 most important flows from the brief's entry points and `next`, then what they call.
+   Read them in one program, `.oml/code/flows.py`:
    ```python
    oml = helpers.oml
-   r = oml.read("inspect", "--in", "modules", "--recursive", "--own", "--only", "entities,actions,rest,timers,processes")
-   [{"file": m.get("file"), **{k: [x.get("name") for x in v] for k, v in m.items() if isinstance(v, list)}} for m in r["modules"]]
+   flows = oml.many([["flow", "modules/<App>/<Module>.oml", "<flow path>"], ["map", "data", "<Entity>"]])
    ```
-   Find the main entities, the exposed and consumed REST APIs, the timers, the processes and the public actions. For
-   dependency problems between modules, add `oml.read("architecture", "--in", "modules", "--json", "architecture.json", "--force")`
-   and return only its `findings`.
-4. Learn how it works: pick the 5-10 most important flows, the entry points first (exposed API methods, timers,
-   processes), then what they call. Follow them in one program: `oml.many([("read", ["map", "uses", "<element>"]), ...])`
-   runs the calls in parallel; use `["map", "api", "<Api.Method>"]`, `["map", "data", "<Entity>"]` and
-   `["flow", "<module.oml>", "<Action>"]` the same way, and return one short line per flow. Note what each shared module or component is used for and where.
+   Return one short line per flow (its main nodes in order). A screen has no flow of its own: `flow` on a screen names
+   its flows, the one its OnReady or OnInitialize runs first. `oml code --help` lists what each read returns.
+4. Only for what the brief does not show (entity attributes, site properties, roles):
+   `oml inspect --in modules --recursive --own --only entities,siteProperties,roles`. For dependency problems between
+   modules: `oml architecture --in modules --json architecture.json --force`, and read only its `findings`.
 5. Read the requirements, if the project has them: look for documents outside modules/ (.docx, .doc, .xlsx, .xls,
    .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown (cut for
    you; `--out <file.md>` keeps the whole text); `oml doc --search "<words>" --in <folder>` finds where a topic is.
@@ -55,7 +55,7 @@ Steps:
    {"summary": c.get("summary"),
     "high": [{k: f.get(k) for k in ("rule", "module", "element", "title")} for f in c.get("findings", []) if f.get("severity") == "high"]}
    ```
-   `oml doc warning <rule or id>` explains a finding.
+   `oml doc warning <rule>` explains a finding (an oml check rule such as query-in-loop, or a validation message id).
 7. Save to memory as you go, one fact per record, 20 to 40 records in all:
    `oml memory add "<fact>" --kind fact --module <Module> --elements A,B`
    Use `--kind decision` or `--kind trap` when it fits. Many records can go in one program with

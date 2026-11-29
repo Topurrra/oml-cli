@@ -63,6 +63,12 @@ $saved = Get-Content $json -Raw | ConvertFrom-Json
 Assert ($saved.findings.Count -eq $once.Count -and $saved.schema -eq 1) 'JSON report file'
 $r = Invoke-Oml @('check', $clean)
 Assert ($r.findings.Count -eq 0) "False positives on check-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+# flow on a screen names the flows it holds, the handler its OnReady runs first (agents keep the start of a message);
+# a screen asked for under the wrong UI flow names where it is.
+$text = (& $Oml flow $clean 'MainFlow/Dashboard' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match "holds 1 flows: MainFlow/Dashboard/MarkReady \(OnReady\)") "flow on a screen: $text"
+$text = (& $Oml flow $clean 'Common/Dashboard/MarkReady' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'Dashboard' is at MainFlow/Dashboard \(WebScreen\): MainFlow/Dashboard/MarkReady\.") "a screen under the wrong UI flow: $text"
 $r = Invoke-Oml @('check', '--in', $webBad)
 Assert ($r.findings.Count -eq 3 -and ($r.findings | Where-Object rule -eq 'large-session-variable').element -eq 'Cart') "Traditional fixture: $(($r.findings | ForEach-Object rule) -join ', ')"
 $esc = $r.findings | Where-Object rule -eq 'escape-content-off'

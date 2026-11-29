@@ -11,12 +11,51 @@ namespace OmlCli;
 // module and its staged copy has the same id, which is what a diff matches on.
 static class FlowGraph
 {
+    // The flows a screen, block or other holder contains: its children (and their children) that have flow nodes, each
+    // with the lifecycle event that runs it (LoadConfig on OnReady), in the order OrderForAgent gives.
+    static List<(IObjectSignature Flow, string? Event)> FlowsUnder(IObjectSignature owner)
+    {
+        var found = new List<IObjectSignature>();
+        foreach (var child in ElementPaths.Children(owner))
+        {
+            if (FlowLayout.Nodes(child).Any(n => !FlowLayout.IsComment(n))) found.Add(child);
+            else found.AddRange(ElementPaths.Children(child).Where(c => FlowLayout.Nodes(c).Any(n => !FlowLayout.IsComment(n))));
+        }
+        return OrderForAgent(owner, found);
+    }
+
+    // Which of a screen's flows an agent should see first, when the message may be cut after the first few names: what the
+    // screen does when it opens (the handlers of its lifecycle events, in the order they run, whatever their names;
+    // Preparation in Traditional Web), then what it fetches (data actions), then the rest. Names order each group, so the
+    // message is the same every run.
+    static readonly string[] Lifecycle = ["OnInitialize", "OnReady", "OnRender", "OnParametersChanged", "OnAfterFetch", "OnDestroy", "Preparation"];
+
+    static List<(IObjectSignature Flow, string? Event)> OrderForAgent(IObjectSignature owner, List<IObjectSignature> flows)
+    {
+        var bound = Lifecycle.Select((key, i) => (key, i, handler: Describe.Handler(owner, key))).Where(b => b.handler is not null).ToList();
+        (int Rank, string? Event) Of(IObjectSignature f)
+        {
+            foreach (var b in bound) if (ReferenceEquals(b.handler, f)) return (b.i, b.key);
+            if (Array.IndexOf(Lifecycle, Model.NameOf(f)) is var i and >= 0) return (i, null);
+            return (ElementPaths.Kind(f).Contains("DataAction", StringComparison.Ordinal) ? Lifecycle.Length : Lifecycle.Length + 1, null);
+        }
+        return flows.Select(f => (f, of: Of(f))).OrderBy(x => x.of.Rank).ThenBy(x => Model.NameOf(x.f) ?? "", StringComparer.Ordinal)
+            .Select(x => (x.f, x.of.Event)).ToList();
+    }
+
     public static object Read(IESpace m, string path)
     {
         var owner = ElementPaths.Resolve(m, path);
         var nodes = FlowLayout.Nodes(owner).Where(n => !FlowLayout.IsComment(n)).ToList();
         if (nodes.Count == 0)
-            throw new ModelError($"'{path}' has no flow. Name an action, a screen action, a data action or a preparation.");
+        {
+            // A screen or block holds flows (its actions, data actions, events) but has none of its own. Name them first:
+            // an agent may keep only the start of a message.
+            var held = FlowsUnder(owner);
+            throw new ModelError(held.Count > 0
+                ? $"'{path}' ({ElementPaths.Kind(owner)}) holds {held.Count} flows: {string.Join(", ", held.Take(12).Select(h => CheckRules.PathOf(h.Flow) + (h.Event is null ? "" : $" ({h.Event})")))}{(held.Count > 12 ? ", ..." : "")}. Run oml flow on one of them; it has no flow of its own."
+                : $"'{path}' has no flow. Name an action, a screen action, a data action or a preparation.");
+        }
         var ids = nodes.ToDictionary(n => n, n => ElementPaths.Segment((IObjectSignature)n, owner));
         // The model's child order changes from one load to the next: sort nodes by position, then id, and list edges
         // in that node order (each node's edges in FlowLayout.Edges' fixed order), so the output is the same every run.

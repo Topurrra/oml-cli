@@ -1,0 +1,9 @@
+What the main reads return (helpers.oml.read gives this; read these keys, do not probe the shape first):
+  inspect A.oml --only entities   {"entities": [{"name", "public", "attributes", "description"}], ...one key per section}
+  inspect --in <folder> ...       {"modules": [{"file", ...the same sections}]}   (one module: no "modules" wrapper)
+  describe A.oml X                {"element", "kind", "public", "signature": {"inputs", "outputs"}, "text", "calls", "uses"}
+  flow A.oml X                    {"element", "kind", "nodes": [{"id", "name", "kind", "x", "y"}], "edges": [{"from", "to", "kind"}]}
+  tree A.oml X                    {"type", "kind", "name", "path", "children": [...the same]}
+  find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
+  check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}
+  A name two elements share fails with the exact paths to use (RestClient:BankModel, SiteProperty:BankModel).

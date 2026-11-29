@@ -85,6 +85,9 @@ try {
   Require (@($r.ready | Where-Object { $_.step -eq 'hooks' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.optional | Where-Object { $_ -like 'oml hooks install*' -or $_ -like '*serverHost*' }).Count -eq 0) "create hooks step and optional: $($r | ConvertTo-Json -Compress)"
   $r = Json create (Join-Path $Tmp 'Upper')
   Require ($LASTEXITCODE -eq 2 -and $r.hint -eq 'Use upper.') "a path with an upper-case name: $($r | ConvertTo-Json -Compress)"
+  # A bare oml create: the usage and the line that names --ask (a person learns it without reading the reference).
+  $out = & $Oml create 2>&1 | Out-String
+  Require ($LASTEXITCODE -eq 2 -and $out -match 'oml create --ask') "a bare oml create does not name --ask: $out"
   # No name and no --ask: the usage, never a question (an agent's console would wait for an answer).
   $out = "Zeta`n" | & $Oml create --no-library --no-doctor 2>&1 | Out-String
   Require ($LASTEXITCODE -eq 2 -and $out -match 'oml create \[<project' -and $out -notmatch '\?' -and -not (Test-Path (Join-Path $Tmp 'zeta'))) "create without a name or --ask: $out"

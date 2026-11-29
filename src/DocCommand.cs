@@ -175,6 +175,17 @@ static class DocCommand
         }
         if (found.Count == 0)
         {
+            // An `oml check` rule id (query-in-loop): a check finding is not a validation message; its own text answers.
+            if (CheckCatalog.All.FirstOrDefault(r => r.Id.Equals(query, StringComparison.OrdinalIgnoreCase)) is { } rule)
+            {
+                Console.WriteLine($"## {rule.Id} (oml check rule: {rule.Severity}, {rule.Category})");
+                Console.WriteLine();
+                Console.WriteLine($"{rule.Title}. {rule.Detail}");
+                Console.WriteLine();
+                Console.WriteLine("Fix: " + rule.Fix);
+                if (rule.AiMentorName.Length > 0) Console.WriteLine($"AI Mentor names it \"{rule.AiMentorName}\".");
+                return 0;
+            }
             if (VerifyCatalog.IsKnown(query))
             {
                 Console.WriteLine($"## {query}");

@@ -19,7 +19,11 @@ internal static class CodeMode
     {
         if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
         {
-            TerminalOutput.PrintHelp(CliUsage.For("code") + Environment.NewLine + "One subcommand in detail: oml code <subcommand> --help. Guide: oml doc commands#code-mode", "code");
+            // What the main reads return: agents that run oml code from a shell read this help, not the code-mode guide.
+            var reads = Folder() is { } codeFolder && File.Exists(Path.Combine(codeFolder, "oml_reads.txt"))
+                ? Environment.NewLine + File.ReadAllText(Path.Combine(codeFolder, "oml_reads.txt")).TrimEnd() : "";
+            TerminalOutput.PrintHelp(CliUsage.For("code") + Environment.NewLine + "One subcommand in detail: oml code <subcommand> --help. Guide: oml doc commands#code-mode"
+                + Environment.NewLine + "helpers.oml.many() takes commands with or without the tool: [[\"map\", \"uses\", \"X\"], [\"inspect\", \"A.oml\"]]." + reads, "code");
             return 0;
         }
         var folder = Folder();
