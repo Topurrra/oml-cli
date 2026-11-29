@@ -199,6 +199,38 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         catch (ModelError) { return null; }
     }
 
+    // The label a developer gives an Assign, from its targets as written: "Set Total" for one, "Set Total, Count" for two,
+    // "Set Total and 2 more" beyond; a target loses long prefixes (GetOrders.List.Current.Order.Total is Order.Total), and
+    // targets that are all fields of one record are that record (Rec.Name and Rec.Code: Set Rec). Null when the Assign has no targets.
+    internal static string? AssignLabel(JsonElement node)
+    {
+        if (!node.TryGetProperty("assign", out var assign) || assign.ValueKind != JsonValueKind.Object) return null;
+        var targets = assign.EnumerateObject().Select(p => System.Text.RegularExpressions.Regex.Replace(p.Name.Trim(), @"\[[^\]]*\]", "")).Where(t => t.Length > 0).ToList();
+        if (targets.Count == 0) return null;
+        static string[] Parts(string t) => t.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        static string Short(string t) => Parts(t) is { Length: > 2 } p ? string.Join(".", p[^2..]) : string.Join(".", Parts(t));
+        if (targets.Count > 1 && targets.All(t => Parts(t).Length >= 2) && targets.Select(t => string.Join(".", Parts(t)[..^1])).Distinct().Count() == 1)
+            return "Set " + Parts(targets[0])[^2];
+        var names = targets.Select(Short).Distinct().ToList();
+        var label = names.Count switch
+        {
+            1 => "Set " + names[0],
+            2 => $"Set {names[0]}, {names[1]}",
+            _ => $"Set {names[0]} and {names.Count - 1} more",
+        };
+        // Kept short: Studio shows it under the node.
+        if (label.Length > 30 && names.Count == 2) label = $"Set {names[0]} and 1 more";
+        if (label.Length > 30) label = label.Replace(names[0], Parts(names[0])[^1]);
+        return label;
+    }
+
+    // A node kind as Studio's toolbox names it: forEach is "For Each", raiseException "Raise Exception".
+    internal static string KindLabel(string kind) => kind.ToLowerInvariant() switch
+    {
+        "javascript" => "JavaScript", "sql" => "SQL", "foreach" => "For Each", "if" => "If", "switch" => "Switch",
+        _ => System.Text.RegularExpressions.Regex.Replace(char.ToUpperInvariant(kind[0]) + kind[1..], "(?<=[a-z])(?=[A-Z])", " "),
+    };
+
     void Flow(object action, List<JsonElement> spec, string label, object? after = null, string connector = "Target", object? successor = null, bool connectEntry = true)
     {
         var nodes = ((System.Collections.IEnumerable)Reflect.Get(action, "Nodes")!).Cast<object>().ToList();
@@ -231,11 +263,19 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         }
 
         var built = new List<(JsonElement spec, object node, string name, string kind)>();
+        var calls = new HashSet<string>();   // names byName holds for calls the spec did not name
         foreach (var original in spec)
         {
             var n = original;
             var kind = n.GetProperty("kind").GetString()!;
-            var name = n.TryGetProperty("name", out var nm) ? nm.GetString()! : kind;
+            // A node the spec gives no name gets the label a developer would see: an Assign a short one as developers
+            // write it ("Set Total"), another kind its name in Studio's toolbox ("If", "For Each"), a call its action's
+            // name. A label is not a name: such nodes are not kept by name, so two of them in one flow do not clash, and
+            // they are linked by their Kind[index] paths. An End or Start without a name keeps today's meaning.
+            var hasName = n.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String;
+            var unnamed = !hasName && !kind.Equals("end", StringComparison.OrdinalIgnoreCase) && !kind.Equals("start", StringComparison.OrdinalIgnoreCase);
+            var autoLabel = !unnamed ? null : kind.Equals("assign", StringComparison.OrdinalIgnoreCase) ? AssignLabel(n) ?? KindLabel(kind) : KindLabel(kind);
+            var name = hasName ? nm.GetString()! : autoLabel ?? kind;
             var where = $"{label}/{name}";
             try
             {
@@ -255,16 +295,24 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                     : kind.Equals("assert", StringComparison.OrdinalIgnoreCase) ? AssertNode : NodeType(kind);
 
                 if (type == typeof(OutSystems.Model.Logic.Nodes.ITriggerNode)) TriggerBlock(action);
-                if ((byName.ContainsKey(name) || ambiguous.Contains(name))
+                if (!unnamed && (byName.ContainsKey(name) || ambiguous.Contains(name))
                     && !(name == "End" && type == typeof(OutSystems.Model.Logic.Nodes.IEndNode)))
                     throw new ModelError($"node name '{name}' already exists in this flow{(byName.GetValueOrDefault(name) is IObjectSignature held ? ": " + NameClash.Describe(held) : "")}");
                 // An "End" node reuses the action's existing End, which bare flows and implicit ends also use.
                 var node = name == "End" && type == typeof(OutSystems.Model.Logic.Nodes.IEndNode)
-                    ? End() : NewNode(action, type, name);
+                    ? End() : NewNode(action, type, unnamed && callee is null && !kind.Equals("assign", StringComparison.OrdinalIgnoreCase) ? name.Replace(" ", "") : name);
                 if (Reflect.Property(node, "Label", writable: true) is { } labelProperty) labelProperty.SetValue(node, name);
-                if ((Reflect.Property(node, "Name", true) is not null || Reflect.Property(node, "Label", true) is not null)
+                if (!unnamed && (Reflect.Property(node, "Name", true) is not null || Reflect.Property(node, "Label", true) is not null)
                     && !ReferenceEquals(node, byName.GetValueOrDefault(name)) && !Fresh(node, name, where)) continue;
-                byName[name] = node;
+                if (!unnamed) byName[name] = node;
+                else if (callee is not null)
+                {
+                    // A call without a name is still linked by its action's name (the model may number a second one); the
+                    // same name twice is ambiguous.
+                    name = Model.NameOf(node) ?? name;
+                    if (!byName.ContainsKey(name) && !ambiguous.Contains(name)) { byName[name] = node; calls.Add(name); }
+                    else if (calls.Contains(name)) { byName.Remove(name); ambiguous.Add(name); }
+                }
                 built.Add((n, node, name, kind.ToLowerInvariant()));
                 if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
                 {
@@ -312,6 +360,12 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                 problems.Add($"{where}: {e.Message}");
             }
         }
+
+        // A comment annotates the node that follows it in the list (as a code comment does the line below it): the layout
+        // puts a new comment left of that node, on its row.
+        for (var i = 0; i < built.Count; i++)
+            if (built[i].kind == "comment" && built.Skip(i + 1).FirstOrDefault(b => b.kind != "comment") is { node: { } next })
+                FlowLayout.Annotate(built[i].node, next);
 
         // Connectors: Target reads back null (skill §6.4), so wire every one explicitly.
         if (connectEntry && start is not null) targets.Add(($"{label}.flow", () =>

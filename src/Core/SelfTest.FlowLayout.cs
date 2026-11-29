@@ -109,6 +109,62 @@ static partial class SelfTest
         var locals = new object[] { new { name = "Rows", type = "List of Integer" }, new { name = "N", type = "Integer" } };
         json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { name = "FxFan", locals, flow = fan }));
         json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { name = "FxComb", locals, flow = comb }));
+        // A comb with long case conditions: its first case column moves right so the conditions stay readable.
+        var wide = new List<object>
+        {
+            new { kind = "switch", name = "Pick", cases = Enumerable.Range(1, 5).Select(i => new { condition = $"N = {i} and N <> {i * 1000} and N <> {i * 2000}", next = $"Map{i}" }).ToArray(), otherwise = "Other" },
+            new { kind = "end", name = "Other" },
+        };
+        foreach (var i in Enumerable.Range(1, 5))
+        {
+            wide.Add(new { kind = "assign", name = $"Map{i}", assign = new { N = $"{i}" } });
+            wide.Add(new { kind = "end", name = $"End{i}" });
+        }
+        json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { name = "FxWideComb", locals, flow = wide }));
+        // Unnamed Assigns get a developer's label; a comment goes left of the node that follows it; checks that share one
+        // Raise run straight down with the Raise beside them.
+        json["clientActions"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"FxDraw","locals":[{"name":"N","type":"Integer"},{"name":"M","type":"Integer"},{"name":"K","type":"Integer"}],"flow":[
+              {"kind":"comment","text":"Starts from zero"},
+              {"kind":"assign","assign":{"N":"0"}},
+              {"kind":"assign","assign":{"M":"0","N":"1"}},
+              {"kind":"assign","assign":{"M":"0","N":"1","K":"2"}},
+              {"kind":"comment","text":"Every check fails into one Raise"},
+              {"kind":"if","name":"C1","condition":"N > 0","true":"C2","false":"Stop"},
+              {"kind":"if","name":"C2","condition":"M > 0","true":"C3","false":"Stop"},
+              {"kind":"if","name":"C3","condition":"K > 0","true":"Work","false":"Stop"},
+              {"kind":"assign","name":"Work","assign":{"N":"N + 1"},"next":"End"},
+              {"kind":"raiseException","name":"Stop","exception":"SelfTestError","message":"\"stop\""},
+              {"kind":"comment","text":"A note on no node"}
+            ]}
+            """));
+        json["exceptions"] = new System.Text.Json.Nodes.JsonArray("SelfTestError");
+        void Drawn(IESpace module, string when, bool notesToo)
+        {
+            var flow = ElementPaths.Resolve(module, "FxDraw");
+            var all = FlowLayout.Nodes(flow);
+            var assigns = all.OfType<IAssignNode>().Select(a => a.Label).ToList();
+            foreach (var label in new[] { "Set N", "Set M, N", "Set M and 2 more", "Work" })
+                Require(assigns.Contains(label), $"{when}: no Assign labelled '{label}' (labels: {string.Join(", ", assigns)})");
+            var named = all.Where(n => !FlowLayout.IsComment(n) && Model.NameOf(n) is { Length: > 0 }).GroupBy(n => Model.NameOf(n)!).ToDictionary(g => g.Key, g => g.First());
+            var notes = all.Where(FlowLayout.IsComment).ToDictionary(n => Describe.CommentText(n));
+            var first = named["Set N"];
+            if (notesToo) Require(notes["Starts from zero"].VerticalPosition == first.VerticalPosition && notes["Starts from zero"].HorizontalPosition < first.HorizontalPosition - 457,
+                $"{when}: the first comment is not left of its node on its row");
+            if (notesToo) Require(notes["Every check fails into one Raise"].VerticalPosition == named["C1"].VerticalPosition && notes["Every check fails into one Raise"].HorizontalPosition < named["C1"].HorizontalPosition,
+                $"{when}: the checks' comment is not left of C1 on its row");
+            if (notesToo) Require(notes["A note on no node"].HorizontalPosition > first.HorizontalPosition, $"{when}: a comment on no node left the right of the flow");
+            var raise = all.OfType<IRaiseExceptionNode>().Single();
+            var checks = new[] { "C1", "C2", "C3" }.Select(c => named[c]).ToList();
+            Require(checks.All(c => c.HorizontalPosition == checks[0].HorizontalPosition) && checks[0].VerticalPosition < checks[1].VerticalPosition && checks[1].VerticalPosition < checks[2].VerticalPosition
+                && named["Work"].HorizontalPosition == checks[0].HorizontalPosition, $"{when}: the checks do not run straight down the main column");
+            Require(raise.HorizontalPosition > checks[0].HorizontalPosition && raise.VerticalPosition == checks[1].VerticalPosition,
+                $"{when}: the shared Raise is not right of the middle check");
+            var w = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxWideComb")).Where(n => Model.NameOf(n) is "Pick" or "Map1").ToDictionary(n => Model.NameOf(n)!);
+            var c = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComb")).Where(n => Model.NameOf(n) is "Pick" or "Map1").ToDictionary(n => Model.NameOf(n)!);
+            Require(c["Map1"].HorizontalPosition - c["Pick"].HorizontalPosition == FlowLayout.Snap(FlowLayout.ColSteps * FlowLayout.Grid, 1), $"{when}: a comb with short conditions moved its cases");
+            Require(w["Map1"].HorizontalPosition - w["Pick"].HorizontalPosition > FlowLayout.ColSteps * FlowLayout.Grid + 1, $"{when}: a comb with long conditions left them no room");
+        }
         // The figures: in the fan no Switch-to-case line crosses a return line; in the comb each case's nodes are on one
         // row, steps in columns, the Switch on the middle case's row.
         void Figures(IESpace module, string when)
@@ -153,6 +209,7 @@ static partial class SelfTest
         {
             foreach (var flow in FlowLayout.Flows(module)) { Check(flow); OnGrid(flow, "new flow"); }
             Figures(module, "new flow");
+            Drawn(module, "new flow", true);
             var action = ElementPaths.Resolve(module, "FxComplex");
             var nodes = FlowLayout.Nodes(action).Where(n => n is not IEndNode && !FlowLayout.IsComment(n))
                 .ToDictionary(n => Model.NameOf(n)!);
@@ -199,7 +256,7 @@ static partial class SelfTest
         }
         // An insert into a flow oml laid out keeps it on the grid: right below Start, and in the middle.
         var gridEdit = Build(built, """
-            {"edits":[{"op":"insertNodes","action":"Keep","after":"Start","flow":[{"kind":"javaScript","name":"First","javaScript":"void 1;"}]},
+            {"edits":[{"op":"insertNodes","action":"Keep","after":"Start","flow":[{"kind":"comment","text":"Inserted note"},{"kind":"javaScript","name":"First","javaScript":"void 1;"}]},
                        {"op":"insertNodes","action":"FxLong","after":"Step10","flow":[{"kind":"assign","name":"Middle","assign":{"N":"0"}}]}]}
             """, "grid-edit");
         if (gridEdit is not null)
@@ -211,6 +268,12 @@ static partial class SelfTest
                     OnGrid(flow, "insert");
                     var start = FlowLayout.Nodes(flow).OfType<IStartNode>().Single();
                     Require(start.VerticalPosition == FlowLayout.StartY, $"insert: {name}'s Start moved");
+                    if (name != "Keep") continue;
+                    // A new comment in an edit goes left of the node it annotates, on its row.
+                    var firstNode = FlowLayout.Nodes(flow).Single(n => Model.NameOf(n) == "First");
+                    var note = FlowLayout.Nodes(flow).Single(n => FlowLayout.IsComment(n) && Describe.CommentText(n) == "Inserted note");
+                    Require(note.VerticalPosition == firstNode.VerticalPosition && note.HorizontalPosition < firstNode.HorizontalPosition,
+                        $"insert: the new comment is not left of its node ({note.HorizontalPosition}, {note.VerticalPosition}) vs ({firstNode.HorizontalPosition}, {firstNode.VerticalPosition})");
                 }
         var noOp = Build(seeded, "{}", "noop");
         if (noOp is null) return;
@@ -248,11 +311,12 @@ static partial class SelfTest
                 OnGrid(ElementPaths.Resolve(module, name), "tidyFlows");
             }
             Figures(module, "tidyFlows");
+            Drawn(module, "tidyFlows", false);
             Require(!Positions(ElementPaths.Resolve(module, "FxComplex")).OrderBy(p => p.Key).SequenceEqual(complex.OrderBy(p => p.Key)), "tidy pattern had no effect");
             Require(!Positions(ElementPaths.Resolve(module, "Showcase/CopyText/Copy")).OrderBy(p => p.Key).SequenceEqual(copy.OrderBy(p => p.Key)), "qualified tidy path had no effect");
             // A comment moves with the node it sits beside: the same offset (further right only to clear a node).
             var fx = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComplex")).ToDictionary(n => n.GlobalKey.ToString()!);
-            foreach (var note in ProductionRules.Walk(module).OfType<ICommentNode>())
+            foreach (var note in FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComplex")).OfType<ICommentNode>())
                 Require(comments[note.GlobalKey.ToString()!].Any(a => fx.TryGetValue(a.node, out var p)
                     && note.VerticalPosition - p.VerticalPosition == a.dy && note.HorizontalPosition - p.HorizontalPosition >= a.dx), "comment did not move with its node");
             stable = Positions(ElementPaths.Resolve(module, "FxComplex"));

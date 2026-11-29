@@ -84,6 +84,16 @@ an agent calls them.
   Nodes an edit adds take the place of the statement after them, and only the rows below move down; a removed node leaves
   its gap; nothing above moves. Before, every flow an apply changed was laid out again from scratch.
   `{ "tidyFlows": ["*"] }` lays out every flow of a module in the new style (all 497 flows of a large real module in about 7 s, saved with no new errors).
+- **New nodes read as developers label them.** An Assign a spec adds without a name gets a label: `Set Total`,
+  `Set Total, Count`, `Set Total and 3 more` (30 characters at most); other unnamed nodes get Studio's own default. A
+  spec's name always wins and tidy never renames. Two unnamed nodes of one kind in a flow (two Assigns, two Ifs, two
+  calls of one action) were refused with "node name 'assign' already exists"; they build now, addressed by `Kind[index]`.
+- **A new comment sits left of the node it annotates**, on that node's row (both forks of the OutSystems MCP do the
+  same); it went right of the flow on the Start row. Existing comments never move.
+- **Several checks that share one Raise or End run straight down**, with the shared exit right of the middle check;
+  they marched right along one row (a staircase).
+- **The comb leaves room for the case conditions:** the case columns move right until no condition label overlaps a node
+  or another label.
 - **Big switches are drawn as a figure.** A Switch of 3 or more cases whose branches are straight runs: inside a For
   Each, with every case returning to the loop, the cases open as a fan between the Switch and the For Each, so no line
   from the Switch crosses a line back to the loop (a 5-case import loop: 0 crossings, against 6 before); without a loop,

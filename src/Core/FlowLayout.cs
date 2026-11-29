@@ -326,19 +326,62 @@ static class FlowLayout
             var (w, h) = CommentSize(CommentText(c));
             int x, y;
             if (anchors.TryGetValue(c, out var a)) { x = a.node.HorizontalPosition + a.dx; y = a.node.VerticalPosition + a.dy; }
+            else if (Annotates(c, nodes) is { } node && LeftOf(node, w, h, nodes, placedComments) is { } left) (x, y) = left;
             else { x = start.HorizontalPosition + Math.Max(Snap(1773, Grid), Snap(w / 2 + 30 * Px, Grid)); y = IsStart(start) ? OnGrid(start.VerticalPosition) : start.VerticalPosition; }
-            for (var i = 0; i < 80 && Blocked(x, y, w, h); i++) x += Snap(Grid, 1);
+            for (var i = 0; i < 80 && Blocked(x, y, w, h, nodes, placedComments); i++) x += Snap(Grid, 1);
             c.HorizontalPosition = x;
             c.VerticalPosition = y;
             placedComments.Add((x - w / 2, y - h / 2, x + w / 2, y + h / 2));
         }
-        bool Blocked(int x, int y, double w, double h)
+    }
+
+    // Whether a comment box (centred at x, y) would touch a node, its label or a comment placed already.
+    static bool Blocked(int x, int y, double w, double h, List<IFlowNode> nodes, List<(double x0, double y0, double x1, double y1)> placed)
+    {
+        var box = (x - w / 2, y - h / 2, x + w / 2, y + h / 2);
+        return nodes.Any(n => (Math.Abs(n.HorizontalPosition - x) < NodeWidth && Math.Abs(n.VerticalPosition - y) < NodeHeight)
+                || Boxes(n, n.HorizontalPosition, n.VerticalPosition).Any(b => Hit(b, box)))
+            || placed.Any(b => Hit(b, box));
+    }
+
+    // ---------- new comments next to the node they annotate ----------
+
+    // A comment the spec ties to a node (the node that follows it in the spec's flow list): comment key -> node key.
+    // Filled by the builder while it builds, read once by the layout at the end of the apply.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> annotated = new();
+
+    internal static void Annotate(object comment, object node)
+    {
+        if (comment is not IFlowNode c || node is not IFlowNode n || !IsComment(c) || IsComment(n)) return;
+        if (annotated.Count > 10000) annotated.Clear();
+        annotated[Key(c)] = Key(n);
+    }
+
+    static IFlowNode? Annotates(IFlowNode comment, List<IFlowNode> nodes) =>
+        annotated.TryRemove(Key(comment), out var key) ? nodes.FirstOrDefault(n => Key(n) == key) : null;
+
+    // A new comment's place left of its node, on the node's row (as developers put notes, in the margin beside the step):
+    // right next to the node when that is free, else left of the row's leftmost node; null when neither fits.
+    static (int x, int y)? LeftOf(IFlowNode node, double w, double h, List<IFlowNode> nodes, List<(double x0, double y0, double x1, double y1)> placed)
+    {
+        var y = node.VerticalPosition;
+        int? Try(IFlowNode beside)
         {
-            var box = (x - w / 2, y - h / 2, x + w / 2, y + h / 2);
-            return nodes.Any(n => (Math.Abs(n.HorizontalPosition - x) < NodeWidth && Math.Abs(n.VerticalPosition - y) < NodeHeight)
-                    || Boxes(n, n.HorizontalPosition, n.VerticalPosition).Any(b => Hit(b, box)))
-                || placedComments.Any(b => Hit(b, box));
+            var reach = Math.Max(IconPx / 2 * Px, LabelWidth(LabelOf(beside)) * Px / 2) + 10 * Px + w / 2;
+            var x = (int)Math.Round(Math.Floor((beside.HorizontalPosition - reach) / Grid) * Grid);
+            // Nothing of the flow between the note and the node it sits beside.
+            bool Between(int at) => nodes.Any(o => o != beside && Math.Abs(o.VerticalPosition - y) < NodeHeight
+                && o.HorizontalPosition > at - w / 2 && o.HorizontalPosition < beside.HorizontalPosition);
+            for (var i = 0; i < 40 && x - w / 2 >= 0; i++, x -= Snap(Grid, 1))
+            {
+                if (Between(x)) return null;
+                if (!Blocked(x, y, w, h, nodes, placed)) return x;
+            }
+            return null;
         }
+        if (Try(node) is int near) return (near, y);
+        var leftmost = nodes.Where(o => Math.Abs(o.VerticalPosition - y) < NodeHeight).OrderBy(o => o.HorizontalPosition).First();
+        return leftmost != node && Try(leftmost) is int margin ? (margin, y) : null;
     }
 
     static double Dist(IFlowNode a, IFlowNode b) => Math.Sqrt(Math.Pow(a.HorizontalPosition - b.HorizontalPosition, 2) + Math.Pow(a.VerticalPosition - b.VerticalPosition, 2));
@@ -527,14 +570,26 @@ static class FlowLayout
             n.HorizontalPosition = p.x;
             n.VerticalPosition = p.y;
         }
-        // A comment moves with the node it sits beside.
+        // A comment moves with the node it sits beside. A new one that annotates a node goes left of it, on its row.
+        var placedComments = new List<(double x0, double y0, double x1, double y1)>();
         foreach (var c in all.Where(IsComment))
         {
+            var (w, h) = CommentSize(CommentText(c));
             if (!old.Pos.TryGetValue(Key(c), out var cp)) continue;
             var near = nodes.Where(n => origin.ContainsKey(n)).OrderBy(n => Math.Pow(origin[n].x - cp.x, 2) + Math.Pow(origin[n].y - cp.y, 2)).FirstOrDefault();
-            if (near is null) continue;
-            c.HorizontalPosition = cp.x + near.HorizontalPosition - origin[near].x;
-            c.VerticalPosition = cp.y + near.VerticalPosition - origin[near].y;
+            if (near is not null)
+            {
+                c.HorizontalPosition = cp.x + near.HorizontalPosition - origin[near].x;
+                c.VerticalPosition = cp.y + near.VerticalPosition - origin[near].y;
+            }
+            placedComments.Add((c.HorizontalPosition - w / 2, c.VerticalPosition - h / 2, c.HorizontalPosition + w / 2, c.VerticalPosition + h / 2));
+        }
+        foreach (var c in all.Where(c => IsComment(c) && !old.Pos.ContainsKey(Key(c))))
+        {
+            var (w, h) = CommentSize(CommentText(c));
+            if (Annotates(c, nodes) is not { } node || LeftOf(node, w, h, nodes, placedComments) is not { } spot) continue;
+            (c.HorizontalPosition, c.VerticalPosition) = spot;
+            placedComments.Add((spot.x - w / 2, spot.y - h / 2, spot.x + w / 2, spot.y + h / 2));
         }
     }
 
@@ -659,7 +714,7 @@ static class FlowLayout
             colX = new double[maxCol + 1];
             for (var k = 1; k <= maxCol; k++)
             {
-                var need = s.C;
+                var need = Math.Max(s.C, minGap.GetValueOrDefault(k));
                 foreach (var ((c, r), a) in occ)
                     if (c == k - 1 && !reserved.Contains((c, r)) && !reserved.Contains((k, r)) && occ.TryGetValue((k, r), out var b))
                         need = Math.Max(need, Math.Ceiling(((label[a] + label[b]) / 2 + 8) * Px / Grid) * Grid);
@@ -892,6 +947,7 @@ static class FlowLayout
         {
             var t = fwd[i].FirstOrDefault(e => e.kind == "True", fwd[i][0]).to;
             var f = fwd[i].First(e => e.to != t).to;
+            if (Checks(i, t, f, c, r, stop)) return (-1, 0, 0);
             var join = Join([t, f]);
             var to = join >= 0 ? join : stop;
             bool Exit(int b) => to < 0 || !Reaches(b, to);
@@ -923,6 +979,50 @@ static class FlowLayout
             }
             if (join < 0 || join == stop || cell[join] is not null) return (-1, 0, 0);
             return (join, c, JoinRow(join, c, r + 1));
+        }
+
+        // Checks that fail into one shared exit (a Raise or an End that only they lead to): the checks run straight down
+        // the main column, the exit sits right of them on the middle check's row, and each check's failure links right to
+        // it (a short line up, across or down; no line spans more than half the checks). Without this rule the shared
+        // exit is a join: the path that goes on steps a column right at each check (a staircase).
+        readonly Dictionary<int, int> sharedExits = new();   // exit -> the first check
+
+        bool Checks(int i, int t, int f, int c, int r, int stop)
+        {
+            bool Terminal(int x) => fwd[x].Count == 0 && !backOut[x] && nodes[x] is L.IRaiseExceptionNode or L.IEndNode;
+            bool Later(int x) => sharedExits.TryGetValue(x, out var head) && head != i;
+            var exit = Later(t) ? t : Later(f) ? f : -1;
+            if (exit >= 0)
+            {
+                // A later check of a chain: its failure goes to the exit placed by the first; the flow goes on down.
+                var next = exit == t ? f : t;
+                if (cell[next] is null && next != stop) Chain(next, c, r + 1, Dir.Down, stop, i);
+                return true;
+            }
+            foreach (var x in new[] { f, t })
+            {
+                if (!Terminal(x) || cell[x] is not null) continue;
+                var checks = new List<int> { i };
+                var cur = x == t ? f : t;
+                for (var k = 0; k < n && cur >= 0 && cur != stop && cell[cur] is null; k++)
+                {
+                    if (isIf[cur] && fwd[cur].Count == 2 && fwd[cur].Any(e => e.to == x)) { checks.Add(cur); cur = fwd[cur].First(e => e.to != x).to; }
+                    else if (!isIf[cur] && !isLoop[cur] && fwd[cur].Count == 1) cur = fwd[cur][0].to;
+                    else break;
+                }
+                if (checks.Count < 2 || !preds[x].All(checks.Contains)) continue;
+                sharedExits[x] = i;
+                var first = x == t ? f : t;
+                if (cell[first] is null && first != stop) Chain(first, c, r + 1, Dir.Down, stop, i);
+                var rows = checks.Where(k => cell[k] is { } p && p.c == c).Select(k => cell[k]!.Value.r).OrderBy(v => v).ToList();
+                var row = rows.Count > 0 ? rows[(rows.Count - 1) / 2] : r;
+                // The free cell right of the checks nearest that row (a check's own side cell is kept free when it can be).
+                var spot = Enumerable.Range(0, 2 * rows.Count + 2).Select(d => row + (d % 2 == 0 ? d / 2 : -(d + 1) / 2))
+                    .Where(rr => rr >= 0 && !occ.ContainsKey((c + 1, rr))).DefaultIfEmpty(row).First();
+                Put(x, c + 1, spot, Dir.Right, -1);
+                return true;
+            }
+            return false;
         }
 
         // A Switch (or a process decision): the branches side by side on the next row, the join below them.
@@ -1184,7 +1284,63 @@ static class FlowLayout
             if (want.Any(w => occ.ContainsKey((w.c, w.r)))) return false;
             if ((sc, sr) != (c, r)) { occ.Remove((c, r)); cell[s] = (sc, sr); occ[(sc, sr)] = s; }
             foreach (var (k, wc, wr) in want) Put(k, wc, wr, Dir.Right, -1);
+            CaseRoom(s, sc, sr, lines.Select(l => l[0]).ToList(), mid);
             return true;
+        }
+
+        // The least room between a column and the one before it (model units), where labels on connectors need it.
+        readonly Dictionary<int, double> minGap = new();
+
+        // The comb's case conditions are shown on the Switch-to-case connectors, at their middle, on one line, in the
+        // label font. The first case column moves right (in grid steps) until no condition text touches a node, a node's
+        // label or another condition: a long condition on a steep diagonal would sit over the row next to it.
+        void CaseRoom(int s, int sc, int sr, List<int> firsts, int mid)
+        {
+            var text = CaseTexts(nodes[s]);
+            const double ih = IconPx / 2 * Px, l0 = IconPx / 2 * Px + 3 * Px, l1 = IconPx / 2 * Px + (3 + 13 * 2) * Px;
+            (double, double, double, double) Icon(double x, double y) => (x - ih, y - ih, x + ih, y + ih);
+            (double, double, double, double) Label(int k, double x, double y) => (x - label[k] * Px / 2, y + l0, x + label[k] * Px / 2, y + l1);
+            // What sits left of the case column on the comb's rows (the Switch, the node before it), at the plain steps.
+            var fixedBoxes = new List<(double, double, double, double)>();
+            int top = sr - mid - 1, bottom = sr + firsts.Count - mid;
+            foreach (var ((cc, rr), k) in occ)
+                if (cc >= sc - 1 && cc <= sc && rr >= top && rr <= bottom && !reserved.Contains((cc, rr)))
+                {
+                    double x = (cc - sc) * steps.C, y = (rr - sr) * steps.R;
+                    fixedBoxes.Add(Icon(x, y)); fixedBoxes.Add(Label(k, x, y));
+                }
+            double best = steps.C;
+            var fewest = int.MaxValue;
+            for (var g = steps.C; g <= steps.C + 16 * Grid; g += Grid)
+            {
+                var boxes = new List<(double, double, double, double)>(fixedBoxes);
+                for (var b = 0; b < firsts.Count; b++)
+                {
+                    var y = (b - mid) * steps.R;
+                    boxes.Add(Icon(g, y)); boxes.Add(Label(firsts[b], g, y));
+                }
+                var labels = new List<(double, double, double, double)>();
+                for (var b = 0; b < firsts.Count; b++)
+                {
+                    var w = (TextWidth(text.GetValueOrDefault(nodes[firsts[b]], "")) + 8) * Px / 2;
+                    var (x, y) = (g / 2, (b - mid) * steps.R / 2);
+                    labels.Add((x - w, y - 8 * Px, x + w, y + 8 * Px));
+                }
+                var count = labels.Sum(a => boxes.Count(o => Hit(a, o))) + labels.SelectMany((a, i) => labels.Skip(i + 1).Where(o => Hit(a, o))).Count();
+                if (count < fewest) { (fewest, best) = (count, g); }
+                if (count == 0) break;
+            }
+            if (best > steps.C) minGap[sc + 1] = Math.Max(minGap.GetValueOrDefault(sc + 1), best);
+        }
+
+        // The text Studio shows on each of a Switch's connectors, by the node it leads to: the case condition, Otherwise.
+        static Dictionary<IFlowNode, string> CaseTexts(IFlowNode sw)
+        {
+            var result = new Dictionary<IFlowNode, string>();
+            foreach (var c in Describe.List(sw, "Conditions"))
+                if (Describe.CaseTarget(c) is IFlowNode t) result.TryAdd(t, Describe.Expr(c, "Value"));
+            if (Describe.Target(sw, "Otherwise") is IFlowNode o) result.TryAdd(o, "Otherwise");
+            return result;
         }
 
         // The join's row: below its predecessors in its column, level with or below those in side columns, on a free

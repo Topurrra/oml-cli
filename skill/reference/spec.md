@@ -340,7 +340,7 @@ These use the installed typed node API and the normal expression-last order:
 
 | Kind | Keys | Limits on Service Studio 11.55.92 |
 |---|---|---|
-| `comment` | `text`, optional `isReminder` | No connectors. Text is plain text. A spec name does not persist because the node has no Name or Label. |
+| `comment` | `text`, optional `isReminder` | No connectors. Text is plain text. A spec name does not persist because the node has no Name or Label. A comment annotates the node after it in the list: a new comment goes left of that node, on its row; one with no node after it goes on the Start row, right of the flow. |
 | `message` | `message`, `type`: `info`, `success`, `warning`, `error` | Message is an expression. Verified in client actions. |
 | `download` | `fileContent`, `fileName`, `mimeType`, optional `saveToDisk` | Expressions; terminal node. Verified in Traditional Web screen actions. |
 | `ajaxRefresh` | `widget`, optional `animationEffect` (None, Highlight, Fade, VerticalSlide), `rowNumber` | Traditional Web screen and block actions only. `widget` names a widget or block instance of that screen. |
@@ -381,7 +381,8 @@ positions. A comment moves with the node it sits beside.
 The main path runs down; at an If the branch that exits (End, Raise) or holds a short body that rejoins goes right
 on the If's row and the branch that continues runs down, whichever of True or False it is.
 Switch branches use separate columns, loop bodies run to the right, and exception handlers sit beside
-the main flow. Shared joins and End nodes sit below their incoming branches. Layout changes positions
+the main flow. Checks that fail into one shared Raise (or End) run straight down, with the Raise right of the middle check.
+A big Switch whose cases end (a comb) leaves room between the Switch and its cases for the case conditions. Shared joins and End nodes sit below their incoming branches. Layout changes positions
 through the typed Model API; it keeps the connectors and expressions.
 
 #### tidyFlows
@@ -411,7 +412,7 @@ or expanded comments can extend beyond the reserved space.
 | Root | `serverActions`, `serviceActions`, `clientActions` | Action arrays. Module kinds must support the action type. |
 | Action | `name`, `public`, `function`, `description`, `inputs`, `outputs`, `locals`, `flow` | Public and function default false. Variables use the shared variable shape. |
 | Every node | `kind`, `name`, `next` | Kind required; name defaults to kind, except execute defaults to the callee name. Next defaults to the following node, then End. |
-| Assign | `assign` | Map variable expressions to value expressions. |
+| Assign | `assign` | Map variable expressions to value expressions. Without a `name`, the node gets a short label as developers write one: `Set Total`, `Set Total, Count`, `Set Total and 2 more` (fields of one record: `Set Rec`). A label is not a name: several Assigns can show the same one, and no target names it. |
 | If | `condition`, `true`, `false` | Boolean expression and required branch names. |
 | For Each | `recordList`, `cycle`, `next` | Source list, required body target, and target after the loop. |
 | Switch | `cases`, `otherwise` | Ordered Boolean cases; otherwise required. Each case has `condition` and `next`. |
@@ -426,6 +427,8 @@ or expanded comments can extend beyond the reserved space.
 
 Node kinds include `assign`, `if`, `forEach`, `switch`, `aggregate`, `sql`, `execute`, `refreshData`, `destination`,
 `raiseException`, `end`, `jsonDeserialize`, `jsonSerialize`, and `javaScript`.
+A node without a `name` (other than `end`) never clashes with another: an Assign gets a `Set ...` label, a call its action's
+name (numbered by the model when taken), other kinds Studio's default; link to it by its path (`If[0]`, `ForEach[1]`).
 Other installed kinds resolve as `I<Kind>Node`. Other node keys use installed setters or writable properties.
 Check them before use:
 
