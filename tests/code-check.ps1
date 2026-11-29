@@ -87,7 +87,8 @@ raw = parallel([("oml.read", {"args": ["validate", "S.oml"]}), ("oml.read", {"ar
   $r = Invoke-Code @('--json', 'run', '-') 'len(parallel([("oml.read", {"args": ["header", "M.oml"]}), ("oml.read", {"args": ["header", "S.oml"]})]))'
   Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2) "run - : exit $($r.Exit) $($r.Out) $($r.Err)"
 
-  # 5b. The helpers take one list as well as separate arguments (many() too); a top-level return ends the program;
+  # 5b. The helpers take one list as well as separate arguments (many() too, and many() without the tool: a read, and a
+  #     write that the read tool sends on to write); a top-level return ends the program;
   #     --arg keeps a path and a |-joined list as text and reads a number as JSON; a 2 MB value inside the program
   #     (over the runtime's own 1 MB default; oml ships 64 MB), and a failed program that holds 20 MB keeps its own
   #     error (the sandbox frame cap follows limits.max_value_bytes).
@@ -96,8 +97,10 @@ oml = helpers.oml
 a = oml.read("header", "M.oml")
 b = oml.read(["header", "M.oml"])
 c, d = oml.many([("read", ["header", "M.oml"]), ("read", ("header", "M.oml"))])
+e, f = oml.many([["header", "M.oml"], ("header", ["M.oml"])])
+g = oml.many([("new", ["ManyNew.oml", "--name", "ManyNew", "--kind", "CrossDevice"])])[0]
 big = "x" * 2_000_000
-if a == b == c == d:
+if a == b == c == d == e == f and g.get("name") == "ManyNew":
     return {"same": True, "big": len(big + "y"), "file": args["file"], "mods": args["mods"].split("|"), "n": args["n"] + 1}
 return {"same": False}
 '@

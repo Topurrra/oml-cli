@@ -55,7 +55,10 @@ an agent calls them.
   `code.requireTerminal`; turning the last off warns that agents can then approve their own gated calls), and
   `.oml/codemode.json` (`limits.max_value_bytes`, `limits.max_result_chars`, `approval.require_terminal`) still wins. `--arg name=value` gives a typed value when the
   value is JSON (`n=40` is a number); `--arg-text` keeps any value as text, `--arg-json` asks for JSON. Detached runs
-  (`--detach`) now get the same oml handling as foreground runs.
+  (`--detach`) now get the same oml handling as foreground runs. `oml.many()` also takes a command without its tool,
+  `["map", "uses", "X"]` or `("map", ["uses", "X"])`, and runs it with the tool oml names for it; the code-mode guide
+  lists what `inspect`, `describe`, `flow`, `tree`, `find` and `check` return, so a program reads the right keys
+  without probing (a small model wrote shape probes and failed twice on them).
 - **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
   straight down; at an If, the branch that ends or rejoins soon goes right on the If's own row; a loop's body sits right
   of its For Each; an exception handler sits right of the main flow; positions are on Service Studio's snap grid, with
@@ -149,6 +152,19 @@ an agent calls them.
   modules beside packages it now names the packages too. `inspect --header` takes `--in <folder>` and refuses an option
   it does not know (it read `--in` as a file name). Seen with a small model that tried five commands before it found
   `app extract`.
+- **An agent's shell that is a real console gets JSON.** Qwen Code and Gemini CLI run commands in a console and set
+  `QWEN_CODE` / `GEMINI_CLI`; oml took them for a person and printed tables for `version`, `doctor`, `check`,
+  `architecture`, `team-rules` and `inspect --header`, with long values cut ("C:\Program …"). Any agent session now gets
+  JSON; the gates count these sessions as agents too.
+- **An unknown command gets a short answer** (`error`, the `closest` command names, `next`) instead of the whole usage
+  (17 KB, about 4,400 tokens). Several oml commands in one line, as cmd.exe passes `oml version; oml doctor` (it does
+  not split on `;`), get the line to run instead: `oml version & oml doctor`.
+- **A path that finds nothing names what is there**, closest first: `no element 'Send' under 'Assistant' (Screen) ...;
+  under it: AgentSend, ...`. `oml map api <Api>` (an API, not a method) lists its methods.
+- **`oml memory doctor` suggests traps only from this project's modules.** The usage log is per machine, so failures of
+  other projects on the same PC were suggested too.
+- **One warning for modules read twice:** `check` and `architecture` on a package beside its extracted modules said
+  "Skipped duplicate module" once per module with a temporary path; it is one line naming the modules.
 - **`oml create --in <App>.oap` puts the package's modules next to it** (`modules/<App>/*.oml`), so an agent finds
   modules to read at once; PROJECT.md and AGENTS.md say what an `.oap` is.
 - **The map counts a module that is in two inputs once.** `map overview` failed ("An item with the same key has already
@@ -188,6 +204,10 @@ an agent calls them.
 - Every test that starts a mock server (nine of them) picks and checks its ports through one helper in `tests/lib.ps1`
   that retries on new ports; a unit that runs past `-UnitMinutes` (default 30) is stopped and fails instead of holding the
   run; `oml doc --search-bench --set` explains that it takes `Option=number` instead of crashing.
+- `run-check` skips its two timing comparisons under warm workers (`-Warm`), where they prove nothing.
+- `FirstPrompt.md` joins commands for any shell (`&` in cmd.exe), reads modules in subfolders (`--recursive`) and says
+  what an `.oap` is. Measured on Qwen Code with FirstPrompt on a project made from one `.oap`: 8 min, 42 tool calls;
+  7 of them went to the `;` line, the package and two code-mode shape mistakes, all fixed above.
 - The OUI kit (`oui/`) is no longer in the repository: it is the owner's own design kit, not part of oml (it was never
   in the release zip). It stays local, gitignored, for the OUI benchmark (`tests/bench/oui-reference.py` says where to
   put it when it is missing).

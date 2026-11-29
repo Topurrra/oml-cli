@@ -6,7 +6,8 @@ namespace OmlCli;
 // OML_ASK=1 asks with redirected input too, so the tests can answer through a pipe.
 internal static class Prompt
 {
-    static readonly string[] AgentVariables = ["OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CLAUDECODE", "CI", "GITHUB_ACTIONS"];
+    // QWEN_CODE (Qwen Code) and GEMINI_CLI (Gemini CLI) are set in the environment of the shell commands those agents run.
+    internal static readonly string[] AgentVariables = ["OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CLAUDECODE", "QWEN_CODE", "GEMINI_CLI", "CI", "GITHUB_ACTIONS"];
 
     internal static bool Person()
     {

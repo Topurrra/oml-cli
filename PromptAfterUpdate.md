@@ -36,6 +36,9 @@ oml was updated. Do not change any module in this session.
   files.
 - Note: oml 2.2.2: `oml code` programs may end with `return value`; helpers take the command as separate arguments or as
   one list; a value inside a program may be up to 64 MB. `--arg n=40` is a number; use `--arg-text` to keep text.
+- Note: oml 2.2.2: `oml.many()` takes commands without the tool, `[["map", "uses", "X"], ["inspect", "A.oml"]]`.
+  `inspect A.oml` returns the sections at the top; `inspect --in <folder>` returns `{"modules": [{"file", ...}]}`.
+  `oml code instructions` lists what each main read returns.
 - Note: oml 2.2.2: `oml spec check` without `--module` now catches a wrong output name (`GetOrder` gives `Record`), an
   assignment to a call's output, and list or record literals (`[1, 2]`, `{...}`) that Service Studio refuses. Run it with
   `--module <source.oml>` to also see the warnings apply would report.

@@ -135,7 +135,7 @@ internal static class MenuModel
     // ---------------------------------------------------------------- bare oml
 
     // Session variables of agents (the list the usage log reads) and of CI runners: a bare oml there prints the overview.
-    static readonly string[] AgentVariables = [.. UsageLog.SessionVariables, "CLAUDECODE", "CI", "GITHUB_ACTIONS"];
+    static readonly string[] AgentVariables = [.. UsageLog.SessionVariables, "CLAUDECODE", "QWEN_CODE", "GEMINI_CLI", "CI", "GITHUB_ACTIONS"];
 
     // The menu only for a person at a real terminal: stdin and stdout are not redirected and nothing says agent, CI or "no menu".
     public static BareChoice Bare(bool inputRedirected, bool outputRedirected, Func<string, string?> env)

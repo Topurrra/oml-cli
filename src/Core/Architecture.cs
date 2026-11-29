@@ -247,6 +247,8 @@ static class Architecture
             var snapshots = new Dictionary<string, Snapshot>(StringComparer.OrdinalIgnoreCase);
             var allEdges = new List<Edge>();
             var producerKinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // A module found twice (a loose .oml beside the package it came from, or two files): one warning for all.
+            var duplicates = new List<string>();
             // Loose files win duplicate names; package membership still supplies their application.
             foreach (var file in pending)
             {
@@ -258,13 +260,13 @@ static class Architecture
                         var extensionName = ((IModule)extension).Name;
                         var extensionApp = membership.GetValueOrDefault(extensionName, "(no application)");
                         if (apps.Count > 0 && !apps.Contains(extensionApp, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides))) warnings.Add($"Skipped duplicate module {extensionName}: {file.path}");
+                        if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides))) duplicates.Add(extensionName);
                         else if (fileOf is not null) fileOf[extensionName] = Shown(file.path);
                         continue;
                     }
                     using var module = Model.Load(file.path);
                     var name = Name(module);
-                    if (snapshots.ContainsKey(name)) { warnings.Add($"Skipped duplicate module {name}: {file.path}"); continue; }
+                    if (snapshots.ContainsKey(name)) { duplicates.Add(name); continue; }
                     var app = membership.GetValueOrDefault(name, "(no application)");
                     if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
                     var snapshot = ReadModule(module, app, overrides);
@@ -280,6 +282,8 @@ static class Architecture
                 // OML_DEBUG=1 adds where it failed, for a bug report.
                 catch (Exception e) { Skip(file.path, Environment.GetEnvironmentVariable("OML_DEBUG") == "1" ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message); }
             }
+            if (duplicates.Count > 0)
+                warnings.Add($"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");
             var modules = snapshots.ToDictionary(p => p.Key, p => p.Value.data, StringComparer.OrdinalIgnoreCase);
             foreach (var producer in allEdges.Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!modules.ContainsKey(producer))

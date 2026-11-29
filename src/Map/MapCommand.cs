@@ -522,7 +522,14 @@ static class MapCommand
         var (apiName, method) = Split(text);
         var defs = map.Facts.SelectMany(f => Each(f["restConsumed"]).Where(a => apiName is null || Is(S(a["name"]), apiName))
             .SelectMany(a => Each(a["methods"]).Where(m => Is(S(m["name"]), method)).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m)))).ToList();
-        if (defs.Count == 0) throw new MapException($"No consumed REST method named '{text}' in the map.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map overview");
+        if (defs.Count == 0)
+        {
+            // An API's name instead of one of its methods: name the methods to use.
+            var methods = map.Facts.SelectMany(f => Each(f["restConsumed"])).Where(a => Is(S(a["name"]), text))
+                .SelectMany(a => Each(a["methods"]).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToList();
+            if (methods.Count > 0) throw new MapException($"'{text}' is a consumed REST API, not a method. Its methods: {string.Join(", ", methods)}.", 1, $"oml map api {methods[0]}");
+            throw new MapException($"No consumed REST method named '{text}' in the map.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map overview");
+        }
         if (defs.Count > 1 && defs.Select(d => d.api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
             throw new MapException($"'{text}' is a method of several APIs: {string.Join(", ", defs.Select(d => d.api + "." + method).Distinct())}.", 2, "Write it as Api.Method.");
         var d = defs[0];

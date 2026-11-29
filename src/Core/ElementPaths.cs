@@ -189,15 +189,25 @@ static class ElementPaths
         string part = "";
         string? under;
         readonly SortedSet<string> kinds = new(StringComparer.Ordinal);
+        readonly List<IObjectSignature> scopes = [];
         public void Note(int i, string[] parts, IObjectSignature scope, bool fromRoot)
         {
             if (i < depth) return;
-            if (i > depth) { depth = i; part = parts[i]; under = fromRoot ? null : parts[i - 1]; kinds.Clear(); }
-            if (!fromRoot) kinds.Add(Describe.Kind(scope));
+            if (i > depth) { depth = i; part = parts[i]; under = fromRoot ? null : parts[i - 1]; kinds.Clear(); scopes.Clear(); }
+            if (!fromRoot) { kinds.Add(Describe.Kind(scope)); scopes.Add(scope); }
+        }
+        // The names that are there, closest to the missing part first, so a guessed name (Send for SendMessage) costs no
+        // second call to look.
+        string Near()
+        {
+            var names = scopes.SelectMany(Children).Select(Model.NameOf).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+                .OrderBy(n => n.Contains(part, StringComparison.OrdinalIgnoreCase) || part.Contains(n, StringComparison.OrdinalIgnoreCase) ? 0 : Cli.Distance(n.ToLowerInvariant(), part.ToLowerInvariant()))
+                .ThenBy(n => n, StringComparer.Ordinal).Take(8).ToList();
+            return names.Count > 0 ? $"; under it: {string.Join(", ", names)}" : "";
         }
         public string Message(string path) => under is null
             ? $"no element '{part}' in path '{path}'"
-            : $"no element '{part}' under '{under}' ({string.Join(", ", kinds)}) in path '{path}'";
+            : $"no element '{part}' under '{under}' ({string.Join(", ", kinds)}) in path '{path}'{Near()}";
     }
 
     // Every element the rest of the path can mean from `scope`. The first group with a match decides (see Groups);

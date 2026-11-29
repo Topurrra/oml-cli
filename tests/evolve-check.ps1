@@ -111,7 +111,12 @@ try {
   & $Oml memory add "oml browser fails with: Browser not found, install Edge" --kind trap --module Orders --dir $p | Out-Null
   $doc = Json memory doctor --dir $p --file $sample
   Require (@($doc.suggestedTraps | Where-Object command -eq 'oml browser').Count -eq 0) 'doctor: a trap record covers the failure now'
-  Write-Host 'ok   memory doctor: suggests trap records for repeated failures, writes nothing'
+  # The usage log is per machine: a project without Orders gets no suggestion from the failures on Orders.oml.
+  $q = Join-Path $root 'billing'; New-Item -ItemType Directory -Force $q | Out-Null; Set-Content (Join-Path $q 'Billing.oml') 'x'
+  & $Oml memory init --dir $q | Out-Null
+  $doc = Json memory doctor --dir $q --file $sample
+  Require ($null -eq $doc.suggestedTraps) "doctor: another project's failures were suggested: $($doc.suggestedTraps | ConvertTo-Json -Compress -Depth 4)"
+  Write-Host 'ok   memory doctor: suggests trap records for repeated failures of this project''s modules, writes nothing'
 
   # 6. Golden: report and proposals on the sample log.
   $env:OML_TEST_NOW = '2026-10-08T00:00:00Z'; $env:OML_LOG = '0'

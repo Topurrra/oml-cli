@@ -17,21 +17,24 @@ components). Do not assume names or counts; find them with the steps below.
 Save tokens:
 - A step with three or more oml calls is one `oml code` program: write it with your file tool in `.oml/code/<name>.py`
   (never through a shell), run `oml code run --json -f .oml/code/<name>.py`, and return only short lists and names.
-- Other commands: several in one tool call, joined with `;`.
+- Other commands: several in one tool call, joined the way your shell joins them (`;` in PowerShell and bash, `&` in
+  cmd.exe).
 - Stop reading when you can answer the questions in step 8.
 
 Steps:
 
-1. Check the setup and what this project asks of you:
-   `oml version; oml doctor; oml config; oml team-rules; oml memory list --top 20`
+1. Check the setup and what this project asks of you, in one tool call:
+   `oml version`, `oml doctor`, `oml config`, `oml team-rules`, `oml memory list --top 20`
    `oml config` is the project profile: follow it over the defaults. If something is missing, or modules/ is empty, stop
    and tell me. If memory or LEARNING.md already exist, build on them: update what changed, and do not save a fact twice.
 2. See the map: `oml map overview`. It lists the applications, modules, layers and consumed APIs. Only if it reports no
    map, pick a short project name and run `oml map build <project> --in modules`.
-3. Learn the structure of every module in one program, `.oml/code/structure.py`:
+3. Learn the structure of every module in one program, `.oml/code/structure.py`. Modules are `.oml` files; an `.oap`
+   holds several and no module command reads it: `oml create` put its modules in `modules/<App>/` (if that folder is
+   missing: `oml app extract modules/<App>.oap modules/<App>`).
    ```python
    oml = helpers.oml
-   r = oml.read("inspect", "--in", "modules", "--own", "--only", "entities,actions,rest,timers,processes")
+   r = oml.read("inspect", "--in", "modules", "--recursive", "--own", "--only", "entities,actions,rest,timers,processes")
    [{"file": m.get("file"), **{k: [x.get("name") for x in v] for k, v in m.items() if isinstance(v, list)}} for m in r["modules"]]
    ```
    Find the main entities, the exposed and consumed REST APIs, the timers, the processes and the public actions. For

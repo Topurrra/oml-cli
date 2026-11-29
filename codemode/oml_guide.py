@@ -29,7 +29,18 @@ The easy way, helpers.oml (parses output, raises ToolError when the command fail
   oml = helpers.oml
   info = oml.read("inspect", "Orders.oml", "--only", "entities")   # or oml.read(["inspect", "Orders.oml", ...]): one list works too
   a, b = oml.many([("read", ["check", "A.oml"]), ("read", ["check", "B.oml"])])   # parallel
+  u, d = oml.many([["map", "uses", "GetOrders"], ["describe", "A.oml", "GetOrders"]])   # the tool may be left out
   outs = [oml.J(r["output"]) for r in rs]   # J parses JSON text, returns anything else as it is
+
+What the main reads return (read these keys; do not probe the shape first):
+  inspect A.oml --only entities   {"entities": [{"name", "public", "attributes", "description"}], ...one key per section}
+  inspect --in <folder> ...       {"modules": [{"file", ...the same sections}]}   (one module: no "modules" wrapper)
+  describe A.oml X                {"element", "kind", "public", "signature": {"inputs", "outputs"}, "text", "calls", "uses"}
+  flow A.oml X                    {"element", "kind", "nodes": [{"id", "name", "kind", "x", "y"}], "edges": [{"from", "to", "kind"}]}
+  tree A.oml X                    {"type", "kind", "name", "path", "children": [...the same]}
+  find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
+  check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}
+  A name two elements share fails with the exact paths to use (RestClient:BankModel, SiteProperty:BankModel).
 
 Rules:
 - Paths are relative to the project folder; use forward slashes.

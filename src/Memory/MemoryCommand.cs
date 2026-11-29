@@ -637,7 +637,18 @@ static partial class MemoryCommand
         // command to add one is printed; nothing is written.
         var usage = o.Get("--file") is { } usageFile ? Path.GetFullPath(usageFile) : Evidence.LoggedFile();
         if (usage is not null && !File.Exists(usage)) throw new MemoryException($"No usage log at {usage}.", 2);
-        var suggested = usage is null ? [] : Evidence.TrapSuggestions(Evidence.Load([usage], null), state.LiveNow().Where(r => r.Kind == "trap"))
+        // The usage log is per machine: keep the failures on this project's modules (a module file under the project
+        // folder, or a module its records name), so another project's failures are not suggested here.
+        var projectModules = new HashSet<string>(state.LiveNow().Select(r => r.Module).Where(m => m.Length > 0), StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(store.Folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 }))
+                if (Path.GetExtension(file).ToLowerInvariant() is ".oml" or ".oap") projectModules.Add(Path.GetFileNameWithoutExtension(file));
+        }
+        catch (IOException) { }
+        var suggested = usage is null ? [] : Evidence.TrapSuggestions(
+                Evidence.Load([usage], null).Where(r => r.Module is { } m && projectModules.Contains(Path.GetFileNameWithoutExtension(m))).ToList(),
+                state.LiveNow().Where(r => r.Kind == "trap"))
             .Select(t => (object)new { command = "oml " + t.Failure.Cmd, message = t.Failure.Message, seen = t.Failure.Rows.Count, sessions = t.Failure.Sessions, passedWith = t.PassedWith, add = t.Command }).ToList();
         var index = !File.Exists(store.IndexPath) ? "missing: the next recall builds it" : MemoryIndex.TryRead(store) is null ? "old or unreadable: the next recall rebuilds it" : "ok";
         Print(new

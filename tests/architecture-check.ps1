@@ -71,7 +71,7 @@ Check-Architecture ($data.schema -eq 1 -and $data.generatedAt -and $data.omlVers
 Check-Architecture ($data.layout.crossings -is [long] -and $data.layout.crossings -ge 0 -and $data.layout.ranks -ge 3) 'Layout object (crossings, ranks)'
 Check-Architecture (@($data.modules | Where-Object {-not $_.external}).Count -eq 7 -and $data.applications.Count -eq 2) 'Module/application totals'
 Check-Architecture (($data.applications | Where-Object name -eq Shop).modules.Count -eq 2) 'Package application membership'
-Check-Architecture ($report.warnings -join ' ' -match 'unreadable.oml' -and $report.warnings -join ' ' -match 'duplicate module') 'Unreadable or duplicate warning'
+Check-Architecture ($report.warnings -join ' ' -match 'unreadable.oml' -and $report.warnings -join ' ' -match 'in more than one input') 'Unreadable or duplicate warning'
 foreach ($name in @('Shop_Th','Shop_Lib','Shop_CS','Shop_UI','Admin_UI','Portal_UI','Large_CS')) {
     $m = $data.modules | Where-Object name -eq $name
     $expected = if ($name -match '_UI$') {'EndUser'} elseif ($name -match '_CS$') {'Core'} else {'Foundation'}

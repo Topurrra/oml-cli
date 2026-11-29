@@ -27,7 +27,9 @@ internal static class TerminalOutput
         var env = Environment.GetEnvironmentVariable("OML_OUTPUT");
         if (env == "json") return false;
         if (env == "human") { ForceHuman = true; return true; }
-        return !ConsoleFacts.OutputRedirected && ForDevelopers(Command);
+        // An agent's shell can be a real console (Qwen Code, Copilot in VS Code): its tables would cut values with "…",
+        // so an agent session gets JSON for every command.
+        return !ConsoleFacts.OutputRedirected && ForDevelopers(Command) && !Prompt.AgentSession();
     }
 
     // A warm worker, before each command: the state a fresh oml process starts with.

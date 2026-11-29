@@ -35,6 +35,45 @@ public static partial class Cli
     // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here.
     public static Func<string[], string?>? Gate;
 
+    // An unknown command: a short answer with the closest command names, not the whole usage (about 4,400 tokens).
+    // Several oml commands in one line (a shell such as cmd.exe that does not split on ';' passes them all to the
+    // first oml) get the line to run instead.
+    static int Unknown(List<string> args)
+    {
+        var parts = new List<List<string>> { new() };
+        for (var i = 0; i < args.Count; i++)
+        {
+            var word = args[i];
+            var ends = word.EndsWith(';') || word is "&&" or "||" or ";";
+            var token = word.TrimEnd(';');
+            if (token.Length > 0 && word is not ("&&" or "||")) parts[^1].Add(token);
+            if (ends && i + 1 < args.Count && args[i + 1].Equals("oml", StringComparison.OrdinalIgnoreCase)) { parts.Add([]); i++; }
+        }
+        if (parts.Count > 1 && parts.All(p => p.Count > 0))
+        {
+            var commands = parts.Select(p => "oml " + string.Join(' ', p.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a))).ToList();
+            Emit(new { error = $"These are {commands.Count} oml commands in one line, and this shell gave them all to one oml (it does not split on ';'). Run each on its own, or join them with & in cmd.exe (; in PowerShell and bash), or put several in one oml code program.", commands, next = string.Join(" & ", commands) });
+            return 2;
+        }
+        var names = System.Text.RegularExpressions.Regex.Matches(CliUsage.Text, @"(?m)^oml ([a-z][a-z-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        var typed = args[0].ToLowerInvariant();
+        var closest = names.Select(n => (n, d: Distance(typed, n))).Where(x => x.d <= Math.Max(2, typed.Length / 3) || x.n.StartsWith(typed) || typed.StartsWith(x.n))
+            .OrderBy(x => x.d).Take(3).Select(x => x.n).ToList();
+        Emit(new { error = $"Unknown command '{args[0]}'.", closest = closest.Count > 0 ? closest : null, next = closest.Count > 0 ? $"oml {closest[0]} --help shows its usage; oml --help lists every command." : "oml --help lists every command." });
+        return 2;
+    }
+
+    internal static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+            for (var j = 1; j <= b.Length; j++)
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        return d[a.Length, b.Length];
+    }
+
     public static int Run(string serviceStudioDir, string[] argv)
     {
         Model.ServiceStudioDir = serviceStudioDir;
@@ -51,7 +90,8 @@ public static partial class Cli
             if (Gate?.Invoke(args.ToArray()) is { } refused) { Console.WriteLine(TerminalOutput.Render(refused)); return 2; }
             if (command is "new" or "inspect" or "stats" or "validate" or "apply" or "tidy" or "install")
                 Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
-            if (command is null || !Dispatch.TryGetValue(command, out var handler)) { Console.Error.WriteLine(Usage); return 2; }
+            if (command is null) { Console.Error.WriteLine(Usage); return 2; }
+            if (!Dispatch.TryGetValue(command, out var handler)) return Unknown(args);
             if (handler(args) is { } code) return code;
             // Missing arguments or an unknown option: that command's lines, not the whole usage.
             Console.Error.WriteLine(CliUsage.For(command));

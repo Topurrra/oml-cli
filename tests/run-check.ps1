@@ -66,12 +66,14 @@ $separate.Restart()
 & $Oml validate $staged2 --warnings | Out-Null
 & $Oml describe $staged2 Widget | Out-Null
 $separateWall = $separate.ElapsedMilliseconds
-Require ($runWall -lt $separateWall) "run: one run ($runWall ms) was not faster than 5 processes ($separateWall ms)"
+# Warm workers (regress -Warm) make separate processes fast and the model already loaded: the timings prove nothing there.
+$timed = $env:OML_WARM -ne '1'
+Require (-not $timed -or $runWall -lt $separateWall) "run: one run ($runWall ms) was not faster than 5 processes ($separateWall ms)"
 Write-Host "ok   run: 5 steps in one run $runWall ms, as 5 processes $separateWall ms"
 
 # Cache: the second describe of the same module skips the load. The first step also starts Service Studio's model.
 $cache = Run-Steps @(@('describe', $mod, 'FetchOrder'), @('describe', $mod, 'FetchOrder'), @('describe', $mod, 'FetchOrder'))
-Require ($cache.Code -eq 0 -and $cache.Json.results[1].ms -lt $cache.Json.results[0].ms -and $cache.Json.results[2].ms -lt $cache.Json.results[0].ms) `
+Require ($cache.Code -eq 0 -and (-not $timed -or $cache.Json.results[1].ms -lt $cache.Json.results[0].ms -and $cache.Json.results[2].ms -lt $cache.Json.results[0].ms)) `
   "run: cached describe was not faster ($($cache.Json.results.ms -join ', ') ms)"
 Require (Same $cache.Json.results[1].output $cache.Json.results[0].output) 'run: cached describe changed its output'
 Write-Host "ok   run: module cache (step ms $($cache.Json.results.ms -join ', '))"

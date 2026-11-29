@@ -4,6 +4,7 @@
 These run in the sandbox like the program itself: every call goes through the policy and the log."""
 
 import json
+import re
 
 
 def J(value):
@@ -59,8 +60,39 @@ def gated(*args):
     return out(tools.oml.gated(args=_line(args)))
 
 
+TOOLS = ("read", "write", "gated")
+
+
+def _entry(call):
+    """One entry of many() as (tool, command line). The tool may be given, ("read", ["inspect", "A.oml"]), or left out:
+    ("map", ["uses", "X"]), ["map", "uses", "X"] or "map uses X". Then it is None: many() finds it."""
+    if isinstance(call, str):
+        return None, call.split()
+    call = list(call)
+    if len(call) == 2 and call[0] in TOOLS:
+        return call[0], call[1].split() if isinstance(call[1], str) else _line((call[1],))
+    if len(call) == 2 and isinstance(call[1], (list, tuple)):
+        return None, [str(call[0])] + [str(a) for a in call[1]]
+    return None, [str(a) for a in call]
+
+
 def many(calls):
     """Independent commands in parallel: many([("read", ["inspect", "A.oml"]), ("write", ["new", ...])]).
-    Returns their parsed outputs in order."""
-    results = parallel([("oml." + tool, {"args": _line((args,))}) for tool, args in calls])
-    return [out(r) for r in results]
+    The tool may be left out (("map", ["uses", "X"]) or ["map", "uses", "X"]): the command then runs with the tool oml
+    names for it (read first; a write or gated command is sent again to its own tool, so gated still asks the user).
+    Returns their parsed outputs in order; the first failure raises."""
+    planned = [_entry(c) for c in calls]
+    results = parallel([("oml." + (tool or "read"), {"args": args}) for tool, args in planned], on_error="return")
+    outputs = []
+    for (tool, args), result in zip(planned, results):
+        if tool is None:
+            # oml answers a command sent to the wrong tool with exit 2 and "'new' runs with the write tool, not read".
+            value = result if isinstance(result, ToolError) else J(result)
+            text = str(value) if not isinstance(value, dict) else str(value.get("output")) + str(value.get("stderr") or "")
+            right = re.search(r"runs with the (write|gated) tool", text)
+            if right:
+                result = getattr(tools.oml, right.group(1))(args=args)
+        if isinstance(result, ToolError):
+            raise result
+        outputs.append(out(result))
+    return outputs
