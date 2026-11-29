@@ -12,7 +12,7 @@ approv: approve, approved
 argument: argument, arguments
 array: array, arrays
 ask: ask, asked, asks
-assign: assign, assigned
+assign: assign, assigned, assigns
 attribut: attribute, attributes
 bas: base, based
 becom: become, becomes
