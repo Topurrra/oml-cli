@@ -31,6 +31,10 @@ function CheckFlow([string]$file, [string]$path) {
   if ($start.Count -eq 1) {
     Require (@($nodes | Where-Object { $_.kind -ne 'Start' -and $_.verticalPosition -le $start[0].verticalPosition }).Count -eq 0) "Start is not on top: $path"
   }
+  # Studio's snap grid is 1600/7 units from 0: every node but Start (at y 800, half a step off) on whole steps.
+  $grid = 1600.0 / 7
+  $off = @($nodes | Where-Object { $_.kind -ne 'Start' -and $_.verticalPosition -ne [int][Math]::Round([Math]::Round($_.verticalPosition / $grid) * $grid) })
+  Require ($off.Count -eq 0) "Off the grid in ${path}: $(($off | ForEach-Object { "$($_.path) y $($_.verticalPosition)" }) -join ', ')"
 }
 # Reuse the full regression fixtures when available; also support a standalone run.
 foreach ($case in @(
@@ -58,9 +62,14 @@ Set-Content $spec '{"tidyFlows":["Fx*"]}'
 Require ((RunJson @('apply',$built,$spec,$tidy)).saved) 'tidyFlows did not save'
 CheckFlow $tidy 'FxOne'
 Require ((Positions $tidy 'Keep') -eq $keep) 'tidyFlows moved an unmatched flow'
+# An insert right below Start keeps the flow on the grid.
+$inserted = Join-Path $work 'inserted.oml'
+Set-Content $spec '{"edits":[{"op":"insertNodes","action":"FxOne","after":"Start","flow":[{"kind":"javaScript","name":"First","javaScript":"void 1;"}]}]}'
+Require ((RunJson @('apply',$tidy,$spec,$inserted)).saved) 'insertNodes did not save'
+CheckFlow $inserted 'FxOne'
 Set-Content $spec '{"tidyFlows":["NoSuchFlow*"]}'
 $bad = Join-Path $work 'bad.oml'
 $r = & $Oml apply $built $spec $bad | ConvertFrom-Json
 Require ($LASTEXITCODE -eq 1 -and -not $r.saved -and -not (Test-Path $bad)) 'Unmatched tidyFlows pattern was accepted'
-Write-Host 'ok   flow layout: action kinds, preparation, BPT and nested flows, sizes, selection'
+Write-Host 'ok   flow layout: action kinds, preparation, BPT and nested flows, sizes, selection, grid after layout, tidy and insert'
 } finally { Remove-TestWorkFolder $Tmp }

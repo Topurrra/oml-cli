@@ -374,10 +374,12 @@ Sending only queues the mail. SMTP is set up in Service Center. Use a From addre
 
 ### Logic and flows
 
-`apply` automatically lays out every new logic or BPT process flow and every existing flow where
-the spec inserts or removes nodes. It moves the nodes of those flows, including exception handler
-paths. Other existing flows keep their positions. Comment nodes always keep their positions.
-The main path runs down; If false runs down and true runs right, matching the sample Studio flow.
+`apply` automatically lays out every new logic or BPT process flow whole, exception handler paths
+included. In an existing flow the spec changes, it places only the new and moved nodes at the change
+(what is below or beside them moves down or right to make room); other existing flows keep their
+positions. A comment moves with the node it sits beside.
+The main path runs down; at an If the branch that exits (End, Raise) or holds a short body that rejoins goes right
+on the If's row and the branch that continues runs down, whichever of True or False it is.
 Switch branches use separate columns, loop bodies run to the right, and exception handlers sit beside
 the main flow. Shared joins and End nodes sit below their incoming branches. Layout changes positions
 through the typed Model API; it keeps the connectors and expressions.
@@ -398,6 +400,7 @@ to lay the selected flows out whole (flows an apply creates are laid out whole w
 place the new nodes at the change). The layout follows how developers draw: the main path runs down; at an If the branch that
 exits or is short goes right on the If's row; a loop body sits right of the For Each; an exception handler sits right of the
 main flow. Positions snap to Studio's grid, with the flow's own row and column steps, or 8 and 9 grid steps when it has none.
+Start stays where Studio puts it (y 800, half a grid step off); every other node sits on whole grid steps, also after an edit.
 Comments keep their place next to their node. The typed API does not expose rendered text bounds, so very long labels
 or expanded comments can extend beyond the reserved space.
 

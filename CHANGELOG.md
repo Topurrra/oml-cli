@@ -76,9 +76,10 @@ an agent calls them.
 - **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
   straight down; at an If, the branch that ends or rejoins soon goes right on the If's own row; a loop's body sits right
   of its For Each; an exception handler sits right of the main flow; positions are on Service Studio's snap grid, with
-  the flow's own row and column steps when it has them. Against those 100 flows, laid out with `tidyFlows`, the mean
-  distance of a node from the human drawing fell from a median of 10.3 grid steps (p90 25.0) to 0.8 (p90 4.5), and no
-  connector runs through a node.
+  the flow's own row and column steps when it has them. Start stays where Studio puts it (y 800, half a grid step) and
+  every other node sits on whole grid steps, as developers' nodes do (717 of 780 measured), so a node dragged later does
+  not jump half a step. Against those 100 flows, laid out with `tidyFlows`, the mean distance of a node from the human
+  drawing fell from a median of 10.3 grid steps (p90 25.0) to 0.76 (p90 4.3), and no connector runs through a node.
 - **An edit keeps the developer's drawing.** `apply` lays out a flow whole only when it is new or `tidyFlows` names it.
   Nodes an edit adds take the place of the statement after them, and only the rows below move down; a removed node leaves
   its gap; nothing above moves. Before, every flow an apply changed was laid out again from scratch.

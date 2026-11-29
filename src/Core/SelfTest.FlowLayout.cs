@@ -54,6 +54,14 @@ static partial class SelfTest
                     || Math.Abs(note.VerticalPosition - node.VerticalPosition) >= 928, "node overlaps fixed comment");
         }
 
+        // Every node but Start on whole grid steps from 0 (Start stays at Studio's y 800, half a step off).
+        void OnGrid(IObjectSignature owner, string when)
+        {
+            foreach (var node in FlowLayout.Nodes(owner).Where(n => !FlowLayout.IsComment(n) && n is not IStartNode))
+                Require(node.VerticalPosition == FlowLayout.Snap(node.VerticalPosition, FlowLayout.Grid),
+                    $"{when}: {Model.NameOf(owner)}/{Model.NameOf(node)} is off the grid at y {node.VerticalPosition}");
+        }
+
         var chain = Enumerable.Range(0, 64).Select(i => new { kind = "assign", name = "Step" + i, assign = new { N = "N + 1" } });
         var spec = """
             {"clientActions":[
@@ -143,7 +151,7 @@ static partial class SelfTest
         var seeded = Path.Combine(dir, "layout-seeded.oml");
         using (var module = Model.Load(built))
         {
-            foreach (var flow in FlowLayout.Flows(module)) Check(flow);
+            foreach (var flow in FlowLayout.Flows(module)) { Check(flow); OnGrid(flow, "new flow"); }
             Figures(module, "new flow");
             var action = ElementPaths.Resolve(module, "FxComplex");
             var nodes = FlowLayout.Nodes(action).Where(n => n is not IEndNode && !FlowLayout.IsComment(n))
@@ -162,8 +170,9 @@ static partial class SelfTest
             var longNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxLong")).OrderBy(n => n.VerticalPosition).ToList();
             Require(longNodes.Count >= 66, "large flow missing nodes");
             Require(longNodes.All(n => n.HorizontalPosition == longNodes[0].HorizontalPosition)
-                && longNodes.Zip(longNodes.Skip(1)).All(p => Math.Abs(p.Second.VerticalPosition - p.First.VerticalPosition - FlowLayout.RowSteps * FlowLayout.Grid) <= 1),
-                "large chain must have a straight column and an even row step on the grid");
+                && longNodes.Zip(longNodes.Skip(1)).Skip(1).All(p => Math.Abs(p.Second.VerticalPosition - p.First.VerticalPosition - FlowLayout.RowSteps * FlowLayout.Grid) <= 1)
+                && Math.Abs(longNodes[1].VerticalPosition - longNodes[0].VerticalPosition - (FlowLayout.RowSteps + FlowLayout.RowPhase) * FlowLayout.Grid) <= 1,
+                "large chain must have a straight column and an even row step on the grid (the first row RowPhase further)");
             foreach (var flow in FlowLayout.Flows(module))
             {
                 var i = 0;
@@ -188,6 +197,21 @@ static partial class SelfTest
             });
             Model.Save(module, seeded);
         }
+        // An insert into a flow oml laid out keeps it on the grid: right below Start, and in the middle.
+        var gridEdit = Build(built, """
+            {"edits":[{"op":"insertNodes","action":"Keep","after":"Start","flow":[{"kind":"javaScript","name":"First","javaScript":"void 1;"}]},
+                       {"op":"insertNodes","action":"FxLong","after":"Step10","flow":[{"kind":"assign","name":"Middle","assign":{"N":"0"}}]}]}
+            """, "grid-edit");
+        if (gridEdit is not null)
+            using (var module = Model.Load(gridEdit))
+                foreach (var name in new[] { "Keep", "FxLong" })
+                {
+                    var flow = ElementPaths.Resolve(module, name);
+                    Check(flow);
+                    OnGrid(flow, "insert");
+                    var start = FlowLayout.Nodes(flow).OfType<IStartNode>().Single();
+                    Require(start.VerticalPosition == FlowLayout.StartY, $"insert: {name}'s Start moved");
+                }
         var noOp = Build(seeded, "{}", "noop");
         if (noOp is null) return;
         using (var module = Model.Load(noOp))
@@ -218,7 +242,11 @@ static partial class SelfTest
         using (var module = Model.Load(tidy))
         {
             Same(ElementPaths.Resolve(module, "Keep"), keep, "tidy pattern moved unmatched flow");
-            foreach (var name in new[] { "FxLong", "FxComplex", "Showcase/CopyText/Copy", "FxFan", "FxComb" }) Check(ElementPaths.Resolve(module, name));
+            foreach (var name in new[] { "FxLong", "FxComplex", "Showcase/CopyText/Copy", "FxFan", "FxComb" })
+            {
+                Check(ElementPaths.Resolve(module, name));
+                OnGrid(ElementPaths.Resolve(module, name), "tidyFlows");
+            }
             Figures(module, "tidyFlows");
             Require(!Positions(ElementPaths.Resolve(module, "FxComplex")).OrderBy(p => p.Key).SequenceEqual(complex.OrderBy(p => p.Key)), "tidy pattern had no effect");
             Require(!Positions(ElementPaths.Resolve(module, "Showcase/CopyText/Copy")).OrderBy(p => p.Key).SequenceEqual(copy.OrderBy(p => p.Key)), "qualified tidy path had no effect");
@@ -233,7 +261,7 @@ static partial class SelfTest
         if (again is null) return;
         using (var module = Model.Load(again))
         {
-            foreach (var flow in FlowLayout.Flows(module)) Check(flow);
+            foreach (var flow in FlowLayout.Flows(module)) { Check(flow); OnGrid(flow, "second tidy"); }
             Same(ElementPaths.Resolve(module, "FxComplex"), stable, "layout changed on a second run");
             Require(FlowLayout.Nodes(ElementPaths.Resolve(module, "Keep")).OfType<IStartNode>().Single().HorizontalPosition == 3196, "tidy * did not select Keep");
         }

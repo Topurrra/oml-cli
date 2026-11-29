@@ -24,12 +24,15 @@ namespace OmlCli;
 // Coordinates are model units at the icon centre. Positions sit on Service Studio's snap grid: 7 grid steps are
 // 1600 units, so one step is 228.57 units (not 228). The row and column steps are whole grid steps: the flow's own
 // (inferred from its positions) when it has some, else 8 and 9 (1829 and 2057 units), the human default.
+// Studio puts a new flow's Start at y 800, half a step off the grid (3.5 steps); every other node sits on whole steps
+// from 0, as developers' nodes do: the rows run RowPhase steps further from Start (the first row 8.5 steps below it).
 static class FlowLayout
 {
     internal const int StartX = 3196, StartY = 800;
     internal const int NodeWidth = 914, NodeHeight = 928;
     internal const double Grid = 1600.0 / 7;          // Studio's snap grid
     internal const int RowSteps = 8, ColSteps = 9;      // the human default, in grid steps
+    internal const double RowPhase = 0.5;               // rows below Start: this many grid steps further, onto the grid
     const double Px = 15;                               // model units per pixel (twips)
     const double IconPx = 34;
 
@@ -145,14 +148,15 @@ static class FlowLayout
 
     // The flow's own row and column steps: the median vertical step of its vertical links and the median horizontal step
     // of its horizontal links, in whole grid steps. A flow oml laid out before (every step a multiple of 2660) has none.
-    static Steps Infer(IEnumerable<((int x, int y) a, (int x, int y) b)> links)
+    // A link from Start counts without the RowPhase Layout adds below Start.
+    static Steps Infer(IEnumerable<((int x, int y) a, (int x, int y) b, bool fromStart)> links)
     {
         var rows = new List<double>();
         var cols = new List<double>();
         int all = 0, old = 0;
-        foreach (var (a, b) in links)
+        foreach (var (a, b, fromStart) in links)
         {
-            double dx = b.x - a.x, dy = b.y - a.y;
+            double dx = b.x - a.x, dy = b.y - a.y - (fromStart && Math.Abs(b.y - a.y) > Grid / 2 ? RowPhase * Grid : 0);
             foreach (var d in new[] { Math.Abs(dx), Math.Abs(dy) })
                 if (d > Grid / 2) { all++; if (Math.Abs(d / 2660 - Math.Round(d / 2660)) * 2660 <= 3) old++; }
             if (Math.Abs(dx) <= Grid / 2 && dy > Grid * 3) rows.Add(dy / Grid);
@@ -167,15 +171,17 @@ static class FlowLayout
     }
 
     // For an edit: the most common vertical step between linked nodes (and horizontal step of links on one row), exact.
-    static Steps EditSteps(FlowState old, Steps inferred)
+    // A vertical link from Start is half a step longer or shorter (RowPhase): it counts only when there is no other.
+    static Steps EditSteps(FlowState old, Steps inferred, HashSet<string> starts)
     {
-        var dys = new List<int>(); var dxs = new List<int>();
+        var dys = new List<int>(); var dxs = new List<int>(); var fromStart = new List<int>();
         foreach (var (f, t, _) in old.Links)
         {
             if (!old.Pos.TryGetValue(f, out var a) || !old.Pos.TryGetValue(t, out var b)) continue;
-            if (b.y - a.y >= NodeHeight) dys.Add(b.y - a.y);
+            if (b.y - a.y >= NodeHeight) (starts.Contains(f) ? fromStart : dys).Add(b.y - a.y);
             if (b.x - a.x >= NodeWidth && Math.Abs(b.y - a.y) < NodeHeight / 2) dxs.Add(b.x - a.x);
         }
+        if (dys.Count == 0) dys.AddRange(fromStart.Select(d => (int)Math.Round(d - RowPhase * Grid)));
         static int? Mode(List<int> v) => v.Count == 0 ? null : v.GroupBy(d => d).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
         var row = Mode(dys) is int r && r <= 6 * 2660 ? r / Grid : inferred.Row;
         var col = Mode(dxs) is int c && c <= 6 * 2660 ? c / Grid : inferred.Col;
@@ -183,10 +189,16 @@ static class FlowLayout
     }
 
     static Steps InferCurrent(List<IFlowNode> nodes) => Infer(nodes.Where(n => !IsComment(n))
-        .SelectMany(n => Edges(n).Select(e => ((n.HorizontalPosition, n.VerticalPosition), (e.target.HorizontalPosition, e.target.VerticalPosition)))));
+        .SelectMany(n => Edges(n).Select(e => ((n.HorizontalPosition, n.VerticalPosition), (e.target.HorizontalPosition, e.target.VerticalPosition), IsStart(n)))));
 
-    static Steps InferOld(FlowState old) => Infer(old.Links
-        .Where(l => old.Pos.ContainsKey(l.from) && old.Pos.ContainsKey(l.to)).Select(l => (old.Pos[l.from], old.Pos[l.to])));
+    static Steps InferOld(FlowState old, HashSet<string> starts) => Infer(old.Links
+        .Where(l => old.Pos.ContainsKey(l.from) && old.Pos.ContainsKey(l.to)).Select(l => (old.Pos[l.from], old.Pos[l.to], starts.Contains(l.from))));
+
+    // A row's y below a Start at startY (Start's row plus whole row steps): RowPhase steps further, on the grid.
+    internal static int OnGrid(double y) => Snap(y + RowPhase * Grid, Grid);
+
+    // Whether y is half a step off the grid, as Studio's Start at 800 is.
+    static bool HalfOff(int y) => Math.Abs(Math.Abs(y / Grid - Math.Floor(y / Grid)) - 0.5) * Grid <= 2;
 
     // ---------- labels (as `oml flow` names a node; widths as the gallery's renderer measures them) ----------
 
@@ -290,20 +302,22 @@ static class FlowLayout
         var engine = new Engine(nodes);
         if (!fresh) steps = steps with { HandlerGap = engine.HandlerGap(steps) };
         engine.Run(steps);
-        // Each comment keeps its offset to its nearest node (it moves with it); in a new flow it goes on the Start row,
-        // right of the flow.
+        // Each comment keeps its offset to its nearest node (it moves with it); in a new flow it goes beside the Start row
+        // (RowPhase steps lower, on the grid), right of the flow.
         var comments = all.Where(IsComment).ToList();
         var anchors = fresh ? new() : comments.ToDictionary(c => c, c => nodes.OrderBy(n => Dist(n, c)).First())
             .ToDictionary(p => p.Key, p => (node: p.Value, dx: p.Key.HorizontalPosition - p.Value.HorizontalPosition, dy: p.Key.VerticalPosition - p.Value.VerticalPosition));
         // A figure can reach above the Start row or left of the Start column: then the flow moves down and right to begin
-        // there, still on the grid.
+        // there, still on the grid. Start stays half a step off the grid where Studio puts it; the rest go RowPhase
+        // steps further, onto whole steps.
         var at = nodes.ToDictionary(n => n, engine.Position);
         int minX = Math.Min(0, at.Values.Min(p => p.x)), minY = Math.Min(0, at.Values.Min(p => p.y));
         foreach (var n in nodes)
         {
             var (x, y) = at[n];
             n.HorizontalPosition = StartX + (minX < 0 ? Snap(x - minX, Grid) : x);
-            n.VerticalPosition = StartY + (minY < 0 ? Snap(y - minY, Grid) : y);
+            var row = StartY + (minY < 0 ? Snap(y - minY, Grid) : y);
+            n.VerticalPosition = IsStart(n) ? row : OnGrid(row);
         }
         var start = nodes.FirstOrDefault(IsStart) ?? nodes[0];
         var placedComments = new List<(double x0, double y0, double x1, double y1)>();
@@ -312,7 +326,7 @@ static class FlowLayout
             var (w, h) = CommentSize(CommentText(c));
             int x, y;
             if (anchors.TryGetValue(c, out var a)) { x = a.node.HorizontalPosition + a.dx; y = a.node.VerticalPosition + a.dy; }
-            else { x = start.HorizontalPosition + Math.Max(Snap(1773, Grid), Snap(w / 2 + 30 * Px, Grid)); y = start.VerticalPosition; }
+            else { x = start.HorizontalPosition + Math.Max(Snap(1773, Grid), Snap(w / 2 + 30 * Px, Grid)); y = IsStart(start) ? OnGrid(start.VerticalPosition) : start.VerticalPosition; }
             for (var i = 0; i < 80 && Blocked(x, y, w, h); i++) x += Snap(Grid, 1);
             c.HorizontalPosition = x;
             c.VerticalPosition = y;
@@ -384,7 +398,8 @@ static class FlowLayout
 
         // The developer's own row and column steps, exactly (their most common vertical and horizontal link), so new rows
         // line up with the old ones; else the inferred or default steps.
-        var steps = EditSteps(old, InferOld(old));
+        var starts = nodes.Where(IsStart).Select(n => key[n]).ToHashSet();
+        var steps = EditSteps(old, InferOld(old, starts), starts);
         var engine = new Engine(nodes, snap: false, figures: false);
         foreach (var n in kept.Where(n => n is L.IIfNode))
             foreach (var (t, _) in Edges(n))
@@ -420,6 +435,7 @@ static class FlowLayout
             {
                 var anchor = entries.OrderBy(e => engine.Order(e.p)).First().p;
                 foreach (var n in g) pos[n] = (at[anchor].x + ideal[n].x - ideal[anchor].x, at[anchor].y + ideal[n].y - ideal[anchor].y);
+                Align(at[anchor].y, IsStart(anchor));
                 // A group the flow runs straight down through goes in the column the flow goes on in (the node it leads to).
                 var through = g.SelectMany(n => Edges(n).Where(e => at.ContainsKey(e.target) && !engine.IsBack(n, e.target)
                     && ideal[e.target].x == ideal[n].x && ideal[e.target].y > ideal[n].y && at[e.target].y > at[anchor].y).Select(e => (n, s: e.target))).FirstOrDefault();
@@ -437,6 +453,16 @@ static class FlowLayout
                 var y0 = start is not null ? at[start].y : at.Values.Min(p => p.y);
                 var x0 = at.Values.Max(p => p.x) + steps.HandlerGap * C;
                 foreach (var n in g) pos[n] = (x0 + ideal[n].x - ideal[root].x, y0 + ideal[n].y - ideal[root].y);
+                Align(y0, start is not null);
+            }
+            // A node on the grid that moves down to make room stays on it (R is a whole step rounded to a unit).
+            static int Down(int y, int d) => Math.Abs(y - Snap(y, Grid)) <= 1 ? Math.Max(y, Snap(y + d, Grid)) : y + d;
+            // On the grid: rows placed from a Start half a step off it go RowPhase steps further (as Layout places them);
+            // rows placed from a node on the grid snap to it (the exact row step can be a unit off a whole step).
+            void Align(int fromY, bool fromStart)
+            {
+                if (fromStart && HalfOff(fromY)) foreach (var n in g) pos[n] = (pos[n].x, OnGrid(pos[n].y));
+                else if (Math.Abs(fromY - Snap(fromY, Grid)) <= 1) foreach (var n in g) pos[n] = (pos[n].x, Snap(pos[n].y, Grid));
             }
             // Make room: what the group leads to (and what follows it) moves down, or right for a group on a side row.
             // Found through nodes not placed yet as well (a later group), so nothing below is left behind.
@@ -473,7 +499,7 @@ static class FlowLayout
                     var down = exits.Where(e => ideal[e.s].y > ideal[e.n].y).ToList();
                     var dy = down.Count == 0 ? 0 : down.Max(e => pos[e.n].y + ideal[e.s].y - ideal[e.n].y - at[e.s].y);
                     if (dy > 0)
-                        foreach (var x in follow.Where(f => at[f].y >= top).ToList()) at[x] = (at[x].x, at[x].y + dy);
+                        foreach (var x in follow.Where(f => at[f].y >= top).ToList()) at[x] = (at[x].x, Down(at[x].y, dy));
                 }
             }
             // Clear of everything already there: what follows the group moves down a row; anything else, the group steps
@@ -490,7 +516,7 @@ static class FlowLayout
             for (var i = 0; i < 16 && Clash() is { } hit; i++)
             {
                 if (follow.Contains(hit) && at[hit].y >= top)
-                    foreach (var x in follow.Where(f => at[f].y >= top).ToList()) at[x] = (at[x].x, at[x].y + R);
+                    foreach (var x in follow.Where(f => at[f].y >= top).ToList()) at[x] = (at[x].x, Down(at[x].y, R));
                 else
                     foreach (var n in g) pos[n] = (pos[n].x + C, pos[n].y);
             }
