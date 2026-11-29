@@ -73,9 +73,12 @@ static class MapBuild
             keep.Add(key + ".json");
             var target = Path.Combine(store, key + ".json");
             var hash = Sha(file);
+            // The application oml studio pull wrote for a loose .oml (Architecture.ApplicationHint): a file that moved to
+            // another application, or got one, is read again.
+            var appHint = Path.GetExtension(file).Equals(".oml", StringComparison.OrdinalIgnoreCase) ? Architecture.ApplicationHint(file) : null;
             if (File.Exists(target) && JsonNode.Parse(File.ReadAllText(target)) is JsonObject old
                 && old["sha256"]?.GetValue<string>() == hash && old["schema"]?.GetValue<string>() == Schema && old["apps"]?.GetValue<string>() == appFilter
-                && old["partial"] is null)
+                && old["appHint"]?.GetValue<string>() == appHint && old["partial"] is null)
             {
                 // Same bytes, new write time (a project folder made again, a copy, an extract): the stored stamps follow the
                 // file, or every map command would call the map stale for ever.
@@ -97,7 +100,7 @@ static class MapBuild
             foreach (var (input, reason) in result.skipped) failed.Add((input == file ? file : file + "!" + Path.GetFileName(input), reason));
             var doc = new JsonObject
             {
-                ["schema"] = Schema, ["file"] = file, ["sha256"] = hash, ["size"] = new FileInfo(file).Length, ["mtime"] = File.GetLastWriteTimeUtc(file).Ticks, ["apps"] = appFilter, ["readAt"] = DateTime.UtcNow.ToString("O"),
+                ["schema"] = Schema, ["file"] = file, ["sha256"] = hash, ["size"] = new FileInfo(file).Length, ["mtime"] = File.GetLastWriteTimeUtc(file).Ticks, ["apps"] = appFilter, ["appHint"] = appHint, ["readAt"] = DateTime.UtcNow.ToString("O"),
                 ["modules"] = result.document["modules"]!.DeepClone(), ["edges"] = result.document["edges"]!.DeepClone(),
                 ["applications"] = result.document["applications"]!.DeepClone(), ["facts"] = facts, ["partial"] = result.skipped.Count > 0 ? true : null,
             };

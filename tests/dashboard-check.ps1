@@ -96,7 +96,8 @@ Set-Content -LiteralPath (Join-Path $executions 'ex_20261123T083010000001_c3d4.j
 # this check (OML_RECENT_PROJECTS): a project, the code-mode project, and a folder that is gone (it must drop out).
 # The usage log is a file of this check with its rotated .1 file and a file beside them that is not a log.
 $startProject = Join-Path $Tmp "dash-$id-start"; $recentProject = Join-Path $Tmp "dash-$id-recent"
-foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1 }' -Encoding utf8NoBOM }
+# commands.server is off by default (2.2.2); these profiles turn it on, as a user would, so the server pages run.
+foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1, "commands": { "server": true } }' -Encoding utf8NoBOM }
 $memoryLog = Join-Path $startProject '.oml\memory\memory.log'; New-Item -ItemType Directory -Force (Split-Path $memoryLog) | Out-Null; Set-Content -LiteralPath $memoryLog -Value 'data, never cleared'
 $recentFile = Join-Path $Tmp "dash-$id-recent.json"
 @{ version = 1; projects = @($recentProject, (Join-Path $Tmp "dash-$id-gone"), $codeProject) } | ConvertTo-Json | Set-Content -LiteralPath $recentFile -Encoding utf8NoBOM

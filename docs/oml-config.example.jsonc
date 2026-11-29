@@ -76,12 +76,12 @@
     "pull": true,
     // oml lifetime may run. Off: it is refused; deployments are done in LifeTime.
     "lifetime": true,
-    // oml studio may drive Service Studio (open, close, tabs, focus). Off: it is refused.
+    // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through the Service Studio bridge (apps, modules, versions, consumers, search, deps, pull). Off: it is refused.
     "studio": true,
     // oml migrate may run. Off: it is refused.
     "migrate": true,
-    // oml server may run (modules, versions, pull, check, review --server). Off: it is refused; the user does it in Service Studio or the environment's own pages.
-    "server": true
+    // oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through the Service Studio bridge.
+    "server": false
   },
 
   "apply": {

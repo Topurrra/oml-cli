@@ -83,6 +83,9 @@ oml install --batch <index.json> [--allow-existing-errors]   (items {staged,targ
 
 oml studio                          (Service Studio's MCP server: reachable? open modules)
 oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)
+oml studio bridge | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through the Service Studio bridge, no server login; lists take --limit N)
+oml studio consumers <Module> [--element <Name> [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
+oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all --out <folder>   (a folder: <App>/<Module>.oml and a manifest; a rerun downloads only what changed)
 oml publish <Module | file.oml> [--close]   (1-Click Publish through Service Studio)
 oml publish --in <folder> --order <order.json>   (publish many modules in that order; stops at the first failure)
 oml references <Module | file.oml>  (Refresh All references through Service Studio)
@@ -783,6 +786,33 @@ oml publish App.oml
 oml publish App
 ```
 
+#### Service Studio bridge: oml studio apps, modules, versions, consumers, search, deps, pull
+
+The Service Studio MCP Bridge (o11-mcp, MIT) is a startup hook that runs inside Service Studio and serves MCP on `127.0.0.1` only. It reads the environment with Service Studio's own signed-in session, so it needs no login and none of the API permission `oml server` needs (most developers lack it). Start Service Studio with the bridge's `start-studio-with-bridge.ps1` (the hook is set for that one Service Studio process only) and sign in. oml reads only the bridge's read tools, by name; it never calls its write tools.
+
+**How oml finds it.** The bridge's folder: `SSBRIDGE_HOME`, else `%LOCALAPPDATA%\ServiceStudioBridge`. The bearer token is the file `token` there; the port is `port` in `config.json` there (default 48720). `oml studio bridge` checks that it answers and prints `bridge` and `serviceStudio` versions, `environment` (host), `user`, `tools` and `missingTools` (the read tools oml uses that this bridge lacks; exit 1 then). No token, no answer, a refused token, or a Service Studio that is not signed in: exit 2 with what to do; when `commands.server` is on and its settings exist, `server` names the matching `oml server` command. A tool the bridge lacks: exit 2 with `missingTool`. Every command checks the sign-in first (`status`, about 0.01 s).
+
+| Command | What it reads |
+|---|---|
+| `studio apps [--filter <text>]` | Applications: `name`, `kind`, `key`, `modules`. |
+| `studio modules [--app <Name>] [--filter <text>]` | Modules: `name`, `kind`, `application`, `version` (the latest upload), `uploadedBy`, `uploadedDate`. `--app` is the exact name; an unknown one lists the closest. |
+| `studio versions <Module>` | `publishedVersion` and `versions` newest first: `version`, `published`, `uploadedBy`, `uploadedDate`, `comment`. |
+| `studio consumers <Module> [--element <Name> [--kind <Kind>]]` | The modules that reference the module, or one of its public elements: `name`, `application`, `key`. These are references, from the consumers' published versions, not uses: `oml map uses <element>` says which flows call it. |
+| `studio search "<text>" [--producer <Module>] [--kind <Kind>]` | Public elements as Manage Dependencies lists them: `name`, `kind`, `producer`, `description`. The text may be left out when `--producer` or `--kind` narrows it. |
+| `studio deps <App>` | The applications it depends on; `next` pulls them all. |
+
+Lists print `environment`, `total`, `returned` and the rows; `--limit N` (default 100, up to 2000). When more exist, `next` starts with "N more" and says to raise `--limit` or narrow; else it names the next command. Measured on a Personal Environment (175 modules): status 0.1 s, apps 4 s, modules 2 s, versions 2.7 s, consumers 2.4 s, of one element 5 s, search 1.7 s, deps 2.5 s.
+
+**pull <Module> [--version N|published|latest] --out <file.oml>.** One version (default the published one) into a new file; an existing file is refused. Output: `module`, `version`, `published`, `file`, `bytes`, `sha256`, and the publish note: a file from the server is for reading, comparing and checking, not for a change to publish (as `oml server pull`).
+
+**pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest].** Every module of the applications (or of the environment) into `<folder>/<App>/<Module>.oml`, one folder per application. An application name that is no valid folder name is made safe the same way every run: characters Windows refuses become `_`, a trailing dot or space becomes `_`, a device name (CON, NUL, COM1, ...) gets `_`; when two names give one folder, the second gets `~` and 8 hex characters of its name's hash. A module in no application goes to `(no application)/`, never the root. The folder holds two files of oml's:
+- `oml-studio.json`, the manifest: `environment`, `applications` (real name to folder) and per module key `name`, `application`, `file`, `mode` (published or latest), `version`, `latestSeen` (the latest upload when it was pulled), `bytes`, `sha256`.
+- `oml-applications.json`: the application of each file by its path. `oml map build`, `architecture` and `check` read it for a loose `.oml` (in the file's folder or the two above), so `oml map overview` groups the pulled modules by application; a file whose application changed is read again.
+
+A rerun downloads only what changed: a module whose latest upload is still `latestSeen` and whose file still has its hash is not downloaded; one with a new upload is downloaded and kept only when the version or bytes differ (an upload that was not published keeps the file). A republish of an older version without a new upload is not seen: delete the file to pull it again. A module that moved to another application moves to that folder (`moved`: `from`, `to`), never in two places. A file oml did not write, or that changed since, is never overwritten: `skipped` with the reason, exit 1. A folder pulled from another environment is refused. Output: `modules`, `applications` (name and folder), `downloaded`, `unchanged`, `files` (the downloaded ones, up to 100), `moved`, `skipped`, `failed`, `notListed` (in the manifest, no longer listed: left as they are), `manifest`, `next`. OUIAI (5 modules, 3.7 MB) took 23 s the first time and 1.7 s the second.
+
+In `oml mcp` and `oml code` the lists are read calls and pull is a write call. `commands.studio` off refuses them all.
+
 #### LifeTime API v2
 
 LifeTime commands need O11 API v2 and a service account with read, version, deployment, and plan control permissions.
@@ -845,7 +875,7 @@ The API adaptation derives from OutSystems/outsystems-pipeline. Its license is `
 
 #### Platform server: oml server
 
-`oml server` lists and downloads modules through the platform server's REST API (`server.api/v1`): the API that Service Studio uses for its module list, version history and download. Service Studio does not need to be open. `oml pull` saves only a module open in Service Studio, after a person approves the session; `oml server pull` takes any module and any version. A project can turn it off with `commands.server` (with `review --server`): it is then refused however it is called, and only the user turns it on again (see Project configuration).
+`oml server` lists and downloads modules through the platform server's REST API (`server.api/v1`): the API that Service Studio uses for its module list, version history and download. Service Studio does not need to be open. `oml pull` saves only a module open in Service Studio, after a person approves the session; `oml server pull` takes any module and any version. In a project with a profile it is off by default (`commands.server`, with `review --server`): it is then refused however it is called, the refusal's `next` names the `oml studio` command that reads the same through the Service Studio bridge (above), and only the user turns it on (see Project configuration).
 
 | Setting | Meaning |
 |---|---|

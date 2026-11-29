@@ -142,7 +142,10 @@ Require ($r.id -eq 35 -and $r.error.code -eq -32602) "unknown tool: $($r | Conve
 # apply --user-approved saves deletes and data-risk changes: only through gated, so a person says yes.
 $r = Ask 36 'write' @('apply', 'M.oml', 'spec.json', 'Staged2.oml', '--user-approved')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated') "apply --user-approved through write: $($r.result.content[0].text)"
-Write-Host 'ok   mcp: refused: install and review --server through read (gated), apply --user-approved through write (gated), memory add (write), unknown command, bad args, unknown tool'
+# studio pull writes .oml files through the Service Studio bridge: the write tool, not read (refused before any bridge call).
+$r = Ask 37 'read' @('studio', 'pull', 'M', '--out', 'Pulled.oml')
+Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "studio pull through read: $($r.result.content[0].text)"
+Write-Host 'ok   mcp: refused: install and review --server through read (gated), apply --user-approved through write (gated), memory add and studio pull (write), unknown command, bad args, unknown tool'
 
 # Merged forms run through read like the plain command (they were refused as unknown commands).
 $id = 90

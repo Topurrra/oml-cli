@@ -267,7 +267,7 @@ static class Architecture
                     using var module = Model.Load(file.path);
                     var name = Name(module);
                     if (snapshots.ContainsKey(name)) { duplicates.Add(name); continue; }
-                    var app = membership.GetValueOrDefault(name, "(no application)");
+                    var app = membership.GetValueOrDefault(name) ?? (packageOf.ContainsKey(file.path) ? null : ApplicationHint(file.path)) ?? "(no application)";
                     if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
                     var snapshot = ReadModule(module, app, overrides);
                     var edges = ReadEdges(module);
@@ -304,6 +304,33 @@ static class Architecture
             return new(document, warnings, skipped);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
+    // The application of a loose .oml file from the applications file oml studio pull --app or --all writes at the top of
+    // its folder (<folder>/oml-applications.json, the file's path under that folder: "OUIAI/MCP_Core.oml": "OUIAI"). It is
+    // looked for in the file's folder and the two above it; null when none names the file. A package's membership wins.
+    internal const string ApplicationsFile = "oml-applications.json";
+
+    internal static string? ApplicationHint(string omlFile)
+    {
+        try
+        {
+            var full = Path.GetFullPath(omlFile);
+            var dir = Path.GetDirectoryName(full);
+            for (var level = 0; level < 3 && dir is not null; level++, dir = Path.GetDirectoryName(dir))
+            {
+                var candidate = Path.Combine(dir, ApplicationsFile);
+                if (!File.Exists(candidate)) continue;
+                if (JsonNode.Parse(File.ReadAllText(candidate))?["files"] is not JsonObject files) return null;
+                var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
+                foreach (var (path, app) in files)
+                    if (string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase) && app?.GetValueKind() == JsonValueKind.String && app.GetValue<string>() is { Length: > 0 } name)
+                        return name;
+                return null;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException) { }
+        return null;
     }
 
     static bool IsInput(string path) => Path.GetExtension(path).ToLowerInvariant() is ".oml" or ".oap";

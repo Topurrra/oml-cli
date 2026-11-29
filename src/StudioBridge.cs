@@ -1,0 +1,828 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace OmlCli;
+
+// `oml studio apps|modules|versions|consumers|search|deps|pull|bridge`: the environment read through the Service Studio
+// MCP Bridge (o11-mcp, MIT), a startup hook that runs inside Service Studio and serves MCP on 127.0.0.1. It uses Studio's
+// signed-in session, so it needs no login and none of the API permissions `oml server` needs. oml finds it from the
+// bridge's own folder: SSBRIDGE_HOME, else %LOCALAPPDATA%\ServiceStudioBridge, with the bearer token in `token` and the
+// port in config.json ("port", default 48720). Only the bridge's read tools are called (status, listApplications,
+// listModules, getModuleVersions, getConsumers, getElementConsumers, searchPublicElements, getApplicationDependencies,
+// downloadModule), by name: a field the bridge adds is ignored, a field it drops reads as empty, and a tool it lacks is
+// named in the error. The other `oml studio` forms (tabs, focus, open, close) talk to Service Studio's own MCP server (Core).
+static class StudioBridge
+{
+    internal static readonly string[] Verbs = ["bridge", "apps", "modules", "versions", "consumers", "search", "deps", "pull"];
+    internal const string Usage = "oml studio bridge | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module> [--element <Name> [--kind <Kind>]] "
+        + "| search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists take --limit N (default 100, up to 2000)";
+    // In a folder that pull --app or --all filled: which module version each file is, and the folder of each application.
+    internal const string ManifestName = "oml-studio.json";
+    // The application of each pulled file, by its path in the folder; oml map build, architecture and check read it
+    // (Architecture.ApplicationHint), so a loose .oml gets its application.
+    internal const string ApplicationsName = "oml-applications.json";
+    internal const string NoApplication = "(no application)";
+    const int DefaultLimit = 100, MaxLimit = 2000;
+
+    public static int Run(string[] args)
+    {
+        // commands.studio off: refused here too, whichever route called (ProjectConfig.Gate).
+        if (ProjectConfig.Refuse(["studio", .. args]) is { } refused) return refused;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var (verb, positional, options, flags) = Parse(args);
+            string? One(string option) => options.GetValueOrDefault(option);
+            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : DefaultLimit;
+            using var client = Client.Find();
+            var status = client.Status();
+            var result = verb switch
+            {
+                "bridge" => Bridge(client, status),
+                "apps" => Apps(client, One("--filter"), limit),
+                "modules" => Modules(client, One("--app"), One("--filter"), limit),
+                "versions" => Versions(client, positional!, limit),
+                "consumers" => Consumers(client, positional!, One("--element"), One("--kind"), limit),
+                "search" => Search(client, positional, One("--producer"), One("--kind"), limit),
+                "deps" => Deps(client, positional!),
+                "pull" when positional is not null => PullOne(client, positional, One("--version"), One("--out")!),
+                _ => PullMany(client, flags.Contains("--all") ? null : One("--app")!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), One("--version") ?? "published", One("--out")!),
+            };
+            var (output, code) = result;
+            if (verb != "bridge") output["environment"] ??= status.Host;
+            output["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1);
+            TerminalOutput.PrintNode(output);
+            return code;
+        }
+        catch (BridgeError e)
+        {
+            var o = new JsonObject { ["error"] = e.Message };
+            if (e.MissingTool is not null) o["missingTool"] = e.MissingTool;
+            if (e.Next is not null) o["next"] = e.Next;
+            if (e.NotRunning && ServerInstead(args) is { } server) o["server"] = server;
+            TerminalOutput.PrintNode(o);
+            return 2;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            TerminalOutput.PrintNode(new JsonObject { ["error"] = "The bridge sent an answer oml cannot read (not MCP JSON). Check that the port in the bridge's config.json is the bridge's: oml studio bridge." });
+            return 2;
+        }
+    }
+
+    // ---- The commands ----
+
+    static (JsonObject, int) Bridge(Client client, Status status)
+    {
+        var tools = client.ToolNames();
+        string[] used = ["status", "listApplications", "listModules", "getModuleVersions", "getConsumers", "getElementConsumers", "searchPublicElements", "getApplicationDependencies", "downloadModule"];
+        var o = new JsonObject
+        {
+            ["bridge"] = status.Bridge, ["serviceStudio"] = status.ServiceStudio, ["url"] = client.Url, ["home"] = client.Home,
+            ["environment"] = status.Host, ["user"] = status.User, ["ready"] = true, ["tools"] = tools.Length,
+        };
+        var missing = used.Where(t => !tools.Contains(t)).ToArray();
+        if (missing.Length > 0) o["missingTools"] = new JsonArray(missing.Select(m => (JsonNode)m).ToArray());
+        o["next"] = "oml studio apps; oml studio modules --app <Name>; oml studio pull --app <Name> --out <folder>";
+        return (o, missing.Length > 0 ? 1 : 0);
+    }
+
+    static (JsonObject, int) Apps(Client client, string? filter, int limit)
+    {
+        var a = Args(("filter", filter), ("limit", limit));
+        var page = Page.Of(client.Call("apps", "listApplications", a));
+        var rows = page.Items.Select(x => (JsonNode)Row(
+            ("name", Text(x, "Name")), ("kind", Text(x, "ApplicationKind")), ("key", Text(x, "Key")),
+            ("modules", Prop(x, "Modules") is JsonArray m ? m.DeepClone() : null))).ToArray();
+        var o = page.Header(rows.Length);
+        o["applications"] = new JsonArray(rows);
+        o["next"] = page.More(limit, "narrow with --filter <text>", "oml studio modules --app <Name>; oml studio deps <Name>; oml studio pull --app <Name> --out <folder>");
+        return (o, 0);
+    }
+
+    static (JsonObject, int) Modules(Client client, string? app, string? filter, int limit)
+    {
+        var page = Page.Of(client.Call("modules", "listModules", Args(("application", app), ("filter", filter), ("limit", limit))));
+        var rows = page.Items.Select(x => (JsonNode)ModuleRow(x)).ToArray();
+        if (rows.Length == 0 && app is not null) throw UnknownApp(client, app);
+        var o = page.Header(rows.Length);
+        o["modules"] = new JsonArray(rows);
+        o["next"] = page.More(limit, "narrow with --app <Name> or --filter <text>", "oml studio versions <Module>; oml studio consumers <Module>; oml studio pull <Module> --out <file.oml>");
+        return (o, 0);
+    }
+
+    static JsonObject ModuleRow(JsonNode? x) => Row(
+        ("name", Text(x, "Name")), ("kind", Text(x, "ESpaceKind") is { Length: > 0 } k ? k : Text(x, "Kind")), ("application", Text(x, "ApplicationName")),
+        ("version", Int(Prop(x, "Version"))), ("uploadedBy", Text(x, "UploaderUsername")), ("uploadedDate", Text(x, "UploadDate")),
+        ("active", Prop(x, "IsActive") is JsonValue v && v.TryGetValue<bool>(out var b) && !b ? false : null));
+
+    static (JsonObject, int) Versions(Client client, string module, int limit)
+    {
+        var result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit)), next: "oml studio modules --filter " + Quote(module));
+        var page = Page.Of(result);
+        var published = Int(Prop(Page.ResultOf(result), "PublishedVersion"));
+        var rows = page.Items.Select(x => (JsonNode)Row(
+            ("version", Int(Prop(x, "Version"))), ("published", Prop(x, "Published") is JsonValue v && v.TryGetValue<bool>(out var b) && b ? true : null),
+            ("uploadedBy", Text(x, "UploaderUsername")), ("uploadedDate", Text(x, "UploadDate")), ("comment", Text(x, "CommitMessage")))).ToArray();
+        var o = page.Header(rows.Length);
+        o["module"] = Text(Page.ResultOf(result), "Module") is { Length: > 0 } name ? name : module;
+        o["publishedVersion"] = published;
+        o["versions"] = new JsonArray(rows);
+        o["next"] = page.More(limit, null, $"oml studio pull {Quote(module)} --version <version> --out <file.oml>");
+        return (o, 0);
+    }
+
+    // consumers = the modules that reference the module (or one public element of it): Service Studio's references, as the
+    // server has them from the consumers' published versions. Where in them the element is used is oml map uses.
+    static (JsonObject, int) Consumers(Client client, string module, string? element, string? kind, int limit)
+    {
+        var result = element is null
+            ? client.Call("consumers", "getConsumers", Args(("module", module), ("limit", limit)), next: "oml studio modules --filter " + Quote(module))
+            : client.Call("consumers", "getElementConsumers", Args(("element", element), ("producer", module), ("kind", kind), ("limit", limit)), next: $"oml studio search {Quote(element)} --producer {Quote(module)}");
+        var page = Page.Of(result);
+        var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("application", Text(x, "Application")), ("key", Text(x, "Key")))).ToArray();
+        var o = page.Header(rows.Length);
+        o["module"] = module;
+        if (element is not null) o["element"] = element;
+        o["consumers"] = new JsonArray(rows);
+        o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
+        o["next"] = page.More(limit, null, "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>");
+        return (o, 0);
+    }
+
+    static (JsonObject, int) Search(Client client, string? text, string? producer, string? kind, int limit)
+    {
+        var page = Page.Of(client.Call("search", "searchPublicElements", Args(("text", text), ("producer", producer), ("kind", kind), ("limit", limit))));
+        var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "Kind")), ("producer", Text(x, "Producer")),
+            ("description", Clip(Text(x, "Description"), 200)))).ToArray();
+        var o = page.Header(rows.Length);
+        o["elements"] = new JsonArray(rows);
+        o["next"] = page.More(limit, "narrow with --producer <Module> or --kind <Kind>", "oml studio consumers <Producer> --element <Name>");
+        return (o, 0);
+    }
+
+    static (JsonObject, int) Deps(Client client, string app)
+    {
+        var result = client.Call("deps", "getApplicationDependencies", Args(("application", app)), next: "oml studio apps --filter " + Quote(app));
+        var page = Page.Of(result);
+        var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "ApplicationKind")), ("key", Text(x, "Key")))).ToArray();
+        var o = page.Header(rows.Length);
+        o["application"] = app;
+        o["dependsOn"] = new JsonArray(rows);
+        o["next"] = "oml studio pull --app " + Quote(string.Join(",", new[] { app }.Concat(rows.Select(r => Text(r, "name"))))) + " --out <folder>";
+        return (o, 0);
+    }
+
+    // pull <Module> --out <file.oml>: one version (default published) into a new file; an existing file is refused.
+    static (JsonObject, int) PullOne(Client client, string module, string? version, string outArg)
+    {
+        var outFile = Path.GetFullPath(outArg);
+        if (!outFile.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new BridgeError("--out must be an .oml file (pull --app or --all takes a folder).");
+        if (File.Exists(outFile) || Directory.Exists(outFile)) throw new BridgeError($"Output already exists: {outFile}. Use another --out path, or delete that file first.");
+        var wanted = VersionArg(version, allowNumber: true);
+        var folder = Path.GetDirectoryName(outFile)!;
+        var staging = Path.Combine(folder, ".oml-studio-download-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            CreateFolder(folder);
+            CreateFolder(staging);
+            TerminalProgress.Message($"Downloading {module}...");
+            var got = Download(client, module, wanted, staging);
+            File.Move(got.Path, outFile);
+            return (new JsonObject
+            {
+                ["module"] = got.Module ?? module, ["version"] = got.Version, ["published"] = got.Published, ["uploadedBy"] = got.UploadedBy,
+                ["file"] = outFile, ["bytes"] = new FileInfo(outFile).Length, ["sha256"] = got.Sha256,
+                ["next"] = $"oml inspect --header \"{outFile}\"", ["publish"] = ServerApi.PublishNote(got.Module ?? module, null),
+            }, 0);
+        }
+        finally { TryDeleteFolder(staging); }
+    }
+
+    // pull --app A[,B] | --all --out <folder>: every module into <folder>/<App>/<Module>.oml, the manifest and the
+    // applications file. A module whose version and file did not change is not downloaded again; a module that moved to
+    // another application moves to that folder; a file oml did not write (or that changed since) is never overwritten.
+    static (JsonObject, int) PullMany(Client client, string[]? apps, string version, string outArg)
+    {
+        var folder = Path.GetFullPath(outArg);
+        if (File.Exists(folder) || folder.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+            throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
+        var wanted = VersionArg(version, allowNumber: false);
+        if (apps is { Length: 0 }) throw new BridgeError("--app needs at least one application name. " + Usage);
+        var listing = client.Call("pull", "listModules", Args(("details", true), ("limit", MaxLimit)));
+        var page = Page.Of(listing);
+        var all = page.Items.OfType<JsonNode>().ToArray();
+        var warnings = new JsonArray();
+        if (page.Total is { } total && total > all.Length) warnings.Add($"The environment has {total} modules; the bridge returned {all.Length}, so the rest were not pulled.");
+        JsonNode[] mine;
+        if (apps is null) mine = all;
+        else
+        {
+            var names = all.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            foreach (var app in apps)
+                if (!names.Contains(app, StringComparer.OrdinalIgnoreCase)) throw UnknownApp(names, app);
+            mine = all.Where(m => apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).ToArray();
+        }
+        mine = mine.OrderBy(AppOf, StringComparer.OrdinalIgnoreCase).ThenBy(m => Text(m, "Name"), StringComparer.OrdinalIgnoreCase).ToArray();
+        CreateFolder(folder);
+        var manifest = Manifest.Read(folder);
+        var host = Page.HostOf(listing) ?? "";
+        if (manifest.Host is { Length: > 0 } old && host.Length > 0 && !old.Equals(host, StringComparison.OrdinalIgnoreCase) && manifest.Modules.Count > 0)
+            throw new BridgeError($"{folder} holds modules pulled from {old}; Service Studio is signed in to {host}. Use another --out folder.");
+        manifest.Host = host;
+        var staging = Path.Combine(folder, ".oml-studio-download");
+        var (downloaded, moved, skipped, failed) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray());
+        var unchanged = 0;
+        var step = 0;
+        try
+        {
+            foreach (var m in mine)
+            {
+                var (name, key, app, latest) = (Text(m, "Name"), Text(m, "Key"), AppOf(m), Int(Prop(m, "Version")));
+                if (key.Length == 0) key = "name:" + name;   // a bridge without details: the name stands in for the key
+                var rel = manifest.FolderOf(app) + "/" + Safe(name) + ".oml";
+                var target = Path.Combine(folder, rel);
+                var entry = manifest.Modules.GetValueOrDefault(key);
+                var oldRel = entry?["file"]?.GetValue<string>();
+                var ours = oldRel is not null && File.Exists(Path.Combine(folder, oldRel)) && Sha256(Path.Combine(folder, oldRel)) == entry!["sha256"]?.GetValue<string>();
+                try
+                {
+                    // Same mode, same latest upload as last time, and the file is still the one pulled: nothing to download.
+                    if (ours && entry!["mode"]?.GetValue<string>() == wanted && latest is not null && Int(entry["latestSeen"]) == latest)
+                    {
+                        if (MoveIfNeeded(folder, oldRel!, rel, name, app, moved, skipped)) { entry["file"] = rel; entry["application"] = app; }
+                        unchanged++;
+                        continue;
+                    }
+                    if ((File.Exists(target) || Directory.Exists(target)) && !(ours && SamePath(oldRel!, rel)))
+                    {
+                        skipped.Add(Row(("name", name), ("file", rel), ("reason", "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                        continue;
+                    }
+                    CreateFolder(staging);
+                    TerminalProgress.Message($"  {++step}/{mine.Length}: {app}/{name}");
+                    var got = Download(client, name, wanted, staging);
+                    if (ours && Int(entry!["version"]) == got.Version && entry["sha256"]?.GetValue<string>() == got.Sha256)
+                    {
+                        File.Delete(got.Path);
+                        if (MoveIfNeeded(folder, oldRel!, rel, name, app, moved, skipped)) { entry["file"] = rel; entry["application"] = app; }
+                        entry["latestSeen"] = latest;
+                        unchanged++;
+                        continue;
+                    }
+                    CreateFolder(Path.GetDirectoryName(target)!);
+                    File.Move(got.Path, target, overwrite: ours && SamePath(oldRel!, rel));
+                    if (ours && !SamePath(oldRel!, rel))
+                    {
+                        File.Delete(Path.Combine(folder, oldRel!));
+                        DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, oldRel!))!, folder);
+                        moved.Add(Row(("name", name), ("from", oldRel), ("to", rel), ("application", app)));
+                    }
+                    manifest.Modules[key] = new JsonObject
+                    {
+                        ["name"] = name, ["key"] = key, ["application"] = app, ["file"] = rel, ["mode"] = wanted, ["version"] = got.Version,
+                        ["latestSeen"] = latest, ["published"] = got.Published, ["bytes"] = new FileInfo(target).Length, ["sha256"] = got.Sha256,
+                        ["pulledAt"] = DateTime.UtcNow.ToString("o"),
+                    };
+                    downloaded.Add(Row(("name", name), ("application", app), ("version", got.Version), ("file", rel)));
+                }
+                catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { failed.Add(Row(("name", name), ("reason", e.Message))); }
+                finally { manifest.Write(folder); }
+            }
+        }
+        finally { TryDeleteFolder(staging); }
+        manifest.Write(folder);
+        WriteApplications(folder, manifest);
+        var listed = new HashSet<string>(mine.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
+        var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null || apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
+            .Select(p => (JsonNode)(p.Value?["file"]?.GetValue<string>() ?? p.Key)).ToArray();
+        var o = new JsonObject
+        {
+            ["environment"] = host, ["folder"] = folder, ["version"] = wanted, ["modules"] = mine.Length,
+            ["applications"] = new JsonArray(mine.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).Select(a => (JsonNode)new JsonObject { ["name"] = a, ["folder"] = manifest.FolderOf(a) }).ToArray()),
+            ["downloaded"] = downloaded.Count, ["unchanged"] = unchanged,
+        };
+        if (downloaded.Count > 0) o["files"] = Capped(downloaded, 100);
+        if (moved.Count > 0) o["moved"] = moved;
+        if (skipped.Count > 0) o["skipped"] = skipped;
+        if (failed.Count > 0) o["failed"] = failed;
+        if (gone.Length > 0) o["notListed"] = new JsonArray(gone);   // in the manifest, no longer in the environment's list: left as it is
+        if (warnings.Count > 0) o["warnings"] = warnings;
+        o["manifest"] = Path.Combine(folder, ManifestName);
+        o["next"] = $"oml map build <project> --in \"{folder}\" (then oml map overview), or oml check --in and oml architecture --in that folder";
+        return (o, skipped.Count + failed.Count > 0 ? 1 : 0);
+    }
+
+    static JsonArray Capped(JsonArray rows, int cap)
+    {
+        if (rows.Count <= cap) return rows;
+        var cut = new JsonArray(rows.Take(cap).Select(r => r!.DeepClone()).ToArray());
+        cut.Add($"... and {rows.Count - cap} more (the manifest lists every file)");
+        return cut;
+    }
+
+    // An unchanged module whose application changed: its file moves to the new application's folder.
+    static bool MoveIfNeeded(string folder, string oldRel, string rel, string name, string app, JsonArray moved, JsonArray skipped)
+    {
+        if (SamePath(oldRel, rel)) return false;
+        var target = Path.Combine(folder, rel);
+        if (File.Exists(target) || Directory.Exists(target))
+        {
+            skipped.Add(Row(("name", name), ("file", rel), ("reason", $"The module moved to {app}, but {rel} exists and oml did not pull it; {oldRel} stays. Delete {rel}, or use another --out folder.")));
+            return false;
+        }
+        CreateFolder(Path.GetDirectoryName(target)!);
+        File.Move(Path.Combine(folder, oldRel), target);
+        DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, oldRel))!, folder);
+        moved.Add(Row(("name", name), ("from", oldRel), ("to", rel), ("application", app)));
+        return true;
+    }
+
+    static bool SamePath(string a, string b) => string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
+    static void DeleteIfEmpty(string dir, string root)
+    {
+        try
+        {
+            if (!SamePath(Path.GetFullPath(dir), Path.GetFullPath(root)) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static void WriteApplications(string folder, Manifest manifest)
+    {
+        var files = new JsonObject();
+        foreach (var e in manifest.Modules.Values.OfType<JsonObject>().OrderBy(e => e["file"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+            if (e["file"]?.GetValue<string>() is { } file) files[file] = e["application"]?.GetValue<string>() ?? NoApplication;
+        var doc = new JsonObject { ["schema"] = 1, ["about"] = "The application of each .oml file here, by its path; written by oml studio pull, read by oml map build, architecture and check.", ["files"] = files };
+        WriteAtomic(Path.Combine(folder, ApplicationsName), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    static string AppOf(JsonNode? m) => Text(m, "ApplicationName") is { Length: > 0 } a ? a : NoApplication;
+
+    // "published", "latest" or (for one module) a version number.
+    static string VersionArg(string? version, bool allowNumber)
+    {
+        if (version is null) return "published";
+        var v = version.ToLowerInvariant();
+        if (v is "published" or "latest") return v;
+        if (allowNumber && int.TryParse(version, out var n) && n > 0) return n.ToString();
+        throw new BridgeError(allowNumber
+            ? "--version takes a version number (oml studio versions <Module> lists them), published or latest."
+            : "--version with --app or --all takes published or latest; a version number is for one module (pull <Module> --version N).");
+    }
+
+    sealed record Downloaded(string Path, string? Module, int? Version, bool? Published, string? UploadedBy, string Sha256);
+
+    // downloadModule into the staging folder (the bridge names the file); the file it names must be there, in that folder.
+    static Downloaded Download(Client client, string module, string version, string staging)
+    {
+        var result = Page.ResultOf(client.Call("pull", "downloadModule", Args(("module", module), ("version", version), ("outputDir", staging.Replace('\\', '/'))),
+            next: $"oml studio versions {Quote(module)}"));
+        var path = Text(result, "Path");
+        if (path.Length == 0) throw new BridgeError($"The bridge's downloadModule answer for {module} names no Path.");
+        var full = Path.GetFullPath(path);
+        if (!SamePath(Path.GetDirectoryName(full)!, Path.GetFullPath(staging)) || !File.Exists(full))
+            throw new BridgeError($"The bridge saved {module} to {full}, not to the folder oml gave it ({staging}).");
+        if (new FileInfo(full).Length == 0) { File.Delete(full); throw new BridgeError($"The bridge saved an empty file for {module}. Nothing was kept."); }
+        var sha = Sha256(full);
+        if (Text(result, "Sha256") is { Length: > 0 } said && !said.Equals(sha, StringComparison.OrdinalIgnoreCase))
+        { File.Delete(full); throw new BridgeError($"The file the bridge saved for {module} does not match its own SHA-256. Nothing was kept; try again."); }
+        return new Downloaded(full, Text(result, "Module") is { Length: > 0 } n ? n : null, Int(Prop(result, "Version")),
+            Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u : null, sha);
+    }
+
+    static BridgeError UnknownApp(Client client, string app)
+    {
+        var names = Page.Of(client.Call("modules", "listApplications", Args(("limit", MaxLimit)))).Items.Select(x => Text(x, "Name")).ToArray();
+        return names.Contains(app, StringComparer.OrdinalIgnoreCase) ? new BridgeError($"Application '{app}' has no modules.") : UnknownApp(names, app);
+    }
+
+    static BridgeError UnknownApp(string[] names, string app)
+    {
+        var close = ServerApi.ClosestNames(app, names);
+        return new BridgeError($"No application '{app}' in this environment (by exact name). "
+            + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase).Take(10))}{(names.Length > 10 ? ", ..." : ".")}"))
+        { Next = "oml studio apps" };
+    }
+
+    // A name as a folder or file name, the same every run: characters Windows refuses become _, a trailing dot or space
+    // becomes _, a reserved device name (CON, NUL, COM1, ...) gets a _ after it, and an empty name is _.
+    internal static string Safe(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*']).ToHashSet();
+        var s = new StringBuilder(name.Length);
+        foreach (var c in name) s.Append(bad.Contains(c) || char.IsControl(c) ? '_' : c);
+        var text = s.ToString();
+        var end = text.Length;
+        while (end > 0 && text[end - 1] is '.' or ' ') end--;
+        text = text[..end] + new string('_', text.Length - end);
+        if (text.Length == 0) return "_";
+        var stem = text.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && stem[3] is >= '0' and <= '9')
+            text = text.Insert(text.Split('.')[0].Length, "_");
+        return text;
+    }
+
+    // ---- The manifest (oml-studio.json): environment, the folder of each application, and per module key its file,
+    // version, the latest upload seen, size and hash. ----
+
+    sealed class Manifest
+    {
+        public string? Host;
+        public readonly Dictionary<string, JsonObject?> Modules = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string> Folders = new(StringComparer.OrdinalIgnoreCase);
+
+        public static Manifest Read(string folder)
+        {
+            var m = new Manifest();
+            try
+            {
+                var path = Path.Combine(folder, ManifestName);
+                if (!File.Exists(path) || JsonNode.Parse(File.ReadAllText(path)) is not JsonObject o) return m;
+                m.Host = o["environment"]?.GetValue<string>();
+                if (o["applications"] is JsonObject apps)
+                    foreach (var (app, dir) in apps) if (dir?.GetValue<string>() is { Length: > 0 } d) m.Folders[app] = d;
+                if (o["modules"] is JsonObject modules)
+                    foreach (var (key, entry) in modules) if (entry is JsonObject e) m.Modules[key] = (JsonObject)e.DeepClone();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+            return m;
+        }
+
+        // The application's folder: the one the manifest has for it, else its safe name; when another application has that
+        // folder already, the safe name and a short hash of the real name, so two names never share a folder.
+        public string FolderOf(string app)
+        {
+            if (Folders.TryGetValue(app, out var known)) return known;
+            var safe = Safe(app);
+            if (Folders.Values.Contains(safe, StringComparer.OrdinalIgnoreCase))
+                safe += "~" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(app))).ToLowerInvariant()[..8];
+            Folders[app] = safe;
+            return safe;
+        }
+
+        public void Write(string folder)
+        {
+            var apps = new JsonObject();
+            foreach (var (app, dir) in Folders.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)) apps[app] = dir;
+            var modules = new JsonObject();
+            foreach (var (key, entry) in Modules.OrderBy(p => p.Value?["file"]?.GetValue<string>() ?? p.Key, StringComparer.OrdinalIgnoreCase)) modules[key] = entry?.DeepClone();
+            var doc = new JsonObject { ["schema"] = 1, ["environment"] = Host, ["applications"] = apps, ["modules"] = modules };
+            WriteAtomic(Path.Combine(folder, ManifestName), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+    }
+
+    static void WriteAtomic(string path, string text)
+    {
+        try
+        {
+            File.WriteAllText(path + ".tmp", text);
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { throw new BridgeError($"Could not write {path}. Check that the folder is writable."); }
+    }
+
+    static void CreateFolder(string folder)
+    {
+        try { Directory.CreateDirectory(folder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { throw new BridgeError($"Could not create the folder {folder}. Check the path."); }
+    }
+
+    static void TryDeleteFolder(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static string Sha256(string file)
+    {
+        using var stream = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    // ---- Arguments ----
+
+    static (string verb, string? positional, Dictionary<string, string> options, HashSet<string> flags) Parse(string[] args)
+    {
+        if (args.Length == 0 || !Verbs.Contains(args[0])) throw new BridgeError(Usage);
+        var verb = args[0];
+        // search takes no text when --producer or --kind narrows it (every public element of a producer).
+        var takesName = verb is "versions" or "consumers" or "deps" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--");
+        string[] allowed = verb switch
+        {
+            "bridge" => [],
+            "apps" => ["--filter", "--limit"],
+            "modules" => ["--app", "--filter", "--limit"],
+            "versions" => ["--limit"],
+            "consumers" => ["--element", "--kind", "--limit"],
+            "search" => ["--producer", "--kind", "--limit"],
+            "deps" => [],
+            _ => takesName ? ["--version", "--out"] : ["--app", "--out", "--version"],
+        };
+        var i = 1;
+        string? positional = null;
+        if (takesName)
+        {
+            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--"))
+                throw new BridgeError($"{verb} needs {(verb == "deps" ? "the application's name" : "the module's name")}. " + Usage);
+            positional = args[i++];
+        }
+        var options = new Dictionary<string, string>();
+        var flags = new HashSet<string>();
+        while (i < args.Length)
+        {
+            var option = args[i++];
+            if (verb == "pull" && !takesName && option == "--all" && flags.Add(option)) continue;
+            if (!allowed.Contains(option) || options.ContainsKey(option)) throw new BridgeError($"Unknown or repeated option {option}. " + Usage);
+            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) throw new BridgeError($"{option} needs a value. " + Usage);
+            options[option] = args[i++];
+        }
+        if (verb == "consumers" && options.ContainsKey("--kind") && !options.ContainsKey("--element")) throw new BridgeError("--kind goes with --element <Name>. " + Usage);
+        if (verb == "search" && positional is null && !options.ContainsKey("--producer") && !options.ContainsKey("--kind"))
+            throw new BridgeError("search needs the text to search for, --producer <Module> or --kind <Kind>. " + Usage);
+        if (verb == "pull")
+        {
+            if (!takesName && flags.Contains("--all") == options.ContainsKey("--app")) throw new BridgeError("pull takes a module name, --app <Name>[,<Name>...] or --all. " + Usage);
+            if (!options.ContainsKey("--out")) throw new BridgeError((takesName ? "pull needs --out <file.oml>. " : "pull --app or --all needs --out <folder>. ") + Usage);
+            // Refused before any call to the bridge.
+            var isFile = options["--out"].EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
+            if (takesName && !isFile) throw new BridgeError("--out must be an .oml file (pull --app or --all takes a folder).");
+            if (!takesName && isFile) throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
+            VersionArg(options.GetValueOrDefault("--version"), allowNumber: takesName);
+        }
+        if (options.GetValueOrDefault("--limit") is { } limit && !(int.TryParse(limit, out var n) && n is >= 1 and <= MaxLimit))
+            throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.");
+        return (verb, positional, options, flags);
+    }
+
+    // The matching oml server command when the bridge is not there, commands.server is on and its settings are set.
+    static string? ServerInstead(string[] args)
+    {
+        var v = ProjectConfig.Load(null);
+        if (v.File is not null && !v.On("commands.server")) return null;
+        if (ProjectConfig.ServerHost(v) is not { Length: > 0 } || ServerApi.Variable("OML_SERVER_USER") is null || ServerApi.Variable("OML_SERVER_PASSWORD") is null) return null;
+        return args.FirstOrDefault() switch
+        {
+            "modules" => "oml server modules" + (Array.IndexOf(args, "--app") is var a and >= 0 && a + 1 < args.Length ? $" --app {Quote(args[a + 1])}" : ""),
+            "versions" when args.Length > 1 => $"oml server versions {Quote(args[1])}",
+            "pull" when args.Length > 1 && !args[1].StartsWith("--") => "oml server " + string.Join(" ", args.Where(x => x != "latest" && x != "published").Select(Quote)),
+            "pull" => "oml server pull --app <Name> --out <folder> (one application at a time)",
+            _ => null,
+        };
+    }
+
+    static string Quote(string s) => s.Length > 0 && s.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.' or ',' or '<' or '>' or ':' or '\\' or '/') ? s : "\"" + s.Replace("\"", "\\\"") + "\"";
+
+    static JsonObject Args(params (string name, object? value)[] values)
+    {
+        var o = new JsonObject();
+        foreach (var (name, value) in values)
+            switch (value)
+            {
+                case null: break;
+                case string s: o[name] = s; break;
+                case int n: o[name] = n; break;
+                case bool b: o[name] = b; break;
+            }
+        return o;
+    }
+
+    static JsonObject Row(params (string name, JsonNode? value)[] values)
+    {
+        var o = new JsonObject();
+        foreach (var (name, value) in values)
+            if (value is not null && !(value is JsonValue v && v.TryGetValue<string>(out var s) && s.Length == 0)) o[name] = value;
+        return o;
+    }
+
+    static string? Clip(string s, int max) => s.Length == 0 ? null : s.Length <= max ? s : s[..max] + "...";
+
+    internal static JsonNode? Prop(JsonNode? node, string property) => node is JsonObject obj
+        ? obj.FirstOrDefault(p => p.Key.Equals(property, StringComparison.OrdinalIgnoreCase)).Value : null;
+    internal static string Text(JsonNode? node, string property) => Prop(node, property) switch
+    {
+        JsonValue value when value.TryGetValue<string>(out var s) => s,
+        JsonValue value => value.ToJsonString(),
+        _ => "",
+    };
+    static int? Int(JsonNode? node) => node is JsonValue value
+        ? value.TryGetValue<int>(out var n) ? n : value.TryGetValue<long>(out var l) && l is >= int.MinValue and <= int.MaxValue ? (int)l
+          : value.TryGetValue<string>(out var s) && int.TryParse(s, out var p) ? p : null
+        : null;
+
+    // A tool's result: {"Environment": {...}, "Result": {"Total", "Returned", "Note", "Items"}} (or Result an array, or
+    // the list one level down, as getModuleVersions has it under Versions).
+    sealed class Page
+    {
+        public JsonNode?[] Items = [];
+        public int? Total;
+        public string? Host;
+
+        public static JsonNode? ResultOf(JsonNode? result) => Prop(result, "Result") ?? result;
+        public static string? HostOf(JsonNode? result) => Text(Prop(result, "Environment"), "Host") is { Length: > 0 } h ? h : null;
+
+        public static Page Of(JsonNode? result)
+        {
+            var page = new Page { Host = HostOf(result) };
+            var r = ResultOf(result);
+            if (r is JsonArray list) { page.Items = list.ToArray(); page.Total = list.Count; return page; }
+            var holder = Prop(r, "Items") is JsonArray ? r : (r as JsonObject)?.Select(p => p.Value).FirstOrDefault(v => Prop(v, "Items") is JsonArray);
+            if (Prop(holder, "Items") is JsonArray items) { page.Items = items.ToArray(); page.Total = Int(Prop(holder, "Total")) ?? items.Count; }
+            return page;
+        }
+
+        public JsonObject Header(int returned)
+        {
+            var o = new JsonObject { ["environment"] = Host, ["total"] = Total ?? returned, ["returned"] = returned };
+            return o;
+        }
+
+        // The next command: more to see (raise --limit, or narrow), else what to do with the list.
+        public string More(int limit, string? narrow, string then) =>
+            Total is { } t && t > Items.Length
+                ? $"{t - Items.Length} more: " + (limit < MaxLimit ? $"raise --limit (up to {MaxLimit})" : "") + (narrow is null ? "" : (limit < MaxLimit ? ", or " : "") + narrow) + ". Then: " + then
+                : then;
+    }
+
+    // ---- The client ----
+
+    sealed record Status(string? Bridge, string? ServiceStudio, string? Host, string? User);
+
+    sealed class BridgeError(string message) : Exception(message)
+    {
+        public string? Next { get; init; }
+        public string? MissingTool { get; init; }
+        public bool NotRunning { get; init; }
+    }
+
+    const string StartIt = "Start Service Studio with the bridge (the bridge's start-studio-with-bridge.ps1 sets its startup hook for that one Service Studio process), sign in to the environment, then run oml studio bridge.";
+
+    sealed class Client : IDisposable
+    {
+        public readonly string Home, Url;
+        readonly string token;
+        readonly HttpClient http;
+        int id;
+        string? session;
+        bool initialized;
+        string[]? tools;
+
+        Client(string home, string url, string token)
+        {
+            Home = home;
+            Url = url;
+            this.token = token;
+            http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }) { Timeout = TimeSpan.FromSeconds(600) };
+        }
+
+        public void Dispose() => http.Dispose();
+
+        // SSBRIDGE_HOME (the bridge's own variable), else %LOCALAPPDATA%\ServiceStudioBridge: token, and config.json's port.
+        public static Client Find()
+        {
+            var home = Environment.GetEnvironmentVariable("SSBRIDGE_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ServiceStudioBridge");
+            var tokenFile = Path.Combine(home, "token");
+            string token;
+            try { token = File.Exists(tokenFile) ? File.ReadAllText(tokenFile).Trim() : ""; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { token = ""; }
+            if (token.Length == 0) throw new BridgeError($"The Service Studio bridge is not set up: no token in {tokenFile}. {StartIt}") { NotRunning = true };
+            if (token.Any(c => char.IsControl(c) || c > 126)) throw new BridgeError($"The bridge's token in {tokenFile} has characters a token cannot have. Delete the file and start Service Studio with the bridge again.") { NotRunning = true };
+            var port = 48720;
+            try
+            {
+                var config = Path.Combine(home, "config.json");
+                if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c && Int(Prop(c, "port")) is { } p)
+                    port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+            return new Client(home, $"http://127.0.0.1:{port}/mcp", token);
+        }
+
+        public Status Status()
+        {
+            var s = Call("bridge", "status", new JsonObject());
+            var ready = (Prop(s, "Connections") as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => Prop(c, "Ready") is JsonValue v && v.TryGetValue<bool>(out var b) && b);
+            if (ready is null)
+                throw new BridgeError("Service Studio runs with the bridge, but it is not signed in to an environment (or still signing in). Sign in in Service Studio, then run oml studio bridge.") { Next = "oml studio bridge", NotRunning = true };
+            return new Status(Text(s, "Bridge"), Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
+        }
+
+        public string[] ToolNames()
+        {
+            if (tools is not null) return tools;
+            var r = Rpc("tools/list", new JsonObject());
+            return tools = (Prop(r, "tools") as JsonArray)?.Select(t => Text(t, "name")).Where(n => n.Length > 0).ToArray() ?? [];
+        }
+
+        // One tool call: its text content parsed as JSON. An error result (isError) is the bridge's message; an unknown
+        // tool is named, with the bridge's version.
+        public JsonNode? Call(string verb, string tool, JsonObject arguments, string? next = null)
+        {
+            JsonNode? result;
+            try { result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = arguments }); }
+            catch (RpcError e) when (e.Code is -32602 or -32601 && !ToolNames().Contains(tool))
+            {
+                throw new BridgeError($"The Service Studio bridge has no tool {tool}, which oml studio {verb} needs. Update the bridge (oml studio bridge lists what is missing).") { MissingTool = tool };
+            }
+            catch (RpcError e) { throw new BridgeError($"The bridge refused {tool}: {e.Message}") { Next = next }; }
+            var text = string.Join("\n", (Prop(result, "content") as JsonArray)?.Where(c => Text(c, "type") == "text").Select(c => Text(c, "text")) ?? []);
+            if (Prop(result, "isError") is JsonValue v && v.TryGetValue<bool>(out var isError) && isError)
+                throw new BridgeError(text.Length > 0 ? text : $"The bridge's {tool} failed without a message.") { Next = next };
+            if (Prop(result, "structuredContent") is JsonObject structured && text.Length == 0) return structured;
+            try { return JsonNode.Parse(text); }
+            catch (JsonException) { return JsonValue.Create(text); }
+        }
+
+        JsonNode? Rpc(string method, JsonObject parameters)
+        {
+            if (!initialized && method != "initialize")
+            {
+                initialized = true;
+                Rpc("initialize", new JsonObject
+                {
+                    ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
+                    ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0" },
+                });
+                try { Notify("notifications/initialized"); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+            }
+            var requestId = ++id;
+            var body = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = requestId, ["method"] = method, ["params"] = parameters };
+            using var response = Send(body);
+            if (response.Headers.TryGetValues("Mcp-Session-Id", out var ids)) session ??= ids.FirstOrDefault();
+            var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var message = Message(text, response.Content.Headers.ContentType?.MediaType, requestId);
+            if (Prop(message, "error") is JsonObject error)
+                throw new RpcError(Text(error, "message"), Int(Prop(error, "code")) ?? 0);
+            return Prop(message, "result");
+        }
+
+        void Notify(string method)
+        {
+            using var _ = Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method });
+        }
+
+        HttpResponseMessage Send(JsonObject body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, Url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Accept.ParseAdd("text/event-stream");
+            if (session is not null) request.Headers.Add("Mcp-Session-Id", session);
+            HttpResponseMessage response;
+            try { response = http.Send(request); }
+            catch (Exception e) when (e is HttpRequestException or IOException)
+            { throw new BridgeError($"The Service Studio bridge does not answer on {Url}. {StartIt}") { NotRunning = true }; }
+            catch (TaskCanceledException)
+            { throw new BridgeError($"The Service Studio bridge on {Url} did not answer within {http.Timeout.TotalMinutes:0} minutes. Check Service Studio (a dialog may be waiting), then try again."); }
+            var code = (int)response.StatusCode;
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                response.Dispose();
+                throw new BridgeError($"The bridge on {Url} refused the token in {Path.Combine(Home, "token")}: that Service Studio was started with another token (or another bridge folder, SSBRIDGE_HOME). Restart Service Studio with the bridge.") { NotRunning = true };
+            }
+            if (code is not (>= 200 and < 300))
+            {
+                response.Dispose();
+                throw new BridgeError($"The bridge on {Url} answered HTTP {code}. Check that it is the bridge (oml studio bridge) and see its bridge.log in {Home}.");
+            }
+            return response;
+        }
+
+        // A JSON body, or server-sent events: the "data:" message with our id (else the last one).
+        static JsonNode? Message(string text, string? mediaType, int requestId)
+        {
+            if (mediaType == "text/event-stream" || text.TrimStart().StartsWith("event:") || text.TrimStart().StartsWith("data:"))
+            {
+                JsonNode? last = null;
+                var data = new StringBuilder();
+                foreach (var raw in (text + "\n\n").Split('\n'))
+                {
+                    var line = raw.TrimEnd('\r');
+                    if (line.StartsWith("data:")) { data.Append(line[5..].TrimStart()); continue; }
+                    if (line.Length == 0 && data.Length > 0)
+                    {
+                        var node = JsonNode.Parse(data.ToString());
+                        data.Clear();
+                        if (Int(Prop(node, "id")) == requestId) return node;
+                        if (Prop(node, "result") is not null || Prop(node, "error") is not null) last = node;
+                    }
+                }
+                return last ?? throw new JsonException("no message");
+            }
+            return JsonNode.Parse(text);
+        }
+    }
+
+    sealed class RpcError(string message, int code) : Exception(message)
+    {
+        public int Code { get; } = code;
+    }
+}

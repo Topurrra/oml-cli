@@ -163,6 +163,7 @@ protect: protect, protected, protects
 publish: publish, published, publishing
 query: queries, query
 rais: raise, raises
+reach: reach, reachable
 read: read, reads
 record: record, records
 referenc: reference, referenced, references

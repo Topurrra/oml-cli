@@ -60,9 +60,9 @@ static class ProjectConfig
         new("commands.references", "bool", "true", null, "oml references may run. Off: it is refused; references are refreshed in Service Studio."),
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
         new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
-        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus). Off: it is refused."),
+        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through the Service Studio bridge (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
-        new("commands.server", "bool", "true", null, "oml server may run (modules, versions, pull, check, review --server). Off: it is refused; the user does it in Service Studio or the environment's own pages."),
+        new("commands.server", "bool", "false", null, "oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through the Service Studio bridge."),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),
         new("migrate.serverStore", "bool", "true", null, "oml migrate keeps session variables that server logic writes (or sensitive, or records) in a server store (entity SessionValue). Off: they stay manual."),
         new("migrate.mergeServerCalls", "bool", "true", null, "oml migrate merges consecutive server calls of a screen action into one server action (one request). Off: each call stays."),
@@ -348,7 +348,7 @@ static class ProjectConfig
             lines.Add($"Service Studio MCP server (O11): {studioMcp}. oml pull, publish, references and studio already use it; call it yourself only for a step oml has no command for.");
         if (Qa.TestAccounts.Roles(v.File is null ? null : Path.GetDirectoryName(Path.GetDirectoryName(v.File))) is { Count: > 0 } roles)
             lines.Add($"Test accounts of the app, by role: {Join(roles)}. In a browser script log in with {{\"login\": \"<role>\"}}, or fill \"$account:<role>.username\" and \"$account:<role>.password\". Never read .oml/test-accounts.local.json and never ask for a password.");
-        if (ServerHost(v) is { Length: > 0 } serverHost)
+        if (ServerHost(v) is { Length: > 0 } serverHost && v.On("commands.server"))
             lines.Add($"Platform server: {serverHost}. oml server lists, downloads and checks modules there with Service Studio closed.");
         if (v.Get("outsystems.odcMcpServer") is { Length: > 0 } odcMcp)
             lines.Add($"OutSystems MCP server (ODC): {odcMcp}. Use it for ODC apps as skill/reference/odc.md says; ask before publish and deploy there too.");
@@ -381,8 +381,9 @@ static class ProjectConfig
         ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.server", "oml server"),
     ];
 
-    // The commands.* settings that are off.
-    internal static IEnumerable<string> OffCommands(Values v) => Commands.Where(c => !v.On(c.Key)).Select(c => c.Key);
+    // The commands.* settings that are off. No profile turns nothing off, as Gate has it (commands.server's default, off,
+    // applies in a project with a profile only).
+    internal static IEnumerable<string> OffCommands(Values v) => v.File is null ? [] : Commands.Where(c => !v.On(c.Key)).Select(c => c.Key);
 
     // The approval lines: what agents run without asking (autoApprove.* on) and what still needs a yes. A step whose command
     // is turned off is in neither.
@@ -500,8 +501,32 @@ static class ProjectConfig
             return new GateRefusal($"The project profile {v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
                 "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio, LifeTime or the environment's own pages. An agent must not change this file.");
         if (v.On(gate.Key)) return null;
+        var instead = gate.Key == "commands.server" && v.On("commands.studio") ? StudioInstead(args) : null;
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
-            $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
+            (instead is null ? "" : $"The same through the Service Studio bridge (Service Studio's own sign-in, no server login): {instead}. ")
+            + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
+    }
+
+    // The oml studio command that reads what this oml server (or review --server) command reads, through the bridge.
+    static string? StudioInstead(string[] args)
+    {
+        string? Opt(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        if (args[0] == "review")
+        {
+            var rest = args.Skip(1).Where(a => !a.StartsWith("--")).ToArray();
+            var module = rest.Length > 0 ? rest[0] : "<Module>";
+            return $"oml studio pull {module} --version <v1> --out before.oml, oml studio pull {module} --version <v2> --out after.oml, then oml review before.oml after.oml";
+        }
+        var sub = args.Length > 1 ? args[1] : "";
+        return sub switch
+        {
+            "modules" => "oml studio modules" + (Opt("--app") is { } app ? " --app " + app : ""),
+            "versions" when args.Length > 2 => "oml studio versions " + args[2],
+            "pull" when args.Length > 2 && args[2] != "--app" => "oml studio " + string.Join(" ", args.Skip(1)),
+            "pull" => $"oml studio pull --app {Opt("--app") ?? "<Name>"} --out {Opt("--out") ?? "<folder>"}",
+            "check" => $"oml studio pull --app {Opt("--app") ?? "<Name>"} --out <folder>, then oml check --in <folder>",
+            _ => "oml studio modules | versions <Module> | pull",
+        };
     }
 
     static object GateOutput(GateRefusal r) => new { error = r.Error, setting = r.Setting, next = r.Next };

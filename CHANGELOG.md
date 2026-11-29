@@ -36,6 +36,18 @@ an agent calls them.
   commands to run next with real module paths (`oml flow modules/App/M.oml <path>`). `--module <Name>` narrows it;
   every long list says what was cut and how to get the rest. A small model needed 7 programs, 4 `--help` calls and a
   shape probe to build this picture, and 15 calls failed on the way; FirstPrompt now starts from it.
+- **`oml studio` reads the environment through the Service Studio MCP Bridge**, with Service Studio's own signed-in
+  session: no password and no API permission, which most developers lack for `oml server`. The bridge (MIT,
+  caiosm1005/o11-mcp) runs inside Service Studio; oml finds it from its token folder (`SSBRIDGE_HOME`, else
+  `%LOCALAPPDATA%\ServiceStudioBridge`). `oml studio bridge` (status), `apps`, `modules [--app]`, `versions <Module>`,
+  `consumers <Module> [--element <Name> [--kind]]` (references across the environment; `oml map uses` says where a
+  flow calls it), `search "<text>" [--producer]`, `deps <App>`, and `pull <Module> [--version N] --out <file>` or
+  `pull --app A,B | --all --out <folder>`: every module into `<folder>/<App>/<Module>.oml` with a manifest, so a second
+  run downloads only what changed (one application of 5 modules: 21 s, then 1.7 s), modules moved to another app are
+  moved, and `oml-applications.json` gives `map build`, `architecture` and `check` each module's application. Without the
+  bridge it says how to start Service Studio with it.
+- **`commands.server` is off by default.** `oml server` needs the platform server's REST API permission; its refusal
+  names the `oml studio` command that does the same through the bridge. A project that has the permission turns it on.
 - **`oml map api` answers for an API the application exposes** (`map api mcp.Rpc`): the exposing module, verb, url,
   the flow that implements it and what it calls, and which consumed method reaches the same url. It said "No consumed
   REST method".

@@ -397,6 +397,10 @@ Unit 'log-check' -Group usagelog {
 Unit 'studio-check' {
   try { & (Join-Path $tests 'studio-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio checks: $_" }
 }
+# studio-bridge-check starts its own mock of the Service Studio MCP Bridge (o11-mcp); its last part builds a map (Service Studio's libraries).
+Unit 'studio-bridge-check' {
+  try { & (Join-Path $tests 'studio-bridge-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-bridge checks: $_" }
+}
 # studio-traps-check: the same mock with its traps scenario (reference rows, a blocked publish, the live-read snapshot race).
 Unit 'studio-traps-check' {
   try { & (Join-Path $tests 'studio-traps-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio traps checks: $_" }
