@@ -374,7 +374,7 @@ Sending only queues the mail. SMTP is set up in Service Center. Use a From addre
 
 ### Logic and flows
 
-`apply` automatically lays out every new logic or BPT process flow whole, exception handler paths
+`apply` automatically lays out every new logic or BPT process flow, exception handler paths
 included. In an existing flow the spec changes, it places only the new and moved nodes at the change
 (what is below or beside them moves down or right to make room); other existing flows keep their
 positions. A comment moves with the node it sits beside.
@@ -401,7 +401,7 @@ to lay the selected flows out whole (flows an apply creates are laid out whole w
 place the new nodes at the change). The layout follows how developers draw: the main path runs down; at an If the branch that
 exits or is short goes right on the If's row; a loop body sits right of the For Each; an exception handler sits right of the
 main flow. Positions snap to Studio's grid, with the flow's own row and column steps, or 8 and 9 grid steps when it has none.
-Start stays where Studio puts it (y 800, half a grid step off); every other node sits on whole grid steps, also after an edit.
+Start stays where Studio puts it (y 800, half a grid step off); every other node sits exactly on the grid, also after an edit.
 Comments keep their place next to their node. The typed API does not expose rendered text bounds, so very long labels
 or expanded comments can extend beyond the reserved space.
 

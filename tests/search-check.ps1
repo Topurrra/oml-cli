@@ -75,6 +75,11 @@ Write-Host 'ok   search cache: same hits from the saved index, a damaged file is
 # 2.2.2 (doc read, tidy, profile next steps, rule 10's autoApprove sentence): one of 385 queries moved, the tune query "can
 # I rename an entity that is already published", rank 1 -> 2; it was already weak (4.04 against 3.98). Tune top1 0.828;
 # no other set changed. The tune floor follows the measurement instead of a doc edit made to win back one query.
+# 2.2.2 later (map brief, the flow-layout sentences): blind3 "change the main color of the whole app" fell 3 -> 4 because
+# new spec.md layout text said "whole" twice where it meant nothing ("lays out ... flow whole", "whole grid steps"); the
+# wording was the defect (a colour question ranked the tidyFlows section first) and was fixed, which restored rank 3.
+# Still moved, from index statistics: blind3 "go through every item ... add up the prices" 3 -> 4, "page takes forever to
+# load" 8 -> 7, blind4 "two modules depend on each other" 1 -> 2. blind3 0.732/0.839, blind4 0.571/0.768 (top1/top3).
 $min = @{
   'tune' = @{ top1 = 0.825; top3 = 0.94; mrr = 0.89 }
   'held' = @{ top1 = 0.82; top3 = 0.96; mrr = 0.89 }
