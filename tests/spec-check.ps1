@@ -40,11 +40,11 @@ $r = Run 'spec', 'targetWidget'
 if ($r.Exit -ne 0 -or $r.Text -notmatch '(?m)^### Reactive UI and Mobile UI$' -or $r.Text -notmatch '\| Label \| targetWidget \|') { Fail "targetWidget: $($r.Exit) $($r.Text)" }
 $tidy = Run 'spec', 'tidyFlows'
 # Keys that sit inside a larger section open that section (SpecDocs.cs Aliases).
-$lookups = [ordered]@{ dataActions = 'Reactive UI and Mobile UI'; aggregates = 'Queries'; locals = 'Data model'; inputs = 'Data model'
+$lookups = [ordered]@{ dataActions = 'Reactive UI and Mobile UI'; aggregates = 'Queries'; locals = 'Variables'; inputs = 'Variables'; outputs = 'Variables'
   dynamic = 'Queries'; unique = 'Data model'; index = 'Data model' }
 foreach ($k in $lookups.Keys) {
   $l = Run 'spec', $k
-  if ($l.Exit -ne 0 -or $l.Text -notmatch "(?m)^### $([regex]::Escape($lookups[$k]))`$") { Fail "oml spec $k does not open $($lookups[$k]): $(($l.Text -split "`n")[0])" }
+  if ($l.Exit -ne 0 -or $l.Text -notmatch "(?m)^#{3,4} $([regex]::Escape($lookups[$k]))`$") { Fail "oml spec $k does not open $($lookups[$k]): $(($l.Text -split "`n")[0])" }
 }
 if ($tidy.Text -notmatch 'Use the root key `tidyFlows`' -or $tidy.Text -match '(?m)^### Reactive') { Fail 'tidyFlows: wrong section' }
 
@@ -220,5 +220,52 @@ foreach ($want in 'serverActions[0].flow[0].name', 'screens[0].widgets[0].attrib
 }
 if ($paths.Count -ne 3) { Fail "spec check flags more than the 3 lint problems (replaceNode, ifMissing must be known): $($r.problems | ConvertTo-Json -Compress)" }
 Write-Host 'ok   spec check: Start/End node names, attribute id, index on a reference alone; replaceNode and ifMissing known'
+
+# Outputs of calls the spec can judge without the module: entity actions of its entities and its own actions.
+$calls = Join-Path $work 'calls.json'
+@'
+{ "entities": [{ "name": "Item", "attributes": [{ "name": "Title" }] }],
+  "serverActions": [
+    { "name": "Make", "outputs": [{ "name": "NewId", "type": "Item Identifier" }], "flow": [] },
+    { "name": "Go", "locals": [{ "name": "Rec", "type": "Item" }, { "name": "N", "type": "Item Identifier" }], "flow": [
+      { "kind": "execute", "name": "Found", "action": "GetItem", "args": { "Id": "N" } },
+      { "kind": "assign", "name": "Set1", "assign": { "Rec": "Found.Item", "Found.Record": "Rec", "Rec.Title": "\"Found.Nope\" + Found.Record.Title" } },
+      { "kind": "execute", "name": "Made", "action": "Make" },
+      { "kind": "if", "name": "Check", "condition": "Made.Id = N", "true": "Upd", "false": "End" },
+      { "kind": "execute", "name": "Upd", "action": "UpdateItem", "args": { "Source": "Rec" } },
+      { "kind": "assign", "name": "Set2", "assign": { "N": "Upd.Id" } } ] } ] }
+'@ | Set-Content $calls -Encoding utf8
+$r = & $Oml spec check $calls | ConvertFrom-Json
+$found = @($r.problems | ForEach-Object { "$($_.path) | $($_.message)" })
+foreach ($want in 'flow\[1\]\.assign\.Rec \| Found calls GetItem, whose output is Record: write Found\.Record, not Found\.Item',
+    'flow\[1\]\.assign\.Found\.Record \| .*read-only', 'flow\[3\]\.condition \| Made calls Make, whose output is NewId', 'flow\[5\]\.assign\.N \| Upd calls UpdateItem, which has no outputs') {
+  if (-not ($found -match $want)) { Fail "spec check misses '$want': $($found -join '; ')" }
+}
+if ($found.Count -ne 4) { Fail "spec check: 4 call-output problems expected (text in quotes is not read): $($found -join '; ')" }
+$r = & $Oml spec check (Join-Path $PSScriptRoot 'datamodel.json') | ConvertFrom-Json
+if (-not $r.ok -or $r.checked -notmatch '--module <module\.oml>') { Fail "a green check without --module must say it was partial: $($r | ConvertTo-Json -Compress)" }
+Write-Host 'ok   spec check: wrong output names and assignments to call outputs; a check without --module says what it covered'
+
+# List and record literals in an expression: the parser reads them, Service Studio 11.55.98 refuses each on apply
+# (ParserUnexpectedElement). Keys that take lists (sources, filters) are not expressions; indexing and quoted text pass.
+$lit = Join-Path $work 'literals.json'
+@'
+{ "entities": [{ "name": "Item", "attributes": [{ "name": "Title" }] }],
+  "serverActions": [
+    { "name": "Take", "inputs": [{ "name": "L", "type": "Integer List" }], "flow": [] },
+    { "name": "Go", "locals": [{ "name": "N", "type": "Integer" }, { "name": "T", "type": "Text" }, { "name": "L", "type": "Integer List" }], "flow": [
+      { "kind": "assign", "name": "Set1", "assign": { "L": "[1, 2, 3]" } },
+      { "kind": "execute", "name": "Call1", "action": "Take", "args": { "L": "{Title: \"x\"}" } },
+      { "kind": "if", "name": "Check", "condition": "L[0] = 1 and T <> \"[1, 2]\"", "true": "Find", "false": "End" },
+      { "kind": "aggregate", "name": "Find", "sources": ["Item"], "filters": ["Item.Title <> \"\""] } ] } ] }
+'@ | Set-Content $lit -Encoding utf8
+$r = & $Oml spec check $lit | ConvertFrom-Json
+$found = @($r.problems | ForEach-Object { "$($_.path) | $($_.message)" })
+foreach ($want in 'flow\[0\]\.assign\.L \| a list literal \(\[\.\.\.\], at character 1\) is refused by Service Studio \(ParserUnexpectedElement\): build a list with ListAppend$',
+    'flow\[1\]\.args\.L \| a record literal \(\{\.\.\.\}, at character 1\) is refused by Service Studio \(ParserUnexpectedElement\): build a list with ListAppend, a record by assigning its attributes') {
+  if (-not ($found -match $want)) { Fail "spec check misses '$want': $($found -join '; ')" }
+}
+if ($found.Count -ne 2) { Fail "spec check: 2 literal problems expected (L[0], quoted text, sources and filters pass): $($found -join '; ')" }
+Write-Host 'ok   spec check: list and record literals in expressions, not in list keys'
 Write-Host 'ok   oml spec: key lookup, check, schema'
 } finally { Remove-TestWorkFolder $Tmp }

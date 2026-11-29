@@ -53,13 +53,38 @@ partial class Builder
     }
 
     int nestedEdits; // replaceNode runs delete and insertNodes through EditOne: only the replaceNode itself is reported
+    // Paths an earlier edit of this change emptied or moved (a delete, a column a delete took, an insert before them):
+    // the widget that held each, and what happened to it. A later edit by that path would hit another widget.
+    readonly Dictionary<string, (IObjectSignature who, string what)> heldBefore = new(StringComparer.Ordinal);
+    readonly HashSet<IObjectSignature> addedNow = new(ReferenceEqualityComparer.Instance);
+
+    // After an edit that removed or added widgets: which paths now name another widget.
+    void NoteShifts(IObjectSignature ui, IEnumerable<(IObjectSignature widget, string? path)> before, string by)
+    {
+        foreach (var (w, path) in before)
+        {
+            if (path is null) continue;
+            if (w.WasDeleted) heldBefore.TryAdd(path, (w, $"was removed by {by}"));
+            else if (WidgetPath(ui, w) is { } now && now != path) heldBefore.TryAdd(path, (w, $"moved to {now} with {by}"));
+        }
+    }
+
+    static IObjectSignature? UiOf(IObjectSignature w) => Ancestors(w).FirstOrDefault(a => a.Parent is IObjectSignature up && (up is IESpace || up.Parent is IESpace));
 
     void EditOne(JsonElement edit, string label)
     {
         var applied = true;
         string Required(string key) => edit.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString()! : throw new ModelError($"'{key}' is required");
-        IObjectSignature Find(string key) => ElementPaths.Resolve(m, Required(key), write: true);
+        IObjectSignature Find(string key)
+        {
+            var found = ElementPaths.Resolve(m, Required(key), write: true);
+            // A path an earlier edit of this change moved: it meant the widget that was there.
+            if (found is OutSystems.Model.UI.IWidgetSignature && UiOf(found) is { } foundUi
+                && WidgetPath(foundUi, found) is { } now && heldBefore.TryGetValue(now, out var was) && !ReferenceEquals(was.who, found))
+                throw new ModelError($"'{Required(key)}' named {now}, but that widget {was.what} earlier in this change; the path now names another widget ({ElementPaths.Kind(found)}{(addedNow.Contains(found) ? ", which this change added: set a new widget's values in its addWidgets entry" : "")}). {(was.who.WasDeleted ? "It is gone already: leave this edit out" : $"Name it by {WidgetPath(foundUi, was.who)} (paths in one change are read as the module is after the edits before it), or leave this edit out")}");
+            return found;
+        }
         T Read<T>() => JsonSerializer.Deserialize<T>(edit.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         switch (Required("op"))
         {
@@ -104,7 +129,7 @@ partial class Builder
                     break;
                 }
                 var after = ElementPaths.Resolve(action, Required("after"));
-                if (after is not IActionNode) throw new ModelError("after must be a flow node");
+                if (after is not IActionNode) throw new ModelError("after must be a flow node" + LabelHint(action, Required("after")));
                 var branch = Reflect.Property(after, "TrueTarget") is not null || Reflect.Property(after, "CycleTarget") is not null;
                 var connector = edit.TryGetProperty("connector", out var c) ? c.GetString()! : branch
                     ? throw new ModelError("if/forEach requires connector: true, false, cycle or next") : "next";
@@ -114,19 +139,17 @@ partial class Builder
                 if (outgoing.Count != 1) throw new ModelError("insertion requires exactly one existing outgoing connector of the selected kind");
                 if (!edit.TryGetProperty("flow", out var flow) || flow.ValueKind != JsonValueKind.Array || flow.GetArrayLength() == 0)
                     throw new ModelError("insertNodes requires a nonempty flow");
+                // The new nodes are placed after the node they follow when the apply ends (FlowLayout.Apply); what is below
+                // them moves down by the rows they take, and nothing else moves.
                 Flow(action, flow.EnumerateArray().ToList(), label, after, property, outgoing[0].to);
-                // Place the first new node on the link it was inserted into, and nudge the nodes after it; the
-                // surrounding layout is preserved (FlowLayout.Apply skips arranged flows).
-                try
+                // An End nothing reaches now (the inserted flow's explicit Ends are its own) goes: the model refuses one.
+                var insertOwner = (IObjectSignature)action;
+                targets.Add(($"{label}.end", () =>
                 {
-                    // Only one new node fits on the link; several new nodes get the normal lay-out, which places all of them.
-                    if (flow.GetArrayLength() == 1 && flow[0].TryGetProperty("name", out var first) && after is IFlowNode src && outgoing[0].to is IFlowNode tgt)
-                    {
-                        var placed = ElementPaths.Resolve(action, first.GetString()!, write: true);
-                        if (placed is IFlowNode node) FlowLayout.PositionOnLink(action, node, src, tgt);
-                    }
-                }
-                catch (ModelError) { } // placement is best effort; a full lay-out still covers it
+                    var edges = Edges(insertOwner).ToList();
+                    foreach (var end in FlowLayout.Nodes(insertOwner).OfType<IEndNode>().Where(e => !edges.Any(x => ReferenceEquals(x.to, e))).ToList())
+                        ((IObjectSignature)end).Delete();
+                }));
                 break;
             }
             case "replaceNode":
@@ -156,7 +179,7 @@ partial class Builder
                     // links. A node whose connectors change is never "already as in the spec".
                     var relinked = Relink(owner, target, node, label);
                     if (!relinked)
-                        replacements.Add((int.Parse(label[5..^1]), was, () => Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == inPlaceName && !x.WasDeleted).ToList()));
+                        replacements.Add((int.Parse(label[5..^1]), was, () => inPlaceName.Length == 0 ? [target] : Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == inPlaceName && !x.WasDeleted).ToList()));
                     break;
                 }
                 var edges = Edges(owner).ToList();
@@ -174,7 +197,7 @@ partial class Builder
                     {
                         // A Switch branch: the new node goes on that condition's connector.
                         var successor = outgoing[0].to;
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = Required("element") })).RootElement, label);
+                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
                         Flow(owner, [node.Clone()], label, condition, "Target", successor);
                     }
                     else
@@ -182,7 +205,7 @@ partial class Builder
                         var connector = new[] { "next", "true", "false", "cycle", "otherwise" }.First(c => ConnectorProperty(c) == property);
                         var actionPath = ElementPaths.PathTo(m, owner) ?? throw new ModelError("the action holding the node has no exact path");
                         var fromPath = ElementPaths.PathTo(owner, from) ?? throw new ModelError("the node before it has no exact path; give it a unique name");
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = Required("element") })).RootElement, label);
+                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
                         using var insert = JsonDocument.Parse($$"""{"op":"insertNodes","action":{{JsonSerializer.Serialize(actionPath)}},"after":{{JsonSerializer.Serialize(fromPath)}},"connector":"{{connector}}","flow":[{{node.GetRawText()}}]}""");
                         EditOne(insert.RootElement.Clone(), label);
                     }
@@ -292,6 +315,7 @@ partial class Builder
                 var index = edit.TryGetProperty("index", out var ix) ? ix.GetInt32() : old.Count;
                 if (index < 0 || index > old.Count) throw new ModelError($"index must be between 0 and {old.Count}");
                 var added = new List<object>();
+                var siblingsBefore = old.OfType<IObjectSignature>().Select(w => (widget: w, path: WidgetPath(screen, w))).ToList();
                 foreach (var widget in edit.GetProperty("widgets").EnumerateArray())
                     if (Widget(container, widget, label, handlers) is { } made) added.Add(made);
                 if (edit.TryGetProperty("index", out _))
@@ -302,6 +326,8 @@ partial class Builder
                     if (!ordered.Skip(insertion).Take(added.Count).SequenceEqual(added))
                         throw new ModelError("model did not preserve the requested widget index");
                 }
+                addedNow.UnionWith(added.OfType<IObjectSignature>().SelectMany(a => ModuleReferences.Descendants(a).Prepend(a)));
+                NoteShifts(screen, siblingsBefore, $"addWidgets in {(edit.TryGetProperty("parent", out var pp) ? pp.GetString() : Required("screen"))}");
                 break;
             }
             case "replaceWidgets":
@@ -397,7 +423,20 @@ partial class Builder
             case "set":
             {
                 var target = Find("element");
+                // A block instance's input by Argument[n]: the index is the model's order, which describe does not show
+                // (it lists inputs by name), so a guess saves silently on another input. setArgs names the input.
+                if (ElementPaths.Kind(target) == "Argument" && target.Parent is OutSystems.Model.UI.IWidgetSignature instance
+                    && Reflect.Get(target, "Parameter") is { } parameter && Model.NameOf(parameter) is { } input)
+                {
+                    var value = edit.GetProperty("properties").EnumerateObject().Select(p => p.Value).FirstOrDefault();
+                    var element = Required("element");
+                    var ready = new System.Text.Json.Nodes.JsonObject { ["op"] = "setArgs", ["element"] = element[..element.LastIndexOf('/')],
+                        ["args"] = new System.Text.Json.Nodes.JsonObject { [input] = value.ValueKind == JsonValueKind.Undefined ? "" : System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()) } };
+                    throw new ModelError($"'{element}' is the input {input} of {Model.NameOf(instance) ?? ElementPaths.Kind(instance)}; set a block input by its name with setArgs. This edit does it: {ready.ToJsonString()}");
+                }
                 CheckSetType(target, edit, Required("element"));
+                foreach (var prop in edit.GetProperty("properties").EnumerateObject())
+                    if (WrongPlace(target, prop.Name) is { } elsewhere) throw new ModelError(elsewhere);
                 foreach (var p in edit.GetProperty("properties").EnumerateObject())
                 {
                     rules.Set(target, p.Name, p.Value);
@@ -454,7 +493,6 @@ partial class Builder
                     var outgoing = edges.Where(e => ReferenceEquals(e.from, target)).ToList();
                     if (incoming.Count != 1 || outgoing.Count != 1 || ReferenceEquals(outgoing[0].to, target))
                         throw new ModelError("flow node deletion requires exactly one incoming and one outgoing connector");
-                    if (target.Parent is IObjectSignature flowOwner) FlowLayout.MarkChanged(flowOwner);
                     // A comment arrow is a note, not flow: one that points at the node goes with it.
                     foreach (var (comment, arrow) in CommentArrows(target.Parent!).Where(a => ReferenceEquals(Reflect.Get(a.arrow, "TargetNode"), target)).ToList())
                     {
@@ -481,6 +519,7 @@ partial class Builder
                     ? Ancestors(target).FirstOrDefault(a => a.Parent is IObjectSignature up && (up is IESpace || up.Parent is IESpace)) : null;
                 var widgetsBefore = ui is null ? [] : ModuleReferences.Descendants(ui).Where(w => w is OutSystems.Model.UI.IWidgetSignature && !ReferenceEquals(w, target) && !Ancestors(w).Contains(target))
                     .Select(w => (widget: w, path: WidgetPath(ui, w))).Where(x => x.path is not null).ToList();
+                var targetPath = ui is null ? null : WidgetPath(ui, target);
                 try { target.Delete(); }
                 catch (Exception e) when (e is not ModelError)
                 {
@@ -500,6 +539,7 @@ partial class Builder
                 if (widgetsBefore.Count > 0)
                 {
                     var alsoGone = widgetsBefore.Where(x => x.widget.WasDeleted && !widgetsBefore.Any(y => y.widget.WasDeleted && Ancestors(x.widget).Contains(y.widget))).Select(x => x.path!).ToList();
+                    NoteShifts(ui!, widgetsBefore.Select(x => (x.widget, x.path)).Append((target, targetPath)), Required("element"));
                     if (alsoGone.Count > 0) Change($"{Required("element")}: also removed {string.Join(", ", alsoGone)} (the model deletes them with it)");
                     // The widgets whose own index moved (not the ones inside them), in screen order.
                     var shifted = widgetsBefore.Where(x => !x.widget.WasDeleted && WidgetPath(ui!, x.widget) is { } now && now != x.path).ToList();
@@ -518,6 +558,33 @@ partial class Builder
         }
         created.Add(label);
         if (applied && nestedEdits == 0 && EditReport(edit) is { } report) Change(report);
+    }
+
+    // A setting set on the element that does not carry it, naming the one that does (as the code does, SpecCode.WrongPlace):
+    // a local's length, Max Length or Mandatory (the widget bound to it), a variable's label, a widget's default (its
+    // variable's). Null when the property belongs there.
+    static string? WrongPlace(IObjectSignature target, string key)
+    {
+        var kind = ElementPaths.Kind(target);
+        var name = Model.NameOf(target);
+        if (kind.Contains("LocalVariable", StringComparison.Ordinal) || kind.Contains("InputParameter", StringComparison.Ordinal) && key.ToLowerInvariant() is not ("mandatory" or "ismandatory"))   // an input has Mandatory (IsMandatory)
+        {
+            var what = kind.Contains("LocalVariable", StringComparison.Ordinal) ? "a local" : "an input";
+            var owner = Ancestors(target).FirstOrDefault(o => o is OutSystems.Model.UI.IScreenSignature || Inspect.IsBlock(o));
+            var widgets = owner is null ? [] : ProductionRules.Walk(owner).Where(o => o is OutSystems.Model.UI.IWidgetSignature
+                && Reflect.Get(o, "Variable") is OutSystems.Model.IExpression e && e.Text.Trim() == name).Select(o => Model.NameOf(o) ?? ElementPaths.Kind(o)).ToList();
+            var at = widgets.Count > 0 ? ": " + string.Join(", ", widgets) : "";
+            switch (key.ToLowerInvariant())
+            {
+                case "length" or "maxlength": return $"{name}: {what} has no length; the limit is the maxLength of the widget bound to it{at}";
+                case "mandatory" or "ismandatory": return $"{name}: {what} has no Mandatory; it is the mandatory of the widget bound to it{at}";
+                case "label": return $"{name}: {what} has no label (an entity or structure attribute has); the text the screen shows is a Label widget";
+            }
+        }
+        if (target is OutSystems.Model.UI.IWidgetSignature && key.ToLowerInvariant() is "default" or "defaultvalue")
+            return $"{name ?? kind}: a widget has no default; the value it shows first is the default of the variable bound to it"
+                + (Reflect.Get(target, "Variable") is OutSystems.Model.IExpression { Text.Length: > 0 } v ? $": {v.Text}" : "");
+        return null;
     }
 
     // What an applied edit changed, for the report's `changed`. replaceNode and replaceWidgets report themselves.
@@ -550,10 +617,13 @@ partial class Builder
     // replaceNode on a node of the same kind and name. The keys the spec gives are set on the node; an "assign" replaces
     // its rows; next, true, false and cycle reconnect it. False when the node must be built again (another kind or name,
     // another called action, or a kind with inner structure).
+    // The replaceNode edits (by index) whose Ajax Refresh widget could not be set: never "unchanged" (their problem is reported).
+    readonly HashSet<int> widgetMissing = new();
+
     bool ReplaceInPlace(IObjectSignature owner, IObjectSignature target, JsonElement node, string label, out string name)
     {
         name = node.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : Model.NameOf(target) ?? "";
-        if (name != Model.NameOf(target) || !node.TryGetProperty("kind", out var k) || k.ValueKind != JsonValueKind.String) return false;
+        if (name != (Model.NameOf(target) ?? "") || !node.TryGetProperty("kind", out var k) || k.ValueKind != JsonValueKind.String) return false;
         var kind = k.GetString()!;
         if (kind.ToLowerInvariant() is "aggregate" or "sql" or "switch" or "exceptionhandler" or "comment" or "sendemail" or "triggerevent" or "start" or "end") return false;
         if (kind.Equals("execute", StringComparison.OrdinalIgnoreCase))
@@ -601,7 +671,16 @@ partial class Builder
             ReuseVariables(target, where, null, ("inputs", "InputParameters", "CreateInputParameter", Vars("inputs")), ("outputs", "OutputParameters", "CreateOutputParameter", Vars("outputs")));
         }
         QueryNode(owner, target, node, kind, where);
-        foreach (var p in node.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name))) Queue(where, m, target, p.Name, p.Value);
+        // An Ajax Refresh's widget is a reference to a widget, set by name after every widget exists (as the builder does).
+        var ajax = target is OutSystems.Model.Logic.Nodes.IAjaxRefreshNode;
+        if (ajax && node.TryGetProperty("widget", out var refreshed) && refreshed.ValueKind == JsonValueKind.String
+            && refreshed.GetString() is { } widgetName && !(Reflect.Get(target, "WidgetOrWebBlock") is { } refreshing && Model.NameOf(refreshing) == widgetName))
+            Defer(target, ($"{where}.widget", () =>
+            {
+                try { AjaxTarget(target, widgetName); }
+                catch (ModelError) { widgetMissing.Add(int.Parse(label[5..^1])); throw; }
+            }));
+        foreach (var p in node.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name) && !(ajax && p.Name == "widget"))) Queue(where, m, target, p.Name, p.Value);
         foreach (var (key, property) in new[] { ("next", "Target"), ("true", "TrueTarget"), ("false", "FalseTarget"), ("cycle", "CycleTarget") })
             if (node.TryGetProperty(key, out var to) && to.ValueKind == JsonValueKind.String)
             {
@@ -642,10 +721,23 @@ partial class Builder
     static bool GoesTo(object? now, string wanted) =>
         wanted.Equals("End", StringComparison.OrdinalIgnoreCase) ? now is IEndNode : now is not null && Model.NameOf(now) == wanted;
 
+    // A node without a name of its own shows a label (describe: "ForEach[0] (label ClaimsList)"). An edit that names the
+    // label is told the path to write instead.
+    static string LabelHint(IObjectSignature owner, string wanted)
+    {
+        var root = owner;
+        while (root.Parent is IObjectSignature up) root = up;
+        var hits = Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>()
+            .Where(x => string.IsNullOrEmpty(Model.NameOf(x)) && Reflect.Get(x, "DisplayName") as string == wanted)
+            .Select(x => ElementPaths.PathTo(root, x)?.Split('/')[^1]).Where(p => p is not null).ToList();
+        return hits.Count == 0 ? "" : $": '{wanted}' is the label of {string.Join(", ", hits)}, a node without a name; write its path: '{hits[0]}'";
+    }
+
     static object NodeNamed(IObjectSignature owner, string wanted, string from)
     {
         var hits = Elements(Reflect.Get(owner, "Nodes")).Where(x => Model.NameOf(x) == wanted).ToList();
-        if (hits.Count != 1) throw new ModelError(hits.Count == 0 ? $"{from}: no node named '{wanted}'" : $"ambiguous node target '{wanted}'");
+        if (hits.Count == 0 && NodeAtPath(owner, wanted) is { } atPath) hits.Add(atPath);   // a node without a name: by its path
+        if (hits.Count != 1) throw new ModelError(hits.Count == 0 ? $"{from}: no node named '{wanted}'" + LabelHint(owner, wanted) : $"ambiguous node target '{wanted}'");
         return hits[0] is IExceptionHandlerNode or ICommentNode ? throw new ModelError($"{from}: cannot connect to an exception handler or comment") : hits[0];
     }
 

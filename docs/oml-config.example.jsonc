@@ -83,7 +83,7 @@
   },
 
   "apply": {
-    // oml apply lays out every flow it changes. Off: flows that already existed keep their layout (new nodes are not arranged; tidyFlows still does it on request), new flows are still laid out.
+    // oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request).
     "autoLayout": true
   },
 

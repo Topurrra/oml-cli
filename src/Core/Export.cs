@@ -202,6 +202,7 @@ static class Export
                 o["public"] = Reflect.Get(root, "Public") is true;
             }
             else if (root.Parent is { } flow && Model.NameOf(flow) is { } flowName) { o["uiFlow"] = flowName; path = flowName + "/" + name; }
+            if (Reflect.Get(root, "Description") is string { Length: > 0 } description) o["description"] = description;
             void Part(string key, Func<JsonNode?> read) => Unreadable.Try(() => key + " of " + Unreadable.Where(root), () => { o[key] = read(); });
             if (kind == "ServerAction") Part("inputs", () => Variables(root, "InputParameters", withDefault: false));
             Part("locals", () => Variables(root, "LocalVariables", withDefault: false));
@@ -451,7 +452,9 @@ static class Export
                 Spec("refreshData");
                 var source = Reflect.Get(n, "DataSource");
                 o["dataSource"] = Describe.Name(source);
-                if (source is IObjectSignature { Parent: { } holder } && !(holder is IScreenSignature || Inspect.IsBlock(holder)))
+                // A screen's or block's aggregate or data action, or an aggregate of a Traditional screen's or block's Preparation.
+                if (source is IObjectSignature { Parent: { } holder } && !(holder is IScreenSignature || Inspect.IsBlock(holder))
+                    && !(holder is IObjectSignature { Parent: { } owner } && ReferenceEquals(Reflect.Get(owner, "Preparation"), holder)))
                     unsupported($"it refreshes {Describe.Name(source)}, which is not an aggregate or data action of a screen or block (a Preparation aggregate); a spec refreshData names one of those");
                 Args(n);
                 Connect("next", "Sequence");

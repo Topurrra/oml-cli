@@ -127,7 +127,10 @@ static class Apply
         output = Path.GetFullPath(output!);
         if (string.Equals(source, output, StringComparison.OrdinalIgnoreCase))
             throw new CliError("Output must differ from source; install with 'oml install' after review" + (InPlaceAllowed ? ", or leave the staged path out to change the module itself." : "."), 2);
-        if (!dryRun && File.Exists(output)) throw new CliError($"Staged output already exists: {output}. Use a new output path, or delete that file first.", 2);
+        // An existing output is replaced only when it is oml's own staged output of this module, unchanged, with no staged
+        // output made from it (StagedRecords); otherwise refused, with a free path to use.
+        if (!dryRun && File.Exists(output) && StagedRecords.WhyNotReplace(output, source) is { } why)
+            throw new CliError($"Staged output already exists: {output} ({why}). Use a new path, for example {StagedRecords.FreeName(output)}, or delete that file first.", 2);
 
         using var specPhase = Timings.Phase("spec");
         var many = specPaths.Count > 1;
@@ -232,7 +235,6 @@ static class Apply
     // raw: the spec's JSON, to tell keys the spec sets on an existing element from record defaults (Reuse).
     static (int code, object report) Execute(Spec spec, System.Text.Json.Nodes.JsonNode? raw, IESpace m, string source, string output, int commentsRemoved, IReadOnlyList<string>? specs, ApplyOptions? options, List<IESpace> opened, List<string>? pathWarnings = null, bool dryRun = false, HashSet<int>? skipEdits = null, bool inPlace = false)
     {
-        FlowLayout.BeginApply(); // marks are per apply: this run's placed/deleted flows
         var rules = Timings.Measure("rules snapshot", () => new ProductionRules(m));
         // Generic model operations (edits add, remove, move, set with type) reach any member: the result is also checked
         // the way `oml review` checks a change, against the module as it was.
@@ -487,11 +489,19 @@ static class Apply
         var newErrors = Subtract(after, baseline).Concat(scriptErrors).ToArray();
         if (problems.Count > 0 || newErrors.Length > 0)
         {
-            return (1, new { saved = false, problems, needsApproval = pending.Count > 0 ? pending : null, warnings, newErrors = Model.Grouped(newErrors), changed, existing,
+            return (1, new { saved = false, problems, needsApproval = pending.Count > 0 ? pending : null, warnings, newErrors = Model.Grouped(newErrors), changed,
+                // Nothing was saved: no created and no existing (an existing element without the parts this change would
+                // add to it reads as a change that did nothing).
                 next = pending.Count > 0 ? "Fix the problems and newErrors first. The needsApproval items also need the user's yes: ask, and on a clear yes apply again with --user-approved" + (inPlace ? "." : " and a NEW staged path.") : null });
         }
 
-        if (dryRun) return (0, new { saved = false, dryRun = true }); // spec check --module: the build ran, nothing is written
+        // spec check --module: the build ran, nothing is written. Its new warnings (a Long Integer into an Integer, ...) are
+        // what apply would report, with the same hints.
+        if (dryRun)
+        {
+            var dryWarnings = Subtract(Model.All(m, "validate built").Where(e => e.Type == ValidationMessageType.Warning).ToArray(), baselineWarnings);
+            return (0, new { saved = false, dryRun = true, newWarnings = dryWarnings.Length > 0 ? Model.Grouped(dryWarnings) : null });
+        }
         if (pending.Count > 0)
             return (1, new { saved = false, needsApproval = pending, breaking, warnings, changed, created, existing, next = inPlace ? ApprovalNextInPlace : ApprovalNext });
         if (author is { } writer && historyBefore is not null)
@@ -500,7 +510,10 @@ static class Apply
             var (_, blocked) = Timings.Measure("author", () => Authorship.Stamp(m, writer, made, touched));
             if (blocked) warnings.Add(Authorship.NotWritable);
         }
+        // An output that exists here passed StagedRecords' check when apply began (else it was refused): replaced, and said so.
+        if (!inPlace && File.Exists(output)) { File.Delete(output); changed.Add($"replaced {output} (a staged output of this module)"); }
         Model.Save(m, output);
+        if (!inPlace) StagedRecords.Record(output, source);
         // In place: the scratch file's bytes are what gets checked and written over the source; the scratch file goes at once.
         byte[]? bytes = null;
         if (inPlace)

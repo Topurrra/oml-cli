@@ -89,6 +89,13 @@ $r = Oml-Json @('install', (Join-Path $modules 'A.oml'), (Join-Path $staged 'A.o
 Require ($r.Code -eq 2 -and $r.Text -match 'look swapped' -and (Get-FileHash (Join-Path $staged 'A.oml')).Hash -eq $before) "install swapped: $($r.Text)"
 Write-Host 'ok   install refuses swapped arguments'
 
+# The same validation message at several places is one sample with a count and the next places.
+$same = '{ "name": "N{0}", "locals": [{ "name": "Rec", "type": "Item" }], "flow": [{ "kind": "assign", "assign": { "Rec.Title": "Rec.Nope" } }] }'
+$r = Apply (Spec 'same.json' ('{ "serverActions": [' + ((1..3 | ForEach-Object { $same -replace '\{0\}', $_ }) -join ',') + '] }')) 'same.oml'
+$group = @($r.Json.newErrors | Where-Object id -eq 'ExpressionUnknownObject')[0]
+Require ($group.count -eq 3 -and @($group.samples).Count -eq 1 -and $group.samples[0].count -eq 3 -and @($group.samples[0].alsoAt).Count -eq 2) "identical messages are one sample: $($r.Text)"
+Write-Host 'ok   apply report: identical validation messages are one sample with count and alsoAt'
+
 # 7. Fixes of 2.2.1, on a module of their own: an Input's maxLength with a variable binding, an If whose branches both
 # end, an End inserted where the only End is a handler's, unchanged values kept as held by replaceNode, an event moved
 # to a handler without the old one's input, tree's ref of a block instance, and the hint for a Long Integer into an Integer.
@@ -129,6 +136,14 @@ $r = Oml-Json @('apply', $fixBlank, (Spec 'fixed.json' @'
 Require ($r.Code -eq 0 -and $r.Json.saved) "2.2.1 fixture (an If with both branches to End saves): $($r.Text)"
 $hint = @($r.Json.newWarnings | Where-Object id -eq 'ExpressionUnexpectedExpresssionType')[0].hint
 Require ($hint -match 'LongIntegerToInteger') "the hint for a Long Integer into an Integer: $hint"
+# spec check --module reports the warnings apply would add (a Long Integer into an Integer) under "warnings": the check stays ok.
+$warnSpec = Spec 'warn-check.json' @'
+{ "serverActions": [{ "name": "Counted2", "outputs": [{ "name": "N", "type": "Integer" }],
+  "flow": [{ "kind": "aggregate", "name": "GetAll2", "sources": ["Contact"] }, { "kind": "assign", "name": "SetCount2", "assign": { "N": "GetAll2.Count" } }] }] }
+'@
+$r = Oml-Json @('spec', 'check', $warnSpec, '--module', $fixed)
+$w = @($r.Json.warnings | Where-Object { $_.message -match 'ExpressionUnexpectedExpresssionType' })
+Require ($r.Code -eq 0 -and $r.Json.ok -eq $true -and @($r.Json.problems).Count -eq 0 -and $w.Count -eq 1 -and $w[0].path -eq 'Counted2/SetCount2' -and $w[0].message -match 'LongIntegerToInteger') "spec check --module: a new warning is listed under warnings and the check stays ok: $($r.Text)"
 $props = (Oml-Json @('export', $fixed, 'Form')).Json.widgets[0].props
 Require ($props.maxLength -eq '10') "maxLength with a variable binding: $($props | ConvertTo-Json -Compress)"
 $tree = (Oml-Json @('tree', $fixed, 'Board/Inst', '--depth', '1')).Json

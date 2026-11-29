@@ -127,12 +127,13 @@ static class Model
         }
     }
 
-    // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length, so the next
+    // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length (a hit is then checked
+    // by the SHA-256 of the file's bytes), so the next
     // command on the same file skips the load. A file that changed on disk (an `apply` output is a new file) reloads.
     // Code that changes a module must use Load or Take, never Borrow.
     public static bool ShareModules;
     const int SharedKeep = 8;
-    // sha256: of the bytes the module was loaded from; Take checks it before it hands the module to a change.
+    // sha256: of the bytes the module was loaded from; every hit (LoadShared and Take) checks it.
     static readonly List<(string path, long ticks, long length, string sha256, IESpace module)> shared = new();
 
     public static Borrowed Borrow(string path, string phase = "load") => new(LoadShared(path, phase));
@@ -143,14 +144,21 @@ static class Model
         var info = new FileInfo(path);
         if (!info.Exists) return Load(path); // throws the usual "File not found"
         var i = shared.FindIndex(s => string.Equals(s.path, info.FullName, StringComparison.OrdinalIgnoreCase));
+        byte[]? bytes = null;
         if (i >= 0)
         {
             var hit = shared[i];
-            if (hit.ticks == info.LastWriteTimeUtc.Ticks && hit.length == info.Length) return hit.module;
+            // Same write time and length is not enough: a file replaced with other bytes of the same length and its old
+            // write time put back would read stale. The SHA-256 of the bytes decides (4 to 6 ms for a 5.5 MB module).
+            if (hit.ticks == info.LastWriteTimeUtc.Ticks && hit.length == info.Length)
+            {
+                bytes = Timings.Measure("cache check", () => File.ReadAllBytes(info.FullName));
+                if (Timings.Measure("cache check", () => Sha256(bytes!)) == hit.sha256) return hit.module;
+            }
             hit.module.Dispose();
             shared.RemoveAt(i);
         }
-        var bytes = Timings.Measure(phase, () => File.ReadAllBytes(info.FullName));
+        bytes ??= Timings.Measure(phase, () => File.ReadAllBytes(info.FullName));
         var module = Load(bytes, phase, info.FullName);
         shared.Add((info.FullName, info.LastWriteTimeUtc.Ticks, info.Length, Sha256(bytes), module));
         return module;
@@ -230,14 +238,19 @@ static class Model
             .ToArray();
 
     // Read now: apply closes the reopened module before its report is written, and a closed module has no owner names.
+    // The same message and detail at several places is one sample: the first owner, then `count` and `alsoAt` (the next
+    // few owners), so twenty identical messages cost one entry, not twelve near-copies.
     static object[] Samples(IEnumerable<IValidationMessage> group, Func<IValidationMessage, bool?>? inStudio, string? module) =>
-        group.Take(12).Select(e =>
+        group.GroupBy(e => (e.Message, e.Detail)).Take(12).Select(same =>
         {
+            var e = same.First();
             // module and inStudio are left out when unknown, also with --pretty (an anonymous type would print null).
             var sample = new Dictionary<string, object?>();
             if ((ModuleName(e.Owner) ?? module) is { } name) sample["module"] = name;
             sample["owner"] = OwnerName(e.Owner); sample["message"] = e.Message; sample["detail"] = e.Detail;
             if (inStudio?.Invoke(e) is { } flag) sample["inStudio"] = flag;
+            var count = same.Count();
+            if (count > 1) { sample["count"] = count; sample["alsoAt"] = same.Skip(1).Take(4).Select(x => OwnerName(x.Owner)).ToArray(); }
             return (object)sample;
         }).ToArray();
 

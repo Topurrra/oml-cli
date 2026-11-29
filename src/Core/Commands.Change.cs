@@ -77,6 +77,12 @@ public static partial class Cli
             foreach (var group in node["newErrors"]?.AsArray() ?? [])
                 foreach (var sample in group!["samples"]!.AsArray())
                     Add(sample!["owner"]?.GetValue<string>() ?? "", sample["message"]!.GetValue<string>() + (sample["detail"]?.GetValue<string>() is { Length: > 0 } detail ? " " + detail : ""));
+            // New warnings as apply reports them (a Long Integer into an Integer, ...), with apply's hint: apply's report counts
+            // each one as a defect too.
+            foreach (var group in node["newWarnings"]?.AsArray() ?? [])
+                foreach (var sample in group!["samples"]?.AsArray() ?? [])
+                    Add(sample!["owner"]?.GetValue<string>() ?? "", "warning " + group["id"] + ": " + sample["message"]!.GetValue<string>()
+                        + (sample["detail"]?.GetValue<string>() is { Length: > 0 } wd ? " " + wd : "") + (group["hint"]?.GetValue<string>() is { Length: > 0 } hint ? " Hint: " + hint : ""));
         }
         catch (Exception e) when (e is CliError { ExitCode: not 2 } or ModelError) { Add("", e.Message); } // exit 2 (bad module, failed self-test) is not a spec problem
         return problems.ToJsonString();

@@ -98,8 +98,21 @@ static class SpecCommand
         var problems = files.Concat(SpecChecker.Check(text)).ToList();
         if (module is not null && problems.Count == 0) problems.AddRange(ModuleNames(file, module));
         else if (problems.Count == 0 && UsesModelTypes(text)) problems.AddRange(ModelOps(text));
-        var report = new { ok = problems.Count == 0, problems = problems.Select(p => new { p.path, p.message }).ToArray() };
-        TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!);
+        // New warnings the build would add (a Long Integer into an Integer, an action nothing calls yet): shown with their
+        // lines, as apply reports them, but they do not fail the check; apply saves with them.
+        var warnings = problems.Where(p => p.message.StartsWith("warning ", StringComparison.Ordinal)).ToList();
+        problems.RemoveAll(p => p.message.StartsWith("warning ", StringComparison.Ordinal));
+        var report = JsonSerializer.SerializeToNode(new { ok = problems.Count == 0, problems = problems.Select(p => new { p.path, p.message }).ToArray() })!;
+        if (warnings.Count > 0)
+            report["warnings"] = new System.Text.Json.Nodes.JsonArray(warnings.Select(w =>
+            {
+                var item = new System.Text.Json.Nodes.JsonObject { ["path"] = w.path, ["message"] = w.message };
+                return (System.Text.Json.Nodes.JsonNode?)item;
+            }).ToArray());
+        // Without the module only the spec's own names were judged: say so, so a green result is not read as "apply will pass".
+        if (module is null && problems.Count == 0)
+            report["checked"] = $"the shape and the names this spec defines. Names from the module (its entities, actions, variables) are checked by: oml spec check {(file.Contains(' ') ? "\"" + file + "\"" : file)} --module <module.oml>";
+        TerminalOutput.PrintNode(report);
         return problems.Count == 0 ? 0 : 1;
     }
 

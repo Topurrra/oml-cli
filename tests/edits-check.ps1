@@ -205,4 +205,71 @@ Require $r.saved "table fixture did not save: $($r | ConvertTo-Json -Depth 6 -Co
 $e = Edit $tableBuilt 'table-delete' @(@{ op = 'delete'; element = 'Rows/Table/HeaderCell[0]' })
 Require ($e.Code -eq 0 -and $e.Result.saved -and (@($e.Result.changed) -join ' ') -match 'also removed Rows/[^ ]*RowCell\[0\]' -and (@($e.Result.warnings) -join ' ') -match 'RowCell\[1\] is now Rows/[^ ]*RowCell\[0\]') "a header cell delete did not name the row cell and the moved paths: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
 Write-Host 'ok   delete: a header cell takes its column''s row cell; changed names it and a warning names the moved paths'
+# 2.2.2 fixes: an explicit End in an inserted flow, settings on the element that does not carry them, a block input by
+# Argument[n], a call argument without an input, a path an earlier delete moved, "" for an event handler.
+$fixSpec = Join-Path $Tmp 'fixes-spec.json'
+Set-Content $fixSpec '{ "blocks": [{ "name": "Card", "inputs": [{ "name": "Title", "type": "Text" }], "widgets": [{ "type": "Container", "children": [{ "type": "Expression", "value": "Title" }] }] }],
+  "entities": [{ "name": "Line", "attributes": [{ "name": "Label" }, { "name": "Code" }, { "name": "Note" }] }],
+  "serverActions": [
+    { "name": "Steps", "outputs": [{ "name": "X", "type": "Integer" }], "flow": [{ "kind": "assign", "name": "A1", "assign": { "X": "1" } }] },
+    { "name": "Steps2", "outputs": [{ "name": "X", "type": "Integer" }], "flow": [{ "kind": "assign", "name": "A1", "assign": { "X": "1" } }, { "kind": "assign", "name": "A2", "assign": { "X": "2" } }] },
+    { "name": "Callee", "inputs": [{ "name": "Source", "type": "Text" }], "flow": [] },
+    { "name": "Caller", "flow": [{ "kind": "execute", "name": "Run", "action": "Callee", "args": { "Source": "\"a\"" } }] }],
+  "screens": [{ "name": "Home", "locals": [{ "name": "Name", "type": "Text" }], "actions": [{ "name": "Go", "flow": [] }],
+    "widgets": [{ "type": "BlockInstance", "name": "Card1", "sourceBlock": "Card", "args": { "Title": "\"Hello\"" } }, { "type": "Input", "name": "NameInput", "variable": "Name", "onChange": "Go" }] },
+    { "name": "Lines", "aggregates": [{ "name": "GetLines", "sources": ["Line"] }], "widgets": [{ "type": "TableRecords", "name": "Table", "source": "GetLines.List",
+      "headerRow": [{ "type": "HeaderCell", "children": [{ "type": "Text", "text": "Label" }] }, { "type": "HeaderCell", "children": [{ "type": "Text", "text": "Code" }] }, { "type": "HeaderCell", "children": [{ "type": "Text", "text": "Note" }] }],
+      "row": [{ "type": "RowCell", "children": [{ "type": "Expression", "value": "GetLines.List.Current.Line.Label" }] }, { "type": "RowCell", "children": [{ "type": "Expression", "value": "GetLines.List.Current.Line.Code" }] }, { "type": "RowCell", "children": [{ "type": "Expression", "value": "GetLines.List.Current.Line.Note" }] }] }] }] }'
+$fixBuilt = Join-Path $Tmp 'fixes.oml'
+$r = & $Oml apply (Join-Path $Fixtures 'r0.oml') $fixSpec $fixBuilt | ConvertFrom-Json
+Require $r.saved "2.2.2 fixture did not save: $($r | ConvertTo-Json -Depth 6 -Compress)"
+# An explicit End in an inserted flow gets its own End; the End nothing reaches then goes.
+$e = Edit $fixBuilt 'fix-end-own' @(@{ op = 'insertNodes'; action = 'Steps2'; after = 'A1'; flow = @(@{ kind = 'if'; name = 'Check'; condition = 'X > 0'; true = 'End'; false = 'A2' }) })
+$ends = @(Nodes (Tree $e.Out 'Steps2') | Where-Object { $_.kind -eq 'End' })
+Require ($e.Code -eq 0 -and $e.Result.saved -and $ends.Count -eq 2) "an explicit End in an inserted If did not get its own End: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+$e = Edit $fixBuilt 'fix-end-unreached' @(@{ op = 'insertNodes'; action = 'Steps'; after = 'A1'; flow = @(@{ kind = 'assign'; name = 'B'; assign = @{ X = '2' }; next = 'End' }) })
+$flow = @(Nodes (Tree $e.Out 'Steps'))
+Require ($e.Code -eq 0 -and $e.Result.saved -and @($flow | Where-Object { $_.kind -eq 'End' }).Count -eq 1 -and @($flow | Where-Object { $_.source -eq 'B' -and $_.target -eq 'End' }).Count -eq 1) "the End nothing reaches after an insert was left: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+# A local's length is the bound widget's maxLength; a block input by Argument[n] is refused with the setArgs edit to use.
+$e = Edit $fixBuilt 'fix-length' @(@{ op = 'set'; element = 'Home/Name'; properties = @{ length = 10 } })
+Require ($e.Code -eq 1 -and -not $e.Result.saved -and ($e.Result.problems -join ' ') -match 'a local has no length; the limit is the maxLength of the widget bound to it: NameInput') "set length on a local was not refused naming the widget: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+$e = Edit $fixBuilt 'fix-block-arg' @(@{ op = 'set'; element = 'Home/Card1/Argument[0]'; properties = @{ value = '"x"' } })
+Require ($e.Code -eq 1 -and -not $e.Result.saved -and ($e.Result.problems -join ' ') -match 'is the input Title of Card1; set a block input by its name with setArgs' -and ($e.Result.problems -join ' ') -match '"op":"setArgs","element":"Home/Card1"') "set on a block instance's Argument[0] was not refused with a setArgs edit: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+$e = Edit $fixBuilt 'fix-no-input' @(@{ op = 'setArgs'; element = 'Caller/Run'; args = @{ Missing = '1' } })
+Require ($e.Code -eq 1 -and -not $e.Result.saved -and ($e.Result.problems -join ' ') -match "no parameter 'Missing': 'Callee' has no input Missing \(its inputs: Source\)") "an argument for an input the callee lacks did not name its inputs: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+# A later edit by a path an earlier delete of the change moved is refused with the widget's new path.
+$e = Edit $fixBuilt 'fix-moved-path' @(@{ op = 'delete'; element = 'Lines/Table/HeaderCell[0]' }, @{ op = 'set'; element = 'Lines/Table/HeaderCell[1]'; properties = @{ style = '"x"' } })
+Require ($e.Code -eq 1 -and -not $e.Result.saved -and ($e.Result.problems -join ' ') -match 'moved to Lines/[^ ]*HeaderCell\[0\] with Lines/Table/HeaderCell\[0\] earlier in this change' -and ($e.Result.problems -join ' ') -match 'Name it by Lines/[^ ]*HeaderCell\[0\]') "an edit by a path an earlier delete moved was not refused with the new path: $($e.Result | ConvertTo-Json -Depth 6 -Compress)"
+# "" takes an event handler out.
+$e = Edit $fixBuilt 'fix-handler-out' @(@{ op = 'set'; element = 'Home/NameInput'; properties = @{ onChange = '' } })
+$text = ((& $Oml describe $e.Out Home | ConvertFrom-Json).text) -replace "`r", ''
+Require ($e.Code -eq 0 -and $e.Result.saved -and $text -match 'Input NameInput' -and $text -notmatch 'onChange=') "an event handler set to """" was not taken out: $text"
+Write-Host 'ok   2.2.2 fixes: own End in an insert, wrong-place settings, block Argument[n], missing input, moved paths, handler out'
+# An existing staged output is replaced only when oml wrote it from the same module, nobody changed it, and no staged
+# output was made from it; otherwise apply refuses and names a free path. Records go to a folder of this test only.
+$env:OML_STAGED_DIR = Join-Path $Tmp 'staged-records'
+try {
+  $stagedSpec = Join-Path $Tmp 'staged-spec.json'
+  Set-Content $stagedSpec '{ "entities": [{ "name": "StagedThing", "attributes": [{ "name": "Label" }] }] }'
+  $r0 = Join-Path $Fixtures 'r0.oml'
+  $s1 = Join-Path $Tmp 'staged-s1.oml'
+  $a = & $Oml apply $r0 $stagedSpec $s1 | ConvertFrom-Json
+  Require $a.saved "staged fixture did not save: $($a | ConvertTo-Json -Depth 6 -Compress)"
+  $b = & $Oml apply $r0 $stagedSpec $s1 | ConvertFrom-Json
+  Require ($b.saved -and (@($b.changed) -join ' ') -match 'replaced .*staged-s1\.oml \(a staged output of this module\)') "an unchanged staged output of the same module was not replaced: $($b | ConvertTo-Json -Depth 6 -Compress)"
+  Add-Content -LiteralPath $s1 -Value 'x' -NoNewline
+  $c = & $Oml apply $r0 $stagedSpec $s1 2>&1 | Out-String
+  Require ($c -match 'it changed since oml wrote it' -and $c -match 'staged-s1-2\.oml') "a staged output edited by hand was not refused with a free path: $c"
+  $own = Join-Path $Tmp 'staged-own.oml'; Copy-Item $r0 $own
+  $d = & $Oml apply $r0 $stagedSpec $own 2>&1 | Out-String
+  Require ($d -match 'oml did not write it as a staged output') "a file oml did not write was not refused: $d"
+  $e1 = & $Oml apply $r0 $stagedSpec $r0 2>&1 | Out-String
+  Require ($e1 -match 'Output must differ from source') "the source as output was not refused: $e1"
+  $p1 = Join-Path $Tmp 'staged-p1.oml'; $child = Join-Path $Tmp 'staged-child.oml'
+  $null = & $Oml apply $r0 $stagedSpec $p1
+  $null = & $Oml apply $p1 (Join-Path $Tmp 'staged-spec.json') $child
+  $f = & $Oml apply $r0 $stagedSpec $p1 2>&1 | Out-String
+  Require ($f -match 'another staged output was made from it') "a staged output with a staged child was not refused: $f"
+} finally { Remove-Item env:OML_STAGED_DIR -ErrorAction SilentlyContinue }
+Write-Host 'ok   staged output: replaced when oml wrote it from this module unchanged; refused when edited, not oml''s, the source, or with a staged child'
 } finally { Remove-TestWorkFolder $Tmp }

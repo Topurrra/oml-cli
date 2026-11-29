@@ -107,6 +107,23 @@ $r = Ask 24 'read' @('inspect', 'C.oml', '--own')
 Require (((Body $r).output | ConvertTo-Json -Depth 20 -Compress).Contains('"Widget"')) 'a changed C.oml was not read again'
 Write-Host 'ok   mcp: a module that changed on disk between calls is read again'
 
+# 4c. Other bytes with the same length and the old write time put back: the open module must not be used (SHA-256 on
+# every hit). The loader ignores bytes after the module, so both versions are padded with zeros to the same length.
+$same = Join-Path $Tmp 'S.oml'
+$before = [IO.File]::ReadAllBytes($module); $after = [IO.File]::ReadAllBytes((Join-Path $Tmp 'Staged.oml'))
+$length = [Math]::Max($before.Length, $after.Length) + 16
+function Padded([byte[]]$bytes) { $out = [byte[]]::new($length); [Array]::Copy($bytes, $out, $bytes.Length); ,$out }
+[IO.File]::WriteAllBytes($same, (Padded $before))
+$r = Ask 25 'read' @('inspect', 'S.oml', '--own')
+Require ((Body $r).exit -eq 0 -and -not ((Body $r).output | ConvertTo-Json -Depth 20 -Compress).Contains('"Widget"')) "S.oml before the swap: $($r.result.content[0].text)"
+$stamp = (Get-Item $same).LastWriteTimeUtc
+[IO.File]::WriteAllBytes($same, (Padded $after))
+(Get-Item $same).LastWriteTimeUtc = $stamp
+Require ((Get-Item $same).Length -eq $length -and (Get-Item $same).LastWriteTimeUtc -eq $stamp) 'S.oml: the swap did not keep length and write time'
+$r = Ask 26 'read' @('inspect', 'S.oml', '--own')
+Require (((Body $r).output | ConvertTo-Json -Depth 20 -Compress).Contains('"Widget"')) 'stale read: S.oml has other bytes with the same length and write time, and the open module was used'
+Write-Host 'ok   mcp: other bytes with the same length and write time are read again (no stale read)'
+
 # 5. Refusals: a gated command through read, an unknown command, bad args, memory add through read.
 $r = Ask 30 'read' @('install', 'Staged.oml', 'M.oml')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated' -and (Body $r).output.error -match 'gated') "install through read: $($r.result.content[0].text)"

@@ -142,6 +142,20 @@ An expression's text literal must include its OutSystems quotes:
 }
 ```
 
+#### Variables
+
+`inputs`, `outputs` and `locals` of actions, screens, blocks and emails are arrays of variables with one shape:
+
+| Key | Meaning |
+|---|---|
+| `name` | Required. |
+| `type` | Defaults Text. A basic type (`Integer`, `Decimal`, `Boolean`, `Date`, `DateTime`, `Email`, ...), a record (`Order`), `Order Identifier`, `Order List`, or a structure. |
+| `mandatory` | Inputs only. An input without it is mandatory, as in Service Studio; `"mandatory": false` makes it optional. Locals ignore it. |
+| `default` | An expression, so text goes in quotes: `"default": "\"New\""`. |
+| `description` | Optional. |
+
+`"locals": [{ "name": "Rec", "type": "Order" }, { "name": "Count", "type": "Integer", "default": "0" }]`. Add variables to an existing element with the `addVariables` edit (actions) or `addParts` (screens and blocks).
+
 ### Static entities
 
 | Scope | Keys | Meaning |
@@ -331,7 +345,7 @@ These use the installed typed node API and the normal expression-last order:
 | `download` | `fileContent`, `fileName`, `mimeType`, optional `saveToDisk` | Expressions; terminal node. Verified in Traditional Web screen actions. |
 | `ajaxRefresh` | `widget`, optional `animationEffect` (None, Highlight, Fade, VerticalSlide), `rowNumber` | Traditional Web screen and block actions only. `widget` names a widget or block instance of that screen. |
 | `attachFile` | `fileContent`, optional `fileName`, `mimeType` | Only in a Traditional Web email's `preparation`. Expressions. |
-| `excelToRecordList` | `fileContent`, `sheetName`, `dataType`: `List of <record type>` | Expressions plus list type. Verified in server actions. |
+| `excelToRecordList` | `fileContent`, `sheetName`, `dataType`: `List of <record type>` | Expressions plus list type. Verified in server actions. The records are the node's name itself, with no `.Result`: a `forEach` with `"recordList": "Parse"`, then `Parse.Current.<Attribute>`; `Parse.Length`. |
 | `recordListToExcel` | `recordList`, `attributeSelection`: array of field paths such as `Label` | At least one field is required. Selections bind after the list expression. |
 | `sendEmail` | `email`, `from`, `to`, optional `cc`, `bcc`, `logContent` (Traditional Web only), `attachments` (Reactive: a `List of Attachment`, the system structure with FileName, FileContent, MimeType), `args` | Reactive: server actions only. Address values are expressions; args map email input names to expressions. See Emails. |
 
@@ -380,9 +394,11 @@ Each entry is an element path to an editable action, preparation, process or oth
 or a case-sensitive name/path pattern with `*`. `"*"` selects all local editable flows, including
 nested flows. Use the qualified paths from `oml tree` when names are ambiguous. Empty entries,
 paths to non-flow elements, and patterns with no matches are errors. This is an explicit request
-to replace the selected flows' node positions. Comments stay fixed; nodes avoid their default bounds.
-Layout uses Studio's default `(3196, 800)` origin, `2660` spacing and `914 x 928` node bounds,
-with extra room for labels. The typed API does not expose rendered text bounds, so very long labels
+to lay the selected flows out whole (flows an apply creates are laid out whole without it; edits to an existing flow only
+place the new nodes at the change). The layout follows how developers draw: the main path runs down; at an If the branch that
+exits or is short goes right on the If's row; a loop body sits right of the For Each; an exception handler sits right of the
+main flow. Positions snap to Studio's grid, with the flow's own row and column steps, or 8 and 9 grid steps when it has none.
+Comments keep their place next to their node. The typed API does not expose rendered text bounds, so very long labels
 or expanded comments can extend beyond the reserved space.
 
 #### Actions and flow nodes
@@ -397,6 +413,7 @@ or expanded comments can extend beyond the reserved space.
 | For Each | `recordList`, `cycle`, `next` | Source list, required body target, and target after the loop. |
 | Switch | `cases`, `otherwise` | Ordered Boolean cases; otherwise required. Each case has `condition` and `next`. |
 | Execute | `action`, `args` | Action name; parameter-name-to-expression map. |
+| Entity actions (outputs) | `execute` of `CreateOrder`, `CreateOrUpdateOrder`, `UpdateOrder`, `GetOrder`, `GetOrderForUpdate`, `DeleteOrder` | Every entity has them. Create, CreateOrUpdate and Update take `Source` (the record); Create and CreateOrUpdate output `Id`. Get and GetForUpdate take `Id` and output `Record`. Delete takes `Id`. Read an output by the node's name: `Saved.Id`, `Found.Record.Order.Name`, never `Found.Order` or `Found.Record.Name`. Outputs of a call are read-only: assign them to a local first. `oml spec check` flags both mistakes. |
 | Refresh Data | `dataSource`, `args` | Aggregate or data action in the owning screen/block; optional data-action inputs. |
 | Destination | `screen`, `args` | Navigation target and inputs; terminates the path. |
 | Raise Exception | `exception`, `message` | Exception reference and message expression; terminates the path. |
@@ -524,7 +541,7 @@ Statements containing DELETE, UPDATE, TRUNCATE, DROP, ALTER, or MERGE as whole S
 |---|---|
 | `kind`, `name`, `sql` | Use sql as kind; SQL statement string. |
 | `params` | Array with name, type, value, optional expandInline. Basic/Identifier types; default Text. Value is required. |
-| `outputs` | Entity/structure names in SQL column order. |
+| `outputs` | Entity/structure names in SQL column order. The SELECT's columns fill a structure's attributes by position, not by name: list them in the structure's order (validation does not catch a mismatch; the values land in the wrong attributes at run time). |
 | `maxRecords` | Number or expression string. |
 
 ```json
@@ -898,7 +915,7 @@ The production rules (rules.md) hold for every edit, found by key when the build
 | Operation | Keys | Behavior |
 |---|---|---|
 | `insertNodes` | action, after, connector, flow, ifMissing | Insert a nonempty flow at an outgoing connector. Final implicit next inherits the old successor. `"ifMissing": true` skips the insert when the flow is already there (each named node exists; each unnamed `refreshData` has a refresh of its data source): use it in a patch that runs again on every sync. |
-| `replaceNode` | element, node | Build one flow node again from `node` (one node spec, as in a flow list) in the same place: one connector in, one out. Use it to update an existing node `set` cannot reach (an Assign's values). When the new node equals the old one, apply keeps the old one, so the edit can run on every sync. |
+| `replaceNode` | element, node | Change one flow node to `node` (one node spec, as in a flow list) in the same place: one connector in, one out; same kind and name: in place, key kept; else built again. Use it to update an existing node `set` cannot reach (an Assign's values). When the new node equals the old one (links included), apply keeps it, so the edit can run on every sync. |
 | `addExceptionHandler` | action, flow | Add a separate handler entry and path. Flow must start with exceptionHandler. |
 | `addWidgets` | screen, parent, area, index, widgets | Append by default. Parent is relative to screen/block; area defaults children. Index is zero-based. Without `parent`: a block's first Placeholder, else the screen's root (outside its layout block); name the layout's placeholder, such as `parent: "Layout/MainContent"`, to add inside it. |
 | `replaceWidgets` | at, area, widgets | Replaces all widgets inside the element at `at` (a screen, block, email, widget or placeholder path); that element stays. At a screen, that removes its layout block instance too (a warning says so): use the layout's placeholder path to keep the layout. Same widget spec as creation. Area as in addWidgets. |
@@ -952,7 +969,7 @@ Remove them with `delete`. Parts added by `addToAggregate` exist only at the end
 Group-level parts sit under a second CombineSources (for example `Q/CombineSources1/Filter[0]`); copy the path from `oml tree`.
 Deleting a filter, sort or group of a grouped aggregate can drop its source; oml refuses such a delete (the model
 removes the source without a validation error). A delete of internal structure (AddSource, CombineSources) is refused,
-and a delete the model fails on is a problem. Do these in Service Studio.
+and a delete the model fails on is a problem. Do these in Service Studio. A table column is one delete: a `HeaderCell` takes its `RowCell` (and the reverse); `changed` names both. Indexes after an inserted or removed widget shift: a later edit of the same spec by a path that now names another widget is refused with the widget's new path.
 
 ```json
 { "edits": [

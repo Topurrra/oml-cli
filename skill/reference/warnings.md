@@ -5,6 +5,7 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 ## Read the report
 
 - `newErrors`: not saved. `reopenNewErrors`: saved, do not install. Each of `newWarnings` is a defect: fix or explain it.
+- A sample with `count` is that many identical messages; `alsoAt` names more places.
 - `CustomObjectWarning` and `CustomObjectError` are generic plugin ids: look up the `message` (`oml doc warning security warning`).
 
 ## Data model
@@ -30,6 +31,9 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 | Id | Title | Cause | Fix |
 |---|---|---|---|
 | `ExpressionUnknownObject` | Invalid Expression | Name not in scope (renamed aggregate, wrong path, loop label). | Use final names and `<List>.Current`; check with `oml tree`. |
+| `InvalidVariable_UnknownObjInVar` | Invalid Variable | Assignment target unknown, or a call's output (read-only). | Assign to a variable; copy an output first: `Rec = Found.Record`. |
+| `ExpressionInvalidOptionalParameter` | Invalid Expression | A function misses a mandatory argument. | Pass the argument named. |
+| `ArgumentRequiredExpression` | Required Property Value | A mandatory input is empty (misspelled argument?). | Use the names `oml describe` shows. |
 | `ExpressionUnknownFunction` | Invalid Expression | Function does not exist. | No `Ceil`: `Trunc(x) + If(x > Trunc(x), 1, 0)`; `Round`, `Trunc` exist. Closest built-ins: `CurrDateTime()`, `CurrDate()`, `CurrTime()`. `GenerateGuid()` does not exist: use an extension or the Text module. See `oml doc logic-rules`; errors are `<Handler>.ExceptionMessage`. |
 | `ExpressionInvalidVariableType`, `ExpressionInvalidExpressionType` | Invalid Data Type | Value type does not fit. | Convert it; bind an Identifier with a Dropdown, not an Input. |
 | `ParserUnexpectedElement`, `ParserUnterminatedStringLiteral` | Invalid Expression | Syntax error, often text without quotes. | Write text as `"\"Text\""` in the spec. |

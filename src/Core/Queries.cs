@@ -183,6 +183,8 @@ partial class Builder
     {
         var evt = Reflect.Get(owner, "OnAfterFetch")
                   ?? throw new ModelError("onAfterFetch applies only to screen and block aggregates and data actions");
+        // None ("" or null): the aggregate runs no action after its fetch.
+        if (string.IsNullOrEmpty(handler)) { Set(evt, "Destination", null); return; }
         var screen = ((IObjectSignature)owner).Parent!;
         var target = Elements(Reflect.Get(screen, "ScreenActions")).FirstOrDefault(a => Model.NameOf(a) == handler)
                      ?? throw new ModelError($"onAfterFetch: no screen action '{handler}' in '{Model.NameOf(screen)}'");
@@ -227,10 +229,14 @@ partial class Builder
             {
                 var name = spec.GetProperty("dataSource").GetString();
                 var screen = ((IObjectSignature)action).Parent;
-                while (screen is not null && !Reflect.Has(screen, "CreateScreenAggregate")) screen = screen.Parent;
+                // A Traditional screen or block has no screen aggregates: its data sources are the queries of its Preparation.
+                while (screen is not null && !Reflect.Has(screen, "CreateScreenAggregate") && Reflect.Get(screen, "Preparation") is not IObjectSignature) screen = screen.Parent;
                 if (screen is null) throw new ModelError("refreshData requires an owning screen or block");
+                var preparation = Reflect.Get(screen, "Preparation") is IObjectSignature prep
+                    ? Elements(Reflect.Get(prep, "Nodes")).OfType<IObjectSignature>().Where(n => Reflect.Property(n, "AsDatabaseAggregate") is not null || n is OutSystems.Model.Logic.Nodes.ISQLNode)
+                    : [];
                 var sources = new[] { "ScreenAggregates", "DataActions" }.SelectMany(key =>
-                    Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>() : Enumerable.Empty<object>());
+                    Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>() : Enumerable.Empty<object>()).Concat(preparation);
                 Set(node, "DataSource", sources.SingleOrDefault(s => Model.NameOf(s) == name)
                     ?? throw new ModelError($"no data source '{name}' in owning screen '{Model.NameOf(screen)}'"));
             }));

@@ -81,6 +81,7 @@ failur: failure, failures
 fetch: fetch, fetched, fetches
 field: field, fields
 fil: file, files
+fill: fill, fills
 filter: filter, filtered, filters
 fix: fix, fixed
 flag: flag, flags
@@ -150,6 +151,7 @@ part: part, parts
 pass: pass, passed
 path: path, paths
 pattern: pattern, patterns
+plac: place, places
 placeholder: placeholder, placeholders
 point: point, points
 position: position, positions

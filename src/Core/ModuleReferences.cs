@@ -195,7 +195,7 @@ static class ModuleReferences
             var element = hits[0];
             if (consumer.References.SelectMany(Descendants).Any(e => Same(e, element))) { existing.Add(where); continue; }
             if (element is not (OutSystems.Model.Data.IEntitySignature or OutSystems.Model.Data.IStructureSignature or OutSystems.Model.Logic.IActionSignature))
-            { problems.Add($"{where}: a {element.GetInterface().Name.TrimStart('I').Replace("Signature", "")} cannot be copied from another module's reference (data and actions can); use the producer .oml"); continue; }
+            { problems.Add($"{where}: a {element.GetInterface().Name[(element.GetInterface().Name.StartsWith('I') ? 1 : 0)..].Replace("Signature", "")} cannot be copied from another module's reference (data and actions can); use the producer .oml"); continue; }
             wanted.Add((name, element));
         }
         if (wanted.Count == 0) return;

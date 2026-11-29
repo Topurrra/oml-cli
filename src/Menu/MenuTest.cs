@@ -146,9 +146,10 @@ internal static class MenuTest
                 Check(shown.Contains("Saved: checks.browser = off"), "the screen says it saved");
                 Edit("t:checks.browser Enter Esc Esc");
                 Check(ProjectConfig.Load(root).On("checks.browser"), "Enter toggles it back on");
-                Edit("t:Who Enter Esc Esc");
+                // "Who opens" picks the browser setting alone ("Who" also matches "whole" in apply.autoLayout, listed first).
+                Edit("t:Who Space t:opens Enter Esc Esc");
                 Check(ProjectConfig.Load(root).Get("browser") == "agent", "Enter cycles a choice");
-                Edit("t:Who Enter Esc Esc");
+                Edit("t:Who Space t:opens Enter Esc Esc");
                 Check(ProjectConfig.Load(root).Get("browser") == "oml", "a choice wraps around");
                 Edit("t:hooks.omlWrites Enter Esc Esc");
                 Check(shown.Contains("locked") && ProjectConfig.Load(root).On("hooks.omlWrites"), "a locked setting is refused");

@@ -129,8 +129,16 @@ sealed class SpecChecker
     {
         if (v.ValueKind != JsonValueKind.String) return;
         var parsed = Expressions.TryParse(v.GetString()!);
-        if (!parsed.Ok) Add(path, $"invalid expression: {parsed.Error?.Message}");
+        if (!parsed.Ok) { Add(path, $"invalid expression: {parsed.Error?.Message}"); return; }
+        // A list or record literal: Service Studio refuses it when it is set (ParserUnexpectedElement), in every place
+        // (an assignment, an argument of any action, ListAppend's Element and an entity action's Source included), so
+        // say so before.
+        if (Expressions.FirstLiteral(v.GetString()!) is { } literal)
+            literalsFound.Add((path, $"a {literal.Kind} literal ({(literal.Kind == "list" ? "[...]" : "{...}")}, at character {literal.Start + 1}) is refused by Service Studio (ParserUnexpectedElement): build a list with ListAppend{(literal.Kind == "record" ? ", a record by assigning its attributes" : "")}"));
     }
+
+    // List and record literals found (path, message): problems.
+    readonly List<(string path, string message)> literalsFound = new();
 
     static IEnumerable<(int i, JsonElement v)> ArrayItems(JsonElement spec, string key) =>
         spec.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array
@@ -154,8 +162,10 @@ sealed class SpecChecker
         using (doc)
         {
             checker.Record(doc.RootElement, SpecModel.Root, "", root: true);
+            foreach (var (path, message) in checker.literalsFound) checker.Add(path, message);
             checker.Lint(doc.RootElement, "");
             checker.Indexes(doc.RootElement);
+            if (checker.problems.Count == 0) checker.CallOutputs(doc.RootElement);
         }
         return checker.Problems;
     }
@@ -196,6 +206,84 @@ sealed class SpecChecker
                     Add($"entities[{i}].indexes[{j}]", $"'{cols[0].GetString()}' is a reference: the platform already indexes it, and a second index on it alone is refused (InvalidEntityIndex_DupIndexes). Remove this index, or add more attributes to it");
         }
     }
+
+    // Outputs of action calls that the spec itself can judge, so a check without --module catches them: an output
+    // name the called action does not have (GetSupplier gives Record, not Supplier), and an assignment to a call's
+    // output. Known outputs: the actions this spec defines, and the entity actions of the entities it defines.
+    void CallOutputs(JsonElement root)
+    {
+        var outputs = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in new[] { "serverActions", "clientActions", "serviceActions" })
+            foreach (var (_, action) in ArrayItems(root, key))
+                if (Text(action, "name") is { } name)
+                    outputs[name] = ArrayItems(action, "outputs").Select(o => Text(o.v, "name")).OfType<string>().ToArray();
+        foreach (var key in new[] { "entities", "staticEntities" })
+            foreach (var (_, entity) in ArrayItems(root, key))
+                if (Text(entity, "name") is { } e)
+                {
+                    outputs.TryAdd("Create" + e, ["Id"]); outputs.TryAdd("CreateOrUpdate" + e, ["Id"]);
+                    outputs.TryAdd("Get" + e, ["Record"]); outputs.TryAdd("Get" + e + "ForUpdate", ["Record"]);
+                    outputs.TryAdd("Update" + e, []); outputs.TryAdd("Delete" + e, []);
+                }
+        if (outputs.Count > 0) Flows(root, "", outputs);
+    }
+
+    static string? Text(JsonElement o, string key) =>
+        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    // Every "flow" array in the spec (actions, screen and block actions, data actions).
+    void Flows(JsonElement v, string path, Dictionary<string, string[]> outputs)
+    {
+        if (v.ValueKind == JsonValueKind.Array) { var i = 0; foreach (var e in v.EnumerateArray()) Flows(e, Item(path, i++), outputs); return; }
+        if (v.ValueKind != JsonValueKind.Object) return;
+        foreach (var p in v.EnumerateObject())
+            if (p.Name == "flow" && p.Value.ValueKind == JsonValueKind.Array) Flow(p.Value, Key(path, p.Name), outputs);
+            else Flows(p.Value, Key(path, p.Name), outputs);
+    }
+
+    static readonly HashSet<string> NotExpressions = new(StringComparer.OrdinalIgnoreCase) { "kind", "name", "next", "true", "false", "cycle", "action", "exception", "screen", "dataSource", "event", "type", "label", "comment", "text" };
+    static readonly System.Text.RegularExpressions.Regex TextLiteral = new("\"(?:[^\"]|\"\")*\"");
+    static readonly System.Text.RegularExpressions.Regex Member = new(@"(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)");
+
+    void Flow(JsonElement flow, string path, Dictionary<string, string[]> outputs)
+    {
+        var calls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // node name -> called action
+        foreach (var node in flow.EnumerateArray())
+            if (Text(node, "kind") == "execute" && Text(node, "name") is { } n && Text(node, "action") is { } a && outputs.ContainsKey(a.Split('.')[^1])) calls[n] = a.Split('.')[^1];
+        if (calls.Count == 0) return;
+        void Scan(string expression, string where)
+        {
+            foreach (System.Text.RegularExpressions.Match m in Member.Matches(TextLiteral.Replace(expression, "\"\"")))
+            {
+                if (!calls.TryGetValue(m.Groups[1].Value, out var action)) continue;
+                var have = outputs[action];
+                var wrong = m.Groups[2].Value;
+                if (have.Contains(wrong, StringComparer.OrdinalIgnoreCase)) continue;
+                Add(where, have.Length == 0 ? $"{m.Groups[1].Value} calls {action}, which has no outputs: '{m.Value}' does not exist"
+                    : $"{m.Groups[1].Value} calls {action}, whose output{(have.Length > 1 ? "s are" : " is")} {string.Join(", ", have)}: write {m.Groups[1].Value}.{have[0]}{(have.Length > 1 ? " (or another output)" : "")}, not {m.Value}");
+            }
+        }
+        var i = 0;
+        foreach (var node in flow.EnumerateArray())
+        {
+            var at = Item(path, i++);
+            if (node.ValueKind != JsonValueKind.Object) continue;
+            foreach (var p in node.EnumerateObject())
+            {
+                if (NotExpressions.Contains(p.Name)) continue;
+                if (p.Value.ValueKind == JsonValueKind.String) Scan(p.Value.GetString()!, Key(at, p.Name));
+                else if (p.Value.ValueKind == JsonValueKind.Object)
+                    foreach (var q in p.Value.EnumerateObject())
+                    {
+                        if (p.Name == "assign" && Member.Match(q.Name) is { Success: true } target && target.Index == 0 && calls.TryGetValue(target.Groups[1].Value, out var called))
+                            Add(Key(Key(at, p.Name), q.Name), $"'{q.Name}' is an output of the {called} call, and outputs of a call are read-only: assign to a local variable or to an output of this action");
+                        else if (p.Name == "assign") Scan(q.Name, Key(Key(at, p.Name), q.Name));
+                        if (q.Value.ValueKind == JsonValueKind.String) Scan(q.Value.GetString()!, Key(Key(at, p.Name), q.Name));
+                    }
+            }
+        }
+    }
+
 
     // ---- typed values ----
 

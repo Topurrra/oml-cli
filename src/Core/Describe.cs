@@ -168,9 +168,11 @@ static class Describe
         { var handler = Name(destination); Add("onClick", handler, "onClick=" + handler + (Args(click) is { Length: > 0 } args ? "(" + args + ")" : ""), source: click); }
         if (Reflect.Get(o, "OnChange") is { } change && Reflect.Get(change, "Destination") is { } changeHandler)
         { var handler = Name(changeHandler); Add("onChange", handler, "onChange=" + handler + (Args(change) is { Length: > 0 } changeArgs ? "(" + changeArgs + ")" : ""), source: change); }
-        foreach (var evt in List(o, "Events"))
+        // The model gives a widget's events and a block instance's handlers in no fixed order (another order on each load):
+        // sorted by event name, so the same module always prints the same text.
+        foreach (var evt in List(o, "Events").OrderBy(Name, StringComparer.Ordinal))
             if (Reflect.Get(evt, "Handler") is { } handler) { var eventName = Name(evt); var handlerName = Name(handler); Add(eventName, handlerName, eventName + "=" + handlerName); }
-        foreach (var h in List(o, "EventHandlers"))
+        foreach (var h in List(o, "EventHandlers").OrderBy(h => Name(Reflect.Get(h, "Event")), StringComparer.Ordinal))
             if (Reflect.Get(h, "Handler") is { } handler)
             { var eventName = Name(Reflect.Get(h, "Event")); var handlerName = Name(handler); Add(eventName, handlerName, "event " + eventName + "=" + handlerName + "(" + Args(h) + ")", "event", h); }
         return facts;

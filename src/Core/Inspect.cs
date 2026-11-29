@@ -50,8 +50,11 @@ static class Inspect
                 orderByAttribute = e.OrderByAttribute?.Name, isActiveAttribute = e.IsActiveAttribute?.Name, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
             staticEntities = Rows("staticEntities", h.Keep(m.Entities).Where(e => Reflect.Get(e, "EntityKind")?.ToString() == "Static")
                 .Cast<OutSystems.Model.Data.IStaticEntity>(), e => new { name = e.Name, @public = e.Public,
-                    records = e.Records.Select(r => new { identifier = r.Identifier,
-                        values = r.AttributeValues.ToDictionary(v => v.Attribute.Name, v => v.Value?.Text) }), lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
+                    // The model gives the records (and a record's values) in no fixed order, another on each load: records by
+                    // identifier, values in the entity's attribute order, so the same module always prints the same JSON.
+                    records = e.Records.OrderBy(r => r.Identifier, StringComparer.Ordinal).Select(r => new { identifier = r.Identifier,
+                        values = r.AttributeValues.OrderBy(v => e.Attributes.TakeWhile(a => a.Name != v.Attribute.Name).Count())
+                            .ToDictionary(v => v.Attribute.Name, v => v.Value?.Text) }), lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
             structures = Rows("structures", h.Keep(m.Structures), s => new { name = s.Name, @public = s.Public, attributes = s.Attributes.Select(Attr), lastModifiedBy = h.By(s), lastModifiedDate = h.On(s) }),
             serverActions = Rows("serverActions", h.Keep(m.ServerActions), Params),
             serviceActions = Rows("serviceActions", h.Keep(m.ServiceActions), Params),

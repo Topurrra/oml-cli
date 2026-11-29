@@ -121,6 +121,11 @@ static class Reflect
             case JsonValueKind.Number when target == typeof(decimal): return value.GetDecimal();
             case JsonValueKind.Number when target == typeof(double): return value.GetDouble();
             case JsonValueKind.Number when target == typeof(float): return value.GetSingle();
+            // A flag as text ("False": the view writes flags as text), and "" for a number the model may leave unset: no value.
+            case JsonValueKind.String when target == typeof(bool) && bool.TryParse(value.GetString(), out var flag): return flag;
+            case JsonValueKind.String when value.GetString() == "" && Nullable.GetUnderlyingType(type) is not null: return null;
+            // "" for an element (an Image's image): none.
+            case JsonValueKind.String when value.GetString() == "" && target.IsInterface && !typeof(OutSystems.Model.IExpression).IsAssignableFrom(target): return null;
             case JsonValueKind.String when target == typeof(string): return value.GetString();
             case JsonValueKind.String when target == typeof(DateTime):
                 return DateTime.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d
@@ -162,6 +167,38 @@ static class Reflect
     /// stage; expressions are applied last, after every node, variable and parameter exists (skill §9.2).
     public static (Stage stage, Action apply) Plan(IESpace m, object o, string key, JsonElement value)
     {
+        var (stage, apply) = PlanOne(m, o, key, value);
+        // Setting Width puts Margin Left back to Adaptive in the model: the width alone changes.
+        if (key.Equals("width", StringComparison.OrdinalIgnoreCase) && Property(o, "MarginLeft", writable: true) is { PropertyType: var type } margin && type == typeof(string))
+            return (stage, () =>
+            {
+                var before = margin.GetValue(o);
+                apply();
+                if (!Equals(margin.GetValue(o), before)) margin.SetValue(o, before);
+            });
+        return (stage, apply);
+    }
+
+    static (Stage stage, Action apply) PlanOne(IESpace m, object o, string key, JsonElement value)
+    {
+        // An Image's own Type: the spec writes it as imageType ("type" is the widget's type there).
+        if (key == "imageType" && Property(o, "Type", writable: true) is not null) key = "Type";
+        // A Traditional Input's own Type: written as inputType, as a Reactive Input's Input Type is.
+        if (key == "inputType" && Property(o, "InputType", writable: true) is null && Property(o, "Type", writable: true) is not null) key = "Type";
+        // A widget's inline style: export and the view call Custom Style inlineStyle.
+        if (key == "inlineStyle" && Property(o, "CustomStyle", writable: true) is not null) key = "CustomStyle";
+        // A Traditional widget's style is its Style Classes, plain text: the view's text literal ("main-content") without quotes.
+        if (key == "style" && Property(o, "StyleClasses", writable: true) is { PropertyType: var classesType } && classesType == typeof(string) && value.ValueKind == JsonValueKind.String)
+        {
+            var classes = value.GetString()!;
+            if (classes.Length >= 2 && classes[0] == '"' && classes[^1] == '"') classes = classes[1..^1].Replace("\"\"", "\"");
+            return PlanOne(m, o, "StyleClasses", JsonSerializer.SerializeToElement(classes));
+        }
+        // A Traditional Link's or Button's method (Submit, Ajax Submit, Navigate) is on its On Click event.
+        if (key == "method" && Property(o, "Method", writable: true) is null && Get(o, "OnClick") is { } click && click is not string) return PlanOne(m, click, key, value);
+        // A Traditional list or record widget's source: Source Record List, or Source Record.
+        if (key == "source" && Property(o, "Source", writable: true) is null && !Has(o, "SetSource"))
+            key = Has(o, "SetSourceRecordList") || Property(o, "SourceRecordList", writable: true) is not null ? "sourceRecordList" : Has(o, "SetSourceRecord") || Property(o, "SourceRecord", writable: true) is not null ? "sourceRecord" : key;
         if (History.IsField(key)) throw new ModelError("history fields are written by Service Studio; oml does not change them");
         // A per-field record mapping has one thing to set: the expression that fills the field.
         if (FieldMappings.Is(o))
@@ -242,7 +279,7 @@ static class Refs
             && !m.UserExceptions.Any(e => e.Name == name)
             && Reflect.Get(m, name) is { } system && wanted.IsInstanceOfType(system)) return system;
         return Pick(m, name,
-            wanted == typeof(IObjectSignature) ? "action or element" : wanted.Name.TrimStart('I').Replace("Signature", ""),
+            wanted == typeof(IObjectSignature) ? "action or element" : (wanted.Name.StartsWith('I') ? wanted.Name[1..] : wanted.Name).Replace("Signature", ""),   // IImage: Image, not mage
             All(m).Where(c => wanted.IsInstanceOfType(c.element)).ToList(),
             () => RestModel.FindAction(m, name, wanted))!;
     }

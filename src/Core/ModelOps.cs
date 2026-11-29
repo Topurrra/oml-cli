@@ -271,6 +271,15 @@ partial class Builder
     {
         var holder = Ancestors(widget).FirstOrDefault(o => o is OutSystems.Model.UI.IScreenSignature || Inspect.IsBlock(o) || o is OutSystems.Model.UI.IEmail)
             ?? throw new ModelError($"{evt}: the widget is not in a screen, block or email");
+        // "" takes the handler out (no destination); its arguments go with it.
+        if (value.ValueKind == JsonValueKind.String && value.GetString() == "")
+        {
+            var gone = Reflect.Get(widget, evt) ?? throw new ModelError($"no event '{evt}'");
+            if (Reflect.Get(gone, "Arguments") is System.Collections.IEnumerable had)
+                foreach (var arg in had.Cast<object>().ToList()) Reflect.Call(arg, "Delete");
+            (Reflect.Property(gone, "Destination", writable: true) ?? throw new ModelError($"{evt}: its handler cannot be taken out on this build")).SetValue(gone, null);
+            return;
+        }
         var actions = Elements(Reflect.Get(holder, "ScreenActions")).Where(x => Model.NameOf(x) is not null).GroupBy(x => Model.NameOf(x)!).ToDictionary(g => g.Key, g => g.First());
         var target = value.ValueKind == JsonValueKind.String ? value.GetString()!
             : (value.TryGetProperty("destination", out var d) ? d : value.TryGetProperty("action", out var a) ? a : default).ValueKind == JsonValueKind.String

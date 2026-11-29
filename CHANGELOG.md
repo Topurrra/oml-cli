@@ -2,6 +2,95 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.2.2
+
+Flows drawn the way developers draw them, and bug fixes found during the 3.0.0 work: flow edits that failed or changed
+the wrong thing, Traditional Web specs that built something else, a spec check that passed what apply refuses, a stale
+module read, and output that changed from one run to the next.
+
+### Changed
+
+- **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
+  straight down; at an If, the branch that ends or rejoins soon goes right on the If's own row; a loop's body sits right
+  of its For Each; an exception handler sits right of the main flow; positions are on Service Studio's snap grid, with
+  the flow's own row and column steps when it has them. Against those 100 flows, laid out with `tidyFlows`, the mean
+  distance of a node from the human drawing fell from a median of 10.3 grid steps (p90 25.0) to 0.8 (p90 4.5), and no
+  connector runs through a node.
+- **An edit keeps the developer's drawing.** `apply` lays out a flow whole only when it is new or `tidyFlows` names it.
+  Nodes an edit adds take the place of the statement after them, and only the rows below move down; a removed node leaves
+  its gap; nothing above moves. Before, every flow an apply changed was laid out again from scratch.
+  `{ "tidyFlows": ["*"] }` lays out every flow of a module in the new style (all 497 flows of a large real module in about 7 s, saved with no new errors).
+- **Big switches are drawn as a figure.** A Switch of 3 or more cases whose branches are straight runs: inside a For
+  Each, with every case returning to the loop, the cases open as a fan between the Switch and the For Each, so no line
+  from the Switch crosses a line back to the loop (a 5-case import loop: 0 crossings, against 6 before); without a loop,
+  with every case ending in its own End, it is a comb: the Switch on the middle row at the left, one straight row per
+  case. Smaller switches keep the usual drawing.
+- **The same flow is always drawn the same way.** The layout took the nodes in the order the model lists them, which
+  changes from one load to the next, so laying out the same flow twice could give two drawings.
+
+### Fixed
+
+- **An `End` in inserted nodes gets an End node of its own.** `insertNodes` and `replaceNode` joined an explicit `End`
+  to the flow's End, which may also end a loop or the path around it ("Ambiguous paths to End"). An End that nothing
+  reaches after an insert is removed (the model refuses one).
+- **A `download` node ends its path**, as a raise or a navigate does, in flows and in `oml migrate`.
+- **`replaceNode` of an Ajax Refresh** sets its widget in place; an unknown widget is refused with the named widgets it
+  can refresh, and an edit whose value was refused is never reported `already as in the spec`.
+- **A node without a name of its own can be linked by its path** (`ForEach[1]`) in `next`, `true`, `false`, `cycle`
+  and `after`, and an edit that names its label is told the path to write. Three specs of the held-out tests that were
+  refused with "no node named 'ForEach[0]'" now save. `replaceNode` of such a node changes it in place.
+- **A later edit by a path an earlier edit moved is refused** with the widget's new path. After a delete or an insert in
+  the same spec, a path such as `Screen/Container[2]` named another widget and the edit changed that one.
+- **`set` on a block instance's `Argument[n]`** is refused with the `setArgs` edit to use: the index is the model's
+  order, which describe does not show, so a guess saved on another input.
+- **A setting on an element that does not carry it is refused, naming the one that does:** a local's or input's
+  `length`, a local's `mandatory` (the widget bound to it), a variable's `label`, a widget's `default` (its variable's).
+- **An argument for an input the callee lacks** names the callee and its inputs (it said only "no parameter").
+- **`""` takes a handler or an attribute out:** a widget event (with its arguments), a block instance event, an
+  aggregate's `onAfterFetch`, an HTML attribute. It was refused as a missing screen action.
+- **A TextArea keeps the name the spec gives it**; binding its variable renamed it `TextArea_<variable>`.
+- **Traditional Web:** `inputType`, `style`, `method` and `source` reach the widget's own properties (Input Type, Style
+  Classes as plain text without the expression quotes, the On Click event's method, Source Record List or Source
+  Record); `imageType` and `inlineStyle` work too; a `Dropdown` builds a Combo Box; a block instance's `events` are built,
+  with its On Notify as `"Notify"`; new widgets get no Margin Left gutter, and a new Button is the screen's default only
+  with `isDefault`; `refreshData` of a Preparation aggregate builds, and `oml export` reads it (such flows were listed
+  as not complete).
+- **`set` of `width` keeps the widget's Margin Left** (the model put it back to Adaptive). A flag given as text
+  (`"False"`) and `""` for a number or an element that may be unset are taken.
+- **`oml spec check` without `--module` flags what apply refuses:** an output name the called action does not have
+  (`GetSupplier` gives `Record`), an assignment to a call's output, and a list or record literal (`[1, 2]`, `{...}`),
+  which Service Studio refuses on apply. A green check says that names from the module need `--module`.
+- **`oml spec check --module` shows the new warnings apply would report** (`warnings`, with apply's hint); the check
+  stays ok.
+- **`oml batch` and `oml mcp` never read a stale module:** a file replaced by other bytes of the same length, with its
+  old write time put back, was answered from the module loaded before. A cache hit is now checked by the file's SHA-256.
+- **The same module always prints the same output:** `describe` gave a block instance's events, and `inspect` a static
+  entity's records and their values, in another order on each load. They are sorted now (events by name, records by
+  identifier, values in attribute order).
+- **The apply report groups identical validation messages:** one sample with `count` and `alsoAt`.
+- **A failed apply no longer lists `existing`:** nothing was saved, so an attribute it would have added looked like a
+  change that did nothing.
+- **An existing staged output is replaced** when oml wrote it from the same module, nobody changed it since, and nothing
+  was staged from it (`changed` says so); any other existing file is refused as before, now with a free path to use.
+- **A green apply without an author** no longer says to apply again: the next apply writes the author.
+- **`oml code`:** an oml command that exits with a problem gives the program its whole JSON report as data, instead of
+  an error cut at 1,000 characters.
+- **`oml export` of an action** writes its `description`.
+- **Messages** name an Image element `Image` (they said `mage`).
+- **Reference:** `oml spec locals` (also `inputs`, `outputs`) opens a new "Variables" section instead of the whole data
+  model; the entity actions' outputs (`GetOrder.Record`, `CreateOrder.Id`) are in the spec reference; `oml doc warning`
+  has fix text for `InvalidVariable_UnknownObjInVar`, `ExpressionInvalidOptionalParameter` and
+  `ArgumentRequiredExpression`; SQL `outputs` fill a structure by position (validation does not catch a wrong order).
+
+### Development
+
+- `tests/regress.ps1 -Only <unit>[,<unit>...]` runs the named units and the units they wait for; `-Warm` runs them
+  through warm workers (the full suite in about 5 minutes instead of 14, one unit in seconds). Neither, nor `-Smoke`,
+  records a run for `release.ps1`; the release gate is the default cold run. See CONTRIBUTING.md.
+- Three checks no longer fail by chance: the flow-layout self-test seeded a drawing in the model's random node order,
+  the menu test's filter `Who` also matched "whole" in another setting, and the Studio check's mock could lose its port
+  to another process between choosing it and starting (it now tries fresh ports, up to 5 times).
+
 ## 2.2.1
 
 Bug fixes only: edits that changed the wrong element, did nothing, changed more than the spec said or were refused, and

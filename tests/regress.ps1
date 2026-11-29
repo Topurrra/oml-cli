@@ -20,7 +20,16 @@
 # releases only a commit with that record. Most of the time is Service Studio's start-up (about 1.5 s per model command).
 # To add a check: see CONTRIBUTING.md ("Adding a regression check").
 # -Smoke runs only the quick units (see $smokeUnits below), including the real applications of corpus-check.
-param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke)
+# -Only <unit>[,<unit>...] runs just those units plus, transitively, the units their -After lists wait for (edits-check also runs
+#   logic.json and edits.json). For the edit-test loop while you work on one thing; an unknown name stops with the closest names.
+# -Warm is the fast development run: units use warm workers (OML_WARM=1; a model command then costs ~0.1 s instead of ~2.4 s)
+#   except the units of $coldUnits, which test the behaviour of a fresh process. The pool is the default of 2 workers: a command
+#   that finds both busy runs cold. -WarmWorkers N (1 to 8) raises it for the run (see Enable-WarmPool; about 14% faster on a
+#   warm-heavy subset, but it breaks six units that assume no project config above their folders). Workers of this build are
+#   stopped at the end.
+# -Only and -Warm are never the release gate: a run with either (or -Smoke) never writes regress-passed.json. Only the default
+#   run (every unit, all cold) is recorded for release.ps1.
+param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0)
 $ErrorActionPreference = "Stop"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $tests = $PSScriptRoot
@@ -40,6 +49,25 @@ $env:OML_LOG = '0' # the suite must not write to a person's usage log (it is on 
 # (A hidden variable, not the project config: the units run in the repository and in tmp, where no config may change a
 # person's own use of oml.)
 $env:OML_WARM = '0'
+# -Warm -WarmWorkers N: the pool size is a project setting read from the folder the oml command runs in (src/Warm/WarmPool.cs reads
+# performance.warmWorkers through ProjectConfig.Load(null), nearest .oml/oml-config.json upwards from the current folder).
+# Every unit runs from the repository root or from tmp\<unit> below it, so a config in the repository root sets the pool for
+# the whole suite. It is written only when the repository has none, and removed at the end of the run. Cost: every unit's work
+# folder is below the repository, so they all see it; warm-check, log-check, doctor-check, hooks-check, menu-check and
+# dashboard-check assume "no project config above my folder" and fail with it. That is why the default is 0 (no file).
+$warmConfigFile = $null; $warmConfigDirMade = $false
+function Enable-WarmPool([string]$repoRoot) {
+  if ($WarmWorkers -lt 1) { return }   # -WarmWorkers 0: leave the pool at its default of 2, write no config
+  $dir = Join-Path $repoRoot '.oml'; $file = Join-Path $dir 'oml-config.json'
+  if (Test-Path -LiteralPath $file) { Write-Host "warm: $file exists and is used as it is (pool size is its performance.warmWorkers, default 2)"; return }
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory $dir | Out-Null; $script:warmConfigDirMade = $true }
+  Set-Content -LiteralPath $file -Value ("{ `"performance`": { `"warmWorkers`": $WarmWorkers } }")
+  $script:warmConfigFile = $file
+}
+function Disable-WarmPool {
+  if ($script:warmConfigFile) { Remove-Item -LiteralPath $script:warmConfigFile -Force -ErrorAction SilentlyContinue; $script:warmConfigFile = $null }
+  if ($script:warmConfigDirMade) { $d = Join-Path $repo '.oml'; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }; $script:warmConfigDirMade = $false }
+}
 # The tests set OML_SERVER_* themselves (a local mock server, made-up logins). oml would otherwise fill a missing one from
 # the person's Windows user variables, and a test that clears them on purpose would log in to their real server.
 $env:OML_SERVER_USER_VARIABLES = '0'
@@ -51,6 +79,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed; nothing was tested.' }
 function TreeState { $c = (& git -C $repo rev-parse HEAD 2>$null); $d = @(& git -C $repo status --porcelain --untracked-files=no 2>$null); [pscustomobject]@{ Commit = $c; Clean = ($LASTEXITCODE -eq 0 -and $d.Count -eq 0) } }
 $startState = TreeState
 $fail = 0
+if ($Smoke -and $Only) { throw '-Smoke and -Only cannot be combined: -Only names its own units.' }
 
 # --- Setup: the blank modules every unit starts from. ---
 & $oml new (Join-Path $base "r0.oml") --name Reg --kind CrossDevice | Out-Null
@@ -90,8 +119,9 @@ function Check-Case($fixture, $source) {
 
 # --- What runs in each unit's process. ---
 $runner = {
-  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish)
+  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm)
   $ErrorActionPreference = 'Stop'
+  $env:OML_WARM = if ($warm) { '1' } else { '0' }
   Set-Location (Split-Path $tests -Parent)
   . (Join-Path $tests 'lib.ps1')
   Remove-TestFolder $work
@@ -279,6 +309,10 @@ Unit 'run-check' {
 Unit 'batch-check' {
   try { & (Join-Path $tests 'batch-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL batch checks: $_" }
+}
+Unit 'traditional-check' {
+  try { & (Join-Path $tests 'traditional-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL Traditional Web checks: $_" }
 }
 Unit 'inplace-check' {
   try { & (Join-Path $tests 'inplace-check.ps1') -Oml $oml -Tmp $tmp }
@@ -495,6 +529,10 @@ Unit 'selftest' -Group selftest {
   & $oml selftest | ConvertFrom-Json | ForEach-Object { if (-not $_.passed) { $global:fail++; Write-Host "FAIL selftest"; Write-Host ($_ | ConvertTo-Json -Depth 8) } else { Write-Host "ok   selftest" } }
 }
 
+# --- -Warm: units that stay cold because they test a fresh process (found by running every unit warm: see the reasons). ---
+$coldUnits = @(
+  'timings-check'   # reports the phases of a fresh process (startup, serviceStudioInit, load); a warm worker has no such phases
+)
 # --- Smoke tier: -Smoke keeps only the quick units. The fixtures (tmp\base) are built once above, as for the full run. ---
 # Chosen for speed and breadth: text and parser checks, the spec and doc tooling, hooks, the usage log, encoding, and a few apply fixtures.
 $smokeUnits = 'improvements-check', 'corpus-check', 'map-check', 'scenarios-check', 'logic.json', 'service.json', 'web.json', 'datamodel.json', 'edits.json', 'edits-check', 'names-check', 'validate-check', 'parsers-check', 'encoding-check',
@@ -506,6 +544,29 @@ if ($Smoke) {
   $missing = @($units | ForEach-Object { $_.After } | Where-Object { $_ } | Where-Object { $a = $_; -not ($units | Where-Object { $_.Name -eq $a }) } | Select-Object -Unique)
   if ($missing) { throw "-Smoke units wait for units that are not in the smoke tier: $($missing -join ', ')" }
   Write-Host ("smoke tier: {0} of the units" -f $units.Count)
+}
+# --- -Only: the named units and, transitively, the units their -After lists wait for. ---
+function Get-Distance([string]$a, [string]$b) {
+  $d = New-Object 'int[,]' ($a.Length + 1), ($b.Length + 1)
+  for ($i = 0; $i -le $a.Length; $i++) { $d[$i, 0] = $i }; for ($j = 0; $j -le $b.Length; $j++) { $d[0, $j] = $j }
+  for ($i = 1; $i -le $a.Length; $i++) { for ($j = 1; $j -le $b.Length; $j++) {
+    $d[$i, $j] = [math]::Min([math]::Min($d[($i - 1), $j] + 1, $d[$i, ($j - 1)] + 1), $d[($i - 1), ($j - 1)] + $(if ($a[$i - 1] -eq $b[$j - 1]) { 0 } else { 1 })) } }
+  return $d[$a.Length, $b.Length]
+}
+if ($Only) {
+  $names = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  $bad = @($names | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
+  if ($bad) {
+    foreach ($b in $bad) {
+      $near = @($units | ForEach-Object Name | Sort-Object { $n = $_; if ($n -like "*$b*" -or $b -like "*$n*") { -1 } else { Get-Distance $b $n } } | Select-Object -First 4)
+      Write-Host "unknown unit '$b'. Closest: $($near -join ', ')"
+    }
+    exit 2
+  }
+  $want = [System.Collections.Generic.HashSet[string]]::new([string[]]$names); $queue = [System.Collections.Generic.Queue[string]]::new([string[]]$names)
+  while ($queue.Count) { $n = $queue.Dequeue(); foreach ($a in @($units | Where-Object { $_.Name -eq $n } | ForEach-Object { $_.After })) { if ($a -and $want.Add($a)) { $queue.Enqueue($a) } } }
+  $units = [System.Collections.Generic.List[object]]@($units | Where-Object { $want.Contains($_.Name) })
+  Write-Host ("only: {0} ({1} units with what they wait for)" -f ($names -join ', '), $units.Count)
 }
 # --- Scheduler. ---
 $done = @{}
@@ -522,8 +583,10 @@ function Flush-Output {
 $timesFile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-times.json'
 $lastTimes = @{}
 try { (Get-Content -Raw $timesFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $lastTimes[$_.Name] = [double]$_.Value } } catch { }
+if ($Warm) { Enable-WarmPool $repo; Write-Host "warm run: units use warm workers except $($coldUnits.Count) cold ones; this run is never recorded for a release" }
 $order = @($units | Sort-Object @{ Expression = { if ($lastTimes.ContainsKey($_.Name)) { $lastTimes[$_.Name] } else { 1000 } }; Descending = $true })
 $running = @{}
+try {
 while ($true) {
   while ($running.Count -lt $Throttle) {
     $busy = @{}; foreach ($r in $running.Values) { if ($r.Group) { $busy[$r.Group] = 1 + [int]$busy[$r.Group] } }
@@ -531,7 +594,7 @@ while ($true) {
       (-not $_.Group -or [int]$busy[$_.Group] -lt $groupLimit[$_.Group]) } | Select-Object -First 1
     if (-not $u) { break }
     $u.Started = $true
-    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish
+    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name)
     $running[$u.Job.Id] = $u
   }
   if ($running.Count -eq 0) { break }
@@ -547,21 +610,22 @@ while ($true) {
   }
   Flush-Output
 }
+} finally { Disable-WarmPool }
 # No warm worker of this build may outlive the suite (warm-check stops its own; this covers an interrupted unit).
 & $oml warm stop | Out-Null
 foreach ($u in @($units | Where-Object { -not $_.Started })) {
   $fail++
   $done[$u.Name] = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): never started, waiting for $($u.After -join ', ')"; Seconds = 0 }
 }
-if (-not $Smoke -and $fail -eq 0) {
+if (-not $Smoke -and -not $Only -and -not $Warm -and $fail -eq 0) {
   $endState = TreeState
   $record = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-passed.json'
   if ($startState.Clean -and $endState.Clean -and $startState.Commit -eq $endState.Commit) {
     try { New-Item -ItemType Directory -Force (Split-Path $record) | Out-Null; [ordered]@{ commit = $endState.Commit; at = (Get-Date).ToString('o'); seconds = [int]$watch.Elapsed.TotalSeconds } | ConvertTo-Json | Set-Content $record; Write-Host "full suite passed on $($endState.Commit.Substring(0, 7)): recorded for release.ps1" } catch { }
   } else { Write-Host 'full suite passed, but the tree had uncommitted changes (or the commit changed): not recorded for a release' }
 }
-if (-not $Smoke) {
+if (-not $Smoke -and -not $Only -and -not $Warm) {
   try { New-Item -ItemType Directory -Force (Split-Path $timesFile) | Out-Null; $t = [ordered]@{}; foreach ($k in $done.Keys) { $t[$k] = [math]::Round($done[$k].Seconds, 1) }; $t | ConvertTo-Json | Set-Content $timesFile } catch { }
 }Flush-Output
-Write-Host ("{0}total {1:N0}s ({2:N1} min), {3} failures" -f $(if ($Smoke) { 'smoke tier: ' } else { '' }), $watch.Elapsed.TotalSeconds, $watch.Elapsed.TotalMinutes, $fail)
+Write-Host ("{0}total {1:N0}s ({2:N1} min), {3} failures" -f $(if ($Smoke) { 'smoke tier: ' } elseif ($Only) { 'only: ' } elseif ($Warm) { 'warm: ' } else { '' }), $watch.Elapsed.TotalSeconds, $watch.Elapsed.TotalMinutes, $fail)
 exit $fail

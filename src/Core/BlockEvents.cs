@@ -51,6 +51,25 @@ partial class Builder
         Reflect.Property(node, "Event", writable: true)!.SetValue(node, evt);
     }
 
+    // A Traditional block instance's On Notify: "Handler", { "action": "Handler", "args": { ... } }, or "" (none).
+    void OnNotify(object widget, JsonElement value, string where, Dictionary<string, object> screenActions)
+    {
+        var onNotify = Reflect.Get(widget, "OnNotify") ?? throw new ModelError("this block instance has no On Notify on this build");
+        var destination = Reflect.Property(onNotify, "Destination", writable: true) ?? throw new ModelError("On Notify has no settable destination on this build");
+        if (value.ValueKind == JsonValueKind.String && value.GetString() == "") { destination.SetValue(onNotify, null); return; }
+        var (actionName, args) = value.ValueKind switch
+        {
+            JsonValueKind.String => (value.GetString()!, (JsonElement?)null),
+            JsonValueKind.Object when value.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String
+                => (a.GetString()!, value.TryGetProperty("args", out var given) ? given : (JsonElement?)null),
+            _ => throw new ModelError("a handler is a screen action name, or { \"action\": \"<screen action>\", \"args\": { ... } }"),
+        };
+        var action = screenActions.GetValueOrDefault(actionName)
+            ?? throw new ModelError($"no screen action '{actionName}' in this screen or block; On Notify runs one of its screen actions");
+        destination.SetValue(onNotify, action);
+        if (args is { ValueKind: JsonValueKind.Object } explicitArgs) Defer(widget, ($"{where}.events.Notify.args", () => Arguments(onNotify, explicitArgs)));
+    }
+
     // "events": { "OnSelect": "Handler" } or { "OnSelect": { "action": "Handler", "args": { "Id": "Id" } } } on a block instance.
     // A handler input with no arg gets the event input of the same name. Mandatory events must be handled.
     void BlockInstanceEvents(object widget, JsonElement w, string where, Dictionary<string, object> screenActions)
@@ -65,8 +84,21 @@ partial class Builder
             if (events.ValueKind != JsonValueKind.Object) throw new ModelError("events must be an object: { \"<Event>\": \"<screen action>\" }");
             foreach (var e in events.EnumerateObject()) Try($"{where}.events.{e.Name}", () =>
             {
+                // A Traditional block instance's On Notify: the block's one event, raised with NotifyWidget (a system event,
+                // not one of the block's events).
+                if (e.Name == "Notify" && !handlers.Any(h => Model.NameOf(Reflect.Get(h, "Event")!) == e.Name) && Reflect.Property(widget, "OnNotify") is not null)
+                {
+                    OnNotify(widget, e.Value, where, screenActions);
+                    return;
+                }
                 var handler = handlers.FirstOrDefault(h => Model.NameOf(Reflect.Get(h, "Event")!) == e.Name)
                     ?? throw new ModelError($"no event '{e.Name}' ({Known()})");
+                // "" takes the handler off (an edit; the mandatory check below still applies).
+                if (e.Value.ValueKind == JsonValueKind.String && e.Value.GetString() == "")
+                {
+                    Reflect.Property(handler, "Handler", writable: true)!.SetValue(handler, null);
+                    return;
+                }
                 var (actionName, args) = e.Value.ValueKind switch
                 {
                     JsonValueKind.String => (e.Value.GetString()!, (JsonElement?)null),

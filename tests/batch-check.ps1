@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'batch'
+$env:OML_STAGED_DIR = Join-Path $Tmp 'staged-records'
 try {
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 function Hash($path) { (Get-FileHash $path -Algorithm SHA256).Hash }
@@ -53,12 +54,16 @@ $none = Oml-Json @('apply', '--batch', (Join-Path $dir 'no-source.json'))
 Require ($none.Code -eq 1 -and $none.Json.summary.saved -eq 1 -and $none.Json.items[1].error) "batch: a missing source: exit $($none.Code)"
 Write-Host 'ok   batch apply: a failing item is recorded and the rest are saved'
 
-# 3. An existing staged file is never overwritten (same refusal as a single apply).
-$keep = Join-Path $dir 'out/A1.oml'; $before = Hash $keep
-Write-Index 'exists.json' @((Item 'A' 'out/A1.oml'), (Item 'B' 'out/B4.oml'))
+# 3. An existing staged file (same rule as a single apply): one oml wrote from the same source and nobody changed is
+# replaced; one oml did not write is refused, unchanged, with a free path.
+$keep = Join-Path $dir 'out/A1.oml'
+$foreign = Join-Path $dir 'out/A6.oml'; Copy-Item (Join-Path $dir 'A.oml') $foreign; $before = Hash $foreign
+Write-Index 'exists.json' @((Item 'A' 'out/A1.oml'), (Item 'A' 'out/A6.oml'), (Item 'B' 'out/B4.oml'))
 $ex = Oml-Json @('apply', '--batch', (Join-Path $dir 'exists.json'))
-Require ($ex.Code -eq 1 -and $ex.Json.items[0].error -match 'already exists' -and $ex.Json.items[1].saved -eq $true -and (Hash $keep) -eq $before) 'batch: an existing staged file was touched or not refused'
-Write-Host 'ok   batch apply: an existing staged file is refused and unchanged'
+Require ($ex.Code -eq 1 -and $ex.Json.items[0].saved -eq $true -and (@($ex.Json.items[0].changed) -join ' ') -match 'replaced .*A1\.oml \(a staged output of this module\)') "batch: an unchanged staged output of the same source was not replaced: $($ex.Json.items[0] | ConvertTo-Json -Depth 4 -Compress)"
+Require ($ex.Json.items[1].error -match 'already exists' -and $ex.Json.items[1].error -match 'oml did not write it' -and $ex.Json.items[1].error -match 'A6-2\.oml' -and (Hash $foreign) -eq $before) "batch: a file oml did not write was touched or not refused: $($ex.Json.items[1] | ConvertTo-Json -Depth 4 -Compress)"
+Require ($ex.Json.items[2].saved -eq $true -and (Test-Path $keep)) 'batch: the item after a refused one was not saved'
+Write-Host 'ok   batch apply: an unchanged staged output of the same source is replaced; a file oml did not write is refused and unchanged'
 
 # 4. A bad index is exit 2 and writes nothing.
 Set-Content (Join-Path $dir 'broken.json') '{ "items": [ ' -Encoding utf8
@@ -125,4 +130,4 @@ Write-Host 'ok   batch install: a failed write stops the batch, the rest are ski
 $one = Oml-Json @('install', (Join-Path $dir 'out/A1.oml'), (Join-Path $dir 'TX.oml'))
 Require ($one.Code -eq 0 -and $one.Json.installed -eq (Join-Path $dir 'TX.oml') -and $one.Json.backup -and $null -eq $one.Json.items) 'install: single form changed'
 Write-Host 'ok   batch: single install unchanged'
-} finally { Remove-TestWorkFolder $Tmp }
+} finally { Remove-Item env:OML_STAGED_DIR -ErrorAction SilentlyContinue; Remove-TestWorkFolder $Tmp }

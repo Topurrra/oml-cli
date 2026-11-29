@@ -39,7 +39,13 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         foreach (var (index, before, made) in replacements)
         {
             var now = made();
-            if (now.Count > 0 && now.All(w => !w.WasDeleted) && ReviewModel.Fingerprint(m, now) == before) Unchanged.Add(index);
+            // Not when its Ajax Refresh widget was not found: the node is unchanged, and the problem must be reported.
+            // Nor when a value of the node was refused (an argument for an input the called action does not have: the
+            // problem of its deferred step, labelled edit[i]/<node>.<key>): the node is unchanged only because that value
+            // failed, and the retry without the edit would drop the refusal (the apply then ends in a verify difference).
+            // A problem of the edit itself (edit[i]: ...) is not one: the retry without the edit is what clears it.
+            if (now.Count > 0 && now.All(w => !w.WasDeleted) && ReviewModel.Fingerprint(m, now) == before
+                && !widgetMissing.Contains(index) && !problems.Any(p => p.StartsWith($"edit[{index}]/", StringComparison.Ordinal))) Unchanged.Add(index);
         }
     }
 
@@ -178,6 +184,21 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         .Where(t => t.IsInterface && t.Namespace == "OutSystems.Model.Logic.Nodes" && t.Name.StartsWith("I") && t.Name.EndsWith("Node"))
         .Select(t => char.ToLowerInvariant(t.Name[1]) + t.Name[2..^4]).Where(k => k.Length > 0).Append("triggerEvent").Distinct();
 
+    // A node of this action by its path (ForEach[1], or Action/ForEach[1]): how a node without a name of its own is linked.
+    internal static object? NodeAtPath(object action, string path)
+    {
+        if (!path.Contains('[')) return null;
+        try
+        {
+            var owner = Model.NameOf(action);
+            var inner = owner is not null && path.StartsWith(owner + "/", StringComparison.Ordinal) ? path[(owner.Length + 1)..] : path;
+            if (inner.Contains(':') && inner.Contains('/')) inner = inner[(inner.IndexOf('/') + 1)..];
+            return action is IObjectSignature owned && ElementPaths.Resolve(owned, inner) is OutSystems.Model.Logic.Nodes.IActionNode node
+                && ((System.Collections.IEnumerable)Reflect.Get(action, "Nodes")!).Cast<object>().Contains(node) ? node : null;
+        }
+        catch (ModelError) { return null; }
+    }
+
     void Flow(object action, List<JsonElement> spec, string label, object? after = null, string connector = "Target", object? successor = null, bool connectEntry = true)
     {
         var nodes = ((System.Collections.IEnumerable)Reflect.Get(action, "Nodes")!).Cast<object>().ToList();
@@ -307,7 +328,10 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             var handlerRegion = region;
             object Finish(bool explicitEnd = false)
             {
-                if (handlerRegion < 0) return explicitEnd ? End() : successor ?? End();
+                // Inserted into a flow (insertNodes, replaceSpan): an explicit End gets its own End node (Fable's ruling,
+                // held-out 6). The End reached from the insertion may also end a loop or the path around it, and one End
+                // reached from inside and outside a For Each is "Ambiguous paths to End". A new whole flow shares its End.
+                if (handlerRegion < 0) return explicitEnd ? (after is not null ? NewNode(action, typeof(OutSystems.Model.Logic.Nodes.IEndNode), "End") : End()) : successor ?? End();
                 if (!handlerEnds.TryGetValue(handlerRegion, out var end))
                     handlerEnds[handlerRegion] = end = NewNode(action, typeof(OutSystems.Model.Logic.Nodes.IEndNode), "HandlerEnd");
                 return end;
@@ -315,7 +339,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             targets.Add(($"{label}/{built[i].name}.flow", () =>
             {
                 var (n, node, name, kind) = built[i];
-                if (kind is "end" or "raiseexception" or "raise" or "destination" or "comment") return;
+                if (kind is "end" or "raiseexception" or "raise" or "destination" or "download" or "comment") return;
                 string? Named(string key) => n.TryGetProperty(key, out var v) ? v.GetString() : null;
                 object Resolve(string? target) => target is null ? (built.Skip(i + 1).SkipWhile(b => b.kind == "comment").FirstOrDefault() is var following
                         && following.node is not null && following.kind != "exceptionhandler" ? following.node : Finish())
@@ -323,7 +347,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                     : ambiguous.Contains(target) ? throw new ModelError($"ambiguous node target '{target}'")
                     : byName.TryGetValue(target, out var t) ? t is OutSystems.Model.Logic.Nodes.IExceptionHandlerNode or OutSystems.Model.Logic.Nodes.ICommentNode
                         ? throw new ModelError($"{name}: cannot connect to an exception handler or comment") : t
-                    : throw new ModelError($"{name}: no node named '{target}'");
+                    : NodeAtPath(action, target) ?? throw new ModelError($"{name}: no node named '{target}'{(target.Contains('[') ? "" : " (a node without a name of its own is linked by its path, as describe prints it: ForEach[1])")}");
                 if (kind == "switch")
                 {
                     SwitchTargets(node, n, Resolve);
@@ -393,7 +417,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             ?? throw new ModelError("node does not accept arguments");
         var list = values.Cast<object>().ToList();
         var given = args.EnumerateObject().Select(a => (a, arg: list.FirstOrDefault(x => Reflect.Get(x, "Parameter") is { } p && Model.NameOf(p) == a.Name)
-                      ?? throw new ModelError($"no parameter '{a.Name}'"))).ToList();
+                      ?? throw new ModelError(NoParameter(owner, a.Name, list)))).ToList();
         // A list action's Condition or By is read per element of its list (ListLambdas): the list is set first.
         foreach (var (a, arg) in given.OrderBy(g => ListLambdas.IsLambda(g.arg)))
         {
@@ -412,6 +436,19 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             if (SameExpression(Describe.Expr(arg, "Value"), text)) continue;
             Reflect.Call(arg, "SetValue", text);
         }
+    }
+
+    // An argument for an input the called action (or the triggered event, or the block) does not have: one line that names
+    // the callee and its inputs, so an agent sees that the callee must get the input first (it is another element).
+    static string NoParameter(object owner, string name, List<object> arguments)
+    {
+        object? callee = null;
+        try { callee = Reflect.Get(owner, "Action") ?? Reflect.Get(owner, "Event") ?? Reflect.Get(owner, "SourceBlock"); }
+        catch (Exception e) when (e is System.Reflection.TargetInvocationException or InvalidOperationException) { }
+        var inputs = arguments.Select(x => Reflect.Get(x, "Parameter") is { } p ? Model.NameOf(p) : null).OfType<string>().ToList();
+        var what = callee is not null && Model.NameOf(callee) is { } c ? $"'{c}'" : "the called element";
+        return $"no parameter '{name}': {what} has no input {name} ({(inputs.Count == 0 ? "it has no inputs" : "its inputs: " + string.Join(", ", inputs))}). "
+            + "Add the input to that element first (a change of its own), or leave the argument out";
     }
 
     // Two expression texts that read the same: equal, or equal once spacing and keyword case are normalized (as review
@@ -596,6 +633,19 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         }));
     }
 
+    static object? Descriptor(string type) => ServiceStudio.PluginAPI.PluginProvider.Implementations.FirstOrDefault(d =>
+        d.GetType().Name.Equals(type + "Descriptor", StringComparison.OrdinalIgnoreCase)
+        && d.GetType().Assembly == typeof(ServiceStudio.Plugin.NRWidgets.IExpression).Assembly);
+
+    // A new widget's Margin Left is "Adaptive": the app then adds ThemeGrid_MarginGutter (a 20 px left margin) to each inline
+    // widget after another, which breaks gap-based layouts. No margin unless the spec sets marginLeft.
+    static void NoMarginLeft(object widget, JsonElement? w)
+    {
+        if (w is { } spec && spec.TryGetProperty("marginLeft", out _)) return;
+        if (Reflect.Property(widget, "MarginLeft", writable: true) is { PropertyType: var marginType } margin && marginType == typeof(string) && margin.GetValue(widget) as string == "Adaptive")
+            try { margin.SetValue(widget, null); } catch (System.Reflection.TargetInvocationException) { }
+    }
+
     static Type? BuiltinWidget(string type) =>
         Reflect.Types(typeof(OutSystems.Model.UI.Mobile.Widgets.IIfWidget).Assembly).FirstOrDefault(t =>
             t.IsInterface && t.Namespace == "OutSystems.Model.UI.Mobile.Widgets"
@@ -617,10 +667,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                 widget = Reflect.CallGeneric(parent, "CreateWidget", builtin, name, services.NewKey())!;
             else
             {
-                var descriptor = ServiceStudio.PluginAPI.PluginProvider.Implementations.FirstOrDefault(d =>
-                    d.GetType().Name.Equals(type + "Descriptor", StringComparison.OrdinalIgnoreCase)
-                    && d.GetType().Assembly == typeof(ServiceStudio.Plugin.NRWidgets.IExpression).Assembly)
-                    ?? throw new ModelError($"unknown widget type '{type}' (see 'oml spec widget-types')");
+                var descriptor = Descriptor(type) ?? throw new ModelError($"unknown widget type '{type}' (see 'oml spec widget-types')");
                 widget = Reflect.Call(parent, "CreateWidget", descriptor)!;
                 if (name is not null) Reflect.Property(widget, "Name", writable: true)!.SetValue(widget, name);
                 // Like Service Studio's toolbox, a descriptor seeds default content (a Link gets a Text "link").
@@ -634,11 +681,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
 
         if (name is not null && !Fresh(widget, name, where)) return null;
         ReactiveChecks(type, w, where);
-        // A new widget's Margin Left is "Adaptive": the app then adds ThemeGrid_MarginGutter (a 20 px left margin) to
-        // each inline widget after another, which breaks gap-based layouts. No margin unless the spec sets marginLeft.
-        if (!w.TryGetProperty("marginLeft", out _) && Reflect.Property(widget, "MarginLeft", writable: true) is { PropertyType: var marginType } margin
-            && marginType == typeof(string) && margin.GetValue(widget) as string == "Adaptive")
-            try { margin.SetValue(widget, null); } catch (System.Reflection.TargetInvocationException) { }
+        NoMarginLeft(widget, w);
         if (w.TryGetProperty("args", out var args))
             Defer(widget, ($"{where}.args", () => Arguments(
                 w.TryGetProperty("onClick", out var click) && click.ValueKind == JsonValueKind.String
@@ -707,6 +750,13 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             else
                 Queue(where, m, widget, p.Name, p.Value, referencesDone: true);
         }
+        // Binding the variable renames a TextArea after it (TextArea_<variable>): the name the spec gives comes back after
+        // every expression queued so far, as Max Length does.
+        if (name is not null)
+            Defer(widget, ($"{where}.name", () => Defer(widget, ($"{where}.name", () =>
+            {
+                if (Model.NameOf(widget) != name) Reflect.Property(widget, "Name", writable: true)?.SetValue(widget, name);
+            }))));
         return widget;
     }
 
@@ -746,7 +796,16 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             ?? throw new ModelError("ajaxRefresh runs in a Traditional Web screen or block action");
         var property = Reflect.Property(node, "WidgetOrWebBlock", writable: true) ?? throw new ModelError("Ajax Refresh has no settable widget on this build");
         var hits = ProductionRules.Walk(owner).Where(o => o is OutSystems.Model.UI.IWidgetSignature && Model.NameOf(o) == name).ToList();
-        if (hits.Count != 1) throw new ModelError(hits.Count == 0 ? $"widget: no widget named '{name}' in {Model.NameOf(owner)}; give the widget (a Container, a Table Records, a block instance, ...) a name" : $"widget: several widgets named '{name}'");
+        if (hits.Count == 0)
+        {
+            // The widgets it can refresh: the named ones of the screen or block that Ajax Refresh takes (its property's type).
+            var valid = ProductionRules.Walk(owner).Where(o => o is OutSystems.Model.UI.IWidgetSignature && property.PropertyType.IsInstanceOfType(o))
+                .Select(Model.NameOf).Where(n => !string.IsNullOrEmpty(n)).Distinct().Order(StringComparer.Ordinal).ToList();
+            throw new ModelError($"widget: no widget named '{name}' in {Model.NameOf(owner)}; "
+                + (valid.Count == 0 ? "give the widget (a Container, a Table Records, a block instance, ...) a name"
+                    : $"the named widgets it can refresh are {string.Join(", ", valid.Take(30))}{(valid.Count > 30 ? $" and {valid.Count - 30} more" : "")}"));
+        }
+        if (hits.Count > 1) throw new ModelError($"widget: several widgets named '{name}'");
         try { property.SetValue(node, hits[0]); }
         catch (Exception e) when (e is ArgumentException or InvalidCastException or System.Reflection.TargetInvocationException)
         { throw new ModelError($"widget: '{name}' is {ElementPaths.Kind(hits[0])}, which Ajax Refresh cannot refresh"); }
@@ -776,6 +835,12 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                 throw new ModelError($"attribute name '{a.Name}' is not a valid HTML attribute name");
             if (a.Value.ValueKind != JsonValueKind.String) throw new ModelError($"attribute '{a.Name}': the value is an expression in a string, for example \"\\\"Close\\\"\"");
             var property = existing.FirstOrDefault(x => string.Equals(Reflect.Get(x, "Property") as string, a.Name, StringComparison.OrdinalIgnoreCase));
+            // "" (no expression) takes the attribute out.
+            if (a.Value.GetString() == "")
+            {
+                if (property is not null) { Reflect.Call(property, "Delete"); existing.Remove(property); }
+                continue;
+            }
             if (property is null)
             {
                 if (!Reflect.Has(widget, "CreateExtendedProperty"))

@@ -39,12 +39,15 @@ static partial class SelfTest
                 Require(Math.Abs(nodes[i].HorizontalPosition - nodes[j].HorizontalPosition) >= 914
                     || Math.Abs(nodes[i].VerticalPosition - nodes[j].VerticalPosition) >= 928,
                     $"overlap in {Model.NameOf(owner)}: {Model.NameOf(nodes[i])}, {Model.NameOf(nodes[j])}");
+            // Below, or right on the same row (a comb's Switch beside the Start, a comb row's End).
+            static bool After(IFlowNode a, IFlowNode b) => a.VerticalPosition < b.VerticalPosition
+                || (a.VerticalPosition == b.VerticalPosition && a.HorizontalPosition < b.HorizontalPosition);
             foreach (var start in nodes.OfType<IStartNode>())
             foreach (var (target, _) in FlowLayout.Edges(start))
-                Require(start.VerticalPosition < target.VerticalPosition, "Start is not above its successor");
+                Require(After(start, target), "Start is not above its successor");
             foreach (var from in nodes)
             foreach (var (target, _) in FlowLayout.Edges(from).Where(e => e.target is IEndNode))
-                Require(from.VerticalPosition < target.VerticalPosition, "End is not below its predecessor");
+                Require(After(from, target), "End is not below its predecessor");
             foreach (var note in FlowLayout.Nodes(owner).Where(FlowLayout.IsComment))
             foreach (var node in nodes)
                 Require(Math.Abs(note.HorizontalPosition - node.HorizontalPosition) >= 914
@@ -75,18 +78,79 @@ static partial class SelfTest
         var json = System.Text.Json.Nodes.JsonNode.Parse(spec)!;
         json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new
         { name = "FxLong", locals = new[] { new { name = "N", type = "Integer" } }, flow = chain }));
+        // Big switches: five cases in a loop, each returning to the For Each (the fan); five cases each ending (the comb).
+        var fan = new List<object>
+        {
+            new { kind = "forEach", name = "Loop", recordList = "Rows", cycle = "Pick", next = "Done" },
+            new { kind = "switch", name = "Pick", cases = Enumerable.Range(1, 5).Select(i => new { condition = $"N = {i}", next = $"Map{i}" }).ToArray(), otherwise = "Loop" },
+            new { kind = "end", name = "Done" },
+        };
+        var comb = new List<object>
+        {
+            new { kind = "switch", name = "Pick", cases = Enumerable.Range(1, 5).Select(i => new { condition = $"N = {i}", next = $"Map{i}" }).ToArray(), otherwise = "Other" },
+            new { kind = "end", name = "Other" },
+        };
+        foreach (var i in Enumerable.Range(1, 5))
+        {
+            fan.Add(new { kind = "assign", name = $"Map{i}", assign = new { N = $"{i}" } });
+            fan.Add(new { kind = "assign", name = $"Save{i}", assign = new { N = "N + 1" }, next = "Loop" });
+            comb.Add(new { kind = "assign", name = $"Map{i}", assign = new { N = $"{i}" } });
+            comb.Add(new { kind = "assign", name = $"Save{i}", assign = new { N = "N + 1" } });
+            comb.Add(new { kind = "end", name = $"End{i}" });
+        }
+        var locals = new object[] { new { name = "Rows", type = "List of Integer" }, new { name = "N", type = "Integer" } };
+        json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { name = "FxFan", locals, flow = fan }));
+        json["clientActions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { name = "FxComb", locals, flow = comb }));
+        // The figures: in the fan no Switch-to-case line crosses a return line; in the comb each case's nodes are on one
+        // row, steps in columns, the Switch on the middle case's row.
+        void Figures(IESpace module, string when)
+        {
+            static bool Cross(IFlowNode a, IFlowNode b, IFlowNode c, IFlowNode d)
+            {
+                static double Ccw(IFlowNode p, IFlowNode q, IFlowNode r) => (double)(r.VerticalPosition - p.VerticalPosition) * (q.HorizontalPosition - p.HorizontalPosition)
+                    - (double)(q.VerticalPosition - p.VerticalPosition) * (r.HorizontalPosition - p.HorizontalPosition);
+                double d1 = Ccw(c, d, a), d2 = Ccw(c, d, b), d3 = Ccw(a, b, c), d4 = Ccw(a, b, d);
+                return d1 * d2 < 0 && d3 * d4 < 0;
+            }
+            var fanNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxFan")).Where(n => !FlowLayout.IsComment(n)).ToList();
+            var f = fanNodes.Where(n => Model.NameOf(n) is { Length: > 0 }).ToDictionary(n => Model.NameOf(n)!);
+            Require(f["Pick"].VerticalPosition == f["Loop"].VerticalPosition, $"{when}: the fan's Switch is not on the For Each's row");
+            var cases = Enumerable.Range(1, 5).Select(i => (f["Pick"], f[$"Map{i}"])).ToList();
+            var returns = Enumerable.Range(1, 5).Select(i => (f[$"Save{i}"], f["Loop"])).ToList();
+            foreach (var (a, b) in cases)
+            foreach (var (c, d) in returns)
+                Require(!Cross(a, b, c, d), $"{when}: in the fan, {Model.NameOf(b)}'s case line crosses {Model.NameOf(c)}'s return");
+            var combNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComb")).Where(n => !FlowLayout.IsComment(n)).ToList();
+            var k = combNodes.Where(n => n is not IEndNode && Model.NameOf(n) is { Length: > 0 }).ToDictionary(n => Model.NameOf(n)!);
+            foreach (var i in Enumerable.Range(1, 5))
+            {
+                var end = FlowLayout.Edges(k[$"Save{i}"]).Single().target;
+                Require(k[$"Save{i}"].VerticalPosition == k[$"Map{i}"].VerticalPosition && end.VerticalPosition == k[$"Map{i}"].VerticalPosition
+                    && k[$"Map{i}"].HorizontalPosition < k[$"Save{i}"].HorizontalPosition && k[$"Save{i}"].HorizontalPosition < end.HorizontalPosition,
+                    $"{when}: comb case {i} is not one row running right");
+                Require(k[$"Map{i}"].HorizontalPosition == k["Map1"].HorizontalPosition && k[$"Save{i}"].HorizontalPosition == k["Save1"].HorizontalPosition,
+                    $"{when}: comb steps are not in columns");
+                if (i > 1) Require(k[$"Map{i}"].VerticalPosition > k[$"Map{i - 1}"].VerticalPosition, $"{when}: comb rows are not in case order");
+            }
+            Require(k["Pick"].VerticalPosition == k["Map3"].VerticalPosition && k["Pick"].HorizontalPosition < k["Map1"].HorizontalPosition,
+                $"{when}: the comb's Switch is not at the left on the middle row");
+        }
         var built = Build(blank, json.ToJsonString(), "built");
         if (built is null) return;
-        Dictionary<string, (int x, int y)> keep, complex, copy, comments;
+        Dictionary<string, (int x, int y)> keep, complex, copy, longSeed;
+        // Each comment's nearest nodes when seeded (any of them when tied), with the comment's offset to each.
+        Dictionary<string, List<(string node, int dx, int dy)>> comments;
         var seeded = Path.Combine(dir, "layout-seeded.oml");
         using (var module = Model.Load(built))
         {
             foreach (var flow in FlowLayout.Flows(module)) Check(flow);
+            Figures(module, "new flow");
             var action = ElementPaths.Resolve(module, "FxComplex");
             var nodes = FlowLayout.Nodes(action).Where(n => n is not IEndNode && !FlowLayout.IsComment(n))
                 .ToDictionary(n => Model.NameOf(n)!);
-            Require(nodes["Loop"].HorizontalPosition == nodes["Gate"].HorizontalPosition, "If false branch must run down");
-            Require(nodes["Pick"].HorizontalPosition > nodes["Gate"].HorizontalPosition, "If true branch must run right");
+            // Both of Gate's branches end: the shorter one (the loop) goes right on Gate's row, the longer one runs down.
+            Require(nodes["Pick"].HorizontalPosition == nodes["Gate"].HorizontalPosition && nodes["Pick"].VerticalPosition > nodes["Gate"].VerticalPosition, "the longer If branch must run down");
+            Require(nodes["Loop"].HorizontalPosition > nodes["Gate"].HorizontalPosition && nodes["Loop"].VerticalPosition == nodes["Gate"].VerticalPosition, "the shorter If branch must run right on the If's row");
             Require(nodes["Body"].HorizontalPosition > nodes["Loop"].HorizontalPosition, "loop body must run right");
             var afterLoop = FlowLayout.Edges(nodes["Loop"]).Single(e => e.kind == "Sequence").target;
             Require(afterLoop.VerticalPosition > nodes["Body"].VerticalPosition, "loop continuation must follow its body");
@@ -98,12 +162,14 @@ static partial class SelfTest
             var longNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxLong")).OrderBy(n => n.VerticalPosition).ToList();
             Require(longNodes.Count >= 66, "large flow missing nodes");
             Require(longNodes.All(n => n.HorizontalPosition == longNodes[0].HorizontalPosition)
-                && longNodes.Zip(longNodes.Skip(1)).All(p => p.Second.VerticalPosition - p.First.VerticalPosition == 2660),
-                "large chain must have a straight column and even Studio spacing");
+                && longNodes.Zip(longNodes.Skip(1)).All(p => Math.Abs(p.Second.VerticalPosition - p.First.VerticalPosition - FlowLayout.RowSteps * FlowLayout.Grid) <= 1),
+                "large chain must have a straight column and an even row step on the grid");
             foreach (var flow in FlowLayout.Flows(module))
             {
                 var i = 0;
-                foreach (var node in FlowLayout.Nodes(flow))
+                // A developer's own layout, in the flow's order top to bottom (as just laid out): the model gives Nodes() in
+                // no fixed order, and an End seeded above its predecessor stays there when an edit keeps the layout.
+                foreach (var node in FlowLayout.Nodes(flow).OrderBy(n => n.VerticalPosition).ThenBy(n => n.HorizontalPosition).ToList())
                 {
                     node.HorizontalPosition = 17000;
                     node.VerticalPosition = 9000 + i++ * 1900;
@@ -112,7 +178,14 @@ static partial class SelfTest
             keep = Positions(ElementPaths.Resolve(module, "Keep"));
             complex = Positions(action);
             copy = Positions(ElementPaths.Resolve(module, "Showcase/CopyText/Copy"));
-            comments = FlowLayout.Nodes(action).Where(FlowLayout.IsComment).ToDictionary(n => n.GlobalKey.ToString()!, n => (n.HorizontalPosition, n.VerticalPosition));
+            longSeed = Positions(ElementPaths.Resolve(module, "FxLong"));
+            var plain = FlowLayout.Nodes(action).Where(n => !FlowLayout.IsComment(n)).ToList();
+            comments = FlowLayout.Nodes(action).Where(FlowLayout.IsComment).ToDictionary(n => n.GlobalKey.ToString()!, note =>
+            {
+                double D(IFlowNode p) => Math.Sqrt(Math.Pow(p.HorizontalPosition - note.HorizontalPosition, 2) + Math.Pow(p.VerticalPosition - note.VerticalPosition, 2));
+                var best = plain.Min(D);
+                return plain.Where(p => D(p) - best < 1).Select(p => (p.GlobalKey.ToString()!, note.HorizontalPosition - p.HorizontalPosition, note.VerticalPosition - p.VerticalPosition)).ToList();
+            });
             Model.Save(module, seeded);
         }
         var noOp = Build(seeded, "{}", "noop");
@@ -130,7 +203,12 @@ static partial class SelfTest
         using (var module = Model.Load(edited))
         {
             Check(ElementPaths.Resolve(module, "FxLong"));
-            Require(FlowLayout.Nodes(ElementPaths.Resolve(module, "FxLong")).Single(n => Model.NameOf(n) == "Start").HorizontalPosition == 3196, "edited existing flow was not laid out");
+            // An edit keeps the developer's layout: Start stays, the new node goes right below it in its column.
+            var longNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxLong"));
+            var start = longNodes.Single(n => n is IStartNode);
+            var inserted = longNodes.Single(n => Model.NameOf(n) == "Inserted");
+            Require((start.HorizontalPosition, start.VerticalPosition) == longSeed[start.GlobalKey.ToString()!], "an edit moved the Start of the flow it changed");
+            Require(inserted.HorizontalPosition == start.HorizontalPosition && inserted.VerticalPosition > start.VerticalPosition, "the inserted node is not below Start");
             Same(ElementPaths.Resolve(module, "Keep"), keep, "editing another flow moved Keep");
             Same(ElementPaths.Resolve(module, "FxComplex"), complex, "editing another flow moved FxComplex");
         }
@@ -140,11 +218,15 @@ static partial class SelfTest
         using (var module = Model.Load(tidy))
         {
             Same(ElementPaths.Resolve(module, "Keep"), keep, "tidy pattern moved unmatched flow");
-            foreach (var name in new[] { "FxLong", "FxComplex", "Showcase/CopyText/Copy" }) Check(ElementPaths.Resolve(module, name));
+            foreach (var name in new[] { "FxLong", "FxComplex", "Showcase/CopyText/Copy", "FxFan", "FxComb" }) Check(ElementPaths.Resolve(module, name));
+            Figures(module, "tidyFlows");
             Require(!Positions(ElementPaths.Resolve(module, "FxComplex")).OrderBy(p => p.Key).SequenceEqual(complex.OrderBy(p => p.Key)), "tidy pattern had no effect");
             Require(!Positions(ElementPaths.Resolve(module, "Showcase/CopyText/Copy")).OrderBy(p => p.Key).SequenceEqual(copy.OrderBy(p => p.Key)), "qualified tidy path had no effect");
+            // A comment moves with the node it sits beside: the same offset (further right only to clear a node).
+            var fx = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComplex")).ToDictionary(n => n.GlobalKey.ToString()!);
             foreach (var note in ProductionRules.Walk(module).OfType<ICommentNode>())
-                Require(comments[note.GlobalKey.ToString()!] == (note.HorizontalPosition, note.VerticalPosition), "comment moved");
+                Require(comments[note.GlobalKey.ToString()!].Any(a => fx.TryGetValue(a.node, out var p)
+                    && note.VerticalPosition - p.VerticalPosition == a.dy && note.HorizontalPosition - p.HorizontalPosition >= a.dx), "comment did not move with its node");
             stable = Positions(ElementPaths.Resolve(module, "FxComplex"));
         }
         var again = Build(tidy, """{"tidyFlows":["*"]}""", "again");

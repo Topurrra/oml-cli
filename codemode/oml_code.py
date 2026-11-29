@@ -11,13 +11,14 @@ records a call. Most of what is oml's goes through the runtime's own settings:
 - programs go in `.oml/code/`: `work_dir` in the config oml writes;
 - `oml code init` writes `.oml/codemode.json`: init's `out` and `work_dir`.
 
-Three names are still wrapped: the tool description and the instructions (the oml section, with the server's own
+Four names are still wrapped: the unwrapping of a failed oml call (its JSON envelope is data), and the tool description and the instructions (the oml section, with the server's own
 tool descriptions), init (the project root, and a server called oml is left out), and the terminal check's hint
 (a person's settings go in .oml/codemode.json, not in the generated config).
 
 The runtime itself (codemode_runtime/) is a copy of the author's standalone code-mode project.
 """
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -88,6 +89,27 @@ def _patch():
         return report
 
     project.init = init_for_oml
+
+    # An oml command that exits non-zero still printed its JSON report (problems, newErrors, a batch's results). The
+    # server marks the call isError; the program gets the whole envelope as data, as on exit 0, instead of an error whose
+    # text is cut. helpers.oml.out still raises when the output is an error.
+    from codemode_runtime.connectors import mcp_common
+    unwrap = mcp_common.unwrap_result
+
+    def unwrap_result(result, parse_json_text=True):
+        if isinstance(result, dict) and result.get("isError"):
+            content = result.get("content") if isinstance(result.get("content"), list) else []
+            texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+            if len(texts) == 1:
+                try:
+                    value = json.loads(texts[0])
+                except ValueError:
+                    value = None
+                if isinstance(value, dict) and "exit" in value and "output" in value:
+                    return value
+        return unwrap(result, parse_json_text)
+
+    mcp_common.unwrap_result = unwrap_result
 
 
 def _oml_tools(rt):

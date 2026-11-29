@@ -34,6 +34,15 @@ public static class Expressions
         return parser.Run();
     }
 
+    // The first list literal ([1, 2]) or record literal ({...}) of an expression that parses, or null. The parser
+    // reads them, but Service Studio 11.55.98 refuses every one on apply (ParserUnexpectedElement), so spec check
+    // names them first. Indexing (List[0]) is not a literal.
+    public static (string Kind, int Start)? FirstLiteral(string text)
+    {
+        var parser = new Parser(text);
+        return parser.Run().Ok ? parser.Literal : null;
+    }
+
     // ---- lexer ----
 
     enum TokenKind { End, Ident, String, Int, Decimal, Date, Time, DateTime, Keyword, Op, Open, Close, OpenSquare, CloseSquare, OpenBrace, CloseBrace, Dot, Comma, Colon }
@@ -229,6 +238,7 @@ public static class Expressions
         int i;
         ExprError? error;
         readonly StringBuilder output = new();
+        public (string Kind, int Start)? Literal;   // the first list or record literal read
 
         public Parser(string source)
         {
@@ -421,9 +431,11 @@ public static class Expressions
                     Write(")");
                     return;
                 case TokenKind.OpenBrace:
+                    Literal ??= ("record", t.Start);
                     RecordLiteral();
                     return;
                 case TokenKind.OpenSquare:
+                    Literal ??= ("list", t.Start);
                     ListLiteral();
                     return;
                 default:

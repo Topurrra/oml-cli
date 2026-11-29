@@ -18,7 +18,7 @@ _DEFAULT_POLICY = {"read": "allow", "write": "allow", "gated": "ask"}
 
 _BODY = """\
 Each takes one argument, args: the oml command line as a list of strings, without "oml". It returns
-{"exit": 0, "output": ..., "stderr": "..."}; output is oml's JSON, sometimes still as text.
+{"exit": 0, "output": ..., "stderr": "..."}, also when exit is not 0; output is oml's JSON, sometimes still as text.
 These forms work (nothing else; never tools.oml.read("inspect", ...) or tools.oml.read(["inspect", ...])):
   r = tools.oml.read(args=["inspect", "Orders.oml", "--own"])
   r = call("oml.read", {"args": ["inspect", "Orders.oml", "--own"]})

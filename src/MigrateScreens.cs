@@ -1658,7 +1658,7 @@ static class ScreenTranslator
                     case "if": yield return S(n["true"]) ?? "End"; yield return S(n["false"]) ?? "End"; break;
                     case "switch": foreach (var c in Objs(n["cases"])) yield return S(c["next"]) ?? "End"; yield return S(n["otherwise"]) ?? "End"; break;
                     case "forEach": yield return S(n["cycle"]) ?? "End"; yield return NextOf(n); break;
-                    case "destination" or "raiseException" or "end": break;
+                    case "destination" or "raiseException" or "download" or "end": break;
                     default: yield return NextOf(n); break;
                 }
             }

@@ -207,10 +207,17 @@ partial class Builder
                 "headercell" or "rowcell" or "cell" => Reflect.Call(parent, "CreateCell", name, services.NewKey())!,
                 "row" => Reflect.Call(parent, "CreateRow", name, services.NewKey())!,
                 _ => OtherWebWidget(parent, type, name) is { } made ? Other(made) : PublicWebWidget(parent, WebWidgetType(type.ToLowerInvariant() switch
-                    { "form" => "EditRecord", "upload" => "InputFilename", "textarea" => throw new ModelError("Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"), _ => type }), name),
+                    { "form" => "EditRecord", "upload" => "InputFilename", "dropdown" => "ComboBox", "textarea" => throw new ModelError("Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"), _ => type }), name),
             };
             if (name is not null && !Fresh(widget, name, where)) return;
             result = widget;
+            // A new widget as the code writes it (what the view leaves out is what a new widget gets, the same every time):
+            // no Margin Left unless written (Adaptive adds a gutter after another inline widget), and a Button is the default
+            // one only when the code says isDefault (the model makes the first Button of a screen its default).
+            NoMarginLeft(widget, w);
+            if (type.Equals("Button", StringComparison.OrdinalIgnoreCase) && !w.TryGetProperty("isDefault", out _)
+                && Reflect.Property(widget, "IsDefault", writable: true) is { PropertyType: var defaultType } isDefault && defaultType == typeof(bool) && isDefault.GetValue(widget) is true)
+                isDefault.SetValue(widget, false);
             if (w.TryGetProperty("sourceBlock", out var sourceBlock))
                 Queue(where, m, widget, "sourceBlock", sourceBlock, referencesDone: true);
             if (w.TryGetProperty("args", out var args))
@@ -224,7 +231,10 @@ partial class Builder
                         ?? throw new ModelError($"unknown placeholder '{area.Name}'");
                     foreach (var child in area.Value.EnumerateArray()) WebWidget(slot, child, where, actions);
                 }
-            foreach (var p in w.EnumerateObject().Where(p => p.Name is not ("type" or "name" or "args" or "sourceBlock" or "placeholders")))
+            // A block instance's handlers: its On Notify (Traditional's one block event, "Notify") or its block's events.
+            if (w.TryGetProperty("events", out var blockEvents) && blockEvents.ValueKind == JsonValueKind.Object && w.TryGetProperty("sourceBlock", out _))
+                Try($"{where}.events", () => BlockInstanceEvents(widget, w, where, actions));
+            foreach (var p in w.EnumerateObject().Where(p => p.Name is not ("type" or "name" or "args" or "sourceBlock" or "placeholders" or "events")))
             {
                 if (p.Value.ValueKind == JsonValueKind.Array)
                 {
@@ -292,7 +302,8 @@ partial class Builder
                         picks.Add(($"{where}.{p.Name}", () => PanelPick(widget, pickKey, text)));
                         continue;
                     }
-                    // A Traditional Button or Link keeps its confirmation text on its On Click event, not on the widget.
+                    // A Traditional Button or Link keeps its confirmation text and its method (Submit, Ajax Submit, Navigate) on
+                    // its On Click event, not on the widget (Reflect maps method there for a set).
                     var target = key.Equals("confirmationMessage", StringComparison.OrdinalIgnoreCase) && Reflect.Get(widget, "OnClick") is { } onClick ? onClick : widget;
                     Queue(where, m, target, key, p.Value, referencesDone: true);
                 }
