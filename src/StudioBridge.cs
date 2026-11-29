@@ -7,20 +7,23 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// `oml studio apps|modules|versions|consumers|search|deps|pull|bridge`: the environment read through the Service Studio
-// MCP Bridge (o11-mcp, MIT), a startup hook that runs inside Service Studio and serves MCP on 127.0.0.1. It uses Studio's
-// signed-in session, so it needs no login and none of the API permissions `oml server` needs. oml finds it from the
-// bridge's own folder: SSBRIDGE_HOME, else %LOCALAPPDATA%\ServiceStudioBridge, with the bearer token in `token` and the
-// port in config.json ("port", default 48720). Only the bridge's read tools are called (status, listApplications,
-// listModules, getModuleVersions, getConsumers, getElementConsumers, searchPublicElements, getApplicationDependencies,
-// downloadModule), by name: a field the bridge adds is ignored, a field it drops reads as empty, and a tool it lacks is
-// named in the error. A write tool, if oml ever calls one, first refuses a module or application of OutSystems
-// (PlatformApps.ModuleApplication / Application, the refusal PlatformApps.Refusal). The other `oml studio` forms (tabs, focus, open, close) talk to Service Studio's own MCP server (Core).
-static class StudioBridge
+// `oml studio apps|modules|versions|consumers|search|deps|pull`: the environment read through oml's part inside Service
+// Studio (studio/ in this repo; it started from o11-mcp, MIT), a startup hook `oml studio start` loads into the one
+// Service Studio process it starts, serving MCP on 127.0.0.1. It uses Studio's signed-in session, so it needs no login
+// and none of the API permissions `oml server` needs. oml finds it from its data folder: OML_STUDIO_HOME, else
+// %LOCALAPPDATA%\oml-cli\studio, with the bearer token in `token` and the port in config.json ("port", default 48720).
+// Only its read tools are called (status, listApplications, listModules, getModuleVersions, getConsumers,
+// getElementConsumers, searchPublicElements, getApplicationDependencies, downloadModule, downloadModules), by name: a
+// field it adds is ignored, a field it drops reads as empty, a tool or argument it lacks (an older one) is named or
+// worked around. Its own write tools refuse a module or application of OutSystems (Studio.Guard.cs, the refusal
+// PlatformApps.Refusal). Bare `oml studio` also reports Service Studio's own MCP server (Core); the other `oml studio`
+// forms (tabs, focus, open, close) talk to that server only. `start` and `setup` are in StudioStart.cs.
+static partial class StudioBridge
 {
-    internal static readonly string[] Verbs = ["bridge", "apps", "modules", "versions", "consumers", "search", "deps", "pull"];
-    internal const string Usage = "oml studio bridge | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module> [--element <Name> [--kind <Kind>]] "
-        + "| search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists take --limit N (default 100, up to 2000)";
+    internal static readonly string[] Verbs = ["start", "setup", "apps", "modules", "versions", "consumers", "search", "deps", "pull"];
+    internal const string Usage = "oml studio | start | setup [--remove] | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
+        + "| search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists take --limit N (default 100, up to 2000) and --refresh";
+    internal static string OmlVersion => typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     // In a folder that pull --app or --all filled: which module version each file is, and the folder of each application.
     internal const string ManifestName = "oml-studio.json";
     // The application of each pulled file, by its path in the folder; oml map build, architecture and check read it
@@ -33,6 +36,9 @@ static class StudioBridge
     {
         // commands.studio off: refused here too, whichever route called (ProjectConfig.Gate).
         if (ProjectConfig.Refuse(["studio", .. args]) is { } refused) return refused;
+        if (args.Length == 0) return Overview();
+        if (args[0] == "start") return Start(args[1..]);
+        if (args[0] == "setup") return Setup(args[1..]);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -40,13 +46,15 @@ static class StudioBridge
             string? One(string option) => options.GetValueOrDefault(option);
             var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : DefaultLimit;
             using var client = Client.Find();
+            // pull always reads the module list fresh: a module's latest upload decides whether its file is up to date.
+            client.Refresh = flags.Contains("--refresh") || verb == "pull";
             var status = client.Status();
             var result = verb switch
             {
-                "bridge" => Bridge(client, status),
                 "apps" => Apps(client, One("--filter"), limit),
                 "modules" => Modules(client, One("--app"), One("--filter"), limit),
                 "versions" => Versions(client, positional!, limit),
+                "consumers" when positional!.Contains(',') || One("--element") is { } e && e.Contains(',') => ConsumersMany(client, positional, One("--element"), One("--kind"), limit),
                 "consumers" => Consumers(client, positional!, One("--element"), One("--kind"), limit),
                 "search" => Search(client, positional, One("--producer"), One("--kind"), limit),
                 "deps" => Deps(client, positional!),
@@ -54,7 +62,13 @@ static class StudioBridge
                 _ => PullMany(client, flags.Contains("--all") ? null : One("--app")!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), One("--version") ?? "published", One("--out")!),
             };
             var (output, code) = result;
-            if (verb != "bridge") output["environment"] ??= status.Host;
+            output["environment"] ??= status.Host;
+            // An older oml part in Service Studio than this oml: it answers, and the next step says to restart Studio.
+            if (Stale(status.Version) is { } stale)
+            {
+                output["studioVersion"] = status.Version;
+                output["next"] = output["next"]?.GetValue<string>() is { Length: > 0 } then ? $"{stale} Then: {then}" : stale;
+            }
             output["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1);
             TerminalOutput.PrintNode(output);
             return code;
@@ -70,26 +84,73 @@ static class StudioBridge
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
         {
-            TerminalOutput.PrintNode(new JsonObject { ["error"] = "The bridge sent an answer oml cannot read (not MCP JSON). Check that the port in the bridge's config.json is the bridge's: oml studio bridge." });
+            TerminalOutput.PrintNode(new JsonObject { ["error"] = $"The answer on the oml studio port is not MCP JSON oml can read. Check that the port in config.json in {Client.HomeFolder()} is oml studio's: oml studio." });
             return 2;
         }
     }
 
     // ---- The commands ----
 
-    static (JsonObject, int) Bridge(Client client, Status status)
+    // Bare `oml studio`: Service Studio's own MCP server (Core's answer, as before) and, under omlStudio, oml's part
+    // inside Service Studio. The exit code is Core's.
+    static int Overview()
     {
-        var tools = client.ToolNames();
-        string[] used = ["status", "listApplications", "listModules", "getModuleVersions", "getConsumers", "getElementConsumers", "searchPublicElements", "getApplicationDependencies", "downloadModule"];
-        var o = new JsonObject
+        // Only Core's stdout (its JSON answer) is captured; its progress lines on stderr ("Approve 'oml-cli' in the
+        // Service Studio dialog...") reach the terminal as before, so they never end up inside the answer.
+        var (previous, previousRun, output) = (Console.Out, TerminalOutput.InRun, new StringWriter());
+        int code;
+        Console.SetOut(output);
+        TerminalOutput.InRun = true; // captured output is machine JSON, never the human view
+        try { code = Program.RunCore(["studio"]); }
+        finally { TerminalOutput.InRun = previousRun; Console.SetOut(previous); }
+        var text = output.ToString().Trim();
+        JsonObject o;
+        try { o = text.Length == 0 ? new JsonObject() : JsonNode.Parse(text) as JsonObject ?? new JsonObject { ["output"] = text }; }
+        catch (JsonException) { o = new JsonObject { ["output"] = text }; }
+        o["omlStudio"] = AddinStatus();
+        TerminalOutput.PrintNode(o);
+        return code;
+    }
+
+    // oml's part inside Service Studio: versions, the environment it is signed in to, and the read tools oml uses that it
+    // lacks; when it does not answer, why, and `oml studio start`.
+    static JsonObject AddinStatus()
+    {
+        try
         {
-            ["bridge"] = status.Bridge, ["serviceStudio"] = status.ServiceStudio, ["url"] = client.Url, ["home"] = client.Home,
-            ["environment"] = status.Host, ["user"] = status.User, ["ready"] = true, ["tools"] = tools.Length,
-        };
-        var missing = used.Where(t => !tools.Contains(t)).ToArray();
-        if (missing.Length > 0) o["missingTools"] = new JsonArray(missing.Select(m => (JsonNode)m).ToArray());
-        o["next"] = "oml studio apps; oml studio modules --app <Name>; oml studio pull --app <Name> --out <folder>";
-        return (o, missing.Length > 0 ? 1 : 0);
+            using var client = Client.Find();
+            var status = client.Status();
+            var tools = client.ToolNames();
+            string[] used = ["status", "listApplications", "listModules", "getModuleVersions", "getConsumers", "getElementConsumers", "searchPublicElements", "getApplicationDependencies", "downloadModule", "downloadModules"];
+            var o = new JsonObject
+            {
+                ["ready"] = true, ["version"] = status.Version, ["oml"] = OmlVersion, ["serviceStudio"] = status.ServiceStudio, ["url"] = client.Url, ["home"] = client.Home,
+                ["environment"] = status.Host, ["user"] = status.User, ["tools"] = tools.Length,
+            };
+            var missing = used.Where(t => !tools.Contains(t)).ToArray();
+            if (missing.Length > 0) o["missingTools"] = new JsonArray(missing.Select(m => (JsonNode)m).ToArray());
+            o["next"] = Stale(status.Version) ?? "oml studio apps; oml studio modules --app <Name>; oml studio pull --app <Name> --out <folder>";
+            return o;
+        }
+        catch (BridgeError e)
+        {
+            var o = new JsonObject { ["ready"] = false, ["error"] = e.Message, ["next"] = e.Next ?? "oml studio start" };
+            if (e.MissingTool is not null) o["missingTool"] = e.MissingTool;
+            return o;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            return new JsonObject { ["ready"] = false, ["error"] = $"The answer on the oml studio port is not MCP JSON oml can read. Check the port in config.json in {Client.HomeFolder()}.", ["next"] = "oml studio start" };
+        }
+    }
+
+    // The next step when the running oml part is older than this oml (null when it is the same or newer).
+    internal static string? Stale(string? running)
+    {
+        var mine = Version.TryParse(OmlVersion, out var m) ? m : null;
+        var theirs = running is { Length: > 0 } && Version.TryParse(running.Split('-', '+')[0], out var t) ? t : null;
+        if (mine is null || theirs is not null && theirs >= mine) return null;
+        return $"Service Studio runs oml studio {(running is { Length: > 0 } ? running : "of an unknown version")}, older than this oml ({OmlVersion}): close Service Studio and start it again with oml studio start.";
     }
 
     static (JsonObject, int) Apps(Client client, string? filter, int limit)
@@ -153,6 +214,74 @@ static class StudioBridge
         o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
         o["next"] = page.More(limit, null, "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>");
         return (o, 0);
+    }
+
+    // consumers A,B,C (each module's consumers) or consumers <Producer> --element X,Y (each element's): one call to oml studio
+    // (getConsumers modules / getElementConsumers elements, a few at a time inside Studio); an older one without those
+    // arguments gets one call per name. A name that fails is a row with its reason (exit 1), the rest still answer.
+    static (JsonObject, int) ConsumersMany(Client client, string module, string? element, string? kind, int limit)
+    {
+        static string[] Split(string list) => list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var byElement = element is not null;
+        if (byElement && module.Contains(','))
+            throw new BridgeError("With --element, name one producer module: oml studio consumers <Producer> --element <Name>[,<Name>...].");
+        var names = Split(byElement ? element! : module);
+        var (tool, many) = byElement ? ("getElementConsumers", "elements") : ("getConsumers", "modules");
+        var rows = new List<JsonNode>();
+        int? age = null;
+        if (client.Takes(tool, many))
+        {
+            var a = Args((many, string.Join(",", names)), ("limit", limit));
+            if (byElement) { a["producer"] = module; if (kind is not null) a["kind"] = kind; }
+            TerminalProgress.Message($"Reading the consumers of {names.Length} {(byElement ? "elements" : "modules")}...");
+            var result = Page.ResultOf(client.CallUntilDone("consumers", tool, a, "Reading consumers"));
+            foreach (var x in Page.Of(Prop(result, byElement ? "Elements" : "Modules")).Items)
+            {
+                var consumers = Page.Of(Prop(x, "Consumers"));
+                if (consumers.CacheAge is { } c) age = Math.Max(age ?? 0, c);
+                rows.Add(ManyRow(byElement, ElementName(Text(x, byElement ? "Element" : "Name")), Text(x, byElement ? "Producer" : "Application"), Text(x, "Kind"),
+                    Text(x, "Status"), Text(x, "Reason"), Prop(x, "Consumers") is null ? null : consumers));
+            }
+            if (Int(Prop(result, "Unreached")) is { } unreached and > 0)
+                rows.Add(Row(("status", "unreached"), ("reason", $"{unreached} of {names.Length} were not reached in time: ask again for those.")));
+        }
+        else
+            foreach (var name in names)
+            {
+                try
+                {
+                    var a = byElement ? Args(("element", name), ("producer", module), ("kind", kind), ("limit", limit)) : Args(("module", name), ("limit", limit));
+                    var page = Page.Of(client.Call("consumers", tool, a));
+                    if (page.CacheAge is { } c) age = Math.Max(age ?? 0, c);
+                    rows.Add(ManyRow(byElement, name, byElement ? module : "", "", "", "", page));
+                }
+                catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { rows.Add(ManyRow(byElement, name, byElement ? module : "", "", "failed", e.Message, null)); }
+            }
+        var failed = rows.Count(r => Prop(r, "status") is not null);
+        var o = new JsonObject { ["total"] = names.Length, ["failed"] = failed };
+        if (age is { } ageSeconds) o["cacheAgeSeconds"] = ageSeconds;
+        if (byElement) o["module"] = module;
+        o[byElement ? "elements" : "modules"] = new JsonArray(rows.ToArray());
+        o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
+        o["next"] = failed > 0 ? "A row with a status says why it has no consumers; fix the name (oml studio search, oml studio modules --filter) and ask again."
+            : "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>";
+        return (o, failed > 0 ? 1 : 0);
+    }
+
+    // oml studio names an element of a bulk answer "Name (Kind) in Producer": the name alone (kind and producer have their own fields).
+    static string ElementName(string described) => described.IndexOf(" (", StringComparison.Ordinal) is var i and > 0 ? described[..i] : described;
+
+    static JsonObject ManyRow(bool byElement, string name, string owner, string kind, string status, string reason, Page? consumers)
+    {
+        var row = byElement ? Row(("element", name), ("producer", owner), ("kind", kind)) : Row(("module", name), ("application", owner));
+        if (status.Length > 0) { row["status"] = status; row["reason"] = reason; }
+        if (consumers is not null)
+        {
+            row["total"] = consumers.Total ?? consumers.Items.Length;
+            row["returned"] = consumers.Items.Length;
+            row["consumers"] = new JsonArray(consumers.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("application", Text(x, "Application")), ("key", Text(x, "Key")))).ToArray());
+        }
+        return row;
     }
 
     static (JsonObject, int) Search(Client client, string? text, string? producer, string? kind, int limit)
@@ -226,7 +355,7 @@ static class StudioBridge
         var page = Page.Of(listing);
         var all = page.Items.OfType<JsonNode>().ToArray();
         var warnings = new JsonArray();
-        if (page.Total is { } total && total > all.Length) warnings.Add($"The environment has {total} modules; the bridge returned {all.Length}, so the rest were not pulled.");
+        if (page.Total is { } total && total > all.Length) warnings.Add($"The environment has {total} modules; oml studio returned {all.Length}, so the rest were not pulled.");
         JsonNode[] selected;
         if (apps is null) selected = all;
         else
@@ -255,14 +384,17 @@ static class StudioBridge
         manifest.Host = host;
         var staging = Path.Combine(folder, ".oml-studio-download");
         var (downloaded, moved, skipped, failed) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray());
+        var nothingToPull = new JsonArray();   // what oml studio says has no OML (an extension, no published version): no problem
         var unchanged = 0;
-        var step = 0;
         try
         {
+            // 1. What each module needs: nothing (same latest upload, the file as pulled), skipped (a file oml did not
+            //    write is in the way), or a download.
+            var needs = new List<Wanted>();
             foreach (var m in mine)
             {
                 var (name, key, app, latest) = (Text(m, "Name"), Text(m, "Key"), AppOf(m), Int(Prop(m, "Version")));
-                if (key.Length == 0) key = "name:" + name;   // a bridge without details: the name stands in for the key
+                if (key.Length == 0) key = "name:" + name;   // an answer without details: the name stands in for the key
                 var rel = manifest.FolderOf(app) + "/" + Safe(name) + ".oml";
                 var target = Path.Combine(folder, rel);
                 var entry = manifest.Modules.GetValueOrDefault(key);
@@ -270,49 +402,76 @@ static class StudioBridge
                 var ours = oldRel is not null && File.Exists(Path.Combine(folder, oldRel)) && Sha256(Path.Combine(folder, oldRel)) == entry!["sha256"]?.GetValue<string>();
                 var isProtected = protectedApp[m] is not null;
                 if (entry is not null) { if (isProtected) entry["protected"] = true; else entry.Remove("protected"); }
+                // Same mode, same latest upload as last time, and the file is still the one pulled: nothing to download.
+                if (ours && entry!["mode"]?.GetValue<string>() == wanted && latest is not null && Int(entry["latestSeen"]) == latest)
+                {
+                    if (MoveIfNeeded(folder, oldRel!, rel, name, app, moved, skipped)) { entry["file"] = rel; entry["application"] = app; }
+                    unchanged++;
+                    continue;
+                }
+                if ((File.Exists(target) || Directory.Exists(target)) && !(ours && SamePath(oldRel!, rel)))
+                {
+                    skipped.Add(Row(("name", name), ("file", rel), ("reason", "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                    continue;
+                }
+                needs.Add(new Wanted(name, key, app, latest, rel, target, entry, oldRel, ours, isProtected));
+            }
+
+            // 2. The downloads: one downloadModules call (several at once inside Service Studio), or one call per module
+            //    from an oml studio without it.
+            var got = new Dictionary<Wanted, (Downloaded? File, string? Failed, string? Nothing)>();
+            if (needs.Count > 0)
+            {
+                CreateFolder(staging);
+                if (client.Takes("downloadModules", "modules")) got = DownloadMany(client, needs, wanted, staging);
+                else
+                {
+                    var step = 0;
+                    foreach (var w in needs)
+                    {
+                        TerminalProgress.Message($"  {++step}/{needs.Count}: {w.App}/{w.Name}");
+                        try { got[w] = (Download(client, w.Name, wanted, staging), null, null); }
+                        catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { got[w] = (null, e.Message, null); }
+                    }
+                }
+            }
+
+            // 3. Each file into place: unchanged (same version and bytes), moved, or the new version.
+            foreach (var w in needs)
+            {
+                var (file, why, nothing) = got.GetValueOrDefault(w);
                 try
                 {
-                    // Same mode, same latest upload as last time, and the file is still the one pulled: nothing to download.
-                    if (ours && entry!["mode"]?.GetValue<string>() == wanted && latest is not null && Int(entry["latestSeen"]) == latest)
+                    if (nothing is not null) { nothingToPull.Add(Row(("name", w.Name), ("application", w.App), ("reason", nothing))); continue; }
+                    if (file is null) { failed.Add(Row(("name", w.Name), ("reason", why ?? "oml studio did not download it (no answer for this module)."))); continue; }
+                    var entry = w.Entry;
+                    if (w.Ours && Int(entry!["version"]) == file.Version && entry["sha256"]?.GetValue<string>() == file.Sha256)
                     {
-                        if (MoveIfNeeded(folder, oldRel!, rel, name, app, moved, skipped)) { entry["file"] = rel; entry["application"] = app; }
+                        File.Delete(file.Path);
+                        if (MoveIfNeeded(folder, w.OldRel!, w.Rel, w.Name, w.App, moved, skipped)) { entry["file"] = w.Rel; entry["application"] = w.App; }
+                        entry["latestSeen"] = w.Latest;
+                        if (file.VersionId is { } vid) entry["versionId"] = vid;
                         unchanged++;
                         continue;
                     }
-                    if ((File.Exists(target) || Directory.Exists(target)) && !(ours && SamePath(oldRel!, rel)))
+                    CreateFolder(Path.GetDirectoryName(w.Target)!);
+                    File.Move(file.Path, w.Target, overwrite: w.Ours && SamePath(w.OldRel!, w.Rel));
+                    if (w.Ours && !SamePath(w.OldRel!, w.Rel))
                     {
-                        skipped.Add(Row(("name", name), ("file", rel), ("reason", "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
-                        continue;
+                        File.Delete(Path.Combine(folder, w.OldRel!));
+                        DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, w.OldRel!))!, folder);
+                        moved.Add(Row(("name", w.Name), ("from", w.OldRel), ("to", w.Rel), ("application", w.App)));
                     }
-                    CreateFolder(staging);
-                    TerminalProgress.Message($"  {++step}/{mine.Length}: {app}/{name}");
-                    var got = Download(client, name, wanted, staging);
-                    if (ours && Int(entry!["version"]) == got.Version && entry["sha256"]?.GetValue<string>() == got.Sha256)
+                    manifest.Modules[w.Key] = new JsonObject
                     {
-                        File.Delete(got.Path);
-                        if (MoveIfNeeded(folder, oldRel!, rel, name, app, moved, skipped)) { entry["file"] = rel; entry["application"] = app; }
-                        entry["latestSeen"] = latest;
-                        unchanged++;
-                        continue;
-                    }
-                    CreateFolder(Path.GetDirectoryName(target)!);
-                    File.Move(got.Path, target, overwrite: ours && SamePath(oldRel!, rel));
-                    if (ours && !SamePath(oldRel!, rel))
-                    {
-                        File.Delete(Path.Combine(folder, oldRel!));
-                        DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, oldRel!))!, folder);
-                        moved.Add(Row(("name", name), ("from", oldRel), ("to", rel), ("application", app)));
-                    }
-                    manifest.Modules[key] = new JsonObject
-                    {
-                        ["name"] = name, ["key"] = key, ["application"] = app, ["file"] = rel, ["mode"] = wanted, ["version"] = got.Version,
-                        ["latestSeen"] = latest, ["published"] = got.Published, ["bytes"] = new FileInfo(target).Length, ["sha256"] = got.Sha256,
-                        ["pulledAt"] = DateTime.UtcNow.ToString("o"),
+                        ["name"] = w.Name, ["key"] = w.Key, ["application"] = w.App, ["file"] = w.Rel, ["mode"] = wanted, ["version"] = file.Version,
+                        ["versionId"] = file.VersionId, ["latestSeen"] = w.Latest, ["published"] = file.Published, ["bytes"] = new FileInfo(w.Target).Length,
+                        ["sha256"] = file.Sha256, ["pulledAt"] = DateTime.UtcNow.ToString("o"),
                     };
-                    if (isProtected) manifest.Modules[key]!["protected"] = true;
-                    downloaded.Add(Row(("name", name), ("application", app), ("version", got.Version), ("file", rel)));
+                    if (w.Protected) manifest.Modules[w.Key]!["protected"] = true;
+                    downloaded.Add(Row(("name", w.Name), ("application", w.App), ("version", file.Version), ("file", w.Rel)));
                 }
-                catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { failed.Add(Row(("name", name), ("reason", e.Message))); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed.Add(Row(("name", w.Name), ("reason", $"Could not put the file in place: {e.Message}"))); }
                 finally { manifest.Write(folder); }
             }
         }
@@ -334,6 +493,7 @@ static class StudioBridge
         if (moved.Count > 0) o["moved"] = moved;
         var problems = skipped.Count + failed.Count;   // the protected applications --all leaves out are no problem (exit 0)
         foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
+        foreach (var row in nothingToPull) skipped.Add(row!.DeepClone());   // an extension or a module never published: no OML to pull, no problem
         if (skipped.Count > 0) o["skipped"] = skipped;
         if (failed.Count > 0) o["failed"] = failed;
         if (gone.Length > 0) o["notListed"] = new JsonArray(gone);   // in the manifest, no longer in the environment's list: left as it is
@@ -343,8 +503,8 @@ static class StudioBridge
         return (o, problems > 0 ? 1 : 0);
     }
 
-    // The application rows by key and by name, for the flags a bridge may put on them (PlatformApps.Flagged); empty when
-    // the bridge lacks listApplications or refuses it (the module rows and oml's list still decide).
+    // The application rows by key and by name, for the StudioFlags oml studio puts on them (PlatformApps.Flagged); empty when
+    // oml studio lacks listApplications or refuses it (the module rows and oml's list still decide).
     static Dictionary<string, JsonNode> AppRows(Client client)
     {
         var rows = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
@@ -437,24 +597,54 @@ static class StudioBridge
             : "--version with --app or --all takes published or latest; a version number is for one module (pull <Module> --version N).");
     }
 
-    sealed record Downloaded(string Path, string? Module, int? Version, bool? Published, string? UploadedBy, string Sha256);
+    sealed record Downloaded(string Path, string? Module, int? Version, bool? Published, string? UploadedBy, string Sha256, int? VersionId = null);
 
-    // downloadModule into the staging folder (the bridge names the file); the file it names must be there, in that folder.
+    // A module pull --app or --all downloads: where it goes, and what the manifest had of it.
+    sealed record Wanted(string Name, string Key, string App, int? Latest, string Rel, string Target, JsonObject? Entry, string? OldRel, bool Ours, bool Protected);
+
+    // downloadModules for every module that needs it, into the staging folder (oml studio's own layout there: a subfolder
+    // per application; its manifest in staging goes with the folder, so the folder the user sees has one manifest, oml's).
+    // Each module by name (module names are unique in an environment). A file must be under staging and match its SHA-256.
+    static Dictionary<Wanted, (Downloaded? File, string? Failed, string? Nothing)> DownloadMany(Client client, List<Wanted> needs, string version, string staging)
+    {
+        var got = new Dictionary<Wanted, (Downloaded?, string?, string?)>();
+        TerminalProgress.Message($"Downloading {needs.Count} module{(needs.Count == 1 ? "" : "s")} (four at a time)...");
+        var result = Page.ResultOf(client.CallUntilDone("pull", "downloadModules", Args(("modules", string.Join(",", needs.Select(w => w.Name))), ("version", version),
+            ("outputDir", staging.Replace('\\', '/')), ("changedOnly", false), ("workers", 4), ("limit", MaxLimit)), "Downloading"));
+        var rows = Page.Of(Prop(result, "Modules")).Items.Where(r => r is not null).GroupBy(r => Text(r, "Name"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var root = Path.GetFullPath(staging).TrimEnd('\\') + "\\";
+        foreach (var w in needs)
+        {
+            if (!rows.TryGetValue(w.Name, out var row)) { got[w] = (null, "oml studio did not reach it in time: run the pull again.", null); continue; }
+            var status = Text(row, "Status");
+            if (status == "skipped") { got[w] = (null, null, Text(row, "Reason")); continue; }
+            if (status != "downloaded") { got[w] = (null, Text(row, "Reason") is { Length: > 0 } r ? r : $"oml studio answered {status} for it.", null); continue; }
+            var full = Path.GetFullPath(Text(row, "Path"));
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) { got[w] = (null, $"oml studio saved {w.Name} to {full}, not under the folder oml gave it ({staging}).", null); continue; }
+            var sha = Sha256(full);
+            if (!sha.Equals(Text(row, "Sha256"), StringComparison.OrdinalIgnoreCase) || new FileInfo(full).Length == 0)
+            { File.Delete(full); got[w] = (null, $"The file oml studio saved for {w.Name} does not match its own SHA-256. Nothing was kept; try again.", null); continue; }
+            got[w] = (new Downloaded(full, w.Name, Int(Prop(row, "Version")), Prop(row, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, null, sha, Int(Prop(row, "VersionId"))), null, null);
+        }
+        return got;
+    }
+
+    // downloadModule into the staging folder (oml studio names the file); the file it names must be there, in that folder.
     static Downloaded Download(Client client, string module, string version, string staging)
     {
         var result = Page.ResultOf(client.Call("pull", "downloadModule", Args(("module", module), ("version", version), ("outputDir", staging.Replace('\\', '/'))),
             next: $"oml studio versions {Quote(module)}"));
         var path = Text(result, "Path");
-        if (path.Length == 0) throw new BridgeError($"The bridge's downloadModule answer for {module} names no Path.");
+        if (path.Length == 0) throw new BridgeError($"oml studio's downloadModule answer for {module} names no Path.");
         var full = Path.GetFullPath(path);
         if (!SamePath(Path.GetDirectoryName(full)!, Path.GetFullPath(staging)) || !File.Exists(full))
-            throw new BridgeError($"The bridge saved {module} to {full}, not to the folder oml gave it ({staging}).");
-        if (new FileInfo(full).Length == 0) { File.Delete(full); throw new BridgeError($"The bridge saved an empty file for {module}. Nothing was kept."); }
+            throw new BridgeError($"oml studio saved {module} to {full}, not to the folder oml gave it ({staging}).");
+        if (new FileInfo(full).Length == 0) { File.Delete(full); throw new BridgeError($"oml studio saved an empty file for {module}. Nothing was kept."); }
         var sha = Sha256(full);
         if (Text(result, "Sha256") is { Length: > 0 } said && !said.Equals(sha, StringComparison.OrdinalIgnoreCase))
-        { File.Delete(full); throw new BridgeError($"The file the bridge saved for {module} does not match its own SHA-256. Nothing was kept; try again."); }
+        { File.Delete(full); throw new BridgeError($"The file oml studio saved for {module} does not match its own SHA-256. Nothing was kept; try again."); }
         return new Downloaded(full, Text(result, "Module") is { Length: > 0 } n ? n : null, Int(Prop(result, "Version")),
-            Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u : null, sha);
+            Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u : null, sha, Int(Prop(result, "VersionId")));
     }
 
     static BridgeError UnknownApp(Client client, string app)
@@ -578,7 +768,6 @@ static class StudioBridge
         var takesName = verb is "versions" or "consumers" or "deps" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--");
         string[] allowed = verb switch
         {
-            "bridge" => [],
             "apps" => ["--filter", "--limit"],
             "modules" => ["--app", "--filter", "--limit"],
             "versions" => ["--limit"],
@@ -601,6 +790,8 @@ static class StudioBridge
         {
             var option = args[i++];
             if (verb == "pull" && !takesName && option == "--all" && flags.Add(option)) continue;
+            // --refresh: the lists fetched again now, not what oml studio keeps (up to 5 minutes old).
+            if (verb != "pull" && option == "--refresh" && flags.Add(option)) continue;
             if (!allowed.Contains(option) || options.ContainsKey(option)) throw new BridgeError($"Unknown or repeated option {option}. " + Usage);
             if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) throw new BridgeError($"{option} needs a value. " + Usage);
             options[option] = args[i++];
@@ -612,7 +803,7 @@ static class StudioBridge
         {
             if (!takesName && flags.Contains("--all") == options.ContainsKey("--app")) throw new BridgeError("pull takes a module name, --app <Name>[,<Name>...] or --all. " + Usage);
             if (!options.ContainsKey("--out")) throw new BridgeError((takesName ? "pull needs --out <file.oml>. " : "pull --app or --all needs --out <folder>. ") + Usage);
-            // Refused before any call to the bridge.
+            // Refused before any call to oml studio.
             var isFile = options["--out"].EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
             if (takesName && !isFile) throw new BridgeError("--out must be an .oml file (pull --app or --all takes a folder).");
             if (!takesName && isFile) throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
@@ -623,7 +814,7 @@ static class StudioBridge
         return (verb, positional, options, flags);
     }
 
-    // The matching oml server command when the bridge is not there, commands.server is on and its settings are set.
+    // The matching oml server command when oml studio is not there, commands.server is on and its settings are set.
     static string? ServerInstead(string[] args)
     {
         var v = ProjectConfig.Load(null);
@@ -696,12 +887,17 @@ static class StudioBridge
             if (r is JsonArray list) { page.Items = list.ToArray(); page.Total = list.Count; return page; }
             var holder = Prop(r, "Items") is JsonArray ? r : (r as JsonObject)?.Select(p => p.Value).FirstOrDefault(v => Prop(v, "Items") is JsonArray);
             if (Prop(holder, "Items") is JsonArray items) { page.Items = items.ToArray(); page.Total = Int(Prop(holder, "Total")) ?? items.Count; }
+            // How old the list oml studio answered from is (null there: fetched by this call, so 0).
+            if (holder is JsonObject h && h.Any(p => p.Key.Equals("CacheAgeSeconds", StringComparison.OrdinalIgnoreCase))) page.CacheAge = Int(Prop(h, "CacheAgeSeconds")) ?? 0;
             return page;
         }
+
+        public int? CacheAge;
 
         public JsonObject Header(int returned)
         {
             var o = new JsonObject { ["environment"] = Host, ["total"] = Total ?? returned, ["returned"] = returned };
+            if (CacheAge is { } age) o["cacheAgeSeconds"] = age;
             return o;
         }
 
@@ -714,7 +910,7 @@ static class StudioBridge
 
     // ---- The client ----
 
-    sealed record Status(string? Bridge, string? ServiceStudio, string? Host, string? User);
+    sealed record Status(string? Version, string? ServiceStudio, string? Host, string? User);
 
     sealed class BridgeError(string message) : Exception(message)
     {
@@ -723,7 +919,7 @@ static class StudioBridge
         public bool NotRunning { get; init; }
     }
 
-    const string StartIt = "Start Service Studio with the bridge (the bridge's start-studio-with-bridge.ps1 sets its startup hook for that one Service Studio process), sign in to the environment, then run oml studio bridge.";
+    const string StartIt = "Start Service Studio with oml studio start (it loads oml's part for that one Service Studio process; close Service Studio first), sign in to the environment, then run oml studio.";
 
     sealed class Client : IDisposable
     {
@@ -734,6 +930,9 @@ static class StudioBridge
         string? session;
         bool initialized;
         string[]? tools;
+        Dictionary<string, HashSet<string>>? arguments;
+        // --refresh: read tools that take refresh get refresh: true (the lists fetched again, not what oml studio keeps).
+        public bool Refresh;
 
         Client(string home, string url, string token)
         {
@@ -745,17 +944,19 @@ static class StudioBridge
 
         public void Dispose() => http.Dispose();
 
-        // SSBRIDGE_HOME (the bridge's own variable), else %LOCALAPPDATA%\ServiceStudioBridge: token, and config.json's port.
+        // oml's data folder for oml studio: OML_STUDIO_HOME, else %LOCALAPPDATA%\oml-cli\studio (token, config.json, studio.log, downloads).
+        public static string HomeFolder() => Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio");
+
         public static Client Find()
         {
-            var home = Environment.GetEnvironmentVariable("SSBRIDGE_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ServiceStudioBridge");
+            var home = HomeFolder();
             var tokenFile = Path.Combine(home, "token");
             string token;
             try { token = File.Exists(tokenFile) ? File.ReadAllText(tokenFile).Trim() : ""; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { token = ""; }
-            if (token.Length == 0) throw new BridgeError($"The Service Studio bridge is not set up: no token in {tokenFile}. {StartIt}") { NotRunning = true };
-            if (token.Any(c => char.IsControl(c) || c > 126)) throw new BridgeError($"The bridge's token in {tokenFile} has characters a token cannot have. Delete the file and start Service Studio with the bridge again.") { NotRunning = true };
+            if (token.Length == 0) throw new BridgeError($"oml studio is not running in Service Studio: no token in {tokenFile}. {StartIt}") { NotRunning = true, Next = "oml studio start" };
+            if (token.Any(c => char.IsControl(c) || c > 126)) throw new BridgeError($"The token in {tokenFile} has characters a token cannot have. Delete the file and start Service Studio with oml studio start again.") { NotRunning = true, Next = "oml studio start" };
             var port = 48720;
             try
             {
@@ -769,37 +970,65 @@ static class StudioBridge
 
         public Status Status()
         {
-            var s = Call("bridge", "status", new JsonObject());
+            var s = Call("studio", "status", new JsonObject());
             var ready = (Prop(s, "Connections") as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => Prop(c, "Ready") is JsonValue v && v.TryGetValue<bool>(out var b) && b);
             if (ready is null)
-                throw new BridgeError("Service Studio runs with the bridge, but it is not signed in to an environment (or still signing in). Sign in in Service Studio, then run oml studio bridge.") { Next = "oml studio bridge", NotRunning = true };
-            return new Status(Text(s, "Bridge"), Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
+                throw new BridgeError("Service Studio runs with oml studio, but it is not signed in to an environment (or still signing in). Sign in in Service Studio, then run oml studio.") { Next = "oml studio", NotRunning = true };
+            // OmlStudio: its version (oml's); Bridge: the field an older one (0.20.0 and before) named it.
+            var version = Text(s, "OmlStudio") is { Length: > 0 } v1 ? v1 : Text(s, "Bridge");
+            return new Status(version, Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
         }
 
         public string[] ToolNames()
         {
             if (tools is not null) return tools;
             var r = Rpc("tools/list", new JsonObject());
-            return tools = (Prop(r, "tools") as JsonArray)?.Select(t => Text(t, "name")).Where(n => n.Length > 0).ToArray() ?? [];
+            var list = (Prop(r, "tools") as JsonArray)?.OfType<JsonObject>().ToArray() ?? [];
+            arguments = new(StringComparer.Ordinal);
+            foreach (var t in list)
+                if (Text(t, "name") is { Length: > 0 } name)
+                    arguments[name] = (Prop(Prop(t, "inputSchema"), "properties") as JsonObject)?.Select(p => p.Key).ToHashSet(StringComparer.Ordinal) ?? [];
+            return tools = list.Select(t => Text(t, "name")).Where(n => n.Length > 0).ToArray();
         }
 
-        // One tool call: its text content parsed as JSON. An error result (isError) is the bridge's message; an unknown
-        // tool is named, with the bridge's version.
+        // Whether the tool takes this argument (an older oml studio lacks refresh, modules, elements).
+        public bool Takes(string tool, string argument)
+        {
+            ToolNames();
+            return arguments!.TryGetValue(tool, out var names) && names.Contains(argument);
+        }
+
+        // One tool call: its text content parsed as JSON. An error result (isError) is its message; an unknown tool is
+        // named. With --refresh, refresh: true goes to a tool that takes it.
         public JsonNode? Call(string verb, string tool, JsonObject arguments, string? next = null)
         {
+            if (Refresh && tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job") && Takes(tool, "refresh")) arguments["refresh"] = true;
             JsonNode? result;
             try { result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = arguments }); }
             catch (RpcError e) when (e.Code is -32602 or -32601 && !ToolNames().Contains(tool))
             {
-                throw new BridgeError($"The Service Studio bridge has no tool {tool}, which oml studio {verb} needs. Update the bridge (oml studio bridge lists what is missing).") { MissingTool = tool };
+                throw new BridgeError($"oml studio in Service Studio has no tool {tool}, which oml studio {verb} needs: it is older than this oml. Close Service Studio and start it again with oml studio start.") { MissingTool = tool, Next = "oml studio start" };
             }
-            catch (RpcError e) { throw new BridgeError($"The bridge refused {tool}: {e.Message}") { Next = next }; }
+            catch (RpcError e) { throw new BridgeError($"oml studio refused {tool}: {e.Message}") { Next = next }; }
             var text = string.Join("\n", (Prop(result, "content") as JsonArray)?.Where(c => Text(c, "type") == "text").Select(c => Text(c, "text")) ?? []);
             if (Prop(result, "isError") is JsonValue v && v.TryGetValue<bool>(out var isError) && isError)
-                throw new BridgeError(text.Length > 0 ? text : $"The bridge's {tool} failed without a message.") { Next = next };
+                throw new BridgeError(text.Length > 0 ? text : $"oml studio's {tool} failed without a message.") { Next = next };
             if (Prop(result, "structuredContent") is JsonObject structured && text.Length == 0) return structured;
             try { return JsonNode.Parse(text); }
             catch (JsonException) { return JsonValue.Create(text); }
+        }
+
+        // A tool that may answer "still running" with a job id (downloadModules, getConsumers and getElementConsumers of
+        // several): called again with just the job until it has the result.
+        public JsonNode? CallUntilDone(string verb, string tool, JsonObject arguments, string what)
+        {
+            var result = Call(verb, tool, arguments);
+            while (Page.ResultOf(result) is JsonObject r && Text(r, "Job") is { Length: > 0 } job && Text(r, "Status") is "Downloading" or "Searching" or "Waiting")
+            {
+                TerminalProgress.Message($"{what}: {Text(r, "Done")} of {Text(r, "Of")} after {Text(r, "Seconds")} s...");
+                result = Call(verb, tool, new JsonObject { ["job"] = job });
+            }
+            return result;
         }
 
         JsonNode? Rpc(string method, JsonObject parameters)
@@ -840,19 +1069,19 @@ static class StudioBridge
             HttpResponseMessage response;
             try { response = http.Send(request); }
             catch (Exception e) when (e is HttpRequestException or IOException)
-            { throw new BridgeError($"The Service Studio bridge does not answer on {Url}. {StartIt}") { NotRunning = true }; }
+            { throw new BridgeError($"oml studio does not answer on {Url}: Service Studio is not running with it. {StartIt}") { NotRunning = true, Next = "oml studio start" }; }
             catch (TaskCanceledException)
-            { throw new BridgeError($"The Service Studio bridge on {Url} did not answer within {http.Timeout.TotalMinutes:0} minutes. Check Service Studio (a dialog may be waiting), then try again."); }
+            { throw new BridgeError($"oml studio on {Url} did not answer within {http.Timeout.TotalMinutes:0} minutes. Check Service Studio (a dialog may be waiting), then try again."); }
             var code = (int)response.StatusCode;
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 response.Dispose();
-                throw new BridgeError($"The bridge on {Url} refused the token in {Path.Combine(Home, "token")}: that Service Studio was started with another token (or another bridge folder, SSBRIDGE_HOME). Restart Service Studio with the bridge.") { NotRunning = true };
+                throw new BridgeError($"oml studio on {Url} refused the token in {Path.Combine(Home, "token")}: that Service Studio was started with another token (or another data folder, OML_STUDIO_HOME). Close Service Studio and start it again with oml studio start.") { NotRunning = true, Next = "oml studio start" };
             }
             if (code is not (>= 200 and < 300))
             {
                 response.Dispose();
-                throw new BridgeError($"The bridge on {Url} answered HTTP {code}. Check that it is the bridge (oml studio bridge) and see its bridge.log in {Home}.");
+                throw new BridgeError($"oml studio on {Url} answered HTTP {code}. Check that the port is oml studio's (oml studio) and see studio.log in {Home}.");
             }
             return response;
         }

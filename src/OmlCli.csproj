@@ -16,7 +16,22 @@
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
     <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
     <ProjectReference Include="OmlDoc\OmlDoc.csproj" />
+    <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
+         to studio\ next to oml.exe (StudioAddinFiles below), where `oml studio start` takes them from. -->
+    <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\studio\src\Hook\ServiceStudioBridge.Hook.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+  <Target Name="StudioAddinFiles">
+    <ItemGroup>
+      <StudioAddin Include="..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.dll;..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.deps.json;..\studio\src\Hook\bin\$(Configuration)\netstandard2.0\ServiceStudioBridge.Hook.dll" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyStudioAddin" AfterTargets="Build" DependsOnTargets="StudioAddinFiles">
+    <Copy SourceFiles="@(StudioAddin)" DestinationFolder="$(OutDir)studio" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishStudioAddin" AfterTargets="Publish" DependsOnTargets="StudioAddinFiles">
+    <Copy SourceFiles="@(StudioAddin)" DestinationFolder="$(PublishDir)studio" SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <!-- No model types: the launcher uses it to check the input of a check with a team before it downloads anything. -->
     <Compile Include="Core\CheckCatalog.cs" Link="CheckCatalog.cs" />

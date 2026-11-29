@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Loads oml studio (the add-on) and the installed Service Studio's assemblies into one process, without
+    running Service Studio, and prints its status: its Capabilities say whether this
+    Service Studio build still has every member the tools that drive Service Studio resolve.
+    Run by studio/tests/servicestudio-check.ps1.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

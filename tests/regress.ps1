@@ -402,9 +402,24 @@ Unit 'log-check' -Group usagelog {
 Unit 'studio-check' {
   try { & (Join-Path $tests 'studio-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio checks: $_" }
 }
-# studio-bridge-check starts its own mock of the Service Studio MCP Bridge (o11-mcp); its last part builds a map (Service Studio's libraries).
-Unit 'studio-bridge-check' {
-  try { & (Join-Path $tests 'studio-bridge-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-bridge checks: $_" }
+# studio-addin-check starts its own mock of oml studio (oml's part inside Service Studio); a part builds a map (Service
+# Studio's libraries) and one starts a fake ServiceStudio.exe with the real add-on (oml studio start).
+Unit 'studio-addin-check' {
+  try { & (Join-Path $tests 'studio-addin-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-addin checks: $_" }
+}
+# studio-addin-smoke builds oml studio (studio/) and checks it with no Service Studio: the hook in a fake process named
+# ServiceStudio, the HTTP and MCP surface, argument checks (studio/tests/smoke.ps1); then that the installed Service
+# Studio still has the members its tools resolve, without starting it (studio/tests/servicestudio-check.ps1).
+Unit 'studio-addin-smoke' {
+  try {
+    $smoke = & pwsh -NoProfile -File (Join-Path $tests '..\studio\tests\smoke.ps1') -Work (Join-Path $tmp 'studio-addin-smoke') 2>&1
+    if ($LASTEXITCODE -ne 0) { $global:fail++; Write-Host "FAIL studio-addin smoke: $(($smoke | Where-Object { "$_" -match '^FAIL' }) -join '; ') $($smoke | Select-Object -Last 3)" }
+    else { Write-Host "ok   studio-addin smoke: $(@($smoke | Where-Object { "$_" -match '^ok ' }).Count) checks" }
+    $ss = & pwsh -NoProfile -File (Join-Path $tests '..\studio\tests\servicestudio-check.ps1') 2>&1
+    if ($LASTEXITCODE -eq 2) { Write-Host "skip studio-addin servicestudio-check: $($ss -join ' ')" }
+    elseif ($LASTEXITCODE -ne 0) { $global:fail++; Write-Host "FAIL studio-addin servicestudio-check: $($ss -join ' ')" }
+    else { Write-Host 'ok   studio-addin servicestudio-check: every capability resolves in the installed Service Studio' }
+  } catch { $global:fail++; Write-Host "FAIL studio-addin smoke: $_" }
 }
 # studio-traps-check: the same mock with its traps scenario (reference rows, a blocked publish, the live-read snapshot race).
 Unit 'studio-traps-check' {

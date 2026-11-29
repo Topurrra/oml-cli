@@ -1,0 +1,229 @@
+# A local stand-in for oml's part inside Service Studio (studio/, `oml studio start`), for tests/studio-addin-check.ps1.
+# The tool names, arguments and result shapes follow its tools/list and answers on a real Service Studio:
+# {"Environment": {...}, "Result": {"Total", "Returned", "Note", "Items", "CacheAgeSeconds"}}, getModuleVersions with its
+# list under Versions, getApplicationDependencies with Result a list, downloadModule with Path, Bytes, Sha256, Version,
+# VersionId, IsPublishedVersion; downloadModules with Result.Modules a page of rows (Name, Key, Application, Status,
+# Version, VersionId, Path, Sha256, Reason); getConsumers modules / getElementConsumers elements with Result.Modules or
+# Result.Elements, each row with its own Consumers page; StudioFlags on application rows.
+# Three servers on three ports: $Port the current one (status OmlStudio = $Version), $Port+1 an older one (0.18.0: no
+# getApplicationDependencies, no downloadModules, no refresh, modules or elements arguments), $Port+2 a Service Studio not
+# signed in. Every request needs "Authorization: Bearer $Token" (else 401). The environment is read from $StateFile on
+# every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture, and optionally AppKey, AppFlag
+# and Kind}; a module's file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line
+# "<Name> <version>" in $DownloadLog. A list answers CacheAgeSeconds 42, or null when refresh: true was passed. listModules
+# answers as server-sent events (as an MCP server may); a write tool, an argument the tool does not take, or a request of
+# the wrong shape is written to $ProblemFile, so the check fails with the reason.
+param([int]$Port, [string]$Token, [string]$ReadyFile, [string]$ProblemFile, [string]$StateFile, [string]$OmlDir, [string]$DownloadLog, [string]$Version)
+$ErrorActionPreference = 'Stop'
+$listener = [System.Net.HttpListener]::new()
+foreach ($p in 0..2) { $listener.Prefixes.Add("http://127.0.0.1:$($Port + $p)/") }
+$listener.Start()
+$readTools = [ordered]@{
+    status = @(); listApplications = @('filter', 'limit', 'refresh'); listModules = @('filter', 'application', 'details', 'limit', 'refresh')
+    getModuleVersions = @('module', 'limit', 'refresh'); getConsumers = @('module', 'modules', 'job', 'limit', 'refresh')
+    getElementConsumers = @('element', 'elements', 'producer', 'kind', 'job', 'limit', 'refresh'); searchPublicElements = @('text', 'kind', 'producer', 'limit', 'refresh')
+    getApplicationDependencies = @('application', 'refresh'); listReferenceable = @('module', 'filter', 'limit', 'refresh'); downloadModule = @('module', 'version', 'outputDir', 'refresh')
+    downloadModules = @('applications', 'modules', 'all', 'version', 'outputDir', 'changedOnly', 'workers', 'job', 'refresh', 'limit')
+}
+$newArgs = @('refresh', 'modules', 'elements', 'job')
+$writeTools = @('openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'layoutFlows')
+$envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.example.com'; User = 'dev@example.com' }
+
+# The tools and arguments a server on this port has.
+function Tools($mode) {
+    $t = [ordered]@{}
+    foreach ($k in $readTools.Keys) {
+        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules') { continue }
+        $t[$k] = @($readTools[$k] | Where-Object { -not ($mode -eq 1 -and $_ -in $newArgs) })
+    }
+    foreach ($k in $writeTools) { $t[$k] = @('module') }
+    $t
+}
+function Page($items, $limit, $a) {
+    $all = @($items); $n = if ($limit) { [int]$limit } else { 200 }
+    $some = @($all | Select-Object -First $n)
+    $page = [ordered]@{ Total = $all.Count; Returned = $some.Count; Note = $(if ($all.Count -gt $some.Count) { "The first $($some.Count) of $($all.Count)." } else { $null }); Items = $some }
+    if ($a) { $page.CacheAgeSeconds = $(if ($a.refresh) { $null } else { 42 }) }
+    $page
+}
+function Wrap($result) { [ordered]@{ Environment = $envInfo; Result = $result } }
+# An application's key: AppKey on its modules when the state gives one (a real OutSystems key), else app-<name>.
+function AppKey($module) { if ($module.AppKey) { $module.AppKey } else { "app-$($module.App)" } }
+function Fail-Tool($text) { throw [System.ArgumentException]::new($text) }
+function Find-Module($mods, $name) { $mods | Where-Object { $_.Name -eq $name -or $_.Key -eq $name } | Select-Object -First 1 }
+function Consumers-Of($mods, $name, $limit, $a) { Page @($mods | Where-Object Name -ne $name | Sort-Object Name | ForEach-Object { [ordered]@{ Name = $_.Name; Key = $_.Key; Application = $_.App } }) $limit $a }
+# The version a download takes: published (none: $null) or latest.
+function Pick-Version($m, $choice) { if ($choice -eq 'latest') { $m.Version } elseif ($m.Published) { $m.Published } else { $null } }
+function Save-Module($m, $v, $path) {
+    if ($m.Fixture) { Copy-Item -LiteralPath (Join-Path $OmlDir $m.Fixture) $path -Force } else { [IO.File]::WriteAllText($path, "mock module $($m.Name) version $v") }
+    Add-Content -LiteralPath $DownloadLog -Value "$($m.Name) $v"
+    (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Invoke-Tool($name, $a, $mode, $state) {
+    $mods = @($state.modules)
+    switch ($name) {
+        'status' {
+            $conn = [Collections.ArrayList]::new()
+            if ($mode -ne 2) { [void]$conn.Add([ordered]@{ Module = $null; Host = $envInfo.Host; DisplayName = $envInfo.DisplayName; User = $envInfo.User; Ready = $true }) }
+            $s = [ordered]@{ ServiceStudio = '11.55.98.65437'; Port = $Port; Connections = $conn; Capabilities = @{}; Tabs = [Collections.ArrayList]::new(); Extra = 'ignored' }
+            if ($mode -eq 1) { $s.Bridge = '0.18.0-mock' } else { $s.OmlStudio = $Version }
+            return $s
+        }
+        'listApplications' {
+            $apps = @($mods | ForEach-Object { $_.App } | Where-Object { $_ } | Sort-Object -Unique)
+            if ($a.filter) { $apps = @($apps | Where-Object { $_ -like "*$($a.filter)*" }) }
+            $items = @($apps | ForEach-Object { $app = $_; $first = @($mods | Where-Object App -eq $app)[0]
+                $row = [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; Key = (AppKey $first); Modules = @($mods | Where-Object App -eq $app | ForEach-Object Name | Sort-Object) }
+                # Service Studio's ownership predicates that are true for it (PlatformApps.Flagged reads them); [] the user's own.
+                # Assigned as a string[] directly: $( ) or an if-expression would unwrap a one-item array into a string.
+                [string[]]$flags = @(); if ($first.AppFlag) { $flags = [string[]]@($first.AppFlag) }
+                $row['StudioFlags'] = $flags
+                $row })
+            return Wrap (Page $items $a.limit $a)
+        }
+        'listModules' {
+            $list = @($mods | Sort-Object Name)
+            if ($a.application) { $list = @($list | Where-Object { $_.App -eq $a.application }) }
+            if ($a.filter) { $list = @($list | Where-Object { $_.Name -like "*$($a.filter)*" }) }
+            $items = @($list | ForEach-Object {
+                $row = [ordered]@{ Name = $_.Name; Kind = $(if ($_.Kind) { $_.Kind } else { 'Espace' }); ESpaceKind = 'CrossDevice'; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Version = $_.Version; IsActive = $true
+                                   UploadDate = '2026-11-08T23:34:56.0230000+04:00'; UploaderUsername = 'dev@example.com'; NewField = 1; StudioFlags = @() }
+                if ($a.details) { $row.Description = ''; $row.Key = $_.Key; $row.ApplicationKey = (AppKey $_) }
+                $row })
+            return Wrap (Page $items $a.limit $a)
+        }
+        'getModuleVersions' {
+            $m = $mods | Where-Object Name -eq $a.module
+            if (-not $m) { Fail-Tool "No module named $($a.module)." }
+            $items = @($m.Version..1 | ForEach-Object { [ordered]@{ Version = $_; UploadDate = "2026-11-0$([math]::Min($_, 9))T10:00:00Z"; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; CommitMessage = "v$_"; Published = ($_ -eq $m.Published) } })
+            return Wrap ([ordered]@{ Module = $m.Name; PublishedVersion = $m.Published; Versions = (Page $items $a.limit $a) })
+        }
+        'getConsumers' {
+            if ($a.modules) {
+                $rows = @(($a.modules -split ',') | ForEach-Object {
+                    $m = Find-Module $mods $_.Trim()
+                    if (-not $m) { [ordered]@{ Name = $_.Trim(); Status = 'failed'; Reason = "No module named $($_.Trim())." } }
+                    else { [ordered]@{ Name = $m.Name; Key = $m.Key; Application = $m.App; Consumers = (Consumers-Of $mods $m.Name $a.limit $a) } } })
+                return Wrap ([ordered]@{ Selected = $rows.Count; Reached = $rows.Count; Failed = @($rows | Where-Object { $_.Status }).Count; Seconds = 0; Note = 'mock'; Unreached = $null; Modules = (Page $rows $null $null) })
+            }
+            if (-not ($mods | Where-Object Name -eq $a.module)) { Fail-Tool "No module named $($a.module)." }
+            return Wrap (Consumers-Of $mods $a.module $a.limit $a)
+        }
+        'getElementConsumers' {
+            if ($a.elements) {
+                $rows = @(($a.elements -split ',') | ForEach-Object {
+                    $e = $_.Trim()
+                    if ($e -ne 'GetOrders') { [ordered]@{ Element = $e; Status = 'failed'; Reason = "No module exposes a public element named $e." } }
+                    else { [ordered]@{ Element = 'GetOrders (Action) in Reg'; Producer = 'Reg'; Kind = 'Action'; ReadFrom = 'published'; Consumers = (Page @([ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; Application = 'Shop: Main*.' }) $a.limit $null) } } })
+                return Wrap ([ordered]@{ Selected = $rows.Count; Reached = $rows.Count; Failed = @($rows | Where-Object { $_.Status }).Count; Seconds = 0; Note = 'mock'; Unreached = $null; Elements = (Page $rows $null $null) })
+            }
+            if ($a.element -ne 'GetOrders') { Fail-Tool "No module exposes a public element named $($a.element)." }
+            if ($a.producer -and $a.producer -ne 'Reg') { Fail-Tool "No module exposes a public element named $($a.element) in $($a.producer)." }
+            return Wrap (Page @([ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; Application = 'Shop: Main*.' }) $a.limit $a)
+        }
+        'searchPublicElements' {
+            $all = @(
+                [ordered]@{ Name = 'GetOrders'; Kind = 'Action'; Producer = 'Reg'; Description = 'Lists orders.'; Key = 'e1' },
+                [ordered]@{ Name = 'Order'; Kind = 'Entity'; Producer = 'Reg'; Description = ''; Key = 'e2' },
+                [ordered]@{ Name = 'GetShop'; Kind = 'Action'; Producer = 'RegSvc'; Description = ''; Key = 'e3' })
+            $hits = @($all | Where-Object { (-not $a.text -or $_.Name -like "*$($a.text)*") -and (-not $a.producer -or $_.Producer -eq $a.producer) -and (-not $a.kind -or $_.Kind -eq $a.kind) })
+            return Wrap (Page $hits $a.limit $a)
+        }
+        'getApplicationDependencies' {
+            if (-not ($mods | Where-Object App -eq $a.application)) { Fail-Tool "No application named $($a.application)." }
+            return Wrap @([ordered]@{ Name = 'OutSystems UI'; Description = ''; ApplicationKind = 'CrossDevice'; IsIsolated = $false; Key = 'app-oui' })
+        }
+        'downloadModule' {
+            $m = $mods | Where-Object Name -eq $a.module
+            if (-not $m) { Fail-Tool "No module named $($a.module)." }
+            $v = if (-not $a.version -or $a.version -eq 'published') { if ($m.Published) { $m.Published } else { $m.Version } } elseif ($a.version -eq 'latest') { $m.Version } else { [int]$a.version }
+            if ($v -lt 1 -or $v -gt $m.Version) { Fail-Tool "Module $($m.Name) has no version $v." }
+            if (-not $a.outputDir -or -not [IO.Path]::IsPathRooted($a.outputDir)) { throw "downloadModule without an absolute outputDir: $($a.outputDir)" }
+            $path = Join-Path $a.outputDir "$($m.Name).v$v.oml"
+            $sha = Save-Module $m $v $path
+            return Wrap ([ordered]@{ Module = $m.Name; Path = $path.Replace('\', '/'); Bytes = (Get-Item -LiteralPath $path).Length; Sha256 = $sha; Version = $v; VersionId = 100 + $v
+                                     IsPublishedVersion = ($v -eq $m.Published); UploadedBy = 'dev@example.com'; UploadDate = '2026-11-08T23:34:56Z'; Comment = '' })
+        }
+        'downloadModules' {
+            # oml asks by module name, into an empty staging folder, every module again (changedOnly false).
+            if (-not $a.outputDir -or -not [IO.Path]::IsPathRooted($a.outputDir)) { throw "downloadModules without an absolute outputDir: $($a.outputDir)" }
+            if (-not $a.modules -or $a.changedOnly -ne $false) { throw "downloadModules as oml calls it: modules and changedOnly false, got $($a | ConvertTo-Json -Compress)" }
+            $rows = @(($a.modules -split ',') | ForEach-Object {
+                $m = Find-Module $mods $_.Trim()
+                if (-not $m) { return [ordered]@{ Name = $_.Trim(); Status = 'failed'; Reason = "No module named $($_.Trim())." } }
+                $row = [ordered]@{ Name = $m.Name; Key = $m.Key; Application = $m.App }
+                if ($m.Kind -eq 'Extension') { $row.Status = 'skipped'; $row.Reason = 'an extension has no OML to download'; return $row }
+                $v = Pick-Version $m $a.version
+                if (-not $v) { $row.Status = 'skipped'; $row.Reason = 'no published version: pass version "latest" to download its newest upload'; return $row }
+                $dir = Join-Path $a.outputDir $(if ($m.App) { $m.App -replace '[:*?"<>|]', '_' } else { '(no application)' })
+                New-Item -ItemType Directory -Force $dir | Out-Null
+                $path = Join-Path $dir "$($m.Name).oml"
+                $sha = Save-Module $m $v $path
+                $row.Status = 'downloaded'; $row.Version = $v; $row.VersionId = 100 + $v; $row.Path = $path; $row.Bytes = (Get-Item -LiteralPath $path).Length; $row.Sha256 = $sha; $row.IsPublishedVersion = ($v -eq $m.Published)
+                $row })
+            return Wrap ([ordered]@{ Folder = $a.outputDir; Selected = $rows.Count; Reached = $rows.Count; Downloaded = @($rows | Where-Object Status -eq 'downloaded').Count; Modules = (Page $rows $null $null) })
+        }
+    }
+    throw [System.MissingMethodException]::new()
+}
+
+Set-Content -LiteralPath $ReadyFile -Value 'ready'
+try {
+    while ($listener.IsListening) {
+        $pending = $listener.GetContextAsync()
+        while (!$pending.IsCompleted) { Start-Sleep -Milliseconds 10 }
+        $context = $pending.GetAwaiter().GetResult(); $request = $context.Request; $response = $context.Response
+        $mode = $request.Url.Port - $Port
+        $code = 200; $body = $null; $sse = $false
+        try {
+            if ($request.HttpMethod -ne 'POST' -or $request.Url.AbsolutePath -ne '/mcp') { $code = 404 }
+            elseif ($request.Headers['Authorization'] -cne "Bearer $Token") { $code = 401 }
+            else {
+                if ($request.Headers['Accept'] -notmatch 'application/json' -or $request.Headers['Accept'] -notmatch 'text/event-stream') { throw "Accept header: $($request.Headers['Accept'])" }
+                $reader = [IO.StreamReader]::new($request.InputStream); $text = $reader.ReadToEnd(); $reader.Dispose()
+                $msg = $text | ConvertFrom-Json -AsHashtable
+                if ($msg.jsonrpc -ne '2.0') { throw "not JSON-RPC 2.0: $text" }
+                $tools = Tools $mode
+                if (-not $msg.ContainsKey('id')) { $code = 202 }   # a notification
+                elseif ($msg.method -eq 'initialize') {
+                    $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ protocolVersion = '2025-06-18'; capabilities = @{ tools = @{ listChanged = $false } }; serverInfo = @{ name = 'oml-studio'; version = $(if ($mode -eq 1) { '0.18.0-mock' } else { $Version }) } } }
+                }
+                elseif ($msg.method -eq 'tools/list') {
+                    $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ tools = @($tools.Keys | ForEach-Object { $props = @{}; foreach ($p in $tools[$_]) { $props[$p] = @{ type = 'string' } }
+                        @{ name = $_; description = ''; inputSchema = @{ type = 'object'; properties = $props } } }) } }
+                }
+                elseif ($msg.method -eq 'tools/call') {
+                    $name = $msg.params.name
+                    if ($writeTools -contains $name) { Add-Content -LiteralPath $ProblemFile -Value "write tool called: $name"; throw "write tool $name" }
+                    $state = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
+                    try {
+                        if (-not $tools.Contains($name)) { throw [System.MissingMethodException]::new() }
+                        foreach ($arg in @($msg.params.arguments.Keys)) {
+                            if ($arg -notin $tools[$name]) { Add-Content -LiteralPath $ProblemFile -Value "$name on port +$mode does not take $arg"; throw "argument $arg" }
+                        }
+                        $result = Invoke-Tool $name $msg.params.arguments $mode $state
+                        $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ content = @(@{ type = 'text'; text = ($result | ConvertTo-Json -Depth 20 -Compress) }); isError = $false } }
+                        $sse = $name -eq 'listModules'
+                    } catch [System.ArgumentException] {
+                        $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ content = @(@{ type = 'text'; text = $_.Exception.Message }); isError = $true } }
+                    } catch [System.MissingMethodException] {
+                        $body = @{ jsonrpc = '2.0'; id = $msg.id; error = @{ code = -32602; message = "Unknown tool: $name" } }
+                    }
+                }
+                else { $body = @{ jsonrpc = '2.0'; id = $msg.id; error = @{ code = -32601; message = "Method not found: $($msg.method)" } } }
+            }
+        } catch {
+            Add-Content -LiteralPath $ProblemFile -Value "$($request.HttpMethod) $($request.Url): $_"
+            $code = 418
+        }
+        $response.StatusCode = $code
+        if ($body) {
+            $json = $body | ConvertTo-Json -Depth 30 -Compress
+            if ($sse) { $response.ContentType = 'text/event-stream'; $json = "event: message`ndata: $json`n`n" } else { $response.ContentType = 'application/json' }
+            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+            $response.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        $response.Close()
+    }
+} finally { $listener.Stop() }

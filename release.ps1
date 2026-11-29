@@ -107,6 +107,14 @@ try {
             throw "Publish output is missing $required."
         }
     }
+    # oml studio: oml's part inside Service Studio (studio/), copied into bin/studio by the publish (OmlCli.csproj,
+    # PublishStudioAddin); oml studio start takes it from there.
+    foreach ($required in @('studio/ServiceStudioBridge.dll', 'studio/ServiceStudioBridge.Hook.dll')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $bin $required) -PathType Leaf)) { throw "Publish output is missing $required." }
+    }
+    if ((Get-Item -LiteralPath (Join-Path $bin 'studio/ServiceStudioBridge.dll')).VersionInfo.ProductVersion -notlike "$Version*") {
+        throw "bin/studio/ServiceStudioBridge.dll does not have oml's version $Version."
+    }
     foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
     }
@@ -156,9 +164,12 @@ try {
     try {
         Invoke-Checked (Join-Path $smoke 'bin/oml.exe') @('version')
         Invoke-Checked (Join-Path $smoke 'bin/oml.exe') @('--help')
+        foreach ($required in @('bin/studio/ServiceStudioBridge.dll', 'bin/studio/ServiceStudioBridge.Hook.dll')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (oml studio start)." }
+        }
     }
     finally { Pop-Location }
-    Write-Host 'Smoke test passed: extracted bin/oml.exe version and --help (exit 0).'
+    Write-Host 'Smoke test passed: extracted bin/oml.exe version and --help (exit 0), bin/studio has oml studio.'
 
     $zip = Join-Path $out $zipName
     $checksum = "$zip.sha256"

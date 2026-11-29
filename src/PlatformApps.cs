@@ -105,7 +105,7 @@ static class PlatformApps
         string.Equals(key, IndependentModulesKey, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(key) && string.Equals(name, IndependentModules, StringComparison.OrdinalIgnoreCase));
 
     // The application, when it is protected: Studio's predicates on its key, its key in the list, or (no key given) its
-    // name, or a bridge row that flags it.
+    // name, or a add-on row that flags it.
     internal static string? Application(string? key, string? name, JsonNode? row = null)
     {
         if (Independent(key, name)) return null;
@@ -135,7 +135,7 @@ static class PlatformApps
     // A module name of the list (publish and references name an open module; module names are unique in an environment).
     internal static string? ApplicationOfModuleName(string moduleName) => Data.AppOfModuleName.GetValueOrDefault(moduleName);
 
-    // A bridge row (listApplications or listModules) of add-on 0.20.0 or later carries StudioFlags: the names of Service
+    // A add-on row (listApplications or listModules) of add-on 0.20.0 or later carries StudioFlags: the names of Service
     // Studio's own predicates that are true for its key. Protected when it holds one that counts. [] is not protected
     // by Studio (the list may still say so: Maps); null or no field is unknown, so the caller falls back to the list.
     internal static bool Flagged(JsonNode? row)

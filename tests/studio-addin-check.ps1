@@ -1,40 +1,43 @@
-# oml studio apps, modules, versions, consumers, search, deps, pull, bridge: the environment through the Service Studio
-# MCP Bridge, against a local mock (tests/studio-bridge-mock.ps1), never a real Service Studio. oml finds the mock as it
-# finds the bridge: SSBRIDGE_HOME (a temp folder here) with the token and config.json's port. Checks every command and its
-# paging (--limit, total, next), the bridge absent (no token, no answer, wrong token), Service Studio not signed in, a
-# missing tool, pull of one module (refusals, no partial file), pull --app and --all into <folder>/<App>/<Module>.oml
+# oml studio (bare), apps, modules, versions, consumers, search, deps, pull: the environment through oml's part inside
+# Service Studio, against a local mock (tests/studio-addin-mock.ps1), never a real Service Studio. oml finds the mock as it
+# finds the real one: OML_STUDIO_HOME (a temp folder here) with the token and config.json's port. Checks every command and
+# its paging (--limit, total, next, --refresh and cacheAgeSeconds), oml studio absent (no token, no answer, wrong token),
+# Service Studio not signed in, an older oml studio (a missing tool, the next step to restart Studio, pull and consumers
+# one call per module), consumers of several modules and elements in one call, pull of one module (refusals, no partial file), pull --app and --all into <folder>/<App>/<Module>.oml
 # (safe folder names: characters Windows refuses, a trailing dot, CON, two names on one folder; a module in no
 # application; the manifest; a second run downloads nothing; a new version downloads one module; a module that moved
 # to another application moves with it; a file oml did not write is never overwritten), OutSystems applications (pull --all
 # skips them, a named one is pulled and marked protected, an apply in place on it is refused), commands.studio off, and the
-# applications file reaching oml map build (that last part loads modules, so it needs Service Studio's libraries).
+# applications file reaching oml map build (that last part loads modules, so it needs Service Studio's libraries); then
+# oml studio start (a fake ServiceStudio.exe that loads the real add-on through the startup hook) and oml studio setup
+# (a Start-menu shortcut in a temp folder).
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
-$Tmp = New-TestFolder $Tmp 'studio-bridge'
-$names = @('SSBRIDGE_HOME', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
+$Tmp = New-TestFolder $Tmp 'studio-addin'
+$names = @('OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
 $problems = Join-Path $Tmp 'mock-problems.txt'
 $stderr = Join-Path $Tmp 'stderr.txt'
-function Assert($Condition, $Message) { if (!$Condition) { throw "studio-bridge: $Message" } }
+function Assert($Condition, $Message) { if (!$Condition) { throw "studio-addin: $Message" } }
 function Studio([string[]]$Arguments, [int]$Exit = 0) {
     $output = & $Oml studio @Arguments 2> $stderr
     $code = $LASTEXITCODE
     $text = $output -join "`n"
-    if (Test-Path -LiteralPath $problems) { throw "studio-bridge: the mock saw a wrong request: $(Get-Content -LiteralPath $problems -Raw)" }
+    if (Test-Path -LiteralPath $problems) { throw "studio-addin: the mock saw a wrong request: $(Get-Content -LiteralPath $problems -Raw)" }
     Assert ($code -eq $Exit) "expected exit $Exit, got $code for studio $($Arguments -join ' '): $text"
     return ($text | ConvertFrom-Json)
 }
-# A folder like the bridge's own: token and config.json with the port.
-function Set-Bridge([string]$Folder, [string]$Token, [int]$Port) {
+# A data folder like oml studio's own: token and config.json with the port.
+function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
     New-Item -ItemType Directory -Force $Folder | Out-Null
     if ($Token) { Set-Content -LiteralPath (Join-Path $Folder 'token') -Value $Token -NoNewline }
     if ($Port) { Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Value "{`"port`": $Port}" }
-    $env:SSBRIDGE_HOME = $Folder
+    $env:OML_STUDIO_HOME = $Folder
 }
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
@@ -55,22 +58,22 @@ try {
         [ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; App = 'Shop: Main*.'; Version = 2; Published = 2; Fixture = 's0.oml' },
         [ordered]@{ Name = 'RegWeb'; Key = 'k-regweb'; App = ''; Version = 1; Published = 1; Fixture = 'w0.oml' },
         [ordered]@{ Name = 'ConMod'; Key = 'k-con'; App = 'CON'; Version = 1; Published = 1; Fixture = '' },
-        [ordered]@{ Name = 'Twin'; Key = 'k-twin'; App = 'Shop_ Main__'; Version = 1; Published = 0; Fixture = '' })
+        [ordered]@{ Name = 'Twin'; Key = 'k-twin'; App = 'Shop_ Main__'; Version = 1; Published = 1; Fixture = '' })
     Set-State $mods
 
-    # 1. No bridge: no token, nothing listening. Exit 2 with what to do, and the oml server command when it could run.
-    Set-Bridge (Join-Path $Tmp 'empty-home') $null 0
+    # 1. No oml studio: no token, nothing listening. Exit 2 with what to do, and the oml server command when it could run.
+    Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
     $r = Studio @('apps') 2
-    Assert ($r.error -match 'not set up: no token' -and $r.error -match 'start-studio-with-bridge') "no token: $($r.error)"
-    Set-Bridge (Join-Path $Tmp 'dead-home') 'abc123' 9
+    Assert ($r.error -match 'not running in Service Studio: no token' -and $r.error -match 'oml studio start' -and $r.next -eq 'oml studio start') "no token: $($r | ConvertTo-Json -Compress)"
+    Set-StudioHome (Join-Path $Tmp 'dead-home') 'abc123' 9
     $r = Studio @('modules') 2
-    Assert ($r.error -match 'does not answer on http://127\.0\.0\.1:9/mcp' -and $r.error -match 'Start Service Studio with the bridge') "no answer: $($r.error)"
+    Assert ($r.error -match 'does not answer on http://127\.0\.0\.1:9/mcp' -and $r.error -match 'Start Service Studio with oml studio start') "no answer: $($r.error)"
     Assert ($null -eq $r.server) 'no oml server hint without its settings'
     $env:OML_SERVER_HOST = 'dev.example.com'; $env:OML_SERVER_USER = 'u'; $env:OML_SERVER_PASSWORD = 'secret-pw'
     $r = Studio @('modules', '--app', 'Orders') 2
     Assert ($r.server -eq 'oml server modules --app Orders') "the matching oml server command when its settings exist: $($r | ConvertTo-Json -Compress)"
     foreach ($n in 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD') { Remove-Item -LiteralPath "Env:$n" }
-    # Bad input is refused before any call (no bridge needed for that either).
+    # Bad input is refused before any call (no oml studio needed for that either).
     $r = Studio @('pull', 'Reg', '--out', 'x.txt') 2
     Assert ($r.error -match '^--out must be an .oml file') "pull to a non-.oml file: $($r.error)"
     $r = Studio @('pull', '--app', 'A', '--all', '--out', 'f') 2
@@ -81,32 +84,52 @@ try {
     Assert ($r.error -match 'search needs the text') "search without text: $($r.error)"
     $r = Studio @('consumers', 'Reg', '--kind', 'Action') 2
     Assert ($r.error -match '--kind goes with --element') "--kind without --element: $($r.error)"
-    Write-Host 'ok   studio-bridge: no token, no answer (with the oml server command), bad input before any call'
+    $r = Studio @('pull', '--all', '--out', 'f', '--refresh') 2
+    Assert ($r.error -match 'Unknown or repeated option --refresh') "pull takes no --refresh (it always reads fresh): $($r.error)"
+    $r = Studio @('start', '--now') 2
+    Assert ($r.error -match 'oml studio start takes no options') "start with an option: $($r.error)"
+    $r = Studio @('setup', '--all') 2
+    Assert ($r.error -match 'oml studio setup takes --remove or nothing') "setup with an option: $($r.error)"
+    Write-Host 'ok   studio-addin: no token, no answer (with the oml server command), bad input before any call'
 
-    # The mock: three bridges on three ports (full; without getApplicationDependencies; not signed in).
-    $started = Start-OnFreePorts 'mock bridge' -Count 3 -Start { param($port)
+    # The mock: three servers on three ports (this oml's version; an older one; not signed in).
+    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    $started = Start-OnFreePorts 'mock oml studio' -Count 3 -Start { param($port)
         Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
-        Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-bridge-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, $downloads
+        Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-addin-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, $downloads, $omlVersion
     } -Ready { Test-Path -LiteralPath $readyFile }
     $port = $started.Port; $job = $started.Handle
-    $bridgeHome = Join-Path $Tmp 'bridge-home'
+    $studioHome = Join-Path $Tmp 'studio-home'
 
-    # 2. A wrong token, then Service Studio not signed in, then the bridge itself.
-    Set-Bridge $bridgeHome 'wrong-token' $port
+    # 2. A wrong token, then Service Studio not signed in, then oml studio itself (bare oml studio: Service Studio's own MCP
+    #    server, unreachable here, and oml studio under omlStudio).
+    Set-StudioHome $studioHome 'wrong-token' $port
     $r = Studio @('apps') 2
-    Assert ($r.error -match 'refused the token' -and $r.error -match 'Restart Service Studio with the bridge') "wrong token: $($r.error)"
-    Set-Bridge $bridgeHome $token ($port + 2)
+    Assert ($r.error -match 'refused the token' -and $r.error -match 'start it again with oml studio start') "wrong token: $($r.error)"
+    Set-StudioHome $studioHome $token ($port + 2)
     $r = Studio @('modules') 2
-    Assert ($r.error -match 'not signed in' -and $r.next -eq 'oml studio bridge') "not signed in: $($r | ConvertTo-Json -Compress)"
-    Set-Bridge $bridgeHome $token $port
-    $r = Studio @('bridge')
-    Assert ($r.bridge -eq '0.18.0-mock' -and $r.environment -eq 'mock-env.example.com' -and $r.user -eq 'dev@example.com' -and $r.ready -and $r.tools -eq 23 -and $null -eq $r.missingTools -and $r.url -eq "http://127.0.0.1:$port/mcp") "bridge: $($r | ConvertTo-Json -Compress)"
-    Write-Host 'ok   studio-bridge: wrong token, not signed in, bridge status (version, environment, user, tools)'
+    Assert ($r.error -match 'not signed in' -and $r.next -eq 'oml studio') "not signed in: $($r | ConvertTo-Json -Compress)"
+    Set-StudioHome $studioHome $token $port
+    $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server: nothing there
+    $r = Studio @() 2
+    $s = $r.omlStudio
+    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 24 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
+    Set-StudioHome $studioHome $token ($port + 2)
+    $r = Studio @() 2
+    Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.error -match 'not signed in') "oml studio, not signed in: $($r | ConvertTo-Json -Compress)"
+    Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
+    $r = Studio @() 2
+    Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.next -eq 'oml studio start') "oml studio, none running: $($r | ConvertTo-Json -Compress)"
+    Remove-Item -LiteralPath Env:OML_STUDIO_URL
+    Set-StudioHome $studioHome $token $port
+    Write-Host 'ok   studio-addin: wrong token, not signed in, bare oml studio (version, environment, user, tools; not signed in; none running)'
 
     # 3. The lists: compact rows, total and returned, and next (more to see: raise --limit or narrow).
     $r = Studio @('apps')
     Assert ($r.environment -eq 'mock-env.example.com' -and $r.total -eq 4 -and $r.returned -eq 4 -and (($r.applications.name | Sort-Object) -join ',') -eq (@('CON', 'Orders', 'Shop: Main*.', 'Shop_ Main__') | Sort-Object) -join ',' -and (($r.applications | Where-Object name -eq 'Orders').modules -join ',') -eq 'Reg') "apps: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    Assert ($r.next -match '^oml studio modules --app' -and $null -ne $r.seconds) "apps next: $($r.next)"
+    Assert ($r.next -match '^oml studio modules --app' -and $null -ne $r.seconds -and $null -eq $r.studioVersion -and $r.cacheAgeSeconds -eq 42) "apps next: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('apps', '--refresh')
+    Assert ($r.cacheAgeSeconds -eq 0) "apps --refresh: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('apps', '--filter', 'Shop', '--limit', '1')
     Assert ($r.total -eq 2 -and $r.returned -eq 1 -and $r.next -match '^1 more: raise --limit \(up to 2000\), or narrow with --filter') "apps paging: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('modules')
@@ -131,22 +154,41 @@ try {
     Assert ($r.element -eq 'GetOrders' -and $r.total -eq 1 -and $r.consumers[0].name -eq 'RegSvc' -and $r.consumers[0].application -eq 'Shop: Main*.') "element consumers: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('consumers', 'Reg', '--element', 'Nope') 2
     Assert ($r.error -match 'No module exposes a public element named Nope' -and $r.next -eq 'oml studio search Nope --producer Reg') "unknown element: $($r | ConvertTo-Json -Compress)"
+    # Several modules, several elements: one call each; a name that fails is a row with its reason (exit 1).
+    $r = Studio @('consumers', 'Reg,RegSvc', '--limit', '2')
+    Assert ($r.total -eq 2 -and $r.failed -eq 0 -and ($r.modules.module -join ',') -eq 'Reg,RegSvc' -and $r.modules[0].total -eq 4 -and $r.modules[0].returned -eq 2 -and $r.modules[0].application -eq 'Orders' -and $r.modules[1].consumers[0].name -eq 'ConMod' -and $r.cacheAgeSeconds -eq 42) "consumers of two modules: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('consumers', 'Reg,Nope') 1
+    Assert ($r.failed -eq 1 -and $r.modules[1].module -eq 'Nope' -and $r.modules[1].status -eq 'failed' -and $r.modules[1].reason -match 'No module named Nope' -and $r.modules[0].total -eq 4) "consumers with an unknown module: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('consumers', 'Reg', '--element', 'GetOrders,Nope') 1
+    Assert ($r.module -eq 'Reg' -and $r.elements[0].element -eq 'GetOrders' -and $r.elements[0].kind -eq 'Action' -and $r.elements[0].consumers[0].name -eq 'RegSvc' -and $r.elements[1].status -eq 'failed') "consumers of two elements: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('consumers', 'Reg,RegSvc', '--element', 'GetOrders,Order') 2
+    Assert ($r.error -match 'With --element, name one producer module') "several producers with --element: $($r.error)"
     $r = Studio @('search', 'Get')
     Assert ($r.total -eq 2 -and ($r.elements.name -join ',') -eq 'GetOrders,GetShop' -and $r.elements[0].producer -eq 'Reg' -and $r.elements[0].description -eq 'Lists orders.') "search: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('search', '--producer', 'Reg', '--kind', 'Entity')
     Assert ($r.total -eq 1 -and $r.elements[0].name -eq 'Order') "search by producer and kind, no text: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('deps', 'Orders')
     Assert ($r.application -eq 'Orders' -and $r.total -eq 1 -and $r.dependsOn[0].name -eq 'OutSystems UI' -and $r.next -eq 'oml studio pull --app "Orders,OutSystems UI" --out <folder>') "deps: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    Write-Host 'ok   studio-bridge: apps, modules, versions, consumers (and of one element), search, deps; paging and next; unknown names'
+    Write-Host 'ok   studio-addin: apps, modules, versions, consumers (of one element, of several modules and elements), search, deps; paging, next, --refresh; unknown names'
 
-    # 4. A missing tool (an older bridge): named, with exit 2; bridge lists it.
-    Set-Bridge $bridgeHome $token ($port + 1)
+    # 4. An older oml studio (0.18.0): a missing tool is named (exit 2) with oml studio start; every answer says to restart
+    #    Service Studio with oml studio start; consumers of several and pull --app go one call per module; no --refresh sent.
+    Set-StudioHome $studioHome $token ($port + 1)
     $r = Studio @('deps', 'Orders') 2
-    Assert ($r.missingTool -eq 'getApplicationDependencies' -and $r.error -match 'has no tool getApplicationDependencies, which oml studio deps needs') "missing tool: $($r | ConvertTo-Json -Compress)"
-    $r = Studio @('bridge') 1
-    Assert (($r.missingTools -join ',') -eq 'getApplicationDependencies') "bridge lists the missing tool: $($r | ConvertTo-Json -Compress)"
-    Set-Bridge $bridgeHome $token $port
-    Write-Host 'ok   studio-bridge: a missing tool is named (deps exit 2, bridge exit 1)'
+    Assert ($r.missingTool -eq 'getApplicationDependencies' -and $r.error -match 'has no tool getApplicationDependencies, which oml studio deps needs' -and $r.next -eq 'oml studio start') "missing tool: $($r | ConvertTo-Json -Compress)"
+    $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'
+    $r = Studio @() 2
+    Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadModules,getApplicationDependencies' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
+    Remove-Item -LiteralPath Env:OML_STUDIO_URL
+    $r = Studio @('apps', '--refresh')
+    Assert ($r.studioVersion -eq '0.18.0-mock' -and $r.next -match '^Service Studio runs oml studio 0\.18\.0-mock, older than this oml .*oml studio start\. Then: oml studio modules') "an older one: next says to restart Studio: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('consumers', 'Reg,RegSvc')
+    Assert ($r.total -eq 2 -and $r.modules[0].total -eq 4 -and $r.modules[1].module -eq 'RegSvc') "consumers of several, one call each: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $old = Join-Path $Tmp 'old'
+    $r = Studio @('pull', '--app', 'Orders', '--out', $old)
+    Assert ($r.downloaded -eq 1 -and (Test-Path -LiteralPath (Join-Path $old 'Orders/Reg.oml'))) "pull --app through an older one (downloadModule per module): $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Set-StudioHome $studioHome $token $port
+    Write-Host 'ok   studio-addin: an older oml studio: a missing tool named, restart with oml studio start, consumers and pull one call per module'
 
     # 5. pull <Module>: the published version by default, a number, latest; an existing file and a bad version refused.
     $one = Join-Path $Tmp 'one'
@@ -164,7 +206,7 @@ try {
     $r = Studio @('pull', 'Reg', '--version', 'v2', '--out', (Join-Path $one 'Reg-v2.oml')) 2
     Assert ($r.error -match '--version takes a version number') "bad --version: $($r.error)"
     Assert (@(Get-ChildItem -LiteralPath $one -Force | Where-Object Name -like '.oml-studio-download*').Count -eq 0) 'no staging folder is left behind'
-    Write-Host 'ok   studio-bridge: pull one module (published, latest, a number; refusals; no partial file, no staging left)'
+    Write-Host 'ok   studio-addin: pull one module (published, latest, a number; refusals; no partial file, no staging left)'
 
     # 6. pull --all: <folder>/<App>/<Module>.oml with safe folder names; the manifest; the applications file.
     $all = Join-Path $Tmp 'all'
@@ -183,9 +225,10 @@ try {
     }
     Assert ($manifest.environment -eq 'mock-env.example.com' -and $manifest.modules['k-reg'].version -eq 2 -and $manifest.modules['k-reg'].latestSeen -eq 3 -and $manifest.modules['k-twin'].version -eq 1) "manifest versions: $($manifest.modules['k-reg'] | ConvertTo-Json -Compress)"
     Assert (@(Get-ChildItem -LiteralPath $all -File).Count -eq 2) 'no module file at the root of the folder (only the manifest and the applications file)'
+    Assert (@(Get-ChildItem -LiteralPath $all -Force | Where-Object Name -like '.oml-studio-download*').Count -eq 0 -and $manifest.modules['k-reg'].versionId -eq 102) "staging gone (with oml studio's own copy of the manifest), versionId kept: $($manifest.modules['k-reg'] | ConvertTo-Json -Compress)"
     $apps = (Get-Content -LiteralPath (Join-Path $all 'oml-applications.json') -Raw | ConvertFrom-Json -AsHashtable).files
     Assert ($apps['Orders/Reg.oml'] -eq 'Orders' -and $apps['Shop_ Main__/RegSvc.oml'] -eq 'Shop: Main*.' -and $apps['(no application)/RegWeb.oml'] -eq '(no application)' -and $apps.Count -eq 5) "applications file: $($apps | ConvertTo-Json -Compress)"
-    Write-Host 'ok   studio-bridge: pull --all: one folder per application, safe names (refused characters, trailing dot, CON, two names on one folder), no application, manifest'
+    Write-Host 'ok   studio-addin: pull --all: one folder per application, safe names (refused characters, trailing dot, CON, two names on one folder), no application, manifest'
 
     # 7. A second run downloads nothing; a new version downloads that module only.
     $before = (Downloads).Count
@@ -200,7 +243,7 @@ try {
     Assert ($r.downloaded -eq 0 -and $r.unchanged -eq 1 -and $r.modules -eq 1) "a new upload, same published version: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('pull', '--app', 'Shop: Main*.', '--out', $all)
     Assert ((Downloads | Where-Object { $_ -like 'RegSvc *' }).Count -eq 2) 'the latest upload seen is remembered: no download on the next run'
-    Write-Host 'ok   studio-bridge: second run downloads nothing; a new version downloads one module; an unpublished upload keeps the file'
+    Write-Host 'ok   studio-addin: second run downloads nothing; a new version downloads one module; an unpublished upload keeps the file'
 
     # 8. A module that moved to another application moves with it: the old file goes, the result says so.
     $mods[1].App = 'Orders'; Set-State $mods
@@ -213,7 +256,7 @@ try {
     $mods[3].App = 'Orders'; $mods[3].Version = 2; $mods[3].Published = 2; Set-State $mods
     $r = Studio @('pull', '--all', '--out', $all)
     Assert ($r.downloaded -eq 1 -and $r.moved[0].name -eq 'ConMod' -and (Test-Path -LiteralPath (Join-Path $all 'Orders/ConMod.oml')) -and -not (Test-Path -LiteralPath (Join-Path $all 'CON_'))) "moved and changed: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    Write-Host 'ok   studio-bridge: a module that moved to another application is moved (and a moved, changed one downloaded there), never in two places'
+    Write-Host 'ok   studio-addin: a module that moved to another application is moved (and a moved, changed one downloaded there), never in two places'
 
     # 9. A file oml did not write, or that changed since, is never overwritten: skipped with the reason, exit 1.
     Set-Content -LiteralPath (Join-Path $all 'Orders/Reg.oml') -Value 'my own edit'
@@ -222,7 +265,7 @@ try {
     Assert ($r.skipped.Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it' -and (Get-Content -LiteralPath (Join-Path $all 'Orders/Reg.oml') -Raw).Trim() -eq 'my own edit') "a changed file: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('pull', '--app', 'Nope', '--out', $all) 2
     Assert ($r.error -match "No application 'Nope'") "pull an unknown application: $($r.error)"
-    Write-Host 'ok   studio-bridge: a file oml did not write is not overwritten (exit 1); unknown application refused'
+    Write-Host 'ok   studio-addin: a file oml did not write is not overwritten (exit 1); unknown application refused'
 
     # 10. commands.studio off in the project profile: refused before any call.
     $project = Join-Path $Tmp 'project'
@@ -234,22 +277,22 @@ try {
     # commands.server is off by default in a project with a profile; its refusal names the oml studio command.
     Set-Content -LiteralPath (Join-Path $project '.oml/oml-config.json') -Value '{"version": 1}'
     $r = (& $Oml server modules --app Orders) | ConvertFrom-Json
-    Assert ($LASTEXITCODE -eq 2 -and $r.setting -eq 'commands.server' -and $r.next -match 'Service Studio bridge.*: oml studio modules --app Orders\.') "oml server by default: $($r | ConvertTo-Json -Compress)"
+    Assert ($LASTEXITCODE -eq 2 -and $r.setting -eq 'commands.server' -and $r.next -match 'oml studio.*: oml studio modules --app Orders\.') "oml server by default: $($r | ConvertTo-Json -Compress)"
     $r = (& $Oml server pull Reg --version 3 --out x.oml) | ConvertFrom-Json
     Assert ($r.next -match ': oml studio pull Reg --version 3 --out x\.oml\.') "oml server pull names oml studio pull: $($r.next)"
     $r = (& $Oml review --server Reg 1 2) | ConvertFrom-Json
     Assert ($r.setting -eq 'commands.server' -and $r.next -match 'oml studio pull Reg --version <v1> --out before\.oml') "review --server names oml studio pull: $($r.next)"
     Set-Location $Tmp
-    Write-Host 'ok   studio-bridge: commands.studio off refuses the bridge commands; commands.server is off by default and names oml studio'
+    Write-Host 'ok   studio-addin: commands.studio off refuses the oml studio commands; commands.server is off by default and names oml studio'
 
     # 12. OutSystems applications (src/Data/platform-apps.json): pull --all leaves them out (skipped, with the reason,
     #     exit 0), --app names one and pulls it, marked protected in the manifest and the applications file; pull <Module>
     #     of one says so; an apply in place on the pulled file is refused. Independent Modules is the user's: pulled,
-    #     also when the bridge flags it.
+    #     also when oml studio flags it.
     $guarded = @($mods) + @(
         [ordered]@{ Name = 'OutSystemsUI'; Key = '8be17f2a-431c-4958-b894-c77b988a7271'; App = 'OutSystems UI'; AppKey = '992ce6c4-c3c4-4021-930a-ecd2a103cead'; Version = 2; Published = 2; Fixture = '' },
-        [ordered]@{ Name = 'VendorCore'; Key = 'k-vendor'; App = 'Vendor Kit'; AppFlag = 'IsSystem'; Version = 1; Published = 1; Fixture = '' },
-        [ordered]@{ Name = 'MyLoose'; Key = 'k-loose'; App = 'Independent Modules'; AppKey = '00000000-0000-0000-0000-006f74686572'; AppFlag = 'IsSystem'; Version = 1; Published = 1; Fixture = '' })
+        [ordered]@{ Name = 'VendorCore'; Key = 'k-vendor'; App = 'Vendor Kit'; AppFlag = 'IsSystemApplication'; Version = 1; Published = 1; Fixture = '' },
+        [ordered]@{ Name = 'MyLoose'; Key = 'k-loose'; App = 'Independent Modules'; AppKey = '00000000-0000-0000-0000-006f74686572'; AppFlag = 'IsSystemApplication'; Version = 1; Published = 1; Fixture = '' })
     Set-State $guarded
     $plat = Join-Path $Tmp 'platform'
     $r = Studio @('pull', '--all', '--out', $plat)
@@ -269,8 +312,14 @@ try {
     Set-Content -LiteralPath (Join-Path $Tmp 'guard-spec.json') -Value '{ "entities": [ { "name": "X" } ] }'
     $out = & $Oml apply (Join-Path $plat 'OutSystems UI/OutSystemsUI.oml') (Join-Path $Tmp 'guard-spec.json') 2> $stderr
     Assert ($LASTEXITCODE -eq 2 -and ($out -join "`n") -match 'OutSystemsUI belongs to OutSystems UI, an OutSystems application: oml never changes it\. Put a copy of what you need in your own application or a new one\.') "apply in place on a pulled protected module: $out"
+    # What oml studio says has no OML (an extension, a module never published): skipped with the reason, no problem (exit 0).
+    Set-State (@($mods) + @([ordered]@{ Name = 'ExtLib'; Key = 'k-ext'; App = 'Orders'; Kind = 'Extension'; Version = 1; Published = 1; Fixture = '' },
+                           [ordered]@{ Name = 'Draft'; Key = 'k-draft'; App = 'Orders'; Version = 1; Published = 0; Fixture = '' }))
+    $r = Studio @('pull', '--app', 'Orders', '--out', (Join-Path $Tmp 'noml'))
+    $why = @{}; foreach ($x in @($r.skipped)) { $why[$x.name] = $x.reason }
+    Assert ($r.downloaded -ge 1 -and @($r.skipped).Count -eq 2 -and $null -eq $r.failed -and $why['ExtLib'] -match 'extension has no OML' -and $why['Draft'] -match 'no published version') "nothing to pull: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Set-State $mods
-    Write-Host 'ok   studio-bridge: OutSystems applications: --all skips them (exit 0), --app and pull <Module> pull them marked protected, apply in place refuses; Independent Modules pulled'
+    Write-Host 'ok   studio-addin: OutSystems applications: --all skips them (exit 0), --app and pull <Module> pull them marked protected, apply in place refuses; Independent Modules pulled'
 
     # 11. The applications file reaches oml map build: modules grouped by application (this part loads modules).
     $pulled = Join-Path $Tmp 'map-pull'
@@ -278,21 +327,61 @@ try {
     $r = Studio @('pull', '--all', '--out', $pulled)
     Assert ($r.downloaded -eq 3) "pull for the map: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $env:OML_MAPS = Join-Path $Tmp 'maps'
-    $out = & $Oml map build bridge-check --in $pulled 2> $stderr
+    $out = & $Oml map build addin-check --in $pulled 2> $stderr
     Assert ($LASTEXITCODE -eq 0) "map build: $out $(Get-Content $stderr -Raw)"
     $b = $out | ConvertFrom-Json
     Assert ($b.read -eq 3) "map build read: $out"
-    $o = (& $Oml map overview --project bridge-check) | ConvertFrom-Json
+    $o = (& $Oml map overview --project addin-check) | ConvertFrom-Json
     $groups = @{}; foreach ($a in $o.applications) { $groups[$a.application] = @($a.modules | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.name } }) -join ',' }
     Assert ($groups['Orders'] -eq 'Reg' -and $groups['Shop: Main*.'] -eq 'RegSvc' -and $groups['(no application)'] -eq 'RegWeb') "map overview by application: $($o.applications | ConvertTo-Json -Depth 5 -Compress)"
     # A module that moves: the next build reads that file again, in its new application.
     $mods[1].App = 'Orders'; Set-State $mods
     Studio @('pull', '--all', '--out', $pulled) | Out-Null
-    $b = (& $Oml map build bridge-check --in $pulled 2> $stderr) | ConvertFrom-Json
-    $o = (& $Oml map overview --project bridge-check) | ConvertFrom-Json
+    $b = (& $Oml map build addin-check --in $pulled 2> $stderr) | ConvertFrom-Json
+    $o = (& $Oml map overview --project addin-check) | ConvertFrom-Json
     $groups = @{}; foreach ($a in $o.applications) { $groups[$a.application] = @($a.modules | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.name } }) -join ',' }
     Assert ($b.read -eq 1 -and $b.reused -eq 2 -and $groups['Orders'] -eq 'Reg,RegSvc' -and -not $groups.ContainsKey('Shop: Main*.')) "map after a move: read $($b.read), reused $($b.reused), $($o.applications | ConvertTo-Json -Depth 5 -Compress)"
-    Write-Host 'ok   studio-bridge: oml map build takes the application from the applications file; a move is read again'
+    Write-Host 'ok   studio-addin: oml map build takes the application from the applications file; a move is read again'
+
+    # 13. oml studio start with a fake ServiceStudio.exe (studio/tests/fake-host, a process named ServiceStudio): oml's part
+    #     loads into it through the startup hook and serves on the data folder's port; a second start finds it running;
+    #     no user or machine variable is set. Then oml studio setup and --remove in a temp Start menu.
+    $hooksBefore = [Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User')
+    $fake = Join-Path $Tmp 'fake-studio'
+    $env:OML_SERVICE_STUDIO = (Join-Path $Tmp 'no-studio')
+    $r = Studio @('start') 2
+    Assert ($r.error -match 'no ServiceStudio.exe in') "start without Service Studio: $($r.error)"
+    & dotnet build (Join-Path $PSScriptRoot '..\studio\tests\fake-host\FakeHost.csproj') -c Release -f net10.0 --nologo -v q -o $fake 2>&1 | Out-Null
+    Assert (Test-Path -LiteralPath (Join-Path $fake 'ServiceStudio.exe')) 'the fake Service Studio builds'
+    $env:OML_SERVICE_STUDIO = $fake
+    $startHome = Join-Path $Tmp 'start-home'
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $freePort = $probe.LocalEndpoint.Port; $probe.Stop()
+    Set-StudioHome $startHome $null $freePort
+    $r = Studio @('start')
+    $fakePid = $r.pid
+    try {
+        Assert ($r.started -and $r.version -eq $omlVersion -and (Test-Path -LiteralPath (Join-Path $r.addin 'ServiceStudioBridge.Hook.dll')) -and $r.addin -like "$startHome*") "start: $($r | ConvertTo-Json -Compress)"
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not (Test-Path -LiteralPath (Join-Path $startHome 'token')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        $r = Studio @('apps') 2
+        Assert ($r.error -match 'runs with oml studio, but it is not signed in') "the add-on answers inside the fake Service Studio: $($r | ConvertTo-Json -Compress)"
+        Assert ((Get-Content -LiteralPath (Join-Path $startHome 'studio.log') -Raw) -match "Starting $omlVersion") 'studio.log in the data folder names the version'
+        $r = Studio @('start')
+        Assert ($r.started -eq $false -and $r.running -and $r.version -eq $omlVersion) "start while it runs with oml studio: $($r | ConvertTo-Json -Compress)"
+    } finally { if ($fakePid) { Stop-Process -Id $fakePid -Force -ErrorAction SilentlyContinue } }
+    Assert ([Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User') -eq $hooksBefore) 'start sets no user variable'
+    $menu = Join-Path $Tmp 'start-menu'
+    $env:OML_STUDIO_START_MENU = $menu
+    $r = Studio @('setup')
+    $link = Join-Path $menu 'Service Studio (oml).lnk'
+    Assert ($r.created -and $r.shortcut -eq $link -and (Test-Path -LiteralPath $link)) "setup: $($r | ConvertTo-Json -Compress)"
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    Assert ($lnk.TargetPath -eq $Oml -and $lnk.Arguments -eq 'studio start' -and $lnk.IconLocation -like "*ServiceStudio.exe,0") "the shortcut runs oml studio start: $($lnk.TargetPath) $($lnk.Arguments) $($lnk.IconLocation)"
+    $r = Studio @('setup', '--remove')
+    Assert ($r.removed -and -not (Test-Path -LiteralPath $link)) "setup --remove: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('setup', '--remove')
+    Assert ($r.removed -eq $false) "setup --remove again: $($r | ConvertTo-Json -Compress)"
+    Write-Host 'ok   studio-addin: oml studio start loads oml studio into a (fake) Service Studio, finds it running, sets no user variable; setup and --remove'
 } finally {
     Set-Location $cwd
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }

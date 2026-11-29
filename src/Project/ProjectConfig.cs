@@ -60,9 +60,9 @@ static class ProjectConfig
         new("commands.references", "bool", "true", null, "oml references may run. Off: it is refused; references are refreshed in Service Studio."),
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
         new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
-        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through the Service Studio bridge (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
+        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
-        new("commands.server", "bool", "false", null, "oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through the Service Studio bridge."),
+        new("commands.server", "bool", "false", null, "oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through oml studio inside Service Studio."),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),
         new("migrate.serverStore", "bool", "true", null, "oml migrate keeps session variables that server logic writes (or sensitive, or records) in a server store (entity SessionValue). Off: they stay manual."),
         new("migrate.mergeServerCalls", "bool", "true", null, "oml migrate merges consecutive server calls of a screen action into one server action (one request). Off: each call stays."),
@@ -503,11 +503,11 @@ static class ProjectConfig
         if (v.On(gate.Key)) return null;
         var instead = gate.Key == "commands.server" && v.On("commands.studio") ? StudioInstead(args) : null;
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
-            (instead is null ? "" : $"The same through the Service Studio bridge (Service Studio's own sign-in, no server login): {instead}. ")
+            (instead is null ? "" : $"The same through oml studio inside Service Studio (Service Studio's own sign-in, no server login): {instead}. ")
             + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
     }
 
-    // The oml studio command that reads what this oml server (or review --server) command reads, through the bridge.
+    // The oml studio command that reads what this oml server (or review --server) command reads, through oml studio.
     static string? StudioInstead(string[] args)
     {
         string? Opt(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;

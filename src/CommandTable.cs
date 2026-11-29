@@ -48,9 +48,10 @@ internal static class CommandTable
         new("check", TeamRun, f => f.Contains("--team"), Mcp: "read", Warm: true),
         // oml review --server: pulls two versions from the platform server (a login), then Core reviews them.
         new("review", (_, f) => ServerApi.Review(Rest(f)), f => f.Contains("--server"), Mcp: "read", Warm: true),
-        // oml studio apps, modules, versions, consumers, search, deps, pull, bridge: the environment through the Service Studio
-        // bridge (StudioBridge, no model); the other forms (status, tabs, focus, open, close) talk to Service Studio's own MCP server (Core).
-        new("studio", (_, f) => StudioBridge.Run(Rest(f)), f => f.Length > 1 && StudioBridge.Verbs.Contains(f[1]) && !f.Contains("--help") && !f.Contains("-h"), Mcp: "read"),
+        // oml studio apps, modules, versions, consumers, search, deps, pull: the environment through oml's part inside Service
+        // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service
+        // Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close) talk to that server (Core).
+        new("studio", (_, f) => StudioBridge.Run(Rest(f)), f => (f.Length == 1 || StudioBridge.Verbs.Contains(f[1])) && !f.Contains("--help") && !f.Contains("-h"), Mcp: "read"),
         // The launcher only prints image's help and refuses --timings; Core converts the image.
         new("image", null, NoTimings: true, Help: true),
         // Taken in Main, before the usage log wraps the call (a summary of the log is not itself logged); --help goes to Core.
@@ -115,7 +116,8 @@ internal static class CommandTable
         if (cmd == "memory" && sub is "add" or "retract" or "dream" or "init") return ["write"];
         if (cmd == "map" && sub == "build") return ["write"];   // writes the stored map
         if (cmd == "studio" && sub == "open") return ["gated"];   // opens a module in Service Studio
-        if (cmd == "studio" && sub == "pull") return ["write"];   // writes .oml files through the bridge
+        if (cmd == "studio" && sub == "pull") return ["write"];   // writes .oml files through oml studio
+        if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
         if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
         if (cmd == "team-rules" && sub is "add" or "remove") return ["write"];   // installs or removes a company skill
         if (cmd == "outsystems-docs") return sub is "fetch" or "update" ? ["gated"] : ["read"];   // doc library: status reads; fetch and update download

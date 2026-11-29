@@ -1,0 +1,10 @@
+<Project>
+
+  <!--
+    oml's part inside Service Studio has no version of its own: it is oml's (src/Directory.Build.props), shared by the
+    hook and the add-on (both projects pick this file up). oml studio compares the running one's version (the status
+    tool) with its own and says to restart Service Studio with oml studio start when it is older.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\src\Directory.Build.props" />
+
+</Project>
