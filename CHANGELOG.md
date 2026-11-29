@@ -141,7 +141,9 @@ an agent calls them.
   can refresh, and an edit whose value was refused is never reported `already as in the spec`.
 - **A node without a name of its own can be linked by its path** (`ForEach[1]`) in `next`, `true`, `false`, `cycle`
   and `after`, and an edit that names its label is told the path to write. Three specs of the held-out tests that were
-  refused with "no node named 'ForEach[0]'" now save. `replaceNode` of such a node changes it in place.
+  refused with "no node named 'ForEach[0]'" now save. `replaceNode` of such a node changes it in place. In a flow the
+  spec builds, `ForEach[1]` counts that flow's nodes of the kind in the order the spec lists them: the model's own order
+  changes from one load to the next, so two unnamed loops could swap and a cycle reach the wrong For Each.
 - **A later edit by a path an earlier edit moved is refused** with the widget's new path. After a delete or an insert in
   the same spec, a path such as `Screen/Container[2]` named another widget and the edit changed that one.
 - **`set` on a block instance's `Argument[n]`** is refused with the `setArgs` edit to use: the index is the model's

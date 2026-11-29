@@ -401,7 +401,20 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                     : ambiguous.Contains(target) ? throw new ModelError($"ambiguous node target '{target}'")
                     : byName.TryGetValue(target, out var t) ? t is OutSystems.Model.Logic.Nodes.IExceptionHandlerNode or OutSystems.Model.Logic.Nodes.ICommentNode
                         ? throw new ModelError($"{name}: cannot connect to an exception handler or comment") : t
-                    : NodeAtPath(action, target) ?? throw new ModelError($"{name}: no node named '{target}'{(target.Contains('[') ? "" : " (a node without a name of its own is linked by its path, as describe prints it: ForEach[1])")}");
+                    : SpecIndexed(target) ?? NodeAtPath(action, target) ?? throw new ModelError($"{name}: no node named '{target}'{(target.Contains('[') ? "" : " (a node without a name of its own is linked by its path, as describe prints it: ForEach[1])")}");
+                // Kind[n] among the nodes this flow list builds, counted in the order the spec lists them, when the flow
+                // has no other node of that kind: the model's own child order changes from one load to the next, so two
+                // unnamed nodes of one kind (ForEach[0], ForEach[1]) could swap and a cycle reach the wrong loop.
+                object? SpecIndexed(string target)
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(target, @"^(\w+)\[(\d+)\]$");
+                    if (!match.Success) return null;
+                    bool Same(object o) => string.Equals(ElementPaths.Kind(o), match.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
+                    var ours = built.Select(b => b.node).Where(o => o is not null && Same(o)).ToList();
+                    var all = ElementPaths.Children((IObjectSignature)action).Count(c => Same(c));
+                    var index = int.Parse(match.Groups[2].Value);
+                    return ours.Count == all && index < ours.Count ? ours[index] : null;
+                }
                 if (kind == "switch")
                 {
                     SwitchTargets(node, n, Resolve);
