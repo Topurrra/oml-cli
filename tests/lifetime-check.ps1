@@ -8,7 +8,7 @@ $names = @('OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_LIFETIME_INSECURE_LOCAL
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null; $packages = $null
 New-Item -ItemType Directory -Force $Tmp | Out-Null
-$ready = Join-Path $Tmp ('lt-ready-' + [guid]::NewGuid().ToString('N'))
+$readyFile = Join-Path $Tmp ('lt-ready-' + [guid]::NewGuid().ToString('N'))
 $progress = Join-Path $Tmp ('lt-progress-' + [guid]::NewGuid().ToString('N'))
 function Assert($Condition, $Message) { if (!$Condition) { throw $Message } }
 # The Service Studio the run started with: for the steps that need Core (pack, extract, team reports).
@@ -74,15 +74,12 @@ try {
     }
     $shopBytes = [IO.File]::ReadAllBytes((Join-Path $packages 'shop.oap'))
     $ordersBytes = (Get-Item (Join-Path $packages 'orders.oap')).Length
-    $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $socket.Start(); $port = $socket.LocalEndpoint.Port; $socket.Stop()
+    $started = Start-OnFreePorts 'LifeTime mock' -Start { param($port)
+        Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
+        Start-Job -FilePath (Join-Path $PSScriptRoot 'lifetime-mock.ps1') -ArgumentList $port,$readyFile,$packages
+    } -Ready { Test-Path -LiteralPath $readyFile }
+    $port = $started.Port; $job = $started.Handle
     $env:OML_LIFETIME_HOST = "127.0.0.1:$port"; $env:OML_LIFETIME_INSECURE_LOCALHOST = '1'
-    $job = Start-Job -FilePath (Join-Path $PSScriptRoot 'lifetime-mock.ps1') -ArgumentList $port,$ready,$packages
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    while (!(Test-Path -LiteralPath $ready)) {
-        if ($job.State -eq 'Failed' -or [DateTime]::UtcNow -gt $deadline) { throw 'LifeTime mock did not start' }
-        Start-Sleep -Milliseconds 100
-    }
     $env:OML_SERVICE_STUDIO = Join-Path $Tmp 'no-service-studio'
     $env:OML_DEBUG_ARGS = '1'
     $r = @(Invoke-Lt @('teams'))
@@ -272,7 +269,7 @@ try {
 } finally {
     if ($job) { Stop-Job $job; Remove-Job $job -Force }
     if ($packages) { Remove-Item -LiteralPath $packages -Recurse -Force -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $ready,$progress -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $readyFile,$progress -ErrorAction SilentlyContinue
     foreach ($name in $names) {
         if ($null -eq $saved[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
         else { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

@@ -14,6 +14,7 @@ checked against a policy you control and written to a log.
 - [How the agent reaches it](#how-the-agent-reaches-it)
 - [The config](#the-config)
 - [A project with no MCP server](#a-project-with-no-mcp-server)
+- [An HTTP API with no MCP server](#an-http-api-with-no-mcp-server)
 - [Policy](#policy)
 - [Long programs](#long-programs)
 - [Project helpers](#project-helpers)
@@ -24,6 +25,8 @@ checked against a policy you control and written to a log.
 - [Coming from 0.1](#coming-from-01)
 - [Coming from 0.2](#coming-from-02)
 - [Coming from 0.3.0](#coming-from-030)
+- [Coming from 0.3.1](#coming-from-031)
+- [Coming from 0.4.0](#coming-from-040)
 
 ## Set up, in three commands
 
@@ -140,10 +143,11 @@ the namespace in programs (`tools.files.read_file(...)`) and in policy rules.
 
 | Type | What it connects to | Keys |
 |---|---|---|
-| `mcp-stdio` | An MCP server started as a local process. | `command` (list), `env`, `inherit_env`, `cwd` |
+| `mcp-stdio` | An MCP server started as a local process. | `command` (list), `env`, `inherit_env`, `cwd`, `processes`, `on_abandon` |
 | `mcp-http` | An MCP server over streamable HTTP. | `url`, `headers` |
 | `mcp-sse` | An MCP server over HTTP with server-sent events (the older remote transport). | `url`, `headers` |
 | `commands` | Command lines you declare. No server needed. | `tools`, `cwd`, `env`, `inherit_env`, `max_output_chars` |
+| `openapi` | An HTTP API, from its OpenAPI document. One tool per operation. No server needed. | `spec`, `base_url`, `headers`, `query` |
 
 Every type also takes:
 
@@ -153,15 +157,58 @@ Every type also takes:
 - `max_concurrency`: how many of its calls run at once. Set it to `1` for a
   server that handles one request at a time: calls then queue here, and a
   queued call's time limit starts when the call does.
+- `serial`: a list of tool names (globs are allowed, as in the policy).
+  The tools it names run one at a time among themselves. Other tools of the
+  connector are not held up.
 
 MCP connectors also take `parse_json_text: false` (keep a server's text
 results as text even when they look like JSON) and `secrets` (names of `env`
-entries whose values must never appear in a result).
+entries whose values must never appear in a result). An `openapi` connector
+takes `secrets` too, for entries of `headers` and `query`.
 
-**Secrets.** Write `${NAME}` in `env` and `headers`. The value is read from
-the environment of the process that runs the runtime, when the server
-starts. It never reaches the sandbox, and it is removed from anything the
-server echoes back. Do not write a token into the file.
+**A server that handles one request at a time.** `max_concurrency: 1`
+makes every call wait behind the one that runs. Two more keys give some
+overlap back without a change to the server:
+
+```json
+"ci": {"type": "mcp-stdio", "command": ["python", "server.py"],
+       "processes": 2, "serial": ["run_build", "run_tests*"]}
+```
+
+- `processes` (`mcp-stdio`, 1 to 8, default 1): up to this many copies of
+  the server, each given one call at a time. A copy is started only when
+  every copy that is running is busy, so `doctor` and a tool search start
+  one. At most this many calls of the connector run at once; with
+  `max_concurrency` too, the smaller number holds. Each copy has its own
+  memory: do not use `processes` for a server that keeps something in
+  memory between calls (an open session, a counter, a cache that must be
+  shared).
+- `serial` (any type): the tools it names take turns. A call that waits
+  for its turn holds no place in the connector's queue, and its time limit
+  starts when it starts. The turns are kept inside one program, and inside
+  one `codemode serve` process: two programs started as two commands do not
+  wait for each other. A call that ran over its time limit keeps its turn
+  until the server has answered or given up; a server that goes on working
+  after that is only known to have stopped with `on_abandon` below.
+
+The example gives two copies. A read passes while a build runs, because
+the other copy is free. Two builds of one program do not overlap, because
+`run_build` and the `run_tests` tools take turns.
+
+- `on_abandon` (`mcp-stdio`, `"notify"` or `"restart"`, default `"notify"`):
+  what to do when the runtime gives up on a call (its time limit, or a
+  cancelled execution). It always tells the server. A server that ignores
+  that keeps working, and the next call waits behind it. With `"restart"`,
+  a server that has not ended the call within 2 seconds is stopped with
+  everything it started, and the next call starts a new one. A server that
+  drops the call without a word is restarted too: the protocol does not
+  tell it apart from one that ignores the message.
+
+**Secrets.** Write `${NAME}` in `env`, `headers` and `query`. The value is
+read from the environment of the process that runs the runtime, when the
+server starts or the API is first called. It never reaches the sandbox, and
+it is removed from anything the server echoes back. Do not write a token
+into the file.
 
 **The environment of a server or a command.** A process the runtime starts
 does not get the host's whole environment, which holds every credential the
@@ -184,10 +231,15 @@ An inherited variable whose name says it holds a credential (`TOKEN`,
 as a `${NAME}` reference in `env` is. Names are compared as your system
 compares them: without regard to case on Windows.
 
-**Paths.** A relative `cwd`, and relative paths in a `command`, are read
-from the folder you start the runtime in. When the runtime found the config
-by looking in the folders above, they are read from the folder of the
-config, which is the project root.
+**Paths.** When the config is named with `--config` or `CODEMODE_CONFIG`,
+a relative path in it is read from the folder you start the runtime in. If
+the file is not found there, it is read from the folder of the config. This
+holds for a server's `cwd` and the file parts of its `command`, the `cwd`
+of a `commands` connector, an `openapi` `spec`, `helpers` and a `guidance`
+file. An error about a file that was found in neither place names both
+folders. When the runtime found the config by looking in the folders above,
+a relative path is read from the folder of the config, which is the project
+root.
 
 **OAuth** is not implemented. A server that needs it is given a token
 obtained elsewhere, in a header.
@@ -289,6 +341,99 @@ When a command needs logic around it (parse the output, compare with a
 baseline), write a small MCP server. [`SERVER_AUTHORS.md`](SERVER_AUTHORS.md)
 says what makes its tools good to program against.
 
+## An HTTP API with no MCP server
+
+A service that has an OpenAPI document needs no server written for it. Name
+the document, and every operation of the API is a tool:
+
+```json
+"tracker": {
+  "type": "openapi",
+  "spec": "docs/tracker-openapi.json",
+  "base_url": "https://tracker.example.com/api",
+  "headers": {"Authorization": "Bearer ${TRACKER_TOKEN}"}
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `spec` | The OpenAPI document, version 3.0 or 3.1, as JSON: a file, read from the project folder, or an `http(s)` address. |
+| `base_url` | Where the API is. Needed when the document is a file that names no full address, or when the document is not kept on the API's own host. |
+| `headers` | Sent with every request to the API. Credentials go here, as `${NAME}`. |
+| `query` | Query values sent with every request, for an API that takes its key in the address: `{"api_key": "${WEATHER_KEY}"}`. |
+| `secrets` | Names of `headers` and `query` entries to remove from results, when their names do not already say that they are credentials. |
+
+**Names.** A tool is named after its method and its path: `GET
+/issues/{id}` is `tracker.get_issues_id`, `POST /issues` is
+`tracker.post_issues`, and `GET /` is `tracker.get_root`. Two paths that
+come out the same (`/a-b` and `/a_b`) get a number: `get_a_b`, `get_a_b_2`.
+The description of each tool starts with its route and carries the
+operation's `operationId`, so `search("createIssue")` finds it too.
+
+**The policy.** The method is in the name, so a rule over names is a rule
+over methods:
+
+```json
+"policy": {"default": "ask", "allow": ["tracker.get_*"], "deny": ["tracker.delete_*"]}
+```
+
+Reads run, deletes never do, and every other call waits for a person. `GET`
+is a read by the rules of HTTP; an API that changes things on a `GET` needs
+a rule of its own for that route.
+
+**Arguments.** Path, query and header parameters are arguments under their
+own names, and the request body is `body`
+(`tools.tracker.post_issues(body={"title": "..."})`). A name that cannot be
+a Python argument goes through `call()`:
+`call("tracker.get_issues", {"page[size]": 50})`. A path value is always
+sent as one part of the path: `a/b` arrives as `a%2Fb`, and `.` and `..`
+are refused, so a rule that allows one route does not reach another. A
+list in the query is sent the way the document says (repeated, or joined).
+The body is sent as JSON, as a form or as plain text, whichever the
+document asks for.
+
+**Where requests go.** To one address, which a caller cannot change:
+
+- `base_url`, when the config has one;
+- otherwise the first server the document names. A relative one (`/v1`) is
+  read from the address the document was fetched from.
+
+Requests carry the connector's credentials, so a host is used only when
+somebody on your side named it. A document fetched from one host that names
+another host for the API is refused, and the failure says which `base_url`
+to add if that is right. For the same reason the credentials are not sent
+with the request for the document, and a redirect from the API is not
+followed: the program gets `HTTP 302 ... a redirect to ..., which was not
+followed`.
+
+**Credentials.** A header or a query value the config sets is not offered
+as a parameter, even when the document declares it, and neither are
+`Authorization`, `Accept` and `Content-Type`. A program cannot read a
+credential and cannot replace one.
+
+**Answers.** JSON comes back as a value, text as text, and an answer with
+no body as `None`. Bytes that are not text are described
+(`{"content_type", "bytes", "note"}`), not returned. An error status is a
+`ToolError` the program can catch, with the status, the route and the start
+of the body: `HTTP 404 Not Found from GET /issues/{id}: {"error": ...}`.
+`describe()` outlines the shape of a successful answer when the document
+gives one.
+
+**The document.** A file is read when the connector is first used, and an
+edit to it shows at once. A document at an address is fetched once by each
+run that calls the API; for a large one, save it to a file. A document
+behind a login cannot be fetched, because the credentials are not sent
+there: save it to a file.
+
+**Not read.** YAML (the standard library has no reader for it) and Swagger
+2.0: convert the document to OpenAPI 3 as JSON once. The `head` and
+`options` operations. Cookies as parameters. Servers given for one path or
+one operation: every request goes to the one address above. Bodies that are
+files (`multipart/form-data`): the tool is listed, says so in its
+description, and a call with a body fails before anything is sent. The
+headers of an answer. An answer over 16 MB is not read to its end and fails
+as `ValueTooLarge`.
+
 ## Policy
 
 Each call is decided when it is made, on the host, with its real arguments:
@@ -385,9 +530,28 @@ command. Start such a program detached and ask about it:
 ```text
 codemode run --detach --json -f program.py     # returns {"status": "running", "executionId": ...} at once
 codemode wait <id> --timeout 100 --json        # the outcome, or status "running" and exit 6 after 100 s
+codemode wait <id> --until-done --json         # no time limit; one line on stderr every 30 s; the outcome once on stdout
 codemode get <id> --json                       # calls done, the call in flight and for how long, output so far
+codemode get <id> --select logs,calls          # only some parts; this works on a running execution
 codemode cancel <id>                           # stop it; what already ran stays applied
 ```
+
+`wait --until-done` is for one background command of the agent's own: it
+ends when the program ends. `--every SECONDS` changes how often the line
+appears, and Ctrl-C stops the wait and leaves the program running. It cannot
+be combined with `--timeout`. A plain `wait` that runs out of time says so in
+its hint and names `--until-done`.
+
+While a program runs, `get` and `wait` can select `logs`, `progress`,
+`args`, `code` and `calls`. `result` and `variables` do not exist until it
+ends: the answer is the running outcome, with a hint. `--select` may be
+repeated or written `a,b`; the answer then has `values` by path. Every
+command that takes an execution id also takes the name of its log file
+(`ex_....jsonl`, as `executions` lists it).
+
+A program that ends without a tool call, although its session `state` was
+not empty when it started, gets a warning in `warnings`. A flag kept in
+`state` can make a program skip its work and still look like a success.
 
 Over MCP the same things are `background`, `wait` and `cancel` on the
 `execute` tool.
@@ -492,8 +656,8 @@ codemode init --out tools/agents/codemode.json --home tools/agents/data --work-d
 - `--out FILE` writes the config there. Nothing looks for it there by
   itself, so later commands name it: `--config FILE`, or `CODEMODE_CONFIG`.
   Every command `init` prints already does. Relative paths in a config
-  named this way are read from the folder a command runs in, so run from
-  the project root. (Under a command of your own that finds the config by
+  named this way are read from the folder a command runs in first, and from
+  the folder of the config when they are not found there. (Under a command of your own that finds the config by
   itself, `CODEMODE_COMMAND` with no `{options}`, there is nothing to pass,
   and `init` does not say so.)
 - `--home DIR` (or `CODEMODE_HOME`) is the data folder, as on every command.
@@ -511,14 +675,21 @@ what was run where.
 
 - **Paths.** Use forward slashes in programs and in the config, on Windows
   too. Hints print forward slashes for the same reason: they survive every
-  shell.
+  shell. One shell changes them all the same: Git Bash on Windows rewrites
+  an argument that looks like a path before the program it starts sees it,
+  so a path given with `--arg` can arrive as another path. Set
+  `MSYS_NO_PATHCONV=1` for that command, or pass the value with
+  `--args-file`.
 - **Encodings.** Config and program files may be UTF-8 with or without a
   byte-order mark, or UTF-16. Line endings do not matter. Records are ASCII
   JSON. Output of commands that is not UTF-8 is decoded in the machine's
   console encoding.
 - **Processes.** A program, a server or a command that is stopped is
   stopped with everything it started (a process group on POSIX, the process
-  tree on Windows). No console windows are opened on Windows.
+  tree on Windows; for a stdio server, on Windows also what a short-lived
+  wrapper started and left behind). A server that exits by itself leaves
+  what it started running, on every platform. No console windows are
+  opened on Windows.
 - **The interpreter.** The runtime starts the sandbox with the interpreter
   that is running it, and prints that interpreter in its hints. It never
   runs a bare `python`.
@@ -558,7 +729,10 @@ config error, 3 paused, 5 not found, 6 still running.
   heredoc, `-c` or `echo`: shells change backslashes, and `\n` in a string
   becomes a real line break.
 - **Pass inputs as arguments**, not by editing the program:
-  `--arg name=value`, read in the program as `args["name"]`.
+  `--arg name=value`, read in the program as `args["name"]`. A value that
+  is valid JSON is read as JSON: `--arg n=40` gives the number 40,
+  `--arg dry=false` the boolean `False`, `--arg l=[1,2]` a list. For text
+  every time, pass `--arg-text dry=false`.
 - `--check` compiles the program and looks up the tools it names, without
   running it.
 - `--select result.count` prints one part of the outcome and nothing else.
@@ -589,9 +763,11 @@ Rules:
   `describe` shows no result schema, look at one result with `shape(value)`
   before you write code that indexes it.
 - **Independent calls go in `parallel`.**
-- **Return only what you need.** The value of the last expression, at the
-  top level, is the result; a value inside an `if` block is not. Filter,
-  count and join in the program. `print()` goes to the logs: keep it short.
+- **Return only what you need.** The result is the value of the last
+  expression: at the top level, or at the end of the `if`, `with` or `try`
+  branch that ran. `return value` at the top level ends the program with
+  that value. A value inside a loop is not the result. Filter, count and
+  join in the program. `print()` goes to the logs: keep it short.
 - **Expect failures.** An uncaught `ToolError` ends the program. Wrap calls
   that may fail in `try/except ToolError`, or use `on_error="return"`.
 - **Believe the counts.** When a list says it was cut (`.more`, a `total`
@@ -603,14 +779,26 @@ Rules:
 ### Long programs
 
 Your shell gives a command only so long (often two or three minutes). A
-program that may run longer is started detached and waited for in steps:
+program that may run longer is started detached and waited for:
 
 ```text
 codemode run --detach --json -f .codemode-work/<name>.py     # returns the executionId at once
-codemode wait <executionId> --timeout 100 --json             # exit 6 and status "running" until it ends: repeat
+codemode wait <executionId> --until-done --json              # no time limit: start it as one background command
+codemode wait <executionId> --timeout 100 --json             # or in steps: exit 6 and status "running" until it ends, repeat
 codemode get <executionId> --json                            # where it is: calls done, the call in flight, output so far
+codemode get <executionId> --select logs                     # only what it has printed so far
 codemode cancel <executionId>                                # stop it
 ```
+
+`--until-done` writes a short line to stderr now and then and the outcome to
+stdout once, at the end. `wait` takes `--select` like `get`; repeat it for
+several parts. `result` and `variables` do not exist until the program ends:
+asking for them meanwhile returns the running outcome. `print()` in the
+program what you want to see meanwhile.
+
+If you lost the executionId: `wait last` or `get last` is your latest
+execution (one that is still running too), and `codemode executions` lists the
+recent ones. A file name from `executions/` (`ex_....jsonl`) works as an id.
 
 ### When a program fails
 
@@ -695,3 +883,62 @@ Nothing behaves differently for a project that ran 0.3.0. Added in 0.3.1:
 `project_root` in programs and helpers, and a hint when a relative path
 does not find a project file; `search --full` for whole descriptions; `!`
 in `inherit_env` to leave a variable out.
+
+## Coming from 0.3.1
+
+Nothing behaves differently for a project that ran 0.3.1. Added in 0.4.0:
+the `openapi` connector, for an HTTP API that has an OpenAPI document and
+no MCP server. See
+[An HTTP API with no MCP server](#an-http-api-with-no-mcp-server). A config
+that uses it is an error under an older version, which does not know the
+type.
+
+## Coming from 0.4.0
+
+What worked under 0.4.0 works the same. Two things that gave nothing before
+give something now; the list below marks each with "Before".
+
+`codemode run --arg NAME=VALUE` reads a value as JSON when it is valid JSON,
+as it always did, and that cost real work: `--arg dry=1` gave the number 1,
+`args["dry"] == "1"` was silently false, and a dry run did the real thing.
+Agents reported it in four rounds in a row. Three things answer it:
+
+- A number from `--arg` is still a number, and it also remembers its text:
+  `args["dry"] == "1"` is true, `str()` and `print` give what was typed, and
+  `.split()`, `len()` and slicing work on that text. The outcome warns the
+  first time a name is used that way.
+- A value read as `true`, `false` or `null` stays a boolean or nothing, and
+  the outcome warns that it is not the text.
+- `--arg-text NAME=VALUE` always gives the text, and `--arg-json NAME=JSON`
+  always gives a typed value (JSON that does not parse is a usage error,
+  exit 2). Use them to say which you mean.
+
+`json.loads(args["x"])` on a value that was already read as a list fails as
+before, and the failure's hint says so.
+
+Added in 0.5.0:
+
+- Programs: `return VALUE` at the top level ends the program with that
+  value. A program that ends with an `if`/`elif`/`else`, a `with` or a `try`
+  has the last expression of the branch that ran as its result. Before, a
+  top-level `return` was a syntax error and such a program gave null. A
+  value at the end of a loop, of a `finally` block or of a `try` body that
+  has an `else` is still not the result, and the outcome warns.
+- Long programs: `wait ID --until-done [--every SECONDS]`; `--select` on
+  `wait`, repeated or written `a,b`; the new part `calls`; partial reads of
+  a running execution; a log file name in place of an id. See
+  [Long programs](#long-programs).
+- A warning for a program that called no tool although `state` was not empty.
+- Tool errors: an unknown tool has the close names in `hint`; a `ToolError`
+  from a server with no hint of its own gets the tool's signature in `hint`.
+  `describe` of a tool with no `outputSchema` shows `lastResultShape` and
+  `lastResultNote` after one of its calls has succeeded.
+- Connector keys: `processes` and `on_abandon` on `mcp-stdio`, and `serial`
+  on every type. See [Connectors](#connectors).
+- Paths: with a config named by `--config` or `CODEMODE_CONFIG`, a relative
+  path in it is read from the current folder first, and from the folder of
+  the config when it is not found there. Before, only the current folder.
+- Windows: stopping a stdio server also stops what it started through a
+  wrapper that had already exited.
+
+A config that uses a new key is an error under 0.4.0, which does not know it.

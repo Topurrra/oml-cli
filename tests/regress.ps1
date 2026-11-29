@@ -29,7 +29,7 @@
 #   stopped at the end.
 # -Only and -Warm are never the release gate: a run with either (or -Smoke) never writes regress-passed.json. Only the default
 #   run (every unit, all cold) is recorded for release.ps1.
-param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0)
+param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0, [int]$UnitMinutes = 30)
 $ErrorActionPreference = "Stop"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $tests = $PSScriptRoot
@@ -148,7 +148,7 @@ $units = [System.Collections.Generic.List[object]]::new()
 # -Group: units of one group share something (a browser, the usage log, the self-test record) and run at most
 # $groupLimit[group] at a time; all other units run side by side, up to -Throttle at once.
 function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group) {
-  $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false })
+  $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false })
 }
 $groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; lifetime = 1 }
 
@@ -265,6 +265,10 @@ Unit 'flowlayout-check' -After 'logic.json','service.json','platform.json','web.
   try { & (Join-Path $tests 'flowlayout-check.ps1') $oml $tmp }
   catch { $global:fail++; Write-Host "FAIL flow layout checks: $_" }
 }
+Unit 'tidy-check' {
+  try { & (Join-Path $tests 'tidy-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL tidy checks: $_" }
+}
 Unit 'inspect-check' {
   try { & (Join-Path $tests "inspect-check.ps1") -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL inspect checks: $_" }
@@ -317,6 +321,10 @@ Unit 'traditional-check' {
 Unit 'inplace-check' {
   try { & (Join-Path $tests 'inplace-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL apply in place checks: $_" }
+}
+Unit 'profile-next-check' {
+  try { & (Join-Path $tests 'profile-next-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL profile next-step checks: $_" }
 }
 Unit 'feedback-check' {
   try { & (Join-Path $tests 'feedback-check.ps1') -Oml $oml -Tmp $tmp }
@@ -387,6 +395,10 @@ Unit 'log-check' -Group usagelog {
 Unit 'studio-check' {
   try { & (Join-Path $tests 'studio-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio checks: $_" }
 }
+# studio-traps-check: the same mock with its traps scenario (reference rows, a blocked publish, the live-read snapshot race).
+Unit 'studio-traps-check' {
+  try { & (Join-Path $tests 'studio-traps-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio traps checks: $_" }
+}
 Unit 'pull-check' {
   try { & (Join-Path $tests "pull-check.ps1") -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL pull checks: $_" }
 }
@@ -415,6 +427,10 @@ Unit 'doc-check' {
 Unit 'search-check' {
   try { & (Join-Path $tests 'search-check.ps1') -Oml $oml -Tmp $tmp -Module $reactive }
   catch { $global:fail++; Write-Host "FAIL search checks: $_" }
+}
+Unit 'doc-read-check' {
+  try { & (Join-Path $tests 'doc-read-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL doc read checks: $_" }
 }
 Unit 'migrate-check' {
   try { & (Join-Path $tests 'migrate-check.ps1') -Oml $oml -Tmp $tmp }
@@ -599,9 +615,17 @@ while ($true) {
   }
   if ($running.Count -eq 0) { break }
   $finished = Wait-Job -Job @($running.Values | ForEach-Object Job) -Any -Timeout 5
+  # A unit past -UnitMinutes (default 30; the slowest takes about 15 under load) is stopped and fails with what it printed:
+  # one hung unit never holds the run, and the release gate still sees a failure.
+  foreach ($r in @($running.Values)) {
+    if (-not $r.TimedOut -and $r.Job.PSBeginTime -and ([DateTime]::Now - $r.Job.PSBeginTime).TotalMinutes -gt $UnitMinutes) {
+      $r.TimedOut = $true; Stop-Job $r.Job; $finished = @(@($finished) + $r.Job | Where-Object { $_ })
+    }
+  }
   foreach ($job in @($finished)) {
     $u = $running[$job.Id]; $running.Remove($job.Id)
     $res = Receive-Job $job -ErrorAction SilentlyContinue | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['Fail'] } | Select-Object -Last 1
+    if ($u.TimedOut) { $res = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): stopped after $UnitMinutes minutes without a result (hung?)" } }
     if (-not $res) { $res = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): unit process ended without a result ($($job.State)) $($job.ChildJobs[0].JobStateInfo.Reason)" } }
     $res | Add-Member Seconds (($job.PSEndTime - $job.PSBeginTime).TotalSeconds) -Force
     $script:fail += $res.Fail

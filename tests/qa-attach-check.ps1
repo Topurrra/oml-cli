@@ -24,7 +24,6 @@ try {
     [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json; Err = "$(Get-Content $err -Raw -ErrorAction SilentlyContinue)" }
   }
   function Show($r) { "exit $($r.Exit): $($r.Text) $($r.Err)" }
-  function FreePort { $p = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $p.Start(); $n = $p.LocalEndpoint.Port; $p.Stop(); $n }
   function File([string]$name, [string]$text) { $p = Join-Path $Tmp $name; Set-Content $p $text; $p }
   $env:OML_LOG = '0'
   $env:OML_BROWSER_SESSION = Join-Path $Tmp 'browser-session.json'
@@ -35,8 +34,7 @@ try {
     '<script>if (!location.search.includes(''stay'')) setTimeout(() => document.getElementById(''b1-LoginButton'').click(), 1500)</script></body></html>'
   $homePage = '<!doctype html><html><head><meta charset="utf-8"><title>Home</title></head><body><h1>Home</h1><p id="b1-Welcome">Welcome</p></body></html>'
   $mine = '<!doctype html><html><head><meta charset="utf-8"><title>Mine</title></head><body><h1>The user''s own tab</h1></body></html>'
-  $web = FreePort
-  $server = Start-Job -ArgumentList $web, $login, $homePage, $mine -ScriptBlock {
+  $started = Start-OnFreePorts 'qa-attach page server' -Start { param($port) Start-Job -ArgumentList $port, $login, $homePage, $mine -ScriptBlock {
     param($port, $login, $homePage, $mine)
     $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     while ($l.IsListening) {
@@ -46,7 +44,8 @@ try {
       $bytes = [Text.Encoding]::UTF8.GetBytes($page)
       $c.Response.ContentType = 'text/html; charset=utf-8'; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close()
     }
-  }
+  } }
+  $web = $started.Port; $server = $started.Handle
 
   # The user's browser: remote debugging on a free port, a profile of its own, the window off-screen, one tab of theirs.
   # A browser whose policy turns remote debugging off (RemoteDebuggingAllowed = 0) cannot be attached to: the other one
@@ -60,22 +59,20 @@ try {
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") |
     Where-Object { $_ -and (Test-Path $_) -and -not (Blocked $_) } | Select-Object -First 1
   if (-not $exe) { Write-Host 'skip browser --attach: no Edge or Chrome that allows remote debugging'; return }
-  $debug = FreePort
   $profileDir = Join-Path $Tmp 'profile'
-  $browser = Start-Process $exe -PassThru -ArgumentList "--remote-debugging-port=$debug", "--user-data-dir=`"$profileDir`"", '--no-first-run',
-    '--no-default-browser-check', '--disable-sync', '--window-position=-32000,-32000', '--window-size=1000,800', "http://127.0.0.1:$web/Mine"
-  # Invoke-RestMethod writes a JSON array as one object: through a variable, it is enumerated.
+  # The DevTools port is taken by the browser, so a taken port means new ports and a new start; Tabs reads $debug.
   function Tabs { $all = Invoke-RestMethod "http://127.0.0.1:$debug/json/list" -TimeoutSec 5; @($all | Where-Object type -eq 'page') }
-  $ready = $false
-  for ($clock = [Diagnostics.Stopwatch]::StartNew(); $clock.Elapsed.TotalSeconds -lt 30 -and -not $ready; ) {
-    try { $ready = (Tabs | Where-Object url -like '*/Mine*').Count -eq 1 } catch { $why = "$_" }
-    if (-not $ready) { Start-Sleep -Milliseconds 200 }
-  }
-  Require $ready "the browser did not open its DevTools port $debug with the user's tab ($why)"
+  $started = Start-OnFreePorts 'browser with DevTools' -Seconds 30 -Start { param($port)
+    $script:debug = $port
+    Start-Process $exe -PassThru -ArgumentList "--remote-debugging-port=$port", "--user-data-dir=`"$profileDir`"", '--no-first-run',
+      '--no-default-browser-check', '--disable-sync', '--window-position=-32000,-32000', '--window-size=1000,800', "http://127.0.0.1:$web/Mine"
+  } -Ready { try { (Tabs | Where-Object url -like '*/Mine*').Count -eq 1 } catch { $false } }
+  $debug = $started.Port; $browser = $started.Handle
+  # Invoke-RestMethod writes a JSON array as one object: through a variable, it is enumerated (see Tabs).
   $before = (Tabs).Count
 
   # 1. No browser on the port: refused, with how to start one.
-  $r = Call browser start --attach (FreePort)
+  $r = Call browser start --attach (Start-OnFreePorts 'empty port' -Start { } -Ready { $true }).Port
   Require ($r.Exit -eq 2 -and $r.Json.error -like '*No browser with remote debugging*') "attach to an empty port: $(Show $r)"
   Write-Host 'ok   browser start --attach: an empty port is refused with how to start Chrome'
 

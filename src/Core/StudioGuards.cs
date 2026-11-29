@@ -39,11 +39,22 @@ static class StudioGuards
             : null;
     }
 
-    // The listApps entry for a module; null for any other reply shape. Never throws.
+    // The listApps entry for a module; null for any other reply shape. Never throws. A contract 1 build can also list a
+    // loaded reference of the same name (isReference: true): that row is never the module.
     internal static JsonNode? FindApp(JsonNode? reply, string module) =>
         reply is JsonObject o && o["apps"] is JsonArray apps
-            ? apps.FirstOrDefault(a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module)
+            ? apps.FirstOrDefault(a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module
+                                       && !(x["isReference"] is JsonValue r && r.TryGetValue<bool>(out var isReference) && isReference))
             : null;
+
+    // omlPublish without the user's permission for automatic merge and publish: {"published": false, "status": "blocked"}.
+    internal static bool Blocked(JsonNode? result) =>
+        result is JsonObject o && o["status"] is JsonValue v && v.TryGetValue<string>(out var s) && s.Equals("blocked", StringComparison.OrdinalIgnoreCase);
+
+    // A live read that lost the race for the module's snapshot: "OML not found: ...-in.oml" or "Could not find file '...-in.oml'".
+    internal static bool SnapshotRace(string message) =>
+        message.Contains("-in.oml", StringComparison.OrdinalIgnoreCase)
+        && (message.Contains("OML not found", StringComparison.OrdinalIgnoreCase) || message.Contains("Could not find file", StringComparison.OrdinalIgnoreCase));
 
     // listApps has no server or environment field, and publish and refresh name a module only. With two open modules of
     // one name (from two environments), Service Studio picks one and publishes it to the server it came from; refuse

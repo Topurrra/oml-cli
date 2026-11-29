@@ -22,13 +22,17 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any, List
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from codemode_runtime import runtime as runtime_module  # noqa: E402
 from codemode_runtime.catalog import Catalog, ToolListCache  # noqa: E402
 from codemode_runtime.config import DEMO_CONFIG, config_from_dict  # noqa: E402
-from codemode_runtime.connectors import Connector  # noqa: E402
+from codemode_runtime import procutil  # noqa: E402
+from codemode_runtime.connectors import CallContext, Connector  # noqa: E402
+from codemode_runtime.connectors.mcp_common import McpConnector  # noqa: E402
+from codemode_runtime.connectors.stdio_pool import StdioPool  # noqa: E402
 from codemode_runtime.errors import BusyError, ConfigError, NotFoundError, StateError, ToolFailure  # noqa: E402
 from codemode_runtime.helpers import load_helpers  # noqa: E402
 from codemode_runtime.policy import Policy  # noqa: E402
@@ -183,6 +187,17 @@ class ToolListCaching(Temp):
         self.assertEqual(sorted(e["path"] for e in catalog.search("")), ["srv.alpha", "srv.beta"])
         self.assertEqual(catalog.resolve("srv.alpha").name, "alpha")
         self.assertEqual(second.listed, 0)
+
+    def test_H21_forgetting_the_cache_forgets_the_shapes_of_results(self):
+        cache = ToolListCache(self.home / "cache", 300.0)
+        cache.save("srv", "stamp", [{"name": "alpha"}])
+        cache.save_shape("srv.alpha", {"rows": [{"id": 1, "name": "x"}]})
+        self.assertEqual(sorted(cache.load_shape("srv.alpha")), ["rows"])
+        self.assertNotIn('"x"', "".join(path.read_text(encoding="ascii") for path in (self.home / "cache").glob("shape-*.json")))  # keys and types only
+        cache.clear()
+        self.assertIsNone(cache.load_shape("srv.alpha"))
+        self.assertIsNone(cache.load("srv", "stamp"))
+        self.assertEqual(list((self.home / "cache").iterdir()), [])
 
     def test_M14_a_changed_stamp_drops_the_cached_list(self):
         self.catalog(StubConnector(["alpha"])).search("")
@@ -521,6 +536,217 @@ class NeverStarted(Temp):
         self.assertEqual(payload["error"]["type"], "Interrupted")
         self.assertIn("pid %d" % gone, payload["error"]["message"])
         self.assertFalse((self.home / "executions" / (exec_id + ".lock")).exists())
+
+
+class HeldServer(McpConnector):
+    """An MCP transport with no process: every call waits until it is let go,
+    and the notifications sent are kept."""
+
+    def __init__(self) -> None:
+        super().__init__("held", {}, 5.0)
+        self.release = threading.Event()
+        self.waiting: list = []
+        self.notes: list = []
+
+    def _ensure(self) -> None:
+        pass
+
+    def _exchange(self, request: dict, timeout: float, on_progress: object) -> dict:
+        self.waiting.append(request["id"])
+        self.release.wait(10)
+        return {"jsonrpc": "2.0", "id": request["id"], "result": {"content": []}}
+
+    def _notify(self, method: str, params: dict) -> None:
+        self.notes.append((method, params))
+
+
+class SameStepInTwoExecutions(unittest.TestCase):
+    def test_cancel_finds_the_request_of_its_own_execution(self) -> None:
+        """M23: one process serves two executions, and both are at step 3.
+        Cancelling step 3 of the first must name the first one's request: with
+        on_abandon "restart", a cancel that found the other request would stop
+        a server busy for the other execution."""
+        server = HeldServer()
+        first, second = CallContext("exec-a", "agent", 3, 5.0), CallContext("exec-b", "agent", 3, 5.0)
+        threads = []
+        for ctx in (first, second):  # one after the other: the second is the later entry
+            thread = threading.Thread(target=server.call, args=("slow", {}, ctx), daemon=True)
+            thread.start()
+            threads.append(thread)
+            deadline = time.monotonic() + 5
+            while len(server.waiting) < len(threads) and time.monotonic() < deadline:
+                time.sleep(0.01)
+        try:
+            self.assertEqual(len(server.waiting), 2)
+            server.cancel(first)
+            self.assertEqual(server.notes, [("notifications/cancelled", {"requestId": server.waiting[0], "reason": "the caller gave up on this call"})])
+        finally:
+            server.release.set()
+            for thread in threads:
+                thread.join(5)
+
+
+class SlowJobAttribute:
+    """Stands in for a Popen: reading its job handle takes a while, so two
+    threads that read it without a lock both get it."""
+
+    def __init__(self) -> None:
+        self._job = 1234
+
+    @property
+    def _codemode_job(self) -> object:
+        job = self._job
+        time.sleep(0.2)
+        return job
+
+    @_codemode_job.setter
+    def _codemode_job(self, value: object) -> None:
+        self._job = value
+
+
+class JobHandleClosedOnce(unittest.TestCase):
+    def test_two_threads_close_one_handle_once(self) -> None:
+        """M24: a watch thread stops a server while close() lets go of it.
+        Exactly one of them may close the job handle."""
+        closed: list = []
+
+        class Kernel:
+            def CloseHandle(self, handle: object) -> int:
+                closed.append(handle)
+                return 1
+
+            def TerminateJobObject(self, handle: object, code: int) -> int:
+                return 1
+
+        real = procutil._kernel32
+        procutil._kernel32 = Kernel  # type: ignore[assignment]
+        try:
+            popen = SlowJobAttribute()
+            threads = [threading.Thread(target=procutil._end_job, args=(popen,)), threading.Thread(target=procutil.release, args=(popen,))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(5)
+        finally:
+            procutil._kernel32 = real  # type: ignore[assignment]
+        self.assertEqual(closed, [1234])
+class _Copy(Connector):
+    """One copy of a server in a pool: a call waits until ``release`` is
+    set, or ends as the test says."""
+
+    def __init__(self, release: threading.Event, outcome: Any = "done") -> None:
+        self.release = release
+        self.outcome = outcome
+        self.calls: List[str] = []
+
+    def call(self, tool, args, ctx):
+        self.calls.append(tool)
+        if tool == "long":
+            self.release.wait(10)
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+class PoolOfCopies(unittest.TestCase):
+    """M20: what the gateway giving up on a call does to a pool of copies."""
+
+    @staticmethod
+    def ctx(seq: int, timeout_s: float = 5.0) -> CallContext:
+        return CallContext("ex_test", "test", seq, timeout_s)
+
+    def test_M20_a_call_that_finds_no_free_copy_fails_in_its_time_and_never_starts(self):
+        release = threading.Event()
+        copy = _Copy(release)
+        pool = StdioPool("srv", 1, lambda: copy)
+        # The gateway gave up on this one and freed its place; the copy is
+        # still busy with it.
+        holder = threading.Thread(target=pool.call, args=("long", {}, self.ctx(1)), daemon=True)
+        holder.start()
+        self.addCleanup(holder.join, 10)
+        self.addCleanup(release.set)
+        deadline = time.monotonic() + 5
+        while copy.calls != ["long"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        began = time.monotonic()
+        with self.assertRaises(ToolFailure) as caught:
+            pool.call("short", {}, self.ctx(2, timeout_s=0.3))
+        self.assertLess(time.monotonic() - began, 3)                    # it did not wait for the copy
+        self.assertEqual(caught.exception.kind, "ToolTimeout")
+        self.assertIn("no copy", caught.exception.message)
+        self.assertIn("not started", caught.exception.message)
+        self.assertTrue(getattr(caught.exception, "never_started", False))
+        release.set()
+        holder.join(10)
+        self.assertEqual(copy.calls, ["long"])                          # the short call never ran, not even later
+        self.assertEqual(pool.call("short", {}, self.ctx(3)), "done")   # and the pool works on
+
+    def test_M20_a_copy_whose_call_timed_out_is_used_last_and_trusted_again_after_an_answer(self):
+        release = threading.Event()
+        release.set()
+        made: List[_Copy] = []
+
+        def make() -> _Copy:
+            made.append(_Copy(release))
+            return made[-1]
+
+        pool = StdioPool("srv", 2, make)
+        made[0].outcome = ToolFailure("ToolTimeout", "did not answer")
+        with self.assertRaises(ToolFailure):
+            pool.call("slow", {}, self.ctx(1))
+        made[0].outcome = "first again"
+        self.assertEqual(pool.call("next", {}, self.ctx(2)), "done")    # a new copy, not the one that timed out
+        self.assertEqual(len(made), 2)
+        self.assertEqual(made[1].calls, ["next"])
+        # Copy 1 busy: copy 0 is all there is, and its answer trusts it again.
+        hold = threading.Event()
+        made[1].release = hold
+        holder = threading.Thread(target=pool.call, args=("long", {}, self.ctx(3)), daemon=True)
+        holder.start()
+        self.addCleanup(holder.join, 10)
+        self.addCleanup(hold.set)
+        deadline = time.monotonic() + 5
+        while made[1].calls != ["next", "long"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(pool.call("x", {}, self.ctx(4)), "first again")
+        hold.set()
+        holder.join(10)
+        self.assertEqual(pool.call("y", {}, self.ctx(5)), "first again")  # first in order once trusted
+        self.assertEqual(made[0].calls, ["slow", "x", "y"])
+
+
+class SerialTurns(Temp):
+    """M21: a serial call's turn, on the paths where the gateway gives up."""
+
+    def test_M21_a_call_given_up_on_while_it_waits_for_its_turn_does_not_keep_it(self):
+        config = config_from_dict({
+            "connectors": {"holder": {"type": "chaos", "serial": ["hold"]}},
+            "policy": {"default": "allow"},
+            "limits": {"timeout_s": 3, "call_timeouts": {"holder.hold": 1}},
+        }, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+        first = runtime.execute('''
+try:
+    tools.holder.hold(seconds=4)  # given up on at about 1.5 s; the tool goes on to 4 s, holding the turn
+    first = "no error"
+except ToolError as error:
+    first = error.kind
+try:
+    tools.holder.hold(seconds=0.1)  # waits for the turn; the program's 3 s run out first
+    second = "no error"
+except ToolError as error:
+    second = error.message
+[first, second]
+''')
+        self.assertEqual(first["result"][0], "ToolTimeout", first)
+        self.assertIn("never started", first["result"][1])
+        self.assertIn("serial", first["result"][1])
+        # The waiting call gets the turn once the first has ended, sees it was
+        # given up on, and gives it back: a later execution in the same
+        # process (as in serve) gets it.
+        later = runtime.execute("tools.holder.hold(seconds=0.1)")
+        self.assertEqual(later.get("result"), {"seconds": 0.1, "beside": 0}, later)
 
 
 if __name__ == "__main__":

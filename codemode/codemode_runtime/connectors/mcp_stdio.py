@@ -15,6 +15,10 @@ What a real server does, and what this client does about it:
   skipped, counted, and named in the error if a call then times out.
 - It may ignore the end of its input: it is then stopped together with
   everything it started.
+- It may ignore a cancelled call and keep working, so that the next caller
+  waits behind work nobody wants. With ``"on_abandon": "restart"`` it gets a
+  moment to end the call, and is then stopped with everything it started;
+  the next call starts it again.
 """
 
 from __future__ import annotations
@@ -29,12 +33,12 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
-from ..config import expand_env
+from ..config import PathBase, expand_env
 from ..errors import CodemodeError, ConfigError, ToolFailure
 from ..jsonutil import dumps_line
-from ..procutil import IS_WINDOWS, child_options, kill_tree
-from . import looks_secret
-from .mcp_common import MAX_MESSAGE_BYTES, Mailbox, McpConnector, Progress, unwrap_result  # noqa: F401  (unwrap_result: public here since 0.1)
+from ..procutil import IS_WINDOWS, child_options, contain, kill_tree, release
+from . import CallContext, looks_secret
+from .mcp_common import MAX_MESSAGE_BYTES, Mailbox, McpConnector, Progress, call_key, unwrap_result  # noqa: F401  (unwrap_result: public here since 0.1)
 
 # The server starts with a short allowlist from the host environment plus what
 # the config names. Passing the whole environment would hand every secret the
@@ -51,6 +55,7 @@ BASE_ENV = (
     "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
 )
 _STDERR_TAIL = 4000
+_ABANDON_GRACE_S = 2.0  # with on_abandon "restart": how long a server has to end a call it was told to stop
 _REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -125,20 +130,23 @@ class McpStdioConnector(McpConnector):
 
     def __init__(self, name: str, spec: Dict[str, Any], startup_timeout_s: float, base_dir: Optional[Path] = None) -> None:
         super().__init__(name, spec, startup_timeout_s)
-        self._base_dir = base_dir
+        self._base = PathBase.of(base_dir)
         self._proc: Optional[subprocess.Popen] = None
         self._box = Mailbox()
         self._write_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._stderr = bytearray()
         self.starts = 0
+        self._restart_on_abandon = spec.get("on_abandon") == "restart"
+        self._calls: Dict[Any, Any] = {}  # request id -> (slot, box, process) of a call in flight
+        self._abandons: List[threading.Event] = []  # each set once a given-up call has ended or its server was stopped
 
     def _file_stamps(self) -> List[Any]:
         """Every part of the command that is a file here: the server script
         of a project is one of them, and editing it must be noticed."""
         base = Path(self._cwd() or ".")
         stamps: List[Any] = []
-        for part in self._spec.get("command", []):
+        for part in self._command():
             try:
                 path = Path(part) if os.path.isabs(part) else base / part
                 if path.is_file():
@@ -148,10 +156,35 @@ class McpStdioConnector(McpConnector):
                 continue
         return stamps
 
+    def _command(self) -> List[str]:
+        """The command, with a file part that is not found from where the
+        server runs but is next to a config that was named explicitly made
+        into that file's full path."""
+        parts = [str(part) for part in self._spec.get("command", [])]
+        if self._base.config_dir is None:
+            return parts
+        here = Path(self._cwd() or ".")
+        for index, part in enumerate(parts):
+            try:
+                if os.path.isabs(part) or (here / part).is_file():
+                    continue
+                other = self._base.config_dir / part
+                if other.is_file():
+                    parts[index] = str(other)
+            except (OSError, ValueError):
+                continue
+        return parts
+
     # -- process ----------------------------------------------------------
 
     def _ensure(self) -> None:
         with self._state_lock:
+            # A call that was given up on a moment ago may be about to cost
+            # the server its life (on_abandon "restart"). Wait for that to be
+            # decided: sent now, this call would queue behind the abandoned
+            # work and then fail with the server.
+            for done in list(self._abandons):
+                done.wait(_ABANDON_GRACE_S + 15)
             proc = self._proc
             # The end of its output is the first sign that a server is gone;
             # the process itself may take a moment longer to be reported as
@@ -162,7 +195,8 @@ class McpStdioConnector(McpConnector):
                 try:
                     proc.wait(timeout=1)
                 except (OSError, subprocess.TimeoutExpired):
-                    kill_tree(proc)
+                    pass
+                kill_tree(proc)  # if it has exited, this only lets go of it
             self._start()
 
     def _ensure_after_failure(self) -> None:
@@ -174,14 +208,16 @@ class McpStdioConnector(McpConnector):
     def _cwd(self) -> Optional[str]:
         """Where the server runs: ``cwd`` from the config, relative to the
         config file's folder, which is also the default. A project's servers
-        are written to be started from the project root."""
+        are written to be started from the project root. With a config that
+        was named explicitly, ``cwd`` is read from the current folder, and
+        from the config's folder when it is not there."""
         cwd = self._spec.get("cwd")
-        if self._base_dir is None:
-            return cwd
-        return str((self._base_dir / cwd) if cwd else self._base_dir)
+        if self._base.root is not None:
+            return str((self._base.root / cwd) if cwd else self._base.root)
+        return str(self._base.resolve(cwd)) if cwd else None
 
     def _start(self) -> None:
-        command = list(self._spec["command"])
+        command = self._command()
         env, inherited = host_env(self._spec.get("inherit_env"))
         extra, named = resolve_env(self.name, self._spec)
         self._secrets = named + inherited
@@ -198,8 +234,10 @@ class McpStdioConnector(McpConnector):
             raise ToolFailure(
                 "ConnectorUnavailable",
                 "could not start MCP server %r (%s): %s" % (self.name, " ".join(self._spec["command"]), exc),
-                "Check connectors.%s.command and cwd (%s); the command must be on PATH or a path that exists." % (self.name, cwd or "."),
+                "Check connectors.%s.command and cwd (%s); the command must be on PATH or a path that exists.%s"
+                % (self.name, cwd or ".", (" Relative paths: %s." % self._base.looked_in(self._spec.get("cwd"))) if self._base.config_dir is not None else ""),
             )
+        contain(self._proc)  # so that stopping it reaches everything it started
         self.starts += 1
         self._stderr = bytearray()
         self._box = Mailbox()
@@ -270,10 +308,14 @@ class McpStdioConnector(McpConnector):
     def _exchange(self, request: Dict[str, Any], timeout: float, on_progress: Progress) -> Dict[str, Any]:
         method = request["method"]
         for attempt in (1, 2):
-            box = self._box
+            # The process is taken once: the request goes to this one, and
+            # a watch on the call (on_abandon) can only stop this one.
+            proc, box = self._proc, self._box
             slot = box.expect(request, on_progress)
             try:
-                self._send(request)
+                if proc is None:
+                    raise ToolFailure("ConnectorUnavailable", "MCP server %r is not running" % self.name)
+                self._send(request, proc)
                 break
             except ToolFailure:
                 box.forget(request["id"])
@@ -282,15 +324,24 @@ class McpStdioConnector(McpConnector):
                 # The request never reached the server: it died between two
                 # calls. Nothing ran, so start it again and send once more.
                 self._ensure_after_failure()
-        if not slot["event"].wait(timeout):
-            box.forget(request["id"])
+        self._calls[request["id"]] = (slot, box, proc)
+        try:
+            answered = slot["event"].wait(timeout)
+        finally:
+            call = self._calls.pop(request["id"], None)
+        if not answered:
+            if not self._restart_on_abandon:
+                box.forget(request["id"])
             try:
                 self._notify("notifications/cancelled", {"requestId": request["id"], "reason": "timeout"})
             except ToolFailure:
                 pass
-            raise ToolFailure(
-                "ToolTimeout", "%s on MCP server %r did not answer within %gs%s" % (method, self.name, timeout, box.noise_note())
+            note = self._watch_abandoned(request["id"], call)
+            failure = ToolFailure(
+                "ToolTimeout", "%s on MCP server %r did not answer within %gs%s%s" % (method, self.name, timeout, box.noise_note(), note)
             )
+            failure.note = note.lstrip("; ")  # type: ignore[attr-defined]  # kept by the gateway, which words its own timeout message
+            raise failure
         message = slot["message"]
         if message is None:
             raise ToolFailure(
@@ -303,6 +354,55 @@ class McpStdioConnector(McpConnector):
 
     def _notify(self, method: str, params: Dict[str, Any]) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def cancel(self, ctx: CallContext) -> None:
+        request_id = self._in_flight.get(call_key(ctx))
+        super().cancel(ctx)
+        if request_id is not None:
+            self._watch_abandoned(request_id, self._calls.pop(request_id, None))
+
+    def _watch_abandoned(self, request_id: Any, call: Any) -> str:
+        """The gateway gave up on a call and the server has been told. With
+        on_abandon "restart", give the server a moment to end the call (to
+        answer it); if it does not, stop it with everything it started. A
+        server that ignores "cancelled" would otherwise keep working, and a
+        server that takes one request at a time would make the next caller
+        wait behind work nobody wants.
+
+        The watch runs on a thread of its own: the caller has its answer
+        already. Returns a note for the caller's error, or "" when there is
+        nothing to watch."""
+        if not self._restart_on_abandon or call is None:
+            return ""
+        slot, box, proc = call
+        done = threading.Event()
+        self._abandons.append(done)
+
+        def watch() -> None:
+            try:
+                answered = slot["event"].wait(_ABANDON_GRACE_S) and slot["message"] is not None
+                box.forget(request_id)
+                if not answered and proc is not None and proc.poll() is None:
+                    kill_tree(proc)  # the server and everything it started
+                    try:
+                        proc.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    # Calls still in flight on it fail as when a server
+                    # exits; the next call starts a new one.
+                    box.close()
+            finally:
+                done.set()
+                try:
+                    self._abandons.remove(done)
+                except ValueError:
+                    pass
+
+        threading.Thread(target=watch, daemon=True).start()
+        return (
+            "; on_abandon is restart: the server is stopped, with everything it started, if it has not ended the call "
+            "within %gs, and the next call starts a new one" % _ABANDON_GRACE_S
+        )
 
     def close(self) -> None:
         proc, self._proc = self._proc, None
@@ -321,6 +421,7 @@ class McpStdioConnector(McpConnector):
                 proc.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired):
                 pass
+        release(proc)  # its job handle; what a server that exited politely left running stays
         if proc.poll() is not None:
             # Only once it has exited: the reader threads are then at the end
             # of their streams, and closing cannot wait on a read in progress.

@@ -45,6 +45,7 @@ First load: OnInitialize; all aggregates and data actions start in parallel; OnR
 ## Forms and validation
 
 - Put inputs in a Form. Inputs, Checkbox, Switch and Dropdown need a variable; its type decides what is valid.
+- Dropdown `labels` and `values` (Service Studio 11.55.98): over an aggregate `Entity.Attr`; over a structure list the bare attribute (`Label`). Other forms are `ExpressionUnknownObject`.
 - Keep Built-in Validations at Yes on the submit button (oml does). Empty mandatory inputs and wrong types are then marked before the action runs.
 - Custom checks in the client action: `<Input>.Valid = False` and `<Input>.ValidationMessage = "Text"`, then branch on `<Form>.Valid` (read-only).
 - Repeat every check in the server action. A user can skip client checks.
@@ -70,7 +71,7 @@ Bind Show Popup to a Boolean local; client actions set it to open or close. With
 
 - Web layout placeholders: Title, MainContent (required), Breadcrumbs, Actions, Header, Menu, Footer. Mobile: HeaderLeft, Title, HeaderRight, HeaderContent, Content, Bottom.
 - App layouts (LayoutTopMenu, LayoutSideMenu, LayoutBase, LayoutBlank) are copies in the app. Style them with the `ExtendedClass` input and theme CSS.
-- Put CSS in the theme. Avoid screen and block style sheets, inline styles and `id` selectors.
+- Put CSS in the theme. Avoid screen and block style sheets, inline styles and `id` selectors. The module's theme styles every screen, Login included: scope page-only rules.
 - Style Classes is an expression: `"card"` or `If(IsLate, "tag-red", "tag-green")`.
 - z-index: use the `--layer-*` tokens, such as `var(--layer-global-elevated)`; the top layer is 20.
 - No `!important` except fixed states; no class names such as `.Red`; animate with CSS; `@import` first.

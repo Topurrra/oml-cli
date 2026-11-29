@@ -56,6 +56,8 @@ Aggregate = takes entity attributes inside an aggregate; others are computed onc
 
 - `CurrDateTime()` is device time on the client and server time on the server and in queries.
 - `DiffDays(a, b)` is b minus a, ignores the time of day, and ignores daylight saving.
-- `Check<Role>Role` actions work on both sides, but only a server check protects anything.
+- Service Studio 11.55.98: a Date compared with a Date Time by `<` or `>` is an error (`OperatorIncompatibleTypes`); `=` validates with no message. Compare days with `DateTimeToDate(...)`.
+- Service Studio 11.55.98: `FormatPercent(value, decimals, decimalSeparator)` takes 3 arguments, `FormatDecimal` 4.
+- `Check<Role>Role` actions work on both sides, but only a server check protects anything. Service Studio 11.55.98: as a function in a client expression (a widget's Visible, a client assign) it is `ExpressionUnknownFunction`; on the client call it with an `execute` node and read `.HasRole`.
 
 More: `oml doc data-rules`, `oml doc security`.

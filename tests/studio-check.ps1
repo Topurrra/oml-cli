@@ -4,27 +4,18 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'studio'
-function Free-Port {
-  $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p
-}
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
 $savedPort = $env:OML_STUDIO_PORT
 $job = $null; $tokens = @()
 try {
-  $ready = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
-  # Two free ports in a row, then the mock on them. Another process can take a port between the check and the mock's
-  # start (the full suite runs many units at once, a real Service Studio may serve MCP): then new ports, up to 5 tries.
-  for ($attempt = 1; ; $attempt++) {
-    do { $port = Free-Port; $next = $null; try { $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + 1); $l.Start(); $l.Stop(); $next = $port + 1 } catch { } } while (-not $next)
+  $readyFile = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
+  # Two free ports in a row, then the mock on them (the helper tries other ports when one is taken).
+  $started = Start-OnFreePorts 'Studio mock' -Count 2 -Start { param($port)
     Set-Content $calls ''
-    Remove-Item $ready -ErrorAction SilentlyContinue
-    $job = Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-mock.ps1') -ArgumentList $port, $ready, $problems, $calls
-    for ($i = 0; $i -lt 100 -and -not (Test-Path $ready) -and $job.State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 100 }
-    if (Test-Path $ready) { break }
-    $why = Receive-Job $job -ErrorAction SilentlyContinue 2>&1 | Out-String
-    Remove-Job $job -Force; $job = $null
-    if ($attempt -ge 5) { throw "the Studio mock did not start in 5 tries: $why" }
-  }
+    Remove-Item $readyFile -ErrorAction SilentlyContinue
+    Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-mock.ps1') -ArgumentList $port, $readyFile, $problems, $calls
+  } -Ready { Test-Path $readyFile }
+  $port = $started.Port; $job = $started.Handle
   $tokenDir = Join-Path ([IO.Path]::GetTempPath()) 'oml-cli'
   $tokens = @((Join-Path $tokenDir "studio-token-$port"), (Join-Path $tokenDir "studio-token-$($port + 1)"))
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }

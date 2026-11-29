@@ -6,10 +6,38 @@ Keep a Changelog style: one section per release, newest first.
 
 Flows drawn the way developers draw them, and bug fixes found during the 3.0.0 work: flow edits that failed or changed
 the wrong thing, Traditional Web specs that built something else, a spec check that passed what apply refuses, a stale
-module read, and output that changed from one run to the next.
+module read, and output that changed from one run to the next. Also: requirement documents read as Markdown, flows
+redrawn with one command, and a prompt that tells an agent what is new after an update.
+
+### Added
+
+- **`oml doc read <file>` reads a document as Markdown:** Word (.docx, .docm, .doc), Excel (.xlsx, .xlsm, .xls, .xlsb),
+  .odt, .ods, .odp, .rtf, .epub, .csv and .pptx, through omldoc (the owner's C# port of Firecrawl's MIT `anydoc`,
+  vendored in `src/OmlDoc`). Compact JSON with the Markdown, cut at 60,000 characters for agents (`--full` for all);
+  `--out <file.md>` writes it, `--assets <folder>` saves images and embedded files. PDF and legacy .ppt fail cleanly with
+  code `unsupported`; an encrypted or broken file says so with its code.
+- **`oml doc --search "<words>" --in <folder>` also searches the documents in the folder**, not only .md files: each is
+  converted once and kept in a cache by its content (`%LOCALAPPDATA%\oml-cli\doc-cache`); a file that cannot be read is
+  a note, never a failed search.
+- **`oml tidy <module.oml> [<staged.oml>] [--flows <pattern>,...]` redraws flows with no spec file:** every flow, or the
+  ones the patterns name, as `tidyFlows` does, through the same apply (report, staged output, `oml install` after
+  review). The report says how many flows were laid out (`tidied`), also for an apply of a `tidyFlows` spec. Agents run
+  it through `oml mcp` (write tool) and `oml batch`.
+- **`PromptAfterUpdate.md`:** after an update, the prompt that makes an agent learn what is new in each version and save
+  it to the project's oml memory; `FirstPrompt.md` now also has the agent read the project's requirement documents.
+  `AGENTS.md` names `oml tidy`, `oml doc read` and document search, for agents that skip the command reference.
 
 ### Changed
 
+- **`oml code` runs code-mode 0.5.0** (it was 0.3.1). A program may end with `return value` at the top level, also
+  early inside an `if`; the oml helpers take the command as separate arguments or as one list
+  (`helpers.oml.read(["inspect", "A.oml"])`). A value inside a program may be up to 64 MB (was 1 MB: a large module's
+  `inspect` did not fit), and a failed program that holds a big value keeps its error message. What reaches the agent
+  stays cut at 24,000 characters, with the command that reads the rest, and an agent still cannot approve its own gated
+  call. All three are set in `.oml/codemode.json` (`limits.max_value_bytes`, `limits.max_result_chars`,
+  `approval.require_terminal`), which wins over the generated config. `--arg name=value` gives a typed value when the
+  value is JSON (`n=40` is a number); `--arg-text` keeps any value as text, `--arg-json` asks for JSON. Detached runs
+  (`--detach`) now get the same oml handling as foreground runs.
 - **Flows are laid out in the developers' own style**, measured on about 100 hand-drawn flows: the main path runs
   straight down; at an If, the branch that ends or rejoins soon goes right on the If's own row; a loop's body sits right
   of its For Each; an exception handler sits right of the main flow; positions are on Service Studio's snap grid, with
@@ -27,6 +55,22 @@ module read, and output that changed from one run to the next.
   case. Smaller switches keep the usual drawing.
 - **The same flow is always drawn the same way.** The layout took the nodes in the order the model lists them, which
   changes from one load to the next, so laying out the same flow twice could give two drawings.
+- **Next steps follow the project profile.** With `autoApprove.install` on, apply's `next` said "ask before oml
+  install" anyway, and agents asked; it now says to install without asking and names the command, and a run that staged
+  when the profile allows changing the module itself gets a `profile` line with the shorter command. Publish,
+  references and LifeTime steps say the same per `autoApprove.*`. Rule 10 says the profile's `autoApprove.*` is the
+  user's yes given in advance; AGENTS.md says to follow `next`. With no profile, every text is as before. Measured with
+  a small model (Haiku, low effort, three runs each, the same task, install approved): before, two of three stopped to
+  ask; after, all three went to install as the profile says (one was stopped by the harness's own permission check).
+- **What agents learn from the reference, checked on Service Studio 11.55.98:** a Date compared with `<` against a
+  Date Time is an error, `FormatPercent` takes 3 arguments and `FormatDecimal` 4, `Check<Role>Role()` is unknown in a
+  client expression, chart data needs a `List of DataPoint`, and OSUI Tabs, Submenu, chart add-ons and stacking
+  records, Dropdown labels and values, and the theme styling every screen. Five claims of OutSystems' official skill
+  did not hold on this build (characters lost after the Theme Editor block, `mapTo` for charts, the anonymous-access
+  warning on Login, the Upload default image, Pagination's `NewStartIndex`) and are not taught.
+- **Service Studio client:** a reference row is never taken for an open module; a publish that Service Studio blocks
+  says not to retry and to ask the user to allow it; a live read retries once when the open module's file is not there
+  yet.
 
 ### Fixed
 
@@ -90,6 +134,9 @@ module read, and output that changed from one run to the next.
 - Three checks no longer fail by chance: the flow-layout self-test seeded a drawing in the model's random node order,
   the menu test's filter `Who` also matched "whole" in another setting, and the Studio check's mock could lose its port
   to another process between choosing it and starting (it now tries fresh ports, up to 5 times).
+- Every test that starts a mock server (nine of them) picks and checks its ports through one helper in `tests/lib.ps1`
+  that retries on new ports; a unit that runs past `-UnitMinutes` (default 30) is stopped and fails instead of holding the
+  run; `oml doc --search-bench --set` explains that it takes `Option=number` instead of crashing.
 
 ## 2.2.1
 

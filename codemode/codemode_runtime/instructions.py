@@ -14,6 +14,8 @@ CLI has, and ``docs/ADOPTING.md`` carries the same text.
 
 from __future__ import annotations
 
+from typing import Sequence, Tuple
+
 _INSIDE = """\
 ### Inside a program
 
@@ -41,9 +43,11 @@ Rules:
   `describe` shows no result schema, look at one result with `shape(value)`
   before you write code that indexes it.
 - **Independent calls go in `parallel`.**
-- **Return only what you need.** The value of the last expression, at the
-  top level, is the result; a value inside an `if` block is not. Filter,
-  count and join in the program. `print()` goes to the logs: keep it short.
+- **Return only what you need.** The result is the value of the last
+  expression: at the top level, or at the end of the `if`, `with` or `try`
+  branch that ran. `return value` at the top level ends the program with
+  that value. A value inside a loop is not the result. Filter, count and
+  join in the program. `print()` goes to the logs: keep it short.
 - **Expect failures.** An uncaught `ToolError` ends the program. Wrap calls
   that may fail in `try/except ToolError`, or use `on_error="return"`.
 - **Believe the counts.** When a list says it was cut (`.more`, a `total`
@@ -106,7 +110,10 @@ config error, 3 paused, 5 not found, 6 still running.
   heredoc, `-c` or `echo`: shells change backslashes, and `\\n` in a string
   becomes a real line break.
 - **Pass inputs as arguments**, not by editing the program:
-  `--arg name=value`, read in the program as `args["name"]`.
+  `--arg name=value`, read in the program as `args["name"]`. A value that
+  is valid JSON is read as JSON: `--arg n=40` gives the number 40,
+  `--arg dry=false` the boolean `False`, `--arg l=[1,2]` a list. For text
+  every time, pass `--arg-text dry=false`.
 - `--check` compiles the program and looks up the tools it names, without
   running it.
 - `--select result.count` prints one part of the outcome and nothing else.
@@ -115,14 +122,26 @@ config error, 3 paused, 5 not found, 6 still running.
 ### Long programs
 
 Your shell gives a command only so long (often two or three minutes). A
-program that may run longer is started detached and waited for in steps:
+program that may run longer is started detached and waited for:
 
 ```text
 {cmd} run --detach --json -f {work}/<name>.py     # returns the executionId at once
-{cmd} wait <executionId> --timeout 100 --json             # exit 6 and status "running" until it ends: repeat
+{cmd} wait <executionId> --until-done --json              # no time limit: start it as one background command
+{cmd} wait <executionId> --timeout 100 --json             # or in steps: exit 6 and status "running" until it ends, repeat
 {cmd} get <executionId> --json                            # where it is: calls done, the call in flight, output so far
+{cmd} get <executionId> --select logs                     # only what it has printed so far
 {cmd} cancel <executionId>                                # stop it
 ```
+
+`--until-done` writes a short line to stderr now and then and the outcome to
+stdout once, at the end. `wait` takes `--select` like `get`; repeat it for
+several parts. `result` and `variables` do not exist until the program ends:
+asking for them meanwhile returns the running outcome. `print()` in the
+program what you want to see meanwhile.
+
+If you lost the executionId: `wait last` or `get last` is your latest
+execution (one that is still running too), and `{cmd} executions` lists the
+recent ones. A file name from `executions/` (`ex_....jsonl`) works as an id.
 
 ### When a program fails
 
@@ -180,14 +199,35 @@ execute {{"executionId": "...", "cancel": true}}         stop it
 {approvals}"""
 
 
+MAX_HELPERS_LISTED = 30
+
+
+def helpers_section(functions: Sequence[Tuple[str, str]]) -> str:
+    """The project's helper functions as a list for its agents: (signature,
+    first line of the docstring) each. A helper nobody is told about is
+    written again as a script. Past ``MAX_HELPERS_LISTED`` the list stops
+    and says how many more there are and how to see them."""
+    if not functions:
+        return ""
+    lines = ["- `%s`%s" % (signature, (": " + doc) if doc else "") for signature, doc in functions[:MAX_HELPERS_LISTED]]
+    if len(functions) > MAX_HELPERS_LISTED:
+        lines.append('- and %d more: `search(namespace="helpers")` lists them all.' % (len(functions) - MAX_HELPERS_LISTED))
+    return (
+        "\n### This project's helpers\n\nFunctions this project keeps for its programs. Use one before you write "
+        "the same thing again; `describe(\"helpers.<module>.<function>\")` says more.\n\n%s\n" % "\n".join(lines)
+    )
+
+
 def instructions(
-    command: str = "codemode", surface: str = "cli", work_dir: str = ".codemode-work", data_dir: str = ".codemode", guidance: str = ""
+    command: str = "codemode", surface: str = "cli", work_dir: str = ".codemode-work", data_dir: str = ".codemode", guidance: str = "",
+    helpers: Sequence[Tuple[str, str]] = (),
 ) -> str:
     """The block for an agent, for the command line (``cli``) or for an MCP
     client (``mcp``). ``command`` is how the CLI is started in this project,
     including ``--config`` and ``--home`` if it needs them. ``work_dir`` is
     the folder agents write their programs into and ``data_dir`` the folder
     they must leave alone: a project may keep either somewhere of its own.
+    ``helpers`` lists the project's helper functions, when it has any.
     ``guidance`` is the project's own text; it goes last, under its own
     heading, so that what the project says is told apart from what holds
     everywhere."""
@@ -196,6 +236,7 @@ def instructions(
         text = _MCP.format(inside=_INSIDE, approvals=approvals)
     else:
         text = _CLI.format(cmd=command, work=str(work_dir).rstrip("/"), inside=_INSIDE, approvals=approvals)
+    text += helpers_section(helpers)
     if guidance.strip():
         text += "\n### In this project\n\n%s\n" % guidance.strip()
     return text

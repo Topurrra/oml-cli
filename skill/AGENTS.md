@@ -10,9 +10,9 @@ Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` l
 
 ## Safety
 
-- Keep extra files to a minimum: one change spec and one staged output. Do not leave copies of modules behind.
+- Keep extra files to a minimum: one change spec and one staged output. Do not leave copies of modules behind; keep the backups oml makes (`.bak`).
 - Never overwrite the source. Run `apply` to a separate, new staged file for each attempt.
-- Ask the user before `install`, `publish`, `references`, `lifetime deploy|tag|abort|continue`, or data deletion, unless the project profile (`oml config`) says "Do not ask before" that step.
+- Before `install`, `publish`, `references`, `lifetime deploy|tag|abort|continue`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
 - Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused: name the manual step instead.
 - Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. Show candidates and parameters. Ask the user which to use, even for one match. Use its approved `Module.Name`.
 - Read `saved`, `problems`, `newErrors`, `reopenNewErrors`, `warnings`, and `newWarnings`. Warnings can mean a wrong model. Each entry may carry a `hint`: the fix. Never install a failed result.
@@ -37,6 +37,12 @@ Plain technical English (ISO 24495-1; ASD-STE100 style):
 ## Standard loop
 
 For every change task, follow the Standard loop in `skill/SKILL.md` (steps 0 to 6, one batched tool call per step; each tool call costs a full turn). A normal task needs 4 to 8 tool calls. If you are past 12, stop and check whether you are repeating reads or applying one element at a time.
+
+## Without a spec
+
+- Beautify flows: `oml tidy <module.oml> <new-staged.oml> [--flows A*,B]`. It redraws whole flows in the developers' style. Show the review, then install.
+- Read a requirement document (.docx, .doc, .xlsx, .xls, .odt, .rtf, .epub, .csv, .pptx; not PDF or .ppt): `oml doc read <file>`. Add `--out <file.md>` for long ones.
+- Search a folder of documents: `oml doc --search "<words>" --in <folder>`.
 
 ## Output
 

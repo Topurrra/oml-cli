@@ -113,7 +113,10 @@ public static partial class Cli
     internal static int Install(string staged, string target, bool allowExisting = false)
     {
         var plan = InstallCheck(staged, target, allowExisting);
-        return Emit(InstallWrite(plan, plan.Bytes));
+        var result = System.Text.Json.JsonSerializer.SerializeToNode(InstallWrite(plan, plan.Bytes))!.AsObject();
+        // The publish, when the project profile says to run it without asking or leaves it to the user (ProfileSteps).
+        if (ProfileSteps.Publish(plan.Target.Contains(' ') ? $"\"{plan.Target}\"" : plan.Target) is { } next) result["next"] = next;
+        return Emit(result);
     }
 
     // The checks of an install, up to the point where it would write. Throws the refusal the single install gives.

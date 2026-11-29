@@ -41,7 +41,7 @@ static class Studio
     {
         Connect();
         if (!IsOpen(module)) throw new CliError($"Module '{module}' is not open in Service Studio. Open it, or run the query without --live on its .oml file.", 2);
-        try { return (JsonNode)new JsonObject { ["result"] = Call("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone() }; }
+        try { return (JsonNode)new JsonObject { ["result"] = LiveRead("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone() }; }
         catch (CliError e) when (e.Message.StartsWith("runQuery: ", StringComparison.Ordinal))
         {
             return new JsonObject { ["error"] = new JsonObject { ["message"] = e.Message["runQuery: ".Length..] } };
@@ -133,6 +133,10 @@ static class Studio
             Thread.Sleep(5000);
             result = Call("omlPublish", new JsonObject { ["eSpaceName"] = name });
         }
+        // Without the user's permission for automatic merge and publish, omlPublish answers at once with status "blocked".
+        if (StudioGuards.Blocked(result))
+            warnings.Add($"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again: " +
+                         "ask the user to allow automatic merge and publish in Service Studio's MCP Server dialog, or to publish there.");
         if (how == "pushed")
             warnings.Add(pushed.Count == 0
                 ? $"'{name}' was open in Service Studio and already matched this file; the open copy was published."
@@ -204,7 +208,7 @@ static class Studio
         Cli.Emit(new
         {
             module = name, refreshed = true, result, manualStep = hasErrors ? ManualRefresh : null,
-            next = "The refreshed module is open in Service Studio; save or publish it there.",
+            next = ProfileSteps.Publish(name) is { } publish ? "The refreshed module is open in Service Studio. " + publish : "The refreshed module is open in Service Studio; save or publish it there.",
         });
         return hasErrors ? 1 : 0;
     });
@@ -254,7 +258,7 @@ static class Studio
                 {
                     // Best effort: this one call gets 30 s, so a hung Service Studio cannot hold the pull.
                     callTimeout = TimeSpan.FromSeconds(30);
-                    var studio = StudioCompare.ParseErrors(Call("getValidationMessages", new JsonObject { ["eSpaceName"] = name, ["filter"] = new JsonArray("error") }));
+                    var studio = StudioCompare.ParseErrors(LiveRead("getValidationMessages", new JsonObject { ["eSpaceName"] = name, ["filter"] = new JsonArray("error") }));
                     studioCount = studio.Count;
                     flags = StudioCompare.InStudio(errors.Select(e => new StudioCompare.Message(e.Id, e.Message)).ToList(), studio);
                     found = flags.Count(f => f);
@@ -425,9 +429,11 @@ static class Studio
         return toolNames.Contains(tool);
     }
 
-    // The open modules (and loaded references) as {"apps": [...]}. Service Studio 11.55.98.65437 and later replaced listApps
-    // with listOpenModules (rows under "modules", one per open tab); the rows have the same fields, so the rest of oml reads
-    // them the same way. Modules are still addressed by name: SameNameRefusal refuses a name open in two tabs.
+    // The open modules as {"apps": [...]}. Service Studio 11.55.98.65437 and later replaced listApps with listOpenModules
+    // (rows under "modules", one per open tab); the rows have the same fields, so the rest of oml reads them the same way.
+    // Contract 1 builds can also list loaded references (isReference: true, isOpen: false): every reader here takes open
+    // rows only, and StudioGuards.FindApp skips reference rows. Modules are still addressed by name: SameNameRefusal
+    // refuses a name open in two tabs.
     static JsonObject ListApps()
     {
         var rows = Has("listOpenModules") ? Call("listOpenModules", input: null)["modules"] : Call("listApps", input: null)["apps"];
@@ -496,6 +502,20 @@ static class Studio
         var text = Text(result);
         try { return JsonNode.Parse(text) ?? new JsonObject(); }
         catch (JsonException) { throw new CliError($"{tool} returned text instead of JSON: {Shorten(text)}", 2); }
+    }
+
+    // A read outside an edit session (runQuery, getValidationMessages). The first read after openModule or
+    // endOmlEditSession writes a new snapshot of the module (<runId>-in.oml) and deletes the previous one, so reads fired
+    // at that moment (parallel oml query --live) can fail with "OML not found: ...-in.oml" or "Could not find file
+    // '...-in.oml'". Such a read passes when run again: try it once more after a short, random wait.
+    static JsonNode LiveRead(string tool, JsonObject input)
+    {
+        try { return Call(tool, (JsonObject)input.DeepClone()); }
+        catch (CliError e) when (StudioGuards.SnapshotRace(e.Message))
+        {
+            Thread.Sleep(500 + Random.Shared.Next(1000));
+            return Call(tool, (JsonObject)input.DeepClone());
+        }
     }
 
     static string Text(JsonNode result) =>

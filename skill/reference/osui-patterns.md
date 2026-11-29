@@ -29,7 +29,7 @@ The most useful OutSystems UI blocks: purpose, inputs, placeholders, events. Fac
 | Gallery | card grid | RowItemsDesktop, RowItemsTablet, RowItemsPhone, ItemsGap | Content | | put a List of CardSectioned inside |
 | MasterDetail | list and detail side by side | LeftPercentage (50), OpenedOnPhone, Height | LeftContent, RightContent | ItemSelected, DetailClose | right side: detail if selected, else BlankSlate |
 | Pagination | page links | StartIndex, MaxRecords, TotalCount (all M), ShowGoToPage | Previous, Next | OnNavigate (NewStartIndex) | handler: StartIndex = NewStartIndex, then refreshData |
-| Tabs, TabsHeaderItem, TabsContentItem | tabs | StartingTab (from 0), TabsOrientation, Height | header and content items | OnTabChange | a new Tabs has 3 items |
+| Tabs, TabsHeaderItem, TabsContentItem | tabs | StartingTab (from 0), TabsOrientation, Height | header and content items | OnTabChange | a new Tabs has 3 header and 3 content items (Service Studio 11.55.98) |
 | Accordion, AccordionItem | collapsible rows | MultipleItems; item StartsExpanded, IsDisabled | Title, Content | item OnToggle | |
 | Wizard, WizardItem | steps | IsVertical; item Status (M) | | | |
 | Notification | toast | StartsOpen, Position, Width | Content | OnToggle | NotificationOpen/Close actions |
@@ -53,9 +53,9 @@ The most useful OutSystems UI blocks: purpose, inputs, placeholders, events. Fac
 | Rating | stars | RatingValue (M), RatingScale, IsEdit, Size | FilledState, HalfState, EmptyState | OnSelect | |
 | ScrollableArea | scroll box | Orientation, Height, Width, ScrollbarType | Content | | |
 | Separator | divider | Color, Space, IsVertical | | | |
-| Submenu | menu group | | Menu, Items | | a new instance has a stray link in Items: remove it |
+| Submenu | menu group | | Menu, Items | | a new instance has a stray link in Items (11.55.98: `RequiredPropertyValue_Property`, On Click must be set): remove it |
 | UserAvatar, LightboxImage, Video | media | Image; ImageURL, Group; VideoURL (M) | | | |
-| ColumnChart, BarChart, LineChart, AreaChart, PieChart, DonutChart | charts (OutSystemsCharts) | DataPointList (M, list of DataPoint), Height, StackingType, InnerSize (donut) | AddOns_Placeholder | | DataPoint: Value, Label, SeriesName, Color, Tooltip |
+| ColumnChart, BarChart, LineChart, AreaChart, PieChart, DonutChart | charts (OutSystemsCharts) | DataPointList (M, list of DataPoint), Height, StackingType, InnerSize (donut) | AddOns_Placeholder | | DataPoint: Value, Label, SeriesName, Color, Tooltip. A new instance holds ChartXAxis, ChartYAxis, ChartLegend and a blank ChartSeriesStyling; StackingType records `Stacked`, `NoStacking`, `Stacked100Percent`, no `Normal` (Service Studio 11.55.98) |
 
 Avoid blocks named `DEPRECATED_*`.
 

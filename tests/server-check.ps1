@@ -16,7 +16,7 @@ $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvi
 # Never the person's real login from the Windows user variables, also when this test runs on its own.
 $env:OML_SERVER_USER_VARIABLES = '0'
 $job = $null
-$ready = Join-Path $Tmp 'server-ready'
+$readyFile = Join-Path $Tmp 'server-ready'
 $problems = Join-Path $Tmp 'server-problems.txt'
 $stderr = Join-Path $Tmp 'server-stderr.txt'
 function Assert($Condition, $Message) { if (!$Condition) { throw "server: $Message" } }
@@ -95,16 +95,11 @@ try {
     function Downloads { if (Test-Path -LiteralPath $downloads) { @(Get-Content -LiteralPath $downloads) } else { @() } }
 
     # The mock: four servers on four ports.
-    for ($try = 0; $try -lt 3 -and !(Test-Path -LiteralPath $ready); $try++) {
-        $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-        $socket.Start(); $port = $socket.LocalEndpoint.Port; $socket.Stop()
-        if ($port -gt 65530) { continue }
-        $job = Start-Job -FilePath (Join-Path $PSScriptRoot 'server-mock.ps1') -ArgumentList $port, $ready, $problems, $omls, $downloads
-        $deadline = [DateTime]::UtcNow.AddSeconds(15)
-        while (!(Test-Path -LiteralPath $ready) -and $job.State -ne 'Failed' -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
-        if (!(Test-Path -LiteralPath $ready)) { Stop-Job $job; Remove-Job $job -Force; $job = $null }
-    }
-    Assert (Test-Path -LiteralPath $ready) 'the mock server did not start'
+    $started = Start-OnFreePorts 'mock server' -Count 4 -Start { param($port)
+        Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
+        Start-Job -FilePath (Join-Path $PSScriptRoot 'server-mock.ps1') -ArgumentList $port, $readyFile, $problems, $omls, $downloads
+    } -Ready { Test-Path -LiteralPath $readyFile }
+    $port = $started.Port; $job = $started.Handle
     $env:OML_SERVER_HOST = "127.0.0.1:$port"
 
     # 3. modules: every module, flat, sorted by application then name; --app filters by name or key.

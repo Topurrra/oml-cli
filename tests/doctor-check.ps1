@@ -1,6 +1,7 @@
 # Checks `oml doctor`: the JSON shape, the checks that must pass on a working machine, the failure and warning cases,
 # and that LifeTime settings never reach the output. Run from the repo root after a build.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'))
+. (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
 $names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -78,8 +79,7 @@ try {
     Write-Host 'ok   LifeTime settings warn and never print the token'
 
     # 5. Service Studio's MCP server not answering: a warning with the optional fix, not a failure.
-    $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $socket.Start(); $port = $socket.LocalEndpoint.Port; $socket.Stop()
+    $port = (Start-OnFreePorts 'closed Studio MCP port' -Start { } -Ready { $true }).Port
     Set-Env @{ OML_STUDIO_PORT = $port }
     $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
     $mcp = Get-Check $r 'studioMcp'

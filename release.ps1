@@ -100,7 +100,9 @@ try {
     Invoke-Checked dotnet (@('publish', 'src/OmlCli.csproj') + $buildArgs + @(
         '-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin
     ))
-    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll')) {
+    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll',
+        # oml doc read: the vendored omldoc (src/OmlDoc) and its two NuGet packages.
+        'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bin $required) -PathType Leaf)) {
             throw "Publish output is missing $required."
         }
@@ -126,8 +128,11 @@ try {
     $studioFiles = @(Get-ChildItem -LiteralPath $ss -File -Recurse -Force)
     $studioNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in $studioFiles) { [void]$studioNames.Add($file.Name) }
+    # oml's own NuGet copy of a library Service Studio also ships (another build, from nuget.org): the name check skips
+    # it; the hash check below still refuses Service Studio's copy.
+    $ownPackages = @('System.Text.Encoding.CodePages.dll')
     foreach ($file in Get-ChildItem -LiteralPath $bin -File -Recurse -Force) {
-        if ($studioNames.Contains($file.Name)) { throw "Service Studio file in CLI output: $($file.FullName)" }
+        if ($studioNames.Contains($file.Name) -and $file.Name -notin $ownPackages) { throw "Service Studio file in CLI output: $($file.FullName)" }
     }
     $packageFiles = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force)
     $lengths = [Collections.Generic.HashSet[long]]::new()

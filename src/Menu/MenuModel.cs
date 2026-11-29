@@ -117,7 +117,7 @@ internal static class MenuModel
     public static string? Refusal(string[] a)
     {
         if (a.Length == 0) return "Nothing to run.";
-        var refused = a[0] is "install" or "publish" or "references" or "apply" or "batch" or "menu" or "menu-test"
+        var refused = a[0] is "install" or "publish" or "references" or "apply" or "tidy" or "batch" or "menu" or "menu-test"
             || a[0] == "lifetime" && a.Length > 1 && a[1] is "tag" or "deploy" or "abort" or "continue"
             || a[0] == "test" && a.Length > 2 && a[1] == "data" && a[2] is "create" or "update" or "cleanup" or "allow";
         return refused ? $"The menu does not run oml {a[0]} like this: it changes a module, an environment or data. Type it in a shell." : null;

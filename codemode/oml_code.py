@@ -11,9 +11,11 @@ records a call. Most of what is oml's goes through the runtime's own settings:
 - programs go in `.oml/code/`: `work_dir` in the config oml writes;
 - `oml code init` writes `.oml/codemode.json`: init's `out` and `work_dir`.
 
-Four names are still wrapped: the unwrapping of a failed oml call (its JSON envelope is data), and the tool description and the instructions (the oml section, with the server's own
-tool descriptions), init (the project root, and a server called oml is left out), and the terminal check's hint
-(a person's settings go in .oml/codemode.json, not in the generated config).
+Still wrapped (private names: check them after a sync of the runtime): the unwrapping of a failed oml call (its JSON
+envelope is data), the tool description and the instructions (the oml section, with the server's own tool
+descriptions), init (the project root, and a server called oml is left out), the terminal check's hint (a person's
+settings go in .oml/codemode.json, not in the generated config), the sandbox frame cap (it follows
+limits.max_value_bytes) and the start of a detached worker (it starts from this file, so it has these patches too).
 
 The runtime itself (codemode_runtime/) is a copy of the author's standalone code-mode project.
 """
@@ -90,9 +92,9 @@ def _patch():
 
     project.init = init_for_oml
 
-    # An oml command that exits non-zero still printed its JSON report (problems, newErrors, a batch's results). The
-    # server marks the call isError; the program gets the whole envelope as data, as on exit 0, instead of an error whose
-    # text is cut. helpers.oml.out still raises when the output is an error.
+    # A call `oml mcp` refuses (a command sent to the wrong tool: {"exit": 2, "output": {"error", "useTool"}}) is marked
+    # isError, which the runtime (still in 0.5.0) turns into an error whose text is cut. The program gets the whole
+    # envelope as data instead, as for any other exit code. helpers.oml.out still raises when the output is an error.
     from codemode_runtime.connectors import mcp_common
     unwrap = mcp_common.unwrap_result
 
@@ -110,6 +112,40 @@ def _patch():
         return unwrap(result, parse_json_text)
 
     mcp_common.unwrap_result = unwrap_result
+
+    # oml raises limits.max_value_bytes to 64 MB (src/CodeMode.cs): a large module's inspect is several MB. The
+    # sandbox sends a failed program's variables (up to that limit) and the result in one frame, which the runtime
+    # caps at 16 MB: past it the program's own error is lost under "a frame exceeded 16777216 bytes". The cap
+    # follows the limit instead, once the config is read.
+    from codemode_runtime import executor
+    start = runtime.Runtime.__init__
+
+    def runtime_init(self, *args, **kwargs):
+        start(self, *args, **kwargs)
+        try:
+            need = 2 * int(self.limits["max_value_bytes"]) + (1 << 20)
+        except (KeyError, TypeError, ValueError):
+            return
+        executor.MAX_FRAME_BYTES = max(executor.MAX_FRAME_BYTES, need)
+
+    runtime.Runtime.__init__ = runtime_init
+
+    # A detached program (run --detach) runs in a worker the runtime starts from its own __main__.py, which would run
+    # without the patches above (a failed oml call would be an error there, not data). It starts from this file
+    # instead, with the same arguments.
+    from codemode_runtime import procutil
+    spawn = procutil.spawn_detached
+    own_main = os.path.join(os.path.dirname(os.path.abspath(cli.__file__)), "__main__.py")
+
+    def spawn_detached(argv, *args, **kwargs):
+        argv = list(argv)
+        if len(argv) > 1 and os.path.normcase(os.path.abspath(argv[1])) == os.path.normcase(own_main):
+            # The same Python flags oml started this one with (-I, -X utf8).
+            flags = (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else [])
+            argv[1:2] = flags + [os.path.abspath(__file__)]
+        return spawn(argv, *args, **kwargs)
+
+    procutil.spawn_detached = spawn_detached
 
 
 def _oml_tools(rt):

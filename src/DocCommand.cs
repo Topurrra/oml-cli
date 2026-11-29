@@ -4,11 +4,12 @@ using System.Text.RegularExpressions;
 namespace OmlCli;
 
 // `oml doc [<topic>[#section]]` and `oml doc warning <id | title words>`: the knowledge files in skill/reference, embedded
-// at build time as OmlCli.doc.<topic>.md. Runs in the launcher, so it works without Service Studio.
+// at build time as OmlCli.doc.<topic>.md; `oml doc read <file>`: a document as Markdown (DocRead). Runs in the launcher, so
+// it works without Service Studio.
 static class DocCommand
 {
     const string Prefix = "OmlCli.doc.";
-    const string DocUsage = "Usage: oml doc [<topic>[#section]]   (no topic lists the topics)\n       oml doc commands[#<section>]   (the command reference: its sections, or one section)\n       oml doc --search \"<words>\" [--top N] [--in <folder> | --library]   (ranked search of the topics, spec keys, recipes, warnings and commands; --library: the OutSystems 11 docs)";
+    const string DocUsage = "Usage: oml doc [<topic>[#section]]   (no topic lists the topics)\n       oml doc commands[#<section>]   (the command reference: its sections, or one section)\n       oml doc --search \"<words>\" [--top N] [--in <folder> | --library]   (ranked search of the topics, spec keys, recipes, warnings and commands; --in: a folder of .md files and documents; --library: the OutSystems 11 docs)\n       oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--full]   (a document as Markdown: docx, doc, xlsx, xls, xlsb, pptx, odt, ods, odp, rtf, epub, csv)";
     const string WarnUsage = "Usage: oml doc warning <id | title words>   (for example: oml doc warning NoErrorHandlingInFlow, oml doc warning security warning)";
 
     // The knowledge files, plus `rules`: skill/rules.md, embedded once as OmlCli.rules.md (the dashboard shows it too).
@@ -24,6 +25,7 @@ static class DocCommand
         [] => List(),
         ["--help" or "-h"] => Help(DocUsage),
         ["--search", .. var rest] => DocSearch.Run(rest, specOnly: false),
+        ["read", .. var rest] => DocRead.Run(rest),
         ["--search-verify"] => DocSearch.Verify(),
         ["--search-bench", .. var rest] => DocSearch.Bench(rest),
         ["--search-list"] => DocSearch.List(),
@@ -51,6 +53,7 @@ static class DocCommand
         Console.WriteLine("oml doc commands lists the sections of the command reference; oml doc commands#<section> prints one (oml doc commands#memory).");
         Console.WriteLine("oml doc warning <id> prints the cause and fix of one validation message.");
         Console.WriteLine("oml doc --search \"<words>\" finds the section, spec key, recipe or warning that answers a question.");
+        Console.WriteLine("oml doc read <file> prints a Word, Excel, PowerPoint, OpenDocument, RTF, EPUB or CSV file as Markdown.");
         return 0;
     }
 

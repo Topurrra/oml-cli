@@ -34,6 +34,7 @@ static class LifeTime
         try
         {
             var (verb, positional, options) = Parse(args);
+            ProjectConfig.ApplyEnvironment(); // the project profile, for the next step after a deployment stops (ProfileSteps)
             var host = ProjectConfig.LifeTimeHost();
             if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(token))
                 throw new LtError("Set the LifeTime host (oml config set outsystems.lifetimeHost <host>, or OML_LIFETIME_HOST) and OML_LIFETIME_TOKEN.", 2);
@@ -54,7 +55,7 @@ static class LifeTime
                 deploymentKey = positional!;
                 if (verb != "status") client.Send("POST", $"deployments/{Escape(deploymentKey)}/{verb}", expected: 202);
                 var status = client.Status(deploymentKey);
-                Emit(new { deploymentKey, status });
+                Emit(new { deploymentKey, status, next = ContinueNext(status, deploymentKey) });
                 return Failed(status) ? 1 : 0;
             }
 
@@ -138,7 +139,7 @@ static class LifeTime
                 if (state is not ("saved" or "running" or "aborting"))
                 {
                     Emit(new { deploymentKey, status, applications = selected,
-                        needsContinue = state == "needs_user_intervention" });
+                        needsContinue = state == "needs_user_intervention", next = ContinueNext(status, deploymentKey) });
                     return state == "finished_successful" ? 0 : 1;
                 }
                 if (DateTime.UtcNow >= until) throw new LtError("Deployment polling timed out; use oml lifetime status before taking further action.", 1);
@@ -358,6 +359,11 @@ static class LifeTime
         if (matches.Length != 1) throw new LtError($"Expected one matching {kind}; found {matches.Length}. List available names and keys first.", 2);
         return matches[0]!;
     }
+    // A deployment that waits for a person: the continue step as the project profile wants it (null while it asks first,
+    // as before profiles).
+    static string? ContinueNext(JsonNode? status, string key) =>
+        Text(status, "DeploymentStatus").Equals("needs_user_intervention", StringComparison.OrdinalIgnoreCase) ? ProfileSteps.LifeTime($"continue {key}") : null;
+
     static bool Failed(JsonNode? status) => Text(status, "DeploymentStatus").ToLowerInvariant() is "aborted" or "finished_with_errors";
 
     internal static void Redact(JsonNode? node, string token)

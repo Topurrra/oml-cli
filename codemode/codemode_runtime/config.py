@@ -74,16 +74,19 @@ RESERVED_NAMES = {
 # long it may take to start, and how many of its calls may run at once (for a
 # server that handles one request at a time, 1 keeps the timeout of a queued
 # call from running while it waits).
-COMMON_CONNECTOR_KEYS = {"type", "call_timeout_s", "startup_timeout_s", "max_concurrency"}
+COMMON_CONNECTOR_KEYS = {"type", "call_timeout_s", "startup_timeout_s", "max_concurrency", "serial"}
 _MCP_KEYS = COMMON_CONNECTOR_KEYS | {"secrets", "parse_json_text"}
+MAX_PROCESSES = 8  # copies of one stdio server, for "processes"
 CONNECTOR_KEYS = {
     "demo": COMMON_CONNECTOR_KEYS,
     "chaos": COMMON_CONNECTOR_KEYS,
-    "mcp-stdio": _MCP_KEYS | {"command", "env", "inherit_env", "cwd"},
+    "mcp-stdio": _MCP_KEYS | {"command", "env", "inherit_env", "cwd", "processes", "on_abandon"},
     "mcp-http": _MCP_KEYS | {"url", "headers"},  # streamable HTTP
     "mcp-sse": _MCP_KEYS | {"url", "headers"},  # HTTP with server-sent events (the 2024-11-05 transport)
     # A project's own command lines as tools, for a project with no server.
     "commands": COMMON_CONNECTOR_KEYS | {"tools", "cwd", "env", "inherit_env", "max_output_chars", "secrets"},
+    # An HTTP API, from its OpenAPI document: one tool per operation.
+    "openapi": COMMON_CONNECTOR_KEYS | {"spec", "base_url", "headers", "query", "secrets"},
 }
 EXECUTOR_KEYS = {"command", "env_passthrough"}
 LLM_KEYS = {"base_url", "model", "api_key", "max_turns", "timeout_s"}
@@ -102,6 +105,50 @@ DEMO_CONFIG: Dict[str, Any] = {
 }
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+@dataclass(frozen=True)
+class PathBase:
+    """Where a relative path in the config is read from. The one place that
+    decides it.
+
+    ``root``: the config was found from a folder below it; paths are read
+    from there. Otherwise a path is read from the current folder, as it
+    always was. ``config_dir``: the config was named with ``--config`` or
+    ``CODEMODE_CONFIG``; a path that is not found in the current folder is
+    then read from the folder of the config.
+    """
+
+    root: Optional[Path] = None
+    config_dir: Optional[Path] = None
+
+    @staticmethod
+    def of(base: Any) -> "PathBase":
+        if isinstance(base, PathBase):
+            return base
+        return PathBase(root=Path(base) if base is not None else None)
+
+    def resolve(self, part: Any) -> Path:
+        path = Path(str(part))
+        if path.is_absolute():
+            return path
+        if self.root is not None:
+            return self.root / path
+        if self.config_dir is not None and not path.exists():
+            other = self.config_dir / path
+            if other.exists():
+                return other
+        return path
+
+    def looked_in(self, part: Any = None) -> str:
+        """The folders a relative path is read from, for an error message."""
+        name = Path(str(part)) if part else Path(".")
+        if self.root is not None:
+            return "looked in %s (the project root)" % (self.root / name)
+        text = "looked in %s (the current folder)" % (Path.cwd() / name)
+        if self.config_dir is not None and self.config_dir != Path.cwd():
+            text += " and in %s (the folder of the config)" % (self.config_dir / name)
+        return text
 
 
 @dataclass
@@ -126,17 +173,23 @@ class Config:
     # the config was named or sits in the current directory: paths are then
     # relative to the current directory, as they always were.
     root: Optional[Path] = None
+    explicit: bool = False  # the config was named with --config or CODEMODE_CONFIG
     helpers: Optional[str] = None  # a folder of Python files that programs call as helpers.<file>.<function>()
     work_dir: str = DEFAULT_WORK_DIR  # the folder the instructions tell agents to write programs into
     # The project's own words for its agents: a text, or {"file": path}. The
     # runtime cannot know a project's conventions; this is where they go.
     guidance: Any = None
 
+    def path_base(self) -> PathBase:
+        """Where this config's relative paths are read from."""
+        folder = self.path.parent if (self.explicit and self.path is not None) else None
+        return PathBase(root=self.root, config_dir=folder)
+
     @property
     def helpers_dir(self) -> Optional[Path]:
         if not self.helpers:
             return None
-        return (self.root / self.helpers) if self.root is not None else Path(self.helpers)
+        return self.path_base().resolve(self.helpers)
 
     def call_timeout(self, connector: str, path: str, alias: str = "") -> float:
         """How long one call of this tool may run: the first matching
@@ -160,7 +213,7 @@ class Config:
         connectors = {}
         for name, spec in self.connectors.items():
             shown = dict(spec)
-            for key in ("env", "headers"):
+            for key in ("env", "headers", "query"):
                 if isinstance(spec.get(key), dict):
                     shown[key] = {k: (v if _ENV_REF.search(v) else "(hidden)") for k, v in spec[key].items()}
             connectors[name] = shown
@@ -213,6 +266,16 @@ def _check_keys(section: str, raw: Mapping[str, Any], valid: set) -> None:
         )
 
 
+def concurrency_limit(spec: Mapping[str, Any]) -> Optional[int]:
+    """How many calls of a connector may run at once: ``max_concurrency``,
+    and for a pool of copies (``processes`` above 1) no more than there are
+    copies, since each copy takes one call at a time. None: no limit."""
+    limits = [spec["max_concurrency"]] if spec.get("max_concurrency") else []
+    if int(spec.get("processes") or 1) > 1:
+        limits.append(int(spec["processes"]))
+    return min(limits) if limits else None
+
+
 def _string_list(value: Any, where: str) -> List[str]:
     if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
         raise ConfigError("%s must be a non-empty list of strings" % where)
@@ -246,6 +309,25 @@ def _connectors(raw: Any) -> Dict[str, Dict[str, Any]]:
                 raise ConfigError("connectors.%s.%s must be a positive number, got %r" % (name, key, spec[key]))
         if "max_concurrency" in spec and (isinstance(spec["max_concurrency"], bool) or not isinstance(spec["max_concurrency"], int) or spec["max_concurrency"] < 1):
             raise ConfigError("connectors.%s.max_concurrency must be a whole number, 1 or more; got %r" % (name, spec["max_concurrency"]))
+        # "serial": tools of this connector that run one at a time among
+        # themselves, whatever else runs, within one process (one execution,
+        # or one serve process). Globs over the tool's names.
+        if "serial" in spec and (not isinstance(spec["serial"], list) or not all(isinstance(v, str) and v for v in spec["serial"])):
+            raise ConfigError(
+                "connectors.%s.serial must be a list of tool names (globs are allowed); got %r" % (name, spec["serial"]),
+                hint='Example: {"serial": ["run_build", "run_tests*"]}. Calls of the tools it names run one at a time '
+                "within one execution (or one serve process); two separate runs can still overlap.",
+            )
+        # "processes": copies of a stdio server that answers one request at
+        # a time, so that a short call need not wait for a long one.
+        if "processes" in spec and (
+            isinstance(spec["processes"], bool) or not isinstance(spec["processes"], int) or not 1 <= spec["processes"] <= MAX_PROCESSES
+        ):
+            raise ConfigError(
+                "connectors.%s.processes must be a whole number from 1 to %d; got %r" % (name, MAX_PROCESSES, spec["processes"]),
+                hint="Each copy is a separate server process with its own memory. Use it only for a server that keeps "
+                "nothing between calls in memory.",
+            )
         if "secrets" in spec and (not isinstance(spec["secrets"], list) or not all(isinstance(v, str) and v for v in spec["secrets"])):
             raise ConfigError(
                 "connectors.%s.secrets must be a list of env names" % name,
@@ -264,6 +346,12 @@ def _connectors(raw: Any) -> Dict[str, Dict[str, Any]]:
                 from .connectors.mcp_stdio import check_inherit_env
 
                 check_inherit_env(spec["inherit_env"], "connectors.%s.inherit_env" % name)
+            if "on_abandon" in spec and spec["on_abandon"] not in ("notify", "restart"):
+                raise ConfigError(
+                    'connectors.%s.on_abandon must be "notify" or "restart", got %r' % (name, spec["on_abandon"]),
+                    hint='"notify" (the default) tells the server when a call is given up on. "restart" also stops the '
+                    "server, with everything it started, if it has not ended the call a moment later.",
+                )
         if kind in ("mcp-http", "mcp-sse"):
             url = spec.get("url")
             if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):
@@ -278,6 +366,10 @@ def _connectors(raw: Any) -> Dict[str, Dict[str, Any]]:
             from .connectors.commands import validate_spec
 
             validate_spec(name, spec)
+        if kind == "openapi":
+            from .connectors.openapi import validate_spec as validate_openapi
+
+            validate_openapi(name, spec)
         out[name] = dict(spec)
     return out
 
@@ -501,6 +593,7 @@ def load_config(path: Optional[str] = None, env: Optional[Mapping[str, str]] = N
     config = config_from_dict(raw, str(candidate), env)
     config.path = candidate.resolve()
     config.root = root.resolve() if root is not None else None
+    config.explicit = bool(explicit)
     return config
 
 

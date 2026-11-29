@@ -18,7 +18,7 @@ Save tokens:
 - A step with three or more oml calls is one `oml code` program: write it with your file tool in `.oml/code/<name>.py`
   (never through a shell), run `oml code run --json -f .oml/code/<name>.py`, and return only short lists and names.
 - Other commands: several in one tool call, joined with `;`.
-- Stop reading when you can answer the questions in step 7.
+- Stop reading when you can answer the questions in step 8.
 
 Steps:
 
@@ -41,7 +41,11 @@ Steps:
    processes), then what they call. Follow them in one program: `oml.many([("read", ["map", "uses", "<element>"]), ...])`
    runs the calls in parallel; use `["map", "api", "<Api.Method>"]`, `["map", "data", "<Entity>"]` and
    `["flow", "<module.oml>", "<Action>"]` the same way, and return one short line per flow. Note what each shared module or component is used for and where.
-5. Find risks, high severity only, in `.oml/code/risks.py`:
+5. Read the requirements, if the project has them: look for documents outside modules/ (.docx, .doc, .xlsx, .xls,
+   .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown (cut for
+   you; `--out <file.md>` keeps the whole text); `oml doc --search "<words>" --in <folder>` finds where a topic is.
+   Note which document describes which module or flow.
+6. Find risks, high severity only, in `.oml/code/risks.py`:
    ```python
    oml = helpers.oml
    c = oml.read("check", "--in", "modules")
@@ -49,17 +53,18 @@ Steps:
     "high": [{k: f.get(k) for k in ("rule", "module", "element", "title")} for f in c.get("findings", []) if f.get("severity") == "high"]}
    ```
    `oml doc warning <rule or id>` explains a finding.
-6. Save to memory as you go, one fact per record, 20 to 40 records in all:
+7. Save to memory as you go, one fact per record, 20 to 40 records in all:
    `oml memory add "<fact>" --kind fact --module <Module> --elements A,B`
    Use `--kind decision` or `--kind trap` when it fits. Many records can go in one program with
    `oml.write("memory", "add", ...)`. Good records: what each application and module is for, how a request flows through
    the main application, how shared components are used, the important entities and who writes them, anything
    surprising or fragile.
-7. Finally, write LEARNING.md in this folder:
+8. Finally, write LEARNING.md in this folder:
    - the application in one paragraph
    - a table of modules: layer, purpose, key elements
    - the main flows step by step
    - external APIs and what they exchange
+   - the requirement documents, if any, and which module or flow each describes
    - risks and open questions for me
    Keep it short and factual, citing element names. Delete architecture.json if you made it. Then show me
    `oml memory list --top 40`.

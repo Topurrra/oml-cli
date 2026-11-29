@@ -1,0 +1,71 @@
+param([string]$Oml, [string]$Tmp)
+# oml's Service Studio MCP client on three traps, against the local mock (tests/studio-mock.ps1, scenario traps), never a
+# real Service Studio: a contract 1 reference row is never taken for the module, a "blocked" omlPublish says what the user
+# does, and a live read that loses the snapshot race ("OML not found: ...-in.oml") is tried once more.
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib.ps1')
+$Tmp = New-TestFolder $Tmp 'studio-traps'
+function Free-Port {
+  $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p
+}
+function Assert($ok, $what) { if (-not $ok) { throw $what } }
+$savedPort = $env:OML_STUDIO_PORT
+$job = $null; $tokens = @()
+try {
+  $ready = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
+  for ($attempt = 1; ; $attempt++) {
+    do { $port = Free-Port; $next = $null; try { $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + 1); $l.Start(); $l.Stop(); $next = $port + 1 } catch { } } while (-not $next)
+    Set-Content $calls ''
+    Remove-Item $ready -ErrorAction SilentlyContinue
+    $job = Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-mock.ps1') -ArgumentList $port, $ready, $problems, $calls, 'traps'
+    for ($i = 0; $i -lt 100 -and -not (Test-Path $ready) -and $job.State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 100 }
+    if (Test-Path $ready) { break }
+    $why = Receive-Job $job -ErrorAction SilentlyContinue 2>&1 | Out-String
+    Remove-Job $job -Force; $job = $null
+    if ($attempt -ge 5) { throw "the Studio mock did not start in 5 tries: $why" }
+  }
+  $tokenDir = Join-Path ([IO.Path]::GetTempPath()) 'oml-cli'
+  $tokens = @((Join-Path $tokenDir "studio-token-$port"), (Join-Path $tokenDir "studio-token-$($port + 1)"))
+  $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
+
+  function Run([int]$offset, [string[]]$a) {
+    $env:OML_STUDIO_PORT = "$($port + $offset)"
+    $out = & $Oml @a 2>&1 | Out-String
+    $json = $null; try { $json = ($out -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $out; Json = $json }
+  }
+  function Calls([int]$offset) { @(Get-Content $calls | Where-Object { $_ -like "$offset *" } | ForEach-Object { $_.Split(' ')[1] }) }
+
+  # 1. Contract 1 lists a loaded reference named like the open module (version 0, isOpen false) before it: publish takes
+  #    the open row, so no version-0 warning; a module that is only a reference is not open.
+  $r = Run 0 @('studio')
+  Assert ($r.Exit -eq 0 -and @($r.Json.apps | Where-Object { $_.isReference }).Count -eq 2) "contract 1 rows with references: $($r.Out)"
+  $r = Run 0 @('publish', 'Orders')
+  Assert ($r.Exit -eq 0 -and $r.Json.published -eq $true -and $null -eq $r.Json.warning) "publish took the reference row (version 0 warning): $($r.Out)"
+  $r = Run 0 @('publish', 'OutSystemsUI')
+  Assert ($r.Exit -eq 2 -and $r.Out -match 'not open' -and @(Calls 0 | Where-Object { $_ -eq 'omlPublish' }).Count -eq 1) "publish of a reference row: $($r.Out)"
+  Write-Host "ok   studio traps: a contract 1 reference row is never the module"
+
+  # 2. Contract 2: one row per open tab, no isReference; a blocked publish says what the user does, and nothing is retried.
+  $r = Run 1 @('studio')
+  Assert ($r.Exit -eq 0 -and @($r.Json.apps | Where-Object { -not $_.tabId -or $null -ne $_.isReference }).Count -eq 0) "contract 2 rows: $($r.Out)"
+  $r = Run 1 @('publish', 'Locked')
+  Assert ($r.Exit -eq 1 -and $r.Json.published -eq $false -and $r.Json.warning -match 'blocked' -and $r.Json.warning -match 'automatic merge and publish' -and $r.Json.warning -match 'Do not run the publish again') "blocked publish: $($r.Out)"
+  Assert (@(Calls 1 | Where-Object { $_ -eq 'omlPublish' }).Count -eq 1) "a blocked publish was retried: $(Calls 1)"
+  Write-Host "ok   studio traps: a blocked publish names the permission and is not retried"
+
+  # 3. A live read that loses the snapshot race is tried once more, on both builds.
+  foreach ($offset in 0, 1) {
+    $r = Run $offset @('query', 'Orders', 'Root { Name }', '--live')
+    Assert ($r.Exit -eq 0 -and $r.Out -match '"Name":\s*"Orders"') "query --live after a lost snapshot race (port +$offset): $($r.Out)"
+    Assert (@(Calls $offset | Where-Object { $_ -eq 'runQuery' }).Count -eq 2) "query --live did not try once more (port +$offset): $(Calls $offset)"
+  }
+  Write-Host "ok   studio traps: query --live tries once more after 'OML not found: ...-in.oml'"
+
+  if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
+} finally {
+  $env:OML_STUDIO_PORT = $savedPort
+  if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
+  $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
+  Remove-TestWorkFolder $Tmp
+}

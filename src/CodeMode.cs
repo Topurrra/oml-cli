@@ -137,6 +137,7 @@ internal static class CodeMode
     static readonly string[] HostVariables = ["ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramFiles(x86)", "ProgramW6432", "ALLUSERSPROFILE",
         "PUBLIC", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"];
     static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase);
+    internal const int MaxValueBytes = 64 * 1024 * 1024;
     static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
 
     // The runtime's config: oml's defaults with .oml/codemode.json merged over them (rules in
@@ -203,7 +204,13 @@ internal static class CodeMode
         {
             ["connectors"] = new JsonObject { ["oml"] = oml },
             ["policy"] = new JsonObject { ["mode"] = "enforce", ["default"] = "ask", ["allow"] = new JsonArray(), ["ask"] = new JsonArray(), ["deny"] = new JsonArray() },
-            ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60 },
+            // max_value_bytes: one tool result or value inside the program. A large module's inspect is several MB, and a
+            // value that stays in the program costs the agent nothing. max_result_chars (the runtime's own default) is
+            // what reaches the agent. require_terminal: an agent must not approve its own gated calls. All three can be
+            // set in .oml/codemode.json, which wins (commands.md, Code mode).
+            ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60,
+                ["max_value_bytes"] = MaxValueBytes, ["max_result_chars"] = 24_000 },
+            ["approval"] = new JsonObject { ["require_terminal"] = true },
             ["helpers"] = Slash(Path.Combine(folder, "oml_helpers")),
             ["work_dir"] = ".oml/code",
         };

@@ -44,6 +44,7 @@ static class CliUsage
         oml spec expr "<text>"   (parse an expression: ok and its canonical form, or the parse error; exit 1 on invalid)
         oml apply <source.oml> <spec.json>... [<staged-out.oml>] [--describe A,B,...] [--describe-created] [--report <report.json>] [--user-approved]   (no staged path: in place, with autoApprove.install)
         oml apply --batch <index.json>   (many modules in one process: {items:[{source,spec,staged}]}; one combined summary; exit 1 if any item failed)
+        oml tidy <module.oml> [<staged-out.oml>] [--flows <pattern>[,<pattern>...]]   (redraws whole flows, no spec file: apply with tidyFlows; no --flows: every flow; no staged path: in place)
         oml new <out.oml> [--name N] [--kind WebResponsive|Mobile|Service|ReactiveLibrary|...]
         oml new <out.oml> --template <name-or-exported.oml> [--name N]
         oml new <out.oml> --from-template <template.oml> [--name N] [--kind K]
@@ -113,7 +114,8 @@ static class CliUsage
         oml learn show [<id>] | accept <id> | reject <id> [--why <text>] | history | undo <id>   (a person accepts; each accepted change can be undone)
         Look things up:
         oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them. Runs without Service Studio)
-        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings and commands; --library: the OutSystems 11 docs; compact JSON)
+        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings and commands; --in: .md files and documents too; --library: the OutSystems 11 docs; compact JSON)
+        oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--full]   (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB or CSV as Markdown; not PDF or .ppt)
         oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml doc library [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
@@ -150,7 +152,7 @@ static class CliUsage
         Project: create, config, skill, hooks, doctor, version (a folder ready to work in; what agents do, skip and ask; refresh skill/; agent guards; the setup and build check)
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
-        Change a module: spec, apply, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; new module, templates; one process; Traditional to Reactive)
+        Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
         Quality: check, validate, review, team-rules (rules and findings; validation; a change before and after; company rules)
         Service Studio: pull, install, publish, references, studio (save to a file; install after checks; publish; refresh references; open modules)
         Server and LifeTime: server, lifetime (any module version on the server; the LifeTime API)

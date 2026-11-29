@@ -34,9 +34,12 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 | `InvalidVariable_UnknownObjInVar` | Invalid Variable | Assignment target unknown, or a call's output (read-only). | Assign to a variable; copy an output first: `Rec = Found.Record`. |
 | `ExpressionInvalidOptionalParameter` | Invalid Expression | A function misses a mandatory argument. | Pass the argument named. |
 | `ArgumentRequiredExpression` | Required Property Value | A mandatory input is empty (misspelled argument?). | Use the names `oml describe` shows. |
-| `ExpressionUnknownFunction` | Invalid Expression | Function does not exist. | No `Ceil`: `Trunc(x) + If(x > Trunc(x), 1, 0)`; `Round`, `Trunc` exist. Closest built-ins: `CurrDateTime()`, `CurrDate()`, `CurrTime()`. `GenerateGuid()` does not exist: use an extension or the Text module. See `oml doc logic-rules`; errors are `<Handler>.ExceptionMessage`. |
+| `ExpressionUnknownFunction` | Invalid Expression | Function does not exist. | No `Ceil`: `Trunc(x) + If(x > Trunc(x), 1, 0)`; `Round`, `Trunc` exist. Closest built-ins: `CurrDateTime()`, `CurrDate()`, `CurrTime()`. `GenerateGuid()` does not exist: use an extension or the Text module. `Check<Role>Role()` in a client expression: use an `execute` node. See `oml doc logic-rules`; errors are `<Handler>.ExceptionMessage`. |
 | `ExpressionInvalidVariableType`, `ExpressionInvalidExpressionType` | Invalid Data Type | Value type does not fit. | Convert it; bind an Identifier with a Dropdown, not an Input. |
 | `ParserUnexpectedElement`, `ParserUnterminatedStringLiteral` | Invalid Expression | Syntax error, often text without quotes. | Write text as `"\"Text\""` in the spec. |
+| `OperatorIncompatibleTypes` | Invalid Expression | Service Studio 11.55.98: Date `<` or `>` Date Time (`=` validates). | `D < DateTimeToDate(CurrDateTime())`. |
+| `ExpressionWrongNumberArguments` | Invalid Expression | Too many arguments: `FormatPercent` takes 3, `FormatDecimal` 4. | Drop the extra argument. |
+| `ExpressionInvalidExpressionTypeWithTypeConversion`, `AttributeMappingRequiredExpression` | Invalid Data Type | Service Studio 11.55.98: a chart's `DataPointList` given an aggregate's list (`mapTo` text is a syntax error). | Bind a `List of DataPoint` filled in a data action or `OnAfterFetch`. |
 
 ## UI and properties
 

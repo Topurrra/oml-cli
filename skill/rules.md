@@ -12,5 +12,5 @@ Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always re
 7. **Never weaken security.** Do not add the Anonymous role, remove roles from existing screens, or set `exposeReadOnly` false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns `PublicServerAction`). Other elements may be public when the design needs it.
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
-10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action.
+10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
 11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.

@@ -216,7 +216,7 @@ step: step, steps
 stop: stop, stops
 stor: store, stored
 structur: structure, structures
-styl: style, styling
+styl: style, styles, styling
 support: support, supported, supports
 symptom: symptom, symptoms
 system: system, systems
@@ -238,6 +238,7 @@ typ: type, typed, types
 updat: update, updates
 use: use, uses
 user: user, users
+validat: validate, validates
 validation: validation, validations
 valu: value, values
 vari: variable, variables

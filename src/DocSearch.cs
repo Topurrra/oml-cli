@@ -10,7 +10,7 @@ namespace OmlCli;
 // Each hit says how to open the whole answer: an `oml doc`, `oml spec` or `oml doc warning` command, or a recipe path.
 static class DocSearch
 {
-    const string Usage = "Usage: oml doc --search \"<words>\" [--top N] [--in <folder of .md files> | --library]";
+    const string Usage = "Usage: oml doc --search \"<words>\" [--top N] [--in <folder of .md files and documents> | --library]";
     const int DefaultTop = 3, MaxTop = 20;
 
     static List<SearchDoc>? corpus;
@@ -355,6 +355,9 @@ static class DocSearch
     // --in: the .md files of a folder (and its subfolders), read now and never stored. A hit opens the file's path.
     // Links and junctions (a loop), hidden and system entries and folders it may not read are skipped; at most 2,000
     // files and 20 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
+    // Documents (DocRead.Extensions: .docx, .xlsx, .pptx, ...) are searched as their Markdown, converted once into the
+    // doc cache (DocRead.Cached); the limits count that Markdown. A hit opens `oml doc read "<path>"`. A document that
+    // does not convert (PDF, .ppt, damaged, encrypted, too large) is skipped with a note "<path>: <code>".
     // --library: the same reader over each fetched source; a hit opens the file's full path (the library is outside the
     // project), and the kind is "library".
     static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)
@@ -369,21 +372,37 @@ static class DocSearch
         long bytes = 0;
         var count = 0;
         var binary = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(root, "*.md", options).Order(StringComparer.Ordinal))
+        var documents = kind == "file";
+        var files = documents
+            ? Directory.EnumerateFiles(root, "*", options).Where(f => Path.GetExtension(f) is var e && (e.Equals(".md", StringComparison.OrdinalIgnoreCase) || DocRead.Extensions.Contains(e)))
+            : Directory.EnumerateFiles(root, "*.md", options);
+        foreach (var file in files.Order(StringComparer.Ordinal))
         {
             var relative = kind == "library" ? file.Replace('\\', '/') : Path.GetRelativePath(Directory.GetCurrentDirectory(), file).Replace('\\', '/');
-            var size = new FileInfo(file).Length;
-            if (count == maxFiles || bytes + size > maxBytes)
+            var document = documents && !Path.GetExtension(file).Equals(".md", StringComparison.OrdinalIgnoreCase);
+            string text;
+            long size;
+            if (document)
             {
-                notes.Add($"Stopped at {count} files and {bytes / 1024} KB: at most {maxFiles} files and {maxBytes / 1024 / 1024} MB are read. Search a smaller folder.");
-                break;
+                if (count == maxFiles) { Stopped(); break; }
+                try { text = DocRead.Cached(file); }
+                catch (OmlDoc.ConvertException e) { notes.Add($"{Clip(relative, 300)}: {e.Code}"); continue; }
+                size = System.Text.Encoding.UTF8.GetByteCount(text);
+                if (bytes + size > maxBytes) { Stopped(); break; }
             }
-            var text = File.ReadAllText(file);
+            else
+            {
+                size = new FileInfo(file).Length;
+                if (count == maxFiles || bytes + size > maxBytes) { Stopped(); break; }
+                text = File.ReadAllText(file);
+            }
             count++;
             bytes += size;
-            if (text.Contains('\0')) { binary.Add(relative); continue; }
-            docs.AddRange(Markdown(text, relative, kind, slug => slug is null ? relative : $"{relative}#{slug}", rows: true));
+            if (!document && text.Contains('\0')) { binary.Add(relative); continue; }
+            var open = document ? $"oml doc read \"{relative}\"" : null;
+            docs.AddRange(Markdown(text, relative, kind, slug => open ?? (slug is null ? relative : $"{relative}#{slug}"), rows: true));
         }
+        void Stopped() => notes.Add($"Stopped at {count} files and {bytes / 1024} KB: at most {maxFiles} files and {maxBytes / 1024 / 1024} MB are read. Search a smaller folder.");
         if (binary.Count > 0)
             notes.Add($"Skipped {binary.Count} binary .md file(s): {Clip(string.Join(", ", binary.Take(5)), 300)}{(binary.Count > 5 ? ", ..." : "")}");
         return docs;
@@ -536,7 +555,7 @@ static class DocSearch
 
     static int RunBench(string[] args)
     {
-        if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep] [--set <name>]... [--misses]");
+        if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep] [--set <Option>=<number>]... [--misses]");
         var options = new SearchOptions();
         var misses = args.Contains("--misses");
         for (var i = 1; i < args.Length; i++)
@@ -544,8 +563,11 @@ static class DocSearch
             if (args[i] == "--mode" && i + 1 < args.Length) options = SearchOptions.Mode(args[++i]);
             else if (args[i] == "--set" && i + 1 < args.Length)
             {
-                // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1).
-                var (key, value) = (args[++i].Split('=')[0], double.Parse(args[i].Split('=')[1], System.Globalization.CultureInfo.InvariantCulture));
+                // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1). It does not pick a
+                // query set: the results name each query's set.
+                var pair = args[++i].Split('=');
+                if (pair.Length != 2) return Fail($"--set takes <Option>=<number> (a SearchOptions field, such as TitleWeight=3), not '{args[i]}'. Each result already names its query set.");
+                var (key, value) = (pair[0], double.Parse(pair[1], System.Globalization.CultureInfo.InvariantCulture));
                 var field = typeof(SearchOptions).GetField(key) ?? throw new ArgumentException($"No search option {key}");
                 field.SetValue(options, field.FieldType == typeof(bool) ? value != 0 : value);
             }

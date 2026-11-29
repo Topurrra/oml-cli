@@ -22,14 +22,14 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 7. **Never weaken security.** Do not add the Anonymous role, remove roles from existing screens, or set `exposeReadOnly` false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns `PublicServerAction`). Other elements may be public when the design needs it.
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
-10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action.
+10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
 11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.
 
 Also:
 
 - Change modules only with `oml apply`: to a NEW staged file, or in place (no staged path) when the profile says so.
 - Inspect before you design; reuse existing elements.
-- Confirm with the user before `install`, `publish`, `references`, `lifetime tag|deploy|abort|continue`, and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: the project profile says "Do not ask before" a step (`autoApprove`). Then run it and report the command and result.
+- Confirm with the user before `install`, `publish`, `references`, `lifetime tag|deploy|abort|continue`, and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
 - Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. Show the candidates and their parameters and ask which to use, even for one match. Use its `Module.Name`; never guess.
 - Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use. Its first call shows an `oml-cli` approval dialog. Do not repeat a blocked publish.
 - A running Service Studio: bring it forward with `oml studio focus`. Never use computer use's `open_application` for it: that opens a second, empty window.

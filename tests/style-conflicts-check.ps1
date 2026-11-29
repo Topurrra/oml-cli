@@ -27,8 +27,8 @@ New-Item -ItemType Directory -Path $site | Out-Null
 Set-Content (Join-Path $site 'OutSystemsUI.OutSystemsUI.css') 'div[data-switch].sc-x { color: blue; padding: 4px; }'
 Set-Content (Join-Path $site 'App.App.css') ".sc-x { color: red; margin: 2px; }`n.sc-y { color: green; }"
 Set-Content (Join-Path $site 'index.html') '<!doctype html><html><head><link rel="stylesheet" href="OutSystemsUI.OutSystemsUI.css"><link rel="stylesheet" href="App.App.css"></head><body><div data-switch class="sc-x">a</div><div data-switch class="sc-x">b</div><div class="sc-y">c</div></body></html>'
-$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
 $serverScript = Join-Path $Tmp 'server.ps1'
+$started = Start-OnFreePorts 'style-conflicts page server' -Start { param($port)
 Set-Content $serverScript @"
 `$root = '$site'
 `$l = [Net.HttpListener]::new(); `$l.Prefixes.Add('http://127.0.0.1:$port/'); `$l.Start()
@@ -40,8 +40,9 @@ while (`$true) {
   `$c.Response.Close()
 }
 "@
-$server = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $serverScript -PassThru -WindowStyle Hidden
-Start-Sleep -Milliseconds 1500
+Start-Process pwsh -ArgumentList '-NoProfile', '-File', $serverScript -PassThru -WindowStyle Hidden
+}
+$port = $started.Port; $server = $started.Handle
 $url = "http://127.0.0.1:$port/index.html"
 
 $r = Call 'qa', 'page', $url, '--style-conflicts', 'sc-', '--no-session', '--engine', 'cdp'

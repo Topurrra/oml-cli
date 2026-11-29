@@ -62,7 +62,8 @@ static class FlowLayout
         return new FlowState(pos, links);
     });
 
-    internal static void Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems)
+    // Returns how many flows tidyFlows laid out whole (the named ones; new flows and edit placement are not counted).
+    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems)
     {
         var flows = Flows(m).ToList();
         var selected = new HashSet<IObjectSignature>();
@@ -98,6 +99,7 @@ static class FlowLayout
             // only what is below or beside the change moves to make room. A deletion leaves its gap.
             if (Changed(flow, old)) PlaceChanges(flow, old, keep);
         }
+        return selected.Count;
     }
 
     static bool Changed(IObjectSignature flow, FlowState old)

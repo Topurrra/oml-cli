@@ -373,6 +373,13 @@ static class ProjectConfig
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DATA", v.On("autoApprove.dataDeletion") ? "1" : null);
         // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as install does).
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL", InPlace(v) ? "1" : null);
+        // Core and lifetime read them in ProfileSteps: the next step of a command says what this project wants for publish,
+        // references and LifeTime (run without asking, ask, or the user's step when the command is off).
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", v.On("autoApprove.publish") && v.On("commands.publish") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", v.On("autoApprove.references") && v.On("commands.references") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DEPLOY", v.On("autoApprove.deploy") && v.On("commands.lifetime") ? "1" : null);
+        var off = new[] { "install", "publish", "references", "lifetime" }.Where(c => !v.On("commands." + c)).ToList();
+        Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off.Count > 0 ? string.Join(",", off) : null);
         if (Environment.GetEnvironmentVariable("OML_STUDIO_URL") is { Length: > 0 } || Environment.GetEnvironmentVariable("OML_STUDIO_PORT") is { Length: > 0 }) return;
         if (v.Get("outsystems.mcpServer") is not { Length: > 0 } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
         Environment.SetEnvironmentVariable("OML_STUDIO_URL", url);

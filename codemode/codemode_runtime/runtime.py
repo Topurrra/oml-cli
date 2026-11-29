@@ -19,11 +19,11 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from . import __version__, launcher
 from .catalog import Catalog, ToolListCache
-from .config import Config
+from .config import Config, concurrency_limit
 from .connectors import build_connector
 from .engine import Approver, Pass, PassOutcome, check_program
 from .errors import BusyError, CodemodeError, ConfigError, NotFoundError, StateError, ToolFailure, UsageError
@@ -60,8 +60,9 @@ empty folder of its own, so open a project file as open(project_root + "/path").
 - step("name", fn) records the value of fn(). Use it for the time, randomness and anything \
 else that would differ if the program ran again.
 - run("snippet", **args) runs a saved snippet.
-- print() goes to the logs. The value of the last expression, at the top level, is the result. \
-Return only what you need: filter and aggregate in the program.
+- print() goes to the logs. The value of the last expression, at the top level, is the result \
+(at the end of a trailing if, with or try: that of the branch that ran); return VALUE at the top \
+level ends the program with that value. Return only what you need: filter and aggregate in the program.
 
 Calls are synchronous (no await). A failed or denied call raises ToolError(kind, message), \
 which the program can catch; uncaught, it ends the program.
@@ -98,10 +99,11 @@ class Runtime:
     def _build_catalog(self) -> Catalog:
         if self._catalog is None:
             connectors = {
-                name: build_connector(name, spec, self.home, float(self.limits["startup_timeout_s"]), self.config.root)
+                name: build_connector(name, spec, self.home, float(self.limits["startup_timeout_s"]), self.config.path_base())
                 for name, spec in self.config.connectors.items()
             }
-            gates = {name: spec["max_concurrency"] for name, spec in self.config.connectors.items() if spec.get("max_concurrency")}
+            gates = {name: concurrency_limit(spec) for name, spec in self.config.connectors.items() if concurrency_limit(spec)}
+            serial = {name: list(spec["serial"]) for name, spec in self.config.connectors.items() if spec.get("serial")}
             hint = ""
             if self.config.path is None:
                 hint = (
@@ -113,7 +115,7 @@ class Runtime:
             schema_chars = min(60000, int(self.limits["max_value_bytes"]) * 3 // 5)
             self._catalog = Catalog(
                 connectors, self.config.policy, self.snippets.list, gates, cache, hint, schema_chars,
-                lambda: describe_helpers(self._current_helpers()),
+                lambda: describe_helpers(self._current_helpers()), serial=serial,
             )
         return self._catalog
 
@@ -124,7 +126,13 @@ class Runtime:
         folder = self.config.helpers_dir
         if folder is None:
             return {}
-        return load_helpers(folder, int(self.limits["max_value_bytes"]))
+        return load_helpers(folder, int(self.limits["max_value_bytes"]), self.config.path_base().looked_in(self.config.helpers))
+
+    def helper_listing(self) -> List[Dict[str, Any]]:
+        """What the project's helper modules hold, read and never run: each
+        module with its public functions, their parameters and the first
+        line of their docstrings."""
+        return describe_helpers(self._current_helpers())
 
     def _keep_helpers(self, sources: Dict[str, str]) -> Optional[str]:
         """Store one set of helper sources under its hash and return the
@@ -224,15 +232,14 @@ class Runtime:
         if isinstance(spec, str):
             text, source = spec, "guidance in the config"
         else:
-            path = Path(spec["file"])
-            if not path.is_absolute() and self.config.root is not None:
-                path = self.config.root / path  # like every relative path in a config that was found from below
+            base = self.config.path_base()
+            path = base.resolve(spec["file"])
             try:
                 text = read_text(path)
             except (OSError, ValueError) as exc:
                 raise ConfigError(
-                    "guidance.file %s cannot be read: %s." % (spec["file"], exc),
-                    hint="It is read from the project root. Fix the path, or take guidance out of the config.",
+                    "guidance.file %s cannot be read: %s (%s)." % (spec["file"], exc, base.looked_in(spec["file"])),
+                    hint="Fix the path, or take guidance out of the config.",
                 )
             source = str(spec["file"])
         text = text.strip()
@@ -252,13 +259,26 @@ class Runtime:
         cancel_event: Optional[threading.Event] = None,
         args: Optional[Dict[str, Any]] = None,
         reuse: Optional[str] = None,
+        args_text: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
-        exec_id = self.start(code, session, args=args, reuse=reuse)
+        exec_id = self.start(code, session, args=args, reuse=reuse, args_text=args_text)
         with self.store.lock(exec_id):
             return self._run_pass(exec_id, approver, cancel_event)
 
-    def start(self, code: str, session: str = "default", args: Optional[Dict[str, Any]] = None, reuse: Optional[str] = None) -> str:
-        """Record a new execution and return its id. Nothing runs yet."""
+    def start(
+        self,
+        code: str,
+        session: str = "default",
+        args: Optional[Dict[str, Any]] = None,
+        reuse: Optional[str] = None,
+        args_text: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """Record a new execution and return its id. Nothing runs yet.
+
+        ``args_text`` maps a name given with ``--arg`` and read as a number,
+        true, false or null to the text as it was typed: a number remembers
+        the text (``ArgInt`` in ``sandbox_runner.py``), and true, false and
+        null stay what they are, with a note."""
         if not isinstance(code, str) or not code.strip():
             raise UsageError("the program is empty", hint="Pass Python source as the code.")
         if len(code.encode("utf-8", "replace")) > int(self.limits["max_value_bytes"]):
@@ -281,6 +301,7 @@ class Runtime:
             "code": code,
             "code_sha256": sha256_hex(code),
             "args": args,  # part of the input: a resumed pass must see the same ones
+            **_typed_text(args_text, args),  # an older execution has none
             # The project's folder, as the program is told it. Recorded like
             # the arguments: a pass resumed from another folder, or by another
             # process, must hand the program the folder it started with.
@@ -327,8 +348,9 @@ class Runtime:
         warnings = []
         if found.get("lostValue"):
             warnings.append(
-                "The program ends with a block (if, for, try, with); a value inside a block is not the result. "
-                "End the program with an expression at the top level."
+                "The program ends with a block whose value is not the result: a value at the end of a loop (for, "
+                "while), of a finally block, or of a try body that has an else, does not count. End the program "
+                "with an expression at the top level, or write return VALUE."
             )
         if report["unknown"]:
             names = ", ".join(item["tool"] for item in report["unknown"])
@@ -448,7 +470,7 @@ class Runtime:
             })
         return self.get(exec_id)
 
-    def get(self, ref: str, full: bool = False, select: Optional[str] = None, worker_gone: bool = False) -> Dict[str, Any]:
+    def get(self, ref: str, full: bool = False, select: Any = None, worker_gone: bool = False) -> Dict[str, Any]:
         exec_id = self._resolve(ref)
         view = self._settled(exec_id, worker_gone)
         if select:
@@ -466,16 +488,27 @@ class Runtime:
                 raise StateError("execution %s is %s and has already been run" % (exec_id, view.status))
             return self._run_pass(exec_id, None, cancel_event)
 
-    def wait(self, ref: str, timeout_s: float = 60.0) -> Dict[str, Any]:
+    def wait(
+        self, ref: str, timeout_s: Optional[float] = 60.0, every_s: float = 0.0, beat: Optional[Callable[[Dict[str, Any]], None]] = None
+    ) -> Dict[str, Any]:
         """The outcome of an execution, waiting up to ``timeout_s`` for it to
-        stop running. A caller with a short command timeout calls this in a
-        loop; each call returns what has happened so far."""
+        stop running; ``None`` waits for as long as it takes. A caller with a
+        short command timeout calls this in a loop; each call returns what
+        has happened so far.
+
+        With ``beat`` and ``every_s``, ``beat(progress)`` is called that
+        often while it waits, so a long wait can show that it is alive."""
         exec_id = self._resolve(ref)
-        deadline = time.monotonic() + max(0.0, float(timeout_s))
+        deadline = None if timeout_s is None else time.monotonic() + max(0.0, float(timeout_s))
+        next_beat = (time.monotonic() + every_s) if (beat is not None and every_s > 0) else None
         while True:
             view = self._settled(exec_id)
-            if view.status != "running" or time.monotonic() >= deadline:
+            now = time.monotonic()
+            if view.status != "running" or (deadline is not None and now >= deadline):
                 return self._payload(view)
+            if next_beat is not None and now >= next_beat:
+                beat(self._progress(view))  # type: ignore[misc]
+                next_beat = now + every_s
             time.sleep(0.25)
 
     def cancel(self, ref: str, by: str = "human", wait_s: float = 10.0) -> Dict[str, Any]:
@@ -532,22 +565,78 @@ class Runtime:
             return ""
         return (" Its output: " + text[-600:]) if text else ""
 
-    def select(self, view: ExecutionView, path: str, full: bool = False, live_result: Any = None) -> Dict[str, Any]:
+    def select(self, view: ExecutionView, path: Any, full: bool = False, live_result: Any = None) -> Dict[str, Any]:
         """One part of an execution, by dotted path: ``result.rows.0``,
         ``variables.res``, ``logs``, ``error.message``, ``args``, ``code``.
 
         This is how a caller reads the rest of a value that was cut to the
         output budget, or one variable of a program that failed, without
         pulling everything into its context.
+
+        Several paths (a list, or ``a,b`` in one string) give ``select`` as
+        a list and ``values`` by path; one path gives ``select`` and
+        ``value``, as it always did.
         """
+        whole = path if isinstance(path, str) else (path[0] if isinstance(path, (list, tuple)) and len(path) == 1 else None)
+        if isinstance(whole, str) and "," in whole and view.status != "running":
+            # A key may itself hold a comma, and such a path worked before
+            # commas could separate paths: what it names comes first.
+            try:
+                one = self._select_one(view, whole.strip(), full, live_result)
+                if "select" in one:
+                    return one
+            except NotFoundError:
+                pass
+        paths = _paths_of(path)
+        if len(paths) == 1:
+            return self._select_one(view, paths[0], full, live_result)
+        values: Dict[str, Any] = {}
+        cut: Dict[str, Any] = {}
+        for one_path in paths:
+            one = self._select_one(view, one_path, full, live_result)
+            if "select" not in one:
+                return one  # there is no result; the outcome says why
+            values[one_path] = one["value"]
+            if one.get("valueTruncated"):
+                cut[one_path] = one.get("valueChars")
+        out: Dict[str, Any] = {"status": view.status, "executionId": view.id, "select": paths, "values": values}
+        if cut:
+            out["valuesTruncated"] = cut
+            out["hint"] = "Cut to the output budget: %s. Select a smaller part of each, or pass --full." % ", ".join(sorted(cut))
+        return out
+
+    def _select_one(self, view: ExecutionView, path: str, full: bool = False, live_result: Any = None) -> Dict[str, Any]:
         end = view.end or {}
+        root = path.split(".")[0]
+        if view.status == "running" and root in ("result", "variables"):
+            if self.surface == "mcp":
+                wait_for, meanwhile = 'execute {"executionId": "%s", "wait": 60}' % view.id, self._fetch_command(view.id, "logs")
+            else:
+                wait_for, meanwhile = launcher.command("wait", view.id, "--until-done"), self._fetch_command(view.id, "logs")
+            # Not an error: callers poll with this. The outcome is the running
+            # one, with a hint in front that says when the part exists.
+            outcome = self._payload(view)
+            mine = (
+                "It is still running, so it has no %s yet: it exists when the program ends%s. Wait for that with: %s    "
+                "Meanwhile read what it has printed with: %s (print() in the program shows what you need), or where it "
+                "is with the part \"progress\"."
+                % (root, " (and only if it fails)" if root == "variables" else "", wait_for, meanwhile)
+            )
+            outcome["hint"] = mine + ((" " + outcome["hint"]) if outcome.get("hint") else "")
+            return outcome
         payload = self._payload(view, full=True, live_result=live_result)
-        if view.status != "completed" and path.split(".")[0] == "result":
+        if view.status != "completed" and root == "result":
             return self._payload(view)  # there is no result; the outcome says why
         document = dict(payload)
         document["variables"] = end.get("vars") or {}
         document["args"] = view.start.get("args") or {}
         document["code"] = view.start.get("code", "")
+        document["calls"] = [
+            {"seq": call.get("seq"), "kind": call.get("kind"), "name": call.get("name"), "state": call.get("state")}
+            for _, call in sorted(view.calls.items())
+        ]
+        if view.status == "running":
+            document["logs"] = "".join(view.live_logs)  # all of it, empty if nothing was printed yet
         found, value = lookup(document, path)
         if not found:
             root = path.split(".")[0]
@@ -584,6 +673,7 @@ class Runtime:
             outcome = self._pass(view, "verify", None, None).run(
                 self.executor, view.start["code"], view.start.get("state_in") or {}, view.start.get("args") or {},
                 self._helpers_of(view.start), str(view.start.get("project_root") or ""),
+                args_text=view.start.get("args_text") or {},
             )
             detail = ""
             if outcome.status != "completed":
@@ -686,6 +776,7 @@ class Runtime:
             outcome = runner.run(
                 self.executor, start["code"], start.get("state_in") or {}, start.get("args") or {}, self._helpers_of(start),
                 str(start.get("project_root") or ""),
+                args_text=start.get("args_text") or {},
             )
         except KeyboardInterrupt:
             # Ctrl-C: the sandbox is already stopped (the pass kills it on
@@ -711,6 +802,14 @@ class Runtime:
         elif outcome.status == "completed":
             delta, warnings = self._state_delta(start["session"], start.get("state_in") or {}, outcome.state_out)
             self.sessions.apply_delta(start["session"], delta["set"], delta["delete"])
+            if start.get("state_in") and not any(c.get("kind") == "tool" for c in self.store.view(exec_id).calls.values()):
+                # A flag kept in state can make a program skip all its work and
+                # still look like a success. Say so, where the caller reads it.
+                warnings.append(
+                    "No tool was called, although state was not empty when this program started: the result came "
+                    "from state or from the program alone. If you expected work to be done, check state for a value "
+                    "an earlier program left (a flag, a saved result) and run again."
+                )
             result_text = canonical(outcome.result)
             fits = len(result_text) <= int(self.limits["max_value_bytes"])
             self.store.append(exec_id, {"type": "pass_end", "pass": runner.pass_no, "status": "completed"})
@@ -932,6 +1031,32 @@ class Runtime:
         if truncated:
             item["argsTruncated"] = True
         return item
+
+
+def _typed_text(args_text: Any, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The ``args_text`` field of a start entry: for each name given with
+    ``--arg`` and read as a number, true, false or null, the text as typed.
+    Absent when there is none."""
+    if not isinstance(args_text, dict):
+        return {}
+    kept = {name: text for name, text in args_text.items()
+            if isinstance(text, str) and name in args and (args[name] is None or isinstance(args[name], (bool, int, float)))}
+    return {"args_text": kept} if kept else {}
+
+
+def _paths_of(select: Any) -> List[str]:
+    """The paths a caller asked for: one string, ``a,b`` in one string, or a
+    list of either. At least one."""
+    items = [select] if isinstance(select, str) else list(select or [])
+    paths: List[str] = []
+    for item in items:
+        for part in str(item).split(","):
+            part = part.strip()
+            if part and part not in paths:
+                paths.append(part)
+    if not paths:
+        raise UsageError("--select needs a path", hint="For example result.count, variables.NAME or logs.")
+    return paths
 
 
 def _duration(seconds: float) -> str:

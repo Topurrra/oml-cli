@@ -32,9 +32,10 @@ function Tokens($path) { [math]::Ceiling((Get-Content -Raw $path).Replace("`r`n"
 # ui-checklist was raised by 50 for the pointer to the frontend skills (skill/frontend).
 # traditional-to-reactive was raised by 100 for oml migrate check, the last step of the flow.
 # traditional-to-reactive was raised by 100 for the rules taken from the comparison with Service Studio's converter (ServerValues, Radio Group, Download, emails, page-only calls).
+# warnings by 150, logic-rules by 125 and ui-reactive by 75 for the traps checked on Service Studio 11.55.98 (Date vs Date Time, FormatPercent arguments, role checks on the client, chart DataPointList, Dropdown labels and values, theme on every screen).
 $budget = [ordered]@{
-  'ui-reactive' = 1650; 'osui-patterns' = 2000; 'data-rules' = 1250; 'logic-rules' = 1200; 'security' = 800
-  'rest' = 950; 'processes-timers-email' = 1200; 'architecture-rules' = 800; 'warnings' = 2400
+  'ui-reactive' = 1725; 'osui-patterns' = 2000; 'data-rules' = 1250; 'logic-rules' = 1325; 'security' = 800
+  'rest' = 950; 'processes-timers-email' = 1200; 'architecture-rules' = 800; 'warnings' = 2550
   'traditional-to-reactive' = 2300; 'troubleshooting' = 2300; 'ui-checklist' = 750; 'testing' = 2000
   'best-practices' = 1300; 'rules' = 900; 'memory' = 1300; 'dif' = 800; 'harnesses' = 300; 'golden-rules' = 1300
 }
@@ -185,8 +186,8 @@ if ($help -gt 700 * 1.15) { Fail "oml --help is $help tokens; budget 700 (+15%)"
 # (oml --help), not this.
 $helpAll = [math]::Ceiling((Run 'help', '--all').Text.Length / 4)
 # 3350 for oml browser look, sweep and diff; 3450 for oml browser try and oml migrate check; 3500 for oml server; 3550 for oml browser raw and --attach;
-# 3600 for oml server pull --app, oml server check and oml review --server; 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0).
-if ($helpAll -gt 3750 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 3750 (+15%)" }
+# 3600 for oml server pull --app, oml server check and oml review --server; 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0); 3800 for the oml doc read line and documents in doc --search --in.
+if ($helpAll -gt 3800 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 3800 (+15%)" }
 # every command word of the full usage is named in the overview (a word is whole: `test` is not `testing`)
 $fullUsage = (Run 'help', '--all').Text
 $overview = (Run '--help').Text

@@ -13,10 +13,14 @@ instead.
 from __future__ import annotations
 
 import ast
+import io
 import json
 import os
+import socket
 import sys
+import time
 import unittest
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # for sync_docs, however the cases are started
@@ -24,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # for sync_docs,
 from codemode_runtime.catalog import _summary as summary_of, _whole as whole_of  # noqa: E402
 from codemode_runtime.catalog import assign_names, fit_schema, sanitize_name  # noqa: E402
 from codemode_runtime.config import config_from_dict, expand_env, find_config_upward  # noqa: E402
-from codemode_runtime.connectors import looks_secret, redact, value_looks_secret  # noqa: E402
+from codemode_runtime.connectors import looks_secret, openapi, redact, value_looks_secret  # noqa: E402
 from codemode_runtime.connectors.commands import (  # noqa: E402
     _Capture, check_args, cut_middle, decode_output, expand_command, required_params, validate_spec,
 )
@@ -889,6 +893,281 @@ class CommandTools(unittest.TestCase):
         self.assertEqual(decode_output(b""), "")
 
 
+class HttpApiTools(unittest.TestCase):
+    BASE = "https://api.example.com/v1"
+
+    def refused(self, call, kind="BadArguments"):
+        with self.assertRaises(ToolFailure) as caught:
+            call()
+        self.assertEqual(caught.exception.kind, kind)
+        return caught.exception
+
+    def test_A1_the_name_of_a_tool_starts_with_its_method(self):
+        self.assertEqual(openapi.tool_name("GET", "/notes/{id}"), "get_notes_id")
+        self.assertEqual(openapi.tool_name("delete", "/a-b/{x}.json"), "delete_a_b_x_json")
+        self.assertEqual(openapi.tool_name("get", "/"), "get_root")                 # no words in the path: still "get_" first
+        paths = {"/a_b": {"get": {}}, "/a-b": {"get": {}, "post": {}}, "/a/b": {"get": {}}, "/": {"get": {}},
+                 "/x": {"head": {}, "options": {}, "trace": {}, "parameters": [], "summary": "no operation this connector calls"}}
+        found = openapi.operations({"paths": paths})
+        self.assertEqual(found, {"get_root": ("get", "/"), "get_a_b": ("get", "/a-b"), "post_a_b": ("post", "/a-b"),
+                                 "get_a_b_2": ("get", "/a/b"), "get_a_b_3": ("get", "/a_b")})
+        # The same names whatever order the document lists its paths in.
+        self.assertEqual(openapi.operations({"paths": dict(reversed(list(paths.items())))}), found)
+        for name, (method, _) in found.items():
+            self.assertTrue(name.startswith(method + "_"), name)
+        self.assertEqual(assign_names(found), {name: name for name in found})       # and the catalog leaves each as it is
+        for nothing in (None, [], {}, {"paths": None}, {"paths": []}, {"paths": {"/x": None}}, {"paths": {"/x": {"get": "text"}}}):
+            self.assertEqual(openapi.operations(nothing), {})
+
+    def test_A11_a_path_that_does_not_start_with_a_slash_is_not_an_operation(self):
+        document = {"paths": {"@evil.example/x": {"get": {}}, "notes": {"get": {}}, "//evil.example/x": {"get": {}}, "/ok": {"get": {}}}}
+        found = openapi.operations(document)
+        self.assertEqual(sorted(found.values()), [("get", "//evil.example/x"), ("get", "/ok")])
+        for method, path in found.values():                                         # and whatever a path holds, the host is the address's
+            url = openapi.build_request(openapi.plan(document, method, path), {}, self.BASE)[1]
+            self.assertEqual(urlsplit(url).hostname, "api.example.com", url)
+
+    def test_A2_parameters_of_a_path_and_of_an_operation_and_references(self):
+        document = {
+            "paths": {"/things/{id}": {
+                "parameters": [{"$ref": "#/components/parameters/Id"},
+                               {"name": "limit", "in": "query", "schema": {"type": "integer"}, "description": "from the path"}],
+                "get": {"parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "string"}, "description": "from the operation"},
+                                       {"name": "id", "in": "query", "schema": {"type": "string"}},
+                                       {"name": "session", "in": "cookie", "schema": {"type": "string"}},
+                                       {"$ref": "#/components/parameters/Missing"}, {"$ref": "other.json#/Elsewhere"}, "nonsense"],
+                        "requestBody": {"$ref": "#/components/requestBodies/Thing"}},
+            }},
+            "components": {
+                "parameters": {"Id": {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}},
+                "requestBodies": {"Thing": {"required": True, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}},
+                "schemas": {"Thing": {"type": "object", "properties": {"self": {"$ref": "#/components/schemas/Thing"}, "far": {"$ref": "other.json#/Far"}}}},
+            },
+        }
+        schema = openapi.describe_tool(document, "get_things_id", "get", "/things/{id}")["inputSchema"]
+        self.assertEqual(list(schema["properties"]), ["id", "limit", "id_query", "body"])   # two called id: both usable
+        self.assertEqual(schema["required"], ["id", "limit", "body"])
+        self.assertEqual(schema["properties"]["limit"], {"type": "string", "description": "from the operation"})   # the operation's own wins
+        self.assertEqual(schema["properties"]["body"], {"$ref": "#/$defs/Thing"})
+        self.assertEqual(schema["$defs"]["Thing"]["properties"]["self"], {"$ref": "#/$defs/Thing"})                # refers to itself, and ends
+        self.assertIn("other.json#/Far", schema["$defs"]["Thing"]["properties"]["far"]["description"])           # another file: said, not followed
+        self.assertEqual(signature("api.get_things_id", schema), "api.get_things_id(id: int, limit: str, body: dict, id_query: str = ...) -> Any")
+        # A {name} in the path that nobody declared is a required text; a path parameter with no place in the path is none.
+        loose = {"paths": {"/a/{x}/b/{y}": {"get": {"parameters": [{"name": "y", "in": "path", "schema": {"type": "integer"}}, {"name": "ghost", "in": "path"}]}}}}
+        self.assertEqual([(p["arg"], p["required"]) for p in openapi.plan(loose, "get", "/a/{x}/b/{y}")["params"]], [("y", True), ("x", True)])
+        self.assertEqual(openapi.build_request(openapi.plan(loose, "get", "/a/{x}/b/{y}"), {"x": "one", "y": 2}, self.BASE)[1], self.BASE + "/a/one/b/2")
+
+    def test_A2_a_body_that_reaches_every_schema_stays_under_a_size(self):
+        schemas = {"S%d" % i: {"type": "object", "description": "d" * 500, "properties": {"next": {"$ref": "#/components/schemas/S%d" % (i + 1)}}}
+                   for i in range(200)}
+        schemas["S200"] = {"type": "string"}
+        document = {"paths": {"/big": {"post": {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/S0"}}}}}}},
+                    "components": {"schemas": schemas}}
+        tool = openapi.describe_tool(document, "post_big", "post", "/big", budget=5000)
+        defs = tool["inputSchema"]["$defs"]
+        self.assertLess(len(json.dumps(tool)), 7000)
+        self.assertEqual(defs["S0"]["type"], "object")                              # the nearest are there
+        hidden = [key for key, value in defs.items() if "type" not in value]
+        self.assertEqual(len(hidden), 1)                                            # the first that did not fit says so; nothing behind it is copied
+        self.assertIn("schema %s is not shown" % hidden[0], defs[hidden[0]]["description"])
+        self.assertIn("5000", defs[hidden[0]]["description"])
+        self.assertIn("#/components/schemas/" + hidden[0], defs[hidden[0]]["description"])   # and where the rest is
+        self.assertEqual(type_of(tool["inputSchema"]["properties"]["body"], tool["inputSchema"]), "dict")
+
+    def test_A2_the_shape_of_an_answer(self):
+        document = {"components": {"schemas": {
+            "Note": {"allOf": [{"$ref": "#/components/schemas/Base"},
+                               {"type": "object", "properties": {"title": {"type": "string"}, "author": {"$ref": "#/components/schemas/User"}}}]},
+            "Base": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            "User": {"type": "object", "properties": {"name": {"type": "string"}, "boss": {"$ref": "#/components/schemas/User"}}},
+            "Loop": {"$ref": "#/components/schemas/Loop"},
+        }}}
+
+        def ref(name):
+            return {"$ref": "#/components/schemas/" + name}
+
+        self.assertEqual(openapi.outline(document, {"type": "array", "items": ref("Note")}), {"type": "array", "items": {
+            "type": "object", "properties": {"id": {"type": "integer"}, "title": {"type": "string"}, "author": {"type": "object"}}}})
+        self.assertEqual(openapi.outline(document, ref("User")), {"type": "object", "properties": {
+            "name": {"type": "string"}, "boss": {"type": "object", "properties": {"name": {"type": "string"}, "boss": {"type": "object"}}}}})
+        for nothing in (ref("Loop"), ref("Nowhere"), None, "text", {}):             # a reference that never ends, or leads nowhere
+            self.assertEqual(openapi.outline(document, nothing), {})
+        wide = openapi.outline(document, {"type": "object", "properties": {"p%d" % i: {"type": "string"} for i in range(100)}})
+        self.assertEqual(len(wide["properties"]), 40)
+        self.assertIn("100 properties in all", wide["description"])                 # cut, and says so
+
+    def test_A3_a_path_value_cannot_change_the_route(self):
+        steps = openapi.plan({"paths": {"/files/{name}/meta": {"get": {}}}}, "get", "/files/{name}/meta")
+
+        def address(value):
+            return openapi.build_request(steps, {"name": value}, self.BASE)[1]
+
+        for value, segment in (("a/b", "a%2Fb"), ("x?y=1#z", "x%3Fy%3D1%23z"), ("two words", "two%20words"), ("../../admin", "..%2F..%2Fadmin"),
+                               ("{name}", "%7Bname%7D"), ("%2e%2e", "%252e%252e"), ("a\\b", "a%5Cb"), ("@evil.example", "%40evil.example"),
+                               (7, "7"), (True, "true"), ("...", "...")):
+            url = address(value)
+            self.assertEqual(url, "%s/files/%s/meta" % (self.BASE, segment))
+            parts = urlsplit(url)
+            self.assertEqual((parts.hostname, parts.path.count("/"), parts.query, parts.fragment), ("api.example.com", 4, "", ""), url)
+        for value in ("", ".", ".."):
+            self.assertIn("another route", self.refused(lambda: address(value)).hint)
+        self.assertIn("name", self.refused(lambda: openapi.build_request(steps, {}, self.BASE)).message)
+
+    def test_A4_query_values(self):
+        params = [
+            {"name": "q", "in": "query"}, {"name": "tag", "in": "query"}, {"name": "ids", "in": "query", "explode": False},
+            {"name": "pipes", "in": "query", "style": "pipeDelimited"}, {"name": "flag", "in": "query"},
+            {"name": "filter", "in": "query", "style": "deepObject"}, {"name": "opts", "in": "query"},
+            {"name": "blob", "in": "query", "content": {"application/json": {"schema": {"type": "object"}}}},
+            {"name": "api_key", "in": "query"},
+        ]
+        steps = openapi.plan({"paths": {"/s": {"get": {"parameters": params}}}}, "get", "/s", hidden_query=["api_key"])
+
+        def query(**args):
+            return urlsplit(openapi.build_request(steps, args, "http://h", {"api_key": "K"})[1]).query
+
+        self.assertEqual(query(), "api_key=K")
+        self.assertEqual(query(q="a&b=c d"), "q=a%26b%3Dc%20d&api_key=K")
+        self.assertEqual(query(tag=["x", "y"]), "tag=x&tag=y&api_key=K")            # a list: repeated
+        self.assertEqual(query(ids=[1, 2]), "ids=1%2C2&api_key=K")                  # or joined, when the document says so
+        self.assertEqual(query(pipes=["a", "b"]), "pipes=a%7Cb&api_key=K")
+        self.assertEqual(query(flag=False), "flag=false&api_key=K")
+        self.assertEqual(query(filter={"name": "n", "n": 1}), "filter%5Bname%5D=n&filter%5Bn%5D=1&api_key=K")
+        self.assertEqual(query(opts={"a": 1}), "a=1&api_key=K")
+        self.assertEqual(query(blob={"a": [1]}), "blob=%7B%22a%22%3A%5B1%5D%7D&api_key=K")
+        self.assertEqual(query(q=None), "api_key=K")                                # nothing given is nothing sent
+        # The config's value is not a parameter, and no spelling of a call replaces it.
+        self.assertNotIn("api_key", [param["arg"] for param in steps["params"]])
+        self.refused(lambda: query(api_key="mine"))
+        self.assertIn("set by the config", self.refused(lambda: query(opts={"api_key": "mine"})).message)
+
+    def test_A5_headers_a_caller_may_and_may_not_set(self):
+        params = [{"name": name, "in": "header"} for name in ("X-Trace", "Authorization", "accept", "Content-Type", "X-Api-Key", "Cookie")]
+        steps = openapi.plan({"paths": {"/h": {"get": {"parameters": params}}}}, "get", "/h", hidden_headers=["x-api-key"])
+        self.assertEqual([param["arg"] for param in steps["params"]], ["X-Trace"])
+        self.assertEqual(openapi.build_request(steps, {"X-Trace": "t"}, "http://h")[2], {"X-Trace": "t"})
+        for args in ({"Authorization": "Bearer mine"}, {"X-Api-Key": "mine"}, {"X-Trace": "a\r\nAuthorization: Bearer mine"}, {"X-Trace": "a\nb"}):
+            self.refused(lambda: openapi.build_request(steps, args, "http://h"))
+
+    def test_A6_bodies(self):
+        def steps_for(content, required=False, parameters=()):
+            operation = {"requestBody": {"required": required, "content": content}, "parameters": list(parameters)}
+            return openapi.plan({"paths": {"/b": {"post": operation}}}, "post", "/b")
+
+        def sent(steps, body):
+            return openapi.build_request(steps, {steps["body"]["arg"]: body}, "http://h")[2:]
+
+        # JSON is chosen where the document offers a choice, under the type the document gave it.
+        headers, data = sent(steps_for({"multipart/form-data": {}, "application/x-www-form-urlencoded": {}, "application/vnd.api+json": {}}), {"a": [1, "é"]})
+        self.assertEqual((headers, json.loads(data)), ({"Content-Type": "application/vnd.api+json"}, {"a": [1, "é"]}))
+        self.assertEqual(sent(steps_for({"*/*": {}}), [1])[0], {"Content-Type": "application/json"})
+        form = steps_for({"application/x-www-form-urlencoded": {}}, required=True)
+        self.assertEqual(sent(form, {"a": "1 2", "b": ["x", "y&z"], "c": True}), ({"Content-Type": "application/x-www-form-urlencoded"}, b"a=1%202&b=x&b=y%26z&c=true"))
+        self.assertEqual(sent(steps_for({"text/plain": {}}), "café"), ({"Content-Type": "text/plain"}, "café".encode("utf-8")))
+        cannot = steps_for({"multipart/form-data": {}})
+        self.assertEqual(openapi.build_request(cannot, {}, "http://h")[2:], ({}, None))    # with no body it can still be called
+        self.assertIn("multipart/form-data", self.refused(lambda: sent(cannot, {"file": "x"})).message)
+        self.assertIn("body", self.refused(lambda: openapi.build_request(form, {}, "http://h")).message)   # required, and missing
+        self.refused(lambda: sent(form, "text"))                                                            # a form that is not fields
+        self.assertEqual(steps_for({"application/json": {}}, parameters=[{"name": "body", "in": "query"}])["body"]["arg"], "request_body")
+        self.assertIsNone(steps_for({})["body"])
+
+    def test_A7_arguments_are_checked_before_anything_is_sent(self):
+        document = {"paths": {"/n/{id}": {"get": {"parameters": [{"name": "limit", "in": "query"}]}}}}
+        steps = openapi.plan(document, "get", "/n/{id}")
+        failure = self.refused(lambda: openapi.build_request(steps, {"id": 1, "nope": 2, "also": 3}, "http://h"))
+        self.assertIn("also, nope", failure.message)
+        self.assertIn("id, limit", failure.hint)
+        self.assertIn("needs id", self.refused(lambda: openapi.build_request(steps, {"limit": 1}, "http://h")).message)
+
+    def test_A8_answers(self):
+        value = openapi.answer_value
+        self.assertEqual(value("application/json; charset=utf-8", b'{"a": [1]}'), {"a": [1]})
+        self.assertEqual(value("application/problem+json", b'{"a": 1}'), {"a": 1})
+        self.assertEqual(value(None, b"[1, 2]"), [1, 2])                            # no type given: JSON if it is JSON
+        self.assertEqual(value(None, b"words"), "words")
+        self.assertIsNone(value("application/json", b""))
+        self.assertEqual(value("application/json", b"not json"), "not json")       # it says JSON and is not: the text
+        self.assertEqual(value("application/json", b'{"n": NaN}'), '{"n": NaN}')   # NaN is not JSON, and would not survive the log
+        self.assertEqual(value("text/plain", "café\r\n".encode("utf-8")), "café\r\n")
+        self.assertEqual(value("text/csv", b"a,b\n1,2\n"), "a,b\n1,2\n")
+        for kind, body in (("application/octet-stream", b"plain ascii"), ("image/png", b"\x89PNG"), ("text/plain", b"\xff\xfe\x00")):
+            described = value(kind, body)
+            self.assertEqual((described["content_type"], described["bytes"]), (kind, len(body)))
+            self.assertNotIn(body.decode("latin-1"), json.dumps(described))
+
+    def test_A8_what_is_read_of_an_answer_is_bounded(self):
+        self.assertEqual(openapi.read_capped(io.BytesIO(b"x" * 10), 10), (b"x" * 10, False))
+        self.assertEqual(openapi.read_capped(io.BytesIO(b"x" * 11), 10), (b"x" * 10, True))
+        self.assertEqual(openapi.read_capped(io.BytesIO(b""), 10), (b"", False))
+
+        class Endless:
+            given = 0
+
+            def read(self, size):
+                self.given += size
+                return b"x" * size
+
+        stream = Endless()
+        data, more = openapi.read_capped(stream, 200000)
+        self.assertEqual((len(data), more), (200000, True))
+        self.assertLessEqual(stream.given, 200001)                                  # it stopped asking: memory is bounded by the limit
+        with self.assertRaises(socket.timeout):
+            openapi.read_capped(Endless(), 10 ** 9, deadline=time.monotonic() - 1)
+
+    def test_A9_the_start_of_an_error_body(self):
+        self.assertEqual(openapi._preview(b'{"error":\n  "no"}', False), '{"error": "no"}')
+        cut = openapi._preview(b"x" * 1000, False)
+        self.assertTrue(cut.startswith("x" * 300 + " ") and cut.endswith("[... 700 more chars not shown ...]"), cut[-60:])
+        self.assertTrue(openapi._preview(b"short", True).endswith("[... the rest of the body is not shown ...]"))
+        self.assertEqual(openapi._preview(b"", False), "")
+
+    def test_A11_where_requests_go(self):
+        def where(document, source, configured=None):
+            return openapi.base_url_of("api", document, source, configured)
+
+        def doc(*servers):
+            return {"servers": list(servers)}
+
+        full = doc({"url": "https://api.example.com/v2/"}, {"url": "https://second.example.com"})
+        self.assertEqual(where(full, None), "https://api.example.com/v2")                                       # a file of the project: its first server
+        self.assertEqual(where(full, None, "http://localhost:8080/"), "http://localhost:8080")                    # the config wins
+        self.assertEqual(where(full, "https://docs.example.org/spec.json", "https://api.example.com"), "https://api.example.com")
+        self.assertEqual(where(full, "https://api.example.com/docs/openapi.json"), "https://api.example.com/v2")  # the host it was fetched from
+        self.assertEqual(where(full, "https://API.example.com:443/openapi.json"), "https://api.example.com/v2")   # the same host, written another way
+        self.assertEqual(where(doc({"url": "/v1"}), "https://h.example/docs/openapi.json"), "https://h.example/v1")
+        self.assertEqual(where(doc({"url": "v1"}), "https://h.example/docs/openapi.json"), "https://h.example/docs/v1")
+        self.assertEqual(where({}, "http://h.example:8080/openapi.json"), "http://h.example:8080")               # no server named: that host
+        variables = {"region": {"default": "eu"}, "base": {"default": "v3"}}
+        self.assertEqual(where(doc({"url": "https://{region}.example.com/{base}", "variables": variables}), None), "https://eu.example.com/v3")
+        refused = [
+            (full, "https://docs.example.org/openapi.json"),                        # another host
+            (full, "http://api.example.com/openapi.json"),                          # the same host over another scheme
+            (full, "https://api.example.com:8443/openapi.json"),                    # another port
+            (doc({"url": "//evil.example/v1"}), "https://h.example/openapi.json"),  # a relative form that names a host
+            (doc({"url": "/v1"}), None),                                            # a file that names no host
+            ({}, None),
+            (doc({"url": "https://{region}.example.com"}), None),                   # a variable with no default
+        ]
+        for document, source in refused:
+            failure = self.refused(lambda: where(document, source), "ConnectorUnavailable")
+            self.assertIn("base_url", failure.hint, (document, source))
+
+    def test_A12_what_a_config_may_not_say(self):
+        def load(**spec):
+            return config_from_dict({"connectors": {"api": dict({"type": "openapi"}, **spec)}}, "test", {})
+
+        load(spec="openapi.json")
+        load(spec="https://h/openapi.json", base_url="https://h/v1", headers={"A": "${T}"}, query={"k": "${K}"}, secrets=["k"], call_timeout_s=5)
+        for bad in ({}, {"spec": ""}, {"spec": 7}, {"spec": "x.json", "base_url": "ftp://h"}, {"spec": "x.json", "base_url": "https://h/v1?key=1"},
+                    {"spec": "x.json", "headers": {"A": 1}}, {"spec": "x.json", "query": ["k"]}, {"spec": "x.json", "url": "https://h"},
+                    {"spec": "https://user:word@h/openapi.json"}, {"spec": "x.json", "base_url": "https://user:word@h/v1"}):   # a password in an address
+            with self.assertRaises(ConfigError, msg=repr(bad)):
+                load(**bad)
+        shown = load(spec="x.json", query={"key": "a-literal-value", "other": "${NAME}"}).describe()["connectors"]["api"]["query"]
+        self.assertEqual(shown, {"key": "(hidden)", "other": "${NAME}"})            # a value written out is not printed back
+
+
 class ProjectHelpers(unittest.TestCase):
     def test_P6_what_is_in_a_helper_module_is_read_without_running_it(self):
         source = '''"""Things this project does often.
@@ -1122,6 +1401,21 @@ class ProjectSetup(unittest.TestCase):
             braces = instructions("codemode", surface, guidance='Pass {"dry_run": true} first; {cmd} is not a placeholder here.')
             self.assertIn('Pass {"dry_run": true} first; {cmd} is not a placeholder here.', braces)       # the text is not a template
 
+    def test_P8_a_projects_helpers_in_its_instructions(self):
+        usual = instructions("codemode", "cli")
+        self.assertEqual(instructions("codemode", "cli", helpers=[]), usual)                              # no helpers: the block is as it was
+        some = [("helpers.build.all(config='Release')", "Build every app."), ("helpers.build.one(app)", "")]
+        own = instructions("codemode", "cli", helpers=some, guidance="Run the linter.")
+        section = own[len(usual):]
+        self.assertTrue(own.startswith(usual))
+        self.assertIn("- `helpers.build.all(config='Release')`: Build every app.\n- `helpers.build.one(app)`\n", section)
+        self.assertLess(section.index("This project's helpers"), section.index("In this project"))      # the project's own words stay last
+        many = [("helpers.m.f%d()" % i, "") for i in range(45)]
+        long = instructions("codemode", "mcp", helpers=many)
+        self.assertEqual(long.count("- `helpers.m.f"), 30)
+        self.assertIn("and 15 more", long)                                                              # cut, and says so
+        self.assertIn('search(namespace="helpers")', long)
+
 
 class SandboxHelpers(unittest.TestCase):
     """The helpers a program gets that need no host. The module is the file
@@ -1239,9 +1533,13 @@ class SandboxHelpers(unittest.TestCase):
 
     def test_H9_a_value_lost_in_a_trailing_block(self):
         import ast as ast_module
-        lost = ["x = 1\nif x:\n    {'a': 1}", "for i in range(3):\n    i", "try:\n    pass\nexcept Exception:\n    res",
-                "if x:\n    pass\nelse:\n    x + 1", "with open(f) as h:\n    data"]
-        fine = ["", "x = 1", "x = 1\nx", "if x:\n    print(x)", "for i in y:\n    tools.a.b(i=i)", "if x:\n    y = 1", "def f():\n    1"]
+        # Since H19 the value of an if, with or try branch is the result; what is lost is in a loop or a finally.
+        lost = ["for i in range(3):\n    i", "while x:\n    x", "for i in y:\n    pass\nelse:\n    i",
+                "try:\n    pass\nfinally:\n    res", "try:\n    a\nexcept Exception:\n    pass\nelse:\n    print(1)",
+                "if x:\n    for i in y:\n        i", "with h:\n    if x:\n        while y:\n            y"]
+        fine = ["", "x = 1", "x = 1\nx", "if x:\n    print(x)", "for i in y:\n    tools.a.b(i=i)", "if x:\n    y = 1", "def f():\n    1",
+                "x = 1\nif x:\n    {'a': 1}", "try:\n    pass\nexcept Exception:\n    res", "if x:\n    pass\nelse:\n    x + 1",
+                "with open(f) as h:\n    data"]
         for source in lost:
             self.assertTrue(sandbox._lost_value(ast_module.parse(source)), source)
         for source in fine:
@@ -1292,6 +1590,164 @@ class SandboxHelpers(unittest.TestCase):
         for other in (absolute, None, "", 7, b"modules/x.txt", "<string>"):
             self.assertEqual(hint(other), "", repr(other))                # not a relative path of the program: nothing to add
         self.assertNotIn("hint", sandbox._describe_error(PermissionError(13, "Permission denied", "x.txt")))
+
+    def test_H17_a_number_from_arg_remembers_its_text(self):
+        def fresh():
+            sandbox._arg_notes[:] = []
+            sandbox._arg_warned.clear()
+
+        # text as typed: the value --arg reads (json.loads)
+        cases = [("1", 1), ("0", 0), ("40", 40), ("-0", 0), (" 7", 7), ("1.10", 1.1), ("1e3", 1000.0), ("2.0", 2.0)]
+        for text, number in cases:
+            fresh()
+            value = sandbox._program_args({"n": json.loads(text)}, {"n": text})["n"]
+            kind = sandbox.ArgInt if isinstance(number, int) else sandbox.ArgFloat
+            self.assertIs(type(value), kind, text)
+            # A number in every numeric use: a program written for typed values is unchanged.
+            self.assertTrue(value + 1 == number + 1 and value * 2 == number * 2 and value - 1 < number, text)
+            self.assertTrue(value < number + 1 and value >= number and -value == -number, text)
+            self.assertEqual(hash(value), hash(number), text)
+            self.assertIn(value, {number, "other"})
+            self.assertEqual({number: "found"}.get(value), "found", text)
+            self.assertEqual({value: "found"}.get(number), "found", text)
+            self.assertEqual(bool(value), bool(number), text)
+            self.assertTrue(value == number and number == value and not (value != number), text)
+            self.assertEqual(repr(value), repr(number), text)
+            if isinstance(number, int):
+                self.assertEqual(len(range(value)), max(0, int(number)), text)
+                self.assertEqual("abcdef"[:value], "abcdef"[:int(number)], text)
+            # As JSON it leaves as the number.
+            self.assertEqual(json.dumps(sandbox._plain([value, {"k": value}, (value,)])), json.dumps([number, {"k": number}, [number]]), text)
+            self.assertIs(type(sandbox._jsonable(value, "x")), type(number), text)
+            self.assertEqual(sandbox._encode_result({"v": value}), ({"v": number}, False), text)
+            # Printing gives the text as typed, without a warning.
+            self.assertTrue(str(value) == text and format(value, "") == text and "%s" % (value,) == text and "{}".format(value) == text, text)
+            self.assertEqual(sandbox._arg_notes, [], text)
+            self.assertEqual(format(value, ".1f"), format(number, ".1f"), text)   # a format spec is the number's
+            # The text side: a program written for text does not go wrong silently.
+            self.assertTrue(value == text and text == value and not (value != text) and value in (text, "zzz"), text)
+            self.assertFalse(value == text + "x", text)
+            self.assertEqual(len(sandbox._arg_notes), 1, text)
+            note = sandbox._arg_notes[0]
+            for part in ("args['n']", "--arg n=%s" % text, "--arg-text n=%s" % text, "compared"):
+                self.assertIn(part, note, text)
+            self.assertEqual((len(value), value[0], value[-1:], list(value), text[0] in value), (len(text), text[0], text[-1:], list(text), True), text)
+            self.assertEqual(("<" + value, value + ">"), ("<" + text, text + ">"), text)
+            self.assertEqual((value.strip(), value.startswith(text[:1]), value.zfill(6), value.upper(), value.split("."), value.isdigit()),
+                             (text.strip(), True, text.zfill(6), text.upper(), text.split("."), text.isdigit()), text)
+            self.assertEqual(len(sandbox._arg_notes), 1, text)   # once per name
+            with self.assertRaises(AttributeError):
+                value.no_such_attribute
+        # Each use of the text side warns on its own, the first time.
+        for use in (lambda v: v == "5", lambda v: len(v), lambda v: v[0], lambda v: list(v), lambda v: "5" in v, lambda v: v + "x",
+                    lambda v: "x" + v, lambda v: v.strip()):
+            fresh()
+            use(sandbox.ArgInt(5, "5", "n"))
+            self.assertEqual(len(sandbox._arg_notes), 1)
+        for use in (lambda v: v == "6", lambda v: v != 5, lambda v: str(v), lambda v: "%s" % v, lambda v: v + 1, lambda v: repr(v)):
+            fresh()
+            use(sandbox.ArgInt(5, "5", "n"))
+            self.assertEqual(sandbox._arg_notes, [])
+        # true, false and null stay the real values (a bool cannot be subclassed), with a note every run.
+        for text, real, said in (("true", True, "the boolean True"), ("false", False, "the boolean False"), ("null", None, "nothing (None)")):
+            fresh()
+            value = sandbox._program_args({"f": json.loads(text)}, {"f": text})["f"]
+            self.assertIs(value, real, text)
+            self.assertEqual(len(sandbox._arg_notes), 1, text)
+            note = sandbox._arg_notes[0]
+            for part in ("args['f']", "--arg f=%s" % text, said, "args['f'] == %r" % text, "not true", "--arg-text f=%s" % text,
+                         "--arg-json f=%s" % text):
+                self.assertIn(part, note, text)
+            fresh()
+            self.assertIs(sandbox._program_args({"f": real}, None)["f"], real, text)   # --arg-json, --args-json: no note
+            self.assertEqual(sandbox._arg_notes, [], text)
+        # Lists, objects and text stay what they are; an execution from before the field has none.
+        fresh()
+        given = sandbox._program_args({"l": [1], "o": {"a": 1}, "z": None, "s": "x", "n": 3}, {"l": "[1]", "s": "x", "n": "3"})
+        self.assertEqual([type(given[k]).__name__ for k in ("l", "o", "z", "s", "n")], ["list", "dict", "NoneType", "str", "ArgInt"])
+        self.assertEqual(sandbox._arg_notes, [])
+        for old in (None, ["n"], {}):
+            self.assertIs(type(sandbox._program_args({"n": 3}, old)["n"]), int, repr(old))
+        # json.loads on a value already read: a hint, only for that message and only with such a value.
+        message = "the JSON object must be str, bytes or bytearray, not %s"
+        sandbox._given_args.clear()
+        try:
+            self.assertNotIn("hint", sandbox._describe_error(TypeError(message % "list")))
+            sandbox._given_args.update({"l": [1, 2], "n": sandbox.ArgInt(3, "3", "n"), "s": "x"})
+            for kind, name in (("list", "l"), ("ArgInt", "n")):
+                hint = sandbox._describe_error(TypeError(message % kind)).get("hint", "")
+                self.assertIn("args[%r] is already read" % name, hint)
+                self.assertIn("--arg-text %s=" % name, hint)
+            self.assertNotIn("hint", sandbox._describe_error(TypeError(message % "dict")))
+            self.assertNotIn("hint", sandbox._describe_error(TypeError("unsupported operand type(s) for +: 'int' and 'str'")))
+        finally:
+            sandbox._given_args.clear()
+            fresh()
+
+    def test_H18_H19_return_and_the_value_of_a_trailing_block(self):
+        cases = [
+            ("return 5", 5),
+            ("return", None),
+            ("x = 2\nreturn x * 3\nx", 6),
+            ("for i in range(10):\n    if i == 3:\n        return i\n'never'", 3),
+            ("for i in range(2):\n    if i == 9:\n        return i", None),
+            ("while True:\n    return 'w'", "w"),
+            ("try:\n    return 1\nfinally:\n    ran.append('finally')", 1),
+            ("try:\n    return 1\nexcept Exception:\n    'caught'", 1),
+            ("try:\n    return 5\nexcept:\n    return None", 5),
+            ("try:\n    return 6\nexcept BaseException:\n    'caught'", 6),
+            ("try:\n    try:\n        return 7\n    except:\n        'inner'\nexcept BaseException as error:\n    repr(error)", 7),
+            ("try:\n    1 / 0\nexcept:\n    return 'from the handler'", "from the handler"),
+            ("with ctx():\n    return 'inside'", "inside"),
+            ("def f():\n    return 'f'\nclass C:\n    def m(self):\n        return 'm'\nreturn [f(), C().m(), (lambda: 'l')()]", ["f", "m", "l"]),
+            ("x = 1\nif x:\n    {'a': 1}", {"a": 1}),
+            ("x = 0\nif x:\n    'yes'\nelse:\n    'no'", "no"),
+            ("x = 0\nif x:\n    'yes'\nelif x == 0:\n    'zero'\nelse:\n    'no'", "zero"),
+            ("x = 0\nif x:\n    'yes'", None),
+            ("x = 1\nif x:\n    y = 'set'", None),
+            ("if True:\n    if False:\n        1\n    else:\n        with ctx():\n            'deep'", "deep"),
+            ("with ctx():\n    'w'", "w"),
+            ("try:\n    'body'\nexcept Exception:\n    'handler'", "body"),
+            ("try:\n    1 / 0\nexcept ZeroDivisionError:\n    'handler'", "handler"),
+            ("try:\n    'body'\nexcept Exception:\n    'handler'\nelse:\n    'else'", "else"),
+            ("try:\n    'body'\nexcept Exception:\n    pass\nelse:\n    z = 1", None),
+            ("try:\n    'body'\nfinally:\n    ran.append('finally')", "body"),
+            ("for i in range(2):\n    i", None),
+            ("x = 3\nx", 3),
+        ]
+
+        class Ctx(object):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                ran.append("exit")
+                return False
+
+        for source, expected in cases:
+            ran = []
+            space = {"ran": ran, "ctx": Ctx}
+            self.assertEqual(sandbox._exec_block(source, space, "<code>"), expected, source)
+            if "finally" in source:
+                self.assertEqual(ran, ["finally"], source)
+            if "ctx()" in source:
+                self.assertIn("exit", ran, source)
+            kept, _ = sandbox._snapshot(space, {}, 10 ** 6)
+            self.assertFalse([name for name in kept if "codemode" in name], source)   # the private names are not variables
+            found = sandbox._check(source)   # run --check accepts it
+            self.assertEqual(found["endsWithExpression"], source != "for i in range(2):\n    i", source)
+            lost = source == "for i in range(2):\n    i" or (source.startswith("try:\n    'body'\nexcept") and "else:" in source)
+            self.assertEqual(found["lostValue"], lost, source)   # the try body's value, where the else's is the result
+        # A return is not an Exception: except Exception does not stop it.
+        space = {}
+        self.assertEqual(sandbox._exec_block("try:\n    return 'out'\nexcept Exception:\n    pass\n'after'", space, "<code>"), "out")
+        # A return in a class body is still Python's error, with a hint that is true there.
+        for source in ("class C:\n    return 1", "class C:\n    x = 1\n    return"):
+            with self.assertRaises(SyntaxError) as caught:
+                sandbox._exec_block(source, {}, "<code>")
+            self.assertIn("class body", sandbox._describe_error(caught.exception).get("hint", ""), source)
+            with self.assertRaises(SyntaxError):
+                sandbox._check(source)
 
 
 class TextDecoding(unittest.TestCase):
@@ -1382,6 +1838,115 @@ class CommandHints(unittest.TestCase):
         self.assertTrue(left_out({"command": "C:/Program Files/t/tool.exe", "args": ["code", "serve"]}))
         self.hint("mytool code")
         self.assertTrue(left_out({"command": "codemode", "args": ["serve"]}))     # its own name is still recognised
+
+
+class ExecutionIdFromReference(unittest.TestCase):
+    def test_E9_a_log_file_name_or_path_is_its_id(self):
+        from codemode_runtime.records import id_from_ref
+
+        for given, expected in (
+            ("ex_20260101T000000000000_1", "ex_20260101T000000000000_1"),             # an id stays as it is
+            ("ex_2026", "ex_2026"),                                                   # so does a prefix
+            ("last", "last"),
+            ("ex_2026.jsonl", "ex_2026"),
+            (".codemode/executions/ex_2026.jsonl", "ex_2026"),
+            (".codemode\\executions\\ex_2026.jsonl", "ex_2026"),
+            ("C:\\data\\.codemode\\executions\\ex_2026.jsonl", "ex_2026"),
+            ("/home/me/proj/.codemode/executions/ex_2026.jsonl", "ex_2026"),
+            ("  ex_2026.jsonl\n", "ex_2026"),
+            ("other.jsonl", "other.jsonl"),                                           # not an execution log: unchanged, so the error names what was given
+            ("ex_2026.lock", "ex_2026.lock"),
+            ("executions/", "executions/"),
+        ):
+            self.assertEqual(id_from_ref(given), expected, given)
+
+
+class CopiesAndSerialTools(unittest.TestCase):
+    """M20, M21, M22: "processes" and "serial" on a connector."""
+
+    STDIO = {"type": "mcp-stdio", "command": ["server"]}
+
+    def load(self, **extra):
+        return config_from_dict({"connectors": {"x": dict(self.STDIO, **extra)}}, "t", {})
+
+    def test_M22_which_copy_takes_a_call(self):
+        from codemode_runtime.connectors.stdio_pool import pick_copy
+
+        cases = [
+            ([], 3, 0),                     # nothing made yet: the first copy
+            ([False], 3, 0),                # an idle copy is used before a new one is made
+            ([True], 3, 1),                 # every copy busy: a new one
+            ([True, False, True], 3, 1),    # the first idle one, in order
+            ([False, False], 3, 0),
+            ([True, True], 2, None),        # N busy: wait
+            ([True, True, True], 3, None),
+            ([True], 1, None),
+        ]
+        for busy, limit, expected in cases:
+            self.assertEqual(pick_copy(busy, limit), expected, (busy, limit))
+        # A copy whose last call timed out may still be at work on it.
+        late = [
+            ([False], [True], 2, 1),                              # a new copy before the one that timed out
+            ([False], [True], 1, 0),                              # no new one allowed: the one that timed out
+            ([False, False], [True, False], 2, 1),                # another idle copy before it
+            ([False, True], [True, False], 2, 0),                 # nothing else: it
+            ([True, False], [False, True], 3, 2),
+            ([False, False], [True, True], 2, 0),                 # both timed out: the first, in order
+            ([True, True], [True, True], 2, None),                # all busy: wait
+            ([False, False], [False, False], 2, 0),               # trusted again: order as before
+            ([False, False], [], 2, 0),                           # nothing known: as before
+        ]
+        for busy, timed_out, limit, expected in late:
+            self.assertEqual(pick_copy(busy, limit, timed_out), expected, (busy, timed_out, limit))
+
+    def test_M22_how_many_calls_run_at_once(self):
+        from codemode_runtime.config import concurrency_limit
+
+        cases = [
+            ({}, None),
+            ({"processes": 1}, None),                         # one copy multiplexes as it always did
+            ({"processes": 3}, 3),
+            ({"max_concurrency": 2}, 2),
+            ({"max_concurrency": 2, "processes": 4}, 2),      # the smaller of the two
+            ({"max_concurrency": 5, "processes": 3}, 3),
+            ({"max_concurrency": 1, "processes": 1}, 1),
+        ]
+        for spec, expected in cases:
+            self.assertEqual(concurrency_limit(spec), expected, spec)
+
+    def test_M22_which_tools_serial_names(self):
+        from codemode_runtime.catalog import is_serial
+
+        cases = [
+            (["run_build"], "run_build", "run_build", True),
+            (["run_tests*"], "run_tests_unit", "run-tests-unit", True),
+            (["run-tests*"], "run_tests_unit", "run-tests-unit", True),   # the server's own spelling
+            (["run_tests*"], "run_test", "run-test", False),
+            ([], "run_build", "run_build", False),
+            (["*"], "anything", "any.thing", True),
+            (["Run_build"], "run_build", "run_build", False),             # case counts, as everywhere in tool names
+            (["read", "build_*"], "build_x", "build.x", True),
+        ]
+        for patterns, name, original, expected in cases:
+            self.assertEqual(is_serial(patterns, name, original), expected, (patterns, name, original))
+
+    def test_M20_M21_settings_are_checked_at_load(self):
+        self.assertEqual(self.load(processes=2, serial=["run_build", "run_tests*"]).connectors["x"]["processes"], 2)
+        self.load(processes=1)
+        self.load(processes=8)
+        self.load(serial=[])
+        config_from_dict({"connectors": {"d": {"type": "demo", "serial": ["write_*"]}}}, "t", {})  # serial: every type
+        for extra in ({"processes": 0}, {"processes": 9}, {"processes": 1.5}, {"processes": True}, {"processes": "2"},
+                      {"serial": "run_build"}, {"serial": [""]}, {"serial": [3]}, {"serial": None}, {"serial": ["ok", None]}):
+            with self.assertRaises(ConfigError, msg=repr(extra)):
+                self.load(**extra)
+        with self.assertRaises(ConfigError):  # copies of a server are for a local process only
+            config_from_dict({"connectors": {"h": {"type": "mcp-http", "url": "http://localhost/mcp", "processes": 2}}}, "t", {})
+        try:
+            self.load(processes=20)
+        except ConfigError as error:
+            self.assertIn("1 to 8", error.message)
+            self.assertIn("memory", error.hint)
 
 
 if __name__ == "__main__":

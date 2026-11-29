@@ -19,7 +19,7 @@ _DEFAULT_POLICY = {"read": "allow", "write": "allow", "gated": "ask"}
 _BODY = """\
 Each takes one argument, args: the oml command line as a list of strings, without "oml". It returns
 {"exit": 0, "output": ..., "stderr": "..."}, also when exit is not 0; output is oml's JSON, sometimes still as text.
-These forms work (nothing else; never tools.oml.read("inspect", ...) or tools.oml.read(["inspect", ...])):
+These forms of the tool work (nothing else; never tools.oml.read("inspect", ...) or tools.oml.read(["inspect", ...])):
   r = tools.oml.read(args=["inspect", "Orders.oml", "--own"])
   r = call("oml.read", {"args": ["inspect", "Orders.oml", "--own"]})
   rs = parallel([("oml.read", {"args": ["describe", "A.oml", "GetOrders"]}), ("oml.read", {"args": ["find", "Order*", "A.oml"]})])
@@ -27,7 +27,7 @@ parallel() takes pairs of ("oml.<tool>", {"args": [...]}), never lambdas or call
 
 The easy way, helpers.oml (parses output, raises ToolError when the command failed):
   oml = helpers.oml
-  info = oml.read("inspect", "Orders.oml", "--only", "entities")
+  info = oml.read("inspect", "Orders.oml", "--only", "entities")   # or oml.read(["inspect", "Orders.oml", ...]): one list works too
   a, b = oml.many([("read", ["check", "A.oml"]), ("read", ["check", "B.oml"])])   # parallel
   outs = [oml.J(r["output"]) for r in rs]   # J parses JSON text, returns anything else as it is
 
@@ -35,7 +35,9 @@ Rules:
 - Paths are relative to the project folder; use forward slashes.
 - The server keeps a module open after the first read, so reading it again is cheap.
 - One program for the whole step: read, filter, decide, write. Independent calls go in one many() or parallel().
+- The result is the last expression, or `return value` at the top level.
 - Return only what you need: counts, names, the few fields you will use. Never return whole inspect, export or check output.
+  Large values may stay inside the program (a whole inspect is fine there); only the result costs you.
 - A gated call pauses the program: tell the user what is pending and the approve command from the hint. Several
   independent gated calls in one many() or parallel() pause once and are approved together."""
 

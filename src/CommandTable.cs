@@ -64,12 +64,13 @@ internal static class CommandTable
         new("model-types", null, Hidden: true, Mcp: "read"), new("widget-types", null, Hidden: true, Mcp: "read"),
         new("expression", null, Hidden: true, Mcp: "read"), new("openapi", null, Mcp: "read", Warm: true), new("export", null, Mcp: "read", Warm: true), new("studio", null, Mcp: "read"),
         new("app", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new("validate", null, Mcp: "read", Warm: true), new("batch", null, Mcp: "read write", Warm: true),
-        new("apply", null, Mcp: "write", Warm: true), new("new", null, Mcp: "write", Warm: true),
+        new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new("new", null, Mcp: "write", Warm: true),
         new("install", null, Mcp: "gated"), new("publish", null, Mcp: "gated"), new("references", null, Mcp: "gated"), new("pull", null, Mcp: "gated"),
         // Hidden maintainer commands: not in the usage text, not in help.
         new("terminal-test", (_, _) => { var result = TerminalRender.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
         new("menu-test", (_, _) => { var result = MenuTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
+        new("profile-steps-test", (_, _) => { var result = ProfileSteps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
         // oml warm status | stop: the warm workers (WarmPool). Hidden from the overview; commands.md documents it.
         new("warm", (_, f) => WarmPool.Command(Rest(f)), NoTimings: true, Hidden: true),
     ];

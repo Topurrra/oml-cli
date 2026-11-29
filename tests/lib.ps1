@@ -49,3 +49,42 @@ function Require-TestFile([string]$Path, [string]$What = 'fixture file') {
     throw "Missing $What '$Path'. Run it through tests\regress.ps1, which builds the fixture modules, or build it with 'oml new'."
   }
 }
+
+# Starts a local mock on free ports. A port picked and released can be taken before the mock binds it (the suite runs
+# many units at once, real services run on this machine, Windows reserves ranges), so: pick a random base port, check
+# that all $Count ports from it bind now, run -Start { param($port) } (it returns the job or process it made), and wait
+# until -Ready { param($port) } is true (default: the base port accepts a connection). If that fails or the job or
+# process ended, the handle is stopped and other ports are tried; after $Tries tries one error names $Name and the last
+# cause. Returns Port (the base) and Handle. -Start must also reset anything -Ready reads (a ready file). The blocks
+# run under this function's parameters, so a caller variable named $Ready, $Start, $Name or $Count is hidden from them.
+function Start-OnFreePorts([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start, [int]$Count = 1, [scriptblock]$Ready, [int]$Tries = 10, [int]$Seconds = 15) {
+  $why = 'no free ports'
+  for ($try = 1; $try -le $Tries; $try++) {
+    $port = Get-Random -Minimum 20000 -Maximum 48000; $handle = $null
+    $held = [Collections.Generic.List[Net.Sockets.TcpListener]]::new()
+    try {
+      foreach ($i in 0..($Count - 1)) { $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + $i); $l.Start(); $held.Add($l) }
+      $busy = $null
+    } catch { $busy = "ports $port+$Count busy: $($_.Exception.Message)" }
+    $held | ForEach-Object { $_.Stop() }
+    if ($busy) { $why = $busy; continue }
+    try {
+      $handle = @(& $Start $port) | Select-Object -Last 1
+      $deadline = [DateTime]::UtcNow.AddSeconds($Seconds); $up = $false
+      $alive = { -not (($handle -is [Management.Automation.Job] -and $handle.State -ne 'Running') -or ($handle -is [Diagnostics.Process] -and $handle.HasExited)) }
+      while (-not $up) {
+        if (-not (& $alive)) { throw 'it stopped before it was ready' }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "not ready in $Seconds seconds" }
+        $up = if ($Ready) { [bool](& $Ready $port) } else { try { [Net.Sockets.TcpClient]::new('127.0.0.1', $port).Dispose(); $true } catch { $false } }
+        if ($up -and $handle) { Start-Sleep -Milliseconds 200; if (-not (& $alive)) { throw 'it stopped right after it was ready' } }
+        if (-not $up) { Start-Sleep -Milliseconds 100 }
+      }
+      return [pscustomobject]@{ Port = $port; Handle = $handle }
+    } catch {
+      $why = "port $port`: $($_.Exception.Message)"
+      if ($handle -is [Management.Automation.Job]) { $why += ' ' + (Receive-Job $handle -ErrorAction SilentlyContinue 2>&1 | Out-String).Trim(); Remove-Job $handle -Force -ErrorAction SilentlyContinue }
+      elseif ($handle -is [Diagnostics.Process]) { Stop-Process -Id $handle.Id -Force -ErrorAction SilentlyContinue }
+    }
+  }
+  throw "The $Name did not start in $Tries tries ($why)"
+}

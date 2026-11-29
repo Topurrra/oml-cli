@@ -13,6 +13,7 @@ its own namespace unavailable, with the reason, and leaves the rest working.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import keyword
 import os
@@ -20,6 +21,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -27,6 +29,7 @@ from .connectors import Connector, redact
 from .errors import ToolFailure
 from .policy import Policy
 from .schema_sig import signature
+from .truncate import shape_of
 
 MAX_SEARCH_RESULTS = 200
 DEFAULT_SEARCH_RESULTS = 10  # a query: the best few matches
@@ -91,6 +94,13 @@ class ToolEntry:
 
     def signature(self, max_params: Optional[int] = None) -> str:
         return signature(self.path, self.input_schema, self.output_schema, max_params)
+
+
+def is_serial(patterns: List[str], name: str, original: str) -> bool:
+    """Does a connector's "serial" list name this tool? A pattern is a glob
+    over the tool's name, either spelling: the sanitized one the program
+    writes, or the server's own."""
+    return any(fnmatchcase(name, pattern) or fnmatchcase(original, pattern) for pattern in patterns)
 
 
 def _summary(text: str) -> str:
@@ -188,6 +198,9 @@ def fit_schema(schema: Any, budget: int) -> Tuple[Any, int]:
     return frame, size
 
 
+_SHAPE_CHARS = 4000  # the most a remembered result shape may take on disk
+
+
 class ToolListCache:
     """Tool lists on disk, so that looking tools up does not have to start
     every server.
@@ -230,10 +243,42 @@ class ToolListCache:
         except (OSError, TypeError, ValueError):
             pass  # a cache that cannot be written is only a slower start
 
+    def _shape_path(self, path: str) -> Path:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", path)[:60]
+        return self._folder / ("shape-%s-%s.json" % (safe, hashlib.sha1(path.encode("utf-8")).hexdigest()[:10]))
+
+    def save_shape(self, path: str, value: Any) -> None:
+        """Keep the shape of the last result of a tool: keys and types, no
+        content. One small file per tool, so that two processes calling
+        different tools never write the same file. It never raises."""
+        try:
+            text = ""
+            for depth, keys in ((3, 12), (2, 8), (1, 8)):
+                text = json.dumps({"saved": time.time(), "shape": shape_of(value, depth, keys)}, ensure_ascii=True)
+                if len(text) <= _SHAPE_CHARS:
+                    break
+            if len(text) > _SHAPE_CHARS:
+                return
+            self._folder.mkdir(parents=True, exist_ok=True)
+            target = self._shape_path(path)
+            tmp = target.with_name("%s.%d.tmp" % (target.name, os.getpid()))
+            tmp.write_text(text, encoding="ascii")
+            os.replace(tmp, target)
+        except Exception:
+            pass  # a note that cannot be kept must never fail a call
+
+    def load_shape(self, path: str) -> Any:
+        try:
+            entry = json.loads(self._shape_path(path).read_text(encoding="ascii"))
+            return entry["shape"] if isinstance(entry, dict) and "shape" in entry else None
+        except Exception:
+            return None
+
     def clear(self) -> None:
         try:
-            for path in self._folder.glob("tools-*.json"):
-                path.unlink()
+            for pattern in ("tools-*.json", "shape-*.json"):  # what was listed, and what was seen of results
+                for path in self._folder.glob(pattern):
+                    path.unlink()
         except OSError:
             pass
 
@@ -249,6 +294,7 @@ class Catalog:
         no_config_hint: str = "",
         schema_chars: int = 40000,
         list_helpers: Optional[Callable[[], List[Dict[str, Any]]]] = None,
+        serial: Optional[Dict[str, List[str]]] = None,
     ) -> None:
         self._schema_chars = int(schema_chars)
         self._list_helpers = list_helpers or (lambda: [])
@@ -266,6 +312,11 @@ class Catalog:
         # the gate, and its time limit starts only once it is through.
         self._gates = {name: threading.BoundedSemaphore(count) for name, count in (max_concurrency or {}).items() if count}
         self._max_concurrency = dict(max_concurrency or {})
+        # One lock per connector that set "serial": the tools it names run
+        # one at a time among themselves, whatever else of it is running,
+        # within this process (see serial_lock_for).
+        self._serial = {name: list(patterns) for name, patterns in (serial or {}).items() if patterns}
+        self._serial_locks = {name: threading.Lock() for name in self._serial}
 
     # -- loading ----------------------------------------------------------
 
@@ -407,6 +458,8 @@ class Catalog:
             "UnknownTool",
             "no tool %r in %r.%s Use search() to find tools."
             % (tool, connector, (" Did you mean: %s?" % ", ".join("%s.%s" % (connector, c) for c in close)) if close else ""),
+            ("Use one of: %s. Or use search() to find tools." % ", ".join("%s.%s" % (connector, c) for c in close))
+            if close else "Use search(%r) to find tools in %r." % (tool, connector),
         )
 
     def search(
@@ -579,9 +632,24 @@ class Catalog:
             out["policyDependsOnArguments"] = True
         if entry.output_schema is not None:
             out["outputSchema"] = entry.output_schema
+        elif self._cache is not None:
+            seen = self._cache.load_shape(entry.path)
+            if seen is not None:
+                out["lastResultShape"] = seen
+                out["lastResultNote"] = (
+                    "This tool publishes no result schema. The shape was seen in an earlier call (keys and types, "
+                    "no content). It is not a promise: check the result before you rely on a key."
+                )
         if entry.original != entry.name:
             out["originalName"] = entry.original
         return out
+
+    def remember_result(self, entry: ToolEntry, value: Any) -> None:
+        """After a successful call of a tool with no outputSchema, keep the
+        shape of its result for describe(). Never raises."""
+        if entry.output_schema is not None or self._cache is None:
+            return
+        self._cache.save_shape(entry.path, value)
 
     def connector_for(self, entry: ToolEntry) -> Connector:
         return self._connectors[entry.connector]
@@ -591,6 +659,26 @@ class Catalog:
 
     def max_concurrency(self, connector: str) -> Optional[int]:
         return self._max_concurrency.get(connector)
+
+    def serial_lock_for(self, entry: ToolEntry) -> Optional[threading.Lock]:
+        """The lock a call of this tool holds while it runs, when the
+        connector's "serial" names the tool; else None.
+
+        What it promises, and what it does not:
+
+        - The lock lives in this process. It keeps the calls of one
+          execution (and of one ``serve`` process, which runs many) one at
+          a time; two separate runs, two ``run`` commands say, each have
+          their own and can overlap.
+        - A call holds it until the connector's call returns, also when
+          the gateway has given up on it. A server that goes on working
+          after a call timed out is only known to have stopped with
+          ``on_abandon: "restart"``; with the default, the next call may
+          start while the server still works on the last one.
+        """
+        if is_serial(self._serial.get(entry.connector) or [], entry.name, entry.original):
+            return self._serial_locks[entry.connector]
+        return None
 
     def close(self) -> None:
         """Stop every connector, side by side: a server that takes its two

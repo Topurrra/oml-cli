@@ -68,7 +68,8 @@ static class TestDataModule
             {
                 $"oml new {blank} --name {name} --kind CrossDevice",
                 $"oml apply {blank} {outFile} {staged}",
-                "Ask the user before publishing it, and publish it to a DEV environment only (oml publish). It has no entity, so deleting it later leaves no table.",
+                (ProfileSteps.Publish(staged) is { } publish ? publish + " Only to a DEV environment." : "Ask the user before publishing it, and publish it to a DEV environment only (oml publish).")
+                    + " It has no entity, so deleting it later leaves no table.",
                 "In Service Center, set the module's TestDataKey site property to a long random value (dev only).",
                 "Set OML_TESTDATA_URL to the API's URL (https://<dev>/" + name + "/rest/TestDataApi) and OML_TESTDATA_KEY to the key, then: oml test data allow <dev host>",
             },

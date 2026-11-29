@@ -1,8 +1,9 @@
 # oml code: the code-mode runtime in codemode/ (Python 3.9+). Checks the missing-Python message (OML_PYTHON at a file
 # that does not exist), then, with Python: doctor, a program from a file (parallel oml.read calls, an oml.write apply,
-# a backslash that survives), a program on stdin, a gated call that pauses (exit 3) and is approved together with its
+# a backslash that survives), a program on stdin, the helpers' list form, a top-level return, --arg text and numbers, a 2 MB value
+# and a failure that holds 20 MB, a gated call that pauses (exit 3) and is approved together with its
 # neighbour, get, approve refused without a terminal (a pipe and NUL), reject, a missing program file, the merge of
-# .oml/codemode.json (rules added, a bad file refused), prompt and instructions, and the vendored runtime's own unit
+# .oml/codemode.json (rules added, the limits and approval keys win, a bad file refused), prompt and instructions, and the vendored runtime's own unit
 # cases. The oml calls go to this oml's `oml mcp`, as the default config says. No Service Studio window, nothing is
 # published, installed or pulled: the gated calls are only paused and rejected. Skips the Python part with a message when no Python 3.9+ is found.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
@@ -86,6 +87,27 @@ raw = parallel([("oml.read", {"args": ["validate", "S.oml"]}), ("oml.read", {"ar
   $r = Invoke-Code @('--json', 'run', '-') 'len(parallel([("oml.read", {"args": ["header", "M.oml"]}), ("oml.read", {"args": ["header", "S.oml"]})]))'
   Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2) "run - : exit $($r.Exit) $($r.Out) $($r.Err)"
 
+  # 5b. The helpers take one list as well as separate arguments (many() too); a top-level return ends the program;
+  #     --arg keeps a path and a |-joined list as text and reads a number as JSON; a 2 MB value inside the program
+  #     (over the runtime's own 1 MB default; oml ships 64 MB), and a failed program that holds 20 MB keeps its own
+  #     error (the sandbox frame cap follows limits.max_value_bytes).
+  Set-Content -LiteralPath (Join-Path $work '.oml\code\forms.py') -Encoding utf8NoBOM -Value @'
+oml = helpers.oml
+a = oml.read("header", "M.oml")
+b = oml.read(["header", "M.oml"])
+c, d = oml.many([("read", ["header", "M.oml"]), ("read", ("header", "M.oml"))])
+big = "x" * 2_000_000
+if a == b == c == d:
+    return {"same": True, "big": len(big + "y"), "file": args["file"], "mods": args["mods"].split("|"), "n": args["n"] + 1}
+return {"same": False}
+'@
+  $r = Invoke-Code @('run', '--json', '-f', '.oml/code/forms.py', '--arg', 'file=modules/A.oml', '--arg', 'mods=A|B', '--arg', 'n=40')
+  $x = $r.Json.result
+  Assert ($r.Exit -eq 0 -and $x.same -and $x.big -eq 2000001 -and $x.file -eq 'modules/A.oml' -and ($x.mods -join ',') -eq 'A,B' -and $x.n -eq 41) "list forms, return, --arg: exit $($r.Exit) $($r.Out) $($r.Err)"
+  $r = Invoke-Code @('run', '--json', '-') 'held = "x" * 20_000_000
+raise ValueError("own error")'
+  Assert ($r.Exit -eq 1 -and $r.Json.error.message -eq 'own error' -and $r.Json.variables.held -eq 'str[20000000]') "20 MB of variables at a failure: exit $($r.Exit) $($r.Out.Substring(0, [Math]::Min(600, $r.Out.Length)))"
+
   # 6. Gated calls pause before they run: two in one many() wait together, so one approve would cover both.
   Set-Content -LiteralPath (Join-Path $work '.oml\code\gated.py') -Encoding utf8NoBOM -Value @'
 before = helpers.oml.read("header", "M.oml")["info"]["Name"]
@@ -126,6 +148,18 @@ before
   $p = $r.Json.policy
   Assert ($r.Exit -eq 0 -and ($p.allow -join ',') -eq 'oml.read,oml.write' -and ($p.ask -join ',') -eq 'oml.gated' -and ($p.deny -join ',') -eq 'oml.write' -and $r.Json.limits.max_calls -eq 50 -and $r.Json.limits.timeout_s -eq 1800) "config merge: $($r.Out)"
   Assert ($r.Json.connectors.oml.cwd -eq ($work -replace '\\', '/') -and $r.Json.approval.require_terminal -eq $true) "config: cwd or approval $($r.Out)"
+  Assert ($r.Json.limits.max_value_bytes -eq 67108864 -and $r.Json.limits.max_result_chars -eq 24000) "config: oml's limits $($r.Json.limits | ConvertTo-Json -Compress)"
+  # The three keys a person sets in .oml/codemode.json win over oml's: a result over max_result_chars is cut, with the
+  # command that reads the rest.
+  $saved = Get-Content -Raw $own
+  $tight = $merged.Clone(); $tight.limits = @{ max_calls = 50; max_result_chars = 500; max_value_bytes = 3000000 }; $tight.approval = @{ require_terminal = $false }
+  $tight | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
+  try {
+    $r = Invoke-Code @('config', '--json')
+    Assert ($r.Json.limits.max_result_chars -eq 500 -and $r.Json.limits.max_value_bytes -eq 3000000 -and $r.Json.approval.require_terminal -eq $false) "override of the three keys: $($r.Out)"
+    $r = Invoke-Code @('run', '--json', '-') 'return "y" * 3000'
+    Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $r.Json.resultChars -ge 3000 -and $r.Json.result.Length -lt 1000 -and $r.Json.hint -match 'code get \S+ --select result') "max_result_chars from .oml/codemode.json: $($r.Out)"
+  } finally { Set-Content -LiteralPath $own -Value $saved -NoNewline -Encoding utf8NoBOM }
   $r = Invoke-Code @('run', '--json', 'helpers.oml.write("new", "W.oml", "--name", "W")')
   Assert ($r.Exit -eq 1 -and $r.Json.error.type -eq 'PolicyDenied') "deny rule from .oml/codemode.json: exit $($r.Exit) $($r.Out)"
   Copy-Item $own "$own.good"
@@ -144,7 +178,7 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, gated pause and reject, approve refused (pipe, NUL), merge, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython

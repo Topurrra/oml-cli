@@ -17,9 +17,8 @@ try {
     '<button id="b1-SaveButton" onclick="history.pushState({}, '''', ''/App/Next/''); document.getElementById(''screen'').innerHTML=''<h1>Saved</h1><p>Done</p>''; document.title=''Next'';">Save</button></div>' +
     '<script>document.body.className = document.cookie.indexOf(''seen=1'') >= 0 ? ''returning'' : ''first''; document.cookie = ''seen=1; path=/'';</script></body></html>'
   $next = '<!doctype html><html><head><meta charset="utf-8"><title>Next</title></head><body><h1>Saved</h1><p>Done</p></body></html>'
-  # A free port, then a small server in a background job.
-  $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
-  $server = Start-Job -ArgumentList $port, $homePage, $next -ScriptBlock {
+  # Free ports, then a small server in a background job.
+  $started = Start-OnFreePorts 'qa-replay page server' -Start { param($port) Start-Job -ArgumentList $port, $homePage, $next -ScriptBlock {
     param($port, $homePage, $next)
     $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     while ($l.IsListening) {
@@ -28,8 +27,8 @@ try {
       $bytes = [Text.Encoding]::UTF8.GetBytes($page)
       $c.Response.ContentType = 'text/html; charset=utf-8'; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close()
     }
-  }
-  Start-Sleep -Milliseconds 700
+  } }
+  $port = $started.Port; $server = $started.Handle
   $flow = Join-Path $Tmp 'flow.json'
   "{ `"baseUrl`": `"http://127.0.0.1:$port/App/`", `"steps`": [ { `"open`": `"Home/`" }, { `"click`": `"SaveButton`" }, { `"expect`": { `"text`": `"Done`" } } ] }" | Set-Content $flow
   $file = Join-Path $Tmp 'saved.json'

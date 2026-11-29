@@ -1,25 +1,39 @@
-# A local stand-in for Service Studio's MCP server, for tests/studio-check.ps1. Two servers on two ports:
-#   $Port      an early contract 1 build (11.55.97): listApps, no searchApps or openModule, no contract line;
-#   $Port + 1  a newer build (11.55.99.65452+): listOpenModules, searchApps, openModule, closeModule, "MCP contract 2".
-# Shapes follow the official skill (OutSystems/outsystems11-mcp, servicestudio-mcp-oml/reference/module-discovery.md
-# and contracts.md, commit 8cdd94f); no real server was recorded. Every tool call is a line "<port offset> <tool>" in
+# A local stand-in for Service Studio's MCP server, for tests/studio-check.ps1 and tests/studio-traps-check.ps1. Two
+# servers on two ports:
+#   $Port      an early contract 1 build (11.55.97): listApps, no searchApps or openModule, no contract line; its rows
+#              carry isReference and include a loaded reference (OutSystemsUI, isOpen false, no tabId);
+#   $Port + 1  a newer build (11.55.99.65452+): listOpenModules, searchApps, openModule, closeModule, "MCP contract 2";
+#              one row per open tab and no reference rows (official skill 91c9e09; contract 2 from 11.55.99: 5ded562).
+# Shapes follow the official skill (OutSystems/outsystems11-mcp, servicestudio-mcp-oml/reference/module-discovery.md,
+# verb-reference.md and contracts.md); no real server was recorded. Every tool call is a line "<port offset> <tool>" in
 # $CallLog. A call of the wrong shape is written to $ProblemFile and answers an error, so the check fails with the reason.
-param([int]$Port, [string]$ReadyFile, [string]$ProblemFile, [string]$CallLog)
+# $Scenario 'traps' (studio-traps-check.ps1) adds: on $Port a reference row named Orders with version 0 before the open
+# Orders; on both ports an open module Locked whose omlPublish answers "blocked", and a first runQuery of Orders that
+# fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads).
+param([int]$Port, [string]$ReadyFile, [string]$ProblemFile, [string]$CallLog, [string]$Scenario = '')
 $ErrorActionPreference = 'Stop'
 $listener = [System.Net.HttpListener]::new()
 foreach ($p in 0..1) { $listener.Prefixes.Add("http://127.0.0.1:$($Port + $p)/") }
 $listener.Start()
 $token = 'mock-token-1'
 $opened = @{}      # module key -> times openModule was called (the first answers "opening")
-function Row($key, $tab, $name, [bool]$open, [bool]$ref = $false) {
-    $r = [ordered]@{ key = $key; name = $name; kind = 'eSpace'; version = '1'; isOpen = $open; isReference = $ref; moduleType = 'Reactive' }
+$queried = @{}     # port offset -> runQuery calls of Orders (scenario traps: the first one fails)
+function Row($key, $tab, $name, [bool]$open, [bool]$ref = $false, [string]$version = '1') {
+    $r = [ordered]@{ key = $key; name = $name; kind = 'eSpace'; version = $version; isOpen = $open; isReference = $ref; moduleType = 'Reactive' }
     if ($tab) { $r.tabId = $tab; $r.isSelected = $false }
     $r
 }
 function OpenRows([int]$mode) {
-    $rows = @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-osui' $null 'OutSystemsUI' $false $true))
+    # Contract 1 lists a loaded reference too; contract 2 one row per open tab (two tabs here, so both list two rows).
+    $rows = if ($mode -eq 0) { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-osui' $null 'OutSystemsUI' $false $true)) }
+            else { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-customers' 't-3' 'Customers' $true)) }
+    if ($Scenario -eq 'traps') {
+        if ($mode -eq 0) { $rows = @((Row 'k-orders-ref' $null 'Orders' $false $true '0')) + $rows }
+        $rows += (Row 'k-locked' 't-4' 'Locked' $true)
+    }
     if ($mode -eq 1 -and $opened['k-shop'] -ge 2) { $rows += (Row 'k-shop' 't-2' 'Shop' $true) }
     if ($mode -eq 0) { foreach ($r in $rows) { $r.Remove('tabId'); $r.Remove('isSelected') } }
+    else { foreach ($r in $rows) { $r.Remove('isReference') } }
     , $rows
 }
 $catalog = @(
@@ -92,7 +106,17 @@ try {
                         'runQuery' {
                             $open = @((OpenRows $mode) | Where-Object { $_.isOpen } | ForEach-Object { $_.name; $_.tabId; $_.key })
                             if ($input.eSpaceName -notin $open) { $result = ToolError "MODULE_NOT_LOADED: No open module matches '$($input.eSpaceName)'."; break }
+                            if ($Scenario -eq 'traps' -and $input.eSpaceName -eq 'Orders' -and 1 -eq ($queried[$mode] = 1 + [int]$queried[$mode])) {
+                                $result = ToolError "OML not found: C:\Users\dev\AppData\Local\Temp\ServiceStudio.MCPServer\r$mode-in.oml"; break
+                            }
                             $result = ToolResult @{ data = @{ Root = @{ Name = $input.eSpaceName } } }
+                        }
+                        'omlPublish' {
+                            $open = @((OpenRows $mode) | Where-Object { $_.isOpen } | ForEach-Object { $_.name })
+                            if ($input.eSpaceName -notin $open) { $result = ToolError "MODULE_NOT_LOADED: No open module matches '$($input.eSpaceName)'."; break }
+                            $result = if ($input.eSpaceName -eq 'Locked') {
+                                ToolResult @{ published = $false; status = 'blocked'; reason = 'Publishing requires a write permission the user has not granted. Ask the user to publish from Service Studio, or to allow automatic merge and publish in the MCP Server dialog.'; messages = @() } }
+                            else { ToolResult @{ published = $true; status = 'success'; reason = ''; messages = @('Uploading', 'Compiling', 'Deploying', 'Done') } }
                         }
                         default { Problem "unexpected tool $tool" }
                     }

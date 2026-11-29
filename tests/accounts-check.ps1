@@ -45,8 +45,7 @@ try {
     $login = '<!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body><form id="f" onsubmit="event.preventDefault(); var u=document.getElementById(''b1-Input_UsernameVal'').value, p=document.getElementById(''b1-Input_PasswordVal'').value; if (p===''' + $secret + ''') { location.href=''/App/Home/?u=''+encodeURIComponent(u); } else { document.getElementById(''err'').textContent=''Invalid login''; }">' +
       '<input id="b1-Input_UsernameVal" type="text"><input id="b1-Input_PasswordVal" type="password"><button type="submit">Login</button><span id="err"></span></form></body></html>'
     $homePage = '<!doctype html><html><head><meta charset="utf-8"><title>Home</title></head><body><h1 id="hi"></h1><script>document.getElementById(''hi'').textContent=''Welcome ''+new URLSearchParams(location.search).get(''u'');</script></body></html>'
-    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
-    $server = Start-Job -ArgumentList $port, $login, $homePage -ScriptBlock {
+    $started = Start-OnFreePorts 'accounts login page' -Start { param($port) Start-Job -ArgumentList $port, $login, $homePage -ScriptBlock {
       param($port, $login, $homePage)
       $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
       while ($l.IsListening) {
@@ -55,8 +54,8 @@ try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($page)
         $c.Response.ContentType = 'text/html; charset=utf-8'; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close()
       }
-    }
-    Start-Sleep -Milliseconds 700
+    } }
+    $port = $started.Port; $server = $started.Handle
     $flow = Join-Path $project 'login.json'
     "{ `"baseUrl`": `"http://127.0.0.1:$port/App/`", `"steps`": [ { `"open`": `"Login/`" }, { `"login`": `"manager`" }, { `"expect`": { `"text`": `"Welcome manager.test`" } } ] }" | Set-Content $flow
     $r = Call 'browser', 'run', $flow, '--no-session', '--out', (Join-Path $project 'out1')

@@ -42,7 +42,7 @@ Symptoms of oml itself (apply, install, publish, LifeTime, fonts and images), th
 | Publish fails with "A concurrent publication was detected" (and the output has a version 0 `warning`) | A copy from `oml server pull` or an `.oap`, not opened from the server. | Close its tab unsaved; open it from the server (`oml studio open <Module> --environment <host>` on Service Studio 11.55.99+, after a yes; else the user's Open from Environment); `oml pull`, apply again, install, publish. |
 | Publish refuses: several open modules with one name | Two environments; Service Studio names modules, not servers. | Close all copies but one. |
 | Flow canvas shows old labels after a merge | The open canvas does not redraw. | Open another element and come back. |
-| Publish status Blocked | Automatic merge and publish approval is missing. | Ask the user to enable automatic merge and publish in the MCP Server approval dialog. |
+| Publish status Blocked (`warning` names it) | Automatic merge and publish approval is missing. | Do not retry. Ask the user to enable automatic merge and publish in the MCP Server approval dialog, or to publish there. |
 | Save passes but publish fails | Compilation and runtime validation are separate. | Fix the typed model or dependency; test in the target environment. |
 
 ## LifeTime

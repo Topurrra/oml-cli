@@ -42,8 +42,7 @@ try {
   Write-Host 'ok   test data module: no entity of its own, wrappers (Get, Update) used, applies cleanly; private or missing wrappers refused'
 
   # 2. A fake API that answers like the module.
-  $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
-  $server = Start-Job -ArgumentList $port -ScriptBlock {
+  $started = Start-OnFreePorts 'test data API' -Start { param($port) Start-Job -ArgumentList $port -ScriptBlock {
     param($port)
     $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     $records = @{}; $next = 100
@@ -69,8 +68,8 @@ try {
       $bytes = [Text.Encoding]::UTF8.GetBytes($body); $c.Response.StatusCode = $status; $c.Response.ContentType = 'application/json'
       $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close()
     }
-  }
-  Start-Sleep -Milliseconds 700
+  } }
+  $port = $started.Port; $server = $started.Handle
   $work = Join-Path $Tmp 'project'; New-Item -ItemType Directory $work | Out-Null
   Push-Location $work
   try {

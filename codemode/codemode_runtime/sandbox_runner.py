@@ -175,9 +175,209 @@ def _jsonable(value, what):
     """Round-trip through JSON so the program holds exactly what the host
     recorded. A replayed pass then sees the same types as the first one."""
     try:
-        return json.loads(json.dumps(value, allow_nan=False))
+        return json.loads(json.dumps(_plain(value), allow_nan=False))
     except (TypeError, ValueError) as exc:
         raise TypeError("%s must be JSON-serializable: %s" % (what, exc))
+
+
+def _plain(value):
+    """``value`` with every number from ``--arg`` as a plain one, so that it
+    leaves the program as JSON exactly as the number would. Nothing is
+    walked when there are none."""
+    if not _arg_values:
+        return value
+    if isinstance(value, ArgInt):
+        return int(value)
+    if isinstance(value, ArgFloat):
+        return float(value)
+    if isinstance(value, dict):
+        return dict((_plain(key), _plain(item)) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+# -- numbers given with --arg, which remember their text -----------------
+
+_arg_notes = []
+_arg_warned = set()
+
+
+class _ArgText(object):
+    """The text side of a number given with ``--arg NAME=VALUE``.
+
+    ``--arg`` reads a value as JSON when it is valid JSON, so ``--arg n=007``
+    gives the number 7. A program written for that is unchanged: the value
+    is a number in arithmetic, ordering, ``range()``, truth, hashing and as a
+    key. A program that expected the text does not go wrong without a word:
+    ``==`` with a ``str``, ``str()``, an f-string, ``len``, indexing,
+    iteration, ``+`` with text and the methods of text use the text as it
+    was typed. The first time the text side changes an answer or makes
+    something work, the program gets a warning for that name.
+    """
+
+    def _arg_init(self, text, name):
+        self._text = text
+        self._name = name
+        _arg_values.append(name)
+
+    def _warn(self, how):
+        name = getattr(self, "_name", "") or "?"
+        if name in _arg_warned:
+            return
+        _arg_warned.add(name)
+        text = getattr(self, "_text", "")
+        read = "the number %r" % (self._number(self),)
+        _arg_notes.append(
+            "args[%r] was given as --arg %s=%s and read as %s; %s, so the text %r was used. "
+            "--arg-text %s=%s gives the text every time."
+            % (name, name, text, read, how, text, name, text)
+        )
+
+    def __str__(self):
+        return self._text
+
+    def __format__(self, spec):
+        if not spec:
+            return self._text
+        return self._number.__format__(self, spec)
+
+    def __eq__(self, other):
+        if isinstance(other, str):
+            equal = self._text == other
+            if equal:
+                self._warn("it was compared with the text %r and found equal" % (other,))
+            return equal
+        return self._number.__eq__(self, other)
+
+    def __ne__(self, other):
+        if isinstance(other, str):
+            return not self.__eq__(other)
+        return self._number.__ne__(self, other)
+
+    def __len__(self):
+        self._warn("len() was taken of it")
+        return len(self._text)
+
+    def __getitem__(self, key):
+        self._warn("it was indexed or sliced")
+        return self._text[key]
+
+    def __iter__(self):
+        self._warn("it was looped over")
+        return iter(self._text)
+
+    def __contains__(self, item):
+        self._warn("'in' looked inside it")
+        return item in self._text
+
+    def __add__(self, other):
+        if isinstance(other, str):
+            self._warn("text was added to it")
+            return self._text + other
+        return self._number.__add__(self, other)
+
+    def __radd__(self, other):
+        if isinstance(other, str):
+            self._warn("it was added to text")
+            return other + self._text
+        return self._number.__radd__(self, other)
+
+    def __getattr__(self, attr):
+        # Only for a name the number does not have: .split, .strip, .lower...
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        try:
+            found = getattr(self.__dict__["_text"], attr)
+        except (KeyError, AttributeError):
+            raise AttributeError("%r object has no attribute %r" % (type(self).__name__, attr))
+        self._warn("its .%s was used" % attr)
+        return found
+
+
+class ArgInt(_ArgText, int):
+    """A whole number given with ``--arg``, which remembers its text."""
+
+    _number = int
+
+    def __new__(cls, value=0, text="", name=""):
+        self = int.__new__(cls, value)
+        self._arg_init(text or int.__repr__(self), name)
+        return self
+
+    __hash__ = int.__hash__
+    __bool__ = int.__bool__
+
+
+class ArgFloat(_ArgText, float):
+    """A number with a fraction or an exponent given with ``--arg``, which
+    remembers its text."""
+
+    _number = float
+
+    def __new__(cls, value=0.0, text="", name=""):
+        self = float.__new__(cls, value)
+        self._arg_init(text or float.__repr__(self), name)
+        return self
+
+    __hash__ = float.__hash__
+    __bool__ = float.__bool__
+
+
+_arg_values = []  # names of the values made above; empty: nothing to convert
+
+
+def _read_as_nothing_note(name, text, value):
+    """``true``, ``false`` and ``null`` from ``--arg`` stay real ``True``,
+    ``False`` and ``None`` (a bool cannot be subclassed), so a program that
+    expected the text is told, every run."""
+    read = "nothing (None)" if value is None else "the boolean %r" % (value,)
+    return (
+        "args[%r] was given as --arg %s=%s and read as %s, so a comparison with the text (args[%r] == %r) is not "
+        "true. Pass --arg-text %s=%s for the text, or --arg-json %s=%s for the %s without this note."
+        % (name, name, text, read, name, text, name, text, name, text, "value" if value is None else "boolean")
+    )
+
+
+def _program_args(values, typed_text):
+    """The ``args`` the program sees. ``typed_text`` maps a name given with
+    ``--arg`` and read as a number, true, false or null to its text as
+    typed. A number remembers it; true, false and null stay what they are,
+    with a note. An execution from before has none."""
+    out = dict(values or {})
+    for name, text in (typed_text.items() if isinstance(typed_text, dict) else []):
+        value = out.get(name)
+        if not isinstance(text, str) or name not in out:
+            continue
+        if value is None or isinstance(value, bool):
+            _arg_notes.append(_read_as_nothing_note(name, text, value))
+        elif isinstance(value, int):
+            out[name] = ArgInt(value, text, name)
+        elif isinstance(value, float):
+            out[name] = ArgFloat(value, text, name)
+    return out
+
+
+_given_args = {}  # the args the program was started with
+
+_NOT_TEXT = re.compile(r"the JSON object must be str, bytes or bytearray, not (\w+)")
+
+
+def _json_twice_hint(message, given):
+    """``json.loads(args["x"])`` on a value that ``--arg`` already read as
+    JSON: say so. Only for that message, and only when the program was
+    given a value of that type."""
+    found = _NOT_TEXT.search(message)
+    if not found or not isinstance(given, dict):
+        return ""
+    kind = found.group(1)
+    names = sorted(name for name, value in given.items() if not isinstance(value, str) and type(value).__name__ == kind)
+    if not names:
+        return ""
+    return (
+        "args[%r] is already read: a value given with --arg that is valid JSON arrives as the value (a list, an "
+        "object, a number), not as text. Use it as it is, or pass --arg-text %s=... to get the text." % (names[0], names[0])
+    )
 
 
 # -- tool calls -----------------------------------------------------------
@@ -597,44 +797,141 @@ def shape(value, depth=3, keys=12):
 # -- running the program --------------------------------------------------
 
 
-def _lost_value(tree):
-    """True when the program ends with a block (if, for, try, with) whose own
-    last statement is a bare value. That value is not the result, and a
-    program written that way expected it to be."""
-    if not tree.body:
-        return False
-    last = tree.body[-1]
-    if not isinstance(last, (ast.If, ast.For, ast.While, ast.With, ast.Try)):
+# The result of a program is the value of its last expression: at the top
+# level, or at the end of the branch of a trailing if, with or try that ran.
+# A top-level ``return VALUE`` ends the program with that value. Python
+# refuses ``return`` outside a function, so the tree is rewritten before it
+# is compiled: the return becomes a raise of _Return, and the last
+# expression of each branch an assignment to a private name.
+
+_RETURN_NAME = "__codemode_return"  # names start with _: never among the kept variables
+_VALUE_NAME = "__codemode_value"
+_VALUE_BLOCKS = (ast.If, ast.With, ast.Try) + ((ast.TryStar,) if hasattr(ast, "TryStar") else ())
+_LOOPS = (ast.For, ast.While)
+
+
+class _Return(BaseException):
+    """A top-level ``return``. Not an Exception, so that ``except Exception``
+    in the program does not stop it; ``finally`` blocks run on its way out."""
+
+    def __init__(self, value=None):
+        BaseException.__init__(self)
+        self.value = value
+
+
+class _TopLevelReturns(ast.NodeTransformer):
+    """``return X`` in top-level code becomes ``raise __codemode_return(X)``.
+    A function, a lambda or a class keeps its own returns."""
+
+    def _leave(self, node):
+        return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_ClassDef = _leave
+
+    def visit_Try(self, node):
+        # A bare except or except BaseException would catch the return; a
+        # first handler that raises it again keeps it from every handler of
+        # the program. (try/except* is left alone: it cannot be done there.)
+        self.generic_visit(node)
+        if node.handlers:
+            again = ast.ExceptHandler(type=ast.Name(id=_RETURN_NAME, ctx=ast.Load()), name=None,
+                                      body=[ast.Raise(exc=None, cause=None)])
+            node.handlers.insert(0, ast.copy_location(again, node.handlers[0]))
+        return node
+
+    def visit_Return(self, node):
+        call = ast.Call(func=ast.Name(id=_RETURN_NAME, ctx=ast.Load()), args=[node.value] if node.value is not None else [],
+                        keywords=[])
+        return ast.copy_location(ast.Raise(exc=call, cause=None), node)
+
+
+def _branches(node):
+    """The blocks of a trailing if, with or try whose value is the result:
+    the one that ran last. In a try with an else, that is the else."""
+    if isinstance(node, ast.If):
+        return [node.body, node.orelse] if node.orelse else [node.body]
+    if isinstance(node, ast.With):
+        return [node.body]
+    handlers = [handler.body for handler in node.handlers]
+    return [node.orelse] + handlers if node.orelse else [node.body] + handlers
+
+
+def _keep_branch_values(node):
+    """Rewrite a trailing block so the branch that runs stores its value."""
+    for block in _branches(node):
+        last = block[-1]
+        if isinstance(last, ast.Expr):
+            store = ast.Assign(targets=[ast.Name(id=_VALUE_NAME, ctx=ast.Store())], value=last.value)
+            block[-1] = ast.copy_location(store, last)
+        elif isinstance(last, _VALUE_BLOCKS):
+            _keep_branch_values(last)
+        else:  # a branch that ends in something else gives null
+            store = ast.Assign(targets=[ast.Name(id=_VALUE_NAME, ctx=ast.Store())], value=ast.Constant(value=None))
+            block.append(ast.copy_location(store, last))
+
+
+def _rewrite(tree):
+    """Make ``tree`` compile with its top-level returns, and keep the value
+    of a trailing block. Returns the trailing expression statement, taken
+    out of the tree, or None."""
+    _TopLevelReturns().visit(tree)
+    last = None
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = tree.body.pop()
+    elif tree.body and isinstance(tree.body[-1], _VALUE_BLOCKS):
+        _keep_branch_values(tree.body[-1])
+    ast.fix_missing_locations(tree)
+    return last
+
+
+def _ends_in_value(block):
+    # A call is there for its effect (print, a tool call); a name, a dict or
+    # a sum is there to be the result.
+    return bool(block) and isinstance(block[-1], ast.Expr) and not isinstance(block[-1].value, ast.Call)
+
+
+def _lost_in(node):
+    if isinstance(node, _LOOPS):
+        return _ends_in_value(node.body) or _ends_in_value(node.orelse)
+    if not isinstance(node, _VALUE_BLOCKS):
         return False  # a def or a class ends in a body too, and nobody expects its value
-    blocks = []
-    for field in ("body", "orelse", "finalbody"):
-        blocks.append(getattr(last, field, None))
-    for handler in getattr(last, "handlers", None) or []:
-        blocks.append(handler.body)
-    for block in blocks:
-        if isinstance(block, list) and block and isinstance(block[-1], ast.Expr):
-            # A call is there for its effect (print, a tool call); a name, a
-            # dict or a sum is there to be the result.
-            if not isinstance(block[-1].value, ast.Call):
-                return True
-    return False
+    kept = _branches(node)
+    blocks = [node.body, getattr(node, "orelse", None) or [], getattr(node, "finalbody", None) or []]
+    blocks += [handler.body for handler in getattr(node, "handlers", None) or []]
+    if any(_ends_in_value(block) for block in blocks if not any(block is other for other in kept)):
+        return True  # a value in a finally block, or in a try body that has an else
+    return any(block and _lost_in(block[-1]) for block in kept)
+
+
+def _lost_value(tree):
+    """True when the program ends with a block whose value is not the
+    result: a loop, or a finally block, whose own last statement is a bare
+    value. A program written that way expected it to be the result."""
+    return bool(tree.body) and _lost_in(tree.body[-1])
 
 
 def _exec_block(code, namespace, filename, notes=None):
-    """Run a block; the value of a trailing expression is the result."""
+    """Run a block. The result is the value of a trailing expression, or of
+    the branch of a trailing if, with or try that ran, or of a top-level
+    ``return``."""
     linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
     tree = ast.parse(code, filename, "exec")
-    if tree.body and isinstance(tree.body[-1], ast.Expr):
-        last = tree.body.pop()
-        exec(compile(tree, filename, "exec"), namespace)
-        return eval(compile(ast.Expression(last.value), filename, "eval"), namespace)
     if notes is not None and _lost_value(tree):
         notes.append(
-            "The result is null: the program ends with a block (if, for, try, with), and a value inside a "
-            "block is not the result. Assign it to a name and end the program with that name on its own line."
+            "The result is null: the program ends with a block whose value is not the result. A value at the end "
+            "of a loop (for, while), of a finally block, or of a try body that has an else, does not count. Assign "
+            "it to a name and end the program with that name on its own line, or write return VALUE."
         )
-    exec(compile(tree, filename, "exec"), namespace)
-    return None
+    last = _rewrite(tree)
+    namespace[_RETURN_NAME] = _Return
+    namespace[_VALUE_NAME] = None
+    try:
+        exec(compile(tree, filename, "exec"), namespace)
+        if last is not None:
+            return eval(compile(ast.Expression(last.value), filename, "eval"), namespace)
+        return namespace.get(_VALUE_NAME)
+    except _Return as done:
+        return done.value
 
 
 _api = {}
@@ -650,6 +947,9 @@ def run(name, **args):
     reply = _channel.request({"op": "snippet", "name": str(name)})
     namespace = dict(_api)
     namespace["args"] = _jsonable(args, "snippet arguments")
+    for key, value in args.items():
+        if isinstance(value, _ArgText):  # a number from --arg keeps its text
+            namespace["args"][key] = value
     return _exec_block(reply["value"]["code"], namespace, "<snippet:%s>" % name)
 
 
@@ -712,7 +1012,7 @@ def _encode_result(value):
     """(json value, was_repr). A value JSON cannot hold comes back as its
     repr, flagged, rather than failing a program that already did its work."""
     try:
-        return json.loads(json.dumps(value, default=_result_default, allow_nan=False)), False
+        return json.loads(json.dumps(_plain(value), default=_result_default, allow_nan=False)), False
     except (TypeError, ValueError):
         text = repr(value)
         if len(text) > _REPR_CAP:
@@ -748,7 +1048,7 @@ def _snapshot(namespace, initial, budget):
         if isinstance(value, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)):
             continue
         try:
-            encoded[name] = json.dumps(value, default=_result_default, allow_nan=False)
+            encoded[name] = json.dumps(_plain(value), default=_result_default, allow_nan=False)
         except (TypeError, ValueError, RecursionError):
             continue
     kept = {}
@@ -770,7 +1070,11 @@ _SHELL_HINT = (
     "with -f, or pass it to the execute tool, where no shell is involved."
 )
 _SYNTAX_HINTS = (
-    ("'return' outside function", "End the program with an expression; its value is the result."),
+    # A top-level return works in a program (see _rewrite). This is one in a
+    # class body, or in a helper module, where Python does not allow it.
+    ("'return' outside function", "In a class body or a helper module, Python allows return only inside a function: "
+                                  "move it into one. In the program itself, return VALUE at the top level ends the "
+                                  "program with that value, and so does ending it with an expression."),
     ("'await' outside", "Calls are synchronous here: remove 'await'. Use parallel([...]) to run calls at the same time."),
     ("unterminated string literal", _SHELL_HINT),
     ("EOL while scanning string literal", _SHELL_HINT),
@@ -815,7 +1119,7 @@ def _describe_error(exc):
             if needle in (exc.msg or ""):
                 hint = text
     elif isinstance(exc, SystemExit):
-        hint = "Do not call exit(); end the program with an expression."
+        hint = "Do not call exit(); end the program with an expression, or with return VALUE."
     elif isinstance(exc, ToolError):
         kind = exc.kind
         message = exc.message
@@ -826,6 +1130,8 @@ def _describe_error(exc):
         hint = _SHAPE_HINT
     elif isinstance(exc, (FileNotFoundError, NotADirectoryError)):
         hint = _relative_path_hint(exc)
+    if isinstance(exc, TypeError) and _json_twice_hint(message, _given_args):
+        hint = _json_twice_hint(message, _given_args)
     frames =[f for f in traceback.extract_tb(exc.__traceback__) if f.filename != _RUNNER_FILE]
     if isinstance(exc, SyntaxError) and str(exc.filename or "").startswith("<"):
         # The program itself did not parse. The frames are the parser's, not
@@ -850,7 +1156,9 @@ def _check(code):
     list, the way ``parallel`` takes them.
     """
     tree = ast.parse(code, "<code>", "exec")
-    compile(tree, "<code>", "exec")
+    rewritten = ast.parse(code, "<code>", "exec")
+    last = _rewrite(rewritten)  # as it is run: a top-level return compiles
+    compile(rewritten, "<code>", "exec")
     calls = []
     maybe = []
     for node in ast.walk(tree):
@@ -868,7 +1176,11 @@ def _check(code):
     return {
         "calls": sorted(set(calls)),
         "maybe": sorted(set(maybe) - set(calls)),
-        "endsWithExpression": bool(tree.body) and isinstance(tree.body[-1], ast.Expr),
+        # The program gives a value: a trailing expression, a trailing if,
+        # with or try, or a return at the top level.
+        "endsWithExpression": last is not None or (bool(tree.body) and isinstance(tree.body[-1], _VALUE_BLOCKS))
+        or any(isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and isinstance(node.exc.func, ast.Name)
+               and node.exc.func.id == _RETURN_NAME for node in ast.walk(rewritten)),
         "lostValue": _lost_value(tree),
     }
 
@@ -900,7 +1212,7 @@ def _main():
         "summarize": summarize,
         "shape": shape,
         "state": job.get("state") or {},
-        "args": job.get("args") or {},
+        "args": _program_args(job.get("args"), job.get("args_text")),
         # The project's folder, as text. The program itself runs in an empty
         # folder, so this is how it names a file of the project.
         "project_root": str(job.get("project_root") or ""),
@@ -908,6 +1220,7 @@ def _main():
         "ToolError": ToolError,
     }
     sys.modules["helpers"] = namespace["helpers"]  # so that "from helpers import name" works
+    _given_args.update(namespace["args"])
     _api.update(namespace)
     initial = dict(namespace)
     notes = []
@@ -923,7 +1236,7 @@ def _main():
                 "result": result,
                 "result_repr": was_repr,
                 "state": _encode_state(namespace.get("state")),
-                "notes": notes if result is None else [],
+                "notes": (notes if result is None else []) + _arg_notes,
             }
     except BaseException as exc:  # SystemExit and KeyboardInterrupt are outcomes too
         frame = {"op": "done", "ok": False, "error": _describe_error(exc)}

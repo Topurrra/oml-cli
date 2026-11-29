@@ -1,0 +1,43 @@
+# PromptAfterUpdate
+
+After you update oml, give your agent the prompt below once in each project. It learns what is new and saves it, so
+later sessions use it without reading the whole command reference. Each version has its own section, newest first; the
+agent reads only the sections newer than the version it used before. Copy everything below the line into your agent.
+
+---
+
+oml was updated. Do not change any module in this session.
+
+1. Run `oml version`. Then find which oml versions this project already learned, in one `oml code` program:
+   `return sorted({r["text"].split(":")[0] for r in helpers.oml.read("memory", "list", "--kind", "fact", "--top", "200").get("records", []) if r.get("text", "").startswith("oml 2.")})`
+   (each saved note starts with `oml <version>:`).
+   Read only the sections below for newer versions, up to the installed one.
+2. For each new command in those sections, run its `--help` once.
+3. Save each "Note" line of those sections twice, in one `oml code` program (write it in `.oml/code/oml-update.py`):
+   - in the project's oml memory: `helpers.oml.write("memory", "add", "<note>", "--kind", "fact", "--tags", "oml-update,<version>")`
+     for each note, where `<note>` is the text after "Note: " (it starts with `oml <version>:`);
+   - in your own memory too, if your tool keeps one.
+4. Tell me in five lines or fewer what is new and when you will use it.
+
+## 2.2.2
+
+- Note: oml 2.2.2: `oml tidy <module.oml> <staged.oml> [--flows A*,B]` redraws flows in the developers' style with no
+  spec file. Use it when the user asks to clean or beautify flows. It replaces the drawing of the flows it names. Review,
+  then install.
+- Note: oml 2.2.2: edits keep the developer's drawing. New nodes take the place of the statement after them; only the
+  rows below move. New flows and `oml tidy` are drawn whole, the same way every time. A Switch of 3 or more cases is a
+  fan in a loop, a comb when each case ends in an End.
+- Note: oml 2.2.2: `oml doc read <file>` turns a requirement document into Markdown (.docx, .doc, .xlsx, .xls, .xlsb,
+  .odt, .ods, .rtf, .epub, .csv, .pptx). PDF and .ppt fail with "unsupported". Add `--out <file.md>` for the whole text
+  of a long document.
+- Note: oml 2.2.2: `oml doc --search "<words>" --in <folder>` also searches the documents in the folder, not only .md
+  files.
+- Note: oml 2.2.2: `oml code` programs may end with `return value`; helpers take the command as separate arguments or as
+  one list; a value inside a program may be up to 64 MB. `--arg n=40` is a number; use `--arg-text` to keep text.
+- Note: oml 2.2.2: `oml spec check` without `--module` now catches a wrong output name (`GetOrder` gives `Record`), an
+  assignment to a call's output, and list or record literals (`[1, 2]`, `{...}`) that Service Studio refuses. Run it with
+  `--module <source.oml>` to also see the warnings apply would report.
+- Note: oml 2.2.2: an Excel To Record List node's records are the node's own name: For Each over `Parse`, then
+  `Parse.Current.<Column>`. There is no `.Result`.
+- Note: oml 2.2.2: a block instance's input is set with `setArgs` by its name, never `set` on `Argument[n]`. After a
+  delete or insert in one spec, later widget paths may have moved: write them as the module is then.

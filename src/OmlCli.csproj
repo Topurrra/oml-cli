@@ -9,11 +9,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
+    <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
+    <ProjectReference Include="OmlDoc\OmlDoc.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- No model types: the launcher uses it to check the input of a check with a team before it downloads anything. -->
@@ -22,6 +24,8 @@
     <Compile Include="Core\CliUsage.cs" Link="CliUsage.cs" />
     <!-- No model types: `oml spec check` resolves {"file": ...} spec values as apply does. -->
     <Compile Include="Core\SpecFiles.cs" Link="SpecFiles.cs" />
+    <!-- No model types: the next steps that follow the project profile, for lifetime's next step. -->
+    <Compile Include="Core\ProfileSteps.cs" Link="ProfileSteps.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- `oml spec` prints sections of spec.md; embedding it keeps it working from a release zip. -->

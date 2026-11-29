@@ -180,7 +180,8 @@ Each item has an ID that the tests quote.
   outcome shows shapes, never the values.
 - **H9** The program ends with a block whose last statement is a bare value.
   The null result must come with a warning; a block that ends in a call must
-  not warn.
+  not warn. Since H19 such a block is a loop or a `finally`: an `if`,
+  `with` or `try` gives the value of its branch.
 - **H10** A string literal was broken by a shell (a real line break inside
   the quotes), or a Windows path started a `\U` escape. The error must say
   what probably happened and what to do.
@@ -216,6 +217,67 @@ Each item has an ID that the tests quote.
   request (`search --full`) the listing must carry whole descriptions, with
   the same limit and the same marker as `describe`; without the request it
   must stay as short as it was.
+- **H20** A program gets an error with no hint: a tool name that does not
+  exist (the close names are only inside the message), or a tool that
+  refused its arguments or reported a failure with nothing to act on. The
+  program (and the agent behind it) follows a hint when there is one. An
+  unknown tool must carry the close names in the hint, with the message as
+  it was; a failed call with no hint of its own must get one that gives the
+  tool's signature and says that `describe()` shows the schema. A failure
+  that has a hint keeps it, and a policy denial or a timeout gets nothing
+  added.
+- **H21** Most tools publish no result schema, and a program guesses the
+  names in a result and loses the run. After a call of such a tool succeeds,
+  `describe()` must show the shape of its last result, as keys and types
+  only, with a note that it was seen in an earlier call and is not a
+  promise. The shape is taken after credentials were removed, holds no
+  content, stays small however big the result was, and one tool's shape never
+  replaces another's. A tool that has an `outputSchema` shows its schema and
+  no shape; a tool that never ran shows neither. A cache folder that cannot
+  be written must not fail the call. A paused program that is resumed must
+  get the answers it got on its first pass, also when a call in between
+  changed the remembered shape: `describe()` is read from the log, and
+  `verify` must still hold. Forgetting the cached tool lists
+  (`doctor --refresh`) must forget the shapes too.
+- **H17** A value given with `--arg` looks like JSON (`1`, `false`, `1.10`,
+  `[..]`) and is read as JSON. A program that expected the text
+  (`args['dry'] == '1'`, `f"v{args['v']}"`, `args['tag'].startswith(..)`,
+  `json.loads(args['l'])`) went wrong, `== '1'` silently. Making `--arg`
+  text instead changes old programs silently the other way (`n * 2` gives
+  `'33'`, a loop runs over characters, a tool gets `"3"`), so `--arg` stays
+  JSON. A number from `--arg` must stay that number in every numeric use
+  (arithmetic, order, `range`, truth, hash, a key, a tool argument, state,
+  the result), and keep the text as typed for every use of text: `==` with
+  text, `str`, an f-string, `len`, an index, a loop, `+` with text, a method
+  of text. The first time the text side gives an answer a number would
+  not, the program gets one warning for that name that names `--arg-text`.
+  `true`, `false` and `null` must stay the real `True`, `False` and `None`
+  (`is False`, `isinstance(.., bool)`, `shape()`): a bool cannot be
+  subclassed, and compatibility wins. Read from `--arg` they come with a
+  note, every run, that `== "false"` is not true and how to say which is
+  meant; from `--arg-json` they do not. Lists, objects and text are what
+  they were. `json.loads` on a value already read fails with
+  a hint, and only that failure. `--arg-text` always gives text, and
+  `--arg-json` refuses JSON that does not parse. The text is recorded next
+  to the typed `args` (`args_text`), so a resumed, verified, reused or
+  detached execution sees the same values; an execution recorded before the
+  field resumes as it did.
+- **H18** `return` at the top level of a program. `compile` refuses it, so
+  the agent's natural way to end early was a SyntaxError. It must end the
+  program with its value (bare `return`: null) from any depth of top-level
+  code (inside `if`, `for`, `with`, `try`), run the `finally` blocks on its
+  way out, not be caught by any handler of the program (`except Exception`,
+  `except BaseException`, a bare `except`), leave a `return` inside a
+  function alone, and pass `run --check`. The names it uses inside must not
+  show among the variables of a failed program. A `with` block is left the
+  way an exception leaves it: `__exit__` is told of an exception, and one
+  that swallows every exception would swallow the return.
+- **H19** The program ends with an `if`, `with` or `try` whose branch ends
+  in a value. The result must be the value of the branch that ran (null for
+  a branch that ends in something else, or when no branch ran), also for
+  such a block nested in one, and a replayed pass must give the same. A
+  program that ends in a loop, or with a value in a `finally` block, still
+  gets null, with the warning of H9.
 
 ## Calls: time limits, queues, large results, reuse (`engine.py`, `config.py`)
 
@@ -290,6 +352,33 @@ Each item has an ID that the tests quote.
   no init process this lasts as long as the container). It still has an id
   and still accepts a signal. It must count as gone, or a lock it held
   would be held for ever. Found on Linux, in a container.
+- **R12** A program runs for ten minutes, and the caller's shell cuts every
+  command at about two. `wait ID --until-done` has no time limit of its own,
+  so the caller can run it as one background command; while it waits it must
+  say that it is alive (one short line on stderr every `--every` seconds:
+  how long, how many calls are done, the call in flight), and stdout stays
+  what `wait` prints, once, at the end. Ctrl-C leaves the execution running.
+  A plain `wait` that runs out of time must name `--until-done` in its hint,
+  or the caller writes a loop.
+- **R13** `wait` is asked for one part of the outcome, or for several
+  (`--select a --select b`, or `a,b`). One path keeps the shape it has on
+  `get` (`select`, `value`); several give `select` as a list and `values` by
+  path. A run started with `--detach` and `--select` has nothing to select
+  yet; the outcome must say so and name the command that will work. A key
+  of a result may itself hold a comma: a path that names such a key must
+  still name it, as it did before a comma could separate paths.
+- **R14** `get --select` on an execution that is still running. What exists
+  (the output so far, progress, the calls, the arguments, the code) is
+  returned. What does not exist yet (`result`, `variables`) must not look
+  like an empty value or a wrong path, and must not be an error either,
+  because callers poll with it: the answer is the running outcome (no
+  `select`, the usual exit code), with a hint in front that says when it will
+  exist and what to read meanwhile.
+- **R15** A program keeps a flag in `state`; a later run finds it set,
+  calls no tool and returns the old result at once, which looks like a
+  success. When a program completes with no tool call although `state` was
+  not empty when it started, the outcome says so. It must not say it when a
+  tool was called, nor when `state` was empty.
 
 ## MCP servers as they really are (`connectors/`, `catalog.py`)
 
@@ -337,8 +426,14 @@ Each item has an ID that the tests quote.
 - **M15** A command is run from a folder below the project root, with no
   `--config`. The config must be found above, and the servers' relative
   paths and the data directory must then be read from the root. With
-  `--config` they are read from the current directory, as they always were.
-  The search must stop at the repository root and at the home folder.
+  `--config` (or `CODEMODE_CONFIG`) a relative path is read from the current
+  directory first, as it always was, and from the folder of the config when it
+  is not found there: a server's `cwd` and the file parts of its command, a
+  `commands` connector's `cwd`, an OpenAPI `spec` file, the helpers folder and
+  a guidance file; one that is in both places is read from the current
+  folder. A file that is in neither place must be reported with both folders
+  it looked in. The search must stop at the repository root and at the home
+  folder.
 - **M16** In a process that serves many executions, a server's script is
   edited between two of them. The second must talk to the new code.
 - **M17** A stdio server needs variables of the host that the base list
@@ -358,6 +453,82 @@ Each item has an ID that the tests quote.
   must be left out whatever else matches it, a variable of the base list
   included; `["*", "!NAME"]` is everything but that one; the order of the
   entries must not matter; `!` with nothing after it is a config error.
+- **M20** A stdio server answers one request at a time, and a long call (a
+  build, a test suite) holds it for minutes while reads and commits wait.
+  With `processes` above 1 a short call must run on another copy while the
+  long one runs, measured by what the servers record, not by the clock of
+  the caller; without the setting the same two calls must not overlap.
+  Copies start only when every copy started so far is busy: looking up the
+  tools (`doctor`, `init`, a search) starts one. N calls plus one: the last
+  waits for a free copy, and its time limit starts when it gets one;
+  `max_concurrency` set too is the smaller of the two. A copy that crashes
+  mid-call while another is busy fails that call only: the other call keeps
+  its result and the next call to the crashed copy starts it again. A
+  credential echoed back by the second copy is removed like one from the
+  first. When the gateway gives up on a call, the cancel must reach the copy
+  that has it. After the run no copy may be left running. A value of
+  `processes` that is not a whole number from 1 to 8 is a config error.
+  The gateway frees a call's place when it gives up on it, while its copy
+  may still be busy: a later call then passes the queue and finds no free
+  copy. It must not wait for ever and start once nobody wants it (in
+  `serve`, after its execution has ended): it waits as long as its own time
+  limit, then fails as a timeout that says no copy was free and that it
+  never started, and the tool never runs. A copy whose last call timed out
+  may still be at work on it (with the default `on_abandon`, a server that
+  ignores the cancel goes on): the next call must go to another idle copy
+  or a new one, measured by which server recorded it and when, and only
+  when there is neither to that copy; once a call on it gets an answer it
+  is trusted again.
+- **M21** Some tools of a server must never overlap (two builds in one
+  folder), while the others may. `serial` names them by glob, under either
+  spelling of the name (the program's or the server's own). Two calls of
+  tools it names must not overlap, measured by the server, even when there
+  are free copies; a call waiting for its turn holds no place in the
+  connector's queue, so the connector's other tools pass meanwhile; its
+  time limit starts when it starts; a program that runs out of time while
+  one waits is told it never started and why. A pattern that is not a
+  non-empty string is a config error. The gateway gives up on a serial call
+  that is still running (the tool ignores its time limit): its turn must
+  last until the connector's call has returned, or the next serial call
+  starts beside it, measured by what the tool saw running when it started.
+  A serial call given up on while it still waits for its turn, or for its
+  place in the queue, must not keep the turn; on every path the turn is
+  given back once. What it does not promise, and must say: the lock is one
+  per connector in one process, so it holds within one execution (and one
+  `serve` process), not between two separate runs; and a server that goes
+  on working after its call timed out is only known to have stopped with
+  `on_abandon: "restart"`.
+- **M22** The pure parts: which copy takes a call (the first idle one in
+  order whose last call did not time out, then a new one while there are
+  fewer than N, then an idle one whose last call timed out, else wait); how many
+  calls of a connector may run at once (`max_concurrency`, `processes`,
+  both, neither); whether a tool is named by `serial` (either spelling,
+  globs, an empty list).
+- **M23** The gateway gives up on a call (its time limit, a cancelled
+  execution) and the server ignores "cancelled": it keeps working, and a
+  server that takes one request at a time makes the next caller wait behind
+  work nobody wants. With `"on_abandon": "restart"` the server gets a short
+  grace time to end the call; then it must be stopped with everything it
+  started, the abandoned call's error must say so, and the next call must
+  reach a new server, not queue behind the old one. Without the setting,
+  nothing changes: the server is told and kept. Any other value is a config
+  error. In a process that serves several executions, each has a step 3:
+  cancelling step 3 of one execution must find that execution's request
+  and no other, or "restart" would stop a server that is busy for another
+  execution. The watch may only ever stop the server process the request
+  was sent to.
+- **M24** A server starts a build through a wrapper that exits at once.
+  Stopping the server must stop the build too, although its parent is gone:
+  on Windows, `taskkill /T` follows parent ids and does not reach it, so
+  each server is put in a job object of its own. A server already in a job
+  that allows no nesting is left as it was. The other side must hold too:
+  a server that exits by itself (politely, at the end of a run) leaves what
+  it started running, an app a tool opened for the user, say, on Windows as
+  on POSIX. The job is ended only where the server is stopped, never when
+  the runtime exits, and its handle is let go once the server is gone.
+  Stopping a server (a watch thread) and closing it may happen at once:
+  exactly one of them may close the handle, since a handle closed twice
+  may close an unrelated one that got the same number.
 
 ## A project's commands as tools (`connectors/commands.py`)
 
@@ -388,6 +559,69 @@ Each item has an ID that the tests quote.
 - **K10** The output of a command holds a credential from the connector's
   environment. It must not reach the program.
 
+## An HTTP API as tools (`connectors/openapi.py`)
+
+- **A1** A policy rule is written over tool names, and for an HTTP API the
+  thing to decide on is the method. The name of every tool must start with
+  its method (`get_`, `post_`, `delete_`), so `api.get_*` is every GET and
+  nothing else. Two routes whose names come out the same (`/a-b`, `/a_b`)
+  must both be callable and each must reach its own route; the root path
+  must have a name.
+- **A2** A document is written by somebody else: a parameter given once for
+  a path and again for one operation (the operation's wins); a parameter, a
+  body or a schema that is a `$ref`; a schema that refers to itself; a
+  reference into another file. Each must give a tool that can be listed and
+  called, and a schema that ends. A body whose references reach hundreds of
+  schemas must stay under a size, and say which schemas are not shown.
+- **A3** A path value that would change the route: `a/b`, `x?y=1`, `#`, a
+  space, `..`, `.`, an empty text. It must reach the API as one segment, or
+  be refused before anything is sent: a rule that allows one route must not
+  let a value reach another.
+- **A4** Query values: a list (repeated, or joined when the document says
+  so), a boolean, an object, a value with `&` and `=` in it. A query value
+  the config sets for every request (an API key) must not be a parameter,
+  and a caller must not be able to replace it.
+- **A5** Headers. A header the document declares is sent. `Authorization`,
+  `Accept`, `Content-Type` and every header the config sets are not
+  parameters: a program must not be able to replace the credential. A value
+  with a line break in it is refused.
+- **A6** Bodies: JSON, a form, plain text. A body the connector cannot send
+  (multipart, bytes): the tool must say so in its description, and a call
+  must fail before anything is sent. A required body that is missing.
+- **A7** An argument the tool does not take, or a required one that is
+  missing. It must fail before anything is sent and list the parameters.
+- **A8** Answers: JSON; none (204); text; bytes that are not text (described,
+  not returned); an answer larger than the limit (the call fails and says
+  the size; memory stays bounded however much the API sends).
+- **A9** The API answers with an error status. The program must get the
+  status, the route and the start of the body, marked when it was cut; 401
+  and 403 must say how to set a header; an error or a timeout after a write
+  must say that the write may have happened.
+- **A10** The API answers with a redirect. It must not be followed: the
+  headers hold the credential, and the address comes from an answer. The
+  failure must name the address.
+- **A11** Where requests go. `base_url` in the config wins. Otherwise the
+  first server of the document, with its variables filled in; a relative
+  one is read from the address the document came from. A document in a file
+  that names no full address must be an error that names `base_url`. A
+  document fetched from one host that names another host for the API must
+  be refused until the config names that host: requests carry the
+  credential. A path that does not start with a slash is not an operation
+  (joined to the address it could name another host). The connector's
+  headers must not be sent with the request for the document itself.
+- **A12** The document cannot be used: the file is not there; it is YAML;
+  it is Swagger 2.0; it has no paths; the address answers with an error.
+  Each must be a failure of that one namespace that says what to do, and
+  the other namespaces must keep working. A config that names no document,
+  or writes a user name or a password into an address (an address is quoted
+  in messages), is a config error.
+- **A13** The API echoes the credential back, from a header or from a query
+  value of the config. It must not reach the program.
+- **A14** The tool list is cached on disk. Editing the document's file must
+  drop the cached list at once.
+- **A15** A program reads, then writes. The write is asked about, and after
+  approval the read must not be sent to the API a second time.
+
 ## Project helpers (`helpers.py`, `sandbox_runner.py`, `runtime.py`)
 
 - **P1** A helper calls a tool the policy denies, or one it asks about. The
@@ -406,6 +640,13 @@ Each item has an ID that the tests quote.
 - **P6** `search()` and `describe()` list helper functions with their
   parameters and the first line of their docstring. They are read, never
   run, on the host.
+- **P8** A project has helpers and its agents write the same thing again as
+  a script, because nothing told them. The instructions for the agents
+  must list the helper functions, with their parameters and the first line
+  of their docstrings, before the project's own text. With no helpers the
+  block is as it was; a long list stops and says how many more there are; a
+  helper file that does not parse, or a folder that is not there, must not
+  cost the agent its instructions.
 - **P7** A program asks for a helper module that does not exist. The error
   lists the ones that do.
 
@@ -510,6 +751,15 @@ Each item has an ID that the tests quote.
   command (`mytool code serve`): `init` must leave it out as it does under
   its own name, wherever the command is installed and whatever its
   extension, or a program could reach the runtime through itself.
+- **E9** The caller has the name or the path of the log file, not the id
+  (`ls .codemode/executions` shows `ex_X.jsonl`). Everywhere an execution is
+  named, `ex_X.jsonl` and a path ending in it, with either kind of slash,
+  must mean `ex_X`. Anything else that does not match keeps the same error.
+- **E10** The console or the pipe has a legacy code page (`PYTHONIOENCODING=cp1252`)
+  and a result, a log, an argument or an error message holds text that code
+  page cannot encode (Georgian, for one). No command may fail on it, whether
+  it prints JSON or text, a whole outcome or one `--select` value, on stdout
+  or on stderr. What the stream cannot hold is written as backslash escapes.
 
 ## Fault scenarios (`e2e.py`, from the chaos list)
 

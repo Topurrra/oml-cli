@@ -59,7 +59,11 @@ static class Apply
                 throw new CliError("--report must be a new file: it is the source, the staged output or a spec.", 2);
         }
         var (code, report) = Execute(source, specPaths, output, options);
-        var shaped = Shape((JsonObject)JsonSerializer.SerializeToNode(report)!);
+        var node = (JsonObject)JsonSerializer.SerializeToNode(report)!;
+        // A staged path where the profile lets apply change the module itself: the shorter way, once, before next.
+        if (output is not null && node["saved"]?.GetValue<bool>() == true && ProfileSteps.LongWay(Arg(source), string.Join(" ", specPaths.Select(Arg))) is { } way)
+            node["profile"] = way;
+        var shaped = Shape(node);
         if (reportPath is not null)
         {
             try { Check.Write(reportPath, JsonOutput.Serialize(shaped)); }
@@ -71,7 +75,7 @@ static class Apply
     }
 
     // What an agent must see even when the tool output is cut short: the summary, then the lists that decide the next step.
-    static readonly string[] FirstKeys = ["summary", "saved", "phase", "problems", "needsApproval", "newErrors", "reopenNewErrors", "newWarnings", "warnings", "approved", "breaking", "describe", "describeErrors", "staged", "installed", "backup", "next"];
+    static readonly string[] FirstKeys = ["summary", "saved", "phase", "problems", "needsApproval", "newErrors", "reopenNewErrors", "newWarnings", "warnings", "approved", "breaking", "describe", "describeErrors", "staged", "installed", "backup", "profile", "next"];
 
     static int Count(JsonNode? list) => list is JsonArray a ? a.Sum(x => x is JsonObject o && o["count"] is { } c ? c.GetValue<int>() : 1) : 0;
 
@@ -456,7 +460,7 @@ static class Apply
         }
 
         Timings.Measure("content", () => Content.After(m, spec, created, existing, problems));
-        Timings.Measure("flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems));
+        var tidied = Timings.Measure("flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems));
 
         // Service Studio's "Remove Unused Dependencies" (module context menu); runs last so new usages count.
         var removedDependencies = spec.RemoveUnusedDependencies ? RemoveUnused(m) : null;
@@ -543,6 +547,7 @@ static class Apply
             breaking, // public elements whose consumers must refresh references or change their calls (rule 4)
             author,
             removedDependencies,
+            tidied = spec.TidyFlows is null ? (int?)null : tidied, // flows laid out whole by tidyFlows (oml tidy)
             existing,
             warnings,
             baselineErrors = baseline.Length,
@@ -552,8 +557,10 @@ static class Apply
             describeErrors,
             describeCreatedMore = describeMore,
             next = (inPlace ? $"The module is changed; it was backed up to {Arg(backup!)}. oml review {Arg(backup!)} {Arg(source)} --md <new .md> shows the change."
-                            : $"Run oml review {Arg(source)} {Arg(output)} --md <new .md> and show it; ask before oml install.")
-                   + (breaking is not null ? " Tell the user each breaking change: the modules that use these public elements must refresh references and fix their callers." : "")
+                              + (ProfileSteps.Publish(Arg(source)) is { } publish ? " " + publish : "")
+                            : $"Run oml review {Arg(source)} {Arg(output)} --md <new .md> and show it; " + ProfileSteps.Install($"oml install {Arg(output)} {Arg(source)}"))
+                   + (breaking is not null ? " Tell the user each breaking change: the modules that use these public elements must refresh references and fix their callers."
+                                             + (ProfileSteps.References("<consumer module>") is { } refresh ? " " + refresh : "") : "")
                    + (author is null && created.Count + changed.Count > 0 ? " " + Authorship.Ask : ""),
         });
     }
