@@ -43,18 +43,30 @@ static class FlowGraph
             .Select(x => (x.f, x.of.Event)).ToList();
     }
 
-    public static object Read(IESpace m, string path)
+    public static object Read(IESpace m, string path, string? file = null)
     {
         var owner = ElementPaths.Resolve(m, path);
         var nodes = FlowLayout.Nodes(owner).Where(n => !FlowLayout.IsComment(n)).ToList();
+        var module = file is null ? Model.NameOf(m) ?? "<module>" : Quote(file);
         if (nodes.Count == 0)
         {
-            // A screen or block holds flows (its actions, data actions, events) but has none of its own. Name them first:
-            // an agent may keep only the start of a message.
+            // A screen or block holds flows (its actions, data actions, events) but has none of its own: the answer lists
+            // them, the lifecycle handler first (an agent may keep only the start), and names the next command.
             var held = FlowsUnder(owner);
-            throw new ModelError(held.Count > 0
-                ? $"'{path}' ({ElementPaths.Kind(owner)}) holds {held.Count} flows: {string.Join(", ", held.Take(12).Select(h => CheckRules.PathOf(h.Flow) + (h.Event is null ? "" : $" ({h.Event})")))}{(held.Count > 12 ? ", ..." : "")}. Run oml flow on one of them; it has no flow of its own."
-                : $"'{path}' has no flow. Name an action, a screen action, a data action or a preparation.");
+            if (held.Count == 0)
+            {
+                var kind = ElementPaths.Kind(owner);
+                throw new ModelError($"'{path}' is {("AEIOU".Contains(kind[0]) ? "an" : "a")} {kind}, not a flow; oml describe {module} {Quote(path)} shows it.");
+            }
+            return new
+            {
+                element = CheckRules.PathOf(owner),
+                kind = ElementPaths.Kind(owner),
+                nodes = Array.Empty<object>(),
+                edges = Array.Empty<object>(),
+                flows = held.Select(h => new { path = CheckRules.PathOf(h.Flow), @event = h.Event }),
+                next = $"oml flow {module} {Quote(CheckRules.PathOf(held[0].Flow))}",
+            };
         }
         var ids = nodes.ToDictionary(n => n, n => ElementPaths.Segment((IObjectSignature)n, owner));
         // The model's child order changes from one load to the next: sort nodes by position, then id, and list edges
@@ -78,6 +90,8 @@ static class FlowGraph
                 .Select(e => new { from = ids[n], to = ids[e.target], kind = e.kind })).Distinct(),
         };
     }
+
+    static string Quote(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
 
     // One short line that says what the node does, for the diagram's tooltip and the changed-node check.
     static string? Detail(object node)

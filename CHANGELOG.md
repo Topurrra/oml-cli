@@ -199,6 +199,20 @@ an agent calls them.
   "Skipped duplicate module" once per module with a temporary path; it is one line naming the modules.
 - **`oml create --in <App>.oap` puts the package's modules next to it** (`modules/<App>/*.oml`), so an agent finds
   modules to read at once; PROJECT.md and AGENTS.md say what an `.oap` is.
+- **The map no longer reports "stale" for ever after a rebuild that reuses unchanged files.** A file whose bytes did not
+  change was reused with its old size and write time, so a project made again under the same name (or files copied or
+  extracted again) said "N input file(s) changed ... Run: oml map build" after every build; a small model rebuilt the
+  map three times. The stored stamps are refreshed now.
+- **No false "N module(s) differ between inputs".** A package and its extracted modules gave the same facts in another
+  order (the model's load order), and the map compared the order. Facts are now written in a fixed order (flows by
+  path, the rest by name) and compared without regard to order, so maps built before do not warn either.
+- **`oml flow` on a screen or block answers instead of failing:** exit 0 with `flows` (each with the lifecycle event
+  that runs it, the handler first) and `next`. An element that holds no flow says what it is (`'OrderDto' is a
+  Structure, not a flow`). The Dif page says the same for a flow fence that names a screen.
+- **`oml stats --own` (and `inspect --own --stats`)** counts the module's own elements, leaving out referenced ones; it
+  was refused with only the usage line.
+- **`oml find <Name>` with no exact match offers close names** (`close`: up to 10 names that start with or contain it,
+  with `next`, the exact find to run): `find Dispatch` points to `MCP_API.DispatchRpc`.
 - **The map counts a module that is in two inputs once.** `map overview` failed ("An item with the same key has already
   been added") when a module was both in an `.oap` and in an `.oml` (pulled, or extracted next to the package). The
   newest input's facts are used, the package's application name is kept, and `repeated` names the copies that differ.

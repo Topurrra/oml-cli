@@ -63,10 +63,12 @@ $saved = Get-Content $json -Raw | ConvertFrom-Json
 Assert ($saved.findings.Count -eq $once.Count -and $saved.schema -eq 1) 'JSON report file'
 $r = Invoke-Oml @('check', $clean)
 Assert ($r.findings.Count -eq 0) "False positives on check-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
-# flow on a screen names the flows it holds, the handler its OnReady runs first (agents keep the start of a message);
-# a screen asked for under the wrong UI flow names where it is.
-$text = (& $Oml flow $clean 'MainFlow/Dashboard' 2>&1) -join ''
-Assert ($LASTEXITCODE -eq 2 -and $text -match "holds 1 flows: MainFlow/Dashboard/MarkReady \(OnReady\)") "flow on a screen: $text"
+# flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
+# an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
+$r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')
+Assert ($r.kind -eq 'WebScreen' -and -not $r.nodes -and $r.flows[0].path -eq 'MainFlow/Dashboard/MarkReady' -and $r.flows[0].event -eq 'OnReady' -and $r.next -like 'oml flow * MainFlow/Dashboard/MarkReady') "flow on a screen: $($r | ConvertTo-Json -Compress)"
+$text = (& $Oml flow $clean 'OrderDto' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'OrderDto' is a Structure, not a flow; oml describe .+ OrderDto shows it\.") "flow on a structure: $text"
 $text = (& $Oml flow $clean 'Common/Dashboard/MarkReady' 2>&1) -join ''
 Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'Dashboard' is at MainFlow/Dashboard \(WebScreen\): MainFlow/Dashboard/MarkReady\.") "a screen under the wrong UI flow: $text"
 $r = Invoke-Oml @('check', '--in', $webBad)

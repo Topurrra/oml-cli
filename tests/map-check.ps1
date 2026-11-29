@@ -134,12 +134,17 @@ try {
     Require ($b.read -eq 1 -and $b.reused -eq 1) "rebuild after an old schema: $($b | ConvertTo-Json -Compress)"
     (Get-Item (Join-Path $in 'CrmCore.oml')).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(1)
     Require ((Json map overview).stale -like '*1 input file(s) changed*') 'stale after a change'
+    # Only the write time changed (same bytes: a folder made again, a copy): the rebuild reuses the file and takes its
+    # new stamps, so the map is no longer stale (2.2.1 said stale for ever).
+    $b = Json map build crm
+    Require ($b.read -eq 0 -and $b.reused -eq 2) "rebuild after a new write time: $($b | ConvertTo-Json -Compress)"
+    Require (-not (Json map overview).stale) 'stale after a rebuild that reused a file with a new write time'
     Remove-Item (Join-Path $in 'CrmIS.oml')
     $b = Json map build crm
     Require ($b.removed -eq 1 -and $b.files -eq 1) "rebuild after removal: $($b | ConvertTo-Json -Compress)"
     Require ((Json map overview).totals.modules -eq 1) 'removed module left the map'
   } finally { Pop-Location }
-  Write-Host 'ok   map build: reuses unchanged files, rereads partial and old reads, reports stale ones, drops removed ones'
+  Write-Host 'ok   map build: reuses unchanged files, rereads partial and old reads, reports stale ones, refreshes stamps, drops removed ones'
 
   # 8. map brief on a map written for it (no Service Studio): Shop (Core) exposes orders.Get, has a timer, writes Order,
   # reads Product that nothing writes, writes AuditLog that nothing reads, reads the static Country; Web (EndUser) calls

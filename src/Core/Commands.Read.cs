@@ -258,7 +258,7 @@ public static partial class Cli
     {
         if (args.Count != 3) return null;
         using var open = Open(args[1]);
-        return Emit(FlowGraph.Read(open.Module, args[2]));
+        return Emit(FlowGraph.Read(open.Module, args[2], args[1]));
     }
 
     // Only `map build` loads modules; the other map commands run in the launcher.
@@ -266,9 +266,10 @@ public static partial class Cli
 
     static int? CmdCensus(List<string> args)
     {
-        if (args.Count != 2) return null;
+        // --own (as agents give it to inspect): only the module's own elements, not what its references bring in.
+        if (args.Count is not (2 or 3) || args.Count == 3 && args[2] != "--own") return null;
         using var open = Open(args[1]);
-        return Emit(Inspect.Census(open.Module));
+        return Emit(Inspect.Census(open.Module, own: args.Count == 3));
     }
 
     static int? CmdValidate(List<string> args)

@@ -355,7 +355,8 @@ static class Inspect
         ? roles.Cast<object>().Select(Model.NameOf).Order(StringComparer.Ordinal).ToArray() : Array.Empty<string?>(); // the model gives them in no fixed order
 
     // Object counts by concrete type: tells you whether a job is 20 objects or 1,000 before you start it.
-    public static object Census(IESpace m)
+    // own: leave out the references (the producers' elements a module brings in), so the counts are the module's own.
+    public static object Census(IESpace m, bool own = false)
     {
         var counts = new Dictionary<string, int>();
         using var unreadable = new Unreadable();
@@ -363,6 +364,7 @@ static class Inspect
         while (stack.Count > 0)
         {
             var o = stack.Pop();
+            if (own && o is IReference) continue;
             var t = o.GetType().Name;
             counts[t] = counts.GetValueOrDefault(t) + 1;
             foreach (var c in Unreadable.Try(() => "children of " + Unreadable.Where(o), () => o.Children.ToArray(), [])) stack.Push(c);

@@ -162,8 +162,11 @@ export default {
       if (need2.some(k => !v[k])) { add(box, h('div', { class: 'message error', role: 'alert' }, `A ${diff ? 'flow diff' : 'flow'} fence needs ${need2.map(k => '"' + k + ': ..."').join(', ')} lines.`)); return box; }
       const read = async file => {
         const data = await api('flow', { path: join(folder, file), name: v.action });
+        // A screen or block answers with the flows it holds and no nodes: the fence must name one of them.
+        if (data.code === 0 && data.output && data.output.flows && !(data.output.nodes || []).length)
+          throw new Error(`${v.action} is a ${data.output.kind} with no flow of its own; name one of its flows in "action:": ${data.output.flows.slice(0, 5).map(f => f.path).join(', ')}`);
         if (data.code === 0) return data;
-        if (diff && /no element|has no flow/i.test(JSON.stringify(data.output || ''))) return null; // the action is new or removed
+        if (diff && /no element|has no flow|not a flow/i.test(JSON.stringify(data.output || ''))) return null; // the action is new or removed
         throw new Error((data.output && data.output.error) || data.stderr || 'oml flow failed');
       };
       task(null, box, `Reading the flow of ${v.action}…`, async () => diff ? [await read(v.before), await read(v.after)] : [null, await read(v.module)])

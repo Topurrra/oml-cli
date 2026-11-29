@@ -43,6 +43,14 @@ foreach ($name in 'ReferenceProducer.CustomerCard', 'CustomerCard', 'Cards') {
   Clean (Oml @('tree', $consumer, $name)) "tree $name"
 }
 Clean (Oml @('find', 'Customer*', $consumer)) 'find'
+# A whole name that finds nothing: the names that hold it come as close (never matches), with the exact find to run.
+$f = Oml @('find', 'CustomerById', $consumer); Clean $f 'find of a part of a name'
+Require (-not $f.Json.matches -and @($f.Json.close | Where-Object qualified -eq 'ReferenceProducer.GetCustomerById').Count -eq 1 -and $f.Json.next -like 'oml find GetCustomerById *' -and $f.Json.hint -like 'No element is named CustomerById*') "find CustomerById: $($f.Text)"
+$f = Oml @('find', 'GetCustomerById', $consumer); Clean $f 'find of a whole name'
+Require (@($f.Json.matches).Count -ge 1 -and $null -eq $f.Json.close) "find GetCustomerById: $($f.Text)"
+# stats --own (agents give inspect's --own to inspect --stats): the module's own elements, none a reference brings in.
+$all = Oml @('stats', $consumer); $own = Oml @('stats', $consumer, '--own'); Clean $own 'stats --own'
+Require ($own.Json.total -lt $all.Json.total -and @($own.Json.byType.PSObject.Properties.Name | Where-Object { $_ -like 'Reference*' }).Count -eq 0 -and @($all.Json.byType.PSObject.Properties.Name | Where-Object { $_ -like 'Reference*' }).Count -gt 0) "stats --own: $($own.Text.Substring(0, [Math]::Min(300, $own.Text.Length)))"
 
 # A file that is not a module: a JSON error and exit 2, not a crash with a stack trace.
 $bad = Join-Path $Tmp 'readers-not-a-module.oml'

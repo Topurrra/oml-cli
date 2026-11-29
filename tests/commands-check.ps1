@@ -38,6 +38,7 @@ $missingMd = Join-Path $Tmp 'missing.md'
 # 1. Each old name and its new form: same output, same exit code.
 Same @('stats', $mod) @('inspect', $mod, '--stats') 'inspect <m> --stats'
 Same @('stats', $mod) @('inspect', '--stats', $mod) 'inspect --stats <m>'
+Same @('stats', $mod, '--own') @('inspect', $mod, '--own', '--stats') 'inspect <m> --own --stats'
 Same @('header', $mod) @('inspect', '--header', $mod) 'inspect --header'
 Same @('header', '--diff', $mod, $mod) @('inspect', '--header', '--diff', $mod, $mod) 'inspect --header --diff'
 Same @('expression', '1+1') @('spec', 'expr', '1+1') 'spec expr'

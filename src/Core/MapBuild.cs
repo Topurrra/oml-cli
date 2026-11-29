@@ -77,6 +77,14 @@ static class MapBuild
                 && old["sha256"]?.GetValue<string>() == hash && old["schema"]?.GetValue<string>() == Schema && old["apps"]?.GetValue<string>() == appFilter
                 && old["partial"] is null)
             {
+                // Same bytes, new write time (a project folder made again, a copy, an extract): the stored stamps follow the
+                // file, or every map command would call the map stale for ever.
+                var (size, mtime) = (new FileInfo(file).Length, File.GetLastWriteTimeUtc(file).Ticks);
+                if (old["size"]?.GetValue<long>() != size || old["mtime"]?.GetValue<long>() != mtime || old["file"]?.GetValue<string>() != file)
+                {
+                    old["size"] = size; old["mtime"] = mtime; old["file"] = file;
+                    File.WriteAllText(target, old.ToJsonString());
+                }
                 reused.Add(file);
                 continue;
             }
@@ -206,20 +214,27 @@ static class MapBuild
         return new JsonObject
         {
             ["name"] = name, ["application"] = app,
-            ["entities"] = new JsonArray(m.Entities.Select(e => (JsonNode)new JsonObject
+            ["entities"] = Sorted(new JsonArray(m.Entities.Select(e => (JsonNode)new JsonObject
             {
                 ["name"] = e.Name, ["public"] = e.Public, ["static"] = Reflect.Get(e, "EntityKind")?.ToString() == "Static",
                 ["attributes"] = Attributes(m, e.Attributes.Cast<IAttribute>(), e.IdentifierAttribute),
-            }).ToArray()),
-            ["structures"] = new JsonArray(m.Structures.Select(s => (JsonNode)new JsonObject
+            }).ToArray()), "name"),
+            ["structures"] = Sorted(new JsonArray(m.Structures.Select(s => (JsonNode)new JsonObject
             {
                 ["name"] = s.Name, ["public"] = Reflect.Get(s, "Public") is true,
                 ["attributes"] = Attributes(m, s.Attributes.Cast<IAttribute>(), null),
-            }).ToArray()),
-            ["restConsumed"] = consumed, ["restExposed"] = exposed,
-            ["processes"] = processes, ["timers"] = timers, ["flows"] = flows,
+            }).ToArray()), "name"),
+            ["restConsumed"] = Sorted(consumed, "name"), ["restExposed"] = Sorted(exposed, "name"),
+            ["processes"] = Sorted(processes, "name"), ["timers"] = Sorted(timers, "name"), ["flows"] = Sorted(flows, "path"),
         };
     }
+
+    // The model lists elements in its load order, which differs between a package and the same module as a file: each
+    // fact list is written in a fixed order (by name or path, ordinal), so the same module gives the same facts every build.
+    static JsonArray Sorted(JsonArray list, string key) => new(list
+        .Select(n => (n, key: (n as JsonObject)?[key] is JsonValue v && v.TryGetValue<string>(out var k) ? k : "", text: n?.ToJsonString() ?? ""))
+        .OrderBy(x => x.key, StringComparer.Ordinal).ThenBy(x => x.text, StringComparer.Ordinal)
+        .Select(x => x.n?.DeepClone()).ToArray());
 
     static string? Clip(string? s) => s is null || s.Length == 0 ? null : s.Length <= 20000 ? s : s[..20000];
 

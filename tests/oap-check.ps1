@@ -24,6 +24,11 @@ try {
     $r = Run @('new', "in/$m.oml", '--name', $m, '--kind', 'CrossDevice')
     Require ($r.Exit -eq 0) "oml new ${m}: $($r.Text)"
   }
+  # Several server actions and structures, so a package load and a file load can list them in another order.
+  Set-Content 'core.json' '{ "structures": [ { "name": "Zone", "attributes": [ { "name": "Code" } ] }, { "name": "Basket", "attributes": [ { "name": "Label" } ] }, { "name": "Mark", "attributes": [ { "name": "Note" } ] } ], "serverActions": [ { "name": "Base", "flow": [] }, { "name": "Zeta", "flow": [ { "kind": "execute", "action": "Base" } ] }, { "name": "Alpha", "flow": [ { "kind": "execute", "action": "Base" } ] }, { "name": "Mid", "flow": [ { "kind": "execute", "action": "Base" } ] }, { "name": "Beta", "flow": [ { "kind": "execute", "action": "Base" } ] } ] }' -Encoding utf8
+  $r = Run @('apply', 'in/Shop_CS.oml', 'core.json', 'in/Shop_CS.full.oml')
+  Require ($r.Exit -eq 0) "apply the server actions to Shop_CS: $($r.Text)"
+  Move-Item -Force 'in/Shop_CS.full.oml' 'in/Shop_CS.oml'
   $r = Run @('app', 'pack', 'pkg/Shop.oap', '--name', 'Shop', 'in/Shop_CS.oml', 'in/Shop.oml')
   Require ($r.Exit -eq 0) "app pack: $($r.Text)"
   $hint = 'oml app extract \S*pkg/Shop\.oap \S*pkg/Shop\b'
@@ -67,6 +72,19 @@ try {
   Require ($r.Exit -eq 0) "map build of a package and its extracted modules: $($r.Text)"
   $r = Run @('map', 'overview', '--project', 'oapcheck')
   Require ($r.Exit -eq 0 -and $r.Json.totals.modules -eq 2 -and @($r.Json.applications).Count -eq 1 -and $r.Json.applications[0].application -eq 'Shop' -and -not $r.Json.repeated) "map overview with each module in two inputs: $($r.Text)"
+  # Each fact list is stored in a fixed order (flows by path, structures by name); a map stored in another order
+  # (built before 2.2.2) is still not reported as differing.
+  $stored = Get-ChildItem 'maps/oapcheck/sources' -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
+  foreach ($d in $stored) { foreach ($f in $d.facts) {
+    $paths = [string[]]@($f.flows | ForEach-Object path); $sorted = [string[]]$paths.Clone(); [Array]::Sort($sorted, [StringComparer]::Ordinal)
+    Require (($paths -join '|') -ceq ($sorted -join '|')) "flows of $($f.name) in $($d.file) not by path: $($paths -join ', ')"
+  } }
+  $oapDoc = Get-ChildItem 'maps/oapcheck/sources' -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match 'Shop\.oap' } | Select-Object -First 1
+  $doc = Get-Content $oapDoc.FullName -Raw | ConvertFrom-Json
+  foreach ($f in $doc.facts) { $f.flows = @($f.flows | Sort-Object path -Descending); $f.structures = @($f.structures | Sort-Object name -Descending) }
+  $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $oapDoc.FullName
+  $r = Run @('map', 'overview', '--project', 'oapcheck')
+  Require ($r.Exit -eq 0 -and -not $r.Json.repeated -and @(@($doc.facts | Where-Object name -eq 'Shop_CS').flows).Count -ge 4) "map overview with a fact list stored in another order: $($r.Text)"
   Set-Content 'change.json' '{ "structures": [ { "name": "Basket", "attributes": [ { "name": "Label" } ] } ] }' -Encoding utf8
   $r = Run @('apply', 'pkg/Shop/Shop.oml', 'change.json', 'pkg/Shop/Shop.changed.oml')
   Require ($r.Exit -eq 0) "apply to the extracted Shop: $($r.Text)"

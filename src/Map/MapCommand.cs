@@ -129,7 +129,8 @@ static class MapCommand
             }
         foreach (var (name, (_, fact)) in owner)
             if (!Known(fact["application"]) && application.TryGetValue(name, out var app)) fact["application"] = app.DeepClone();
-        static string Content(JsonObject f) => new JsonObject(f.Where(p => p.Key != "application").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))).ToJsonString();
+        // Order-insensitive: a package and its extracted modules list the same facts in another order (maps built before 2.2.2).
+        static string Content(JsonObject f) => Canonical(new JsonObject(f.Where(p => p.Key != "application").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))));
         var edges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var doc in docs)
         {
@@ -168,6 +169,15 @@ static class MapCommand
         map.Modules = modules.Values.Where(m => m["external"]?.GetValue<bool>() != true).ToList();
         return map;
     }
+
+    // Canonical JSON text: object keys sorted, array items sorted by their own canonical text.
+    static string Canonical(JsonNode? n) => n switch
+    {
+        JsonObject o => "{" + string.Join(",", o.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => JsonValue.Create(p.Key)!.ToJsonString() + ":" + Canonical(p.Value))) + "}",
+        JsonArray a => "[" + string.Join(",", a.Select(Canonical).Order(StringComparer.Ordinal)) + "]",
+        null => "null",
+        _ => n.ToJsonString(),
+    };
 
     static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

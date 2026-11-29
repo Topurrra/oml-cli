@@ -3,6 +3,7 @@ What the main reads return (helpers.oml.read gives this; read these keys, do not
   inspect --in <folder> ...       {"modules": [{"file", ...the same sections}]}   (one module: no "modules" wrapper)
   describe A.oml X                {"element", "kind", "public", "signature": {"inputs", "outputs"}, "text", "calls", "uses"}
   flow A.oml X                    {"element", "kind", "nodes": [{"id", "name", "kind", "x", "y"}], "edges": [{"from", "to", "kind"}]}
+                                  (a screen or block: {"element", "kind", "flows": [{"path", "event"}], "next"}, handler first)
   tree A.oml X                    {"type", "kind", "name", "path", "children": [...the same]}
   find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
   check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}

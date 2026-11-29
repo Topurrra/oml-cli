@@ -18,7 +18,7 @@ static class CliUsage
         Read a module:
         oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent] [--history] [--changed-since <yyyy-mm-dd>]
         oml inspect --in <folder> [--recursive] [--own] [--only ...]   (every .oml in the folder in one process: {modules:[{file,...}]}, a broken file gives an error entry)
-        oml inspect <module.oml> --stats   (how many of each element kind)
+        oml inspect <module.oml> --stats [--own]   (how many of each element kind)
         oml inspect --header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)
         oml inspect --header --diff <a.oml> <b.oml>   (which header fields differ)
         oml describe <module.oml> <Element>... [--depth N] [--in <folder|file.oml>]... [--history] [--css|--sql [--out <file>]]
@@ -172,7 +172,7 @@ static class CliUsage
     // `oml help <old>` print them, so the old name keeps its exact help; help, search and docs show the new form.
     const string MergedText = """
         oml templates           (local template/sample modules and bundles)
-        oml stats <module.oml>
+        oml stats <module.oml> [--own]
         oml header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)
         oml header --diff <a.oml> <b.oml>   (which header fields differ)
         oml expression "<text>"   (parse an expression: ok and its canonical form, or the parse error; exit 1 on invalid)

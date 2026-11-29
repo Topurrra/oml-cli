@@ -433,11 +433,11 @@ try {
     Require ($learned.code -eq 0 -and @($learned.output.proposals).Count -ge 1 -and $learned.output.proposals[0].lines[0].evidence -and $learned.cli -like 'oml learn show --dir *') "evolve endpoint: $($learned | ConvertTo-Json -Compress -Depth 4)"
     Require ((Api "evolve/report?dir=$([uri]::EscapeDataString($evo))").code -in 0, 1) 'evolve report endpoint'
     Refused "evolve?dir=$([uri]::EscapeDataString((Join-Path $Tmp 'no-such-folder')))" $null 'evolve of a missing folder'
-    # oml flow (the flow fences): nodes with positions, connectors; an element without a flow is an error, not a crash.
+    # oml flow (the flow fences): nodes with positions, connectors; a block answers with the flows it holds, no nodes.
     $flow = Api 'flow' @{ path = $module; name = 'PvCard/RenderCard' }
     Require ($flow.code -eq 0 -and $flow.output.element -like '*PvCard/RenderCard' -and @($flow.output.nodes).Count -ge 2 -and @($flow.output.edges).Count -ge 1 -and $null -ne $flow.output.nodes[0].x -and $flow.cli -like 'oml flow *') "flow endpoint: $($flow | ConvertTo-Json -Depth 6 -Compress)"
     $noFlow = Api 'flow' @{ path = $module; name = 'PvCard' }
-    Require ($noFlow.code -ne 0 -and ($noFlow.output.error -match 'has no flow')) "flow of a block: $($noFlow | ConvertTo-Json -Depth 6 -Compress)"
+    Require ($noFlow.code -eq 0 -and -not $noFlow.output.nodes -and @($noFlow.output.flows | Where-Object path -like '*PvCard/RenderCard').Count -eq 1 -and $noFlow.output.next -like 'oml flow *') "flow of a block: $($noFlow | ConvertTo-Json -Depth 6 -Compress)"
     $cliFlow = & $Oml flow $module 'PvCard/RenderCard' | ConvertFrom-Json
     Require ($LASTEXITCODE -eq 0 -and @($cliFlow.nodes | Where-Object kind -eq 'Start').Count -eq 1) "oml flow: $($cliFlow | ConvertTo-Json -Depth 6 -Compress)"
     # Every run lists the nodes and edges in the same order (the model's child order changes from one load to the next).
