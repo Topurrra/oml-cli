@@ -100,7 +100,7 @@ identifier: identifier, identifiers
 ignor: ignore, ignores
 imag: image, images
 import: import, imports
-includ: include, including
+includ: include, included, including
 index: index, indexed, indexes
 input: input, inputs
 install: install, installed
