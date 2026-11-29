@@ -36,6 +36,9 @@ static class LifeTime
         try
         {
             var (verb, positional, options) = Parse(args);
+            // oml never tags or deploys an OutSystems application: refused here, before the host, the token or any request.
+            if (verb == "tag") RefuseOutSystems([positional!]);
+            else if (verb == "deploy") RefuseOutSystems(positional!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             ProjectConfig.ApplyEnvironment(); // the project profile, for the next step after a deployment stops (ProfileSteps)
             var host = ProjectConfig.LifeTimeHost();
             if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(token))
@@ -88,6 +91,7 @@ static class LifeTime
             if (verb == "tag")
             {
                 var app = Find(applications, positional!, "application");
+                RefuseOutSystems([positional!], [app]);   // a key given, or a name LifeTime spells differently
                 var env = Find(environments, Opt("--env", "Development"), "environment");
                 // Ported from OutSystems/outsystems-pipeline outsystems/lifetime/lifetime_applications.py (Apache-2.0).
                 var version = client.Send("POST", $"environments/{Escape(Text(env, "Key"))}/applications/{Escape(Text(app, "Key"))}/versions",
@@ -99,6 +103,8 @@ static class LifeTime
             var source = Find(environments, Opt("--from"), "environment");
             var target = Find(environments, Opt("--to"), "environment");
             if (Text(source, "Key") == Text(target, "Key")) throw new LtError("Source and target environments must differ.", 2);
+            RefuseOutSystems(positional!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+                positional.Split(',').Select(n => Find(applications, n.Trim(), "application")).ToArray());   // all of them, before anything is created
             var operations = new List<object>();
             var selected = new List<object>();
             var seen = new HashSet<string>();
@@ -349,6 +355,25 @@ static class LifeTime
         if (verb == "tag" && !options.ContainsKey("--version") || verb == "download" && (!options.ContainsKey("--env") || !options.ContainsKey("--out")) || verb == "deploy" && (!options.ContainsKey("--from") || !options.ContainsKey("--to")))
             throw new LtError(Usage, 2);
         return (verb, positional, options);
+    }
+
+    // An application given by name or key (and, once LifeTime's list is read, the rows it matched) that is an OutSystems
+    // application: refused with exit 2, naming every such application of a deployment plan.
+    static void RefuseOutSystems(IEnumerable<string> given, JsonNode?[]? rows = null)
+    {
+        var found = new List<string>();
+        foreach (var item in given)
+        {
+            var asKey = Guid.TryParse(item, out _) ? item : null;
+            if (PlatformApps.Application(asKey, asKey is null ? item : null) is { } app && !found.Contains(app, StringComparer.OrdinalIgnoreCase)) found.Add(app);
+        }
+        foreach (var row in rows ?? [])
+            if (PlatformApps.Application(Text(row, "Key"), Text(row, "Name")) is { } app && !found.Contains(app, StringComparer.OrdinalIgnoreCase)) found.Add(app);
+        if (found.Count == 0) return;
+        var list = string.Join(", ", found);
+        throw new LtError(found.Count == 1
+            ? $"{list} is an OutSystems application: oml never tags or deploys it. Do it in LifeTime if you must."
+            : $"{list} are OutSystems applications: oml never tags or deploys them. Do it in LifeTime if you must.", 2);
     }
 
     static string Escape(string value) => Uri.EscapeDataString(value);

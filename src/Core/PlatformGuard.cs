@@ -3,7 +3,8 @@ namespace OmlCli;
 // oml never changes a module of an OutSystems application (PlatformApps): every command that writes over a module
 // file, or changes a module in Service Studio, asks here first and is refused with exit 2. A staged output of such a
 // module is fine (the original does not change); installing it over the module is not.
-// A file is protected when its module key (from the header, no model load) is in the list, or the applications file
+// A file is protected when Service Studio's own predicates (PlatformApps.StudioFlags) say its module key (from the header, no
+// model load) is OutSystems', or the key is in the list (the fallback), or the applications file
 // oml studio pull wrote next to it marks it protected or names a protected application.
 static class PlatformGuard
 {
