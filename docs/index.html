@@ -174,13 +174,13 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
               </tr>
               <tr>
                 <th scope="row">Whole environment</th>
-                <td data-label="OutSystems MCP">One module at a time, opened in Service Studio</td>
-                <td data-label="oml"><code>oml studio pull --all</code>: every module of every application, one folder per application, only what changed next time. Consumers and versions across the environment.</td>
+                <td data-label="OutSystems MCP">One module at a time</td>
+                <td data-label="oml">Every app in one command. Only what changed, next time.</td>
               </tr>
               <tr>
                 <th scope="row">OutSystems' own apps</th>
                 <td data-label="OutSystems MCP">Service Studio's own rules</td>
-                <td data-label="oml">Read only. oml refuses to change, publish, tag or deploy System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks.</td>
+                <td data-label="oml">Read only. oml never changes them.</td>
               </tr>
               <tr>
                 <th scope="row">Running app</th>
@@ -195,7 +195,7 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
             </tbody>
           </table>
         </div>
-        <p class="note">oml also uses Service Studio's MCP server, for pull, publish, Refresh All and live queries; changes there wait for your yes. Its own part inside Service Studio (<code>oml studio start</code>) adds the environment reads and the bulk download. Compared as of November 2026. For ODC, use OutSystems' ODC MCP server.</p>
+        <p class="note">oml also uses Service Studio's MCP server, for pull, publish, Refresh All and live queries; changes there wait for your yes. Started with <code>oml studio start</code>, it also reads your whole environment. Compared as of November 2026. For ODC, use OutSystems' ODC MCP server.</p>
       </div>
     </section>
 
@@ -466,14 +466,14 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
           <p>Not in the latest release yet? <a href="#install">Build from source</a>. Details: <a href="https://github.com/Topurrra/oml-cli/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
         </div>
         <ul class="new-list">
-          <li><h3>oml studio</h3><p><code>oml studio start</code> starts Service Studio with oml inside it. Then <code>oml studio pull --all</code> downloads every application of the environment into a folder each, and only what changed next time; versions, consumers and search across the environment. Service Studio's own sign-in: no password, no API permission.</p></li>
-          <li><h3>OutSystems' apps are read only</h3><p>System Components, Users, LifeTime, OutSystems UI, Charts and the rest: oml refuses to change, publish, tag or deploy them, with Service Studio's own checks, even with Studio closed. A change goes into a copy in your own application.</p></li>
-          <li><h3>The whole project in one call</h3><p><code>oml map brief</code>: applications, layers, entry points, who writes and reads each entity, what nobody uses, and the commands to run next. Agents start there.</p></li>
-          <li><h3>Flows drawn the way developers draw them</h3><p>Edits keep your drawing. New flows and <code>oml tidy</code> follow layout rules chosen by eye: labels on Assigns, comments on the left, an End for each far path, a fan for a big Switch.</p></li>
-          <li><h3>JSON for agents, a view for people</h3><p>Every command answers in compact JSON. Add <code>--human</code> for the terminal view and <code>--ask</code> when you want questions. An unknown command names the closest ones.</p></li>
-          <li><h3>Requirement documents</h3><p><code>oml doc read</code> turns Word, Excel, .odt, .rtf, .epub, .csv and .pptx into Markdown, and <code>oml doc --search</code> searches them.</p></li>
-          <li><h3>Presets and Settings</h3><p><code>oml config preset</code> (careful, solo, devfast or readonly) sets how much agents do without asking. The dashboard's Settings page works on any project.</p></li>
-          <li><h3>Off means off</h3><p>A command the project turns off stays off however an agent calls it; only a person at a terminal turns it on again. The platform server commands start off.</p></li>
+          <li><h3>Your whole environment, one command</h3><p>Download all your apps at once. Next time, only what changed.</p></li>
+          <li><h3>Platform apps stay safe</h3><p>oml never changes OutSystems' own apps. Your changes go in your apps.</p></li>
+          <li><h3>The big picture first</h3><p>Agents see your whole project in one call before they touch anything.</p></li>
+          <li><h3>Flows you can read</h3><p>Edits keep your layout. New flows look hand-drawn.</p></li>
+          <li><h3>Made for agents, friendly to people</h3><p>Compact answers for agents, a readable view for people.</p></li>
+          <li><h3>Reads your requirements</h3><p>Word, Excel and more, ready for your agent.</p></li>
+          <li><h3>Pick your pace</h3><p>One setting decides how much agents do without asking.</p></li>
+          <li><h3>Off means off</h3><p>Turn a command off and no agent can turn it back on.</p></li>
         </ul>
       </div>
     </section>
@@ -484,12 +484,12 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
         <div class="section-head">
           <p class="eyebrow">Cooking</p>
           <h2 id="next-title">Coming in 3.0.0</h2>
-          <p>In progress, and released only when it beats 2.2.2 on quality, tokens and time on every model.</p>
+          <p>Ships when it beats 2.2.2 on every model.</p>
         </div>
         <ul class="new-list">
-          <li><h3>Changes as code</h3><p>An agent reads a module as code and changes it in place, instead of writing JSON specs.</p></li>
-          <li><h3>Everything in that form</h3><p>Screens, logic and data of Reactive and Traditional Web modules, and BPT processes.</p></li>
-          <li><h3>Faster changes</h3><p>The rules snapshot kept per module version, instead of rebuilt on every apply.</p></li>
+          <li><h3>Changes as code</h3><p>Agents edit modules like code. No more JSON specs.</p></li>
+          <li><h3>Everything covered</h3><p>Reactive, Traditional Web and processes.</p></li>
+          <li><h3>Even faster</h3><p>Less waiting on every change.</p></li>
         </ul>
       </div>
     </section>
@@ -571,7 +571,7 @@ Stage the result and validate it. Do not install or publish.</code></pre>
           <ul class="refuse">
             <li class="no"><strong>Refused.</strong> Deleting an entity or attribute, changing an attribute's type, renaming an attribute.</li>
             <li class="no"><strong>Refused.</strong> An entity deleted and made again, or copied from another module: a new, empty table.</li>
-            <li class="no"><strong>Refused.</strong> Changing, publishing, tagging or deploying OutSystems' own applications (System Components, Users, OutSystems UI, Charts, ...): a change goes into a copy in your own application.</li>
+            <li class="no"><strong>Refused.</strong> Changing OutSystems' own apps. Your copy goes in your own app.</li>
             <li class="ask"><strong>Asks first.</strong> Deleting any other element: actions, screens, blocks, structures, static records.</li>
             <li class="ask"><strong>Asks first.</strong> A shorter length, fewer decimals, a new mandatory or identifier; SQL with <code>DELETE</code>, <code>UPDATE</code>, <code>TRUNCATE</code>, <code>DROP</code>, <code>ALTER</code>, <code>MERGE</code>.</li>
             <li class="ok"><strong>Done and reported.</strong> Renames, edits and public signature changes, with what the consuming modules must do.</li>
@@ -629,7 +629,7 @@ Stage the result and validate it. Do not install or publish.</code></pre>
         <div class="section-head">
           <p class="eyebrow">Install</p>
           <h2 id="install-title">Install oml</h2>
-          <p>Windows, Service Studio 11 and the .NET 10 runtime (Service Studio 11.55.94+ installs it). Only pull, publish and Refresh All need Service Studio open, with its MCP server started: <strong>Edit &gt; MCP Server &gt; Start MCP server</strong> (11.55.91+). For the environment reads and the bulk download, start Service Studio with <code>oml studio start</code> and sign in.</p>
+          <p>Windows, Service Studio 11 and the .NET 10 runtime (Service Studio 11.55.94+ installs it). Only pull, publish and Refresh All need Service Studio open, with its MCP server started: <strong>Edit &gt; MCP Server &gt; Start MCP server</strong> (11.55.91+). To download your whole environment, start Service Studio with <code>oml studio start</code>.</p>
         </div>
 
         <div class="install-grid">
@@ -661,7 +661,7 @@ oml doctor</code></pre>
     <div class="wrap footer-grid">
       <div>
         <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true">&gt;_</span>oml</a>
-        <p class="small muted">MIT license. Not affiliated with OutSystems or the agent makers shown; their names and logos are their trademarks. oml uses your installed Service Studio assemblies and does not ship them.</p>
+        <p class="small muted">MIT license. Not affiliated with OutSystems. Names and logos belong to their owners.</p>
       </div>
       <nav aria-label="Project links">
         <h2 class="footer-title">Project</h2>
