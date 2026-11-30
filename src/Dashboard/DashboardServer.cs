@@ -290,7 +290,7 @@ static partial class Dashboard
                 row["pending"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "pending" && !approved.Contains(c["seq"]!.GetValue<int>()))
                     .Select(c => (JsonNode?)new JsonObject { ["tool"] = c["name"]?.DeepClone(), ["command"] = CallText(c) }).ToArray());
                 row["error"] = end?["error"] is JsonObject error ? error["message"]?.DeepClone() ?? error.DeepClone() : end?["error"]?.DeepClone();
-                row["code"] = code.Length > 4000 ? code[..4000] + "\n..." : code;
+                row["code"] = code;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { row["status"] = "unknown"; row["note"] = "Could not read the log."; }
             list.Add(row);
@@ -305,6 +305,6 @@ static partial class Dashboard
         if (name.StartsWith("oml.", StringComparison.Ordinal) && call["args"] is JsonObject callArgs && callArgs["args"] is JsonArray list)
             return CliText(list.Select(a => a?.ToString() ?? ""));
         var args = call["args"]?.ToJsonString() ?? "";
-        return name + " " + (args.Length > 300 ? args[..300] + "..." : args);
+        return name + " " + args;
     }
 }

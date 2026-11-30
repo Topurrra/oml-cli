@@ -229,5 +229,5 @@ static class Doctor
         return doc.RootElement.TryGetProperty("result", out _);
     }
 
-    static string Shorten(string text) => text;
+    static string Shorten(string text) => text; // whole: a detail is never cut
 }

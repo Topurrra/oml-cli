@@ -5,14 +5,12 @@ namespace OmlCli;
 
 // Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, OML_OUTPUT=human,
 // the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
-// carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap or truncate. Nested lists are
+// carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap; nothing is cut. Nested lists are
 // indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted.
 internal static class TerminalRender
 {
     const int Indent = 2;
     const int KeyCap = 24;
-    const int MaxDepth = 6;
-    const int MaxRows = 300;
 
     static int Width => ConsoleFacts.Width;
     static bool Unicode => ConsoleFacts.Unicode ?? OwnUnicode;
@@ -121,7 +119,6 @@ internal static class TerminalRender
     // A small flat object (summary, a record, a settings block) renders as aligned key/value lines.
     static bool RecordLike(JsonObject obj, int indent)
     {
-        if (indent >= MaxDepth * Indent) return true;
         if (obj.Count == 0 || obj.Count > 12) return false;
         return obj.All(p => p.Value is null || p.Value is JsonValue || p.Value is JsonArray { Count: 0 });
     }
@@ -153,32 +150,30 @@ internal static class TerminalRender
         if (array.Count == 0) return;
         if (array.All(a => a is JsonObject))
         {
-            var rows = array.OfType<JsonObject>().Take(MaxRows).ToArray();
-            if (rows.Length > 0 && !TableFits(rows, indent + Indent))
-            {
-                Title(sb, key, indent);
-                foreach (var row in rows) RenderObject(sb, row, indent + Indent, section: true);
-                if (array.Count > MaxRows) sb.Append(' ', indent + Indent).AppendLine(More(array.Count - MaxRows));
-                return;
-            }
-            if (rows.Length > 0)
-            {
-                Title(sb, key, indent);
-                RenderTable(sb, rows, indent + Indent);
-                if (array.Count > MaxRows) sb.Append(' ', indent + Indent).AppendLine(More(array.Count - MaxRows));
-            }
+            var rows = array.OfType<JsonObject>().ToArray();
+            Title(sb, key, indent);
+            RenderRows(sb, rows, indent + Indent);
             return;
         }
         Title(sb, key, indent);
-        foreach (var item in array.Take(MaxRows))
+        foreach (var item in array)
         {
             if (item is JsonObject o) RenderObject(sb, o, indent + Indent, section: true);
             else Line(sb, indent + Indent, Bullet + " " + Scalar(item), Width - indent - Indent, indent + Indent + 2);
         }
-        if (array.Count > MaxRows) sb.Append(' ', indent + Indent).AppendLine(More(array.Count - MaxRows));
     }
 
-    static string More(int hidden) => $"... {hidden} more (add --json to see all)";
+    // Rows as a table when every cell fits its column in full; otherwise each row as its own block of key: value lines.
+    static void RenderRows(StringBuilder sb, JsonObject[] rows, int indent)
+    {
+        if (TableFits(rows, indent)) RenderTable(sb, rows, indent);
+        else
+            for (var i = 0; i < rows.Length; i++)
+            {
+                if (i > 0) sb.AppendLine();
+                RenderObject(sb, rows[i], indent, section: true);
+            }
+    }
 
     // A table only when every cell fits its column in full and no cell holds a nested list or object (warning samples).
     static bool TableFits(JsonObject[] rows, int indent)
@@ -194,7 +189,7 @@ internal static class TerminalRender
     }
 
     // Columns come from the first row's keys, then any key later rows add. Columns whose value is null/empty in every
-    // row are hidden. Cells are truncated to the column width; nothing is wrapped inside a cell.
+    // row are hidden. Cells are truncated to the column width; a cell is never cut (a table that cannot fit is stacked blocks).
     static void RenderTable(StringBuilder sb, JsonObject[] rows, int indent)
     {
         var columns = new List<string>();
@@ -231,7 +226,7 @@ internal static class TerminalRender
             line.Append(' ', indent);
             for (var c = 0; c < columns.Count; c++)
             {
-                line.Append(Tone(Pad(Clip(row[c], widths[c]), widths[c])));
+                line.Append(Tone(Pad(row[c], widths[c])));
                 if (c < columns.Count - 1) line.Append("  ");
             }
             sb.AppendLine(line.ToString().TrimEnd());
@@ -284,7 +279,7 @@ internal static class TerminalRender
         null => "-",
         JsonValue v => Scalar(v),
         JsonArray a => $"{a.Count} item{(a.Count == 1 ? "" : "s")}",
-        JsonObject o => "{…}",
+        JsonObject => "{}",
         _ => "-",
     };
 
@@ -301,7 +296,7 @@ internal static class TerminalRender
             if (v.TryGetValue<double>(out var d)) return d.ToString("0.############");
             return Flat(v.ToString());
         }
-        return "-";
+        return Flat(node.ToJsonString());
     }
 
     // A scalar as one line: runs of whitespace become one space.
@@ -533,7 +528,7 @@ internal static class TerminalRender
         }
         if (root["findings"] is JsonArray findings)
         {
-            var rows = findings.OfType<JsonObject>().Take(MaxRows).ToArray();
+            var rows = findings.OfType<JsonObject>().ToArray();
             if (rows.Length > 0)
             {
                 Title(sb, "Findings", 0);
@@ -573,7 +568,7 @@ internal static class TerminalRender
                 var name = Text(change, "name");
                 Line(sb, Indent, $"{what} {kind} {name}", Width - Indent, Indent + 4);
                 if (change["details"] is JsonArray details)
-                    foreach (var d in details.Take(6))
+                    foreach (var d in details)
                         Line(sb, Indent * 2, Bullet + " " + Scalar(d), Width - Indent * 2, Indent * 2 + 2);
             }
             handled.Add("changes");
@@ -692,40 +687,19 @@ internal static class TerminalRender
         RenderObject(sb, Without(root, handled.ToArray()), 0, section: true);
     }
 
-    // A table built from a fixed column list (tailored views), reusing the shared width logic.
+    // A table built from a fixed column list (tailored views), reusing the shared width logic. When a cell does not fit
+    // its column in full (or holds a nested value) each row is a block of key: value lines instead: nothing is cut.
     static void BuildTable(StringBuilder sb, JsonObject[] rows, string[] columns, int indent)
     {
         var present = columns.Where(c => rows.Any(r => r[c] is not null && !IsEmpty(r[c]!))).ToArray();
         if (present.Length == 0) return;
-        var cells = rows.Select(r => present.Select(c => Cell(r[c])).ToArray()).ToArray();
-        var widths = ColumnWidths(present.ToList(), cells, indent);
-        var header = new StringBuilder();
-        header.Append(' ', indent);
-        for (var c = 0; c < present.Length; c++)
+        var shown = rows.Select(r =>
         {
-            header.Append(TerminalColors.Paint(Pad(Words(present[c]), widths[c]), TerminalColors.Bold));
-            if (c < present.Length - 1) header.Append("  ");
-        }
-        sb.AppendLine(header.ToString());
-        var rule = new StringBuilder();
-        rule.Append(' ', indent);
-        for (var c = 0; c < present.Length; c++)
-        {
-            rule.Append(Repeat(Bar, widths[c]));
-            if (c < present.Length - 1) rule.Append("  ");
-        }
-        sb.AppendLine(rule.ToString());
-        foreach (var row in cells)
-        {
-            var line = new StringBuilder();
-            line.Append(' ', indent);
-            for (var c = 0; c < present.Length; c++)
-            {
-                line.Append(Tone(Pad(Clip(row[c], widths[c]), widths[c])));
-                if (c < present.Length - 1) line.Append("  ");
-            }
-            sb.AppendLine(line.ToString().TrimEnd());
-        }
+            var copy = new JsonObject();
+            foreach (var c in present) if (r[c] is { } v) copy[c] = v.DeepClone();
+            return copy;
+        }).ToArray();
+        RenderRows(sb, shown, indent);
     }
 
     // ------------------------------------------------------------------ self-tests
@@ -765,7 +739,20 @@ internal static class TerminalRender
             Human("""{"items":[{"name":"a","path":"C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"}]}""")
                 .Contains("C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"));
         Check("nested samples are shown, not counted", () =>
-            Human("""{"warnings":[{"id":"X","count":1,"samples":[{"owner":"Order_Save","message":"Unused"}]}]}""").Contains("Order_Save"));        Check("no color gives no escapes", () =>
+            Human("""{"warnings":[{"id":"X","count":1,"samples":[{"owner":"Order_Save","message":"Unused"}]}]}""").Contains("Order_Save"));        Check("a long list is shown whole", () =>
+        {
+            var items = string.Join(",", Enumerable.Range(0, 400).Select(i => $"{{\"name\":\"item{i}\"}}"));
+            var text = Human("{\"items\":[" + items + "]}");
+            return text.Contains("item399") && !text.Contains("more");
+        });
+        Check("a long table cell is shown whole", () =>
+        {
+            var detail = string.Join(" ", Enumerable.Repeat("word", 60)) + " END";
+            return Flat(Human("{\"checks\":[{\"name\":\"a\",\"status\":\"ok\",\"detail\":\"" + detail + "\"}]}")).Contains(detail);
+        });
+        Check("a deeply nested value is shown", () =>
+            Human("{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"g\":{\"h\":[[1,2],[3]]}}}}}}}}").Contains("[3]"));
+        Check("no color gives no escapes", () =>
         {
             var previous = TerminalColors.Enabled;
             try

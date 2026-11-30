@@ -616,7 +616,7 @@ static class Apply
     {
         var gone = Selectors(old).Except(Selectors(now)).ToList();
         if (Reuse.Css(now).Length * 2 >= Reuse.Css(old).Length && gone.Count == 0) return null;
-        return gone.Count == 0 ? "" : $", {gone.Count} selector{(gone.Count == 1 ? "" : "s")} gone ({string.Join(", ", gone.Take(5))}{(gone.Count > 5 ? ", ..." : "")})";
+        return gone.Count == 0 ? "" : $", {gone.Count} selector{(gone.Count == 1 ? "" : "s")} gone ({string.Join(", ", gone)})";
     }
 
     // The selectors of each rule (not @media and other at-rule headers), as Reuse.Css normalizes them.

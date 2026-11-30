@@ -19,7 +19,7 @@ partial class Builder
         var json = File.ReadAllText(path).TrimStart('﻿');
         var (parser, version) = RestImportParser(json, path);
         if (Reflect.Get(parser, "ExternalRefURIs") is IEnumerable<Uri> external && external.Any())
-            throw new ModelError($"openapi '{path}' has $ref to other files ({string.Join(", ", external.Take(3))}). Put those schemas into the file and apply again.");
+            throw new ModelError($"openapi '{path}' has $ref to other files ({string.Join(", ", external)}). Put those schemas into the file and apply again.");
         var descriptor = parser.GetType().Assembly.GetType(RestPlugin + "RestClientDescriptor", true)!;
         foreach (var (property, feature) in new[] { ("EnumsAreSupported", "IsRestEnumFeatureSupported"), ("MultipartIsSupported", "IsRestMultipartFeatureSupported") })
             parser.GetType().GetProperty(property)!.SetValue(parser, Static(descriptor, feature, client));

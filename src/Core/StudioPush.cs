@@ -28,7 +28,7 @@ static class StudioPush
         foreach (var c in changes)
         {
             var pushable = c.What == "changed" && Texts.Any(t => t.kind == c.Kind);
-            if (!pushable) { other.Add(c.What == "changed" ? $"{c.Kind} {c.Name}: {string.Join("; ", c.Details.Take(2))}" : $"{c.Kind} {c.Name} {c.What}"); continue; }
+            if (!pushable) { other.Add(c.What == "changed" ? $"{c.Kind} {c.Name}: {string.Join("; ", c.Details)}" : $"{c.Kind} {c.Name} {c.What}"); continue; }
             foreach (var d in c.Details.Where(d => !IsTextDetail(d))) other.Add($"{c.Kind} {c.Name}: {d}");
         }
         var edits = new List<TextEdit>();
@@ -73,7 +73,7 @@ static class StudioPush
     // The refusal when the file differs in more than texts.
     internal static string Refusal(string module, List<string> other) =>
         $"'{module}' is open in Service Studio and this file differs from the open copy in more than theme style sheets and scripts " +
-        $"({other.Count} difference{(other.Count == 1 ? "" : "s")}: {string.Join("; ", other.Take(3))}{(other.Count > 3 ? "; ..." : "")}). " +
+        $"({other.Count} difference{(other.Count == 1 ? "" : "s")}: {string.Join("; ", other)}). " +
         $"Service Studio's MCP cannot load a file into an open module. Close '{module}' in Service Studio and run again (oml then opens the file), " +
         $"or run 'oml publish {module}' to publish the open copy as it is.";
 

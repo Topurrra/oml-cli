@@ -18,7 +18,7 @@ static class StudioCompare
         var items = result as JsonArray
             ?? (result as JsonObject)?.FirstOrDefault(p => p.Key.Equals("validationMessages", StringComparison.OrdinalIgnoreCase)
                                                           || p.Key.Equals("messages", StringComparison.OrdinalIgnoreCase)).Value as JsonArray
-            ?? throw new CliError($"getValidationMessages returned no message list (got: {(result?.ToJsonString() is { Length: > 200 } s ? s[..200] : result?.ToJsonString())}).", 2);
+            ?? throw new CliError($"getValidationMessages returned no message list (got: {result?.ToJsonString()}).", 2);
         var errors = new List<Message>();
         foreach (var item in items.OfType<JsonObject>())
         {

@@ -105,7 +105,6 @@ static class JavaScriptSyntax
             int line = item["line"]!.GetValue<int>(), column = item["column"]!.GetValue<int>();
             var text = item["message"]!.GetValue<string>();
             var source = snippet.Code.Replace("\r\n", "\n").Split('\n').ElementAtOrDefault(line - 1)?.Trim() ?? "";
-            if (source.Length > 120) source = source[..117] + "...";
             var what = snippet.Body ? "JavaScript node" : snippet.Owner is IESpace ? "module JavaScript" : ElementPaths.Kind(snippet.Owner) + " JavaScript";
             errors.Add(new SyntaxMessage(snippet.Owner, $"JavaScript syntax error at line {line}, column {column}: {text}",
                 $"{what}; line {line}: {source}"));

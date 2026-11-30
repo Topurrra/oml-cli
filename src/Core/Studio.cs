@@ -321,7 +321,7 @@ static class Studio
             : throw new CliError($"{tool} returned no '{field}' field (got: {Shorten(result.ToJsonString())}); " +
                                  "Service Studio's MCP tool may have changed in this release.", 2);
 
-    static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "...";
+    static string Shorten(string text) => text; // whole: Service Studio's message is the answer
 
     // A module name must already be open ("module"). A file is opened in Service Studio first ("opened"). When a module
     // with the file's name is already open, publishing would act on that copy: if the file differs from it only in theme

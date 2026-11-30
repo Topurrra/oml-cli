@@ -141,11 +141,11 @@ static class ElementPaths
     static AmbiguousPathError Ambiguous(IObjectSignature root, string path, List<IObjectSignature> hits, string? part = null)
     {
         string Chain(IObjectSignature o) => o.Parent is { } p && !ReferenceEquals(o, root) ? Chain(p) + "/" + Model.NameOf(o) : "";
-        var shown = hits.OrderBy(h => Chain(h), StringComparer.Ordinal).ThenBy(h => h.GlobalKey.ToString(), StringComparer.Ordinal).Take(20);
+        var shown = hits.OrderBy(h => Chain(h), StringComparer.Ordinal).ThenBy(h => h.GlobalKey.ToString(), StringComparer.Ordinal);
         var listed = shown.Select(h => PathTo(root, h) is { } p
             ? p.Split('/')[^1].StartsWith(Describe.Kind(h) + ":", StringComparison.Ordinal) ? p : $"{p} ({Describe.Kind(h)})"
             : $"{Describe.Kind(h)} {Model.NameOf(h)} (no exact path; give it a unique name)").Order(StringComparer.Ordinal);
-        var more = string.Join(", ", listed) + (hits.Count > 20 ? $", and {hits.Count - 20} more" : "");
+        var more = string.Join(", ", listed);
         return new AmbiguousPathError(part is null
             ? $"ambiguous path '{path}': {hits.Count} elements match. Use one of these exact paths: " + more
             : $"ambiguous path '{path}': '{part}' matches {hits.Count} elements, and a change must name one. Use one of these exact paths for '{part}': " + more);

@@ -29,9 +29,9 @@ static class QaLayout
             findings.Add($"overflow: the page is {sw.GetDouble():0} px wide in a {width:0} px window (horizontal scroll)");
         var items = Items(boxes);
         // Crossing an edge is a defect; lying wholly outside is how off-canvas menus hide, so that is left alone.
-        foreach (var b in items.Where(b => b.X < -Slack && b.Right > Slack || b.X < width - Slack && b.Right > width + Slack).Take(10))
+        foreach (var b in items.Where(b => b.X < -Slack && b.Right > Slack || b.X < width - Slack && b.Right > width + Slack))
             findings.Add($"overflow: {b.Target} sticks out of the window ({b.X:0} to {b.Right:0} px of {width:0})");
-        foreach (var b in items.Where(b => b.Tag != "a" && (b.W < MinTarget || b.H < MinTarget)).Take(10))
+        foreach (var b in items.Where(b => b.Tag != "a" && (b.W < MinTarget || b.H < MinTarget)))
             findings.Add($"small: {b.Target} is {b.W:0} x {b.H:0} px; a click target needs 24 x 24 px");
         var overlaps = 0;
         for (var i = 0; i < items.Count && overlaps < 10; i++)

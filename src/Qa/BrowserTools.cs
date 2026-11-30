@@ -125,7 +125,7 @@ static class BrowserTools
             // A longhand set by the same rule as its shorthand (padding-top with padding) says nothing new.
             if (name.IndexOf('-') is var dash and > 0 && winners.TryGetValue(name[..dash], out var shorthand) && shorthand == winner.Where) continue;
             winners[name] = winner.Where;
-            var beaten = list.Where(d => d != winner && !d.Where.EndsWith("(browser default)", StringComparison.Ordinal)).Reverse().Take(3)
+            var beaten = list.Where(d => d != winner && !d.Where.EndsWith("(browser default)", StringComparison.Ordinal)).Reverse()
                 .Select(d => (JsonNode)$"{d.Where}: {d.Value}{(d.Important ? " !important" : "")}").ToArray();
             result.Add(new JsonObject { ["property"] = name, ["value"] = winner.Value + (winner.Important ? " !important" : ""), ["from"] = winner.Where, ["beats"] = beaten.Length > 0 ? new JsonArray(beaten) : null });
         }
@@ -261,8 +261,8 @@ static class BrowserTools
             for (var i = 0; i < widths.Count - 1; i++)
             {
                 var row = rows[i]!.AsObject();
-                var only = shownAt[widths[i]].Except(widest).Take(15).ToList();
-                var missing = widest.Except(shownAt[widths[i]]).Take(15).ToList();
+                var only = shownAt[widths[i]].Except(widest).ToList();
+                var missing = widest.Except(shownAt[widths[i]]).ToList();
                 if (only.Count > 0) row["onlyHere"] = new JsonArray([.. only.Select(x => (JsonNode)x)]);
                 if (missing.Count > 0) row["hiddenHere"] = new JsonArray([.. missing.Select(x => (JsonNode)x)]);
             }
@@ -313,9 +313,9 @@ static class BrowserTools
             foreach (var (prop, value) in vb["style"]!.AsObject())
                 if (va["style"]?[prop]?.GetValue<string>() is { } old && old != value?.GetValue<string>()) lines.Add($"style: {k} {prop} {old} -> {value}");
         }
-        // A moved parent moves its children: keep the first lines of each kind short and say how many there were.
+        // A moved parent moves its children: every line is listed, grouped by kind, with the count of each kind.
         string[] order = ["added", "removed", "text", "style", "resized", "moved"];
-        var shown = lines.GroupBy(l => l[..l.IndexOf(':')]).OrderBy(g => Array.IndexOf(order, g.Key)).SelectMany(g => g.Take(25)).ToList();
+        var shown = lines.GroupBy(l => l[..l.IndexOf(':')]).OrderBy(g => Array.IndexOf(order, g.Key)).SelectMany(g => g).ToList();
         return QaCommand.Prune(new JsonObject
         {
             ["before"] = $"{before["url"]} ({before["taken"]}, {before["viewport"]?["w"]} px)", ["after"] = $"{after["url"]} ({after["taken"] ?? "now"}, {after["viewport"]?["w"]} px)",

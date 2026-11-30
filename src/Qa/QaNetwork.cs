@@ -95,7 +95,7 @@ sealed class QaNetwork
         lock (gate)
         {
             var now = clock.ElapsedMilliseconds;
-            var open = requests.Values.Where(r => !r.Done && now - r.StartedMs < stuckMs).Select(r => r.Call ?? Short(r.Url)).Take(5).ToList();
+            var open = requests.Values.Where(r => !r.Done && now - r.StartedMs < stuckMs).Select(r => r.Call ?? Short(r.Url)).ToList();
             return open.Count == 0 ? "the document did not finish loading" : "still waiting for " + string.Join(", ", open);
         }
     }
@@ -110,7 +110,7 @@ sealed class QaNetwork
     internal static string Short(string url)
     {
         var path = url.Split('?', '#')[0];
-        return path.Length > 90 ? "..." + path[^87..] : path;
+        return path;
     }
 
     // What an OutSystems call answered: the server exception it reported, and the row count of the first list in its

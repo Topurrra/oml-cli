@@ -335,7 +335,7 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
         var problems = new List<string>();
         var (newExceptions, newConsole) = browser.ErrorsSince(exceptions, console);
         problems.AddRange(newExceptions.Select(e => "JavaScript error: " + e));
-        foreach (var c in newConsole.Take(5)) notes.Add("console: " + c);
+        foreach (var c in newConsole) notes.Add("console: " + c);
         // A failed request to the app's own server is a defect; one to another host (analytics, a CDN) is a note.
         var host = new Uri(await browser.Url()).Host;
         foreach (var r in browser.Network.FailedSince(seq))

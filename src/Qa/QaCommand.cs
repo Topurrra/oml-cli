@@ -295,7 +295,7 @@ static class QaCommand
             var (exceptions, console) = browser.ErrorsSince(exceptionCount, consoleCount);
             page["errors"] = new JsonArray([.. exceptions.Select(e => (JsonNode)("JavaScript error: " + e)),
                 .. browser.Network.FailedSince(seq).Select(r => (JsonNode)$"request failed: {r.Call ?? QaNetwork.Short(r.Url)} {r.Failed ?? "HTTP " + r.Status}")]);
-            if (console.Count > 0) page["console"] = new JsonArray([.. console.Take(10).Select(c => (JsonNode)c)]);
+            if (console.Count > 0) page["console"] = new JsonArray([.. console.Select(c => (JsonNode)c)]);
             if (o.Get("--screenshot") is { } shot) await QaShot.Take(browser, shot, QaShot.From(o), page);
             if (o.Get("--style-conflicts") is { } prefix)
                 page["styleConflicts"] = browser is CdpEngine cdp ? await QaStyle.Conflicts(cdp.Cdp, prefix)

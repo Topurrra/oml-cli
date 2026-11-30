@@ -915,7 +915,7 @@ partial class Builder
         var readers = FieldMappings.Expressions(action).Where(e => FieldMappings.Reads(e.text, node))
             .Select(e => $"{ElementPaths.PathTo(m, e.owner) ?? Model.OwnerName(e.owner)} ({e.text})").Distinct().Order(StringComparer.Ordinal).ToList();
         if (readers.Count > 0)
-            throw new ModelError($"refused: cannot delete '{path}': {readers.Count} expression{(readers.Count == 1 ? " still reads" : "s still read")} its outputs: {string.Join("; ", readers.Take(10))}"
-                + (readers.Count > 10 ? $"; and {readers.Count - 10} more" : "") + ". Change them first (set), then delete the node.");
+            throw new ModelError($"refused: cannot delete '{path}': {readers.Count} expression{(readers.Count == 1 ? " still reads" : "s still read")} its outputs: {string.Join("; ", readers)}"
+                + ". Change them first (set), then delete the node.");
     }
 }

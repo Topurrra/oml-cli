@@ -870,7 +870,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                 .Select(Model.NameOf).Where(n => !string.IsNullOrEmpty(n)).Distinct().Order(StringComparer.Ordinal).ToList();
             throw new ModelError($"widget: no widget named '{name}' in {Model.NameOf(owner)}; "
                 + (valid.Count == 0 ? "give the widget (a Container, a Table Records, a block instance, ...) a name"
-                    : $"the named widgets it can refresh are {string.Join(", ", valid.Take(30))}{(valid.Count > 30 ? $" and {valid.Count - 30} more" : "")}"));
+                    : $"the named widgets it can refresh are {string.Join(", ", valid)}"));
         }
         if (hits.Count > 1) throw new ModelError($"widget: several widgets named '{name}'");
         try { property.SetValue(node, hits[0]); }

@@ -145,7 +145,7 @@ partial class Builder
         var hits = values.Where(v => string.Equals(Field(v, "StringRepresentation") as string, text, StringComparison.OrdinalIgnoreCase)).ToList();
         if (hits.Count != 1)
         {
-            var offered = values.Select(v => Field(v, "StringRepresentation") as string).Where(s => !string.IsNullOrEmpty(s)).Distinct().Take(25).ToList();
+            var offered = values.Select(v => Field(v, "StringRepresentation") as string).Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList();
             throw new ModelError(hits.Count == 0
                 ? $"{key}: '{text}' is not one of the values Service Studio offers here{(offered.Count > 0 ? ": " + string.Join(", ", offered) : " (it offers none: the source is missing, or has no attribute of the needed type)")}"
                 : $"{key}: '{text}' matches {hits.Count} values");

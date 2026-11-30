@@ -190,7 +190,7 @@ sealed class CdpEngine : IQaEngine
     static string First(string? text)
     {
         var line = (text ?? "").Split('\n')[0].Trim();
-        return line.Length > 300 ? line[..300] : line;
+        return line;
     }
 
     // Exceptions and console errors since the given counts (the runner keeps the counts per step).

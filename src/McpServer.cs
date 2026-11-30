@@ -318,7 +318,7 @@ internal static class McpServer
         try { output = text.Length == 0 ? JsonValue.Create("") : JsonNode.Parse(text, null, Deep); }
         catch (JsonException) { output = JsonValue.Create(text); }
         var err = stderr.Trim();
-        return new JsonObject { ["exit"] = code, ["output"] = output, ["stderr"] = err.Length > 2000 ? err[^2000..] : err };
+        return new JsonObject { ["exit"] = code, ["output"] = output, ["stderr"] = err };
     }
 
     static JsonObject Result(JsonObject envelope, bool isError) => new()

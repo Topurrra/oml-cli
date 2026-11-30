@@ -17,7 +17,6 @@ namespace OmlCli;
 static class ReviewPacket
 {
     internal const string InstructionsFile = "instructions.md", ChangesFile = "changes.md", Rule = "logic-review";
-    const int MaxDiff = 40, MaxText = 400;
 
     internal sealed record Flow(string Path, string Kind, string Change, string Text, List<string> Diff, List<(string path, string what)> Steps, List<Expr> Expressions);
     internal sealed record Expr(string Path, string Property, string Before, string After);
@@ -66,7 +65,7 @@ static class ReviewPacket
             keys.UnionWith(inB.Select(i => i.Key));
             var path = PathOf(key);
             var text = texts ? Text(after, path) : "";
-            var diff = old is null || !texts ? [] : Review.Diff(objectsA.TryGetValue(key, out var o) ? Text(before, Path(before, objectsA, a, key, new())) : "", text, MaxDiff);
+            var diff = old is null || !texts ? [] : Review.Diff(objectsA.TryGetValue(key, out var o) ? Text(before, Path(before, objectsA, a, key, new())) : "", text);
             var steps = InFlowOrder(inB.Where(i => i.IsNode && i.Parent == key).ToList(), PathOf)
                 .Where(i => i.Kind is not ("StartNode" or "EndNode")).Select(i => (PathOf(i.Key), Review.What(i))).ToList();
             flows.Add(new(path, Review.Human(now.Kind), change, text, diff, steps, Sorted(expressions)));
@@ -175,7 +174,7 @@ static class ReviewPacket
     }
 
     static string Squash(string text) => Regex.Replace(text, @"\s+", " ").Trim();
-    static string Cut(string text) => text.Length <= MaxText ? text : text[..(MaxText - 3)] + "...";
+    static string Cut(string text) => text; // whole: the reviewer judges logic it can read
 
     // ---- --prepare ----
 

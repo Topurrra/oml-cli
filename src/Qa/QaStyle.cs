@@ -9,7 +9,6 @@ namespace OmlCli.Qa;
 // platform wins in the cascade. A screenshot of the published page shows the result.
 static class QaStyle
 {
-    const int MaxElements = 300, MaxConflicts = 40;
 
     // Platform style sheets, by the URL the app serves them from.
     static bool Platform(string url) =>
@@ -35,7 +34,7 @@ static class QaStyle
             var selector = $"[class^=\"{prefix}\"], [class*=\" {prefix}\"]";
             var nodes = (await cdp.Send("DOM.querySelectorAll", new { nodeId = root, selector })).GetProperty("nodeIds").EnumerateArray().Select(n => n.GetInt32()).ToList();
             var found = new Dictionary<(string mine, string property, string winner), (string element, string sheet, string value, string winnerValue, int count)>();
-            foreach (var node in nodes.Take(MaxElements))
+            foreach (var node in nodes) // every element: a skipped one can hide a conflict
             {
                 JsonElement matched;
                 try { matched = await cdp.Send("CSS.getMatchedStylesForNode", new { nodeId = node }); }
@@ -76,7 +75,7 @@ static class QaStyle
                         found[key] = found.TryGetValue(key, out var seen) ? seen with { count = seen.count + 1 } : (element, w.sheet, myValue, w.value, 1);
                     }
             }
-            var list = found.OrderByDescending(f => f.Value.count).Take(MaxConflicts).Select(f => (JsonNode)new JsonObject
+            var list = found.OrderByDescending(f => f.Value.count).Select(f => (JsonNode)new JsonObject
             {
                 ["element"] = f.Value.element, ["property"] = f.Key.property,
                 ["yours"] = $"{f.Key.mine} {{ {f.Key.property}: {f.Value.value} }}",
@@ -85,7 +84,7 @@ static class QaStyle
             }).ToArray();
             return new JsonObject
             {
-                ["checkedElements"] = Math.Min(nodes.Count, MaxElements), ["conflicts"] = new JsonArray(list), ["total"] = found.Count,
+                ["checkedElements"] = nodes.Count, ["conflicts"] = new JsonArray(list), ["total"] = found.Count,
                 ["hint"] = found.Count == 0 ? null : "OutSystems UI wins with a more specific selector (often a data- attribute such as input[data-switch]). Restyle with that selector plus your class, for example input[data-switch].my-switch, rather than !important.",
             };
         }

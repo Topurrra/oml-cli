@@ -80,7 +80,7 @@ static class ModelTypes
         if (t == typeof(decimal) || t == typeof(double) || t == typeof(float)) return "a number";
         if (t == typeof(string)) return "text";
         if (t == typeof(DateTime)) return "a date-time as ISO 8601 text";
-        if (t.IsEnum) return $"one of {string.Join(", ", Enum.GetNames(t).Take(20))}";
+        if (t.IsEnum) return $"one of {string.Join(", ", Enum.GetNames(t))}";
         if (typeof(OutSystems.Model.Types.ITypeSignature).IsAssignableFrom(t) && !typeof(OutSystems.Model.Data.IEntitySignature).IsAssignableFrom(t))
             return "a type name (\"Text\", \"Order Identifier\", \"List of Order\")";
         if (t.IsInterface) return $"the name of a {Short(t)}, or {{ \"element\": \"<path>\" }}";

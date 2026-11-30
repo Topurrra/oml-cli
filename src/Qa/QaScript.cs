@@ -109,7 +109,7 @@ static class QaScript
               const w = width || document.documentElement.clientWidth;
               const wide = [...document.body.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && vis(e); });
               const leaves = wide.filter(e => !wide.some(o => o !== e && e.contains(o)));
-              return leaves.slice(0, 10).map(e => { const r = e.getBoundingClientRect(); return { el: short(e), path: pathOf(e).path, right: Math.round(r.right), width: Math.round(r.width) }; });
+              return leaves.map(e => { const r = e.getBoundingClientRect(); return { el: short(e), path: pathOf(e).path, right: Math.round(r.right), width: Math.round(r.width) }; });
             },
             // A record of the screen to compare later (oml browser diff): every visible named widget with its place, box, text and the
             // computed values people notice.

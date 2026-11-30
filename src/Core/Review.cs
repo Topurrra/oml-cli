@@ -367,7 +367,7 @@ static class Review
     static string Display(Item i, bool kind = true) =>
         i.Name is { } name ? (kind ? Human(i.Kind) + " " : "") + name
         : i.Main is { } main ? (kind ? Human(i.Kind) + " " : "") + Quote(main) : Human(i.Kind);
-    static string Quote(string text) => text.Length > 40 ? "'" + text[..37] + "...'" : "'" + text + "'";
+    static string Quote(string text) => "'" + text + "'";
 
     // ---- Flows ----
 
