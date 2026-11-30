@@ -217,7 +217,7 @@ static class MockCommand
         return 0;
     }
 
-    static string Clip(string s) { s = s.Replace("\r", "").Replace("\n", " "); return s.Length <= 300 ? s : s[..297] + "..."; }
+    static string Clip(string s) => s.Replace("\r", "").Replace("\n", " ");
     static string Safe(string s) => string.Concat(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
     static string Prefix(string group)
     {

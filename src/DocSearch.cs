@@ -56,15 +56,15 @@ static class DocSearch
             if (folders.Count == 0) return Fail("No library yet. Run 'oml doc library fetch' first (it downloads the OutSystems 11 docs).");
             try { searched = LibraryIndex(folders, notes); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-            { return Fail($"Cannot read the library at {Clip(Library.Root, 300)}: {Clip(e.Message, 300)}"); }
+            { return Fail($"Cannot read the library at {Library.Root}: {e.Message}"); }
         }
         else if (folder is null) searched = Index;
         else
         {
-            if (!Directory.Exists(folder)) return Fail($"Folder not found: {Clip(Path.GetFullPath(folder), 300)}");
+            if (!Directory.Exists(folder)) return Fail($"Folder not found: {Path.GetFullPath(folder)}");
             try { searched = new SearchIndex(Folder(folder, notes, MaxFiles, MaxBytes, "file")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-            { return Fail($"Cannot read {Clip(folder, 300)}: {Clip(e.Message, 300)}"); }
+            { return Fail($"Cannot read {folder}: {e.Message}"); }
         }
         var hits = searched.Search(query, top, specOnly ? d => d.Kind is "spec" or "key" : null);
         // Weak is judged on this index's own hits; a strong company match makes the answer not weak.
@@ -187,7 +187,7 @@ static class DocSearch
                     topTitle = title;
                     current = new SearchDoc { Id = name, Kind = kind, Title = title, Open = open(null), Keys = summary is null ? name : name + "\n" + summary };
                 }
-                else current = new SearchDoc { Id = $"{name}#{SpecDocs.Slug(title)}", Kind = kind, Title = Clip(Plain(title), 80), Open = open(Clip(SpecDocs.Slug(title), 80)), Keys = topTitle };
+                else current = new SearchDoc { Id = $"{name}#{SpecDocs.Slug(title)}", Kind = kind, Title = Plain(title), Open = open(Clip(SpecDocs.Slug(title), 80)), Keys = topTitle };
                 header = null;
                 continue;
             }
@@ -201,7 +201,7 @@ static class DocSearch
                 var lead = Regex.Match(item.Groups[2].Value, @"^\*\*(.+?)\*\*") is { Success: true } bold ? bold.Groups[1].Value : item.Groups[2].Value;
                 docs.Add(new SearchDoc
                 {
-                    Id = $"{current.Id}/rule-{rule}", Kind = kind, Title = Clip($"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}", 80), Open = current.Open,
+                    Id = $"{current.Id}/rule-{rule}", Kind = kind, Title = $"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}", Open = current.Open,
                     Parent = current.Id, Keys = topTitle, Names = [$"rule {rule}"], Body = Plain(item.Groups[2].Value),
                 });
                 continue;
@@ -214,7 +214,7 @@ static class DocSearch
             if (first.Length == 0) continue;
             docs.Add(new SearchDoc
             {
-                Id = $"{current.Id}/{Clip(SearchText.Norm(first), 40)}", Kind = kind, Title = Clip(first, 80), Open = current.Open, Parent = current.Id,
+                Id = $"{current.Id}/{Clip(SearchText.Norm(first), 40)}", Kind = kind, Title = first, Open = current.Open, Parent = current.Id,
                 Keys = current.Title + "\n" + topTitle, Names = Regex.Matches(cells[0], "`([^`]+)`").Select(m => m.Groups[1].Value).Append(first).ToArray(),
                 Body = string.Join("; ", cells.Skip(1).Select(Plain).Where(c => c.Length > 0)),
             });
@@ -386,7 +386,7 @@ static class DocSearch
             {
                 if (count == maxFiles) { Stopped(); break; }
                 try { text = DocRead.Cached(file); }
-                catch (OmlDoc.ConvertException e) { notes.Add($"{Clip(relative, 300)}: {e.Code}"); continue; }
+                catch (OmlDoc.ConvertException e) { notes.Add($"{relative}: {e.Code}"); continue; }
                 size = System.Text.Encoding.UTF8.GetByteCount(text);
                 if (bytes + size > maxBytes) { Stopped(); break; }
             }
@@ -404,7 +404,7 @@ static class DocSearch
         }
         void Stopped() => notes.Add($"Stopped at {count} files and {bytes / 1024} KB: at most {maxFiles} files and {maxBytes / 1024 / 1024} MB are read. Search a smaller folder.");
         if (binary.Count > 0)
-            notes.Add($"Skipped {binary.Count} binary .md file(s): {Clip(string.Join(", ", binary.Take(5)), 300)}{(binary.Count > 5 ? ", ..." : "")}");
+            notes.Add($"Skipped {binary.Count} binary .md file(s): {string.Join(", ", binary)}");
         return docs;
     }
 

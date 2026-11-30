@@ -1279,14 +1279,14 @@ static class ScreenTranslator
 
         static string Summary(List<JsonObject> nodes)
         {
-            var parts = nodes.Take(10).Select(n =>
+            var parts = nodes.Select(n =>
             {
                 var kind = S(n["kind"]) ?? "node";
                 var target = S(n["action"]) ?? S(n["screen"]) ?? S(n["_ref"]);
                 var nm = S(n["name"]);
                 return string.Join(' ', new[] { kind, nm, target is not null && target != nm ? $"({target})" : null }.Where(x => !Blank(x)));
             });
-            return string.Join(", ", parts) + (nodes.Count > 10 ? $", and {nodes.Count - 10} more" : "");
+            return string.Join(", ", parts);
         }
 
         // A UI flow's OnException: the one action, translated as a screen action is (the Traditional abort-transaction flag goes: a client

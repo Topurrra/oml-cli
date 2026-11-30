@@ -156,7 +156,7 @@ static partial class Migrate
         if (node is null || p.ExitCode != 0 && (!tolerateFailure || message is not null))
         {
             var said = message ?? (text.Trim().Length > 0 ? text.Trim() : err.Result.Trim());
-            throw new Refusal($"oml {string.Join(' ', args.Take(2).Select(x => Path.GetFileName(x)))} failed: {(said.Length > 300 ? said[..300] + "..." : said)}", "Fix this and run the command again; a migrate plan writes nothing until every call has worked.", 1);
+            throw new Refusal($"oml {string.Join(' ', args.Take(2).Select(x => Path.GetFileName(x)))} failed: {said}", "Fix this and run the command again; a migrate plan writes nothing until every call has worked.", 1);
         }
         return node;
     }
@@ -465,7 +465,7 @@ static partial class Migrate
             if (skipped.Length > 0) entry["skippedUi"] = Arr(skipped);
             references.Add(entry);
             if (decision == "unresolved" && keep.Length > 0) r.Unresolved.Add($"{module} ({string.Join(", ", keep)})");
-            if (decision == "unresolved") r.Notes.Add($"Reference {module} is unresolved ({(keep.Length > 0 ? string.Join(", ", keep.Take(8)) + (keep.Length > 8 ? ", ..." : "") : "no elements")}): give its producer file with --in and plan again, or add it in Manage Dependencies of the new module.");
+            if (decision == "unresolved") r.Notes.Add($"Reference {module} is unresolved ({(keep.Length > 0 ? string.Join(", ", keep) : "no elements")}): give its producer file with --in and plan again, or add it in Manage Dependencies of the new module.");
         }
 
         // 1-prepare-old.json: public entities, static entities and roles, and the wrappers. Nothing else changes; exposeReadOnly is never set.
@@ -541,7 +541,7 @@ static partial class Migrate
     // The entity-action calls in the output of `oml batch` over `oml tree` steps (one per element of `logic`, in order).
     // Each result is {step, args, exitCode, output}; the output is the tree: nodes with kind, name, path, `ref` (the called action
     // of an Execute node, by name) and `children`. An entity action is called by its own name (CreateOrder), so a node whose ref is
-    // Create/CreateOrUpdate/Update/Delete plus an entity name of this module is the call. A tree is cut at 250 parts (`truncated`).
+    // Create/CreateOrUpdate/Update/Delete plus an entity name of this module is the call. The step asks for the whole tree (--depth 99); a tree oml tree still reports as cut (`truncated`) is noted.
     // The calls of copied server and service actions inside the copied logic (the same tree batch as FindCalls).
     internal static List<ActionCall> FindActionCalls(JsonNode? batch, List<(string query, string name)> logic)
     {

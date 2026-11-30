@@ -12,7 +12,6 @@ namespace OmlCli;
 static partial class ServerApi
 {
     internal const string ReviewUsage = "oml review --server <Module> <v1> <v2> [--keep <folder>] [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]";
-    const int ListedModules = 50;
 
     sealed record CheckedModule(string Name, string Key, string Application, int? Version, int VersionId, string File);
 
@@ -165,8 +164,7 @@ static partial class ServerApi
         if (baseline is not null && report["summary"]?["new"] is { } newFindings) summary["newFindings"] = newFindings.DeepClone();
         var result = new JsonObject { ["host"] = ctx.Host, ["apps"] = apps.Count == 0 ? "all" : new JsonArray(appNames.Select(a => (JsonNode?)a).ToArray()), ["summary"] = summary };
         if (changed.Count > 0) result["versionChanged"] = changed;
-        result["modules"] = new JsonArray(ordered.Take(ListedModules).Select(x => (JsonNode?)x).ToArray());
-        if (ordered.Count > ListedModules) result["moreModules"] = ordered.Count - ListedModules;
+        result["modules"] = new JsonArray(ordered.Select(x => (JsonNode?)x).ToArray());
         if (skipped.Count > 0) result["skipped"] = skipped;
         if (failed.Count > 0) result["failed"] = failed;
         result["report"] = html;
@@ -174,7 +172,7 @@ static partial class ServerApi
         result["history"] = historyFile;
         var worse = ordered.Where(x => x["status"]!.GetValue<string>() == "worse").Select(x => x["name"]!.GetValue<string>()).ToArray();
         result["next"] = worse.Length > 0
-            ? $"Tell the user which modules got worse ({string.Join(", ", worse.Take(5))}{(worse.Length > 5 ? ", ..." : "")}). Their new findings are in {html} (status new)."
+            ? $"Tell the user which modules got worse ({string.Join(", ", worse)}). Their new findings are in {html} (status new)."
             : $"Tell the user the environment score {total}{(totalChange is { } c ? $" ({(c >= 0 ? "+" : "")}{c} since the last run)" : "")}. Details: {html}";
         ctx.Emit(result);
         return 0;
@@ -411,6 +409,6 @@ static partial class ServerApi
         try { if (JsonNode.Parse(text) is JsonObject o && o["error"] is JsonValue e && e.TryGetValue<string>(out var s)) return s; }
         catch (JsonException) { }
         var plain = text.Trim();
-        return plain.Length == 0 ? "no output (see the messages above)." : plain.Length > 300 ? plain[..300] + "..." : plain;
+        return plain.Length == 0 ? "no output (see the messages above)." : plain;
     }
 }

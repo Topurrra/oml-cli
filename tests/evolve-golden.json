@@ -78,6 +78,24 @@
             "ts": "2026-10-06T09:01:00Z",
             "command": "oml browser",
             "error": "Browser not found: install Microsoft Edge or Google Chrome"
+          },
+          {
+            "usage": 34,
+            "ts": "2026-10-07T09:00:00Z",
+            "command": "oml browser",
+            "error": "Browser not found: install Microsoft Edge or Google Chrome"
+          },
+          {
+            "usage": 35,
+            "ts": "2026-10-07T09:01:00Z",
+            "command": "oml browser",
+            "error": "Browser not found: install Microsoft Edge or Google Chrome"
+          },
+          {
+            "usage": 36,
+            "ts": "2026-10-07T09:02:00Z",
+            "command": "oml browser",
+            "error": "Browser not found: install Microsoft Edge or Google Chrome"
           }
         ]
       },

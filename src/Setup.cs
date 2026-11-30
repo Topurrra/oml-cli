@@ -370,7 +370,7 @@ static class Setup
         return errors.Count == 0
             ? new(true, target, "folder", target, null)
             : new(false, made ? target : null, made ? "folder" : null, made ? target : null,
-                $"{errors.Count} of {inputs.Length} {what} failed:\n" + string.Join("\n", errors.Take(5)) + (errors.Count > 5 ? $"\n(and {errors.Count - 5} more)" : ""));
+                $"{errors.Count} of {inputs.Length} {what} failed:\n" + string.Join("\n", errors));
     }
 
     // A name that does not exist yet: name.ext, then "name (2).ext", ... Outputs never replace a file.

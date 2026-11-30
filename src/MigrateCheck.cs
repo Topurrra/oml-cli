@@ -48,14 +48,14 @@ static partial class Migrate
         var checks = new JsonArray();
         void Add(string name, string status, IEnumerable<string> details, string summary)
         {
-            var list = details.Take(30).ToList();
+            var list = details.ToList();
             checks.Add(new JsonObject { ["check"] = name, ["status"] = status, ["summary"] = summary, ["details"] = list.Count > 0 ? Arr(list) : null });
         }
 
         // validation
         var errors = P(validation, "errorCount")?.GetValue<int>() ?? Rows(validation, "errors").Length;
         var warnings = P(validation, "warningCount")?.GetValue<int>() ?? 0;
-        var errorLines = Rows(validation, "errors").SelectMany(e => Rows(e, "samples").Take(2).Select(s => $"{S(e, "id")}: {S(s, "message")} {S(s, "detail")}".Trim()));
+        var errorLines = Rows(validation, "errors").SelectMany(e => Rows(e, "samples").Select(s => $"{S(e, "id")}: {S(s, "message")} {S(s, "detail")}".Trim()));
         Add("validation", errors > 0 ? "fail" : warnings > 0 ? "warn" : "pass", errorLines, $"{errors} errors, {warnings} warnings in the new module");
 
         // signatures of actions in both

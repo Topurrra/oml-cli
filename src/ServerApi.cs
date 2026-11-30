@@ -243,7 +243,7 @@ static partial class ServerApi
         var names = modules.Select(m => Text(Embedded(m, "application"), "name")).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var close = ClosestNames(app, names);
         throw new ServerError($"No module of application '{app}' on this server. "
-            + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase).Take(10))}{(names.Length > 10 ? ", ..." : "")}."))
+            + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))}."))
         { Next = "oml server modules" };
     }
 

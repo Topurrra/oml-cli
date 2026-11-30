@@ -1,6 +1,6 @@
 # oml doc read and documents in oml doc --search --in (the vendored omldoc, src/OmlDoc). Fixtures in tests/fixtures/docs
 # are small files of anydoc's corpus (MIT), copied from omldoc's tests: a .docx, an .xls and an .xlsx convert; a PDF and a
-# binary .ppt exit 1 with code unsupported. Also the 60,000-character cut and --full, --out (and --force), --assets,
+# binary .ppt exit 1 with code unsupported. Also a long document printed whole (--full accepted), --out (and --force), --assets,
 # --format, refused options (exit 2), and a search over a folder with a .docx, twice: the second reads the doc cache
 # (OML_DOC_CACHE points it at a test folder, so the user's cache is never touched). Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
@@ -37,7 +37,7 @@ foreach ($f in 'handmade-scanned.pdf', 'handmade-sparsenotes.ppt') {
 $r = Call 'doc', 'read', (Join-Path $Tmp 'nosuch.docx')
 Require ($r.Exit -eq 1 -and $r.Json.code -eq 'io' -and $r.Json.error -like 'io error: *') "missing file: $($r.Text)"
 
-# 3. the 60,000-character cut (truncated first, with the whole length), --full, and --format for a file its name does not tell
+# 3. a long document prints whole (no cut at 60,000 characters), --full is accepted, and --format for a file its name does not tell
 $big = Join-Path $Tmp 'big.txt'
 $rows = [System.Collections.Generic.List[string]]::new(); $rows.Add('Id,Name,Note')
 for ($i = 1; $i -le 3000; $i++) { $rows.Add("$i,Row name $i,a note long enough to grow the table") }
@@ -45,11 +45,10 @@ for ($i = 1; $i -le 3000; $i++) { $rows.Add("$i,Row name $i,a note long enough t
 $r = Call 'doc', 'read', $big
 Require ($r.Exit -eq 1 -and $r.Json.code -eq 'unsupported') "no format for a .txt: $($r.Text)"
 $r = Call 'doc', 'read', $big, '--format', 'CSV'
-Require ($r.Exit -eq 0 -and $r.Json.format -eq 'csv' -and $r.Json.truncated.chars -gt 60000 -and $r.Json.chars -eq $r.Json.truncated.chars -and $r.Json.markdown.Length -le 60000 -and $r.Json.truncated.hint -match '--full') "cut: $($r.Text.Substring(0, [math]::Min(300, $r.Text.Length)))"
-Require (($r.Text -split '"')[1] -eq 'truncated') "truncated is not first: $($r.Text.Substring(0, 80))"
+Require ($r.Exit -eq 0 -and $r.Json.format -eq 'csv' -and $r.Json.chars -gt 60000 -and $r.Json.markdown.Length -eq $r.Json.chars -and -not $r.Json.truncated -and $r.Json.markdown -match '\| 3000 \| Row name 3000 \|') "whole: $($r.Text.Substring(0, [math]::Min(300, $r.Text.Length)))"
 $total = $r.Json.chars
 $r = Call 'doc', 'read', $big, '--format', 'csv', '--full'
-Require ($r.Exit -eq 0 -and -not $r.Json.truncated -and $r.Json.markdown.Length -eq $total -and $r.Json.markdown -match '\| 3000 \| Row name 3000 \|') "--full: exit $($r.Exit), $($r.Json.markdown.Length) of $total"
+Require ($r.Exit -eq 0 -and -not $r.Json.truncated -and $r.Json.markdown.Length -eq $total) "--full is accepted and changes nothing: exit $($r.Exit), $($r.Json.markdown.Length) of $total"
 
 # 4. --out writes the whole Markdown as UTF-8 without a BOM; an existing file is refused unless --force; --assets
 $md = Join-Path $Tmp 'out/big.md'
@@ -95,7 +94,7 @@ $r = Call 'doc', '--search', 'zorblaxian', '--in', $folder
 Require ($r.Exit -eq 0 -and $r.Json.hits.Count -ge 1 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-rich.docx"') "second search did not read the cache: $($r.Text)"
 $r = Call 'doc', '--search', 'quarterly widgets', '--in', $folder
 Require ($r.Exit -eq 0 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-rich.docx"') "second search: $($r.Text)"
-Write-Host 'ok   doc read: docx, xls, xlsx convert; pdf and ppt unsupported; io error; 60,000 cut and --full; --format; --out, --force, --assets; refusals; doc --search --in finds a docx, notes the pdf, and reads the cache the second time'
+Write-Host 'ok   doc read: docx, xls, xlsx convert; pdf and ppt unsupported; io error; a long document whole, --full accepted; --format; --out, --force, --assets; refusals; doc --search --in finds a docx, notes the pdf, and reads the cache the second time'
 }
 finally {
   foreach ($k in $saved.Keys) { if ($null -eq $saved[$k]) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } else { Set-Item "env:$k" $saved[$k] } }

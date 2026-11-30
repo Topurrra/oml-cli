@@ -175,18 +175,24 @@ try {
       (Flow 'MainFlow/Home/OnClick' 'ClientAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
       (Flow 'MainFlow/Home/Pay' 'ClientAction' @(@{ type = 'rest'; node = 'P'; module = 'Web'; api = 'Pay'; target = 'Charge' })),
       (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' }))) }
-  @{ project = 'shop'; inputs = @($bw); apps = @(); builtAt = '2026-01-01T00:00:00Z'; files = 2 } | ConvertTo-Json | Set-Content (Join-Path $env:OML_MAPS 'shop\project.json')
+  # A module with 60 entities (nothing reads or writes them) and 30 timers: brief lists every one, no cut, no 'N more'.
+  Doc (Join-Path $bw 'Big.oml') 'Big' 'Core' 'Service' @{ name = 'Big'; application = 'Shop App'; structures = @(); restConsumed = @(); restExposed = @(); processes = @()
+    entities = @(1..60 | ForEach-Object { @{ name = "Ent$_" } })
+    timers = @(1..30 | ForEach-Object { @{ name = "Tm$_"; action = 'Act'; schedule = 'daily' } })
+    flows = @((Flow 'Act' 'ServerAction')) }
+  @{ project = 'shop'; inputs = @($bw); apps = @(); builtAt = '2026-01-01T00:00:00Z'; files = 3 } | ConvertTo-Json | Set-Content (Join-Path $env:OML_MAPS 'shop\project.json')
   Push-Location $bw
   try {
     $b = Json map brief --project shop
     $show = $b | ConvertTo-Json -Compress -Depth 8
-    Require ($LASTEXITCODE -eq 0 -and $b.applications[0].name -eq 'Shop App' -and @($b.applications[0].modules).Count -eq 2 -and -not $b.stale) "brief applications: $show"
+    Require ($LASTEXITCODE -eq 0 -and $b.applications[0].name -eq 'Shop App' -and @($b.applications[0].modules).Count -eq 3 -and -not $b.stale) "brief applications: $show"
     Require (@($b.entryPoints.restExposed) -contains 'Shop.orders.Get GET /orders/{Id} -> Shop/orders/Get' -and @($b.entryPoints.timers) -contains 'Shop.Nightly -> SaveOrder (daily)') "brief entry points: $show"
     Require (@($b.entryPoints.ui) -contains 'Web/MainFlow/Home: OnClick, Pay' -and @($b.entryPoints.publicActions) -like 'Shop.ListOrders <- 2 call(s) from Web') "brief ui and public actions: $show"
     Require (@($b.data.'Shop.Order'.writtenBy) -contains 'Shop/SaveOrder (create)' -and @($b.data.'Shop.Order'.readBy) -contains 'Shop/ListOrders' -and $b.data.'Shop.Country'.static) "brief data: $show"
     Require ((@($b.notice.neverWritten) -join ',') -eq 'Shop.Product' -and (@($b.notice.neverRead) -join ',') -eq 'Shop.AuditLog' -and @($b.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web') "brief notice: $show"
     Require (@($b.consumedApis) -contains 'Web.Pay.Charge POST /charge <- Web/MainFlow/Home/Pay') "brief consumed APIs: $show"
     Require (@($b.next) -contains 'oml flow Shop.oml orders/Get' -and @($b.next) -contains 'oml flow Shop.oml SaveOrder' -and @($b.next) -contains 'oml check --in .' -and @($b.next).Count -le 8) "brief next: $show"
+    Require (@($b.data.PSObject.Properties).Count -eq 64 -and @($b.notice.neitherReadNorWritten).Count -ge 60 -and @($b.entryPoints.timers).Count -eq 31 -and -not $b.cut -and $show -notmatch ' more' -and $show -notmatch 'not shown') "brief returns every entity and timer: $($b.data.PSObject.Properties.Count) entities, $(@($b.entryPoints.timers).Count) timers"
     $w = Json map brief --module web --project shop
     Require ($LASTEXITCODE -eq 0 -and @($w.applications[0].modules).Count -eq 1 -and -not $w.entryPoints.restExposed -and -not $w.data.'Shop.Order' -and @($w.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web' -and @($w.next) -contains 'oml check Web.oml') "brief --module: $($w | ConvertTo-Json -Compress -Depth 8)"
     $x = Json map brief --module Nope --project shop

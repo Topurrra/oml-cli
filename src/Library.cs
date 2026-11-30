@@ -186,7 +186,7 @@ static class Library
             .Select(p => p[4..]).ToList();
         row["commits"] = compare["total_commits"]?.DeepClone();
         row["changedPages"] = pages.Count;
-        if (pages.Count > 0) row["pages"] = new JsonArray(pages.Take(10).Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
+        if (pages.Count > 0) row["pages"] = new JsonArray(pages.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
     }
 
     static int Status()

@@ -22,7 +22,7 @@ static partial class StudioBridge
 {
     internal static readonly string[] Verbs = ["start", "setup", "apps", "modules", "versions", "consumers", "search", "deps", "pull"];
     internal const string Usage = "oml studio | start | setup [--remove] | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
-        + "| search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists take --limit N (default 100, up to 2000) and --refresh";
+        + "| search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists return every row (--limit N, 1 to 2000, keeps the first N) and take --refresh";
     internal static string OmlVersion => typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     // In a folder that pull --app or --all filled: which module version each file is, and the folder of each application.
     internal const string ManifestName = "oml-studio.json";
@@ -30,7 +30,8 @@ static partial class StudioBridge
     // (Architecture.ApplicationHint), so a loose .oml gets its application.
     internal const string ApplicationsName = "oml-applications.json";
     internal const string NoApplication = "(no application)";
-    const int DefaultLimit = 100, MaxLimit = 2000;
+    // A list asks for every row (the most oml studio answers in one call); --limit N asks for fewer.
+    const int MaxLimit = 2000;
 
     public static int Run(string[] args)
     {
@@ -44,7 +45,7 @@ static partial class StudioBridge
         {
             var (verb, positional, options, flags) = Parse(args);
             string? One(string option) => options.GetValueOrDefault(option);
-            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : DefaultLimit;
+            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : MaxLimit;
             using var client = Client.Find();
             // pull always reads the module list fresh: a module's latest upload decides whether its file is up to date.
             client.Refresh = flags.Contains("--refresh") || verb == "pull";
@@ -288,7 +289,7 @@ static partial class StudioBridge
     {
         var page = Page.Of(client.Call("search", "searchPublicElements", Args(("text", text), ("producer", producer), ("kind", kind), ("limit", limit))));
         var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "Kind")), ("producer", Text(x, "Producer")),
-            ("description", Clip(Text(x, "Description"), 200)))).ToArray();
+            ("description", Text(x, "Description")))).ToArray();
         var o = page.Header(rows.Length);
         o["elements"] = new JsonArray(rows);
         o["next"] = page.More(limit, "narrow with --producer <Module> or --kind <Kind>", "oml studio consumers <Producer> --element <Name>");
@@ -489,7 +490,7 @@ static partial class StudioBridge
                 ("protected", g.Any(m => protectedApp[m] is not null) ? true : null))).ToArray()),
             ["downloaded"] = downloaded.Count, ["unchanged"] = unchanged,
         };
-        if (downloaded.Count > 0) o["files"] = Capped(downloaded, 100);
+        if (downloaded.Count > 0) o["files"] = downloaded;
         if (moved.Count > 0) o["moved"] = moved;
         var problems = skipped.Count + failed.Count;   // the protected applications --all leaves out are no problem (exit 0)
         foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
@@ -530,14 +531,6 @@ static partial class StudioBridge
         return PlatformApps.Application(appKey.Length > 0 ? appKey : null, appName.Length > 0 ? appName : null, appRow)
             ?? (PlatformApps.Flagged(m) ? AppOf(m) : null)
             ?? PlatformApps.ModuleApplication(key.Length > 0 ? key : null, Text(m, "Name"));
-    }
-
-    static JsonArray Capped(JsonArray rows, int cap)
-    {
-        if (rows.Count <= cap) return rows;
-        var cut = new JsonArray(rows.Take(cap).Select(r => r!.DeepClone()).ToArray());
-        cut.Add($"... and {rows.Count - cap} more (the manifest lists every file)");
-        return cut;
     }
 
     // An unchanged module whose application changed: its file moves to the new application's folder.
@@ -657,7 +650,7 @@ static partial class StudioBridge
     {
         var close = ServerApi.ClosestNames(app, names);
         return new BridgeError($"No application '{app}' in this environment (by exact name). "
-            + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase).Take(10))}{(names.Length > 10 ? ", ..." : ".")}"))
+            + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))}."))
         { Next = "oml studio apps" };
     }
 
@@ -854,8 +847,6 @@ static partial class StudioBridge
         return o;
     }
 
-    static string? Clip(string s, int max) => s.Length == 0 ? null : s.Length <= max ? s : s[..max] + "...";
-
     internal static JsonNode? Prop(JsonNode? node, string property) => node is JsonObject obj
         ? obj.FirstOrDefault(p => p.Key.Equals(property, StringComparison.OrdinalIgnoreCase)).Value : null;
     internal static string Text(JsonNode? node, string property) => Prop(node, property) switch
@@ -902,10 +893,14 @@ static partial class StudioBridge
         }
 
         // The next command: more to see (raise --limit, or narrow), else what to do with the list.
-        public string More(int limit, string? narrow, string then) =>
-            Total is { } t && t > Items.Length
-                ? $"{t - Items.Length} more: " + (limit < MaxLimit ? $"raise --limit (up to {MaxLimit})" : "") + (narrow is null ? "" : (limit < MaxLimit ? ", or " : "") + narrow) + ". Then: " + then
-                : then;
+        public string More(int limit, string? narrow, string then)
+        {
+            if (Total is not { } t || t <= Items.Length) return then;
+            var how = new List<string>();
+            if (limit < MaxLimit) how.Add($"raise --limit (up to {MaxLimit})");
+            if (narrow is not null) how.Add(narrow);
+            return $"{t - Items.Length} more: " + (how.Count > 0 ? string.Join(", or ", how) : "oml studio answers at most " + MaxLimit + " rows") + ". Then: " + then;
+        }
     }
 
     // ---- The client ----

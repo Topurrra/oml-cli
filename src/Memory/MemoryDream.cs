@@ -16,7 +16,6 @@ namespace OmlCli;
 static partial class MemoryCommand
 {
     const string DreamFile = "dream.json", DreamInstructions = "instructions.md", DreamPacket = "packet.md", DreamOps = "ops.json";
-    const int DreamNewShown = 100, DreamCompared = 300, DreamPairs = 30;
     internal const string EndOfDayText = "Tell the user once: when you finish for the day, say \"that's it for today\" and I will tidy the project memory (oml memory dream).";
 
     sealed record DreamMark(string? Last, int Records, string? Hinted);
@@ -205,7 +204,7 @@ static partial class MemoryCommand
         var use = Evidence.Usefulness(rows);
         var unhelpful = live.Where(r => use.GetValueOrDefault(r.Seq) is { } u && u.Helped == 0 && (u.Failed >= 2 || u.Recalled >= 5)).OrderBy(r => r.Seq).ToList();
 
-        var pairs = Pairs(live, fresh.Take(DreamCompared).ToList());
+        var pairs = Pairs(live, fresh);
 
         var md = new StringBuilder();
         md.Append("# Memory dream packet\n\n");
@@ -215,8 +214,7 @@ static partial class MemoryCommand
 
         md.Append("\n## 1. New records since the last dream\n\n");
         if (fresh.Count == 0) md.Append("None.\n");
-        foreach (var r in fresh.Take(DreamNewShown).OrderBy(r => r.Seq)) md.Append(Line(r)).Append('\n');
-        if (fresh.Count > DreamNewShown) md.Append($"... and {fresh.Count - DreamNewShown} older ones: oml memory list --top 200\n");
+        foreach (var r in fresh.OrderBy(r => r.Seq)) md.Append(Line(r)).Append('\n');
 
         md.Append("\n## 2. Elements that no longer exist\n\n");
         if (missing.Count == 0) md.Append("None found.\n");
@@ -247,7 +245,7 @@ static partial class MemoryCommand
         foreach (var r in unhelpful) { var u = use[r.Seq]; md.Append($"- #{r.Seq}: recalled {u.Recalled} times, helped {u.Helped}, failed {u.Failed}. {M(r.Text)}\n"); }
 
         md.Append("\n## 5. Near-duplicates and contradictions\n\n");
-        md.Append($"Each new record compared with the live records of its scope ({Math.Min(fresh.Count, DreamCompared)} compared).\n");
+        md.Append($"Each new record compared with the live records of its scope ({fresh.Count} compared).\n");
         if (pairs.Count == 0) md.Append("None found.\n");
         foreach (var p in pairs)
         {
@@ -315,7 +313,7 @@ static partial class MemoryCommand
                 if (relation is not null) found[(older.Seq, newer.Seq)] = new Pair(older, newer, relation);
             }
         }
-        return found.Values.OrderBy(p => p.Older.Seq).ThenBy(p => p.Newer.Seq).Take(DreamPairs).ToList();
+        return found.Values.OrderBy(p => p.Older.Seq).ThenBy(p => p.Newer.Seq).ToList();
     }
 
     static string DreamInstructionText() => """
@@ -401,7 +399,7 @@ static partial class MemoryCommand
                 var o = ops[i] as JsonObject;
                 var op = Str(o, "op").ToLowerInvariant();
                 var text = MemoryFormat.Sanitize(Str(o, "text"));
-                void Reject(string reason) => rejected.Add(new { index = i, op = Opt(op), text = Opt(Clip(M(text), 120)), reason });
+                void Reject(string reason) => rejected.Add(new { index = i, op = Opt(op), text = Opt(M(text)), reason });
                 try
                 {
                     if (o is null) { Reject("not a JSON object"); continue; }
@@ -452,7 +450,7 @@ static partial class MemoryCommand
                         live.Add(record);
                         var unverified = elements.Length > 0 && gone is null;
                         notChecked |= unverified;
-                        accepted.Add(new { index = i, op, id = record.Seq, superseded = supersedes >= 0 ? supersedes : (int?)null, text = Clip(M(text), 120), elementsChecked = unverified ? false : (bool?)null });
+                        accepted.Add(new { index = i, op, id = record.Seq, superseded = supersedes >= 0 ? supersedes : (int?)null, text = M(text), elementsChecked = unverified ? false : (bool?)null });
                     }
                     else Reject("op must be add or retract");
                 }

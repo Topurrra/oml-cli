@@ -1018,7 +1018,7 @@ static partial class Migrate
         var sessionWrites = new List<SessionWrite>();
         if (r.Logic.Count > 0)
         {
-            var steps = new JsonObject { ["steps"] = new JsonArray(r.Logic.Select(l => (JsonNode?)Arr(["tree", old, l.query])).ToArray()) };
+            var steps = new JsonObject { ["steps"] = new JsonArray(r.Logic.Select(l => (JsonNode?)Arr(["tree", old, l.query, "--depth", "99"])).ToArray()) };
             var trees = run(["batch", "-", "--continue"], steps.ToJsonString());
             calls = FindCalls(trees, r.Logic, r.EntityNames, notes);
             actionCalls = FindActionCalls(trees, r.Logic);

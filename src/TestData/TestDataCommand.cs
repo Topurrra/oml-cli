@@ -109,7 +109,7 @@ static class TestDataCommand
 
     // An OutSystems REST error: {"Errors": ["..."], "StatusCode": 500}.
     static string Problem(int status, JsonNode? body, string text) =>
-        $"HTTP {status}: " + ((body?["Errors"] as JsonArray)?.FirstOrDefault()?.ToString() ?? (text.Length > 300 ? text[..300] : text));
+        $"HTTP {status}: " + ((body?["Errors"] as JsonArray)?.FirstOrDefault()?.ToString() ?? text);
 
     // ---- runs ----
 

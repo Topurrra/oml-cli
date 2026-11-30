@@ -197,7 +197,7 @@ static class MapCommand
         if (map.Stale.Count + map.Missing.Count > 0)
             o["stale"] = $"{map.Stale.Count} input file(s) changed and {map.Missing.Count} are gone since the map was built. Run: oml map build {map.Project}";
         if (map.Repeated.Count > 0)
-            o["repeated"] = $"{map.Repeated.Count} module(s) differ between inputs; the newest input is used: {string.Join(", ", map.Repeated.Take(5))}{(map.Repeated.Count > 5 ? ", ..." : "")}";
+            o["repeated"] = $"{map.Repeated.Count} module(s) differ between inputs; the newest input is used: {string.Join(", ", map.Repeated)}";
         return o;
     }
 
@@ -245,20 +245,11 @@ static class MapCommand
 
     // ---- brief: the project picture in one call ----
 
-    // At most max items; the rest is named in `cut` with the command that lists it all.
-    static JsonArray Cap(IEnumerable<string> items, int max, string what, string command, List<string> cut)
-    {
-        var all = items.ToList();
-        if (all.Count > max) cut.Add($"{what}: {all.Count - max} of {all.Count} not shown; {command}");
-        return new JsonArray(all.Take(max).Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
-    }
+    // Every item, as a JSON array.
+    static JsonArray All(IEnumerable<string> items) => new JsonArray(items.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray());
 
-    // A short list inside one line or one entry: "a, b, c +4 more".
-    static string Few(IEnumerable<string> items, int max)
-    {
-        var all = items.ToList();
-        return string.Join(", ", all.Take(max)) + (all.Count > max ? $" +{all.Count - max} more" : "");
-    }
+    // A list inside one line or one entry: "a, b, c".
+    static string Few(IEnumerable<string> items) => string.Join(", ", items);
 
     static string Quote(string arg) => arg.Contains(' ') ? $"\"{arg}\"" : arg;
 
@@ -274,13 +265,12 @@ static class MapCommand
 
     static int Brief(Map map, string? only)
     {
-        var cut = new List<string>();
         var facts = map.Facts;
         if (only is not null)
         {
             facts = map.Facts.Where(f => Is(S(f["name"]), only)).ToList();
             if (facts.Count == 0)
-                throw new MapException($"No module named '{only}' in the map. Its modules: {Few(map.Facts.Select(f => S(f["name"])).Order(StringComparer.OrdinalIgnoreCase), 20)}.", 1, "oml map brief (the whole project)");
+                throw new MapException($"No module named '{only}' in the map. Its modules: {Few(map.Facts.Select(f => S(f["name"])).Order(StringComparer.OrdinalIgnoreCase))}.", 1, "oml map brief (the whole project)");
         }
         var inScope = facts.Select(f => S(f["name"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var flows = map.Flows.Where(f => inScope.Contains(f.Module)).ToList();
@@ -317,21 +307,21 @@ static class MapCommand
         var ui = flows.Where(f => f.Path.Split('/') is { Length: >= 3 } parts && !S(f.Flow["kind"]).StartsWith("RestService") && !processNames.Contains(f.Module + "/" + parts[0]))
             .GroupBy(f => f.Module + "/" + f.Path[..f.Path.LastIndexOf('/')], StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => $"{g.Key}: {Few(g.Select(f => Leaf(f.Path)), 12)}").ToList();
+            .Select(g => $"{g.Key}: {Few(g.Select(f => Leaf(f.Path)))}").ToList();
         // Public actions and who calls them from other modules.
         var publicFlows = flows.Where(f => f.Flow["public"]?.GetValue<bool>() == true && !f.Path.Contains('/'))
             .Select(f => (flow: f, callers: CallersOf(map, f.Module, f.Path).Where(c => S(c.call["type"]) == "action").Select(c => c.flow.Module).ToList())).ToList();
         var calledPublic = publicFlows.Select(p => (p.flow, others: p.callers.Where(c => !Is(c, p.flow.Module)).ToList())).Where(p => p.others.Count > 0)
             .OrderByDescending(p => p.others.Count).ThenBy(p => p.flow.Id, StringComparer.OrdinalIgnoreCase)
-            .Select(p => $"{p.flow.Module}.{p.flow.Path} <- {p.others.Count} call(s) from {Few(p.others.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase), 4)}").ToList();
+            .Select(p => $"{p.flow.Module}.{p.flow.Path} <- {p.others.Count} call(s) from {Few(p.others.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}").ToList();
         var unusedPublic = publicFlows.Where(p => p.callers.Count == 0).Select(p => $"{p.flow.Module}.{p.flow.Path}").Order(StringComparer.OrdinalIgnoreCase).ToList();
 
         var entry = new JsonObject();
-        if (rest.Count > 0) entry["restExposed"] = Cap(rest, 15, "entryPoints.restExposed", "oml map overview", cut);
-        if (timers.Count > 0) entry["timers"] = Cap(timers.Select(x => $"{x.module}.{S(x.t["name"])} -> {S(x.t["action"])}" + (S(x.t["schedule"]) is { Length: > 0 } s ? $" ({s})" : "")), 15, "entryPoints.timers", "oml map uses <Timer>", cut);
-        if (processes.Count > 0) entry["processes"] = Cap(processes, 15, "entryPoints.processes", "oml map uses <Process>", cut);
-        if (ui.Count > 0) entry["ui"] = Cap(ui, 15, "entryPoints.ui (screens and blocks)", "oml map brief --module <Name>", cut);
-        if (calledPublic.Count > 0) entry["publicActions"] = Cap(calledPublic, 15, "entryPoints.publicActions", "oml map uses <Module.Action>", cut);
+        if (rest.Count > 0) entry["restExposed"] = All(rest);
+        if (timers.Count > 0) entry["timers"] = All(timers.Select(x => $"{x.module}.{S(x.t["name"])} -> {S(x.t["action"])}" + (S(x.t["schedule"]) is { Length: > 0 } s ? $" ({s})" : "")));
+        if (processes.Count > 0) entry["processes"] = All(processes);
+        if (ui.Count > 0) entry["ui"] = All(ui);
+        if (calledPublic.Count > 0) entry["publicActions"] = All(calledPublic);
         if (entry.Count == 0) entry["none"] = "No exposed REST method, timer, process, screen action or called public action in the map.";
 
         // Data: per entity, who writes and who reads it. A read names only the entity: it is the reading module's own
@@ -368,18 +358,17 @@ static class MapCommand
         }
         var data = new JsonObject();
         var shown = defined.Where(d => inScope.Contains(d.module)).OrderBy(d => d.module, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.name, StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var d in shown.Take(40))
+        foreach (var d in shown)
         {
             var key = Key(d.module, d.name);
             var o = new JsonObject();
             if (d.isStatic) o["static"] = true;
             var w = writes.GetValueOrDefault(key)?.Select(x => $"{x.Key} ({string.Join(", ", x.Value)})").ToList() ?? [];
             var r = reads.GetValueOrDefault(key)?.ToList() ?? [];
-            o["writtenBy"] = new JsonArray(w.Take(5).Append(w.Count > 5 ? $"+{w.Count - 5} more: oml map data {d.name}" : null).OfType<string>().Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
-            o["readBy"] = new JsonArray(r.Take(5).Append(r.Count > 5 ? $"+{r.Count - 5} more: oml map data {d.name}" : null).OfType<string>().Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
+            o["writtenBy"] = new JsonArray(w.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
+            o["readBy"] = new JsonArray(r.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
             data[key] = o;
         }
-        if (shown.Count > 40) cut.Add($"data: {shown.Count - 40} of {shown.Count} entities not shown; oml map brief --module <Name> or oml map data <Entity>");
 
         // Notice: what a reader would want to know first.
         var neverWritten = shown.Where(d => !d.isStatic && reads.ContainsKey(Key(d.module, d.name)) && !writes.ContainsKey(Key(d.module, d.name))).Select(d => Key(d.module, d.name)).ToList();
@@ -396,12 +385,12 @@ static class MapCommand
             .Select(g => $"{g.Key} ({string.Join(", ", g.Select(n => n.kind).Distinct())}): {string.Join(", ", g.Select(n => n.module).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}").ToList();
         var notice = new JsonObject
         {
-            ["neverWritten"] = Cap(neverWritten, 15, "notice.neverWritten", "oml map data <Entity>", cut),
-            ["neverRead"] = Cap(neverRead, 15, "notice.neverRead", "oml map data <Entity>", cut),
-            ["sameNameInSeveralModules"] = Cap(sameName, 15, "notice.sameNameInSeveralModules", "oml map uses <Name>", cut),
+            ["neverWritten"] = All(neverWritten),
+            ["neverRead"] = All(neverRead),
+            ["sameNameInSeveralModules"] = All(sameName),
         };
-        if (unusedEntities.Count > 0) notice["neitherReadNorWritten"] = Cap(unusedEntities, 15, "notice.neitherReadNorWritten", "oml map data <Entity>", cut);
-        if (unusedPublic.Count > 0) notice["unusedPublic"] = Cap(unusedPublic, 15, "notice.unusedPublic", "oml map uses <Module.Action>", cut);
+        if (unusedEntities.Count > 0) notice["neitherReadNorWritten"] = All(unusedEntities);
+        if (unusedPublic.Count > 0) notice["unusedPublic"] = All(unusedPublic);
         notice["note"] = "Flows only: screen and block aggregates are not in the map, and writers outside the map (another application, a bootstrap, by hand) are unknown. Static entities are not listed in neverWritten.";
 
         // Consumed REST methods with their callers.
@@ -412,7 +401,7 @@ static class MapCommand
                 {
                     var m = S(f["name"]);
                     var callers = map.Flows.Where(x => Is(x.Module, m) && Each(x.Flow["calls"]).Any(c => S(c["type"]) == "rest" && Is(S(c["api"]), S(api["name"])) && Is(S(c["target"]), S(meth["name"])))).Select(x => x.Id).ToList();
-                    consumed.Add($"{m}.{S(api["name"])}.{S(meth["name"])} {S(meth["verb"])} {S(meth["url"])} <- {(callers.Count == 0 ? "(no caller)" : Few(callers, 4))}");
+                    consumed.Add($"{m}.{S(api["name"])}.{S(meth["name"])} {S(meth["verb"])} {S(meth["url"])} <- {(callers.Count == 0 ? "(no caller)" : Few(callers))}");
                     if (consumed.Count == 1) next.Add($"oml map api {S(api["name"])}.{S(meth["name"])}");
                 }
 
@@ -435,10 +424,9 @@ static class MapCommand
             ["entryPoints"] = entry,
             ["data"] = data,
             ["notice"] = notice,
-            ["consumedApis"] = Cap(consumed, 25, "consumedApis", "oml map overview", cut),
+            ["consumedApis"] = All(consumed),
             ["next"] = new JsonArray(nextList.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
         };
-        if (cut.Count > 0) body["cut"] = new JsonArray(cut.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray());
         return Print(map, body);
     }
 
@@ -744,7 +732,7 @@ static class MapCommand
         {
             // An API's name instead of one of its methods: name the methods to use.
             var methods = map.Facts.SelectMany(f => Each(f["restConsumed"])).Where(a => Is(S(a["name"]), text))
-                .SelectMany(a => Each(a["methods"]).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToList();
+                .SelectMany(a => Each(a["methods"]).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (methods.Count > 0) throw new MapException($"'{text}' is a consumed REST API, not a method. Its methods: {string.Join(", ", methods)}.", 1, $"oml map api {methods[0]}");
             throw new MapException($"No REST method named '{text}' in the map, consumed or exposed.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map brief");
         }
@@ -780,10 +768,10 @@ static class MapCommand
         {
             var methods = all.Where(x => Is(x.api, text)).Select(x => x.api + "." + S(x.method["name"])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (methods.Count == 0) return null;
-            throw new MapException($"'{text}' is a REST API exposed by {all.First(x => Is(x.api, text)).module}, not a method. Its methods: {Few(methods, 12)}.", 1, $"oml map api {methods[0]}");
+            throw new MapException($"'{text}' is a REST API exposed by {all.First(x => Is(x.api, text)).module}, not a method. Its methods: {Few(methods)}.", 1, $"oml map api {methods[0]}");
         }
         if (hits.Select(h => h.module + "." + h.api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            throw new MapException($"'{text}' is a method of several exposed APIs: {Few(hits.Select(h => $"{h.api}.{S(h.method["name"])} ({h.module})").Distinct(), 8)}.", 2, "Write it as Api.Method.");
+            throw new MapException($"'{text}' is a method of several exposed APIs: {Few(hits.Select(h => $"{h.api}.{S(h.method["name"])} ({h.module})").Distinct())}.", 2, "Write it as Api.Method.");
         var d = hits[0];
         var name = S(d.method["name"]);
         var path = d.api + "/" + name;

@@ -10,10 +10,7 @@ namespace OmlCli;
 // `oml doc --search --in`, which keeps each converted file in a cache named by the hash of its bytes (Cached).
 static class DocRead
 {
-    internal const string Usage = "Usage: oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--full]   (a document as Markdown: docx, doc, xlsx, xls, xlsb, pptx, odt, ods, odp, rtf, epub, csv; PDF and .ppt are not supported)";
-
-    // Agents read the printed Markdown: past this many characters it is cut, unless --full or --out.
-    const int MaxChars = 60_000;
+    internal const string Usage = "Usage: oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>]   (the whole document as Markdown (--full is accepted and does nothing): docx, doc, xlsx, xls, xlsb, pptx, odt, ods, odp, rtf, epub, csv; PDF and .ppt are not supported)";
 
     // The extensions `oml doc --search --in` converts (besides .md). PDF and .ppt are listed so that they get a note
     // ("<path>: unsupported") instead of being left out without a word.
@@ -29,7 +26,7 @@ static class DocRead
         if (args is ["--help" or "-h"]) { Console.WriteLine(Usage); return 0; }
         string? file = null, output = null, assets = null;
         Format? format = null;
-        bool full = false, force = false;
+        bool force = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -42,7 +39,7 @@ static class DocRead
                     else if (ParseFormat(value) is { } named) format = named;
                     else return Fail($"Unknown format '{value}'. Formats: {string.Join(", ", Enum.GetNames<Format>().Select(n => n.ToLowerInvariant()))}, or a file extension such as xlsx. {Usage}");
                     break;
-                case "--full": full = true; break;
+                case "--full": break;   // accepted: the Markdown always prints whole
                 case "--force": force = true; break;
                 case "--help" or "-h": Console.WriteLine(Usage); return 0;
                 default:
@@ -88,20 +85,10 @@ static class DocRead
             else
             {
                 result = new JsonObject();
-                var shown = markdown;
-                if (!full && markdown.Length > MaxChars)
-                {
-                    shown = Cut(markdown, MaxChars);
-                    result["truncated"] = new JsonObject
-                    {
-                        ["chars"] = markdown.Length,
-                        ["hint"] = $"Cut at {shown.Length} of {markdown.Length} characters. Write it whole with --out <file.md>, or print it whole with --full.",
-                    };
-                }
                 result["file"] = file;
                 result["format"] = formatName;
                 result["chars"] = markdown.Length;
-                result["markdown"] = shown;
+                result["markdown"] = markdown;
             }
             if (assetCount is { } count) result["assets"] = count;
             TerminalOutput.PrintNode(result);
@@ -120,15 +107,6 @@ static class DocRead
         var bare = value.TrimStart('.');
         if (FormatInfo.FromExtension(bare) is { } byExtension) return byExtension;
         return Enum.TryParse<Format>(bare, ignoreCase: true, out var named) && Enum.IsDefined(named) && !bare.All(char.IsDigit) ? named : null;
-    }
-
-    // At a line end when one is near, never inside a surrogate pair.
-    static string Cut(string text, int max)
-    {
-        var end = text.LastIndexOf('\n', max - 1);
-        if (end < max * 9 / 10) end = max;
-        if (end > 0 && char.IsHighSurrogate(text[end - 1])) end--;
-        return text[..end];
     }
 
     // The assets of a document as <file stem>-<id>.<ext>: an image keeps its subtype (png, jpeg), anything else is .bin.

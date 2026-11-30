@@ -106,12 +106,12 @@ sealed class EvolveAnalysis
         return o;
     }
 
-    public static JsonArray Cites(IEnumerable<UsageLog.Row> rows, int max = 5) => new(rows.Take(max).Select(r => (JsonNode)Cite(r)).ToArray());
+    public static JsonArray Cites(IEnumerable<UsageLog.Row> rows) => new(rows.Select(r => (JsonNode)Cite(r)).ToArray());
 
-    public static string Lines(IEnumerable<UsageLog.Row> rows, int max = 5)
+    public static string Lines(IEnumerable<UsageLog.Row> rows)
     {
         var list = rows.Select(r => r.Line).Distinct().ToList();
-        return (list.Count == 1 ? "usage line " : "usage lines ") + string.Join(", ", list.Take(max)) + (list.Count > max ? $" and {list.Count - max} more" : "");
+        return (list.Count == 1 ? "usage line " : "usage lines ") + string.Join(", ", list);
     }
 
     // ---- the report ----
@@ -119,7 +119,7 @@ sealed class EvolveAnalysis
     public JsonObject Report(JsonArray? effects)
     {
         var commands = Rows.GroupBy(r => r.Cmd).Select(g => (g.Key, Stats: Evidence.StatsOf(g))).Where(x => x.Stats.Failures > 0)
-            .OrderByDescending(x => x.Stats.Failures).ThenBy(x => x.Key, StringComparer.Ordinal).Take(15)
+            .OrderByDescending(x => x.Stats.Failures).ThenBy(x => x.Key, StringComparer.Ordinal)
             .Select(x => (JsonNode)new JsonObject { ["command"] = "oml " + x.Key, ["count"] = x.Stats.Count, ["failures"] = x.Stats.Failures, ["failureRate"] = x.Stats.FailureRate, ["medianTurns"] = Turns(x.Stats) }).ToArray();
         var report = new JsonObject
         {

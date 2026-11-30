@@ -229,5 +229,5 @@ static class Doctor
         return doc.RootElement.TryGetProperty("result", out _);
     }
 
-    static string Shorten(string text) => text.Length <= 200 ? text : text[..200] + "...";
+    static string Shorten(string text) => text;
 }

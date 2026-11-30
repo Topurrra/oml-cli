@@ -294,9 +294,9 @@ static class SearchText
         return d[a.Length, b.Length];
     }
 
-    // One line of text for a hit: the line with the most query terms, markdown marks removed, cut to about max
-    // characters around the first matching word.
-    public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = 160)
+    // One line of text for a hit: the line with the most query terms, markdown marks removed, whole unless a caller
+    // asks for at most max characters (then cut around the first matching word).
+    public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue)
     {
         var lines = body.Split('\n').Select(Clean).Where(l => l.Length > 0).ToList();
         if (lines.Count == 0) return "";
