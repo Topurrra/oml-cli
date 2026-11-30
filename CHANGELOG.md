@@ -19,7 +19,7 @@ Settings page for any project), and commands a project turns off that stay off h
 
 - **`oml doc read <file>` reads a document as Markdown:** Word (.docx, .docm, .doc), Excel (.xlsx, .xlsm, .xls, .xlsb),
   .odt, .ods, .odp, .rtf, .epub, .csv and .pptx, through omldoc (the owner's C# port of Firecrawl's MIT `anydoc`,
-  vendored in `src/OmlDoc`). Compact JSON with the Markdown, cut at 60,000 characters for agents (`--full` for all);
+  vendored in `src/OmlDoc`). Compact JSON with the whole Markdown (`--full` is still accepted);
   `--out <file.md>` writes it, `--assets <folder>` saves images and embedded files. PDF and legacy .ppt fail cleanly with
   code `unsupported`; an encrypted or broken file says so with its code.
 - **`oml doc --search "<words>" --in <folder>` also searches the documents in the folder**, not only .md files: each is
@@ -38,7 +38,7 @@ Settings page for any project), and commands a project turns off that stay off h
   write and read it; `notice`: entities never read, never written (static ones left out), read nor written, names
   defined in several modules, public actions nobody calls; the consumed APIs with their callers; and `next`, the
   commands to run next with real module paths (`oml flow modules/App/M.oml <path>`). `--module <Name>` narrows it;
-  every long list says what was cut and how to get the rest. A small model needed 7 programs, 4 `--help` calls and a
+  every list is whole. A small model needed 7 programs, 4 `--help` calls and a
   shape probe to build this picture, and 15 calls failed on the way; FirstPrompt now starts from it.
 - **`oml studio`: oml inside Service Studio.** `oml studio start` starts Service Studio with oml's part loaded (for that
   one Service Studio process: no user or machine setting changes); `oml studio setup` adds a Start-menu shortcut
@@ -89,11 +89,19 @@ Settings page for any project), and commands a project turns off that stay off h
 
 ### Changed
 
+- **oml never cuts what it returns.** Every command gives its whole output by default: `oml code` (a program's result
+  and what it prints; `code.maxResultChars` is now 0, the whole result), `inspect` (descriptions, the tree), `describe`
+  (expressions, SQL, JavaScript), `query`, `review` (and the packet `--prepare` writes for a reviewer agent), `map brief`,
+  `studio` lists and pull, `doc read`, `migrate`, memory, `server check`, the browser checks, error messages that name
+  several things, and the `--human` view (a table that does not fit becomes key/value blocks). A Haiku agent learning a
+  project lost data twice to cuts and never knew: a 34 KB result cut at 24,000 characters came back as a cut string.
+  Only a limit you ask for (`--top`, `--limit`, `--max-chars`, `--depth`, a number in `code.maxResultChars`) leaves
+  something out, and it says what.
 - **`oml code` runs code-mode 0.5.0** (it was 0.3.1). A program may end with `return value` at the top level, also
   early inside an `if`; the oml helpers take the command as separate arguments or as one list
   (`helpers.oml.read(["inspect", "A.oml"])`). A value inside a program may be up to 64 MB (was 1 MB: a large module's
   `inspect` did not fit), and a failed program that holds a big value keeps its error message. What reaches the agent
-  stays cut at 24,000 characters, with the command that reads the rest, and an agent still cannot approve its own gated
+  is no longer cut (see "oml never cuts what it returns"), and an agent still cannot approve its own gated
   call. All three are settings of the project profile (`oml config set code.maxValueBytes`, `code.maxResultChars`,
   `code.requireTerminal`; turning the last off warns that agents can then approve their own gated calls), and
   `.oml/codemode.json` (`limits.max_value_bytes`, `limits.max_result_chars`, `approval.require_terminal`) still wins. `--arg name=value` gives a typed value when the

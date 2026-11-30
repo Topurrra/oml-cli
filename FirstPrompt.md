@@ -46,8 +46,8 @@ Steps:
    `oml inspect --in modules --recursive --own --only entities,siteProperties,roles`. For dependency problems between
    modules: `oml architecture --in modules --json architecture.json --force`, and read only its `findings`.
 5. Read the requirements, if the project has them: look for documents outside modules/ (.docx, .doc, .xlsx, .xls,
-   .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown (cut for
-   you; `--out <file.md>` keeps the whole text); `oml doc --search "<words>" --in <folder>` finds where a topic is.
+   .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown, whole
+   (`--out <file.md>` also writes it to a file); `oml doc --search "<words>" --in <folder>` finds where a topic is.
    Note which document describes which module or flow.
 6. Find risks, high severity only, in `.oml/code/risks.py`:
    ```python

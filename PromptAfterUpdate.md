@@ -23,6 +23,9 @@ oml was updated. Do not change any module in this session.
 
 ## 2.2.2
 
+- Note: oml 2.2.2: oml never cuts what it returns: every list, description, expression and SQL statement comes back
+  whole, in `oml code` too (a program's result and what it prints). Only a limit you ask for (`--top`, `--limit`,
+  `--max-chars`) leaves something out, and it says what. Never assume a result was cut.
 - Note: oml 2.2.2: `oml map brief` shows a whole project in one call (entry points, screens and their actions, who
   writes and reads each entity, names in several modules, `next` commands); `--module <Name>` narrows it. Start there
   before reading flows. `flow` on a screen names its flows, the OnReady/OnInitialize handler first.
@@ -34,8 +37,8 @@ oml was updated. Do not change any module in this session.
   rows below move. New flows and `oml tidy` are drawn whole, the same way every time. A Switch of 3 or more cases is a
   fan in a loop, a comb when each case ends in an End.
 - Note: oml 2.2.2: `oml doc read <file>` turns a requirement document into Markdown (.docx, .doc, .xlsx, .xls, .xlsb,
-  .odt, .ods, .rtf, .epub, .csv, .pptx). PDF and .ppt fail with "unsupported". Add `--out <file.md>` for the whole text
-  of a long document.
+  .odt, .ods, .rtf, .epub, .csv, .pptx). PDF and .ppt fail with "unsupported". The text comes back whole; `--out
+  <file.md>` also writes it to a file.
 - Note: oml 2.2.2: `oml doc --search "<words>" --in <folder>` also searches the documents in the folder, not only .md
   files.
 - Note: oml 2.2.2: `oml code` programs may end with `return value`; helpers take the command as separate arguments or as

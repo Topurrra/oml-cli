@@ -51,7 +51,7 @@ Modules are `.oml` files. An `.oap` is an application package that holds several
 
 ## Output
 
-Commands print compact JSON by default. Use `--pretty` only for humans.
+Commands print compact JSON by default. Use `--pretty` only for humans. The output is never cut: every list and text comes back whole, in `oml code` too; only a limit you ask for (`--top`, `--limit`) leaves something out, and it says so.
 For packages, extensions, fonts, images, LifeTime and publishing, run `oml <command> --help`, or `oml doc commands` for the sections of the command reference (never read the file whole).
 Exit codes: `0` success; `1` model/validation failure or attention needed; `2` usage/environment failure.
 An apply can return `saved: true` with exit `1` after reopen errors. Check both JSON and exit code.
