@@ -17,7 +17,7 @@ static class ModuleSearch
         var index = new SearchIndex(docs, Options);
         var terms = index.QueryTerms(query).Keys.ToHashSet(StringComparer.Ordinal);
         return index.Search(query, top).Select(h => (h, string.Join("; ", index.MatchedFields(h.Doc, query).Select(f => f == 0 ? FieldNames[f]
-            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Doc.Keys : h.Doc.Body, terms, true, 100)}")))).ToList();
+            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Doc.Keys : h.Doc.Body, terms, true)}")))).ToList();
     }
 
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and

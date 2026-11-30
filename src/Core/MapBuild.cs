@@ -239,7 +239,7 @@ static class MapBuild
         .OrderBy(x => x.key, StringComparer.Ordinal).ThenBy(x => x.text, StringComparer.Ordinal)
         .Select(x => x.n?.DeepClone()).ToArray());
 
-    static string? Clip(string? s) => s is null || s.Length == 0 ? null : s.Length <= 20000 ? s : s[..20000];
+    static string? Clip(string? s) => s is null || s.Length == 0 ? null : s; // whole: a cut sample is broken JSON for oml mock
 
     static JsonArray Attributes(IESpace m, IEnumerable<IAttribute> attributes, object? id) => new(attributes.Select(a =>
     {
