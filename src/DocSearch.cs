@@ -349,12 +349,13 @@ static class DocSearch
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
     static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5 };
 
-    const int MaxFiles = 2000, LibraryFiles = 10000;
-    const long MaxBytes = 20 * 1024 * 1024, LibraryBytes = 64 * 1024 * 1024;
+    // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
+    const int MaxFiles = 10000, LibraryFiles = 10000;
+    const long MaxBytes = 64 * 1024 * 1024, LibraryBytes = 64 * 1024 * 1024;
 
     // --in: the .md files of a folder (and its subfolders), read now and never stored. A hit opens the file's path.
-    // Links and junctions (a loop), hidden and system entries and folders it may not read are skipped; at most 2,000
-    // files and 20 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
+    // Links and junctions (a loop), hidden and system entries and folders it may not read are skipped; at most 10,000
+    // files and 64 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
     // Documents (DocRead.Extensions: .docx, .xlsx, .pptx, ...) are searched as their Markdown, converted once into the
     // doc cache (DocRead.Cached); the limits count that Markdown. A hit opens `oml doc read "<path>"`. A document that
     // does not convert (PDF, .ppt, damaged, encrypted, too large) is skipped with a note "<path>: <code>".

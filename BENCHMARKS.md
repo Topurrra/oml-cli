@@ -8,10 +8,35 @@ Re-run any of them with [tests/bench](tests/bench/README.md). Every run uses rea
 
 | Task | OutSystems MCP | oml | oml advantage |
 |---|---|---|---|
+| Learn a project (5 modules), Haiku 5.5 | 191 s, 177k tokens, 37 tool calls | 95 s, 103k tokens, 18 tool calls | 2.0× faster, 42% fewer tokens, more risks found |
 | Small: entity, 2 CRUD actions, list screen | 611k input tokens, 185 s | 207k input tokens, 56 s | 3.0× fewer tokens, 3.3× faster |
 | Large: 24 UI components, 1 agent | $0.94, 787 s, 58 turns | $0.55, 706 s, 37 turns | 42% cheaper |
 | Large: 24 UI components, 8 agents | 20/24 built, $3.16 | 24/24 built, $1.17 | all parts built, 63% cheaper |
 | OUI subset: 11 blocks + wizard screen | $1.51, 1073 s, 13.0M input tokens | $0.76, 752 s, 6.1M input tokens | 50% cheaper, 30% faster, inputs right |
+
+## Learn a project: FirstPrompt vs OutSystems MCP
+
+An agent learns an application it has never seen (OUIAI: 5 modules, a chat front end, an AI gateway, an MCP server and
+its shared plumbing) and saves what it learns. Nothing is changed. Model: Claude Haiku 5.5, medium effort, one fresh
+session per side, November 30, 2026, oml 2.2.2. The oml side gets [FirstPrompt.md](FirstPrompt.md); the MCP side gets
+the same steps written for Service Studio's MCP server and OutSystems' official skill (commit 5ded562). Both prompts and
+the setup: [tests/bench/tasks/learn-project.md](tests/bench/tasks/learn-project.md).
+
+| | OutSystems MCP + O11 skill | oml |
+|---|---:|---:|
+| Time | 191 s (includes the person approving the access prompt) | **95 s** (2.0× faster) |
+| Tokens | 177k | **103k** (42% fewer) |
+| Tool calls | 37 | **18** |
+| Saved | FACTS.md (24 lines) + LEARNING.md | 31 oml memory records + LEARNING.md |
+
+Every claim was checked against the modules afterwards. Both got the modules, their layers and what each is for, and
+that OUIAI holds a second copy of the AI logic. Only oml found the 6 high-severity risks (3 queries in loops, 3 server
+calls in screen events), the two logs that are written and never read, and the application's name. Only the MCP side
+found the site property defaults, that the MCP endpoint always calls its tools unapproved, and that a failed model call
+writes no usage log; it could not tell which application the modules belong to.
+
+The run first exposed a gap in oml: `oml code` cut a result over 24,000 characters, so an earlier oml run lost its node
+lists and site properties (108 s, 116k tokens). 2.2.2 never cuts what it returns, and the run above is after that fix.
 
 ## OUI subset: oml code vs OutSystems MCP
 

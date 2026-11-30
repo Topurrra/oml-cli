@@ -31,6 +31,7 @@ Same task, same module, same model:
 
 | Task | OutSystems MCP | oml |
 |---|---|---|
+| Learn a project (5 modules), Haiku 5.5 | 177k tokens, 191 s | **103k tokens, 95 s** |
 | Small: entity, CRUD actions, list screen | 611k input tokens, 185 s | **207k input tokens, 56 s** |
 | 24 UI components, 1 agent | $0.94, 58 turns | **$0.55, 37 turns** |
 | 24 UI components, 8 agents | 20/24 built, $3.16 | **24/24 built, $1.17** |

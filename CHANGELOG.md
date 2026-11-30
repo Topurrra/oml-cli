@@ -99,6 +99,9 @@ Settings page for any project), and commands a project turns off that stay off h
   something out, and it says what. A project made earlier stops cutting too: its profile kept the old default 24000
   (`oml create` writes every setting), which is now read as 0, and `oml config` says so under `problems`. The code
   mode guide names the fields of site properties and roles (`default`, not `value`).
+- **`oml doc --search --in` reads up to 10,000 files and 64 MB of text** (was 2,000 and 20 MB), the same as
+  `--library`: about 0.08 s per MB, so a search at the limit takes about 5 seconds. It is how far the search looks;
+  what it returns is never cut.
 - **`oml code` runs code-mode 0.5.0** (it was 0.3.1). A program may end with `return value` at the top level, also
   early inside an `if`; the oml helpers take the command as separate arguments or as one list
   (`helpers.oml.read(["inspect", "A.oml"])`). A value inside a program may be up to 64 MB (was 1 MB: a large module's

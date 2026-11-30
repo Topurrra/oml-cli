@@ -291,16 +291,16 @@ try {
   if (@($o.notes | Where-Object { $_ -match 'binary .md' -and $_ -match 'binary.md' }).Count -ne 1) { Fail "--in binary file note: $($o | ConvertTo-Json -Compress -Depth 4)" }
   $o = (Run 'doc', '--search', 'nightly job naming', '--in', $docs).Text | ConvertFrom-Json
   if (@($o.hits | Where-Object { $_.open -match '/loop/' }).Count -ne 0) { Fail "--in followed the junction loop: $($o | ConvertTo-Json -Compress -Depth 4)" }
-  # Above 20 MB, reading stops with a note.
+  # Above 64 MB, reading stops with a note.
   $big = Join-Path $work 'big-docs'; New-Item -ItemType Directory -Force $big | Out-Null
   $line = ('lorem ipsum dolor sit amet ' * 40) + "`n"
   [IO.File]::WriteAllText((Join-Path $big 'a.md'), "# Small`n`nPelican notes.")
-  [IO.File]::WriteAllText((Join-Path $big 'b.md'), "# Big`n`n" + ($line * 20000))
+  [IO.File]::WriteAllText((Join-Path $big 'b.md'), "# Big`n`n" + ($line * 65000))
   $watch = [Diagnostics.Stopwatch]::StartNew()
   $o = (Run 'doc', '--search', 'pelican', '--in', $big).Text | ConvertFrom-Json
-  if ($o.hits[0].title -ne 'Small' -or @($o.notes | Where-Object { $_ -match '20 MB' }).Count -ne 1) { Fail "--in size cap: $($o | ConvertTo-Json -Compress -Depth 4)" }
+  if ($o.hits[0].title -ne 'Small' -or @($o.notes | Where-Object { $_ -match '64 MB' }).Count -ne 1) { Fail "--in size cap: $($o | ConvertTo-Json -Compress -Depth 4)" }
   [IO.Directory]::Delete((Join-Path $docs 'loop')) # the link only, so no later clean-up walks the loop
-  Write-Host "ok   --in: junction loop skipped, binary file noted, long heading whole, 20 MB cap noted ($($watch.ElapsedMilliseconds) ms)"
+  Write-Host "ok   --in: junction loop skipped, binary file noted, long heading whole, 64 MB cap noted ($($watch.ElapsedMilliseconds) ms)"
 } finally { Pop-Location }
 
 # 8. end-to-end time of one search (process start included)
