@@ -208,16 +208,21 @@ internal static class CodeMode
         if (secrets.Count > 0) oml["secrets"] = secrets;
         oml["startup_timeout_s"] = 60;
         oml["max_concurrency"] = 4;
+        var valueBytes = long.Parse(settings.Get("code.maxValueBytes"));
+        var resultChars = int.Parse(settings.Get("code.maxResultChars")) is > 0 and var cap ? cap : valueBytes; // 0: the whole result
         return new JsonObject
         {
             ["connectors"] = new JsonObject { ["oml"] = oml },
             ["policy"] = new JsonObject { ["mode"] = "enforce", ["default"] = "ask", ["allow"] = new JsonArray(), ["ask"] = new JsonArray(), ["deny"] = new JsonArray() },
             // max_value_bytes: one tool result or value inside the program. A large module's inspect is several MB, and a
-            // value that stays in the program costs the agent nothing. max_result_chars (the runtime's own default) is
-            // what reaches the agent. require_terminal: an agent must not approve its own gated calls. Each comes from
-            // oml config (code.*), and .oml/codemode.json wins over it (commands.md, Code mode).
+            // value that stays in the program costs the agent nothing. max_result_chars and max_log_chars: what reaches the
+            // agent of the program's result and of what it printed. oml never cuts them by default (code.maxResultChars 0):
+            // an agent cannot tell what a cut left out, and writes its report with gaps (a 34 KB result cut at 24,000
+            // characters lost a Haiku agent its node lists and site properties). A number a person sets cuts there and the
+            // runtime says so. require_terminal: an agent must not approve its own gated calls. Each comes from oml config
+            // (code.*), and .oml/codemode.json wins over it (commands.md, Code mode).
             ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60,
-                ["max_value_bytes"] = long.Parse(settings.Get("code.maxValueBytes")), ["max_result_chars"] = int.Parse(settings.Get("code.maxResultChars")) },
+                ["max_value_bytes"] = valueBytes, ["max_result_chars"] = resultChars, ["max_log_chars"] = resultChars },
             ["approval"] = new JsonObject { ["require_terminal"] = settings.On("code.requireTerminal") },
             ["helpers"] = Slash(Path.Combine(folder, "oml_helpers")),
             ["work_dir"] = ".oml/code",

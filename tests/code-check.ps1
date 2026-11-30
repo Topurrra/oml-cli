@@ -161,7 +161,10 @@ before
   $p = $r.Json.policy
   Assert ($r.Exit -eq 0 -and ($p.allow -join ',') -eq 'oml.read,oml.write' -and ($p.ask -join ',') -eq 'oml.gated' -and ($p.deny -join ',') -eq 'oml.write' -and $r.Json.limits.max_calls -eq 50 -and $r.Json.limits.timeout_s -eq 1800) "config merge: $($r.Out)"
   Assert ($r.Json.connectors.oml.cwd -eq ($work -replace '\\', '/') -and $r.Json.approval.require_terminal -eq $true) "config: cwd or approval $($r.Out)"
-  Assert ($r.Json.limits.max_value_bytes -eq 67108864 -and $r.Json.limits.max_result_chars -eq 24000) "config: oml's limits $($r.Json.limits | ConvertTo-Json -Compress)"
+  Assert ($r.Json.limits.max_value_bytes -eq 67108864 -and $r.Json.limits.max_result_chars -eq 67108864 -and $r.Json.limits.max_log_chars -eq 67108864) "config: oml's limits (nothing cut by default) $($r.Json.limits | ConvertTo-Json -Compress)"
+  # oml never cuts what reaches the agent: a result and printed output far over the old 24,000 characters come back whole.
+  $r = Invoke-Code @('run', '--json', '-') 'print("p" * 40000); return "x" * 60000'
+  Assert ($r.Exit -eq 0 -and -not $r.Json.resultTruncated -and $r.Json.result.Length -eq 60000 -and ($r.Json.logs -replace '\s', '').Length -ge 40000) "a 60,000-character result and 40,000 printed characters, whole: resultTruncated=$($r.Json.resultTruncated) result=$($r.Json.result.Length) logs=$("$($r.Json.logs)".Length)"
   # The three keys a person sets in .oml/codemode.json win over oml's: a result over max_result_chars is cut, with the
   # command that reads the rest.
   $saved = Get-Content -Raw $own

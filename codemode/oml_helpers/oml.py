@@ -26,7 +26,7 @@ def out(result):
     if result["exit"] != 0 and (not isinstance(value, dict) or "error" in value):
         error = value.get("error") if isinstance(value, dict) else value
         hint = value.get("hint", "") if isinstance(value, dict) else ""
-        message = str(error or result.get("stderr") or "no output")[:1000]
+        message = str(error or result.get("stderr") or "no output")  # whole: a cut message hides the answer
         # A typed failure (oml doc read: unsupported, encrypted, ...) keeps its code, so a program can tell the cases apart.
         if isinstance(value, dict) and isinstance(value.get("code"), str):
             message += " [code: %s]" % value["code"]

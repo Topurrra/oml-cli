@@ -91,9 +91,10 @@ try {
   # 6. code.* settings: set and warn; they reach .oml/codemode/config.json; .oml/codemode.json wins.
   $set = Run $c @('config', 'set', 'code.requireTerminal', 'off')
   Require ($set.Exit -eq 0 -and $set.Text -match 'approve their own gated calls' -and $set.Json.warning) "requireTerminal off warns: $($set.Text)"
+  Require ((Run $c @('config', 'set', 'code.maxResultChars', '0')).Exit -eq 0) 'maxResultChars 0 (the whole result) is accepted'
   $set = Run $c @('config', 'set', 'code.maxResultChars', '5000')
   Require ($set.Exit -eq 0 -and -not $set.Json.warning) 'maxResultChars set'
-  Require ((Run $c @('config', 'set', 'code.maxResultChars', '5')).Exit -eq 2) 'maxResultChars below the minimum is refused'
+  Require ((Run $c @('config', 'set', 'code.maxResultChars', '-1')).Exit -eq 2) 'maxResultChars below 0 is refused'
   Run $c @('config', 'set', 'code.maxValueBytes', '3000000') | Out-Null
   $shown = (Run $c @('config', 'show')).Json.settings | Where-Object { $_.key -like 'code.*' }
   Require (@($shown).Count -eq 4) 'config show lists the code.* keys'

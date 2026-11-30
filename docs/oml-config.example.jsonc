@@ -133,8 +133,8 @@
   "code": {
     // Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch.
     "use": true,
-    // oml code: the most characters of a program's result that reach the agent (limits.max_result_chars). .oml/codemode.json wins over it. A whole number from 1000 to 1000000.
-    "maxResultChars": 24000,
+    // oml code: 0 (the default) gives the agent a program's whole result and printed output; a number cuts both there and says so (limits.max_result_chars). .oml/codemode.json wins over it. A whole number from 0 to 1000000.
+    "maxResultChars": 0,
     // oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it. A whole number from 1048576 to 1073741824.
     "maxValueBytes": 67108864,
     // oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json wins over it.

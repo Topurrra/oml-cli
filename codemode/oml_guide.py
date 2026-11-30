@@ -57,8 +57,6 @@ def prompt(tools):
     lines = ["The oml namespace runs the oml command line (OutSystems 11 modules). Its tools:"]
     for name, text, action in tools or [(n, t, _DEFAULT_POLICY.get(n)) for n, t in _FALLBACK]:
         summary = " ".join(str(text or fallback.get(name, "")).split())
-        if len(summary) > 600:
-            summary = summary[:597] + "..."
         policy = _POLICY.get(action or "")
         lines.append("- oml.%s: %s%s" % (name, summary, (" (%s)" % policy) if policy else ""))
     return "\n".join(lines) + "\n" + _BODY.replace("{READS}", _READS)
