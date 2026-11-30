@@ -247,7 +247,7 @@ public static partial class Cli
     static int? CmdTree(List<string> args)
     {
         if (args.Count is not (3 or 5)) return null;
-        var depth = 13;
+        var depth = int.MaxValue;
         if (args.Count == 5 && !(args[3] == "--depth" && int.TryParse(args[4], out depth) && depth >= 1))
             throw new CliError("tree takes --depth N (1 or more): the levels of parts printed under the element.", 2);
         using var open = Open(args[1]);

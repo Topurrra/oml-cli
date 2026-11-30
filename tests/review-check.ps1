@@ -142,8 +142,8 @@ foreach ($name in $expect.Keys) {
 Assert ($r.changes.Count -eq $expect.Count) "Unexpected changes: $(($r.changes | Where-Object { $expect.Keys -notcontains $_.name } | ForEach-Object { "$($_.kind) $($_.name)" }) -join ', ')"
 # Renamed parts are renames: never an add plus a remove of the same element.
 Assert (-not ($all -match 'step (Prepare|PrepareOrder) (added|removed)|AmountInput.*added|TotalInput.*removed|LabelPrefix \(Text\) added')) 'A rename was reported as an add and a remove'
-Assert ($r.changes | Where-Object name -eq 'Orders' | Where-Object { $_.moreDetails -gt 0 }) 'More than 5 details are cut in the JSON and counted'
-Assert ($r.truncated.changesWithMoreDetails -ge 1 -and $r.truncated.hint) "truncated: $($r.truncated | ConvertTo-Json -Compress)"
+Assert (@($r.changes | Where-Object name -eq 'Orders').details.Count -gt 5 -and -not ($r.changes | Where-Object { $_.moreDetails })) 'More than 5 details come back whole in the JSON'
+Assert (-not $r.truncated) "the JSON report has no truncated object: $($r.truncated | ConvertTo-Json -Compress)"
 
 # Risks name their rule; new findings are check(after) minus check(before).
 $risks = @($r.risks | ForEach-Object { "$($_.rule) $($_.element): $($_.text)" })

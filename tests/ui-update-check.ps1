@@ -110,7 +110,7 @@ Require ((@($renamed.Report.warnings) -join ' ').Contains('1 selector gone (.hom
 $cleared = Apply-Spec $big.Out '{ "edits": [{ "op": "set", "element": "Card", "properties": { "styleSheet": "" } }] }'
 Require ($cleared.Report.saved -and (@($cleared.Report.warnings) -join ' ').Contains('styleSheet of block Card replaced: 23 -> 0 characters, 1 selector gone (.card)')) "no warning for a sheet cleared by set: $($cleared.Text)"
 
-# oml tree: --depth N levels under the element, and at most 250 parts with a note on how to narrow it.
+# oml tree: --depth N levels under the element when asked; otherwise every part (no part budget, no truncated note).
 $d1 = & $Oml tree $m Home --depth 1 | ConvertFrom-Json
 Require ($LASTEXITCODE -eq 0 -and @($d1.children).Count -gt 0 -and -not @($d1.children | Where-Object { $_.children }) -and @($d1.children | Where-Object { $_.more -gt 0 }).Count -gt 0 -and -not $d1.truncated) "tree --depth 1: $($d1 | ConvertTo-Json -Depth 4 -Compress)"
 $bad = & $Oml tree $m Home --depth 0 2>&1 | Out-String
@@ -121,7 +121,7 @@ Require ($wide.Report.saved) "wide screen: $($wide.Text)"
 $wt = & $Oml tree $wide.Out Wide
 $wj = $wt | ConvertFrom-Json
 function Parts($n) { 1 + (@($n.children) | Where-Object { $_ } | ForEach-Object { Parts $_ } | Measure-Object -Sum).Sum }
-Require ($LASTEXITCODE -eq 0 -and $wj.truncated -like 'Cut at 250 parts*oml tree <module.oml> Wide/<path> --depth 2.' -and (Parts $wj) -le 251) "tree of a wide screen: $((Parts $wj)) parts, truncated '$($wj.truncated)'"
+Require ($LASTEXITCODE -eq 0 -and -not $wj.truncated -and (Parts $wj) -ge 601 -and $wt -match 'Row 300') "tree of a wide screen comes back whole: $((Parts $wj)) parts, truncated '$($wj.truncated)'"
 $part = & $Oml tree $wide.Out 'Wide/Container[299]' --depth 2 | ConvertFrom-Json
 Require ($part.path -eq 'Wide/Container[299]' -and -not $part.truncated -and @($part.children).Count -ge 1) "tree of one part: $($part | ConvertTo-Json -Depth 4 -Compress)"
 

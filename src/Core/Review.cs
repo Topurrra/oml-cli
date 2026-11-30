@@ -31,9 +31,6 @@ static class Review
         [6] = "data-changing SQL needs a yes", [7] = "security stays",
     };
 
-    // JSON on stdout stays small for agents: the full lists go to --md, --out and --notes.
-    const int MaxChanges = 30, MaxDetails = 5, MaxRisks = 25, MaxFindings = 15;
-
     sealed record Request(string Before, string After, string? Md, string? Html, string? Notes, string? Rules, bool MdOverwritten = false, string? Prepare = null, string? Import = null);
 
     public static int Run(List<string> args)
@@ -215,35 +212,21 @@ static class Review
         return risk;
     }
 
-    // The stdout copy: counts first, then capped lists with their totals, and no long fields.
+    // The stdout copy: counts first, then every risk, change (with all its details) and new finding. Only the text
+    // diffs (for --md, --html and --notes) and the finding fields a change line does not use stay out of it.
     static JsonObject Compact(JsonObject full)
     {
-        JsonArray Cap(string key, int max, Func<JsonObject, JsonObject> shape) =>
-            new(full[key]!.AsArray().Take(max).Select(n => (JsonNode?)shape(n!.AsObject())).ToArray());
         var output = new JsonObject
         {
             ["module"] = full["module"]!.DeepClone(), ["summary"] = full["summary"]!.DeepClone(),
-            ["risks"] = Cap("risks", MaxRisks, r => { var risk = r.DeepClone().AsObject(); risk.Remove("ruleName"); return risk; }),
-            ["changes"] = Cap("changes", MaxChanges, c =>
+            ["risks"] = new JsonArray(full["risks"]!.AsArray().Select(n => { var risk = n!.DeepClone().AsObject(); risk.Remove("ruleName"); return (JsonNode?)risk; }).ToArray()),
+            ["changes"] = new JsonArray(full["changes"]!.AsArray().Select(n =>
             {
-                var details = c["details"]!.AsArray();
-                var shaped = new JsonObject { ["area"] = c["area"]!.DeepClone(), ["kind"] = c["kind"]!.DeepClone(), ["name"] = c["name"]!.DeepClone(), ["change"] = c["change"]!.DeepClone(),
-                    ["details"] = new JsonArray(details.Take(MaxDetails).Select(d => (JsonNode?)Short(d!.GetValue<string>())).ToArray()) };
-                if (details.Count > MaxDetails) shaped["moreDetails"] = details.Count - MaxDetails;
-                return shaped;
-            }),
-            ["newFindings"] = Cap("newFindings", MaxFindings, f => new JsonObject { ["rule"] = f["rule"]!.DeepClone(), ["severity"] = f["severity"]!.DeepClone(), ["element"] = f["element"]!.DeepClone(), ["title"] = f["title"]!.DeepClone() }),
+                var c = n!.AsObject();
+                return (JsonNode?)new JsonObject { ["area"] = c["area"]!.DeepClone(), ["kind"] = c["kind"]!.DeepClone(), ["name"] = c["name"]!.DeepClone(), ["change"] = c["change"]!.DeepClone(), ["details"] = c["details"]!.DeepClone() };
+            }).ToArray()),
+            ["newFindings"] = full["newFindings"]!.DeepClone(),
         };
-        // What was cut: the full length of each cut list, and how many changes lost details.
-        var truncated = new JsonObject();
-        foreach (var (key, max) in new[] { ("risks", MaxRisks), ("changes", MaxChanges), ("newFindings", MaxFindings) })
-            if (full[key]!.AsArray().Count > max) truncated[key] = full[key]!.AsArray().Count;
-        if (full["changes"]!.AsArray().Count(c => c!["details"]!.AsArray().Count > MaxDetails) is > 0 and var cut) truncated["changesWithMoreDetails"] = cut;
-        if (truncated.Count > 0)
-        {
-            truncated["hint"] = "Lists are cut here. Write the full report with --md <file.md>.";
-            output["truncated"] = truncated;
-        }
         foreach (var key in new[] { "skipped", "warnings" })
             if (full[key]!.AsArray().Count > 0) output[key] = full[key]!.DeepClone();
         // The parts that could not be read, as many as the page and the Markdown list.
@@ -252,8 +235,6 @@ static class Review
         output["elapsedSeconds"] = full["elapsedSeconds"]!.DeepClone();
         return output;
     }
-
-    static string Short(string text) => text.Length <= 160 ? text : text[..157] + "...";
 
     // ---- Comparison ----
 
@@ -475,7 +456,7 @@ static class Review
             "StartNode" => "start", "EndNode" => "end",
             _ when n.Props.ContainsKey("Action") => "call " + P("Action"),
             _ => Human(n.Kind),
-        } is var text && text.Length > 80 ? text[..77] + "..." : text;
+        };
     }
 
     // ---- Properties ----
@@ -523,11 +504,10 @@ static class Review
     // A text change for the Markdown and HTML reports: what it is, and its changed lines.
     internal sealed record Text(string Subject, List<string> Lines);
 
-    // Changed lines, "- " before and "+ " after, with up to 2 unchanged lines around them ("  "). At most `cap` lines.
-    internal static List<string> Diff(string before, string after, int cap = 60)
+    // Changed lines, "- " before and "+ " after, with up to 2 unchanged lines around them ("  "). All of them, or at most `cap` when one is given.
+    internal static List<string> Diff(string before, string after, int cap = int.MaxValue)
     {
         static string[] Split(string s) => s.Length == 0 ? [] : s.Replace("\r\n", "\n").Split('\n');
-        static string Cut(string line) => line.Length <= 500 ? line : line[..497] + "...";
         var (a, b) = (Split(before), Split(after));
         var start = 0;
         while (start < a.Length && start < b.Length && a[start] == b[start]) start++;
@@ -551,7 +531,6 @@ static class Review
         }
         else { lines.AddRange(x.Select(l => "- " + l)); lines.AddRange(y.Select(l => "+ " + l)); }
         for (var i = a.Length - end; i < Math.Min(a.Length, a.Length - end + 2); i++) lines.Add("  " + a[i]);
-        lines = lines.Select(Cut).ToList();
         if (lines.Count > cap) lines = [.. lines.Take(cap), $"... {lines.Count - cap} more lines"];
         return lines;
     }
@@ -598,5 +577,5 @@ static class Review
     };
 
     static string Plural(int count, string word) => $"{count} {word}{(count == 1 ? "" : word.EndsWith('s') ? "es" : "s")}";
-    static string Names(List<string> names) => names.Count <= 8 ? string.Join(", ", names) : string.Join(", ", names.Take(8)) + $" and {names.Count - 8} more";
+    static string Names(List<string> names) => string.Join(", ", names);
 }

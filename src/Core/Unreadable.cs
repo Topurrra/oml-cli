@@ -11,7 +11,6 @@ sealed class Unreadable : IDisposable
     // Section: the output section the part belongs to (inspect), so a filtered section drops its entries too.
     public sealed record Item(string part, string reason)
     { [System.Text.Json.Serialization.JsonIgnore] public string? Section { get; init; } }
-    const int Keep = 50;
 
     [ThreadStatic] static Unreadable? current;
     [ThreadStatic] static string? section;
@@ -24,18 +23,15 @@ sealed class Unreadable : IDisposable
 
     public static bool Active => current is not null;
 
-    // Null when everything was read, so the field is left out. At most 50 distinct parts, then one "N more" entry that
-    // counts every other failure. keep: which sections are still in the output (inspect --only, --changed-since).
+    // Null when everything was read, so the field is left out. Every distinct part is listed (a part that failed
+    // several times once). keep: which sections are still in the output (inspect --only, --changed-since).
     public Item[]? Items(Func<string, bool>? keep = null) => Cap(all.Where(i => i.Section is null || keep?.Invoke(i.Section) != false).ToList());
 
-    // The same cap for a list kept elsewhere (the review report).
+    // The same list for one kept elsewhere (the review report).
     public static Item[]? Cap(List<Item> kept)
     {
         if (kept.Count == 0) return null;
-        var listed = kept.Distinct().Take(Keep).ToList();
-        if (kept.Count > listed.Count)
-            listed.Add(new Item($"{kept.Count - listed.Count} more", "not listed: repeats of the parts above or other parts"));
-        return listed.ToArray();
+        return kept.Distinct().ToArray();
     }
 
     // The failures a reader skips: what the model's getters throw. Anything else (a bug in oml) still ends the command.

@@ -130,7 +130,7 @@ $keys = Read-Oml @('describe',$webKeysOut,'Keys')
 foreach ($line in @('[default button]', 'confirm="Go now?"')) {
     Require ($keys.text.Contains($line)) "Traditional widget keys: describe missing $line in: $($keys.text)"
 }
-# A long Advanced SQL: the describe line is cut and says how to read it; --sql prints it whole; --out writes it to a file.
+# A long Advanced SQL: the describe line holds the whole statement; --sql prints it as written; --out writes it to a file.
 $sqlBlank = Join-Path $Tmp 'describe-sql-blank.oml'
 $sqlOut = Join-Path $Tmp 'describe-sql.oml'
 $sqlSpec = Join-Path $Tmp 'describe-sql.json'
@@ -142,7 +142,7 @@ $statement = "SELECT {Item}.*,`n  $columns`nFROM {Item}`nWHERE {Item}.[Note] <> 
 $r = Read-Oml @('apply',$sqlBlank,$sqlSpec,$sqlOut)
 Require ($r.saved) "long SQL fixture did not save: $($r | ConvertTo-Json -Depth 6 -Compress)"
 $d = Read-Oml @('describe',$sqlOut,'Report')
-Require ($d.text.Contains('[cut: ') -and $d.text.Contains('--sql]') -and -not $d.text.Contains('THE_LAST_WORD')) "describe of a long SQL does not say it is cut: $($d.text)"
+Require ($d.text.Contains('THE_LAST_WORD') -and $d.text.Contains('Col40') -and -not $d.text.Contains('[cut: ')) "describe of a long SQL is cut: $($d.text)"
 $plain = (& $Oml describe $sqlOut Report --sql) -join "`n"
 Require ($LASTEXITCODE -eq 0 -and $plain.Contains('THE_LAST_WORD') -and $plain.StartsWith('SELECT')) "describe --sql does not print the whole statement: $plain"
 $o = Read-Oml @('describe',$sqlOut,'Report','--sql','--out',$sqlFile)

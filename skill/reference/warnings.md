@@ -5,7 +5,7 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 ## Read the report
 
 - `newErrors`: not saved. `reopenNewErrors`: saved, do not install. Each of `newWarnings` is a defect: fix or explain it.
-- A sample with `count` is that many identical messages; `alsoAt` names more places.
+- A sample with `count` is that many identical messages; `alsoAt` names the other places.
 - `CustomObjectWarning` and `CustomObjectError` are generic plugin ids: look up the `message` (`oml doc warning security warning`).
 
 ## Data model

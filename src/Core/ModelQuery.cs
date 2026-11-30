@@ -13,8 +13,7 @@ namespace OmlCli;
 // held to a small safe subset before anything runs (Refusal). oml-tool's code-execution verb is never enabled.
 static class ModelQuery
 {
-    public const int DefaultLimit = 50;
-    public const int DefaultMaxChars = 20000;
+    // No default limit: a query answers whole. --limit and --max-chars cut the lists only when they are given.
     const int TimeoutSeconds = 120;
     const string Example = "Root { Entities { Name Attributes { Name } } }";
 
@@ -25,7 +24,7 @@ static class ModelQuery
     public static int? Run(List<string> args)
     {
         var positional = new List<string>();
-        int limit = DefaultLimit, maxChars = DefaultMaxChars;
+        int limit = int.MaxValue, maxChars = int.MaxValue;
         string? fields = null;
         var live = false;
         for (var i = 1; i < args.Count; i++)
@@ -90,8 +89,7 @@ static class ModelQuery
         if (shaped.Cuts.Count > 0)
         {
             report["limit"] = shaped.Limit;
-            report["cut"] = new JsonArray(shaped.Cuts.Take(10).Select(c => (JsonNode?)new JsonObject { ["path"] = c.Path, ["total"] = c.Total }).ToArray());
-            if (shaped.Cuts.Count > 10) report["moreCuts"] = shaped.Cuts.Count - 10;
+            report["cut"] = new JsonArray(shaped.Cuts.Select(c => (JsonNode?)new JsonObject { ["path"] = c.Path, ["total"] = c.Total }).ToArray());
             report["next"] = $"Lists were cut to {shaped.Limit} items. Narrow a list with (name: \"X\"), limit: N or @filter, or pass --limit.";
         }
         if (Timings.Enabled) report["timings"] = Timings.Report();
@@ -214,7 +212,7 @@ static class ModelQuery
         {
             module, type = (string?)t["name"], kind = (string?)t["kind"],
             fields = fields.Count > 0 ? fields : null,
-            implementations = implementations is { Count: > 0 } ? implementations.Take(50).ToList() : null,
+            implementations = implementations is { Count: > 0 } ? implementations : null,
         });
         return 0;
     }

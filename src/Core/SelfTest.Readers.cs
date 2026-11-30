@@ -23,7 +23,7 @@ static partial class SelfTest
         try { Reflect.Get(part, "Value"); failures.Add("readers: a getter error was swallowed outside a reader"); }
         catch (TargetInvocationException) { }
 
-        // The cap: 50 distinct parts, then one entry that counts every other failure, repeats included, per kept section.
+        // No cap: every distinct part is listed once, per kept section.
         using (var unreadable = new Unreadable())
         {
             using (Unreadable.In("entities"))
@@ -31,9 +31,9 @@ static partial class SelfTest
             using (Unreadable.In("screens"))
                 for (var i = 0; i < 3; i++) Unreadable.Try("screens[0]", () => throw new InvalidOperationException(), 0); // the same part 3 times
             var all = unreadable.Items()!;
-            if (all.Length != 51 || all[^1].part != "13 more") failures.Add($"readers: cap gave {all.Length} entries, last '{all[^1].part}'");
+            if (all.Length != 61 || all.Any(x => x.part.EndsWith(" more", StringComparison.Ordinal))) failures.Add($"readers: expected 61 distinct parts, got {all.Length} entries, last '{all[^1].part}'");
             var screens = unreadable.Items(s => s == "screens")!;
-            if (screens.Length != 2 || screens[0].part != "screens[0]" || screens[1].part != "2 more")
+            if (screens.Length != 1 || screens[0].part != "screens[0]")
                 failures.Add($"readers: section filter gave {string.Join(", ", screens.Select(x => x.part))}");
             if (unreadable.Items(s => s == "roles") is not null) failures.Add("readers: a removed section kept its entries");
         }

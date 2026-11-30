@@ -476,9 +476,7 @@ static class Apply
             warnings.AddRange(rules.Warnings.Where(w => !warnings.Contains(w)));
             if (review is not null && problems.Count == 0) ReviewCheck(review, m, warnings);
             var newPublic = rules.NewPublicServerActions(m).ToList();
-            // More than the 12 samples a report keeps: one message names them all, so the agent can ask about each.
-            if (newPublic.Count > 12) notices.Add(("PublicServerAction", "", $"server actions {string.Join(", ", newPublic)} are public: other modules can call them (rule 7).", newPublic.Count));
-            else notices.AddRange(newPublic.Select(a => ("PublicServerAction", a, $"server action {a} is public: other modules can call it (rule 7).", 1)));
+            notices.AddRange(newPublic.Select(a => ("PublicServerAction", a, $"server action {a} is public: other modules can call it (rule 7).", 1)));
         });
         // Deletes of existing elements (rule 3) and changes that can lose production data (rules 5 and 6) save only with the user's yes.
         var userApproved = options?.UserApproved == true;
@@ -644,7 +642,7 @@ static class Apply
         notices.GroupBy(n => n.id).Select(g => (object)new
         {
             id = g.Key, count = g.Sum(n => n.count), hint = WarningTable.Hint(g.Key), // rows in warnings.md, so `oml doc warning` finds them too
-            samples = g.Take(12).Select(n => new { message = n.message, detail = (string?)null, owner = n.owner == "" ? null : n.owner }),
+            samples = g.Select(n => new { message = n.message, detail = (string?)null, owner = n.owner == "" ? null : n.owner }),
         });
 
     // Protect, Delete or Ignore, on a reference attribute only. False (and a problem) for anything else.

@@ -64,13 +64,11 @@ static class Describe
     internal static IEnumerable<object> ArgItems(object o) => List(o, "Arguments").Where(a => Expr(a, "Value").Length > 0).OrderBy(ArgName, StringComparer.Ordinal);
     internal static string ArgName(object argument) => Name(Reflect.Get(argument, "Parameter"));
     internal static string Args(object o) => string.Join(", ", ArgItems(o).Select(a => ArgName(a) + " = " + OneLine(Expr(a, "Value")) + FieldMappings.Suffix(a)));
-    // An expression typed over several lines in Service Studio stays on its describe line. A very long one (a big text
-    // literal) is cut, so one widget cannot fill the output: oml tree shows the whole expression.
+    // An expression typed over several lines in Service Studio stays on its describe line, whole.
     static string OneLine(string text)
     {
         if (text.Contains('\n')) text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*[\r\n]+\s*", " ").Trim();
-        const int max = 500;
-        return text.Length <= max ? text : text[..max] + " ... (" + (text.Length - max) + " more characters: oml tree)";
+        return text;
     }
     // The node a connector of this kind (Sequence, True, False, Cycle, Otherwise) leads to, or null.
     internal static object? Target(object node, string kind)
@@ -429,12 +427,10 @@ static class Describe
             else if (Reflect.Property(node, "AsDatabaseAggregate") is not null) Line(indent, Query(node));
             else if (kind == "SQLNode")
             {
-                // A long statement is cut here; the line says how long it is and how to read all of it (describe --sql).
-                var statement = Expr(node, "Statement");
-                var sql = System.Text.RegularExpressions.Regex.Replace(statement, @"\s+", " ").Trim();
-                var path = node is IObjectSignature sn ? ElementPaths.PathTo((IObjectSignature)m, sn) ?? Name(node) : Name(node);
+                // The whole statement, on one line (describe --sql prints it as written).
+                var sql = System.Text.RegularExpressions.Regex.Replace(Expr(node, "Statement"), @"\s+", " ").Trim();
                 Line(indent, "sql " + Name(node) + "(" + Args(node) + ") -> " + string.Join(", ", List(node, "Outputs").Select(Name)) + ": "
-                    + (sql.Length > 200 ? sql[..200] + $"... [cut: {statement.Length} characters; all of it: oml describe <module.oml> {path} --sql]" : sql));
+                    + sql);
             }
             else if (kind == "RaiseExceptionNode")
             { var ex = Reflect.Get(node, "Exception"); Raises.Add(Qualified(m, ex ?? node)); Line(indent, "raise " + Name(ex) + "(" + Expr(node, "ExceptionMessage") + ")"); }
@@ -468,9 +464,7 @@ static class Describe
             while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
             if (lines.Count == 0) { Line(indent, "(empty)"); return; }
             var common = lines.Where(l => l.Length > 0).Min(l => l.Length - l.TrimStart().Length);
-            const int max = 1000;
-            foreach (var l in lines.Take(max)) Line(indent, l.Length >= common ? l[common..] : l);
-            if (lines.Count > max) Line(indent, "... " + (lines.Count - max) + " more lines not shown");
+            foreach (var l in lines) Line(indent, l.Length >= common ? l[common..] : l);
         }
 
         string Query(object node)
@@ -523,10 +517,7 @@ static class Describe
                 return ElementPaths.Kind(o) + (Model.NameOf(o) is { Length: > 0 } name ? " " + name : "") + (properties.Count > 0 ? " " + string.Join(" ", properties) : "");
             }
             foreach (var w in List(root, "Widgets")) Walk(w, 0);
-            // A big screen stays readable: past the cap, oml tree <Screen>/<path> reads the rest.
-            const int max = 500;
-            foreach (var line in lines.Take(max)) Line(indent + line.depth, line.text);
-            if (lines.Count > max) Line(indent, "... " + (lines.Count - max) + " more widgets: oml tree <module.oml> <Screen> --depth 2");
+            foreach (var line in lines) Line(indent + line.depth, line.text);
         }
 
         void TrackUses(object root)

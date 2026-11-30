@@ -153,8 +153,7 @@ static class Inspect
     }
 
     // The kind and the description (when there is one) of each row, so two elements that share a name can be told
-    // apart before a spec names one. Long descriptions are cut: inspect stays an overview.
-    const int DescriptionChars = 120;
+    // apart before a spec names one. A description is returned whole (on one line).
     static JsonNode? Labelled(string section, JsonNode? row, object element)
     {
         if (row is not JsonObject o || element is not IObjectSignature) return row;
@@ -168,14 +167,11 @@ static class Inspect
         return result;
     }
 
-    // One line, cut to DescriptionChars; null when empty.
+    // One line, whole; null when empty.
     internal static string? ShortDescription(string? text)
     {
         var description = System.Text.RegularExpressions.Regex.Replace(text ?? "", @"\s*[\r\n]+\s*", " ").Trim();
-        if (description.Length == 0) return null;
-        var cut = DescriptionChars - 3;
-        if (description.Length > DescriptionChars && char.IsHighSurrogate(description[cut - 1])) cut--; // keep a surrogate pair whole
-        return description.Length > DescriptionChars ? description[..cut] + "..." : description;
+        return description.Length == 0 ? null : description;
     }
 
     static JsonNode? One(string section, Func<object?> read)
@@ -260,13 +256,12 @@ static class Inspect
         return result;
     }
 
-    // How much of a tree is printed: levels below the element (--depth), and at most TreeNodes parts, so a big screen
-    // does not print hundreds of kilobytes. A part whose children are not printed says how many it has (`more`).
-    internal const int TreeNodes = 250;
-    sealed class TreeLimit(int depth) { public readonly int Depth = depth; public int Left = TreeNodes; public bool Cut; }
+    // How much of a tree is printed: all of it, or the levels below the element that --depth asks for. A part whose
+    // children are not printed because of --depth says how many it has (`more`).
+    sealed class TreeLimit(int depth) { public readonly int Depth = depth; }
 
     // The object tree under the shallowest element with this name: concrete type, name, and expression text.
-    public static object Tree(IESpace m, string name, int depth = 13)
+    public static object Tree(IESpace m, string name, int depth = int.MaxValue)
     {
         try
         {
@@ -274,22 +269,18 @@ static class Inspect
             using var unreadable = new Unreadable();
             var limit = new TreeLimit(depth);
             var tree = JsonSerializer.SerializeToNode(Unreadable.Try(name, () => Node(root, 0, name, limit), new { kind = ElementPaths.Kind(root), name = Model.NameOf(root), path = name }))!.AsObject();
-            if (limit.Cut)
-                tree["truncated"] = $"Cut at {TreeNodes} parts; parts with `more` have children not shown. Narrow it: oml tree <module.oml> {name}/<path> --depth 2.";
             if (unreadable.Items() is { } items) tree["unreadable"] = JsonSerializer.SerializeToNode(items);
             return tree;
         }
         catch (ModelError e) { throw new CliError(e.Message, 2); }
     }
 
-    // The parts to print under o, or null (and a count) when the depth or the part budget stops here.
+    // The parts to print under o, or null (and a count) when --depth stops here.
     static (object[]? children, int? more) TreeChildren(IObjectSignature o, int depth, string path, TreeLimit limit)
     {
         var all = Unreadable.Try("children of " + path, () => ElementPaths.Children(o).Where(c => c is not IExpression { Text.Length: 0 }).ToArray(), []);
         if (all.Length == 0) return ([], null);
         if (depth >= limit.Depth) return (null, all.Length);
-        if (limit.Left < all.Length) { limit.Cut = true; return (null, all.Length); }
-        limit.Left -= all.Length;
         return (all.Select(c => Unreadable.Try(path + "/" + (Model.NameOf(c) ?? ElementPaths.Kind(c)),
                 () => Node(c, depth + 1, path + "/" + ElementPaths.Segment(c, o), limit), null)).OfType<object>().ToArray(), null);
     }

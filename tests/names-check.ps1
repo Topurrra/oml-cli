@@ -51,12 +51,12 @@ Require ((Get-FileHash $consumer).Hash -eq $before -and @(Get-ChildItem $Tmp -Fi
 $spec = Join-Path $Tmp 'names-check-spec.json'
 & $Oml spec check $spec 2>$null | Out-Null; Require ($LASTEXITCODE -eq 0) 'spec check without --module no longer works'
 
-# inspect shows a description, cut at 120 characters; find --text matches words that only a description has.
+# inspect shows a description whole, on one line; find --text matches words that only a description has.
 $i = & $Oml inspect $core --own --only entities 2>$null | ConvertFrom-Json
 $d = $i.entities[0].description
-Require ($d -match '^Buyer record\. Line two\.' -and $d -notmatch '[\r\n]' -and $d.Length -eq 120 -and $d.EndsWith('...')) "inspect description: '$d'"
+Require ($d -match '^Buyer record\. Line two\.' -and $d -notmatch '[\r\n]' -and $d.Length -gt 120 -and $d.EndsWith('xxxxxxxx') -and -not $d.EndsWith('...')) "inspect description: '$d'"
 $e = ($i.entities | Where-Object name -eq 'Emoji').description
-Require ($e.EndsWith('...') -and $e -notmatch '[\uD800-\uDBFF]\.\.\.$') 'inspect description cut between surrogate halves'
+Require ($e.EndsWith('tail text') -and $e.Contains([string][char]0xD83D + [char]0xDE00)) "inspect description is not whole: '$e'"
 Require (-not $i.entities[0].kind) 'inspect: a plain entity prints a kind the section already gives'
 $f = & $Oml find $core --text 'buyer record' --top 3 2>$null | ConvertFrom-Json
 Require ($f.hits[0].name -eq 'Customer' -and $f.hits[0].why -match 'description') "find --text missed a description: $($f.hits | ConvertTo-Json -Compress)"

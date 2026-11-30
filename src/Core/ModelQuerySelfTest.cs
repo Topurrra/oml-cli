@@ -34,6 +34,8 @@ static class ModelQuerySelfTest
         var small = ModelQuery.Shape(data, 50, 80);
         Check(small.Fits && small.Limit < 3 && small.Chars <= 80, $"over the size cap the limit halves (limit {small.Limit}, {small.Chars} chars)");
         Check(!ModelQuery.Shape(data, 50, 10).Fits, "too big even with one item per list");
+        var whole = ModelQuery.Shape(data, int.MaxValue, int.MaxValue);
+        Check(whole.Fits && whole.Cuts.Count == 0 && whole.Data.ToJsonString() == data.ToJsonString(), "no limit given: the result comes back whole");
 
         Check(ModelQuery.Hint("The query is malformed: Schema is not configured correctly to fetch field 'Screens' from type 'MobileFlow'.", "m.oml", false)
             .Contains("--fields MobileFlow"), "a missing field points to --fields of its type");

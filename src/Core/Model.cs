@@ -265,10 +265,10 @@ static class Model
             .ToArray();
 
     // Read now: apply closes the reopened module before its report is written, and a closed module has no owner names.
-    // The same message and detail at several places is one sample: the first owner, then `count` and `alsoAt` (the next
-    // few owners), so twenty identical messages cost one entry, not twelve near-copies.
+    // The same message and detail at several places is one sample: the first owner, then `count` and `alsoAt` (all the
+    // other owners), so twenty identical messages cost one entry, not twenty near-copies.
     static object[] Samples(IEnumerable<IValidationMessage> group, Func<IValidationMessage, bool?>? inStudio, string? module) =>
-        group.GroupBy(e => (e.Message, e.Detail)).Take(12).Select(same =>
+        group.GroupBy(e => (e.Message, e.Detail)).Select(same =>
         {
             var e = same.First();
             // module and inStudio are left out when unknown, also with --pretty (an anonymous type would print null).
@@ -277,7 +277,7 @@ static class Model
             sample["owner"] = OwnerName(e.Owner); sample["message"] = e.Message; sample["detail"] = e.Detail;
             if (inStudio?.Invoke(e) is { } flag) sample["inStudio"] = flag;
             var count = same.Count();
-            if (count > 1) { sample["count"] = count; sample["alsoAt"] = same.Skip(1).Take(4).Select(x => OwnerName(x.Owner)).ToArray(); }
+            if (count > 1) { sample["count"] = count; sample["alsoAt"] = same.Skip(1).Select(x => OwnerName(x.Owner)).ToArray(); }
             return (object)sample;
         }).ToArray();
 

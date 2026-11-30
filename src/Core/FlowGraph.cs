@@ -99,15 +99,14 @@ static class FlowGraph
         try
         {
             static string Expr(object? o, string key) => Reflect.Get(o!, key) is IExpression e ? (e.Text ?? "").Trim() : "";
-            static string Clip(string s) => s.Length > 120 ? s[..117] + "..." : s;
             var kind = node.GetType().Name;
-            if (node is IIfNode) return Clip("if " + Expr(node, "Condition"));
-            if (kind.Contains("ForEach")) return Clip("for each " + Expr(node, "RecordList"));
+            if (node is IIfNode) return "if " + Expr(node, "Condition");
+            if (kind.Contains("ForEach")) return "for each " + Expr(node, "RecordList");
             if (kind.Contains("Switch")) return "switch, " + (Reflect.Get(node, "Conditions") as IEnumerable)?.Cast<object>().Count() + " cases";
             if (Reflect.Get(node, "Assignments") is IEnumerable assignments)
             {
                 var list = assignments.Cast<object>().Select(a => Expr(a, "Variable") + " = " + Expr(a, "Value")).ToList();
-                return list.Count == 0 ? "assign" : Clip(list[0] + (list.Count > 1 ? $" (+{list.Count - 1} more)" : ""));
+                return list.Count == 0 ? "assign" : string.Join("; ", list);
             }
             if (Reflect.Get(node, "Action") is { } action) return "call " + Model.NameOf(action);
             if (kind.Contains("SQL")) return "sql";
