@@ -100,9 +100,9 @@ foreach ($name in 'list', 'set') {
 }
 Require (@($byName['list'].output.changed) -contains 'public of server action SA') "list: no 'public of server action SA' in changed"
 Require (-not @($byName['again'].output.changed | Where-Object { $_ -like 'public of *' })) "again: an element that was public is in changed: $(@($byName['again'].output.changed) -join '|')"
-# More than 12 server actions: one message names them all.
+# 13 server actions: each has its own message, none left out.
 $many = @($byName['many'].output.newWarnings | Where-Object id -eq 'PublicServerAction')
-Require ($many.Count -eq 1 -and $many[0].count -eq 13 -and @($many[0].samples).Count -eq 1 -and $many[0].samples[0].message.StartsWith('server actions Many01, Many02,') -and $many[0].samples[0].message.Contains('Many13 are public')) "13 public server actions: $($many | ConvertTo-Json -Depth 5 -Compress)"
+Require ($many.Count -eq 1 -and $many[0].count -eq 13 -and @($many[0].samples).Count -eq 13 -and @($many[0].samples | Where-Object { $_.message -match '^server action Many\d\d is public' }).Count -eq 13 -and (@($many[0].samples.owner) -contains 'Many13')) "13 public server actions: $($many | ConvertTo-Json -Depth 5 -Compress)"
 # Every kind is public after the creation list and after set (find reports isPublic; an image is kind Image).
 foreach ($r in $results[$steps.Count..($results.Count - 1)]) {
   Require ($r.exitCode -eq 0 -and @($r.output.matches | Where-Object { $_.source -eq 'this module' -and $_.isPublic -eq $true }).Count -eq 1) "$($r.args -join ' ') is not public: $($r.output | ConvertTo-Json -Depth 5 -Compress)"
