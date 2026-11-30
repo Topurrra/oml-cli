@@ -96,7 +96,9 @@ Settings page for any project), and commands a project turns off that stay off h
   several things, and the `--human` view (a table that does not fit becomes key/value blocks). A Haiku agent learning a
   project lost data twice to cuts and never knew: a 34 KB result cut at 24,000 characters came back as a cut string.
   Only a limit you ask for (`--top`, `--limit`, `--max-chars`, `--depth`, a number in `code.maxResultChars`) leaves
-  something out, and it says what.
+  something out, and it says what. A project made earlier stops cutting too: its profile kept the old default 24000
+  (`oml create` writes every setting), which is now read as 0, and `oml config` says so under `problems`. The code
+  mode guide names the fields of site properties and roles (`default`, not `value`).
 - **`oml code` runs code-mode 0.5.0** (it was 0.3.1). A program may end with `return value` at the top level, also
   early inside an `if`; the oml helpers take the command as separate arguments or as one list
   (`helpers.oml.read(["inspect", "A.oml"])`). A value inside a program may be up to 64 MB (was 1 MB: a large module's

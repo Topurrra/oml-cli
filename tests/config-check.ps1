@@ -114,6 +114,14 @@ try {
       '{"limits": {"max_result_chars": 700}, "approval": {"require_terminal": true}}' | Set-Content (Join-Path $c '.oml\codemode.json') -Encoding utf8NoBOM
       $j = (& $Oml code config --json | Out-String) | ConvertFrom-Json
       Require ($j.limits.max_result_chars -eq 700 -and $j.limits.max_value_bytes -eq 3000000 -and $j.approval.require_terminal -eq $true) "codemode.json wins: $($j.limits | ConvertTo-Json -Compress)"
+      # A profile made before 2.2.2 pins oml's old default 24000 (oml create writes every setting): it is read as today's
+      # 0, the whole result, and oml config says why.
+      Remove-Item (Join-Path $c '.oml\codemode.json')
+      Require ((Run $c @('config', 'set', 'code.maxResultChars', '24000')).Exit -eq 0) 'maxResultChars 24000 written'
+      $j = (& $Oml code config --json | Out-String) | ConvertFrom-Json
+      Require ($j.limits.max_result_chars -eq 3000000) "the old default 24000 is read as the whole result: $($j.limits | ConvertTo-Json -Compress)"
+      $cfg = Run $c @('config')
+      Require ($cfg.Text -match "24000 was oml's old default") "oml config names the old default: $($cfg.Text)"
     } finally { Pop-Location }
   }
   Write-Host 'ok   config: code.* keys reach the code mode config, and .oml/codemode.json wins'

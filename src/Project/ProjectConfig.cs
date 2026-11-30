@@ -129,6 +129,14 @@ static class ProjectConfig
         ["ask.dataDeletion"] = "replaced by autoApprove.dataDeletion (true: agents delete data without asking).",
     };
 
+    // Old defaults oml itself wrote into every profile it made (oml create writes every setting). A stored value equal to
+    // one is read as today's default, so a changed default reaches existing projects, and oml config says so under
+    // `problems`. code.maxResultChars 24000 cut what a program returns to the agent (2.2.2: oml never cuts; 0 = whole).
+    static readonly Dictionary<string, (string Value, string Why)> RetiredDefaults = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["code.maxResultChars"] = ("24000", "24000 was oml's old default, which cut what a program returns; the whole result applies now (0). Set another number only to cut on purpose."),
+    };
+
     // The values of a project: the file's values over the defaults. A file that cannot be read gives the defaults and
     // an error text (the hooks ignore it: a broken file must never block an agent).
     internal sealed class Values
@@ -179,6 +187,7 @@ static class ProjectConfig
             };
             if (Normalize(setting, text, out var value, fromFile: true) is { } problem) { values.Problems.Add($"{key}: {problem} The default applies."); continue; }
             if (setting.Locked && value != setting.Default) { values.Problems.Add($"{key}: cannot be turned off. It stays {setting.Default}."); continue; }
+            if (RetiredDefaults.TryGetValue(setting.Key, out var retired) && value == retired.Value) { values.Problems.Add($"{key}: {retired.Why}"); continue; }
             values.Put(setting.Key, value);
         }
     }
