@@ -60,7 +60,7 @@ Fill [reference/worker-brief.md](reference/worker-brief.md) for every lane. A wo
 1. Start `oml-review` where data, security or public signatures changed. Give it the source and staged paths, the goal, the lane lists and the review .md path, never the workers' reports. Import its findings with `oml review --import`.
 2. Run `oml review <source.oml> <staged.oml> --md <new>.md` and `oml check <staged.oml>`. For UI work: `oml browser page --screenshot` after the user publishes to DEV; before that, report "pending visual check".
 3. Report: what was built, what you verified (commands and results), what you did not, the staged paths and the review .md.
-4. Only you write memory: `oml memory add "<what, staged path, what is left>" --kind log --tags task`, plus the tags `staged` and `question` as they apply.
+4. Only you write memory (`oml memory add`); workers report to you and never write it.
 5. Ask before `oml install` or `oml publish`; run `oml validate <staged.oml> --warnings` right before `install`.
 
 ## Safety

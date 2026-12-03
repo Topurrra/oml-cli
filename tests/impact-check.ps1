@@ -141,6 +141,10 @@ try {
   # Every changed element in a known application: the title and the story name the applications.
   $p2 = Json map impact GetCredits Order_Save --project shop
   Require ($p2.title -eq 'Impact of a change to 2 elements in Crm and Shop' -and $p2.story[0] -eq 'This report is about 2 changed elements in 2 applications: Crm and Shop.') "applications in the title and story: $($p2.title) | $($p2.story[0])"
+  # Eight elements of no known application: the story names every one, never "N more".
+  $eight = @(1..8 | ForEach-Object { "Missing$_" })
+  $p8 = Json map impact @eight --project shop
+  Require ($LASTEXITCODE -eq 0 -and $p8.story[0] -like 'This report is about 8 elements: *' -and $p8.story[0] -notmatch 'more' -and @($eight | Where-Object { -not $p8.story[0].Contains($_) }).Count -eq 0) "the story lists every element: $($p8.story[0])"
   # No language option: --lang is an unknown option (exit 2).
   $null = Json map impact GetCredits --lang en --project shop
   Require ($LASTEXITCODE -eq 2) '--lang is not an option'

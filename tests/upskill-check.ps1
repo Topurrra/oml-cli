@@ -2,7 +2,8 @@
 # in the formats of Claude Code, Qwen Code, GitHub Copilot CLI, Codex and Cursor (and of other projects that must not count);
 # a made-up usage log holds oml's side. Checks: every harness found and counted, the other project and a session of another
 # folder left out, the counts per pattern (failed, repeated, retried, refused, long outputs, corrections and their streak,
-# the same prompt again, interruptions, slash commands), secrets, addresses and the user folder masked in the report and in
+# the same prompt again, interruptions, slash commands), the same question asked again found whatever its length and however
+# common its words (no word or candidate cap), secrets, addresses and the user folder masked in the report and in
 # the working files, --examples and --top limits that say how many exist, --write (prompt files of at most 90,000 characters,
 # collect.json, .git/info/exclude), the usage-log part, the exit codes (usage error 2, no history 1), and the help text.
 # Local only: it reads nothing outside the folders below, and it starts no server, Service Studio or network call.
@@ -220,6 +221,23 @@ foreach ($keep in '-Path src', '-Pattern foo', 'ssh -p2222', 'gcc -pthread', '-P
 Require (@($s3.Json.patterns.retries.byCommand.items | Where-Object { $_.command -notin 'curl', 'net', 'mysql', 'Get-ChildItem', 'ssh' }).Count -eq 0) "unrelated commands without a program count as retries: $($s3.Json.patterns.retries | ConvertTo-Json -Compress -Depth 4)"
 Require ($s3.Json.sources[0].files -eq 1) "sources[0].files $($s3.Json.sources[0].files)"
 Write-Host 'ok   upskill: -u, -pSECRET and net use passwords masked, $-commands keep separate keys, files counted per project'
+
+# ---- 5c. askedAgain is exact: words found in more than 300 prompts and prompts of more than 400 words still count ----
+# 320 prompts share change, module and screen (each in 322 prompts); a question asked again whose only long words are those
+# three, and a 450-word prompt sent again with one word changed. Each pair is in two sessions, a day apart.
+$home4 = Join-Path $Tmp 'home4'
+$asked = @(); for ($i = 0; $i -lt 320; $i++) { $asked += (ClaudeUser ('2026-11-09T{0:00}:{1:00}:00Z' -f [int][math]::Floor($i / 60), ($i % 60)) ("change module screen q${i}a q${i}b q${i}c q${i}d q${i}e q${i}f") @{ sessionId = 'sess-fill' }) }
+$long = @(1..450 | ForEach-Object { "w$_" })
+$asked += (ClaudeUser '2026-11-10T09:00:00Z' 'change the module screen for top now' @{ sessionId = 'sess-a' })
+$asked += (ClaudeUser '2026-11-11T09:00:00Z' 'change the module screen for top now ok' @{ sessionId = 'sess-b' })
+$asked += (ClaudeUser '2026-11-12T09:00:00Z' ($long -join ' ') @{ sessionId = 'sess-c' })
+$asked += (ClaudeUser '2026-11-13T09:00:00Z' ((@($long[0..448]) + 'zz') -join ' ') @{ sessionId = 'sess-d' })
+Write-Lines (Join-Path $home4 '.claude\projects\C--proj-Orders\asked.jsonl') $asked
+$a4 = Collect @('--dir', $proj, '--home', $home4, '--file', $usage)
+$aa = $a4.Json.patterns.askedAgain
+Require ($a4.Exit -eq 0 -and $aa.count -eq 2 -and $aa.compared -eq 324) "askedAgain counts every pair (2 of 324 prompts): $($aa | ConvertTo-Json -Compress -Depth 4)"
+Require (@($aa.examples | Where-Object { $_.detail -eq 'asked before on 2026-11-10' }).Count -eq 1 -and @($aa.examples | Where-Object { $_.detail -eq 'asked before on 2026-11-12' }).Count -eq 1) "askedAgain names the earlier prompt: $($aa.examples | ForEach-Object detail)"
+Write-Host 'ok   upskill: askedAgain is exact (common words and 450-word prompts count; every prompt of six words or more compared)'
 
 # ---- 6. exit codes and the rest ----
 $bad = Collect @('--bogus')

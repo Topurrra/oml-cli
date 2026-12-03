@@ -61,6 +61,9 @@ $tokensBefore = Token-State
 $studioPort = $env:OML_STUDIO_PORT; $env:OML_STUDIO_PORT = '9'
 # oml studio's record of the last Service Studio it checked: none, so the doctor line for it stays out and the page says so.
 $canarySaved = $env:OML_STUDIO_CANARY; $env:OML_STUDIO_CANARY = Join-Path $Tmp "dash-$id-no-canary.json"
+# oml studio's home (token, port): an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
+$studioHomeSaved = $env:OML_STUDIO_HOME; $env:OML_STUDIO_HOME = Join-Path $Tmp "dash-$id-studio-home"
+New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
 # Platform server page: a check history in its own cache (OML_SERVER_CACHE), three runs over one application, the
 # last with a report. The page reads it with no login. The server variables point at a closed port, so no endpoint
@@ -165,6 +168,11 @@ try {
     # The Home page's Service Studio update card reads oml's own record (no call to Service Studio): none yet here.
     $canary = Api 'studio/canary'
     Require ($canary.code -eq 0 -and $canary.output.checked -eq $false -and $canary.cli -eq 'oml studio status' -and $canary.output.next -match 'oml studio status') 'studio/canary endpoint with no record'
+    # "Check now" runs oml studio status in the launcher, as on the command line (Core has no such verb): no oml studio
+    # here, so it answers not ready with the last record and writes none.
+    $check = Api 'studio/canary' @{}
+    Require ($check.code -eq 2 -and $check.output.ready -eq $false -and $check.output.error -match 'oml studio is not running' -and $check.output.lastCheck.checked -eq $false -and $check.cli -eq 'oml studio status') "studio/canary check now: $($check | ConvertTo-Json -Compress -Depth 5)"
+    Require (-not (Test-Path $env:OML_STUDIO_CANARY)) 'studio/canary check now wrote a record without oml studio'
     $queue = Api 'queue'
     Require ($null -ne $queue.waiting -and $queue.PSObject.Properties.Name -contains 'running') "queue endpoint: $($queue | ConvertTo-Json -Compress)"
     $inspect = Api 'inspect' @{ path = $module }
@@ -328,6 +336,38 @@ try {
                   'spec expr' = 'expression'; 'learn usage' = 'log summary'; 'menu explorer' = 'explorer-menu'; 'map mock' = 'mock' }
     $missing = @($commands | Sort-Object -Unique | Where-Object { $dataJs -notmatch ("'oml " + [regex]::Escape($_) + "[ ']") -and -not ($oldName.ContainsKey($_) -and $dataJs -match ("'oml " + [regex]::Escape($oldName[$_]) + "[ ']")) })
     Require (@($commands).Count -ge 40 -and $missing.Count -eq 0) "Cookbook (web/data/cookbook.js) misses: $($missing -join '; ')"
+    # Every cookbook line is a command this oml has: with --help it prints the usage (exit 0, nothing run, nothing written
+    # in an empty folder; placeholders do not matter), and each of its options is in that usage, so a row for an option
+    # this release lacks (apply --studio, check --flat) fails here. "> file" ends a line.
+    $helpDir = Join-Path $Tmp "dash-$id-cookbook-help"; New-Item -ItemType Directory -Force $helpDir | Out-Null
+    $globalOptions = @('--json', '--human', '--pretty', '--timings', '--ask', '--no-profile', '--help')
+    $cookLines = foreach ($m in [regex]::Matches($dataJs, "(?m)^\s*\['((?:[^'\\]|\\.)*)'")) {
+        $text = [regex]::Replace($m.Groups[1].Value, '\\(.)', '$1')
+        $words = @(foreach ($t in [regex]::Matches($text, '"([^"]*)"|(\S+)')) { if ($t.Groups[1].Success) { $t.Groups[1].Value } else { $t.Groups[2].Value } })
+        $end = [Array]::IndexOf($words, '>'); if ($end -gt 0) { $words = $words[0..($end - 1)] }
+        if ($words[0] -eq 'oml' -and $words.Count -gt 1) { , @($words[1..($words.Count - 1)]) }
+    }
+    $cookAnswers = $cookLines | ForEach-Object -ThrottleLimit 8 -Parallel {
+        Set-Location $using:helpDir
+        $env:OML_LOG = '0'
+        $text = (& $using:Oml @_ --help 2>&1 | Out-String)
+        [pscustomobject]@{ Line = $_ -join ' '; Words = $_; Code = $LASTEXITCODE; Text = $text }
+    }
+    # An option may be in the command's other usage lines ("oml image batch <folder> [same options]"): its whole help too.
+    $wholeHelp = @{}
+    Push-Location $helpDir
+    try { foreach ($w in @($cookLines | ForEach-Object { $_[0] } | Sort-Object -Unique)) { $wholeHelp[$w] = (& $Oml $w --help 2>&1 | Out-String) } }
+    finally { Pop-Location }
+    # Accepted by the command but missing from its usage line (src/Core/CliUsage.cs): add it there, then drop it here.
+    $usageGaps = @{ 'test' = @('--file') }
+    $cookWrong = @(foreach ($a in $cookAnswers) {
+        $known = $a.Text + $wholeHelp[$a.Words[0]]
+        $unknown = @($a.Words | Where-Object { $_ -match '^--[a-z][a-z0-9-]*$' -and $_ -notin $globalOptions -and $_ -notin $usageGaps[$a.Words[0]] -and $known -notmatch ([regex]::Escape($_) + '(?![a-z0-9-])') })
+        if ($a.Code -ne 0 -or $a.Text -match 'Unknown (option|command)|Unhandled exception' -or $unknown.Count -gt 0) { "oml $($a.Line): exit $($a.Code)$(if ($unknown) { ", not in its usage: $($unknown -join ', ')" })" }
+    })
+    $cookLeft = @(Get-ChildItem $helpDir -Force -Recurse | Where-Object { $_.Name -ne '.oml' -and $_.FullName -notmatch '\\\.oml(\\|$)' })
+    Require (@($cookAnswers).Count -ge 150 -and $cookWrong.Count -eq 0 -and $cookLeft.Count -eq 0) "Cookbook lines with --help ($(@($cookAnswers).Count)): $($cookWrong -join '; ')$(if ($cookLeft) { "; a line wrote $($cookLeft.FullName -join ', ')" })"
+    Write-Host "ok   dashboard: $(@($cookAnswers).Count) cookbook lines print their usage with --help, every option of each in it"
     try { Api 'convert/images' @{ files = @(@{ name = '..\evil.png'; data = 'AAAA' }) } | Out-Null; throw 'path in upload name accepted' }
     catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "path in upload name: $_" }
 
@@ -682,7 +722,7 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved
+    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_HOME = $studioHomeSaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {

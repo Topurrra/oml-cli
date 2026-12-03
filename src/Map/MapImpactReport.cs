@@ -413,11 +413,7 @@ static partial class MapCommand
         if (named.Count == 1) story.Add(T("story.about.single", Describe(named[0])));
         else if (changedAppNames.Count == 1) story.Add(T("story.about.oneApp", named.Count, changedAppNames[0]));
         else if (changedAppNames.Count > 1) story.Add(T("story.about.apps", named.Count, changedAppNames.Count, List(changedAppNames)));
-        else
-        {
-            var described = named.Take(6).Select(Describe).ToList();
-            story.Add(T("story.about.several", named.Count, List(named.Count > 6 ? described.Append(T("list.more", named.Count - 6)) : described)));
-        }
+        else story.Add(T("story.about.several", named.Count, List(named.Select(Describe))));   // every name, never "and N more"
         var (dCount, nCount, fCount) = (ordered.Count(h => h.Depth <= 1), ordered.Count(h => h.Depth == 2), ordered.Count(h => h.Depth >= 3));
         var reachedApps = applications.Where(a => (a["flows"]?.GetValue<int>() ?? 0) > 0).Select(a => S(a["application"])).ToList();
         if (reachedApps.Count > 0) story.Add(N("story.apps", reachedApps.Count, List(reachedApps)));

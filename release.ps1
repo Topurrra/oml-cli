@@ -168,7 +168,7 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (oml studio start)." }
         }
         # The prompts for people and the specialist agents' sources (oml agents install reads skill/agents).
-        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'prompts/ContinuePrompt.md', 'skill/agents/_worker.md',
+        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/_worker.md',
             'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md')) {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required." }
         }

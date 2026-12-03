@@ -2,7 +2,6 @@
 name: oml-data
 description: "OutSystems data worker. Use for one lane of entities, static data, indexes, aggregates or SQL in one module, given a filled worker brief. Writes one spec part to its own path; never installs or publishes."
 tools: ['read', 'edit', 'search', 'execute']
-model: ['Claude Haiku 5.5 (copilot)', 'MAI Code 2 Flash (copilot)', 'GPT-6 Luna (copilot)', 'Gemini Hydrogen (copilot)']
 ---
 ## Scope
 Entities, structures, static entities and records, added attributes, indexes, delete rules, aggregates, SQL nodes and data actions in ONE module.

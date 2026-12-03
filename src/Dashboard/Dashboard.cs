@@ -401,8 +401,9 @@ static partial class Dashboard
         // `review --server` pulls two versions from the platform server first, as on the command line.
         var serverReview = args[0] == "review" && args.Contains("--server");
         if (args[0] == "server" || serverReview) FillServerVariables();
-        // oml studio's reads (applications, api, changes) run in the launcher; bare oml studio and its other forms go to Core.
-        var studioRead = args[0] == "studio" && args.Length > 1 && args[1] is "apps" or "api" or "changes";
+        // oml studio's reads (applications, api, changes) and status (the Home page's canary check) run in the launcher, as on
+        // the command line (CommandTable: StudioBridge); bare oml studio and its other forms go to Core.
+        var studioRead = args[0] == "studio" && args.Length > 1 && args[1] is "apps" or "api" or "changes" or "status";
         if (LauncherCommands.Contains(args[0]) || team || serverReview || studioRead)
         {
             var (previousOut, previousError) = (Console.Out, Console.Error);

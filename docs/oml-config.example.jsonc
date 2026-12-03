@@ -76,7 +76,7 @@
     "pull": true,
     // oml lifetime may run. Off: it is refused; deployments are done in LifeTime.
     "lifetime": true,
-    // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull, check). Off: it is refused, and oml apply, validate and review do not ask Service Studio (its TrueChange and JavaScript checker) either.
+    // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused.
     "studio": true,
     // oml migrate may run. Off: it is refused.
     "migrate": true,
@@ -89,29 +89,29 @@
   },
 
   "agents": {
-    // The model id for the cheap tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: haiku, oml's verified default). Only the user sets it; an agent must not.
     "models.claude.cheap": "",
-    // The model id for the mid tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: haiku, oml's verified default). Only the user sets it; an agent must not.
     "models.claude.mid": "",
-    // The model id for the cheap tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.copilot.cheap": "",
-    // The model id for the mid tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.copilot.mid": "",
-    // The model id for the cheap tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.codex.cheap": "",
-    // The model id for the mid tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.codex.mid": "",
-    // The model id for the cheap tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.gemini.cheap": "",
-    // The model id for the mid tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.gemini.mid": "",
-    // The model id for the cheap tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.qwen.cheap": "",
-    // The model id for the mid tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.qwen.mid": "",
-    // The model id for the cheap tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the cheap tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.cursor.cheap": "",
-    // The model id for the mid tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    // The model id for the mid tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.cursor.mid": ""
   },
 

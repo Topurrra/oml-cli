@@ -2,7 +2,6 @@
 name: oml-ui
 description: "OutSystems Reactive UI worker. Use for one lane of screens, blocks, widgets, CSS or JavaScript in one module, given a filled worker brief. Writes one spec part to its own path and looks at the result in a browser when a URL is given; never installs or publishes."
 tools: ['read', 'edit', 'search', 'execute']
-model: ['Claude Haiku 5.5 (copilot)', 'MAI Code 2 Flash (copilot)', 'GPT-6 Luna (copilot)', 'Gemini Hydrogen (copilot)']
 ---
 ## Scope
 Reactive screens, blocks, widgets, screen actions, theme and block CSS, JavaScript, OutSystems UI patterns. Common and Layouts only when the brief lists them.

@@ -214,13 +214,30 @@ internal static class CodeMode
         Directory.CreateDirectory(home);
         var path = Path.Combine(home, "config.json");
         var text = config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        if (!File.Exists(path) || File.ReadAllText(path) != text)
+        if (SameText(path, text) != true)
         {
             var temp = path + "." + Environment.ProcessId + ".tmp";
             File.WriteAllText(temp, text);
-            File.Move(temp, path, overwrite: true);
+            // Several oml code calls in one folder at once (an agent's parallel calls) write this file together, and Windows
+            // refuses a replace while another process reads or replaces it: try again, and stop when it already holds this text.
+            for (var attempt = 1; ; attempt++)
+            {
+                try { File.Move(temp, path, overwrite: true); break; }
+                catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 40)
+                {
+                    if (SameText(path, text) == true) { try { File.Delete(temp); } catch (Exception d) when (d is IOException or UnauthorizedAccessException) { } break; }
+                    Thread.Sleep(25 * Math.Min(attempt, 8));
+                }
+            }
         }
         return path;
+    }
+
+    // Whether the file holds this text; null when it cannot be read at this moment (another process replaces it).
+    static bool? SameText(string path, string text)
+    {
+        try { return File.Exists(path) && File.ReadAllText(path) == text; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     // The part of .oml/codemode.json that would let an agent approve its own gated calls. Returns the value of "replace" to use.

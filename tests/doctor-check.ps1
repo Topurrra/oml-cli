@@ -3,15 +3,18 @@
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'))
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
-$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_STUDIO_CANARY')
+$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_STUDIO_CANARY','OML_MAPS')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $errFile = Join-Path ([IO.Path]::GetTempPath()) ('doctor-err-' + [guid]::NewGuid().ToString('N') + '.txt')
 $noCanary = Join-Path ([IO.Path]::GetTempPath()) ('no-studio-canary-' + [guid]::NewGuid().ToString('N') + '.json')
+$noMaps = Join-Path ([IO.Path]::GetTempPath()) ('no-maps-' + [guid]::NewGuid().ToString('N'))
 function Assert($Condition, $Message) { if (!$Condition) { throw $Message } }
 function Set-Env([hashtable]$Values) {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $null) }
     # oml studio's record of the last Service Studio it checked: none here, so the studioCanary line (only written when there is a record) stays out.
     [Environment]::SetEnvironmentVariable('OML_STUDIO_CANARY', $noCanary)
+    # No maps: the map line (only written for a map of another schema) stays out.
+    [Environment]::SetEnvironmentVariable('OML_MAPS', $noMaps)
     foreach ($key in $Values.Keys) { [Environment]::SetEnvironmentVariable($key, [string]$Values[$key]) }
 }
 function Invoke-Doctor([string[]]$Arguments) {
@@ -62,6 +65,29 @@ try {
         }
         Write-Host 'ok   doctor studioCanary: a tool off, another build; absent without a problem'
     } finally { Remove-Item -LiteralPath $canaryFile -ErrorAction SilentlyContinue }
+
+    # 1c. A project whose map (.oml/map.json) holds a file read with an older map schema (a map of oml 2.2.2): a warning that names
+    # the files and the rebuild; once every file has this oml's schema (4) the line is absent.
+    $mapProject = Join-Path ([IO.Path]::GetTempPath()) ('doctor-map-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $sources = Join-Path $mapProject 'maps\shop\sources'
+        New-Item -ItemType Directory -Force $sources, (Join-Path $mapProject 'proj\.oml') | Out-Null
+        '{"project":"shop"}' | Set-Content -LiteralPath (Join-Path $mapProject 'proj\.oml\map.json')
+        '{"schema":"2","file":"C:/x/a.oap"}' | Set-Content -LiteralPath (Join-Path $sources 'a.json')
+        '{"schema":"4","file":"C:/x/b.oap"}' | Set-Content -LiteralPath (Join-Path $sources 'b.json')
+        Set-Env @{ OML_MAPS = (Join-Path $mapProject 'maps') }
+        $Oml = (Resolve-Path -LiteralPath $Oml).Path   # the runs below start in the project folder
+        Push-Location (Join-Path $mapProject 'proj')
+        try {
+            $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+            $m = Get-Check $r 'map'
+            Assert ($m.status -eq 'warn' -and $m.detail -match "'shop' has 1 of 2 input file\(s\) read with map schema 2; this oml reads schema 4" -and $m.fix -match '^Run once: oml map build shop ' -and $m.fix -match 'same|this version') "older map schema: $($r.checks | ConvertTo-Json -Compress)"
+            '{"schema":"4","file":"C:/x/a.oap"}' | Set-Content -LiteralPath (Join-Path $sources 'a.json')
+            $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+            Assert ($null -eq (Get-Check $r 'map')) "a current map still warns: $($r.checks | ConvertTo-Json -Compress)"
+        } finally { Pop-Location }
+        Write-Host 'ok   doctor map: an older map schema warns with oml map build <project>; absent when current'
+    } finally { Set-Env @{}; Remove-Item -LiteralPath $mapProject -Recurse -Force -ErrorAction SilentlyContinue }
 
     # 2. --text: one line per check, fix lines indented under them.
     $lines = @((Invoke-Doctor @('--text')).Text -split "\r?\n" | Where-Object { $_.Trim() })

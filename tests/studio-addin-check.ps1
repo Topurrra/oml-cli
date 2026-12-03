@@ -19,6 +19,9 @@ $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-addin'
 $names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+# The agent and CI variables (Prompt.AgentVariables): cleared only where a person is played (--ask counts only without them).
+$agentNames = @('OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
+$agentSaved = @{}; foreach ($name in $agentNames) { $agentSaved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
 $problems = Join-Path $Tmp 'mock-problems.txt'
@@ -415,7 +418,11 @@ try {
     $env:OML_SERVICE_STUDIO = (Join-Path $Tmp 'no-studio')
     $r = Studio @('start') 2
     Assert ($r.error -match 'does not start Service Studio without a person') "start without a person: $($r.error)"
-    $env:OML_ASK = '1'   # a person: oml studio start launches only for one (StudioLaunch)
+    $env:OML_ASK = '1'; $env:CLAUDECODE = '1'   # --ask in an agent's session is no person
+    $r = Studio @('start') 2
+    Assert ($r.error -match 'does not start Service Studio without a person' -and $r.error -notmatch '--ask') "start with --ask and an agent variable: $($r.error)"
+    # a person: oml studio start launches only for one (StudioLaunch), --ask without an agent or CI variable
+    foreach ($name in $agentNames) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     $r = Studio @('start') 2
     Assert ($r.error -match 'no ServiceStudio.exe in') "start without Service Studio: $($r.error)"
     & dotnet build (Join-Path $PSScriptRoot '..\studio\tests\fake-host\FakeHost.csproj') -c Release -f net10.0 --nologo -v q -o $fake 2>&1 | Out-Null
@@ -453,5 +460,6 @@ try {
     Set-Location $cwd
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    foreach ($name in $agentNames) { [Environment]::SetEnvironmentVariable($name, $agentSaved[$name]) }
     Remove-TestWorkFolder $Tmp
 }

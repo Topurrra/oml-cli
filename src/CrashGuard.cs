@@ -4,13 +4,16 @@ using System.Text.Json;
 namespace OmlCli;
 
 // The last handler of an oml process: an exception nothing caught (a background thread, a thread Service Studio started)
-// is printed the oml way, one JSON line on stderr with the message and the type, and the process ends with exit code 1.
+// is printed the oml way, one JSON line on stderr with the message and the type, and the process ends with exit code 4
+// (ExitCode). 4 is oml's crash code and nothing else: 1 means findings or a failed item (check --diff, studio check, a step
+// that does not stop oml batch) and 2 usage or environment, so a crash never reads as a normal result in CI or a batch.
 // It is installed first thing in Program.Main, before Core or any Service Studio assembly loads, and it ends the process
 // inside the handler, so no handler that runs later is ever called. Service Studio's own crash handling (its
 // RuntimeImplementation subscribes to AppDomain.UnhandledException and to TaskScheduler.UnobservedTaskException, and
 // starts "ServiceStudio.exe -recoverCrash <pid> ..." to report the crash) therefore never runs in an oml process.
 static class CrashGuard
 {
+    internal const int ExitCode = 4;
     static int handling;
 
     internal static void Install()
@@ -44,6 +47,6 @@ static class CrashGuard
         // Environment.Exit runs ProcessExit handlers and can wait on a thread that holds a lock: end it after 5 s regardless.
         var watchdog = new Thread(() => { Thread.Sleep(5000); try { Process.GetCurrentProcess().Kill(); } catch { Environment.FailFast(null); } }) { IsBackground = true };
         watchdog.Start();
-        Environment.Exit(1);
+        Environment.Exit(ExitCode);
     }
 }

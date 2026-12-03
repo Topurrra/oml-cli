@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
@@ -126,6 +127,12 @@ static class Doctor
             checks.Add(new Check("skill", "warn", $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
                 "Run: oml skill refresh   (the project's own files in skill/ stay)"));
 
+        // 9b. map: this folder's map (.oml/map.json) holds input files read with another map schema (an older oml built it).
+        if (MapCommand.OtherSchema(Environment.CurrentDirectory) is { } map)
+            checks.Add(new Check("map", "warn",
+                $"The map '{map.Project}' has {map.Old} of {map.Files} input file(s) read with map schema {map.Schemas}; this oml reads schema {map.Current}, so map answers may leave out calls and say to rebuild.",
+                $"Run once: oml map build {map.Project}   (every oml that uses this map should be this version: an older and a newer oml rebuild each other's map in full)"));
+
         // 10. specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
         foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(new Check("agents", "warn", detail, fix));
 
@@ -238,4 +245,29 @@ static class Doctor
     }
 
     static string Shorten(string text) => text; // whole: a detail is never cut
+}
+
+// oml doctor's map line, beside the map queries' own Root and MapSchema, so both agree on which files are older.
+static partial class MapCommand
+{
+    internal sealed record OtherMap(string Project, int Old, int Files, string Schemas, string Current);
+
+    // The map named by <folder>/.oml/map.json when some of its input files were read with a schema other than this oml's
+    // (a file without one counts too: map build reads it again). Null without such a map, or when it cannot be read.
+    internal static OtherMap? OtherSchema(string folder)
+    {
+        try
+        {
+            var here = Path.Combine(folder, ".oml", "map.json");
+            if (!File.Exists(here)) return null;
+            var project = S(JsonNode.Parse(File.ReadAllText(here))?["project"]);
+            var sources = Path.Combine(Root, project, "sources");
+            if (project.Length == 0 || !Directory.Exists(sources)) return null;
+            var schemas = Directory.EnumerateFiles(sources, "*.json").Select(f => S(JsonNode.Parse(File.ReadAllText(f))?["schema"])).ToList();
+            var old = schemas.Where(s => s != MapSchema).ToList();
+            return old.Count == 0 ? null : new OtherMap(project, old.Count, schemas.Count,
+                string.Join(", ", old.Select(s => s.Length == 0 ? "(none)" : s).Distinct().Order(StringComparer.Ordinal)), MapSchema);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { return null; }
+    }
 }

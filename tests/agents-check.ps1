@@ -10,8 +10,8 @@
 #   5. oml skill refresh re-renders stale files, keeps edited ones and gives agents only to a harness that has them;
 #   6. commands.agents off: install, status, refresh's render step and the gate on every route refuse with one message.
 # Manual step, once per harness release (nothing here starts an agent): open each harness in a project with these files,
-# confirm that the four agents load, that the Copilot model names resolve (every name in CopilotModels and the
-# "(copilot)" suffix are TO-VERIFY: Claude Haiku 5.5, MAI Code 2, MAI Code 2 Flash, GPT-6 Luna, GPT-6.1 Astra, Grok 4.7, Gemini Hydrogen), and write the date in skill/reference/harnesses.md.
+# confirm that the four agents load and that a Copilot file without model runs on the session's model (no Copilot display
+# name is written until one is verified: skill/reference/harnesses.md), and write the date in skill/reference/harnesses.md.
 # Uses the built exe and a temp folder only. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -139,7 +139,22 @@ foreach ($h in $allAgents.Keys) {
 Require ((Read-Lf (Join-Path $p1 '.claude/agents/oml-data.md')) -match '(?m)^model: haiku$') 'claude cheap tier lacks model: haiku'
 Require ((Read-Lf (Join-Path $p1 '.gemini/agents/oml-data.md')) -notmatch '(?m)^model:') 'gemini got a model id nobody verified'
 Require ((Read-Lf (Join-Path $p1 '.codex/agents/oml-data.toml')) -notmatch '(?m)^model = ') 'codex got a model id nobody verified'
-Require ((Read-Lf (Join-Path $p1 '.github/agents/oml-logic.agent.md')) -match "(?m)^model: \['MAI Code 2 \(copilot\)', 'GPT-6.1 Astra \(copilot\)', 'Grok 4.7 \(copilot\)', 'Claude Haiku 5.5 \(copilot\)'\]$") 'copilot mid tier model list'
+foreach ($role in $roles) { Require ((Read-Lf (Join-Path $p1 ".github/agents/$role.agent.md")) -notmatch '(?m)^model:') "copilot/$role got a model nobody verified (it must run on the session's model)" }
+Require (($r.Json.notes -join ' ') -match "Copilot's included, runs on the session's model") "install notes do not say Copilot runs on the session's model: $($r.Text)"
+# the config text says what an empty agents.models.* means: haiku for claude, the session's model everywhere else
+$show = Call 'config', 'show', '--dir', $p1
+$about = @{}; foreach ($s in @($show.Json.settings)) { $about[$s.key] = $s.about }
+Require ($about['agents.models.claude.cheap'] -match 'empty: haiku, oml''s verified default\)') "config text for agents.models.claude.cheap: $($about['agents.models.claude.cheap'])"
+foreach ($k in 'copilot.cheap', 'copilot.mid', 'gemini.mid', 'codex.cheap', 'cursor.mid') {
+  Require ($about["agents.models.$k"] -match "empty: the harness's session model\)" -and $about["agents.models.$k"] -notmatch 'verified default') "config text for agents.models.${k}: $($about["agents.models.$k"])"
+}
+# a profile id for Copilot is still written, in Copilot's list form
+$pc = Fresh 'pc'
+New-Item -ItemType Directory -Force (Join-Path $pc '.oml') | Out-Null
+Set-Content (Join-Path $pc '.oml/oml-config.json') '{ "agents": { "models.copilot.mid": "copilot-test-mid" } }' -Encoding utf8NoBOM
+$null = Call 'agents', 'install', '--agent', 'copilot', '--dir', $pc
+Require ((Read-Lf (Join-Path $pc '.github/agents/oml-logic.agent.md')) -match "(?m)^model: \['copilot-test-mid'\]$") 'agents.models.copilot.mid was not written for oml-logic'
+Require ((Read-Lf (Join-Path $pc '.github/agents/oml-data.agent.md')) -notmatch '(?m)^model:') 'agents.models.copilot.mid reached a cheap-tier file'
 # the result warns about missing hooks, names the commit rule and the Codex limit
 $r = Call 'agents', 'install', '--agent', 'all', '--dir', $p1
 Require ($r.Json.written -eq 0 -and @($r.Json.files | Where-Object result -ne 'unchanged').Count -eq 0) "a second install changed files: $($r.Text)"
@@ -180,7 +195,7 @@ Require ((@($r.Json.files | ForEach-Object agent | Sort-Object -Unique) -join ',
 $p5 = Fresh 'p5'; New-Item -ItemType Directory -Force (Join-Path $p5 '.codex') | Out-Null
 $r = Call 'agents', 'install', '--dir', $p5
 Require ((@($r.Json.files | ForEach-Object agent | Sort-Object -Unique) -join ',') -eq 'codex') "install without --agent where only .codex exists: $($r.Text)"
-Write-Host "ok   agents install: $checked files (6 harnesses x 4 roles) parse, carry a correct marker, follow their tier, match the golden files; a second install is identical; --model and the profile key reach only their tier"
+Write-Host "ok   agents install: $checked files (6 harnesses x 4 roles) parse, carry a correct marker, follow their tier, match the golden files; a second install is identical; --model and the profile key reach only their tier; Copilot gets no unverified model and the config text says so"
 
 # --- 3. Edited and unmarked files. ---
 $p6 = Fresh 'p6'

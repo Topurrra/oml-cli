@@ -60,7 +60,7 @@ static class ProjectConfig
         new("commands.references", "bool", "true", null, "oml references may run. Off: it is refused; references are refreshed in Service Studio."),
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
         new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
-        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull, check). Off: it is refused, and oml apply, validate and review do not ask Service Studio (its TrueChange and JavaScript checker) either."),
+        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
         new("commands.agents", "bool", "true", null, "oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand."),
         new("commands.upskill", "bool", "true", null, "oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read."),
@@ -396,12 +396,12 @@ static class ProjectConfig
     ];
 
     // agents.models.<harness>.<tier>: the model id oml agents install writes into that harness's agent files for a tier (cheap
-    // or mid). Empty: the verified default, else the file inherits the session's model. Only the person sets it.
+    // or mid). Empty: AgentFiles.EmptyModelMeans (claude: haiku; every other harness: the session's model). Only the person sets it.
     static IEnumerable<Setting> AgentModelSettings() =>
         from harness in AgentFiles.HarnessIds
         from tier in AgentFiles.Tiers
         select new Setting($"agents.models.{harness}.{tier}", "text", "", null,
-            $"The model id for the {tier} tier in the {harness} agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.", Max: 80);
+            $"The model id for the {tier} tier in the {harness} agent files that oml agents install writes (a model name or id that harness accepts; empty: {AgentFiles.EmptyModelMeans(harness)}). Only the user sets it; an agent must not.", Max: 80);
 
     // The commands.* settings that are off in any project of the concern (Concern.AllOn: no profile turns nothing off, as
     // Gate has it; a profile that cannot be read turns every one off).

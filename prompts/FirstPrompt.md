@@ -65,7 +65,6 @@ Steps:
    `oml.write("memory", "add", ...)`. Good records: what each application and module is for, how a request flows through
    the main application, how shared components are used, the important entities and who writes them, anything
    surprising or fragile.
-   Last, one task record: `oml memory add "Learned the project: LEARNING.md written, <n> records, no module changed" --kind log --tags task`
 8. Finally, write LEARNING.md in this folder:
    - the application in one paragraph
    - a table of modules: layer, purpose, key elements
@@ -78,4 +77,4 @@ Steps:
 
 Never put a credential, token or connection string in a memory record.
 
-Ask me when something is unclear instead of guessing. A later session starts with the ContinuePrompt (prompts/ContinuePrompt.md of the oml release).
+Ask me when something is unclear instead of guessing.

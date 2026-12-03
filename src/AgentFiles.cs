@@ -16,9 +16,9 @@ namespace OmlCli;
 //   status   per harness and role: installed, version, current / stale / edited / unmarked, and whether oml hooks are there.
 // The marker is one line (an HTML comment in Markdown, a # comment in TOML): oml version, role and the sha-256 of the file
 // without that line. The files hold no machine path, so they can be committed.
-// Models: a model id is written where it is verified (Claude Code: the alias haiku, which is the newest Haiku, not a pinned
-// 5.5) or as a first-available fallback list (Copilot's display names, all TO-VERIFY: skill/reference/harnesses.md). Everything
-// else is inherited, or comes from the profile key agents.models.<harness>.<tier> (only the person edits it; oml config set
+// Models: a model id is written only where it is verified (Claude Code: the alias haiku, which is the newest Haiku, not a
+// pinned 5.5). Every other harness, Copilot included, inherits the session's model (Copilot's display names are TO-VERIFY:
+// skill/reference/harnesses.md), or the id comes from the profile key agents.models.<harness>.<tier> (only the person edits it; oml config set
 // refuses it from an agent route) or --model <tier>=<id>. Tool lists are not a boundary: oml hooks are
 // (the result says so when they are missing).
 // commands.agents (on by default) is the gate: off, install, remove, status, the render step of `oml skill refresh` and any
@@ -47,13 +47,13 @@ static class AgentFiles
     }
     sealed record Source(List<Role> Roles, string Common, string Folder);
 
-    // Copilot's display names, first available wins. Every name and the "(copilot)" suffix are TO-VERIFY until a Copilot run
-    // (harnesses.md); a name Copilot does not offer is skipped, so the file still loads.
-    static readonly Dictionary<string, string[]> CopilotModels = new()
-    {
-        ["cheap"] = ["Claude Haiku 5.5 (copilot)", "MAI Code 2 Flash (copilot)", "GPT-6 Luna (copilot)", "Gemini Hydrogen (copilot)"],
-        ["mid"] = ["MAI Code 2 (copilot)", "GPT-6.1 Astra (copilot)", "Grok 4.7 (copilot)", "Claude Haiku 5.5 (copilot)"],
-    };
+    // The only verified default: Claude Code's alias haiku. Copilot's display names stay unwritten until a Copilot run
+    // verifies them (harnesses.md): a Copilot file without model runs on the session's model, which costs no surprise credits.
+    internal static string? DefaultModel(string harness) => harness == "claude" ? "haiku" : null;
+
+    // What an empty agents.models.<harness>.<tier> means, for the config text (ProjectConfig.AgentModelSettings).
+    internal static string EmptyModelMeans(string harness) => DefaultModel(harness) is { } id
+        ? $"{id}, oml's verified default" : "the harness's session model";
 
     static readonly Regex MarkerLine = new(@"^(?:<!-- |# )oml-agent (?<v>\d+\.\d+\.\d+) role=(?<r>[\w-]+) sha256=(?<s>[0-9a-f]{64})[^\r\n]*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     static readonly Regex ModelId = new(@"^[A-Za-z0-9][A-Za-z0-9._:/ ()+-]{0,79}$", RegexOptions.CultureInvariant);
@@ -114,7 +114,7 @@ static class AgentFiles
                 {
                     "These files hold no machine path; commit them. A file you edit stays yours: oml agents install keeps it (--force replaces it), and a file without oml's marker is never touched.",
                     targets.Any(h => h.Id == "codex") ? "Codex has no tool list in an agent file: the read-only review rests on oml hooks." : null,
-                    "A model id is written where it is verified, or as Copilot's first-available list (all TO-VERIFY); set the rest with oml config set agents.models.<harness>.<cheap|mid> \"<id>\" or --model <tier>=<id>.",
+                    "A model id is written only where it is verified (Claude Code: haiku); every other file, Copilot's included, runs on the session's model. Set one with oml config set agents.models.<harness>.<cheap|mid> \"<id>\" or --model <tier>=<id>.",
                 }.OfType<string>().ToArray(),
                 next = "Start the harness in this folder; the conductor reads skill/architect.md. oml agents status shows what is installed, oml agents remove takes the files out.",
             });
@@ -200,13 +200,13 @@ static class AgentFiles
 
     static string Quote(string s) => JsonSerializer.Serialize(s, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    // The model for a harness and tier: --model, then the profile key, then what is verified for that harness; null: inherit.
+    // The model for a harness and tier: --model, then the profile key, then the verified default (DefaultModel); null: inherit.
     static string[]? ModelsFor(Harness h, string tier, ProjectConfig.Values profile, Dictionary<string, string>? cli)
     {
         if (cli is not null && cli.TryGetValue(tier, out var given)) return [given];
         var key = $"agents.models.{h.Id}.{tier}";
         if (profile.Get(key) is { Length: > 0 } set && ModelId.IsMatch(set)) return [set];
-        return h.Id switch { "claude" => ["haiku"], "copilot" => CopilotModels[tier], _ => null };
+        return DefaultModel(h.Id) is { } id ? [id] : null;
     }
 
     static string Render(Harness h, Role role, Source source, ProjectConfig.Values profile, Dictionary<string, string>? cli, string version)

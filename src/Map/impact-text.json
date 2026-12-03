@@ -1,7 +1,6 @@
 {
   "//": "The impact report's people-facing text (oml map impact): whole sentences with {n} places. Keys ending .one/.many follow the number {0}.",
   "list.and": " and ",
-  "list.more": "{0} more, listed below",
   "month.1": "January",
   "month.2": "February",
   "month.3": "March",

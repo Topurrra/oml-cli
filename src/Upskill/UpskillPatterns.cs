@@ -261,39 +261,60 @@ internal static class UpskillPatterns
     }
 
     // A question asked again: a prompt of six words or more that is not word for word an earlier one but shares at least
-    // 70 percent of its words with it, in another session or 10 minutes or more later.
+    // 70 percent of its words with it (shared words of all words of both), in another session or 10 minutes or more later.
+    // Exact: every prompt of six words or more is compared with every earlier one, whatever its length and however common
+    // its words. Only pairs that cannot reach 70 percent are skipped unread: sizes too far apart, or no shared word among
+    // the rarest ones (two sets at 70 percent always share one of their first |set| - ceil(0.7 |set|) + 1 words, rarest
+    // first). The hit names the latest earlier prompt that qualifies. `compared` is how many prompts had six words or more.
+    // Measured with a Python copy against comparing every pair: the same hits; 30,000 prompts took 4 s, 10,000 prompts
+    // of the same 60 words (the worst case) 14 s.
     static JsonObject AskedAgain(List<UPrompt> prompts, Weight? weight, UOptions o)
     {
-        var words = new List<HashSet<string>?>();
-        var index = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        for (var i = 0; i < prompts.Count; i++)
-        {
-            var set = Regex.Matches(Normal(prompts[i].Text), @"[\p{L}\p{N}_]{2,}").Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
-            if (set.Count < 6 || set.Count > 400) { words.Add(null); continue; }
-            words.Add(set);
-            foreach (var w in set.Where(w => w.Length >= 5)) (index.TryGetValue(w, out var l) ? l : index[w] = []).Add(i);
-        }
+        var sets = prompts.Select(p => Regex.Matches(Normal(p.Text), @"[\p{L}\p{N}_]{2,}").Select(m => m.Value).ToHashSet(StringComparer.Ordinal)).ToList();
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var set in sets.Where(s => s.Count >= 6)) foreach (var w in set) counts[w] = counts.GetValueOrDefault(w) + 1;
+        // Word ids in one order for all prompts, the rarest word first (ties by text): each prompt is a sorted id array.
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var w in counts.OrderBy(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal)) rank[w.Key] = rank.Count;
+        var ids = sets.Select(s => s.Count >= 6 ? s.Select(w => rank[w]).Order().ToArray() : null).ToList();
+        var exact = new Dictionary<int, string>();
+        string ExactOf(int i) => exact.TryGetValue(i, out var e) ? e : exact[i] = Exact(prompts[i].Text);
+        var index = new Dictionary<int, List<int>>();
         var hits = new List<UHit>();
+        var compared = 0;
         for (var i = 0; i < prompts.Count; i++)
         {
-            if (words[i] is not { } mine) continue;
-            var shared = new Dictionary<int, int>();
-            foreach (var w in mine.Where(w => w.Length >= 5))
-                if (index.TryGetValue(w, out var list) && list.Count <= 300)
-                    foreach (var j in list) if (j < i) shared[j] = shared.GetValueOrDefault(j) + 1;
-            foreach (var (j, n) in shared.OrderByDescending(s => s.Value).Take(20))
+            if (ids[i] is not { } mine) continue;
+            compared++;
+            var prefix = mine.Length - (7 * mine.Length + 9) / 10 + 1;
+            var candidates = new HashSet<int>();
+            for (var k = 0; k < prefix; k++) if (index.TryGetValue(mine[k], out var list)) candidates.UnionWith(list);
+            foreach (var j in candidates.OrderDescending())
             {
-                if (n < 3 || words[j] is not { } theirs) continue;
+                var theirs = ids[j]!;
+                if (10 * theirs.Length < 7 * mine.Length || 10 * mine.Length < 7 * theirs.Length) continue;
                 var (a, b) = (prompts[j], prompts[i]);
                 if (a.Harness == b.Harness && a.Session == b.Session && b.Ts - a.Ts < TimeSpan.FromMinutes(10)) continue;
-                if (Exact(a.Text) == Exact(b.Text)) continue;
-                var inter = mine.Count(theirs.Contains);
-                if (inter / (double)(mine.Count + theirs.Count - inter) < 0.7) continue;
+                var inter = Shared(mine, theirs);
+                if (10 * inter < 7 * (mine.Length + theirs.Length - inter)) continue;
+                if (ExactOf(j) == ExactOf(i)) continue;
                 hits.Add(new UHit(b.Ts, b.Harness, b.Session, b.Text, $"asked before on {Day(a.Ts)}", 0));
                 break;
             }
+            for (var k = 0; k < prefix; k++) (index.TryGetValue(mine[k], out var l) ? l : index[mine[k]] = []).Add(i);
         }
-        return Pattern(hits, weight, o);
+        return Pattern(hits, weight, o, obj => obj["compared"] = compared);
+    }
+
+    // How many ids two sorted arrays share.
+    static int Shared(int[] a, int[] b)
+    {
+        int i = 0, j = 0, n = 0;
+        while (i < a.Length && j < b.Length)
+            if (a[i] == b[j]) { n++; i++; j++; }
+            else if (a[i] < b[j]) i++;
+            else j++;
+        return n;
     }
 
     // ---- the whole report ----

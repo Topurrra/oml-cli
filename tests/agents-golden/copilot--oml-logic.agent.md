@@ -2,7 +2,6 @@
 name: oml-logic
 description: "OutSystems logic worker. Use for one lane of server, client or service actions, REST, timers, BPT, email, roles, site properties or producer references in one module, given a filled worker brief. Writes one spec part to its own path; never installs or publishes."
 tools: ['read', 'edit', 'search', 'execute']
-model: ['MAI Code 2 (copilot)', 'GPT-6.1 Astra (copilot)', 'Grok 4.7 (copilot)', 'Claude Haiku 5.5 (copilot)']
 ---
 ## Scope
 Server, client and service actions; functions; exceptions; exposed and consumed REST; timers; BPT; email; site properties and roles; references to the producer elements the brief names. ONE module.

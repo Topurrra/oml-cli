@@ -1,12 +1,14 @@
-# prompts/: the three prompts a person pastes into an agent (FirstPrompt, ContinuePrompt, PromptAfterUpdate).
-#   1. the folder holds exactly those three files and no copy is left in the repository root; each has a line `---` and text
-#      below it, and is ASCII; ContinuePrompt is within its budget (900 tokens, +15%);
+# prompts/: the two prompts a person pastes into an agent (FirstPrompt, PromptAfterUpdate).
+#   1. the folder holds exactly those two files and no copy is left in the repository root; each has a line `---` and text
+#      below it, and is ASCII; the task records and the ContinuePrompt wait for 3.0.0 (unmeasured): no prompt, AGENTS.md or
+#      release.ps1 names them;
 #   2. no stale links: nothing outside CHANGELOG.md names the old root paths, and every relative link in BENCHMARKS.md,
 #      README.md, tests/bench/tasks/*.md and prompts/*.md resolves;
 #   3. PromptAfterUpdate: its newest section is not older than this oml, each note there starts "Note: oml <that version>:",
 #      step 1 holds no `oml 2.` literal, and the regex of step 1 matches the notes of every version (fixtures copied from real
-#      memory records, and the records of a memory store when one is at hand: read only);
-#   4. release.ps1 packs prompts/ and smoke-checks the three files and the agent sources in the zip.
+#      memory records, and the records of a memory store when one is at hand: read only); the 2.4.0 section tells what
+#      2.2.2 users lose (map rebuild, check --flat, oml.write for file output, the approval pin) and step 2b is gone;
+#   4. release.ps1 packs prompts/ and smoke-checks the two files and the agent sources in the zip.
 # Reads files only; starts nothing. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -19,7 +21,7 @@ function Read-Lf([string]$path) { (Get-Content -Raw -LiteralPath $path -Encoding
 $folder = Join-Path $repo 'prompts'
 Require (Test-Path $folder -PathType Container) 'prompts/ is missing'
 $names = @(Get-ChildItem $folder -File | ForEach-Object Name | Sort-Object)
-Require (($names -join ',') -eq 'ContinuePrompt.md,FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
+Require (($names -join ',') -eq 'FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
 Require (@(Get-ChildItem $folder -Directory).Count -eq 0) 'prompts/ has a subfolder'
 foreach ($old in 'FirstPrompt.md', 'PromptAfterUpdate.md') { Require (-not (Test-Path (Join-Path $repo $old))) "$old is still in the repository root" }
 foreach ($n in $names) {
@@ -30,17 +32,15 @@ foreach ($n in $names) {
   $title = '(?m)^# ' + [regex]::Escape(($n -replace '\.md$', '')) + '$'
   Require ($text -match $title) "prompts/$n has no title"
 }
-$continue = Read-Lf (Join-Path $folder 'ContinuePrompt.md')
-$tokens = [math]::Ceiling($continue.Length / 4)
-Require ($tokens -le 900 * 1.15) "ContinuePrompt.md is $tokens tokens; budget 900 (+15%)"
-foreach ($must in 'AGENTS.md', 'skill/rules.md', '"memory", "handoff"', 'oml memory recall', '--kind log --tags task', 'skill/architect.md', 'prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'Never run install, publish, references, pull, lifetime, server or studio') {
-  Require ($continue.Contains($must)) "ContinuePrompt.md lacks: $must"
+# The task record per task and the ContinuePrompt are 3.0.0 work, not measured on 2.4.0: nothing that ships names them.
+foreach ($f in @($names | ForEach-Object { "prompts/$_" }) + 'skill/AGENTS.md', 'skill/architect.md', 'release.ps1') {
+  $text = Read-Lf (Join-Path $repo $f)
+  Require ($text -notmatch 'ContinuePrompt|--tags task|## Memory and sessions') "$f names the task record or the ContinuePrompt (they wait for 3.0.0)"
 }
 $first = Read-Lf (Join-Path $folder 'FirstPrompt.md')
-Require ($first -match '--kind log --tags task' -and $first.Contains('prompts/ContinuePrompt.md')) 'FirstPrompt.md lacks the task record or the pointer to ContinuePrompt.md'
 Require ($first -notmatch 'rule, severity, module, element and note') 'FirstPrompt.md teaches note as a field every finding has (module graph findings carry detail instead)'
 Require ($first.Contains('architecture.html')) 'FirstPrompt.md writes architecture.html in step 4 but never says to delete it'
-Write-Host "ok   prompts: exactly three files, none left in the root, ASCII, each with text below its line; ContinuePrompt $tokens tokens"
+Write-Host 'ok   prompts: exactly two files, none left in the root, ASCII, each with text below its line; no task record or ContinuePrompt'
 
 # --- 2. Links. ---
 $skipDirs = '\\(\.git|bin|obj|tmp|node_modules|\.oml|\.codemode-work)\\'
@@ -105,13 +105,19 @@ foreach ($store in $stores) {
     if ($text -match '^(Note: )?oml \d+\.\d+\.\d+:') { $real++; foreach ($rx in $regexes) { Require ([regex]::IsMatch($text, $rx)) "step 1 regex $rx misses the stored record: $($text.Substring(0, [math]::Min(60, $text.Length)))" } }
   }
 }
-Require ($after.Contains('oml agents status') -and $after.Contains('oml agents install --force') -and $after.Contains('oml skill refresh')) 'PromptAfterUpdate.md lacks step 2b (stale and edited agent files)'
+Require ($after.Contains('oml skill refresh') -and $after -notmatch '(?m)^2b\.' -and -not $after.Contains('oml agents status')) 'PromptAfterUpdate.md still has step 2b (agent files), or lacks oml skill refresh'
+# What 2.2.2 users lose or must do once, in the 2.4.0 section (and the map rebuild in the text for people too).
+$s240 = [regex]::Match($after, '(?s)\n## 2\.4\.0\n(.*?)(\n## |$)').Groups[1].Value
+foreach ($must in 'oml map build', 'schema 4', 'team together', '--flat', '`oml.write`', 'architecture', 'openapi', 'approval.require_terminal false', 'code.requireTerminal') {
+  Require ($s240.Contains($must)) "the 2.4.0 section of PromptAfterUpdate.md lacks: $must"
+}
+Require ($after.Substring(0, $after.IndexOf("`n---`n")).Contains('oml map build')) 'PromptAfterUpdate.md does not tell the person to rebuild an older map once'
 Write-Host "ok   prompts update: newest section $($sections[0]) (oml $version), every note starts with its version, step 1 regex matches old and new notes ($real stored records read)"
 
 # --- 4. release.ps1. ---
 $release = Get-Content -Raw (Join-Path $repo 'release.ps1')
 Require ($release -match "'CHANGELOG\.md',\s*'prompts'") 'release.ps1 does not pack prompts'
-foreach ($p in 'prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'prompts/ContinuePrompt.md', 'skill/agents/_worker.md', 'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md') {
+foreach ($p in 'prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/_worker.md', 'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md') {
   Require ($release.Contains("'$p'")) "release.ps1 does not smoke-check $p in the zip"
 }
-Write-Host 'ok   prompts release: release.ps1 packs prompts/ and checks the three prompts and the agent sources in the zip'
+Write-Host 'ok   prompts release: release.ps1 packs prompts/ and checks the two prompts and the agent sources in the zip'

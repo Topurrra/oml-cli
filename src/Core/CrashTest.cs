@@ -5,7 +5,7 @@ namespace OmlCli;
 
 // oml crash-test [--handlers] (hidden maintainer command, tests/crash-check.ps1). Core side, so Service Studio's assemblies
 // are loaded: it makes a small module with `oml new` in a temporary folder, loads it, then throws an unhandled exception on
-// a background thread. A good build prints one JSON line on stderr and exits with code 1 (CrashGuard) and never starts
+// a background thread. A good build prints one JSON line on stderr and exits with code 4 (CrashGuard.ExitCode) and never starts
 // ServiceStudio.exe. --handlers only lists who subscribed to the process-wide crash events after the module is loaded.
 static class CrashTest
 {

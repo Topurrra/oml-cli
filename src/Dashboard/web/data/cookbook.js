@@ -44,7 +44,7 @@ export const cookbook = [
   { group: 'Check and review', items: [
     ['oml check C:\\Work\\Orders.oml --out C:\\Work\\orders-check.html', 'Check a module against the production rules and write an HTML report.'],
     ['oml check --in C:\\Exports\\Payments --json C:\\Exports\\check.json --fail-on high', 'Check a folder of modules. Exit code 1 when a high finding is reported.'],
-    ['oml check --in C:\\Exports\\Payments --flat', 'Check a folder and print every field in every finding. Without --flat, each rule\'s title, explanation and fix are printed once, under rules: about a third of the size.'],
+    ['oml check --in C:\\Exports\\Payments --by-rule', 'Check a folder and group the findings by rule: each rule\'s title, explanation and fix are printed once, under rules. Without --by-rule, each finding carries every field.'],
     ['oml check --init-rules --out C:\\Work\\oml-rules.json', 'Write the team rules file: every rule, on or off, with its severity.'],
     ['oml check C:\\Work\\Orders.oml --rules C:\\Work\\oml-rules.json --baseline C:\\Work\\old-check.json', 'Use the team rules and mark which findings are new.'],
     ['oml check --diff C:\\Work\\Orders.oml C:\\Work\\Orders.staged.oml', 'Which check findings the change fixed and which it introduced, per rule. Exit code 1 when one is introduced.'],
@@ -122,7 +122,6 @@ export const cookbook = [
     ['oml studio search GetOrders --producer OrdersCore', 'Search the public elements that modules expose, as Manage Dependencies lists them.'],
     ['oml studio deps Orders', 'List the applications an application depends on.'],
     ['oml studio check OrdersCore', 'Show Service Studio\'s own TrueChange errors and warnings of a module open in it, every one, with the element each points to.'],
-    ['oml apply C:\\Work\\Orders.oml change.json C:\\Work\\Orders-staged.oml --studio', 'Apply a change and add Service Studio\'s own TrueChange messages on what it touched, next to oml\'s check (Service Studio running with oml studio inside, the module open).'],
     ['oml studio api Orders', 'What an application exposes (the public elements of each module), what it consumes and its live address, as the server describes them.'],
     ['oml studio changes --since 2026-12-01', 'What was published since a day, newest first: module, application, version, who, when and the commit message (default: the last 7 days; --app keeps one application).'],
     ['oml watch', 'Run it whenever you want: download what changed in the environment since the last run, review each changed module, and report new findings, broken references and who changed what (.oml/watch). Nothing is changed or published; the first run is the baseline. The dashboard has it on What changed.'],

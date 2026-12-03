@@ -5,7 +5,7 @@ How the specialist agents (oml-data, oml-logic, oml-ui, oml-review) reach each h
 | Harness | File | Model | Effort | Status |
 |---|---|---|---|---|
 | Claude Code | `.claude/agents/oml-*.md` | `haiku` (alias: newest Haiku, not a pinned 5.5) | `effort` | VERIFIED: file, model, effort; `omitClaudeMd` left out until a load test |
-| Copilot (VS Code, CLI) | `.github/agents/oml-*.agent.md` | name list, first available wins | none: the model picker | VERIFIED: file, tools, `model` list; TO-VERIFY: every name and the `(copilot)` suffix |
+| Copilot (VS Code, CLI) | `.github/agents/oml-*.agent.md` | session's, or profile id | none: the model picker | VERIFIED: file, tools; TO-VERIFY: model display names, so none is written |
 | Codex | `.codex/agents/oml-*.toml` | session's, or profile id | `model_reasoning_effort` | TO-VERIFY: no tool list, so read-only review rests on oml hooks |
 | Gemini CLI | `.gemini/agents/oml-*.md` | session's, or profile id | none | TO-VERIFY: tools, `max_turns` |
 | Qwen Code | `.qwen/agents/oml-*.md` | session's, or profile id | none | TO-VERIFY: file, tools (`edit`, not `replace`) |
@@ -15,13 +15,13 @@ Copilot's frontmatter has no documented effort key, so none is written. Codex, G
 
 ## Tiers
 
-| Tier | Effort | Models, first available wins | Roles |
+| Tier | Effort | Suggested models (not written) | Roles |
 |---|---|---|---|
 | cheap | low (medium on retry) | Claude Haiku 5.5, MAI Code 2 Flash, GPT-6 Luna, Gemini Hydrogen | oml-data, oml-ui |
 | mid | medium | MAI Code 2, GPT-6.1 Astra, Grok 4.7, Claude Haiku 5.5 | oml-logic, oml-review |
 | conductor | n/a | the session model; the strongest one you run | main session, no file |
 
-The tiers are a suggestion, not verified. Outside Copilot only Haiku 5.5 (Claude Code) is wired; the other six models are not mapped. The rest is inherited, or comes from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. oml-review should run on another vendor than the workers when the harness offers one: set the `mid` id.
+The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; Copilot and the rest run the session's model until verified. The rest is inherited, or comes from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. oml-review should run on another vendor than the workers when the harness offers one: set the `mid` id.
 
 ## Rules
 

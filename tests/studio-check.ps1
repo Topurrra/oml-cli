@@ -7,7 +7,9 @@ $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio'
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
 $savedPort = $env:OML_STUDIO_PORT
-$launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO'
+# The agent and CI variables (Prompt.AgentVariables) are cleared for the launch part: --ask counts only without them.
+$launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO',
+  'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $tokens = @()
 try {
@@ -72,7 +74,8 @@ try {
   Write-Host "ok   studio open: finds the module, waits while Studio opens it, refuses unknown and ambiguous names"
 
   # 4. oml never opens Service Studio in bulk or without a person (the incident of 46 windows): a .oml file is opened in
-  #    Service Studio only when a person is present (--ask / OML_ASK, a console, or oml mcp's approved gated call), one
+  #    Service Studio only when a person is present (--ask / OML_ASK or a console, each without an agent or CI variable, or
+  #    oml mcp's approved gated call), one
   #    launch at a time on this machine. The launcher is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was
   #    given): no real Service Studio is ever started, and the lock name is private to this test.
   $omlFile = Join-Path $Fixtures 'r0.oml'
@@ -86,6 +89,8 @@ try {
   foreach ($verb in 'publish', 'references') {
     $r = Run 1 @($verb, $omlFile)
     Assert ($r.Exit -eq 2 -and $r.Out -match 'in Service Studio yourself, then run with the module name' -and $r.Out -match [regex]::Escape('r0.oml')) "$verb of a file without a person: $($r.Out)"
+    # The refusal names the person's terminal and oml mcp's gated tool, never --ask (an agent would add it).
+    Assert ($r.Out -notmatch '--ask' -and $r.Out -match 'their own terminal' -and $r.Out -match "oml mcp's gated tool") "$verb refusal text: $($r.Out)"
   }
   Assert (@(Launches).Count -eq 0) "an agent's call launched Service Studio: $(Launches)"
   # The same call with a module name launches nothing either: a closed module is a plain refusal.
@@ -93,19 +98,62 @@ try {
   Assert ($r.Exit -eq 2 -and $r.Out -match 'not open') "publish of a closed module name: $($r.Out)"
   Assert (@(Launches).Count -eq 0) "a module name launched Service Studio: $(Launches)"
   Write-Host 'ok   studio launch: an agent context is refused (publish and references of a .oml file), nothing launched'
+  # --ask (the flag or OML_ASK) with an agent or CI variable set is no person (the gates' rule, ProjectConfig.PersonAtTerminal).
+  foreach ($agent in 'CLAUDECODE', 'CI') {
+    Set-Item -LiteralPath "Env:$agent" -Value '1'
+    $r = Run 1 @('publish', $omlFile, '--ask')
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'in Service Studio yourself') "publish --ask with $agent set: $($r.Out)"
+    $env:OML_ASK = '1'
+    $r = Run 1 @('references', $omlFile)
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'in Service Studio yourself') "references with OML_ASK and $agent set: $($r.Out)"
+    Remove-Item Env:OML_ASK; Remove-Item -LiteralPath "Env:$agent"
+  }
+  # OML_GATED_APPROVED set by the caller is no approval: it counts only in the child oml mcp started itself.
+  $env:OML_GATED_APPROVED = '1'
+  foreach ($verb in 'publish', 'references') {
+    $r = Run 1 @($verb, $omlFile)
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'in Service Studio yourself') "$verb with a self-set OML_GATED_APPROVED: $($r.Out)"
+  }
+  Remove-Item Env:OML_GATED_APPROVED
+  Assert (@(Launches).Count -eq 0) "--ask with an agent variable or a self-set approval launched Service Studio: $(Launches)"
+  Write-Host 'ok   studio launch: --ask with an agent or CI variable, and OML_GATED_APPROVED set by the caller, are refused; nothing launched'
   # A person (--ask): the launch happens (the fake launcher gets the file); the fake never opens the module, so the wait ends.
   $env:OML_ASK = '1'
   $r = Run 1 @('publish', $omlFile)
   Assert ($r.Exit -eq 2 -and $r.Out -match "did not open 'Reg' within 4 seconds") "person path: $($r.Out)"
   Assert (@(Launches).Count -eq 1 -and @(Launches)[0] -eq $omlFile) "person path: the launcher got [$((Launches) -join '|')] count $(@(Launches).Count) expected [$omlFile]"
   Remove-Item Env:OML_ASK
-  # The approved gated call of oml mcp (OML_GATED_APPROVED=1) is a person's call too.
-  $env:OML_GATED_APPROVED = '1'
-  $r = Run 1 @('references', $omlFile)
-  Assert ($r.Exit -eq 2 -and $r.Out -match "did not open 'Reg'") "approved gated path: $($r.Out)"
-  Assert (@(Launches).Count -eq 2) "approved gated path: launches $(Launches)"
-  Remove-Item Env:OML_GATED_APPROVED
-  Write-Host 'ok   studio launch: a person (--ask) and an approved gated call launch, once per call'
+  # The approved gated call of oml mcp is a person's call too: oml mcp sets OML_GATED_APPROVED for its own gated child,
+  # which checks that its parent is that oml mcp. An agent variable around the server does not change that.
+  $env:CLAUDECODE = '1'; $env:OML_STUDIO_PORT = "$($port + 1)"
+  $psi = [Diagnostics.ProcessStartInfo]::new($Oml)
+  $psi.ArgumentList.Add('mcp')
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+  $psi.WorkingDirectory = (Get-Location).Path
+  $mcp = [Diagnostics.Process]::Start($psi)
+  try {
+    $mcpErr = $mcp.StandardError.ReadToEndAsync()
+    function McpAsk($id, $method, $params) {
+      $mcp.StandardInput.WriteLine((@{ jsonrpc = '2.0'; id = $id; method = $method; params = $params } | ConvertTo-Json -Depth 10 -Compress)); $mcp.StandardInput.Flush()
+      $task = $mcp.StandardOutput.ReadLineAsync()
+      if (-not $task.Wait(120000)) { throw 'no answer from oml mcp in 120 s' }
+      if ($null -eq $task.Result) { throw "oml mcp closed stdout; stderr: $($mcpErr.Result)" }
+      $task.Result | ConvertFrom-Json
+    }
+    $m = McpAsk 1 'initialize' @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'studio-check'; version = '1' } }
+    Assert ($m.id -eq 1) "oml mcp initialize: $($m | ConvertTo-Json -Depth 5 -Compress)"
+    $m = McpAsk 2 'tools/call' @{ name = 'gated'; arguments = @{ args = @('references', $omlFile) } }
+    $text = $m.result.content[0].text
+    Assert ($m.id -eq 2 -and $text -match "did not open 'Reg'") "approved gated call through oml mcp: $text"
+    Assert (@(Launches).Count -eq 2) "approved gated call through oml mcp: launches $(Launches)"
+  } finally {
+    try { $mcp.StandardInput.Close() } catch { }
+    if (-not $mcp.WaitForExit(30000)) { Stop-Process -Id $mcp.Id -Force -ErrorAction SilentlyContinue }
+  }
+  Remove-Item Env:CLAUDECODE
+  Write-Host 'ok   studio launch: a person (--ask, no agent variable) and the approved gated call of oml mcp launch, once per call'
   # One launch at a time: while A waits for its module to open, B is refused and launches nothing.
   $env:OML_ASK = '1'; $env:OML_STUDIO_OPEN_WAIT = '30'; $env:OML_STUDIO_PORT = "$($port + 1)"
   $a = Start-Process -FilePath $Oml -ArgumentList 'publish', "`"$omlFile`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Tmp 'a.out') -RedirectStandardError (Join-Path $Tmp 'a.err')
@@ -130,6 +178,7 @@ try {
   $env:OML_SERVICE_STUDIO = Join-Path $Tmp 'no-studio-here'
   $r = Run 1 @('studio', 'start')
   Assert ($r.Exit -eq 2 -and $r.Out -match 'does not start Service Studio without a person' -and $r.Out -notmatch 'not found') "studio start without a person: $($r.Out)"
+  Assert ($r.Out -notmatch '--ask' -and $r.Out -match "oml mcp's gated tool") "studio start refusal text: $($r.Out)"
   Write-Host 'ok   studio launch: oml studio start is refused for an agent'
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }

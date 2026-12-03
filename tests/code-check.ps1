@@ -314,7 +314,7 @@ before
     $g = [regex]::Match($guideText, '(?ms)^```python\n(oml = helpers\.oml\nfiles = .*?)^```')
     Assert $g.Success 'prompt programs: the code mode example of commands.md is gone'
     $programs.Add([pscustomobject]@{ Name = 'commands.md code mode example'; Code = $g.Groups[1].Value.Replace('modules/Orders.oml', 'modules/App/Orders.oml').Replace('modules/Customers.oml', 'modules/App/Bad.oml') })
-    Assert ($programs.Count -ge 4 -and ($programs | Where-Object Name -like 'prompts/FirstPrompt.md*').Count -ge 2 -and ($programs | Where-Object Name -like 'prompts/ContinuePrompt.md*').Count -ge 1 -and ($programs | Where-Object Name -like 'prompts/PromptAfterUpdate.md*').Count -ge 1) "prompt programs: found only $(($programs | ForEach-Object Name) -join ', ')"
+    Assert ($programs.Count -ge 4 -and ($programs | Where-Object Name -like 'prompts/FirstPrompt.md*').Count -ge 2 -and ($programs | Where-Object Name -like 'prompts/PromptAfterUpdate.md*').Count -ge 1) "prompt programs: found only $(($programs | ForEach-Object Name) -join ', ')"
     $n = 0
     foreach ($p in $programs) {
       $n++
@@ -341,6 +341,22 @@ before
     Pop-Location
     $env:OML_MAPS = $savedMaps; $env:OML_LOG = $savedLog2
   }
+
+  # 9b. Parallel calls in one fresh folder write .oml/codemode/config.json together: none may fail on the file (Windows
+  # refused a replace while another oml read or replaced it: "Access to the path is denied", seen in badinput-check).
+  $race = Join-Path $work 'race'
+  $raceFails = @(foreach ($round in 1..3) {
+      Remove-Item -LiteralPath $race -Recurse -Force -ErrorAction SilentlyContinue
+      New-Item -ItemType Directory -Force (Join-Path $race '.oml') | Out-Null
+      Set-Content -LiteralPath (Join-Path $race '.oml\codemode.json') -Value '{}' -Encoding utf8NoBOM
+      1..12 | ForEach-Object -ThrottleLimit 12 -Parallel {
+        Set-Location $using:race
+        $text = (& $using:Oml code run --help 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $text -notmatch 'usage:') { "round $($using:round) call ${_}: exit $LASTEXITCODE $text" }
+      }
+    })
+  Assert ($raceFails.Count -eq 0) "parallel oml code calls in one folder: $($raceFails -join '; ')"
+  Write-Host 'ok   code: 3 rounds of 12 parallel oml code calls in one fresh folder all write the config and print the usage'
 
   # 10. The vendored runtime's own unit cases (pure logic, isolated states): a few seconds.
   Push-Location (Join-Path $repo 'codemode\tests')
