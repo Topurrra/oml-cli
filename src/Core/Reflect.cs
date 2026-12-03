@@ -132,7 +132,7 @@ static class Reflect
                     : throw new ModelError($"'{key}' takes a date-time as ISO 8601 text (\"2026-01-31T09:00:00\"), not '{value.GetString()}'");
             case JsonValueKind.String when target.IsEnum:
                 return Enum.TryParse(target, value.GetString()!, ignoreCase: true, out var named) && !int.TryParse(value.GetString(), out _) ? named
-                    : throw new ModelError($"'{value.GetString()}' is not a {key} value{SpecHelp.Hint(value.GetString()!, Enum.GetNames(target))}; use one of: {string.Join(", ", Enum.GetNames(target).Take(40))}");
+                    : throw new ModelError($"'{value.GetString()}' is not a {key} value{SpecHelp.Hint(value.GetString()!, Enum.GetNames(target))}; use one of: {string.Join(", ", Enum.GetNames(target))}");
             case JsonValueKind.String when typeof(ITypeSignature).IsAssignableFrom(target) && Model.Resolve(m, value.GetString()!) is { } resolved:
                 return resolved;
             case JsonValueKind.String when typeof(ITypeSignature).IsAssignableFrom(target) && !typeof(IObjectSignature).IsAssignableFrom(target):

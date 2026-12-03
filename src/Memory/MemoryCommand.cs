@@ -80,7 +80,7 @@ static partial class MemoryCommand
                 o.Values[a] = args[++i];
             }
             else if (flagOptions.Contains(a)) o.Flags.Add(a);
-            else if (a.StartsWith("--", StringComparison.Ordinal)) throw new MemoryException($"Unknown option {a}.", 2, "Run 'oml memory --help'.");
+            else if (a.StartsWith("--", StringComparison.Ordinal)) throw new MemoryException(CliUsage.UnknownOptionAmong([.. valueOptions, .. flagOptions], a), 2, "Run 'oml memory --help'.");
             else o.Words.Add(a);
         }
         return o;

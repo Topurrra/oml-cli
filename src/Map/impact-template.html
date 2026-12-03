@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="__IMPACT_LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__IMPACT_TITLE__</title>
+<style>
+/* oml map impact --html: one offline page for people (testers, analysts, leads, developers).
+   The dashboard's colours (src/Dashboard/web/app.css), read top to bottom: the verdict, what changed, in short, what to test
+   as a checklist, which applications it touches, then the details for developers folded and the words explained. Every
+   word comes from Map/impact-text.json. */
+:root {
+  color-scheme: light;
+  --bg: #fafafa; --panel: #ffffff; --card: #ffffff; --sunken: #f4f4f4; --line: #e3e3e3; --line-strong: #8a8a8a;
+  --text: #171717; --muted: #525252; --accent: #b42420; --accent-soft: #fdf0ef;
+  --ok: #166534; --ok-bg: #ecf8ef; --warn: #7a4a00; --warn-bg: #fdf6e6; --fail: #a51f16; --fail-bg: #fdeeec; --skip: #525252; --skip-bg: #f2f2f2;
+  --radius: 12px; --radius-sm: 8px;
+  --sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Noto Sans", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0a; --panel: #111111; --card: #171717; --sunken: #0f0f0f; --line: #2a2a2a; --line-strong: #6b6b6b;
+  --text: #ededed; --muted: #b3b3b3; --accent: #ff7974; --accent-soft: #2a1514;
+  --ok: #6ee7a0; --ok-bg: #12241a; --warn: #f5c060; --warn-bg: #2a2010; --fail: #ff8a80; --fail-bg: #2c1614; --skip: #b3b3b3; --skip-bg: #1f1f1f;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 var(--sans); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+.page { max-width: 820px; margin: 0 auto; padding: 32px 16px 72px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.eyebrow { font-size: 15px; font-weight: 700; color: var(--accent); margin: 0; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.tool { font: inherit; font-size: 15px; padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.tool:hover { border-color: var(--text); }
+.tool[aria-pressed="true"] { background: var(--sunken); }
+h1 { font-size: 30px; line-height: 1.25; letter-spacing: -.01em; margin: 0 0 6px; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 22px; line-height: 1.3; margin: 40px 0 10px; }
+h3 { font-size: 18px; margin: 22px 0 6px; }
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); }
+.small { font-size: 15px; }
+.dates { font-size: 15px; color: var(--muted); margin: 0 0 18px; }
+strong, .name { overflow-wrap: anywhere; }
+code { font-family: var(--mono); font-size: .88em; background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+/* The verdict: how big the change is, and why, before anything else; a map out of date is said inside it. */
+.verdict { background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--skip); border-radius: var(--radius); padding: 16px 20px; }
+.verdict.wide { border-left-color: var(--fail); }
+.verdict.medium { border-left-color: var(--warn); }
+.verdict.small { border-left-color: var(--ok); }
+.verdict .q { font-size: 15px; font-weight: 400; color: var(--muted); margin: 0 0 4px; }
+.verdict .line { font-size: 20px; line-height: 1.45; margin: 0; }
+.verdict ul { margin: 8px 0 0; color: var(--muted); }
+.tag { display: inline-block; font-size: 15px; font-weight: 700; border-radius: 6px; padding: 2px 10px; margin-right: 8px; vertical-align: 2px; }
+.tag.wide { color: var(--fail); background: var(--fail-bg); }
+.tag.medium { color: var(--warn); background: var(--warn-bg); }
+.tag.small { color: var(--ok); background: var(--ok-bg); }
+.tag.none { color: var(--skip); background: var(--skip-bg); }
+.notice { background: var(--warn-bg); color: var(--warn); border-radius: var(--radius-sm); padding: 12px 16px; margin: 14px 0 0; font-size: 16px; }
+.notice code { color: var(--text); }
+.contents { margin: 18px 0 0; font-size: 15px; }
+.contents ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.contents li { margin: 0; }
+.contents .label { color: var(--muted); margin-right: 6px; }
+.story p { font-size: 17.5px; }
+
+/* What to test: a checklist people tick, on screen or on paper. */
+.prep { background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 16px; margin: 0 0 12px; }
+.prep h3 { margin: 0 0 4px; font-size: 16px; }
+.prep ul { margin: 0; }
+.progress { font-size: 15px; color: var(--muted); margin: -4px 0 8px; font-variant-numeric: tabular-nums; }
+.checklist { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card); }
+.checklist li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; padding: 12px 16px; margin: 0; align-items: start; }
+.checklist li > * { min-width: 0; }
+.checklist li + li { border-top: 1px solid var(--line); }
+.checklist input { width: 20px; height: 20px; margin: 4px 0 0; accent-color: var(--ok); cursor: pointer; }
+.checklist .num { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: right; }
+.checklist .what { font-weight: 700; overflow-wrap: anywhere; cursor: pointer; }
+.checklist .badge, .checklist .why, .checklist .pf { grid-column: 3; margin: 0; }
+.checklist .badge { justify-self: start; font-size: 14px; font-weight: 700; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 1px 8px; }
+.checklist .why { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+.checklist input:checked ~ .what { color: var(--muted); }
+.print-only { display: none; }
+
+ul, ol { margin: 0; padding-left: 22px; }
+li { margin: 6px 0; overflow-wrap: anywhere; }
+.why { color: var(--muted); }
+.where { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+details { margin: 8px 0 0; }
+details > summary { cursor: pointer; color: var(--muted); font-size: 16px; width: fit-content; }
+details > summary:hover { color: var(--accent); }
+details[open] > summary { margin-bottom: 6px; }
+details.more > summary { color: var(--text); font-weight: 700; }
+.rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 14px 0 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.rings a { display: block; padding: 12px 16px; color: var(--text); text-decoration: none; min-width: 0; }
+.rings a + a { border-left: 1px solid var(--line); }
+.rings a:hover .label { color: var(--accent); }
+.rings .n { display: block; font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rings .label { font-size: 15px; color: var(--muted); }
+.timeline { border-left: 2px solid var(--line); margin: 6px 0 0 4px; padding-left: 16px; list-style: none; }
+.pub { font-size: 14px; font-weight: 700; color: var(--ok); background: var(--ok-bg); border-radius: 5px; padding: 1px 7px; }
+.glossary { margin-top: 40px; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 20px 14px; }
+.glossary h2 { margin-top: 12px; font-size: 19px; }
+.glossary dl { margin: 0; display: grid; grid-template-columns: minmax(150px, 30%) minmax(0, 1fr); gap: 8px 18px; }
+.glossary dt { font-weight: 700; overflow-wrap: anywhere; }
+.glossary dd { margin: 0; color: var(--text); }
+footer { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 15px; color: var(--muted); }
+footer p { margin: 0 0 6px; }
+@media (max-width: 560px) {
+  body { font-size: 16.5px; }
+  h1 { font-size: 25px; }
+  .verdict { padding: 14px 16px; }
+  .verdict .line { font-size: 18px; }
+  .checklist li { padding: 12px; gap: 4px 8px; }
+  .rings { grid-template-columns: 1fr; }
+  .rings a + a { border-left: 0; border-top: 1px solid var(--line); }
+  .glossary dl { grid-template-columns: 1fr; gap: 2px; }
+  .glossary dd { margin-bottom: 8px; }
+}
+@media print {
+  :root, :root[data-theme] { color-scheme: light; --bg: #fff; --panel: #fff; --card: #fff; --sunken: #fff; --text: #111; --muted: #333; --line: #999; --line-strong: #555;
+    --accent: #8f1c14; --accent-soft: #fff;
+    --ok: #14532d; --ok-bg: #fff; --warn: #6b4000; --warn-bg: #fff; --fail: #8f1c14; --fail-bg: #fff; --skip: #333; --skip-bg: #fff; }
+  @page { margin: 15mm; }
+  body { font-size: 12pt; }
+  a { color: inherit; }
+  .tools, .contents, .progress, .saved, .rings { display: none; }
+  .print-only { display: block; }
+  .page { max-width: none; padding: 0; }
+  .verdict { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .tag, .notice, .badge { border: 1px solid currentColor; }
+  h2, h3, summary { break-after: avoid; }
+  li, .verdict, .prep, .glossary div { break-inside: avoid; }
+  #dev { break-before: page; }
+  .checklist input { appearance: none; -webkit-appearance: none; border: 1.5px solid #000; border-radius: 3px; background: #fff; }
+  .checklist input:checked ~ .what { color: var(--text); }
+  .checklist .pf { display: block; color: var(--text); font-size: 11pt; }
+  .box { display: inline-block; width: 12px; height: 12px; border: 1.5px solid #000; border-radius: 2px; vertical-align: -1px; }
+  .signed { display: block; margin: 0 0 8px; }
+  .signed span { display: inline-block; min-width: 45%; }
+  details > summary { list-style: none; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <p class="eyebrow" id="eyebrow"></p>
+    <div class="tools" id="tools"><button class="tool" id="print" type="button"></button><button class="tool" id="theme" type="button"></button></div>
+  </div>
+  <main id="report"></main>
+</div>
+<script type="application/json" id="oml-text">/*__IMPACT_TEXT__*/</script>
+<script type="application/json" id="oml-impact">/*__IMPACT_JSON__*/</script>
+<script>
+'use strict';
+const L = JSON.parse(document.getElementById('oml-text').textContent);
+const D = JSON.parse(document.getElementById('oml-impact').textContent);
+// Every text is set as text, never as HTML.
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v === null || v === undefined || v === false) continue; if (k === 'text') el.textContent = v; else el.setAttribute(k, v === true ? '' : v); }
+  for (const kid of kids.flat()) { if (kid === null || kid === undefined || kid === false) continue; el.append(kid instanceof Node ? kid : document.createTextNode(String(kid))); }
+  return el;
+}
+// The words: one whole sentence per key, {0} {1} filled in. tx() fills them with nodes, so a name can be bold.
+const t = (key, ...args) => String(L[key] ?? key).replace(/\{(\d+)\}/g, (m, i) => args[+i] === undefined ? m : String(args[+i]));
+const tn = (key, n, ...rest) => t(key + (n === 1 ? '.one' : '.many'), n, ...rest);
+function tx(key, ...args) {
+  const s = String(L[key] ?? key), out = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\d+)\}/g)) { out.push(s.slice(last, m.index), args[+m[1]] ?? ''); last = m.index + m[0].length; }
+  out.push(s.slice(last));
+  return out;
+}
+const strong = text => h('strong', { text });
+const NOAPP = '(no application)';
+// Browser storage may be blocked (private windows, previews): probe once, and say so instead of promising to keep ticks.
+let storable = false;
+try { localStorage.setItem('oml-impact-probe', '1'); localStorage.removeItem('oml-impact-probe'); storable = true; } catch { storable = false; }
+const load = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } };
+
+// Theme: #theme=light|dark (the oml dashboard frame) wins, then the saved choice, then the system setting. The button
+// names the theme a click switches to: "Light theme" while the page is dark, "Dark theme" while it is light.
+const root = document.documentElement, button = document.getElementById('theme');
+function theme(value) { root.dataset.theme = value; button.textContent = t(value === 'dark' ? 'page.lightTheme' : 'page.darkTheme'); }
+const hashTheme = () => (/[#&]theme=(light|dark)/.exec(location.hash) || [])[1];
+const saved = load('oml-impact-theme');
+theme(hashTheme() || (saved === 'light' || saved === 'dark' ? saved : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+addEventListener('hashchange', () => { if (hashTheme()) theme(hashTheme()); });
+button.addEventListener('click', () => { const v = root.dataset.theme === 'dark' ? 'light' : 'dark'; theme(v); keep('oml-impact-theme', v); });
+const printButton = document.getElementById('print');
+printButton.textContent = t('page.print');
+printButton.addEventListener('click', () => print());
+
+// Printing shows every folded list.
+let folded = [];
+addEventListener('beforeprint', () => { folded = [...document.querySelectorAll('details:not([open])')]; folded.forEach(d => { d.open = true; }); });
+addEventListener('afterprint', () => { folded.forEach(d => { d.open = false; }); folded = []; });
+
+const main = document.getElementById('report');
+const add = el => main.append(el);
+const C = D.counts || {};
+document.title = D.title + (D.project ? ' · ' + D.project : '');
+document.getElementById('eyebrow').textContent = t('page.eyebrow') + (D.project ? ' · ' + t('page.project', D.project) : '');
+
+// A list that shows its first items and folds the rest under "Show all": nothing is left out of the file.
+function folding(items, render, show) {
+  const list = (from, to) => h('ul', {}, items.slice(from, to).map(render));
+  if (items.length <= show + 2) return list(0, items.length);
+  return h('div', {}, list(0, show), h('details', {}, h('summary', { text: t('page.showAll', items.length) }), list(show, items.length)));
+}
+const where = x => h('span', { class: 'where' }, ' · ' + [x.module, x.application && x.application !== NOAPP && x.application !== x.module ? x.application : null].filter(Boolean).join(' · '));
+const tests = D.tests || [], apps = D.applications || [], changed = D.changed || [], timeline = D.timeline || [];
+
+// ---- the title, the dates and the verdict ----
+add(h('h1', { text: D.title }));
+if (D.dates) add(h('p', { class: 'dates', text: D.dates }));
+const reach = D.reach || {}, reasons = reach.reasons || [reach.reason];
+const verdict = h('section', { class: 'verdict ' + reach.level, 'aria-labelledby': 'verdict-q' },
+  h('h2', { class: 'q', id: 'verdict-q', text: t('page.verdict') }),
+  h('p', { class: 'line' }, h('span', { class: 'tag ' + reach.level, text: reach.label }), reasons[0]),
+  reasons.length > 1 ? h('ul', {}, reasons.slice(1).map(r => h('li', { text: r }))) : null);
+if (D.stale) {
+  // The rebuild command is the sentence's end: shown as code, easy to copy.
+  const command = 'oml map build ' + D.project, s = String(D.stale);
+  verdict.append(s.endsWith(command) ? h('p', { class: 'notice', role: 'note' }, s.slice(0, -command.length), h('code', { text: command })) : h('p', { class: 'notice', role: 'note', text: s }));
+}
+add(verdict);
+
+// ---- on this page ----
+const sections = [['changed', 'page.changed'], ['short', 'page.inShort'], ['test', 'page.test'], ['who', 'page.who']]
+  .concat(timeline.length ? [['timeline', 'page.timeline']] : []).concat([['dev', 'page.flows'], ['words', 'page.glossary']]);
+add(h('nav', { class: 'contents', 'aria-labelledby': 'contents-label' },
+  h('ul', {}, h('li', { class: 'label', id: 'contents-label', text: t('page.contents') + ':' }), sections.map(([id, key]) => h('li', {}, h('a', { href: '#' + id, text: t(key) }))))));
+
+// ---- what changed ----
+add(h('h2', { id: 'changed', text: t('page.changed') }));
+add(h('p', {}, tn('page.changedCount', changed.length), D.fromFile ? ' ' + t('page.from', D.source) : ''));
+add(folding(changed, c => h('li', {},
+  strong(c.element),
+  c.kind ? h('span', { class: 'why', text: ' · ' + c.kind }) : null,
+  c.changeText ? h('span', { class: 'why', text: ' · ' + c.changeText }) : null,
+  c.module ? where(c) : null,
+  c.inMap === false ? h('span', { class: 'why', text: ' · ' + t('page.notInMap') }) : null,
+  c.details && c.details.length ? h('details', {}, h('summary', { text: tn('page.detailCount', c.details.length) }), h('ul', {}, c.details.map(d => h('li', { class: 'small', text: d })))) : null), 12));
+if (changed.length && changed.every(c => c.change === 'named')) add(h('p', { class: 'muted small', text: t('page.changedInside') }));
+
+// ---- in short ----
+add(h('h2', { id: 'short', text: t('page.inShort') }));
+add(h('div', { class: 'story' }, (D.story || []).map(s => h('p', { text: s }))));
+
+// ---- what to test: a checklist ----
+add(h('h2', { id: 'test', text: t('page.test') }));
+if (!tests.length) add(h('p', { class: 'muted', text: t('page.noTests') }));
+else {
+  if ((D.prepare || []).length) add(h('div', { class: 'prep' }, h('h3', { text: t('page.prep') }), h('ul', {}, D.prepare.map(p => h('li', { text: p })))));
+  add(h('p', { class: 'muted small', text: t('page.testHint') }));
+  add(h('p', { class: 'muted small saved', text: t(storable ? 'page.testSaved' : 'page.testNotSaved') }));
+  add(h('p', { class: 'print-only signed' }, h('span', { text: t('page.testedBy') }), h('span', { text: t('page.testedOn') })));
+  // Ticks are kept by each line's id.
+  const key = 'oml-impact-tested:' + (D.project || '') + '|' + changed.map(c => c.element).sort().join(',');
+  let ticked = [];
+  try { ticked = JSON.parse(load(key) || '[]'); } catch { ticked = []; }
+  if (!Array.isArray(ticked)) ticked = [];
+  const progress = h('p', { class: 'progress', 'aria-live': 'polite' });
+  const boxes = [];
+  const count = () => { progress.textContent = t('page.testProgress', boxes.filter(b => b.checked).length, boxes.length); };
+  const save = () => keep(key, JSON.stringify(boxes.filter(b => b.checked).map(b => b.value)));
+  add(progress);
+  add(h('ol', { class: 'checklist' }, tests.map((x, i) => {
+    const n = i + 1, id = x.id || x.what;
+    const box = h('input', { type: 'checkbox', value: id, id: 'test-' + n, 'aria-describedby': 'why-' + n });
+    box.checked = ticked.includes(id);
+    box.addEventListener('change', () => { count(); save(); });
+    boxes.push(box);
+    return h('li', {}, box, h('span', { class: 'num', 'aria-hidden': 'true', text: n + '.' }),
+      h('label', { for: 'test-' + n, class: 'what', text: x.what }),
+      x.kind === 'api' ? h('span', { class: 'badge', text: t('page.byDeveloper') }) : null,
+      h('p', { class: 'why', id: 'why-' + n, text: x.why + (x.application && x.application !== NOAPP ? ' · ' + x.application : '') }),
+      h('p', { class: 'print-only pf' }, h('span', { class: 'box' }), ' ' + t('page.pass') + '    ', h('span', { class: 'box' }), ' ' + t('page.fail') + '    ' + t('page.notes')));
+  })));
+  count();
+  add(h('h3', { text: t('page.notCovered') }));
+  if (D.throughOthers) add(h('p', { text: D.throughOthers }));
+  if (D.limits) add(h('p', { class: 'muted', text: D.limits }));
+}
+
+// ---- which applications it touches: what people will check in each ----
+add(h('h2', { id: 'who', text: t('page.who') }));
+if (!apps.length) add(h('p', { class: 'muted', text: t('page.noApps') }));
+else add(h('ul', {}, apps.map(a => {
+  const mine = tests.filter(x => x.application === a.application);
+  const screens = mine.filter(x => x.kind === 'screen').length, apis = mine.filter(x => x.kind === 'api').length;
+  const jobs = mine.filter(x => x.kind === 'timer' || x.kind === 'process').length;
+  const bits = [a.changedHere ? t('page.changedHere') : null, a.flows ? tn('page.appFlows', a.flows) : a.changedHere ? null : t('page.refsOnlyApp'),
+    screens ? tn('page.appScreens', screens) : null, apis ? tn('page.appApis', apis) : null, jobs ? tn('page.appJobs', jobs) : null,
+    tests.length && !mine.length ? t('page.appNoTests') : null].filter(Boolean);
+  return h('li', {}, strong(a.application), h('span', { class: 'why', text: ' · ' + bits.join(' · ') }),
+    h('div', { class: 'where', text: t('page.modules', a.modules.join(', ')) }));
+})));
+const timers = D.timers || [], processes = D.processes || [];
+if (timers.length || processes.length) {
+  add(h('h3', { text: t('page.auto') }));
+  add(h('ul', {},
+    timers.map(x => h('li', {}, tx('page.timerItem', strong(x.timer), x.runs), where(x))),
+    processes.map(x => h('li', {}, tx('page.processItem', strong(x.process), x.entity), where(x)))));
+}
+const refs = D.references || [];
+if (refs.length) {
+  add(h('h3', { text: t('page.refs') }));
+  add(h('p', { class: 'muted small', text: t('page.refsHint') }));
+  add(folding(refs, x => h('li', {}, strong(x.module), where({ application: x.application }), h('span', { class: 'where', text: ' · ' + t('page.uses', x.uses.join(', ')) })), 8));
+}
+
+// ---- who published what ----
+if (timeline.length) {
+  add(h('h2', { id: 'timeline', text: t('page.timeline') }));
+  add(h('div', {}, folding(timeline, v => h('li', { class: 'timeline' },
+    strong(t('page.version', v.module, v.version ?? '')),
+    ' · ', v.by || t('unknown'), ' · ', v.dateText || v.date || t('unknown'),
+    v.published ? h('span', {}, ' ', h('span', { class: 'pub', text: t('page.published') })) : null,
+    v.comment ? h('div', { class: 'where', text: v.comment }) : null), 6)));
+}
+
+// ---- details for developers: every flow, folded under its own heading ----
+add(h('h2', { id: 'dev', text: t('page.flows') }));
+const more = h('details', { class: 'more', id: 'flows' }, h('summary', { text: t('page.showFlows', C.flows || 0) }),
+  h('p', { class: 'muted small', text: t('page.flowsHint') }),
+  h('nav', { class: 'rings', 'aria-label': t('page.ringsAria') },
+    ['direct', 'near', 'further'].map(r => h('a', { href: '#ring-' + r }, h('span', { class: 'n', text: String(C[r] || 0) }), h('span', { class: 'label', text: t('ring.' + r) })))));
+for (const r of ['direct', 'near', 'further']) {
+  const items = (D.rings && D.rings[r]) || [];
+  more.append(h('h3', { id: 'ring-' + r, text: tn('page.ringHead', items.length, t('ring.' + r)) }));
+  if (!items.length) { more.append(h('p', { class: 'muted small', text: t('page.none') })); continue; }
+  more.append(h('ul', {}, items.map(x => h('li', {}, strong(x.name), h('span', { class: 'why', text: ' ' + x.why }), where(x),
+    x.from && x.from.length ? h('span', { class: 'where', text: ' · ' + t('page.fromChange', x.from.join(', ')) }) : null))));
+}
+add(more);
+if (D.versionsHow) add(h('p', { class: 'muted small', text: D.versionsHow }));
+
+// ---- what these words mean: the common words, and the kinds this report shows ----
+const kinds = new Set([...changed.map(c => c.kind), ...['direct', 'near', 'further'].flatMap(r => ((D.rings && D.rings[r]) || []).map(x => x.kind))]
+  .filter(Boolean).map(k => String(k).toLowerCase()));
+const kindWords = [['server action', 'serverAction'], ['screen action', 'screenAction'], ['client action', 'clientAction'], ['service action', 'serviceAction'],
+  ['rest service action', 'restServiceAction'], ['rest service method', 'restServiceAction']];
+const words = ['element', 'map', 'flow', 'direct', 'near']
+  .concat([...new Set(kindWords.filter(([k]) => kinds.has(k)).map(([, w]) => w))])
+  .concat(tests.some(x => x.kind === 'api') || kinds.has('rest service action') || kinds.has('rest service method') ? ['rest'] : [])
+  .concat(timers.length || tests.some(x => x.kind === 'timer') ? ['timer'] : [])
+  .concat(processes.length || tests.some(x => x.kind === 'process') ? ['process'] : [])
+  .concat(['module', 'publish', 'refresh']);
+add(h('section', { class: 'glossary', 'aria-labelledby': 'words' }, h('h2', { id: 'words', text: t('page.glossary') }),
+  h('dl', {}, words.map(k => h('div', { style: 'display:contents' }, h('dt', { text: t('glossary.' + k + '.term') }), h('dd', { text: t('glossary.' + k + '.text') }))))));
+
+// ---- footer: what this is made from ----
+add(h('footer', {},
+  (D.notes || []).map(n => h('p', { text: n })),
+  (D.notFound || []).length ? h('p', { text: t('page.notFound', D.notFound.join(', ')) }) : null,
+  h('p', { text: D.made || '' })));
+</script>
+</body>
+</html>

@@ -129,7 +129,7 @@ export default {
         }, { small: true }) : null;
         add(children, (node.children || []).map(treeNode));
         return h('li', {}, h('div', { class: 'row' }, h('span', { class: 'badge' }, node.kind || node.type), node.name ? h('strong', { class: 'small' }, node.name) : null,
-          node.text ? h('code', { class: 'tiny', text: node.text.length > 60 ? node.text.slice(0, 60) + '…' : node.text }) : null,
+          node.text ? h('code', { class: 'tiny', text: node.text }) : null,
           h('code', { class: 'tiny muted', text: node.path }), iconButton('copy', 'Copy the path ' + node.path, () => copy(node.path, 'Path'), { small: true }), more), children);
       }
 

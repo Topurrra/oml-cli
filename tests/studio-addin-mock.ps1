@@ -21,11 +21,14 @@ $listener.Start()
 $readTools = [ordered]@{
     status = @(); listApplications = @('filter', 'limit', 'refresh'); listModules = @('filter', 'application', 'details', 'limit', 'refresh')
     getModuleVersions = @('module', 'limit', 'refresh'); getConsumers = @('module', 'modules', 'job', 'limit', 'refresh')
-    getElementConsumers = @('element', 'elements', 'producer', 'kind', 'job', 'limit', 'refresh'); searchPublicElements = @('text', 'kind', 'producer', 'limit', 'refresh')
+    getElementConsumers = @('element', 'elements', 'producer', 'kind', 'job', 'limit', 'refresh', 'countUsages'); searchPublicElements = @('text', 'kind', 'producer', 'limit', 'refresh')
     getApplicationDependencies = @('application', 'refresh'); listReferenceable = @('module', 'filter', 'limit', 'refresh'); downloadModule = @('module', 'version', 'outputDir', 'refresh')
     downloadModules = @('applications', 'modules', 'all', 'version', 'outputDir', 'changedOnly', 'workers', 'job', 'refresh', 'limit')
+    getFlowLayout = @('module', 'flows')
+    getTrueChange = @('module', 'keys', 'cachedOnly'); checkJavaScript = @('items')
+    getApplicationApi = @('application', 'refresh'); listChanges = @('since', 'limit', 'refresh')
 }
-$newArgs = @('refresh', 'modules', 'elements', 'job')
+$newArgs = @('refresh', 'modules', 'elements', 'job', 'countUsages')
 $writeTools = @('openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'layoutFlows')
 $envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.example.com'; User = 'dev@example.com' }
 
@@ -33,14 +36,14 @@ $envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.ex
 function Tools($mode) {
     $t = [ordered]@{}
     foreach ($k in $readTools.Keys) {
-        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules') { continue }
+        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules', 'getFlowLayout', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges') { continue }
         $t[$k] = @($readTools[$k] | Where-Object { -not ($mode -eq 1 -and $_ -in $newArgs) })
     }
     foreach ($k in $writeTools) { $t[$k] = @('module') }
     $t
 }
 function Page($items, $limit, $a) {
-    $all = @($items); $n = if ($limit) { [int]$limit } else { 200 }
+    $all = @($items); $n = if ($limit) { [int]$limit } else { $all.Count }
     $some = @($all | Select-Object -First $n)
     $page = [ordered]@{ Total = $all.Count; Returned = $some.Count; Note = $(if ($all.Count -gt $some.Count) { "The first $($some.Count) of $($all.Count)." } else { $null }); Items = $some }
     if ($a) { $page.CacheAgeSeconds = $(if ($a.refresh) { $null } else { 42 }) }
@@ -66,7 +69,10 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'status' {
             $conn = [Collections.ArrayList]::new()
             if ($mode -ne 2) { [void]$conn.Add([ordered]@{ Module = $null; Host = $envInfo.Host; DisplayName = $envInfo.DisplayName; User = $envInfo.User; Ready = $true }) }
-            $s = [ordered]@{ ServiceStudio = '11.55.98.65437'; Port = $Port; Connections = $conn; Capabilities = @{}; Tabs = [Collections.ArrayList]::new(); Extra = 'ignored' }
+            # The state file may set the running build and what its probe says (the update canary check edits both).
+            $build = if ($state.studioVersion) { $state.studioVersion } else { '11.55.98.65437' }
+            $caps = [ordered]@{}; if ($state.capabilities) { foreach ($p in $state.capabilities.PSObject.Properties) { $caps[$p.Name] = $p.Value } }
+            $s = [ordered]@{ ServiceStudio = $build; Port = $Port; Connections = $conn; Capabilities = $caps; Tabs = [Collections.ArrayList]::new(); Extra = 'ignored' }
             if ($mode -eq 1) { $s.Bridge = '0.18.0-mock' } else { $s.OmlStudio = $Version }
             return $s
         }
@@ -110,7 +116,31 @@ function Invoke-Tool($name, $a, $mode, $state) {
             if (-not ($mods | Where-Object Name -eq $a.module)) { Fail-Tool "No module named $($a.module)." }
             return Wrap (Consumers-Of $mods $a.module $a.limit $a)
         }
+        'getFlowLayout' {
+            if ($a.module -ne 'Reg') { Fail-Tool "$($a.module) is not open in Service Studio." }
+            $nodes = @([ordered]@{ Index = 0; Kind = 'Start'; Name = 'Start'; X = 3196; Y = 800; Width = $null; Height = $null; Targets = @(1) },
+                       [ordered]@{ Index = 1; Kind = 'End'; Name = 'End'; X = 3196; Y = 2600; Width = $null; Height = $null; Targets = @() })
+            $comments = @([ordered]@{ Index = 2; X = 800; Y = 800; Width = $null; Height = $null; EstimatedWidth = 800; EstimatedHeight = 495; Text = 'Starts here'; LinksTo = @(0) })
+            return Wrap ([ordered]@{ Module = 'Reg'; FlowCount = 1; NodeCount = 2; CommentCount = 1; Units = 'mock'; SizeNote = 'The model holds no width or height.'
+                                     Flows = @([ordered]@{ Path = '/Act'; Nodes = $nodes; Comments = $comments }) })
+        }
         'getElementConsumers' {
+            # Elements the check defines in its state (Name, Producer, Extension, Consumers {Name, App, Usages}): the add-on's own shapes.
+            if ($a.element -and $state.elements) {
+                $found = @($state.elements | Where-Object { $_.Name -eq $a.element -and (-not $a.producer -or $_.Producer -eq $a.producer) })
+                if ($found.Count -gt 1) { Fail-Tool "$($found.Count) public elements match: $(($found | ForEach-Object { "$($_.Name) in $($_.Producer)" }) -join '; '). Pass the producer (and kind, if one producer has several) of the one you mean." }
+                if ($found.Count -eq 1) {
+                    $e = $found[0]; $described = "$($e.Name) (Action) in $($e.Producer)"
+                    if ($e.Extension) { Fail-Tool "$described comes from an extension, which oml studio can't cover." }
+                    if ($a.countUsages) {
+                        $rows = @($e.Consumers | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App; Usages = [int]$_.Usages; ReadFrom = 'published' } })
+                        return Wrap ([ordered]@{ Element = $described; ReadFrom = 'published'; Searched = $rows.Count; Using = @($rows | Where-Object { $_.Usages -gt 0 }).Count; Note = 'mock'
+                                                 Consumers = (Page $rows $a.limit $null); Unchecked = $(if ($e.Unchecked) { ,@($e.Unchecked | ForEach-Object { [ordered]@{ Name = $_; Reason = 'not searched within 120 s' } }) } else { $null }) })
+                    }
+                    $rows = @($e.Consumers | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App } })
+                    return Wrap ([ordered]@{ Element = $described; ReadFrom = 'published'; CacheAgeSeconds = 0; Note = 'mock'; Consumers = (Page $rows $a.limit $null) })
+                }
+            }
             if ($a.elements) {
                 $rows = @(($a.elements -split ',') | ForEach-Object {
                     $e = $_.Trim()
@@ -133,6 +163,22 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'getApplicationDependencies' {
             if (-not ($mods | Where-Object App -eq $a.application)) { Fail-Tool "No application named $($a.application)." }
             return Wrap @([ordered]@{ Name = 'OutSystems UI'; Description = ''; ApplicationKind = 'CrossDevice'; IsIsolated = $false; Key = 'app-oui' })
+        }
+        'getApplicationApi' {
+            $own = @($mods | Where-Object App -eq $a.application)
+            if ($own.Count -eq 0) { Fail-Tool "No application named $($a.application)." }
+            $elements = @([ordered]@{ Name = 'GetOrders'; Kind = 'Action'; ProducerName = $own[0].Name; ProducerKind = 'Espace'; ESpaceKind = 'CrossDevice'; Description = 'Lists orders.' })
+            $modules = @($own | ForEach-Object { [ordered]@{ Name = $_.Name; Kind = 'Espace'; ESpaceKind = 'CrossDevice'; ApplicationName = $a.application; Version = $_.Version; UploaderUsername = 'dev@example.com'; UploadDate = '2026-11-08T23:34:56' } })
+            return Wrap ([ordered]@{ Application = $a.application; Key = "app-$($a.application)"; Url = "https://mock-env.example.com/$($a.application)/"
+                Details = [ordered]@{ Name = $a.application; Description = 'A mock application.'; ApplicationKind = 'CrossDevice'; Revision = 3; IsIsolated = $false; Modules = $modules }
+                Exposes = [ordered]@{ Name = $a.application; ApplicationKind = 'CrossDevice'; APIHash = 'h1'; HasLocalChanges = $false; Modules = @([ordered]@{ UID = 'u1'; Kind = 'Espace'; ESpaceType = 'CrossDevice'; Module = $own[0].Name; PublicElements = $elements }) }
+                Consumes = @(); Problems = @() })
+        }
+        'listChanges' {
+            $since = [datetime]$a.since
+            $rows = @($mods | Sort-Object Name | ForEach-Object { [ordered]@{ Name = $_.Name; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Kind = 'Espace'; Version = $_.Version; VersionId = 100 + $_.Version
+                UploadDate = (Get-Date).AddMinutes(-5).ToString('s'); UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; CommitMessage = "mock commit $($_.Name)" } } | Where-Object { [datetime]$_.UploadDate -ge $since })
+            return Wrap ([ordered]@{ Since = $a.since; Source = 'ListCommits'; Changes = (Page $rows $a.limit $null); DeveloperOperations = @([ordered]@{ DeveloperUsername = 'dev@example.com'; ESpaceName = 'Reg' }); Problems = @() })
         }
         'downloadModule' {
             $m = $mods | Where-Object Name -eq $a.module
@@ -163,6 +209,37 @@ function Invoke-Tool($name, $a, $mode, $state) {
                 $row.Status = 'downloaded'; $row.Version = $v; $row.VersionId = 100 + $v; $row.Path = $path; $row.Bytes = (Get-Item -LiteralPath $path).Length; $row.Sha256 = $sha; $row.IsPublishedVersion = ($v -eq $m.Published)
                 $row })
             return Wrap ([ordered]@{ Folder = $a.outputDir; Selected = $rows.Count; Reached = $rows.Count; Downloaded = @($rows | Where-Object Status -eq 'downloaded').Count; Modules = (Page $rows $null $null) })
+        }
+        'getTrueChange' {
+            # Service Studio's TrueChange of the module open in it: Shop is open (keys k-a and k-b), anything else is not.
+            if ($a.module -ne 'Shop') { Fail-Tool "$($a.module) isn't open in Service Studio (signed in to $($envInfo.Host)). Open it first." }
+            $all = @(
+                [ordered]@{ Id = 'ExpressionUnknownObject'; Type = 'Error'; IsError = $true; Hidden = $false; Message = 'Unknown object'; Detail = "Unknown object 'X'."; ExtraInfo = $null; HelpRef = 30117; HelpUrl = $null
+                            ElementKey = 'k-a'; Element = 'Assign1'; ElementKind = 'Assignment'; Path = '/A/Assign1'; Properties = @('Value'); Parameters = @('X'); Start = 0; Length = 1; ElKeys = @('k-a1', 'k-a') },
+                [ordered]@{ Id = 'UnusedElement'; Type = 'Warning'; IsError = $false; Hidden = $true; Message = 'Unused element'; Detail = ''; ExtraInfo = $null; HelpRef = $null; HelpUrl = $null
+                            ElementKey = 'k-b'; Element = 'B'; ElementKind = 'Action'; Path = '/B'; Properties = $null; Parameters = $null; Start = $null; Length = $null; ElKeys = @('k-b') })
+            $known = @('k-a', 'k-a1', 'k-b')
+            $wanted = @(if ($a['keys']) { $a['keys'] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+            $kept = @(if ($wanted.Count) { $all | Where-Object { @($_['ElKeys'] | Where-Object { $_ -in $wanted }).Count -gt 0 } } else { $all })
+            $missing = @($wanted | Where-Object { $_ -notin $known })
+            $shown = @($kept | Where-Object { -not $_.Hidden })
+            $rows = @($kept | ForEach-Object { $r = [ordered]@{}; foreach ($k in $_.PSBase.Keys) { if ($k -ne 'ElKeys') { $r[$k] = $_[$k] } }; $r })
+            return Wrap ([ordered]@{ Module = 'Shop'; Source = $(if ($a.cachedOnly) { 'cached' } else { 'verified' }); Total = $all.Count; Returned = $kept.Count
+                Errors = @($shown | Where-Object { $_.IsError }).Count; Warnings = @($shown | Where-Object { -not $_.IsError -and $_.Type -eq 'Warning' }).Count; Hidden = @($kept | Where-Object { $_.Hidden }).Count
+                KeysAsked = $(if ($wanted.Count) { $wanted.Count } else { $null }); KeysFound = $(if ($wanted.Count) { $wanted.Count - $missing.Count } else { $null })
+                KeysMissing = $(if ($missing.Count) { ,$missing } else { $null }); Note = $(if ($missing.Count) { 'not in the open copy' } else { $null }); Messages = $rows })
+        }
+        'checkJavaScript' {
+            # Studio's checker: a text with "+;" or "(a;" is invalid, at that line and the column of the semicolon.
+            $results = [Collections.ArrayList]::new(); $i = 0
+            foreach ($item in @($a.items)) {
+                $code = if ($item -is [string]) { $item } else { $item.code }
+                $lines = $code -split "`n"; $bad = $null
+                for ($n = 0; $n -lt $lines.Count; $n++) { foreach ($t in '+;', '(a;') { $c = $lines[$n].IndexOf($t); if ($c -ge 0 -and -not $bad) { $bad = @(($n + 1), ($c + $t.Length)) } } }
+                [void]$results.Add([ordered]@{ Index = $i; Kind = 'javascript'; Valid = (-not $bad); Line = $(if ($bad) { $bad[0] } else { $null }); Column = $(if ($bad) { $bad[1] } else { $null }); Error = $(if ($bad) { 'Unexpected token (mock checker)' } else { $null }) })
+                $i++
+            }
+            return [ordered]@{ Checker = 'mock'; Positions = $true; Total = $results.Count; Invalid = @($results | Where-Object { -not $_.Valid }).Count; Results = $results }
         }
     }
     throw [System.MissingMethodException]::new()

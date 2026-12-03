@@ -3,9 +3,12 @@ param([string]$Oml, [string]$Tmp)
 # an early contract 1 build (listApps) and a newer one (listOpenModules, searchApps, openModule, "MCP contract 2").
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+$Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio'
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
 $savedPort = $env:OML_STUDIO_PORT
+$launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO'
+$launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $tokens = @()
 try {
   $readyFile = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
@@ -68,9 +71,71 @@ try {
   Assert (@($r.Json.apps | Where-Object { $_.name -eq 'Shop' -and $_.isOpen }).Count -eq 1) "the opened module is not listed: $($r.Out)"
   Write-Host "ok   studio open: finds the module, waits while Studio opens it, refuses unknown and ambiguous names"
 
+  # 4. oml never opens Service Studio in bulk or without a person (the incident of 46 windows): a .oml file is opened in
+  #    Service Studio only when a person is present (--ask / OML_ASK, a console, or oml mcp's approved gated call), one
+  #    launch at a time on this machine. The launcher is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was
+  #    given): no real Service Studio is ever started, and the lock name is private to this test.
+  $omlFile = Join-Path $Fixtures 'r0.oml'
+  Require-TestFile $omlFile
+  $launcher = Join-Path $Tmp 'fake-open.cmd'; $launched = Join-Path $Tmp 'launched.txt'
+  Set-Content -LiteralPath $launcher -Value "@echo %~1>>`"$launched`"" -Encoding ascii
+  function Launches { if (Test-Path -LiteralPath $launched) { @(Get-Content -LiteralPath $launched | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() } }
+  foreach ($n in $launchNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+  $env:OML_WARM = '0'; $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '4'; $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
+  # An agent (stdout is a pipe, no --ask, no approval): publish and references of a file refuse, nothing is launched.
+  foreach ($verb in 'publish', 'references') {
+    $r = Run 1 @($verb, $omlFile)
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'in Service Studio yourself, then run with the module name' -and $r.Out -match [regex]::Escape('r0.oml')) "$verb of a file without a person: $($r.Out)"
+  }
+  Assert (@(Launches).Count -eq 0) "an agent's call launched Service Studio: $(Launches)"
+  # The same call with a module name launches nothing either: a closed module is a plain refusal.
+  $r = Run 1 @('publish', 'Reg')
+  Assert ($r.Exit -eq 2 -and $r.Out -match 'not open') "publish of a closed module name: $($r.Out)"
+  Assert (@(Launches).Count -eq 0) "a module name launched Service Studio: $(Launches)"
+  Write-Host 'ok   studio launch: an agent context is refused (publish and references of a .oml file), nothing launched'
+  # A person (--ask): the launch happens (the fake launcher gets the file); the fake never opens the module, so the wait ends.
+  $env:OML_ASK = '1'
+  $r = Run 1 @('publish', $omlFile)
+  Assert ($r.Exit -eq 2 -and $r.Out -match "did not open 'Reg' within 4 seconds") "person path: $($r.Out)"
+  Assert (@(Launches).Count -eq 1 -and @(Launches)[0] -eq $omlFile) "person path: the launcher got [$((Launches) -join '|')] count $(@(Launches).Count) expected [$omlFile]"
+  Remove-Item Env:OML_ASK
+  # The approved gated call of oml mcp (OML_GATED_APPROVED=1) is a person's call too.
+  $env:OML_GATED_APPROVED = '1'
+  $r = Run 1 @('references', $omlFile)
+  Assert ($r.Exit -eq 2 -and $r.Out -match "did not open 'Reg'") "approved gated path: $($r.Out)"
+  Assert (@(Launches).Count -eq 2) "approved gated path: launches $(Launches)"
+  Remove-Item Env:OML_GATED_APPROVED
+  Write-Host 'ok   studio launch: a person (--ask) and an approved gated call launch, once per call'
+  # One launch at a time: while A waits for its module to open, B is refused and launches nothing.
+  $env:OML_ASK = '1'; $env:OML_STUDIO_OPEN_WAIT = '30'; $env:OML_STUDIO_PORT = "$($port + 1)"
+  $a = Start-Process -FilePath $Oml -ArgumentList 'publish', "`"$omlFile`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Tmp 'a.out') -RedirectStandardError (Join-Path $Tmp 'a.err')
+  try {
+    $deadline = (Get-Date).AddSeconds(60)
+    while (@(Launches).Count -lt 3 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Assert (@(Launches).Count -eq 3) "the first of two launches did not start: $(Launches)"
+    $r = Run 1 @('publish', $omlFile)
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'Another launch of Service Studio is starting') "a second launch while one is starting: $($r.Out)"
+    Assert (@(Launches).Count -eq 3) "the second launch started Service Studio too: $(Launches)"
+    $r = Run 1 @('references', $omlFile)
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'Another launch of Service Studio is starting') "references while a launch is starting: $($r.Out)"
+  } finally { if (-not $a.HasExited) { if (-not $a.WaitForExit(60000)) { Stop-Process -Id $a.Id -Force -ErrorAction SilentlyContinue } } }
+  Assert ($a.ExitCode -eq 2 -and (Get-Content -LiteralPath (Join-Path $Tmp 'a.out') -Raw) -match "did not open 'Reg' within 30 seconds") "the first launch ends with its own timeout: exit $($a.ExitCode)"
+  # The slot is free again once A has ended.
+  $env:OML_STUDIO_OPEN_WAIT = '2'
+  $r = Run 1 @('publish', $omlFile)
+  Assert ($r.Exit -eq 2 -and $r.Out -match "did not open 'Reg'" -and @(Launches).Count -eq 4) "the slot after the first launch ended: $($r.Out) $(Launches)"
+  Write-Host 'ok   studio launch: a second concurrent launch is refused and starts nothing; the slot is free when the first ends'
+  # oml studio start: refused for an agent before anything is looked up or started (a person path is not run here: it would start a Service Studio).
+  foreach ($n in 'OML_ASK', 'OML_GATED_APPROVED') { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+  $env:OML_SERVICE_STUDIO = Join-Path $Tmp 'no-studio-here'
+  $r = Run 1 @('studio', 'start')
+  Assert ($r.Exit -eq 2 -and $r.Out -match 'does not start Service Studio without a person' -and $r.Out -notmatch 'not found') "studio start without a person: $($r.Out)"
+  Write-Host 'ok   studio launch: oml studio start is refused for an agent'
+
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
 } finally {
   $env:OML_STUDIO_PORT = $savedPort
+  foreach ($n in $launchNames) { [Environment]::SetEnvironmentVariable($n, $launchSaved[$n]) }
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
   Remove-TestWorkFolder $Tmp

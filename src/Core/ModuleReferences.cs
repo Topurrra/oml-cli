@@ -190,7 +190,7 @@ static class ModuleReferences
         {
             var where = $"reference {module}.{name}";
             var hits = elementsOf.Where(e => Model.NameOf(e) == name).ToList();
-            if (hits.Count == 0) { problems.Add($"{where}: {file} references '{module}' without '{name}'. Only what it references can be copied: {string.Join(", ", elementsOf.Select(e => Model.NameOf(e)).Distinct().Take(40))}"); continue; }
+            if (hits.Count == 0) { problems.Add($"{where}: {file} references '{module}' without '{name}'. Only what it references can be copied: {string.Join(", ", elementsOf.Select(e => Model.NameOf(e)).Distinct())}"); continue; }
             if (hits.Count > 1) { problems.Add($"{where}: '{name}' names {hits.Count} elements of '{module}'; copy from the producer .oml instead"); continue; }
             var element = hits[0];
             if (consumer.References.SelectMany(Descendants).Any(e => Same(e, element))) { existing.Add(where); continue; }

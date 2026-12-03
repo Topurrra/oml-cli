@@ -50,6 +50,10 @@ foreach ($c in $cases) {
     $actual = [regex]::Replace($actual, $pat, '"<TMP>\terminal-rules.json"')
     $expected = [regex]::Replace($expected, $pat, '"<TMP>\terminal-rules.json"')
   }
+  if ($c.Name -in 'describe-missing', 'tree-missing') {
+    # The module's folder (find --in <it>) is a full path on this machine: compared as <FOLDER>.
+    $actual = [regex]::Replace($actual, '(oml find \S+ --in ).+?( searches every module in its folder)', '$1<FOLDER>$2')
+  }
   if ($actual -ne $expected) { throw "output changed vs 1.8.0: $($c.Name)`n--- got ---`n$actual`n--- want ---`n$expected" }
   Write-Host "ok   golden $($c.Name)"
 }

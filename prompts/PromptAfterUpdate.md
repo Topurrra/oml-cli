@@ -11,15 +11,42 @@ Copy everything below the line into your agent.
 oml was updated. Do not change any module in this session.
 
 1. Run `oml version`. Then find which oml versions this project already learned, in one `oml code` program:
-   `return sorted({r["text"].split(":")[0] for r in helpers.oml.read("memory", "list", "--kind", "fact", "--top", "200").get("records", []) if r.get("text", "").startswith("oml 2.")})`
-   (each saved note starts with `oml <version>:`).
+   `import re; return sorted({re.match(r"^(?:Note: )?(oml \d+\.\d+\.\d+):", r["text"]).group(1) for r in helpers.oml.read("memory", "list", "--kind", "fact", "--top", "200").get("records", []) if re.match(r"^(Note: )?oml \d+\.\d+\.\d+:", r.get("text", ""))})`
+   (each saved note starts with `oml <version>:`, or `Note: oml <version>:` in older records).
    Read only the sections below for newer versions, up to the installed one.
 2. For each new command in those sections, run its `--help` once.
+2b. If `oml agents status` shows stale agent files, tell me to run `oml skill refresh`. If it shows edited files, tell me
+   to run `oml agents install --force`. Do not run either yourself.
 3. Save each "Note" line of those sections twice, in one `oml code` program (write it in `.oml/code/oml-update.py`):
    - in the project's oml memory: `helpers.oml.write("memory", "add", "<note>", "--kind", "fact", "--tags", "oml-update,<version>")`
      for each note, where `<note>` is the text after "Note: " (it starts with `oml <version>:`);
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
+
+## 2.4.0
+
+- Note: oml 2.4.0: `oml afk plan`, `idea`, `verify`, `report` run the end-of-session improvements into .afk/<date>/; the
+  afk skill uses them. Install commands are shown in the report, never run.
+- Note: oml 2.4.0: `oml upskill collect` counts costly patterns in what you typed to coding agents on this project, with
+  redacted examples. It reads agent history only when asked; `commands.upskill` off refuses it.
+- Note: oml 2.4.0: the specialist agents are oml-data, oml-logic, oml-ui and oml-review. They are installed with
+  `oml agents install --agent <harness>`. The conductor guide is skill/architect.md. One agent does a task by default;
+  split only for 2 or more disjoint lanes of 4 or more elements each.
+- Note: oml 2.4.0: end each task with `oml memory add "<what, staged path, what is left>" --kind log --tags task`, so
+  the next session can use prompts/ContinuePrompt.md.
+- Note: oml 2.4.0: `oml map impact <A> <B>`, `--change <review.json>` or `--html <file>` gives the plain impact report
+  for people (verdict, what to test, who is affected). One element alone still gives the JSON for agents.
+- Note: oml 2.4.0: `oml watch` downloads what the team changed since the last run and reviews it; `oml studio uses`,
+  `api`, `changes`, `layout`, `check` and `status` are new oml studio verbs.
+- Note: oml 2.4.0: `oml.read` refuses a command that writes a file (architecture without --publish-order, --out, --html,
+  --md and the like). Call `oml.write` with the same args.
+- Note: oml 2.4.0: `oml find <Name>` with no module searches the project's modules; an unknown option names the closest
+  real one.
+- Note: oml 2.4.0: oml never opens or starts Service Studio from an agent's call: publish or references with a .oml file
+  and studio start refuse; open the file in Service Studio yourself, then use the module name.
+- Note: oml 2.4.0: `.oml/codemode.json` can only tighten approval while `code.requireTerminal` is on.
+- Note: oml 2.4.0: an unhandled crash ends oml with one JSON line and never starts Service Studio's crash handler.
+- Note: oml 2.4.0: `oml check --by-rule` prints title, fix and category once per rule; without it findings are as before.
 
 ## 2.2.2
 

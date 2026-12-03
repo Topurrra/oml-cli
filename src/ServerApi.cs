@@ -425,7 +425,7 @@ static partial class ServerApi
         {
             var option = args[i++];
             // check takes --app more than once (several applications); every other option once.
-            if (!allowed.Contains(option) || options.ContainsKey(option) && !(verb == "check" && option == "--app")) throw new ServerError($"Unknown or repeated option {option}. " + Usage);
+            if (!allowed.Contains(option) || options.ContainsKey(option) && !(verb == "check" && option == "--app")) throw new ServerError($"Unknown or repeated option {option}.{(allowed.Contains(option) ? "" : CliUsage.ClosestIn(allowed, option) is { } near ? $" Did you mean {near}?" : $" {verb} takes {(allowed.Length == 0 ? "no option" : string.Join(", ", allowed))}.")} " + Usage);
             if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) throw new ServerError($"{option} needs a value. " + Usage);
             (options.TryGetValue(option, out var list) ? list : options[option] = []).Add(args[i++]);
         }
@@ -467,7 +467,7 @@ static partial class ServerApi
         // The three settings, before any request and before the command's own input checks.
         public void Settings()
         {
-            Host = ProjectConfig.ServerHost(ProjectConfig.Load(null)) is { Length: > 0 } host ? host : null;
+            Host = ProjectConfig.ServerHostHere() is { Length: > 0 } host ? host : null;
             User = Variable("OML_SERVER_USER");
             var missing = new[] { ("OML_SERVER_HOST", Host), ("OML_SERVER_USER", User), ("OML_SERVER_PASSWORD", Password) }
                 .Where(p => string.IsNullOrWhiteSpace(p.Item2)).Select(p => p.Item1).ToArray();

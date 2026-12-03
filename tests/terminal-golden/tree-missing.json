@@ -1,1 +1,1 @@
-{"error":"no element 'Fake' in path 'Fake'"}
+{"error":"no element 'Fake' in path 'Fake'. No close name in Reg or its references: oml find Fake --in <FOLDER> searches every module in its folder, oml inspect <module.oml> lists this one's elements"}

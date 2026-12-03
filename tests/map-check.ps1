@@ -49,6 +49,40 @@ try {
     Require ($LASTEXITCODE -eq 0 -and @($br.applications.modules).Count -eq 2 -and @($br.data.'CrmCore.Customer'.writtenBy) -like 'CrmCore/SyncCustomer*' -and @($br.consumedApis) -like 'CrmIS.CrmApi.GetClient GET /customers/{Id} <- CrmIS/GetClientInfo*' -and @($br.entryPoints.processes) -contains 'CrmCore.CustomerCredits (launched on Customer Create)') "brief on the fixture: $($br | ConvertTo-Json -Compress -Depth 6)"
     Write-Host 'ok   map brief on the fixture map: modules, data, consumed APIs, processes'
 
+    # 2b. Calls that are not call nodes. A public function used in an If's condition (CheckVip: IsVip(Id)) is a caller,
+    # said as a function use, and not unusedPublic; a JavaScript node's $actions (Refresh: SyncNow, Notify; the one in a
+    # comment left out) are callers too, impact follows them, and oml flow names them in the node's detail.
+    $u = Json map uses CrmIS.IsVip
+    Require (@($u.calledBy).Count -eq 1 -and $u.calledBy[0].flow -eq 'CrmCore/CheckVip' -and $u.calledBy[0].node -eq 'VipCheck' -and $u.calledBy[0].use -like 'function*VipCheck*') "uses of a function in an expression: $($u | ConvertTo-Json -Compress -Depth 6)"
+    Require (@(Json map uses GetClientInfo).calledBy[0].PSObject.Properties.Name -notcontains 'use') 'a call node has no use field'
+    # CrmCore.SyncNow is public and called by nothing: the $actions.SyncNow calls run the screens' own SyncNow actions.
+    Require ((@($br.notice.unusedPublic) -join ',') -eq 'CrmCore.SyncNow,CrmIS.NeverUsed' -and @($br.entryPoints.publicActions) -contains 'CrmIS.IsVip <- 1 call(s) from CrmCore') "brief unusedPublic and publicActions count function uses: $($br.notice | ConvertTo-Json -Compress -Depth 4) | $($br.entryPoints.publicActions -join ' | ')"
+    $u = Json map uses SyncNow
+    Require (@($u.calledBy | Where-Object { $_.flow -eq 'CrmCore/MainFlow/CustomerSync/Refresh' -and $_.node -eq 'Go' -and $_.use -like 'javascript*$actions.SyncNow*' }).Count -eq 1) "uses of a screen action through `$actions: $($u | ConvertTo-Json -Compress -Depth 6)"
+    Require (@((Json map uses CrmCore.Notify).calledBy | ForEach-Object flow) -contains 'CrmCore/MainFlow/CustomerSync/Refresh') 'uses of a module client action through $actions["Notify"]'
+    Require (-not (Json map uses Old).calledBy) 'a $actions name in a comment line is not a use'
+    $i = Json map impact SyncCustomer
+    Require (@($i.affected | Where-Object { $_.flow -eq 'CrmCore/MainFlow/CustomerSync/Refresh' -and $_.depth -eq 2 }).Count -eq 1) "impact through `$actions: $($i.affected | ConvertTo-Json -Compress)"
+    $g = Json flow (Join-Path $in 'CrmCore.oml') MainFlow/CustomerSync/Refresh
+    Require (($g.nodes | Where-Object id -eq 'Go').detail -eq 'javascript: uses $actions.SyncNow, $actions.Notify') "flow names a JavaScript node's `$actions: $($g | ConvertTo-Json -Compress -Depth 6)"
+    Require (-not ((Json flow (Join-Path $in 'CrmCore.oml') Notify).nodes | Where-Object id -eq 'Log').detail) 'a JavaScript node without $actions has no detail, as before'
+    # Screen actions repeat names: CustomerList/Kick calls its own SyncNow through $actions, not CustomerSync's, so impact
+    # of SyncCustomer never reaches it; uses says which SyncNow each caller runs, and a path asks for one.
+    # The $actions names follow the platform's check (apply refuses an unknown one, so this fixture saves only when oml
+    # agrees with it): a name in a string (Ghost) is a use, since deleting it breaks the module; one in /* */ or in a line
+    # that is only a comment (Old) is not; a /* inside a string opens no comment (Notify); the quote in /it's/ opens a
+    # string to the end for the platform, so the comment line after it (Total) is a use.
+    Require (-not @($i.affected | Where-Object { $_.flow -like '*CustomerList*' })) "impact follows a same-named screen action of another screen: $($i.affected | ConvertTo-Json -Compress)"
+    $u = Json map uses SyncNow
+    Require ((@($u.calledBy | Where-Object node -eq 'Go').calls -eq 'CrmCore/MainFlow/CustomerSync/SyncNow') -and (@($u.calledBy | Where-Object node -eq 'K').calls -eq 'CrmCore/MainFlow/CustomerList/SyncNow')) "uses names the screen action each caller runs: $($u | ConvertTo-Json -Compress -Depth 6)"
+    $u = Json map uses CrmCore.MainFlow/CustomerList/SyncNow
+    Require ((@($u.calledBy | ForEach-Object flow) -join ',') -eq 'CrmCore/MainFlow/CustomerList/Kick') "uses by path: $($u | ConvertTo-Json -Compress -Depth 6)"
+    Require ((@((Json map uses Ghost).calledBy | ForEach-Object flow) -join ',') -eq 'CrmCore/MainFlow/CustomerList/Kick') 'a $actions name in a string is a use'
+    Require (@((Json map uses CrmCore.Notify).calledBy | ForEach-Object flow) -contains 'CrmCore/MainFlow/CustomerList/Kick') 'a /* in a string opens no comment'
+    $g = Json flow (Join-Path $in 'CrmCore.oml') MainFlow/CustomerList/Kick
+    Require (($g.nodes | Where-Object id -eq 'K').detail -eq 'javascript: uses $actions.SyncNow, $actions.Ghost, $actions.Notify, $actions.Total') "flow detail follows the platform's check: $($g | ConvertTo-Json -Compress -Depth 6)"
+    Write-Host 'ok   map: functions in expressions and JavaScript $actions are calls (uses, brief, impact); oml flow names the $actions'
+
     # 3. Data lineage: the API output saved in the entity, through the wrapper; the entity feeds the next API.
     $d = Json map data Customer
     Require ($d.writtenBy[0].flow -eq 'CrmCore/SyncCustomer' -and $d.readBy -contains 'CrmCore/LoadCredits' -and $d.launches[0].process -eq 'CustomerCredits') "data: $($d | ConvertTo-Json -Compress -Depth 6)"
@@ -132,6 +166,16 @@ try {
     $doc = Get-Content $cached.FullName -Raw | ConvertFrom-Json; $doc.schema = '1'; $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $cached.FullName
     $b = Json map build crm
     Require ($b.read -eq 1 -and $b.reused -eq 1) "rebuild after an old schema: $($b | ConvertTo-Json -Compress)"
+    # Schema 2 (before function and $actions calls): every query says to rebuild, never answers as if complete.
+    $doc = Get-Content $cached.FullName -Raw | ConvertFrom-Json; $doc.schema = '2'; $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $cached.FullName
+    Require ((Json map uses IsVip).stale -like '*1 input file(s) were read by an older oml*Run: oml map build crm') 'a schema 2 map is called stale'
+    $b = Json map build crm
+    Require ($b.read -eq 1 -and $b.reused -eq 1 -and -not (Json map overview).stale) "rebuild after schema 2: $($b | ConvertTo-Json -Compress)"
+    # Schema 3 (calls to screen actions without their path): called stale, and the rebuild reads it again.
+    $doc = Get-Content $cached.FullName -Raw | ConvertFrom-Json; $doc.schema = '3'; $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $cached.FullName
+    Require ((Json map uses IsVip).stale -like '*1 input file(s) were read by an older oml*Run: oml map build crm') 'a schema 3 map is called stale'
+    $b = Json map build crm
+    Require ($b.read -eq 1 -and $b.reused -eq 1 -and -not (Json map overview).stale) "rebuild after schema 3: $($b | ConvertTo-Json -Compress)"
     (Get-Item (Join-Path $in 'CrmCore.oml')).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(1)
     Require ((Json map overview).stale -like '*1 input file(s) changed*') 'stale after a change'
     # Only the write time changed (same bytes: a folder made again, a copy): the rebuild reuses the file and takes its
@@ -154,7 +198,7 @@ try {
   function Doc($file, $module, $layer, $kind, $fact) {
     Set-Content $file 'not a module' -NoNewline
     $fi = Get-Item $file
-    @{ schema = '2'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
+    @{ schema = '4'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
        modules = @(@{ name = $module; application = 'Shop App'; external = $false; layer = $layer; kind = $kind; counts = @{ entities = @($fact.entities).Count } })
        facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path $env:OML_MAPS "shop\sources\$module.json")
   }
@@ -174,7 +218,14 @@ try {
     flows = @(
       (Flow 'MainFlow/Home/OnClick' 'ClientAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
       (Flow 'MainFlow/Home/Pay' 'ClientAction' @(@{ type = 'rest'; node = 'P'; module = 'Web'; api = 'Pay'; target = 'Charge' })),
-      (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' }))) }
+      (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
+      # A module client action Refresh and the Cart screen's own Refresh and Load (OnReady calls those two, by path);
+      # the Basket screen calls the module's Refresh.
+      (Flow 'Refresh' 'ClientAction'),
+      (Flow 'MainFlow/Cart/Refresh' 'ScreenAction'),
+      (Flow 'MainFlow/Cart/Load' 'ScreenAction'),
+      (Flow 'MainFlow/Cart/OnReady' 'ScreenAction' @(@{ type = 'action'; node = 'R'; module = 'Web'; target = 'Refresh'; path = 'MainFlow/Cart/Refresh' }, @{ type = 'action'; node = 'L'; module = 'Web'; target = 'Load'; path = 'MainFlow/Cart/Load' })),
+      (Flow 'MainFlow/Basket/Go' 'ScreenAction' @(@{ type = 'action'; node = 'G'; module = 'Web'; target = 'Refresh' }))) }
   # A module with 60 entities (nothing reads or writes them) and 30 timers: brief lists every one, no cut, no 'N more'.
   Doc (Join-Path $bw 'Big.oml') 'Big' 'Core' 'Service' @{ name = 'Big'; application = 'Shop App'; structures = @(); restConsumed = @(); restExposed = @(); processes = @()
     entities = @(1..60 | ForEach-Object { @{ name = "Ent$_" } })
@@ -197,6 +248,19 @@ try {
     Require ($LASTEXITCODE -eq 0 -and @($w.applications[0].modules).Count -eq 1 -and -not $w.entryPoints.restExposed -and -not $w.data.'Shop.Order' -and @($w.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web' -and @($w.next) -contains 'oml check Web.oml') "brief --module: $($w | ConvertTo-Json -Compress -Depth 8)"
     $x = Json map brief --module Nope --project shop
     Require ($LASTEXITCODE -eq 1 -and $x.error -like "No module named 'Nope'*Shop, Web*") "brief unknown module: $($x | ConvertTo-Json -Compress)"
+    # map impact Web.Refresh (a module client action) follows calls to it only, never the Cart screen's own Refresh;
+    # the impact report from a names file too. The screen action by its path, and Load (only a screen action has that
+    # name), still find OnReady.
+    $i = Json map impact Web.Refresh --project shop
+    Require ($LASTEXITCODE -eq 0 -and (@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Basket/Go') "impact of a module action next to a same-named screen action: $($i | ConvertTo-Json -Compress -Depth 6)"
+    Set-Content (Join-Path $bw 'names.txt') 'Web.Refresh'
+    $r = Json map impact --change (Join-Path $bw 'names.txt') --project shop
+    $show = $r | ConvertTo-Json -Compress -Depth 12
+    Require ($LASTEXITCODE -eq 0 -and $show -match 'Basket/Go' -and $show -notmatch 'Cart/OnReady') "impact report of a module action next to a same-named screen action: $show"
+    $i = Json map impact Web.MainFlow/Cart/Refresh --project shop
+    Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a screen action by its path: $($i | ConvertTo-Json -Compress -Depth 6)"
+    $i = Json map impact Web.Load --project shop
+    Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a name only a screen action has: $($i | ConvertTo-Json -Compress -Depth 6)"
     # map api on an EXPOSED method answers with the module, the flow that implements it and what it calls.
     $a = Json map api orders --project shop
     Require ($LASTEXITCODE -eq 1 -and $a.error -like "'orders' is a REST API exposed by Shop*orders.Get*") "api exposed API name: $($a | ConvertTo-Json -Compress)"

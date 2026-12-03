@@ -34,7 +34,7 @@ static class QaScript
             if (!m.length) m = [...document.body.querySelectorAll('*')].filter(e => !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(e.tagName) && txt(e).toLowerCase().includes(l) && vis(e));
             return m.filter(e => !m.some(o => o !== e && e.contains(o)));
           };
-          const desc = e => ({ tag: e.tagName.toLowerCase(), id: e.id || undefined, text: txt(e).slice(0, 60) || undefined });
+          const desc = e => ({ tag: e.tagName.toLowerCase(), id: e.id || undefined, text: txt(e) || undefined });
           const field = e => {
             if (!e) return e;
             if (e.tagName === 'LABEL') return e.control || e.querySelector(FIELDS);
@@ -90,7 +90,7 @@ static class QaScript
               for (const k of PROPS) { const v = s.getPropertyValue(k); if (v && v !== 'none' && v !== 'normal' && v !== 'auto' && v !== '0px' && v !== 'rgba(0, 0, 0, 0)' && v !== 'static' && v !== 'visible') computed[k] = v; }
               const px = k => Math.round(parseFloat(s.getPropertyValue(k)) || 0);
               return {
-                ...pathOf(e), tag: e.tagName.toLowerCase(), id: e.id || undefined, classes: [...e.classList], text: txt(e).slice(0, 80) || undefined,
+                ...pathOf(e), tag: e.tagName.toLowerCase(), id: e.id || undefined, classes: [...e.classList], text: txt(e) || undefined,
                 box: { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height),
                   margin: [px('margin-top'), px('margin-right'), px('margin-bottom'), px('margin-left')].join(' '),
                   padding: [px('padding-top'), px('padding-right'), px('padding-bottom'), px('padding-left')].join(' '),
@@ -120,7 +120,7 @@ static class QaScript
                 if (!n || !vis(e) || /^(reactContainer|transitionContainer)$/.test(n) || e.tagName === 'SCRIPT' || e.tagName === 'LINK') continue;
                 const p = pathOf(e).path, key = seen.has(p) ? p + '#' + [...seen.keys()].filter(k => k === p || k.startsWith(p + '#')).length : p;
                 const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-                seen.set(key, { box: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)], text: txt(e).slice(0, 80),
+                seen.set(key, { box: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)], text: txt(e),
                   style: { color: s.color, background: s.backgroundColor, font: s.fontSize + ' ' + s.fontWeight, display: s.display } });
               }
               return { url: location.href, viewport: { w: innerWidth, h: innerHeight }, body: document.body.className, widgets: Object.fromEntries(seen) };
@@ -135,7 +135,7 @@ static class QaScript
               if (wantField) m = m.map(field).filter(Boolean);
               const shown = m.filter(vis), pool = shown.length ? shown : m;
               if (!pool.length) return { found: 0, how };
-              if (pool.length > 1 && nth == null) return { found: pool.length, how, ambiguous: pool.slice(0, 5).map(desc) };
+              if (pool.length > 1 && nth == null) return { found: pool.length, how, ambiguous: pool.map(desc) };
               const e = pool[nth ?? 0];
               if (!e) return { found: pool.length, how, error: `#${nth} is out of range: ${pool.length} match` };
               e.scrollIntoView({ block: 'center', inline: 'center' });
@@ -159,7 +159,7 @@ static class QaScript
               if (!e || e.tagName !== 'SELECT') return { error: 'not a dropdown (select)' };
               const o = [...e.options].find(o => o.text.trim() === option || o.value === option)
                 || [...e.options].find(o => o.text.trim().toLowerCase().includes(option.toLowerCase()));
-              if (!o) return { error: 'no option ' + JSON.stringify(option), options: [...e.options].map(o => o.text.trim()).slice(0, 20) };
+              if (!o) return { error: 'no option ' + JSON.stringify(option), options: [...e.options].map(o => o.text.trim()) };
               e.value = o.value;
               e.dispatchEvent(new Event('input', { bubbles: true }));
               e.dispatchEvent(new Event('change', { bubbles: true }));
@@ -190,7 +190,7 @@ static class QaScript
             recordAt(el) {
               const e = el && el.closest && el.closest(CLICKABLE + ',' + FIELDS);
               if (!e || !target(e)) return null;
-              return { target: target(e), text: txt(e).slice(0, 50) || undefined, tag: e.tagName === 'A' ? 'a' : e.matches(FIELDS) ? 'field' : 'button', field: e.matches(FIELDS), inputs: this.summary().inputs };
+              return { target: target(e), text: txt(e) || undefined, tag: e.tagName === 'A' ? 'a' : e.matches(FIELDS) ? 'field' : 'button', field: e.matches(FIELDS), inputs: this.summary().inputs };
             },
             boxes() {
               const items = [...document.querySelectorAll(CLICKABLE + ',' + FIELDS)].filter(vis)
@@ -202,7 +202,7 @@ static class QaScript
             summary() {
               const actions = [...document.querySelectorAll(CLICKABLE)].filter(vis)
                 .filter((e, _, all) => !all.some(o => o !== e && o.contains(e) && o.matches('a,button')))
-                .map(e => ({ target: target(e), text: txt(e).slice(0, 50) || undefined, href: e.tagName === 'A' && e.getAttribute('href') && !e.getAttribute('href').startsWith('#') ? e.href : undefined, disabled: e.disabled || undefined }))
+                .map(e => ({ target: target(e), text: txt(e) || undefined, href: e.tagName === 'A' && e.getAttribute('href') && !e.getAttribute('href').startsWith('#') ? e.href : undefined, disabled: e.disabled || undefined }))
                 .filter(a => a.target);
               const inputs = [...document.querySelectorAll(FIELDS)].filter(vis).map(e => ({
                 target: target(e), type: e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' : e.type || 'text',
@@ -212,12 +212,12 @@ static class QaScript
               const tables = [...document.querySelectorAll('table')].filter(vis).map(t => {
                 const rows = [...t.querySelectorAll('tbody tr')];
                 return { target: target(t), columns: [...t.querySelectorAll('thead th, thead td')].map(txt), rows: rows.length,
-                  sample: rows.slice(0, ROWS).map(tr => [...tr.cells].map(c => txt(c).slice(0, 40))) };
+                  sample: rows.slice(0, ROWS).map(tr => [...tr.cells].map(c => txt(c))) };
               });
               const used = new Set([...actions, ...inputs, ...tables].map(x => x.target));
               const widgets = [...new Set([...document.querySelectorAll('[id]')].filter(e => vis(e) && e.tagName !== 'LINK' && e.tagName !== 'SCRIPT')
-                .map(e => name(e.id)).filter(n => n && !used.has(n) && !/^(reactContainer|transitionContainer)$/.test(n)))].slice(0, 60);
-              const headings = [...document.querySelectorAll('h1,h2,h3,.heading1,.heading2,.heading3')].filter(vis).map(txt).filter(Boolean).slice(0, 15);
+                .map(e => name(e.id)).filter(n => n && !used.has(n) && !/^(reactContainer|transitionContainer)$/.test(n)))];
+              const headings = [...document.querySelectorAll('h1,h2,h3,.heading1,.heading2,.heading3')].filter(vis).map(txt).filter(Boolean);
               return { title: document.title, headings, feedback: this.feedback(), invalid: this.invalid(), actions, inputs, tables, widgets };
             },
           };

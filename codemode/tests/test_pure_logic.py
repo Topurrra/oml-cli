@@ -892,6 +892,139 @@ class CommandTools(unittest.TestCase):
         self.assertTrue(legacy.startswith("caf") and legacy.endswith("\n") and "\r" not in legacy)
         self.assertEqual(decode_output(b""), "")
 
+    def test_P29_commands_array_items_and_per_tool_serial(self):
+        from pathlib import Path as _Path
+        from codemode_runtime.connectors.commands import CommandsConnector
+
+        valid = {
+            "type": "commands",
+            "tools": {
+                "run_ids": {
+                    "command": ["prog", "{ids}"],
+                    "params": {
+                        "ids": {"type": "array", "items": {"type": "integer", "enum": [1, 2, 3]}, "default": [1, 2]},
+                    },
+                    "serial": True,
+                }
+            },
+        }
+        validate_spec("ci", valid)
+        check_args("ci.run_ids", valid["tools"]["run_ids"], {"ids": [1, 3]})
+        for bad_args in ({"ids": ["1"]}, {"ids": [True]}, {"ids": [4]}):
+            with self.assertRaises(ToolFailure):
+                check_args("ci.run_ids", valid["tools"]["run_ids"], bad_args)
+
+        for bad_spec in (
+            self.spec(params={"x": {"type": "string", "items": {"type": "string"}}}),
+            self.spec(params={"x": {"type": "array", "items": {"type": "object"}}}),
+            self.spec(params={"x": {"type": "array", "items": {"type": "integer", "enum": []}}}),
+            self.spec(params={"x": {"type": "array", "items": {"type": "integer"}, "default": ["bad"]}}),
+            self.spec(serial="yes"),
+        ):
+            with self.assertRaises(ConfigError, msg=repr(bad_spec)):
+                validate_spec("ci", bad_spec)
+
+        listed = CommandsConnector("ci", valid, _Path(".")).list_tools()
+        self.assertEqual(listed[0]["inputSchema"]["properties"]["ids"]["items"], {"type": "integer", "enum": [1, 2, 3]})
+
+    def test_P31_P32_P34_config_limits_examples_and_mcp_direct(self):
+        cfg0 = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "limits": {"max_result_chars": 0}}, "test")
+        self.assertEqual(cfg0.limits["max_result_chars"], 0)
+        cfg_cut = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "limits": {"max_result_chars": -1}}, "test")
+        self.assertEqual(cfg_cut.limits["max_result_chars"], -1)
+        with self.assertRaises(ConfigError):
+            config_from_dict({"connectors": {"demo": {"type": "demo"}}, "limits": {"max_result_chars": -2}}, "test")
+
+        # Tool examples validated at config load and preserved in list_tools().
+        from pathlib import Path as _Path
+        from codemode_runtime.connectors.commands import CommandsConnector
+        ex_spec = {
+            "type": "commands",
+            "tools": {
+                "build": {
+                    "command": ["cmake", "--preset", "{preset}"],
+                    "params": {"preset": {"type": "string"}},
+                    "examples": [{"preset": "release"}],
+                }
+            },
+        }
+        validate_spec("ci", ex_spec)
+        self.assertEqual(CommandsConnector("ci", ex_spec, _Path(".")).list_tools()[0]["examples"], [{"preset": "release"}])
+        for bad_ex in (
+            self.spec(examples=[]),
+            self.spec(examples=["not-a-dict"]),
+            self.spec(command=["p", "{a}"], params={"a": {"type": "integer"}}, examples=[{"a": "not-an-int"}]),
+        ):
+            with self.assertRaises(ConfigError):
+                validate_spec("ci", bad_ex)
+
+        # mcp.expose_direct config validation.
+        cfg_mcp = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "mcp": {"expose_direct": ["demo.list_*"]}}, "test")
+        self.assertEqual(cfg_mcp.mcp_expose_direct, ["demo.list_*"])
+        for bad_mcp in ("yes", {"bad": []}, {"expose_direct": [123]}, {"expose_direct": ["approve"]}, {"expose_direct": ["execute"]}):
+            with self.assertRaises(ConfigError):
+                config_from_dict({"connectors": {"demo": {"type": "demo"}}, "mcp": bad_mcp}, "test")
+
+    def test_P35_P36_P37_cache_args_warm_pool_and_columnarize(self):
+        from codemode_runtime.catalog import _sanitize_args_example
+        from codemode_runtime.connectors import REDACTED
+        from codemode_runtime.truncate import columnarize
+
+        sanitized = _sanitize_args_example(
+            {
+                "query": "abc",
+                "api_key": "plainval",
+                "other": "sk-1234567890abcdef",
+                "explicit": "hidden-token-value",
+                "long_str": "z" * 120,
+                "items": [1, 2, 3, 4],
+            },
+            ["hidden-token-value"],
+        )
+        assert sanitized is not None
+        self.assertEqual(sanitized["query"], "str[3]")
+        self.assertEqual(sanitized["api_key"], REDACTED)
+        self.assertEqual(sanitized["other"], REDACTED)
+        self.assertEqual(sanitized["explicit"], REDACTED)
+        self.assertEqual(sanitized["items"], ["int", "int"])
+        self.assertEqual(sanitized["long_str"], "str[120]")
+
+        for sz in (1, 2, 8):
+            c = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "executor": {"warm_pool_size": sz}}, "test")
+            self.assertEqual(c.executor_warm_pool_size, sz)
+        for bad_sz in (0, -1, 9, True, "2"):
+            with self.assertRaises(ConfigError):
+                config_from_dict({"connectors": {"demo": {"type": "demo"}}, "executor": {"warm_pool_size": bad_sz}}, "test")
+
+        c_comp = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "compact_results": True}, "test")
+        self.assertIs(c_comp.compact_results, True)
+        with self.assertRaises(ConfigError):
+            config_from_dict({"connectors": {"demo": {"type": "demo"}}, "compact_results": "yes"}, "test")
+
+        rows = [{"id": i, "title": "Note %d" % i, "status": "open"} for i in range(5)]
+        col, changed = columnarize(rows)
+        self.assertTrue(changed)
+        self.assertEqual([dict(zip(col["$cols"], r)) for r in col["$rows"]], rows)
+        wrapped, w_changed = columnarize({"meta": 1, "items": rows})
+        self.assertTrue(w_changed)
+        self.assertEqual(wrapped["meta"], 1)
+        self.assertEqual(wrapped["items"], col)
+        short_out, short_changed = columnarize([{"a": 1, "b": 2}])
+        self.assertFalse(short_changed)
+        self.assertEqual(short_out, [{"a": 1, "b": 2}])
+
+    def test_P38_describe_many_truncation_notice(self):
+        from codemode_runtime.catalog import Catalog, MAX_SEARCH_RESULTS
+        from codemode_runtime.policy import Policy
+
+        cat = Catalog({}, Policy(), lambda: [])
+        many = cat.describe_many(["missing.%d" % i for i in range(MAX_SEARCH_RESULTS + 5)])
+        self.assertEqual(many.get("_truncated"), {
+            "shown": MAX_SEARCH_RESULTS,
+            "total": MAX_SEARCH_RESULTS + 5,
+            "omitted": 5,
+        })
+
 
 class HttpApiTools(unittest.TestCase):
     BASE = "https://api.example.com/v1"
@@ -1947,6 +2080,166 @@ class CopiesAndSerialTools(unittest.TestCase):
         except ConfigError as error:
             self.assertIn("1 to 8", error.message)
             self.assertIn("memory", error.hint)
+
+
+class SpeedAndTokenEfficiencyPure(unittest.TestCase):
+    def test_camel_case_and_param_token_search(self):
+        from codemode_runtime.catalog import _param_tokens, _tokens, Catalog
+        from codemode_runtime.connectors import Connector
+        from codemode_runtime.policy import Policy
+
+        self.assertEqual(_tokens("listOpenIssues"), ["list", "open", "issues"])
+        self.assertEqual(_tokens("getHTTPResponseCode"), ["get", "http", "response", "code"])
+        schema = {"type": "object", "properties": {"assigneeId": {"type": "string"}, "milestoneName": {"type": "string"}}}
+        self.assertIn("assignee", _param_tokens(schema))
+        self.assertIn("milestone", _param_tokens(schema))
+
+        class _Stub(Connector):
+            def list_tools(self):
+                return [
+                    {"name": "listOpenIssues", "description": "Fetch backlog items", "inputSchema": schema},
+                    {"name": "pingHealth", "description": "Health check", "inputSchema": {"type": "object", "properties": {}}},
+                ]
+
+            def call(self, tool, args, ctx):
+                return None
+
+        cat = Catalog({"api": _Stub()}, Policy(default="allow"), lambda: [])
+        hits = cat.search("open issues")
+        self.assertEqual([h["path"] for h in hits], ["api.listOpenIssues"])
+        param_hits = cat.search("milestone")
+        self.assertEqual([h["path"] for h in param_hits], ["api.listOpenIssues"])
+
+    def test_validate_args_mismatch_and_suggestions(self):
+        from codemode_runtime.schema_sig import validate_args
+
+        schema = {
+            "type": "object",
+            "required": ["id", "count"],
+            "additionalProperties": False,
+            "properties": {
+                "id": {"type": "string"},
+                "count": {"type": "integer"},
+                "flag": {"type": "boolean"},
+            },
+        }
+        self.assertIsNone(validate_args({"id": "abc", "count": 3, "flag": True}, schema))
+        msg = validate_args({"id": "abc", "cont": "3", "count": True}, schema)
+        assert msg is not None
+        self.assertIn("unexpected arg(s)", msg)
+        self.assertIn("'cont'", msg)
+        self.assertIn("count expected integer, got bool", msg)
+        missing_msg = validate_args({}, schema)
+        assert missing_msg is not None
+        self.assertIn("missing required: id, count", missing_msg)
+
+    def test_structure_aware_budget_result(self):
+        items = [{"id": i, "text": "row-%03d" % i} for i in range(40)]
+        shown, truncated, total = budget_result(items, 140)
+        self.assertTrue(truncated)
+        self.assertGreater(total, 140)
+        self.assertIsInstance(shown, str)
+        self.assertIn("of 40 items shown", shown)
+        self.assertTrue(shown.startswith('[{"id": 0'))
+
+        big_dict = {"small": 1, "huge": "x" * 500, "other": 2}
+        shown_d, trunc_d, _ = budget_result(big_dict, 150)
+        self.assertTrue(trunc_d)
+        self.assertIn('"$shape": "str[500]"', shown_d)
+        self.assertIn("keys shown", shown_d)
+
+    def test_sandbox_helpers_pick_table_diff(self):
+        from codemode_runtime.sandbox_runner import diff, pick, table
+
+        rows = [{"id": 1, "name": "a", "secret": "x"}, {"id": 2, "name": "b", "secret": "y"}]
+        self.assertEqual(pick(rows, ["id", "name"]), [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}])
+        self.assertEqual(pick({"a": 1, "b": 2}, "b"), {"b": 2})
+
+        compact = table(rows, cols=["id", "name"])
+        self.assertEqual(compact, {"cols": ["id", "name"], "rows": [[1, "a"], [2, "b"]]})
+        self.assertEqual(table(rows, cols=["id", "name"], format="tsv"), "id\tname\n1\ta\n2\tb")
+        self.assertIn("| id | name |", table(rows, cols=["id", "name"], format="markdown"))
+
+        d = diff({"a": 1, "b": [1, 2]}, {"a": 1, "b": [1, 3], "c": 4})
+        self.assertEqual(d.total, 2)
+        self.assertEqual(d[0], {"path": "b.1", "before": 2, "after": 3})
+        self.assertEqual(d[1], {"path": "c", "added": 4})
+        txt_diff = diff("line1\nline2", "line1\nline3")
+        self.assertGreater(txt_diff.total, 0)
+        self.assertTrue(any("+line3" in line for line in txt_diff))
+
+    def test_execution_view_apply_equivalence(self):
+        from codemode_runtime.records import ExecutionView
+
+        entries = [
+            {"type": "start", "id": "ex_1", "session": "default", "agent": "a", "ts": "2026-01-01T00:00:00Z"},
+            {"type": "pass_start", "pass": 1, "pid": 123, "ts": "2026-01-01T00:00:00Z"},
+            {"type": "call", "seq": 1, "kind": "tool", "name": "demo.list_notes", "state": "pending", "ts": "2026-01-01T00:00:01Z"},
+            {"type": "pass_end", "pass": 1, "status": "paused", "ts": "2026-01-01T00:00:01Z"},
+            {"type": "approval", "seqs": [1], "by": "human", "standing": ["demo.list_notes"], "ts": "2026-01-01T00:00:02Z"},
+            {"type": "pass_start", "pass": 2, "pid": 123, "ts": "2026-01-01T00:00:03Z"},
+            {"type": "call", "seq": 1, "kind": "tool", "name": "demo.list_notes", "state": "applied", "result": [], "ts": "2026-01-01T00:00:03Z"},
+            {"type": "pass_end", "pass": 2, "status": "completed", "ts": "2026-01-01T00:00:04Z"},
+            {"type": "end", "status": "completed", "result": 0, "ts": "2026-01-01T00:00:04Z"},
+        ]
+        batch = ExecutionView(entries)
+        inc = ExecutionView([])
+        for entry in entries:
+            inc.apply(entry)
+        self.assertEqual(inc.status, batch.status)
+        self.assertEqual(inc.passes, batch.passes)
+        self.assertEqual(inc.paused_at, batch.paused_at)
+        self.assertEqual(inc.approved, batch.approved)
+        self.assertEqual(inc.calls, batch.calls)
+        self.assertEqual(inc.summary(), batch.summary())
+
+    def test_http_pool_reuses_connections_and_blocks_redirects(self):
+        import http.server
+        import threading
+        import urllib.error
+        from codemode_runtime.connectors.http_pool import HttpConnectionPool
+
+        connections = []
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                connections.append(self.connection.fileno())
+                if self.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "http://evil.example/steal")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        pool = HttpConnectionPool()
+        try:
+            url = "http://127.0.0.1:%d/ok" % server.server_address[1]
+            for _ in range(3):
+                with pool.open("GET", url, {}, None, 5.0) as resp:
+                    self.assertEqual(resp.read(), b'{"ok":true}')
+            # All 3 sequential requests reused the exact same keep-alive socket on the server.
+            self.assertEqual(len(set(connections)), 1)
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                pool.open("GET", "http://127.0.0.1:%d/redirect" % server.server_address[1], {}, None, 5.0, error_threshold=300)
+            self.assertEqual(caught.exception.code, 302)
+        finally:
+            pool.close()
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

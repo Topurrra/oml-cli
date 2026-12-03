@@ -12,7 +12,7 @@ static class ProfileSteps
 {
     enum Mode { Ask, Now, User }
 
-    // OML_COMMANDS_OFF: the gated commands the profile turns off (install, publish, references, lifetime), comma-separated.
+    // OML_COMMANDS_OFF: the gated commands the profile turns off (install, publish, references, lifetime, studio), comma-separated.
     internal static bool Off(string command) =>
         (Environment.GetEnvironmentVariable("OML_COMMANDS_OFF") ?? "").Split(',', StringSplitOptions.TrimEntries).Contains(command);
 

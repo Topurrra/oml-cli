@@ -782,3 +782,75 @@ Each item has an ID that the tests quote.
 - **X15** An MCP client cancels a running execution.
 - **X16** The model endpoint returns an error, or a tool call with malformed
   arguments.
+
+## Performance & token-efficiency extensions (`test_pure_logic.py`, `test_isolated.py`)
+
+- **P20** A pre-warmed sandbox standby process must never leak state, variables, or
+  workdirs across executions, and closing the executor must terminate any parked
+  standby process cleanly on Windows and POSIX.
+- **P21** An HTTP/1.1 keep-alive connection pool must reuse open sockets across
+  requests to the same origin, recover cleanly when the server closes an idle
+  keep-alive socket before a subsequent request, and never automatically follow
+  3xx redirects.
+- **P22** Large `state` keys (>8 KB) omitted from the initial `run` frame must be
+  preserved when untouched, loaded deterministically through a recorded `state_get`
+  frame on first access, and pass `verify()` replay identically.
+- **P23** Batch `describe([...])` and `search(..., describe=True)` must replay
+  deterministically without re-reading changed schemas, and compact tool stubs
+  must omit raw `inputSchema` boilerplate while keeping signature, params, and
+  `lastResultShape`.
+- **P24** The optional local idle-timeout daemon must reject unauthenticated
+  requests, serve `run` / `search` / `describe` / `check` across calls, and exit
+  cleanly on `stop` or idle timeout while removing its info file.
+- **P25** The HTTP/1.1 keep-alive connection pool must retry a dropped stale
+  socket only for safe, idempotent methods (`GET`, `HEAD`, `OPTIONS`) and never
+  replay `POST` or `DELETE` writes onto a second connection.
+- **P26** `mcp-http` (including when `HTTP(S)_PROXY` bypasses the pool) and
+  `mcp-sse` must never automatically follow 3xx redirects or forward configured
+  `Authorization` headers to a redirect target.
+- **P27** Once the CLI has written a request to the local daemon socket, a
+  dropped connection, timeout, or oversized response must raise
+  `DaemonDeliveryError` instead of falling back to an in-process execution that
+  could run a write twice, and editing the config file must invalidate an
+  already-running daemon on the next call.
+- **P28** `sandbox_runner.py` in `check` mode (`"check": True`) must inspect
+  the AST and return `done` without executing the program body.
+- **P29** `commands` connector array parameters must accept `"items"` (type
+  `string`, `integer`, or `number` and optional `enum`), validate array items
+  at config load and call time, and preserve the declared `items` schema in
+  `list_tools()`.
+- **P30** `"serial": true` on a `commands` tool must serialize calls to that
+  tool within `parallel()` without blocking unrelated tools on the same
+  connector, and grandchild process output must still be captured cleanly.
+- **P31** `limits.max_result_chars` must treat `0` as unlimited (never cutting
+  results) and `-1` as cut everything (budget `0`), while rejecting `< -1`.
+- **P32** Tool `examples` (and `input_examples`) on `commands` and catalog entries
+  must be validated at config load and surfaced by `describe()` (both full and
+  compact).
+- **P33** `catalog(namespace=None)` in the sandbox must return compact metadata
+  for programmatic filtering, raise `UnknownTool` for bad namespaces, and
+  replay deterministically under `verify()`.
+- **P34** `mcp.expose_direct` must expose matching tools directly alongside
+  `execute` on `McpServer` (without exposing `approve`), route every direct call
+  through the same policy gateway and execution log, and still enforce
+  `deny`/`ask` rules.
+- **P35** `lastArgsExample` in `ToolListCache` must redact secrets (by explicit
+  connector secrets, key name, or value pattern), cap long values/lists, and
+  appear in `describe()` when no static `examples` exist.
+- **P36** Multi-standby `executor.warm_pool_size` must park up to `N` ready
+  standby sandboxes concurrently and kill all of them cleanly on `close()`.
+- **P37** `compact_results: true` must losslessly encode homogeneous lists of
+  dicts as `{"$cols": [...], "$rows": [...]}` when shorter than the row list,
+  while `compact_results: false` (default) and `--full` keep raw values.
+- **P38** Per-executor `max_frame_bytes` must scale with `limits.max_value_bytes`
+  (covering parked warm standbys), and `describe_many` must flag `_truncated`
+  when targets exceed `MAX_SEARCH_RESULTS`.
+- **P39** `llm_agent._chat` must block 3xx redirects without forwarding
+  `Authorization`, and `McpSseConnector` must refuse cross-origin `endpoint`
+  events.
+- **P40** `HttpConnectionPool` must detect and discard already-closed idle
+  keep-alive sockets before reusing them for non-idempotent methods (`POST`,
+  `DELETE`).
+- **P41** `daemon_stop` must refuse to stop a daemon while an op is actively
+  running (unless `force=True`), and `start_daemon` must fail safely instead of
+  killing a busy daemon when config changed.

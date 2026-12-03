@@ -115,7 +115,7 @@ try {
     if ((Get-Item -LiteralPath (Join-Path $bin 'studio/ServiceStudioBridge.dll')).VersionInfo.ProductVersion -notlike "$Version*") {
         throw "bin/studio/ServiceStudioBridge.dll does not have oml's version $Version."
     }
-    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md')) {
+    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/oml-config.example.jsonc') -Destination $stage
@@ -166,6 +166,11 @@ try {
         Invoke-Checked (Join-Path $smoke 'bin/oml.exe') @('--help')
         foreach ($required in @('bin/studio/ServiceStudioBridge.dll', 'bin/studio/ServiceStudioBridge.Hook.dll')) {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (oml studio start)." }
+        }
+        # The prompts for people and the specialist agents' sources (oml agents install reads skill/agents).
+        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'prompts/ContinuePrompt.md', 'skill/agents/_worker.md',
+            'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required." }
         }
     }
     finally { Pop-Location }

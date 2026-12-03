@@ -39,7 +39,7 @@ static class LifeTime
             // oml never tags or deploys an OutSystems application: refused here, before the host, the token or any request.
             if (verb == "tag") RefuseOutSystems([positional!]);
             else if (verb == "deploy") RefuseOutSystems(positional!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-            ProjectConfig.ApplyEnvironment(); // the project profile, for the next step after a deployment stops (ProfileSteps)
+            ProjectConfig.ApplyEnvironment(["lifetime", .. args]); // the project profile, for the next step after a deployment stops (ProfileSteps)
             var host = ProjectConfig.LifeTimeHost();
             if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(token))
                 throw new LtError("Set the LifeTime host (oml config set outsystems.lifetimeHost <host>, or OML_LIFETIME_HOST) and OML_LIFETIME_TOKEN.", 2);
@@ -343,7 +343,7 @@ static class LifeTime
         while (i < args.Length)
         {
             var option = args[i++];
-            if (!allowed.Contains(option) || options.ContainsKey(option)) throw new LtError("Unknown or duplicate option. " + Usage, 2);
+            if (!allowed.Contains(option) || options.ContainsKey(option)) throw new LtError($"Unknown or duplicate option {option}.{(allowed.Contains(option) ? "" : CliUsage.ClosestIn(allowed, option) is { } near ? $" Did you mean {near}?" : $" {verb} takes {(allowed.Length == 0 ? "no option" : string.Join(", ", allowed))}.")} " + Usage, 2);
             string? value = null;
             if (option is not ("--wait" or "--extract"))
             {

@@ -10,11 +10,88 @@ $tests = $PSScriptRoot
 $dir = Join-Path $Tmp ('check-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $dir -Force | Out-Null
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# check prints every field in every finding by default (flat, as 2.2.2); --by-rule groups them. The lossless rule, written here on its own so the code cannot drift from
+# it: category, title, fix from rules[rule]; aiMentorName the finding's, else the rule's; detail the finding's, else its
+# note + ' ' + rules[rule].detail, else rules[rule].detail. --diff: the same per rules entry (title, detail).
+function Has($o, [string]$Name) { $null -ne $o -and $o.PSObject.Properties.Name -contains $Name }
+function Expand-Finding($f, $rule, [string[]]$From) {
+    $g = [ordered]@{}
+    foreach ($p in $f.PSObject.Properties) { if ($p.Name -ne 'note') { $g[$p.Name] = $p.Value } }
+    foreach ($k in $From) { $g[$k] = $rule.$k }
+    if (-not (Has $f 'detail')) { $g['detail'] = if (Has $f 'note') { $f.note + ' ' + $rule.detail } else { $rule.detail } }
+    return $g
+}
+function Expand-Check($r) {
+    if ((Has $r 'rules') -and $r.rules -isnot [array] -and (Has $r 'findings')) {
+        $flat = [ordered]@{}
+        foreach ($p in $r.PSObject.Properties) { if ($p.Name -notin 'rules', 'read') { $flat[$p.Name] = $p.Value } }
+        $flat['findings'] = @(foreach ($f in $r.findings) {
+            $rule = $r.rules.($f.rule)
+            Assert ($null -ne $rule) "rules has no entry for $($f.rule)"
+            $g = Expand-Finding $f $rule @('category', 'title', 'fix')
+            if (-not (Has $f 'aiMentorName')) { $g['aiMentorName'] = $rule.aiMentorName }
+            [pscustomobject]$g })
+        return [pscustomobject]$flat
+    }
+    if ((Has $r 'rules') -and @($r.rules).Count -gt 0 -and (Has @($r.rules)[0] 'title')) {
+        $flat = [ordered]@{}
+        foreach ($p in $r.PSObject.Properties) { if ($p.Name -ne 'read') { $flat[$p.Name] = $p.Value } }
+        $flat['rules'] = @(foreach ($e in $r.rules) {
+            $g = [ordered]@{}
+            foreach ($p in $e.PSObject.Properties) { if ($p.Name -notin 'title', 'detail') { $g[$p.Name] = $p.Value } }
+            foreach ($key in 'fixedFindings', 'introducedFindings') {
+                $g[$key] = @(foreach ($f in $e.$key) { $x = Expand-Finding $f $e @('title'); $x['rule'] = $e.rule; [pscustomobject]$x })
+            }
+            [pscustomobject]$g })
+        return [pscustomobject]$flat
+    }
+    return $r
+}
+# One object as JSON with its keys in order, nested objects too: two findings are equal field by field.
+function Canon($o) {
+    if ($o -is [System.Collections.IDictionary]) { $o = [pscustomobject]$o }
+    if ($o -is [System.Management.Automation.PSCustomObject]) { $h = [ordered]@{}; foreach ($n in ($o.PSObject.Properties.Name | Sort-Object)) { $h[$n] = (Canon $o.$n) }; return $h }
+    if ($o -is [array]) { return , @($o | ForEach-Object { Canon $_ }) }
+    return $o
+}
+function Same-Json($A, $B) { ((Canon $A) | ConvertTo-Json -Depth 20 -Compress) -ceq ((Canon $B) | ConvertTo-Json -Depth 20 -Compress) }
+# --by-rule expanded equals the default (flat), field by field (timing fields aside); --flat equals the default.
+function Assert-Lossless([string[]]$Arguments, [int]$Expect = 0) {
+    $by = & $Oml @($Arguments + '--by-rule') | ConvertFrom-Json; Assert ($LASTEXITCODE -eq $Expect) "oml $($Arguments -join ' ') --by-rule: exit $LASTEXITCODE"
+    $flat = & $Oml @Arguments | ConvertFrom-Json; Assert ($LASTEXITCODE -eq $Expect) "oml $($Arguments -join ' '): exit $LASTEXITCODE"
+    $old = & $Oml @($Arguments + '--flat') | ConvertFrom-Json; Assert ($LASTEXITCODE -eq $Expect) "oml $($Arguments -join ' ') --flat: exit $LASTEXITCODE"
+    $expanded = Expand-Check $by
+    $diff = $Arguments -contains '--diff'
+    $list = if ($diff) { @($flat.rules | ForEach-Object { $_.fixedFindings; $_.introducedFindings }) } else { @($flat.findings) }
+    $mine = if ($diff) { @($expanded.rules | ForEach-Object { $_.fixedFindings; $_.introducedFindings }) } else { @($expanded.findings) }
+    Assert ($list.Count -eq $mine.Count) "lossless $($Arguments -join ' '): $($mine.Count) findings by rule, $($list.Count) flat"
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        Assert (Same-Json $mine[$i] $list[$i]) "lossless $($Arguments -join ' '): finding $i by rule $(ConvertTo-Json (Canon $mine[$i]) -Compress -Depth 6) flat $(ConvertTo-Json (Canon $list[$i]) -Compress -Depth 6)"
+        if (-not $diff) { Assert (-not (Has $by.findings[$i] 'title') -and -not (Has $by.findings[$i] 'fix') -and -not (Has $by.findings[$i] 'category')) "by rule: finding $i repeats its rule's fields" }
+    }
+    foreach ($k in @($flat.PSObject.Properties.Name | Where-Object { $_ -notin 'generatedAt', 'elapsedSeconds', 'modules', 'findings', 'rules', 'input' })) {   # input: --by-rule leaves out the null keys
+        Assert (Same-Json $expanded.$k $flat.$k) "lossless $($Arguments -join ' '): top-level $k differs"
+    }
+    if ($diff) { Assert (Same-Json $expanded.rules $flat.rules) "lossless $($Arguments -join ' '): the rules entries differ" }
+    else {
+        Assert ((@($by.findings).Count -eq 0) -or ((Has $by 'read') -and (@($by.findings.rule | Sort-Object -Unique) -join ',') -eq (@($by.rules.PSObject.Properties.Name | Sort-Object) -join ','))) "by rule: rules lists exactly the rules with findings"
+        foreach ($p in @($by.rules.PSObject.Properties)) { Assert ((Has $p.Value 'aiMentorName') -and $p.Value.aiMentorName -is [string]) "by rule: rules.$($p.Name).aiMentorName is absent (flat prints it, empty or not)" }
+    }
+    $key = if ($diff) { 'rules' } else { 'findings' }
+    Assert (Same-Json $old.$key $flat.$key) "--flat (the default shape) changed the output of $($Arguments -join ' ')"
+    return @($list).Count
+}
+# Determinism: the same input twice gives the same bytes, except the timing fields.
+function Assert-Repeat([string[]]$Arguments, [int]$Expect = 0) {
+    $runs = foreach ($n in 1, 2) { ((& $Oml @Arguments) -join "`n") -replace '"(generatedAt|elapsedSeconds|seconds)":("[^"]*"|[-0-9.eE+]+)', '"$1":0' }
+    Assert ($runs[0] -ceq $runs[1]) "oml $($Arguments -join ' ') printed different output on two runs of the same input"
+}
 function Invoke-Oml([string[]]$Arguments, [int]$Expect = 0) {
     $text = & $Oml @Arguments
     $code = $LASTEXITCODE
     Assert ($code -eq $Expect) "oml $($Arguments -join ' '): exit $code, expected $Expect. $text"
-    return ($text | ConvertFrom-Json)
+    # The assertions below read findings flat: check's default shape is expanded with the rule above.
+    return (Expand-Check ($text | ConvertFrom-Json))
 }
 function New-Fixture([string]$Name, [string]$Kind, [string]$Spec) {
     $blank = Join-Path $dir "$Name-blank.oml"
@@ -61,6 +138,15 @@ Assert ($r.summary.findings -eq $once.Count -and ($r.summary.high + $r.summary.m
 Assert ($r.modules.Count -eq 1 -and $r.modules[0].name -eq 'CheckBad' -and $r.modules[0].seconds -lt 10) "Module timing: $($r.modules | ConvertTo-Json -Compress)"
 $saved = Get-Content $json -Raw | ConvertFrom-Json
 Assert ($saved.findings.Count -eq $once.Count -and $saved.schema -eq 1) 'JSON report file'
+Assert (-not (Has $saved 'rules') -and $saved.findings[0].title) 'The --json file is flat, as stdout'
+# Both shapes: --by-rule expands to the default (flat) field by field, and --flat is the default.
+$lossless = Assert-Lossless @('check', $bad)
+Assert ($lossless -eq $once.Count) "lossless on check-bad.json: $lossless findings"
+$byRule = & $Oml check $bad --by-rule | ConvertFrom-Json
+Assert ((Has $byRule.rules.'sql-expand-inline' 'aiMentorName') -and $byRule.rules.'sql-expand-inline'.aiMentorName -eq '' -and $byRule.rules.'query-in-loop'.aiMentorName -eq 'Aggregate or SQL query inside a cycle') 'by rule: aiMentorName is in rules, empty or not, as flat prints it'
+Assert ((Has $byRule 'read') -and -not (Has $byRule 'hint')) 'by rule: the read line, and no hint to add --by-rule'
+$flatRun = & $Oml check $bad --flat | ConvertFrom-Json
+Assert (-not (Has $flatRun 'rules') -and -not (Has $flatRun 'read') -and -not (Has $flatRun 'hint') -and $flatRun.findings[0].title) '--flat: every field in every finding, no rules'
 $r = Invoke-Oml @('check', $clean)
 Assert ($r.findings.Count -eq 0) "False positives on check-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
@@ -71,11 +157,65 @@ $text = (& $Oml flow $clean 'OrderDto' 2>&1) -join ''
 Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'OrderDto' is a Structure, not a flow; oml describe .+ OrderDto shows it\.") "flow on a structure: $text"
 $text = (& $Oml flow $clean 'Common/Dashboard/MarkReady' 2>&1) -join ''
 Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'Dashboard' is at MainFlow/Dashboard \(WebScreen\): MainFlow/Dashboard/MarkReady\.") "a screen under the wrong UI flow: $text"
+# Where small-model agents stumbled (the Haiku examples experiment): a misspelled name lists the close names with their
+# kinds; the module second says the order; inspect with an element name names describe, flow and map uses.
+$text = (& $Oml flow $clean 'OrderDt' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match "no element 'OrderDt'" -and $text -match 'Close names in CheckClean: OrderDto \(Structure\)') "flow on a misspelled name: $text"
+$text = (& $Oml tree $clean 'Nothing_Like_It' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'No close name in CheckClean' -and $text -match 'oml find Nothing_Like_It') "tree on an unknown name: $text"
+$text = (& $Oml flow 'SafeSearch' $clean 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'The module comes first: oml flow .+CheckClean\.oml SafeSearch') "flow with the module second: $text"
+$text = (& $Oml inspect $clean 'SafeSearch' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'oml describe .+ SafeSearch' -and $text -match 'oml map uses SafeSearch') "inspect with an element name: $text"
+# check --html is check --out (both arms of the experiment guessed it); --output gets the closest real option, whole.
+$page = Join-Path $dir 'html-alias.html'
+$r = Invoke-Oml @('check', $clean, '--html', $page)
+Assert ((Test-Path $page) -and (Get-Content $page -Raw) -match '<html') "check --html did not write the HTML report: $($r | ConvertTo-Json -Compress -Depth 3)"
+$text = (& $Oml check $clean --output (Join-Path $dir 'output.html') 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'Unknown option --output for oml check\. Did you mean --out\?' -and $text -match 'oml check \[<module\.oml>\]') "check --output: $text"
+# find without a module: every .oml of the current folder (or the project's modules folder), named in searched; an
+# action found carries the fast route to its callers (the map), never a scan of every flow.
+Push-Location $dir
+try { $r = (& $Oml find 'SafeSearch') | ConvertFrom-Json; $code = $LASTEXITCODE } finally { Pop-Location }
+Assert ($code -eq 0 -and @($r.matches | Where-Object module -eq 'CheckClean').Count -eq 1 -and $r.searched.from -like 'the current folder*' -and @($r.searched.modules) -contains 'CheckClean.oml') "find without a module: $($r | ConvertTo-Json -Compress -Depth 4)"
+Assert ($r.callers -match 'oml map build .+, then oml map uses SafeSearch') "find of an action names the map route: $($r.callers)"
+$empty = Join-Path $dir 'no-modules'; New-Item -ItemType Directory $empty -Force | Out-Null
+Push-Location $empty
+try { $text = (& $Oml find 'SafeSearch' 2>&1) -join ''; $code = $LASTEXITCODE } finally { Pop-Location }
+Assert ($code -eq 2 -and $text -match 'oml find <Name> <module\.oml>') "find without a module in a folder with none: $text"
+# The callers route is a call that works: map uses takes exact names (never the pattern), the map name is one map build
+# accepts (folder My_Project.v2), the older .oml/config.json is a project too, a .oml/map.json that oml create wrote
+# ahead is no built map, and away from the project folder the modules folder is a whole path.
+$r = Invoke-Oml @('find', '*', $clean)
+$acts = @($r.matches | Where-Object { $_.kind -like '*Action' } | ForEach-Object name | Sort-Object -Unique)
+Assert ($acts.Count -ge 1 -and $r.callers -notmatch 'map uses \*' -and @($acts | Where-Object { $r.callers -notmatch [regex]::Escape($_) }).Count -eq 0) "find * names each action for map uses: $($r.callers)"
+$proj = Join-Path $dir 'My_Project.v2'
+New-Item -ItemType Directory (Join-Path $proj '.oml'), (Join-Path $proj 'modules') -Force | Out-Null
+'{}' | Set-Content (Join-Path $proj '.oml\config.json')
+Copy-Item $clean (Join-Path $proj 'modules\CheckClean.oml')
+Push-Location $proj
+try { $r = (& $Oml find 'SafeSearch') | ConvertFrom-Json; $code = $LASTEXITCODE } finally { Pop-Location }
+Assert ($code -eq 0 -and $r.searched.from -like "the project's modules folder*" -and $r.callers -match 'oml map build my-project-v2 --in modules, then oml map uses SafeSearch --project my-project-v2') "find in a project with the older profile and a dotted folder name: $($r | ConvertTo-Json -Compress -Depth 4)"
+$unbuilt = 'u' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+('{"project":"' + $unbuilt + '"}') | Set-Content (Join-Path $proj '.oml\map.json')
+Push-Location (Join-Path $proj 'modules')
+try { $r = (& $Oml find 'SafeSearch') | ConvertFrom-Json; $code = $LASTEXITCODE } finally { Pop-Location }
+Assert ($code -eq 0 -and $r.callers -match "oml map build $unbuilt --in .+My_Project\.v2\\modules" -and $r.callers -notmatch 'lists every flow') "find with an unbuilt map, from the modules folder: $($r.callers)"
+$text = (& $Oml inspect (Join-Path $proj 'modules\CheckClean.oml') 'SafeSearch' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match "oml map build $unbuilt" -and $text -match "oml map uses SafeSearch --project $unbuilt") "inspect with an element and no map built: $text"
+$text = (& $Oml inspect $clean 'entities' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'Sections go after --only' -and $text -match '--only entities\.' -and $text -notmatch 'oml describe') "inspect with a bare section name: $text"
+$text = (& $Oml inspect $clean '--only' 'entities' 'actions' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match '--only entities,actions') "inspect with two sections after a space: $text"
+$text = (& $Oml describe $clean 'Nothing_Like_It' 2>&1) -join ''
+Assert ($LASTEXITCODE -eq 2 -and $text -match 'oml find Nothing_Like_It --in \S+check-[0-9a-f]{32} searches every module in its folder') "describe of an unknown name names find --in the module's folder: $text"
 $r = Invoke-Oml @('check', '--in', $webBad)
 Assert ($r.findings.Count -eq 3 -and ($r.findings | Where-Object rule -eq 'large-session-variable').element -eq 'Cart') "Traditional fixture: $(($r.findings | ForEach-Object rule) -join ', ')"
 $esc = $r.findings | Where-Object rule -eq 'escape-content-off'
 Assert ($esc.element -eq 'MainFlow/Notice/RawMessage' -and $esc.aiMentorName -eq 'JavaScript or HTML injection' -and $esc.detail -like 'RawMessage shows Message with Escape Content = No.*') "escape-content-off: $($esc | ConvertTo-Json -Compress)"
 Assert (($r.findings | Where-Object rule -eq 'sql-expand-inline-input').aiMentorName -eq 'SQL injection') 'Traditional Web AI Mentor name of the SQL rule'
+# A finding whose AI Mentor name is not its rule's keeps its own (Traditional Web names the SQL rule differently).
+Assert-Lossless @('check', '--in', $webBad) | Out-Null
 $r = Invoke-Oml @('check', $webClean)
 Assert ($r.findings.Count -eq 0) "False positives on check-web-clean.json: $(($r.findings | ForEach-Object rule) -join ', ')"
 
@@ -143,6 +283,7 @@ Assert ((Count $r 'registered-screen') -eq 1 -and ($r.findings | Where-Object ru
 Assert ((Count $r 'rest-no-auth') -eq 1 -and ($r.findings | Where-Object rule -eq 'rest-no-auth').element -eq 'OrdersApi') 'Opt-in rest-no-auth'
 Assert ((Count $r 'duplicated-flow') -eq 0 -and (Count $r 'missing-description') -eq 0 -and $r.summary.ignored -eq 2) "Ignore globs: ignored $($r.summary.ignored)"
 Assert ($r.input.rules -eq $rulesFile) 'Rules path in the report'
+Assert-Lossless @('check', $bad, '--rules', $rulesFile) | Out-Null
 $r = Invoke-Oml @('check', $clean, '--rules', $rulesFile)
 Assert ($r.findings.Count -eq 0) "Opt-in rules on check-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 $invalid = [ordered]@{
@@ -170,6 +311,8 @@ Assert $applied.saved 'Changed module'
 $r = Invoke-Oml @('check', $changed, '--baseline', $json)
 Assert ($r.summary.new -eq 1 -and $r.summary.existing -eq $once.Count) "Baseline counts: new $($r.summary.new), existing $($r.summary.existing)"
 Assert ((($r.findings | Where-Object status -eq 'new').element) -eq 'AlsoNeverCalled') 'The new finding'
+# The baseline is the by-rule --json file; status stays in each finding.
+Assert-Lossless @('check', $changed, '--baseline', $json) | Out-Null
 Invoke-Oml @('check', $changed, '--baseline', $json, '--fail-on', 'low') 1 | Out-Null
 Invoke-Oml @('check', $changed, '--baseline', $json, '--fail-on', 'medium') 0 | Out-Null
 Invoke-Oml @('check', $bad, '--baseline', $json, '--fail-on', 'low') 0 | Out-Null
@@ -210,6 +353,11 @@ $diffRules = Join-Path $dir 'diff-rules.json'
 '{"rules":[{"id":"unused-action","enabled":false}],"ignore":[{"rule":"missing-description","element":"OrderDto","reason":"Test."}]}' | Set-Content $diffRules
 $d = Invoke-Oml @('check', '--diff', $bad, $both, '--rules', $diffRules) 0
 Assert ($d.summary.fixed -eq 0 -and $d.summary.introduced -eq 0) "Diff with --rules: $($d.summary | ConvertTo-Json -Compress)"
+Assert-Lossless @('check', '--diff', $bad, $both) 1 | Out-Null
+Assert-Lossless @('check', '--diff', $both, $bad) 1 | Out-Null
+$d = & $Oml check --diff $bad $both --by-rule | ConvertFrom-Json
+$e = @($d.rules | Where-Object introduced -gt 0)[0]
+Assert ((Has $d 'read') -and $e.title -and -not (Has $e.introducedFindings[0] 'title') -and -not (Has $e.introducedFindings[0] 'rule')) "diff by rule: title once per rule: $($d | ConvertTo-Json -Compress -Depth 6)"
 Invoke-Oml @('check', '--diff', $bad) 2 | Out-Null
 Invoke-Oml @('check', '--diff', $bad, $both, '--baseline', $json) 2 | Out-Null
 Invoke-Oml @('check', '--diff', $bad, (Join-Path $dir 'missing.oml')) 2 | Out-Null
@@ -236,6 +384,13 @@ Assert (($Matches[1] | ConvertFrom-Json).findings.Count -eq $r.findings.Count) '
 Assert ($page -notmatch '<(?:script|link|img)\b[^>]*(?:src|href)\s*=' -and $page -notmatch 'https?://') 'The page loads nothing from outside'
 $e = Invoke-Oml @('check', '--in', $folder, '--out', $html) 2
 Assert ($e.error -like 'Output already exists:*') 'HTML overwrite refusal'
+# Several modules: the module graph rules keep their detail whole. And the same input twice gives the same bytes
+# (timing fields aside): check in both shapes, --diff and review.
+Assert-Lossless @('check', '--in', $folder, '--layers', $layers) | Out-Null
+Assert-Repeat @('check', '--in', $folder)
+Assert-Repeat @('check', '--in', $folder, '--flat')
+Assert-Repeat @('check', '--diff', $bad, $both)
+Assert-Repeat @('review', $bad, $both)
 $r = Invoke-Oml @('check', '--in', $folder, '--app', 'NoSuchApp') 2
 Assert ($r.error -like 'No module was checked*') 'Empty selection'
 
@@ -280,7 +435,9 @@ Assert (Same $extra (@('Parameter Id of Lookup @ Lookup/Id', 'Parameter Name of 
 $r = Invoke-Oml @('check', $desc, '--rules', (Rules @{ attributes = 1 }))
 $extra = @(Missing $r | Where-Object { $expected -notcontains $_ })
 Assert (Same $extra (@('Attribute Amount of Ledger @ Ledger/Amount', 'Attribute Cell of Row @ Row/Cell') | Sort-Object)) "attributes: $($extra -join '; ')"
-$r = Invoke-Oml @('check', $desc, '--rules', (Rules @{ allNames = 1; attributes = 1 }))
+$descRules = Rules @{ allNames = 1; attributes = 1 }
+$r = Invoke-Oml @('check', $desc, '--rules', $descRules)
+Assert-Lossless @('check', $desc, '--rules', $descRules) | Out-Null
 Assert ((Missing $r).Count -eq $expected.Count + 6) "allNames and attributes together (the 2 names, 2 attributes, and Ledger's Id and Name attributes): $((Missing $r).Count)"
 foreach ($value in 2, -1) { $e = Invoke-Oml @('check', $desc, '--rules', (Rules @{ allNames = $value })) 2; Assert ($e.error -like '*option allNames must be 0 or 1*') "allNames $value is refused: $($e.error)" }
 # Traditional Web: a session variable has no public flag and no spec key for a description; edits.set gives it one.

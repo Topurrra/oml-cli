@@ -550,7 +550,7 @@ partial class Builder
                             System.Text.RegularExpressions.Regex.Replace(b ?? "", @"\d+", d => d.Value.PadLeft(6, '0')), StringComparison.Ordinal)))
                         .Select(x => $"{x.path} is now {WidgetPath(ui!, x.widget)}").ToList();
                     if (alsoGone.Count > 0 && moved.Count > 0)
-                        Warnings.Add($"{Required("element")}: deleting it also removed {alsoGone.Count} widget{(alsoGone.Count == 1 ? "" : "s")}, so paths after them moved ({string.Join("; ", moved.Take(4))}{(moved.Count > 4 ? $"; {moved.Count - 4} more" : "")}). A later edit of this spec that names one by its old path now finds another widget");
+                        Warnings.Add($"{Required("element")}: deleting it also removed {alsoGone.Count} widget{(alsoGone.Count == 1 ? "" : "s")}, so paths after them moved ({string.Join("; ", moved)}). A later edit of this spec that names one by its old path now finds another widget");
                 }
                 break;
             }

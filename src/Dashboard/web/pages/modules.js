@@ -147,7 +147,6 @@ function folderTab(body) {
     const files = data.files || [];
     const omls = files.filter(f => f.kind === 'oml'), oaps = files.filter(f => f.kind === 'oap');
     add(out, files.length === 0 ? h('p', { class: 'muted' }, 'No .oml or .oap files in this folder or its subfolders.') : null,
-      data.truncated ? h('p', { class: 'hint' }, 'Only the first 500 files are shown. Choose a smaller folder.') : null,
       data.stoppedEarly ? h('p', { class: 'hint', role: 'status' }, 'Stopped early: listing this folder took more than 10 seconds. The list may be incomplete. Choose a smaller folder.') : null,
       omls.length ? h('div', { class: 'stack' }, h('h3', {}, `Modules (${omls.length})`), pickList(omls.map(f => ({ name: f.name, path: f.path, note: `${bytes(f.bytes)} · ${new Date(f.modified).toLocaleString()}` })), { kind: 'folder', folder: data.folder })) : null,
       oaps.length ? h('div', { class: 'stack' }, h('h3', {}, `Application packages (${oaps.length})`),

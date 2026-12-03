@@ -3,7 +3,9 @@
 # tool, an unknown command, bad args, a batch that smuggles a write or gated step through read, batch on stdin), a
 # command that exits non-zero (not isError), a child-process command (browser --help), ping, notifications, an
 # unknown method, a clean exit when stdin closes, and that 5 inspect calls through one server are much faster than
-# 5 oml.exe runs. No gated command runs and no server is called.
+# 5 oml.exe runs. Then a server with warm workers (from a copy of oml's files, so its workers are its own): reads run
+# side by side in workers with the cold server's exact text, and a write stays in order with the reads around it.
+# No gated command runs and no server is called.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -147,6 +149,62 @@ $r = Ask 37 'read' @('studio', 'pull', 'M', '--out', 'Pulled.oml')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "studio pull through read: $($r.result.content[0].text)"
 Write-Host 'ok   mcp: refused: install and review --server through read (gated), apply --user-approved through write (gated), memory add and studio pull (write), unknown command, bad args, unknown tool'
 
+# 5b. Whatever writes a file never runs through read (CommandTable.WritesFile): every file option of a read command, check
+# and architecture --json <file>, architecture itself (architecture.html), app extract and pack. Refused before anything
+# runs, so no file appears. The same options through write run (spec schema --out). A bare --json is still the output flag.
+$id = 300
+foreach ($w in @(
+    @(@('architecture', '--in', 'M.oml'), 'architecture.html'), @(@('architecture', '--in', 'M.oml', '--out', 'a.html'), 'a.html'),
+    @(@('architecture', '--in', 'M.oml', '--json', 'a.json', '--publish-order'), 'a.json'),
+    @(@('check', 'M.oml', '--out', 'c.html'), 'c.html'), @(@('check', 'M.oml', '--json', 'c.json'), 'c.json'), @(@('check', '--init-rules'), 'oml-rules.json'),
+    @(@('describe', 'M.oml', 'Widget', '--code', '--out', 'd.py'), 'd.py'), @(@('review', 'M.oml', 'Staged.oml', '--md', 'r.md'), 'r.md'),
+    @(@('review', 'M.oml', 'Staged.oml', '--notes', 'n.md'), 'n.md'), @(@('review', 'M.oml', 'Staged.oml', '--prepare', 'packet'), 'packet'),
+    @(@('spec', 'schema', '--out', 's.json'), 's.json'), @(@('spec', 'schema', '--out=s.json'), 's.json'), @(@('openapi', 'M.oml', '--out', 'o.json'), 'o.json'),
+    @(@('test', 'scenarios', 'M.oml', 'Staged.oml', '--out', 'scen'), 'scen'), @(@('doc', 'read', 'x.docx', '--out', 'x.md'), 'x.md'),
+    @(@('app', 'extract', 'x.oap', 'unpacked'), 'unpacked'), @(@('app', 'pack', 'p.oap', '--name', 'P', 'M.oml'), 'p.oap'),
+    @(@('map', 'impact', 'X', '--html', 'i.html'), 'i.html'),
+    # Default outputs, no file option (CommandTable.WritesByDefault).
+    @(@('openapi', 'M.oml'), 'McpCheck.Api.openapi.json'), @(@('test', 'bdd', 'M.oml', 'Act', '--bdd', 'B.oml'), 'McpCheck_Tests.bdd-spec.json'),
+    @(@('test', 'scaffold', 'M.oml', 'Act', '--bdd', 'B.oml'), 'McpCheck_Tests.bdd-spec.json'), @(@('test', 'scenarios', 'M.oml', 'Staged.oml'), 'Staged.scenarios'),
+    @(@('test', 'data', 'module', 'M.oml', '--entity', 'E:Create=C,Delete=D'), 'McpCheckTestData.spec.json'),
+    @(@('memory', 'bench', 'benchstore', '--records', '10'), 'benchstore'))) {
+  $r = Ask $id 'read' $w[0]; $id++
+  Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write' -and -not (Test-Path (Join-Path $Tmp $w[1]))) "read must refuse $($w[0] -join ' ') (it writes $($w[1])): $($r.result.content[0].text)"
+}
+Set-Content (Join-Path $Tmp 'smuggle-out.json') '{ "steps": [ ["inspect", "M.oml"], ["check", "M.oml", "--out", "b.html"] ] }' -Encoding utf8
+$r = Ask ($id++) 'read' @('batch', 'smuggle-out.json')
+Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write' -and -not (Test-Path (Join-Path $Tmp 'b.html'))) "batch with check --out through read: $($r.result.content[0].text)"
+foreach ($ok in @(@('architecture', '--in', 'M.oml', '--publish-order'), @('check', 'M.oml', '--json'), @('spec', 'schema'))) {
+  $r = Ask ($id++) 'read' $ok
+  Require ($r.result.isError -eq $false) "read still runs $($ok -join ' '): $($r.result.content[0].text)"
+}
+Set-Content (Join-Path $Tmp 'smuggle-default.json') '{ "steps": [ ["inspect", "M.oml"], ["openapi", "M.oml"] ] }' -Encoding utf8
+$r = Ask ($id++) 'read' @('batch', 'smuggle-default.json')
+Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "batch with openapi through read: $($r.result.content[0].text)"
+# A line that only prints usage writes nothing: read runs it (--help or -h anywhere: the launcher prints the usage of
+# every command before anything runs, CommandTable.OnlyHelp), and the tool of the command still does. That holds for the
+# launcher's own commands too (memory add, review --server, check --team): nothing is added, signed in to or downloaded.
+foreach ($h in @(@('architecture', '--help'), @('architecture', '--in', 'M.oml', '-h'), @('app', 'extract', '--help'), @('app', 'pack', '-h'),
+    @('check', '--init-rules', '--help'), @('openapi', 'M.oml', '--help'), @('test', 'bdd', '--help'), @('test', 'scenarios', 'M.oml', 'Staged.oml', '--help'),
+    @('test', 'data', 'module', '--help'), @('describe', 'M.oml', 'Widget', '--code', '--out', 'h.py', '--help'), @('migrate', '--help'),
+    @('memory', 'add', 'a fact', '--help'), @('review', '--server', 'M', '1', '2', '--help'), @('check', '--team', 'T', '--help'), @('map', 'impact', 'X', '--html', 'i.html', '-h'))) {
+  $r = Ask ($id++) 'read' $h
+  Require ($r.result.isError -eq $false -and (Body $r).exit -eq 0 -and "$((Body $r).output)" -match 'oml ') "read must print the help of $($h -join ' '): $($r.result.content[0].text)"
+}
+foreach ($f in 'architecture.html', 'h.py', 'oml-rules.json', 'Staged.scenarios', 'i.html') { Require (-not (Test-Path (Join-Path $Tmp $f))) "a help line wrote $f" }
+$r = Ask ($id++) 'write' @('architecture', '--help')
+Require ($r.result.isError -eq $false -and (Body $r).exit -eq 0) "write still prints the help of architecture: $($r.result.content[0].text)"
+$r = Ask ($id++) 'write' @('spec', 'schema', '--out', 's.json')
+Require ($r.result.isError -eq $false -and (Body $r).exit -eq 0 -and (Test-Path (Join-Path $Tmp 's.json'))) "spec schema --out through write: $($r.result.content[0].text)"
+# Nothing that starts a server or a person's terminal runs through read or write.
+foreach ($s in @(@('dashboard'), @('dashboard', '--change', 'x.md'), @('mcp'), @('code', 'serve'), @('menu'), @('warm', 'serve'))) {
+  foreach ($tool in 'read', 'write') {
+    $r = Ask ($id++) $tool $s
+    Require ($r.result.isError -eq $true -and (Body $r).output.error -match 'not a command of oml mcp|starts a server') "$tool must not run $($s -join ' '): $($r.result.content[0].text)"
+  }
+}
+Write-Host 'ok   mcp: file outputs (--out, --html, --md, --notes, --prepare, --init-rules, --json <file>) and default outputs (architecture, app extract/pack, openapi, test bdd/scenarios/data module, memory bench) only through write, also in a batch; help lines through read; servers through neither'
+
 # Merged forms run through read like the plain command (they were refused as unknown commands).
 $id = 90
 foreach ($form in @(@('spec', 'widget-types'), @('spec', 'model-types', 'OutSystems.Model.Logic.Nodes.IIfNode'), @('doc', 'library', 'status'))) {
@@ -207,8 +265,121 @@ Require ($p.ExitCode -eq 0) "oml mcp exit code $($p.ExitCode)"
 $rest = $p.StandardOutput.ReadToEnd()
 Require ($rest.Trim().Length -eq 0) "unexpected output after the last answer: $rest"
 Write-Host 'ok   mcp: exits 0 when stdin closes; nothing but JSON-RPC on stdout'
+
+# 11. Parallel reads in warm workers. The server above ran cold (OML_WARM=0, as every unit). This one runs from a copy
+# of oml's files, so its workers are its own (a worker belongs to one oml folder: WarmPool.Current) and never meet
+# warm-check's. Reads a worker may run go to the workers at once; writes still wait for the reads before them, and
+# the calls after a write wait for it. Answers keep their ids and the exact text the cold server gave.
+$cold = @{}
+foreach ($id in 10, 11, 12) { $cold["$($calls[$id] -join ' ')"] = $answers["$id"].result.content[0].text }
+$copy = Join-Path $Tmp 'bin-warm'
+New-Item -ItemType Directory -Force $copy | Out-Null
+Copy-Item (Join-Path (Split-Path ([IO.Path]::GetFullPath($Oml)) -Parent) '*') $copy -Recurse
+$warmOml = Join-Path $copy 'oml.exe'
+function Warm([string[]]$a) {
+  $was = $env:OML_WARM; $env:OML_WARM = '1'
+  try { (& $warmOml @a | Out-String) } finally { $env:OML_WARM = $was }
+}
+function Ready-Workers { @(((Warm @('warm', 'status')) | ConvertFrom-Json).running | Where-Object { $_.thisBuild -and $_.ready }) }
+function Wait-Ready([int]$Count) {
+  for ($i = 0; $i -lt 300 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
+  Require ((Ready-Workers).Count -ge $Count) "mcp warm: no $Count ready worker(s) after 60 s: $(Warm @('warm', 'status'))"
+}
+$psi = [Diagnostics.ProcessStartInfo]::new($warmOml)
+$psi.ArgumentList.Add('mcp')
+$psi.UseShellExecute = $false
+$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+$psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+$psi.WorkingDirectory = $Tmp
+$psi.Environment['OML_WARM'] = '1'
+$p = [Diagnostics.Process]::Start($psi)
+$stderr = $p.StandardError.ReadToEndAsync()
+$seen = @{}
+Send @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'mcp-check'; version = '1' } } }
+Require ((Receive).id -eq 1) 'mcp warm: initialize'
+# Two workers (the default pool): the first read finds none and starts one (it runs here); a long read batch then keeps
+# that one busy, so the next read starts the second.
+$r = Ask 500 'read' @('inspect', 'M.oml', '--own')
+Require ((Body $r).exit -eq 0) "mcp warm: first read: $($r.result.content[0].text)"
+Wait-Ready 1
+Set-Content (Join-Path $Tmp 'long.json') ('{ "steps": [ ' + ((1..80 | ForEach-Object { '["check", "M.oml"]' }) -join ', ') + ' ] }') -Encoding utf8
+Call 501 'read' @('batch', 'long.json')
+Start-Sleep -Milliseconds 100
+Call 502 'read' @('stats', 'M.oml')
+$a = @{}; foreach ($i in 1..2) { $m = Receive; $a["$($m.id)"] = $m }
+Require ((Body $a['501']).exit -eq 0 -and @((Body $a['501']).output.results).Count -eq 80 -and (Body $a['502']).exit -eq 0) "mcp warm: priming reads: $($a['501'].result.content[0].text.Length) / $($a['502'].result.content[0].text)"
+Wait-Ready 2
+# A long read and a short one sent together: the short one answers first (they run side by side; one at a time, the
+# batch sent first would answer first).
+$watch = [Diagnostics.Stopwatch]::StartNew()
+Call 510 'read' @('batch', 'long.json')
+Call 511 'read' @('inspect', 'M.oml', '--own')
+$first = Receive; $firstMs = $watch.ElapsedMilliseconds
+$second = Receive; $bothMs = $watch.ElapsedMilliseconds
+Require ($first.id -eq 511 -and $second.id -eq 510) "mcp warm: the short read waited for the long one (answers $($first.id) then $($second.id))"
+Require ((Body $second).exit -eq 0 -and @((Body $second).output.results).Count -eq 80) "mcp warm: long batch: $($second.result.content[0].text.Length) chars"
+Require ($first.result.content[0].text -ceq $cold['inspect M.oml --own']) "mcp warm: inspect in a worker differs from the cold server:`n$($first.result.content[0].text)`n$($cold['inspect M.oml --own'])"
+Write-Host "ok   mcp warm: a short read ($firstMs ms) answers before a long read batch sent first ($bothMs ms): reads run side by side in workers"
+# The same reads at once give the cold server's exact text, each under its own id.
+foreach ($id in 10, 11, 12) { Call (520 + $id) 'read' $calls[$id] }
+$w = @{}; foreach ($i in 1..3) { $m = Receive; $w["$($m.id)"] = $m }
+foreach ($id in 10, 11, 12) {
+  $key = $calls[$id] -join ' '
+  Require ($w["$(520 + $id)"].result.content[0].text -ceq $cold[$key]) "mcp warm: $key at once differs from the cold server:`n$($w["$(520 + $id)"].result.content[0].text)`n$($cold[$key])"
+}
+Write-Host 'ok   mcp warm: inspect, stats and validate at once in workers: the cold server''s exact text, each under its own id'
+# Order: a read before a write never sees it, a read after it always does, sent together without waiting.
+Call 540 'read' @('inspect', 'Ordered.oml', '--own')
+Call 541 'write' @('apply', 'M.oml', 'spec.json', 'Ordered.oml')
+Call 542 'read' @('describe', 'Ordered.oml', 'Widget')
+Call 543 'read' @('inspect', 'Ordered.oml', '--own')
+$o = @{}; $order = [string[]]@(); foreach ($i in 1..4) { $m = Receive; $o["$($m.id)"] = $m; $order += "$($m.id)" }
+Require ((Body $o['540']).exit -ne 0) "mcp warm: a read sent before the write saw Ordered.oml: $($o['540'].result.content[0].text)"
+Require ((Body $o['541']).exit -eq 0) "mcp warm: the write failed: $($o['541'].result.content[0].text)"
+Require ((Body $o['542']).exit -eq 0 -and (Body $o['543']).exit -eq 0 -and ((Body $o['543']).output | ConvertTo-Json -Depth 20 -Compress).Contains('"Widget"')) "mcp warm: a read sent after the write did not see it: $($o['542'].result.content[0].text) / $($o['543'].result.content[0].text)"
+Require ([array]::IndexOf($order, '540') -lt [array]::IndexOf($order, '541') -and [array]::IndexOf($order, '541') -lt [array]::IndexOf($order, '542') -and [array]::IndexOf($order, '541') -lt [array]::IndexOf($order, '543')) "mcp warm: answers out of order around the write: $($order -join ', ')"
+Write-Host "ok   mcp warm: read, write, read, read sent together: the first read misses the new file, the later ones see it (answers $($order -join ', '))"
+$p.StandardInput.Close()
+Require ($p.WaitForExit(60000) -and $p.ExitCode -eq 0) 'mcp warm: oml mcp did not exit 0 after stdin closed'
+Require ($p.StandardOutput.ReadToEnd().Trim().Length -eq 0) 'mcp warm: output after the last answer'
+# More reads at once than workers, in a fresh server (oml code starts one per program): the reads no worker is free
+# for wait for one, instead of loading Service Studio's model in the server (seconds, hundreds of MB, every program).
+Wait-Ready 2
+$p = [Diagnostics.Process]::Start($psi)
+$stderr = $p.StandardError.ReadToEndAsync()
+$seen = @{}
+Send @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'mcp-check'; version = '1' } } }
+Require ((Receive).id -eq 1) 'mcp warm: initialize (fresh server)'
+# Two long read batches keep both workers busy while the three short reads come in.
+Call 558 'read' @('batch', 'long.json')
+Call 559 'read' @('batch', 'long.json')
+$burst = @{ 560 = $calls[10]; 561 = $calls[11]; 562 = $calls[12] }
+foreach ($id in $burst.Keys) { Call $id 'read' $burst[$id] }
+$b = @{}; foreach ($i in 1..($burst.Count + 2)) { $m = Receive; $b["$($m.id)"] = $m }
+foreach ($id in 558, 559) { Require ((Body $b["$id"]).exit -eq 0 -and @((Body $b["$id"]).output.results).Count -eq 80) "mcp warm: long batch $id in the burst: $($b["$id"].result.content[0].text.Length) chars" }
+foreach ($id in $burst.Keys) {
+  $key = $burst[$id] -join ' '
+  Require ($b["$id"].result.content[0].text -ceq $cold[$key]) "mcp warm: $key in a burst of $($burst.Count) differs from the cold server:`n$($b["$id"].result.content[0].text)`n$($cold[$key])"
+}
+$p.Refresh()
+$loaded = @($p.Modules | Where-Object { $_.ModuleName -in 'OmlCli.Core.dll', 'OutSystems.Model.V1.dll' } | ForEach-Object ModuleName)
+Require ($loaded.Count -eq 0) "mcp warm: $($burst.Count + 2) reads at once with 2 workers loaded $($loaded -join ', ') in the server instead of waiting for a worker"
+Write-Host "ok   mcp warm: 2 long and $($burst.Count) short reads at once with 2 workers in a fresh server: the short ones wait for a worker (no model load in the server), the cold server's exact text"
+$p.StandardInput.Close()
+Require ($p.WaitForExit(60000) -and $p.ExitCode -eq 0) 'mcp warm: the fresh oml mcp did not exit 0 after stdin closed'
 }
 finally {
   if ($p -and -not $p.HasExited) { $p.Kill($true) }
+  # Never leave a worker of the copy behind.
+  if ($warmOml -and (Test-Path $warmOml)) {
+    Warm @('warm', 'stop') | Out-Null
+    for ($i = 0; $i -lt 10; $i++) {
+      $left = @(Get-CimInstance Win32_Process -Filter "Name = 'oml.exe'" | Where-Object { $_.CommandLine -match ' warm serve ' -and $_.CommandLine.IndexOf($copy, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+      if ($left.Count -eq 0) { break }
+      Warm @('warm', 'stop') | Out-Null
+      if ($i -ge 5) { $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+      Start-Sleep -Milliseconds 500
+    }
+  }
   Remove-TestWorkFolder $Tmp
 }

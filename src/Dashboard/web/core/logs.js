@@ -18,7 +18,7 @@ export function clearLogButton(key, label, dir, done) {
     try { info = await api(q); } catch (e) { toast(String(e.message || e)); return; }
     const files = info.files || [];
     if (!files.length) { toast('Nothing to clear: ' + info.title + ' has no files in ' + info.where + '.'); return; }
-    const list = files.length <= 6 ? files.join('\n') : files.slice(0, 5).join('\n') + `\n… and ${files.length - 5} more in ${info.where}`;
+    const list = files.join('\n');
     if (!confirm(`Delete ${info.title}? This cannot be undone.\n\n${list}\n\n${BLURB[key] || ''}`)) return;
     button.disabled = true;
     try {

@@ -3,12 +3,15 @@
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'))
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
-$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN')
+$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_STUDIO_CANARY')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $errFile = Join-Path ([IO.Path]::GetTempPath()) ('doctor-err-' + [guid]::NewGuid().ToString('N') + '.txt')
+$noCanary = Join-Path ([IO.Path]::GetTempPath()) ('no-studio-canary-' + [guid]::NewGuid().ToString('N') + '.json')
 function Assert($Condition, $Message) { if (!$Condition) { throw $Message } }
 function Set-Env([hashtable]$Values) {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $null) }
+    # oml studio's record of the last Service Studio it checked: none here, so the studioCanary line (only written when there is a record) stays out.
+    [Environment]::SetEnvironmentVariable('OML_STUDIO_CANARY', $noCanary)
     foreach ($key in $Values.Keys) { [Environment]::SetEnvironmentVariable($key, [string]$Values[$key]) }
 }
 function Invoke-Doctor([string[]]$Arguments) {
@@ -39,6 +42,26 @@ try {
     foreach ($name in 'serviceStudio','dotnet','model') { Assert ((Get-Check $report $name).status -eq 'ok') "$name is not ok on this machine" }
     Assert ($report.ok) 'doctor reports a failure on this machine'
     Write-Host 'ok   doctor JSON shape and core checks'
+
+    # 1b. A record of the last Service Studio oml studio checked that found a tool off: one more line, a warning with its fix; a record of
+    # an older build than the installed one warns too. Without a problem the line is absent (case 1).
+    $canaryFile = Join-Path ([IO.Path]::GetTempPath()) ('studio-canary-' + [guid]::NewGuid().ToString('N') + '.json')
+    try {
+        Set-Env @{ OML_STUDIO_CANARY = $canaryFile }
+        @{ schema = 1; serviceStudio = '11.55.99.1'; installed = $null; checkedAt = '2026-12-01 10:00'; off = @('layoutFlows'); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
+        $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+        $w = Get-Check $r 'studioCanary'
+        Assert ($r.checks.Count -eq 9 -and $w.status -eq 'warn' -and $w.detail -match 'layoutFlows' -and $w.fix -match 'oml studio status') "canary record with a tool off: $($r.checks | ConvertTo-Json -Compress)"
+        Assert ((@($r.checks | ForEach-Object { $_.name }) -join ',') -eq 'serviceStudio,dotnet,model,selfTest,studioMcp,studioCanary,lifeTime,browser,path') 'the canary line comes after the MCP line'
+        @{ schema = 1; serviceStudio = '11.55.99.1'; installed = '1.0.0.1'; checkedAt = '2026-12-01 10:00'; off = @(); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
+        $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+        $installedHere = (Get-Check $r 'serviceStudio').detail
+        if ($installedHere -notmatch 'not found') {
+            $w = Get-Check $r 'studioCanary'
+            Assert ($w.status -eq 'warn' -and $w.detail -match 'Service Studio is .* now; oml studio last checked 1\.0\.0\.1') "canary record of another build: $($r.checks | ConvertTo-Json -Compress)"
+        }
+        Write-Host 'ok   doctor studioCanary: a tool off, another build; absent without a problem'
+    } finally { Remove-Item -LiteralPath $canaryFile -ErrorAction SilentlyContinue }
 
     # 2. --text: one line per check, fix lines indented under them.
     $lines = @((Invoke-Doctor @('--text')).Text -split "\r?\n" | Where-Object { $_.Trim() })

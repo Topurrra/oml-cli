@@ -224,7 +224,8 @@ static class BrowserTools
         var engine = Cdp(browser, "oml browser sweep");
         var widths = o.Get("--widths") is { } list
             ? list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(w => int.TryParse(w, out var n) && n >= 200 && n <= 4000 ? n : throw new QaUsage($"--widths: {w} is not a width from 200 to 4000.")).Distinct().ToList()
-            : ProjectConfig.Load(null).List("ui.targets").Select(t => TargetWidth[t]).ToList();
+            : ProjectConfig.ConcernOf([]).Common("ui.targets").Select(t => TargetWidth[t]).ToList();   // the sizes every concerned project supports
+        if (widths.Count == 0) throw new QaUsage("No size to sweep: a project profile cannot be read, or the projects this line concerns have no size of ui.targets in common. Give --widths, or ask the user to fix the profile.");
         widths.Sort();
         var height = o.Int("--height", 900);
         var outDir = o.Get("--out");

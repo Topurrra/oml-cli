@@ -47,7 +47,7 @@ static class CompanySkills
         _ => Fail(Usage),
     };
 
-    static int Help() { Console.WriteLine(CliUsage.For("skills")); return 0; }
+    static int Help() { Console.WriteLine(CliUsage.For("team-rules")); return 0; }
 
     static int List()
     {

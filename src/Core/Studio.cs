@@ -337,22 +337,40 @@ static class Studio
         if (!File.Exists(path)) throw new CliError($"File not found: {path}", 2);
         string name;
         using (var m = Model.Load(path)) name = ((OutSystems.Model.Applications.IModule)m).Name;
-        if (IsOpen(name))
+        // The launch slot: a person is present and no other launch is starting. Taken before the open copy is closed, so a
+        // refusal leaves the person's tab as it is, and held until the module has opened.
+        IDisposable? slot = null;
+        try
         {
-            if (StudioGuards.SameNameRefusal(ListApps(), name) is { } refusal) throw new CliError(refusal, 2);
-            if (!push) throw new CliError($"A module named '{name}' is already open in Service Studio, so this file would not be the one used. " +
-                                          $"Close it there and run again, or run with '{name}' to use the open copy.", 2);
-            if (PushTexts(path, name, closeIfNeeded: close) is { } pushedTexts) return (name, "pushed", pushedTexts);
-            var open = OpenModuleNames();
-            StudioUi.Close(name, open, OpenModuleNames);
+            if (IsOpen(name))
+            {
+                if (StudioGuards.SameNameRefusal(ListApps(), name) is { } refusal) throw new CliError(refusal, 2);
+                if (!push) throw new CliError($"A module named '{name}' is already open in Service Studio, so this file would not be the one used. " +
+                                              $"Close it there and run again, or run with '{name}' to use the open copy.", 2);
+                if (PushTexts(path, name, closeIfNeeded: close) is { } pushedTexts) return (name, "pushed", pushedTexts);
+                slot = LaunchSlot(path);
+                var open = OpenModuleNames();
+                StudioUi.Close(name, open, OpenModuleNames);
+            }
+            else slot = LaunchSlot(path);
+            StudioLaunch.OpenFile(path); // .oml opens in Service Studio
+            var limit = StudioLaunch.OpenWaitSeconds;
+            for (var waited = 0; waited < limit; waited += 2)
+            {
+                Thread.Sleep(2000);
+                if (IsOpen(name)) return (name, "opened", []);
+            }
+            throw new CliError($"Service Studio did not open '{name}' within {(limit == 180 ? "3 minutes" : limit + " seconds")}.", 2);
         }
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); // .oml opens in Service Studio
-        for (var waited = 0; waited < 180; waited += 2)
-        {
-            Thread.Sleep(2000);
-            if (IsOpen(name)) return (name, "opened", []);
-        }
-        throw new CliError($"Service Studio did not open '{name}' within 3 minutes.", 2);
+        finally { slot?.Dispose(); }
+    }
+
+    // oml opens a .oml file in Service Studio only when a person is present, and one launch at a time on this machine
+    // (StudioLaunch). Both refusals are exit 2 and name the manual step.
+    static IDisposable LaunchSlot(string file)
+    {
+        if (StudioLaunch.FileRefusal(file) is { } refusal) throw new CliError(refusal, 2);
+        return StudioLaunch.Begin(out var busy) ?? throw new CliError(busy!, 2);
     }
 
     // Sets the file's changed theme style sheets and script texts in the open module (see StudioPush). Refuses, with

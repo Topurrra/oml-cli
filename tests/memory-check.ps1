@@ -707,7 +707,9 @@ Write-Host 'ok   memory: dream --prepare (new records, missing elements, repeate
 # ---- 14. usage ---------------------------------------------------------------------------------------------------------------------
 $h = (& $Oml memory --help) -join "`n"
 Require ($LASTEXITCODE -eq 0 -and ([regex]::Matches($h, '(?m)^oml memory ')).Count -eq 11 -and $h -notmatch 'oml new ') 'oml memory --help prints the 11 memory usage lines'
-$h2 = (& $Oml memory add --help) -join "`n"; Require ($h2 -ceq $h) 'oml memory add --help prints the memory usage'
+# A subcommand's help is its own usage lines only (badinput section 3).
+$h2 = (& $Oml memory add --help) -join "`n"; $addLines = (($h -split "`n") | Where-Object { $_ -clike 'oml memory add *' }) -join "`n"
+Require ($LASTEXITCODE -eq 0 -and $addLines -and $h2 -ceq $addLines) "oml memory add --help prints the memory add usage line(s): $h2"
 $null = & $Oml memory 2>&1; Require ($LASTEXITCODE -eq 2) 'oml memory without a command: exit 2'
 $null = & $Oml memory recall x --timings 2>&1; Require ($LASTEXITCODE -eq 2) '--timings is refused for memory'
 Write-Host 'ok   memory: usage'

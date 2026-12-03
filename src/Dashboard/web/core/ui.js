@@ -169,7 +169,7 @@ export function readFiles(files, types, maxEach) {
   if (files.length > MAX_FILES) return Promise.reject(new ApiError(`That is ${files.length} files. Send at most ${MAX_FILES} at once.`));
   if (types && types.length) {
     const wrong = files.filter(f => !types.some(t => f.name.toLowerCase().endsWith(t)));
-    if (wrong.length) return Promise.reject(new ApiError(`${wrong.map(f => f.name).slice(0, 5).join(', ')}${wrong.length > 5 ? ' and more' : ''}: not ${types.join(', ')}.`));
+    if (wrong.length) return Promise.reject(new ApiError(`${wrong.map(f => f.name).join(', ')}: not ${types.join(', ')}.`));
   }
   if (maxEach) {
     const big = files.find(f => f.size > maxEach);

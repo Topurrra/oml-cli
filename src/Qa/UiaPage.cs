@@ -139,7 +139,7 @@ sealed class UiaPage
         Uia.Button => "button", Uia.Hyperlink => "a", Uia.Edit => "input", Uia.ComboBox => "select", Uia.CheckBox => "checkbox",
         Uia.RadioButton => "radio", Uia.DataGrid or Uia.Table => "table", Uia.Text => "text", Uia.Image => "img", _ => n.Aria.Length > 0 ? n.Aria : "element",
     };
-    static object Desc(Node n) => new { tag = Tag(n), id = n.Id.Length > 0 ? n.Id : null, text = Short(Txt(n), 60) is { Length: > 0 } t ? t : null };
+    static object Desc(Node n) => new { tag = Tag(n), id = n.Id.Length > 0 ? n.Id : null, text = Txt(n) is { Length: > 0 } t ? t : null };
 
     string? Target(Node n)
     {
@@ -167,7 +167,7 @@ sealed class UiaPage
         var shown = m.Where(Vis).ToList();
         var pool = shown.Count > 0 ? shown : m;
         if (pool.Count == 0) return J(new { found = 0, how });
-        if (pool.Count > 1 && nth is null) return J(new { found = pool.Count, how, ambiguous = pool.Take(5).Select(Desc).ToList() });
+        if (pool.Count > 1 && nth is null) return J(new { found = pool.Count, how, ambiguous = pool.Select(Desc).ToList() });
         if ((nth ?? 0) >= pool.Count) return J(new { found = pool.Count, how, error = $"#{nth} is out of range: {pool.Count} match" });
         var e = pool[nth ?? 0];
         found = e;
@@ -228,7 +228,7 @@ sealed class UiaPage
         var n = All.Where(n => Vis(n) && (IsClickable(n) || IsField(n)) && x >= n.X && x < n.X + n.W && y >= n.Y && y < n.Y + n.H)
             .OrderBy(n => n.W * n.H).FirstOrDefault();
         if (n is null || Target(n) is not { } target) return null;
-        var text = Short(Txt(n), 50);
+        var text = Txt(n);
         return J(new { target, text = text.Length > 0 ? text : null, tag = n.Type == Uia.Hyperlink ? "a" : IsField(n) ? "field" : "button", field = IsField(n), inputs = Summary(Root.Name).GetProperty("inputs") });
     }
 
@@ -246,7 +246,7 @@ sealed class UiaPage
     public JsonElement Summary(string title)
     {
         var actions = All.Where(n => Vis(n) && IsClickable(n)).Where(n => !All.Any(o => o != n && Contains(o, n) && o.Type is Uia.Button or Uia.Hyperlink))
-            .Select(n => new { target = Target(n), text = Short(Txt(n), 50) is { Length: > 0 } t ? t : null, href = n.Type == Uia.Hyperlink && n.ValueText.StartsWith("http") ? n.ValueText : null, disabled = n.Enabled ? (bool?)null : true })
+            .Select(n => new { target = Target(n), text = Txt(n) is { Length: > 0 } t ? t : null, href = n.Type == Uia.Hyperlink && n.ValueText.StartsWith("http") ? n.ValueText : null, disabled = n.Enabled ? (bool?)null : true })
             .Where(a => a.target is not null).ToList();
         var inputs = All.Where(n => Vis(n) && IsField(n)).Select(n => new
         {
@@ -257,11 +257,11 @@ sealed class UiaPage
         var tables = All.Where(n => Vis(n) && n.Type is Uia.DataGrid or Uia.Table).Select(n =>
         {
             var (columns, rows) = Rows(n);
-            return new { target = Target(n), columns, rows = rows.Count, sample = rows.Take(3).Select(r => r.Select(c => Short(c, 40)).ToList()).ToList() };
+            return new { target = Target(n), columns, rows = rows.Count, sample = rows.Take(3).Select(r => r.ToList()).ToList() };
         }).ToList();
         var used = new HashSet<string?>(actions.Select(a => a.target).Concat(inputs.Select(i => i.target)).Concat(tables.Select(t => t.target)));
-        var widgets = All.Where(Vis).Select(n => WidgetName(n.Id)).Where(n => n is not null && !used.Contains(n) && n is not ("reactContainer" or "transitionContainer")).Distinct().Take(60).ToList();
-        var headings = All.Where(n => Vis(n) && (n.Aria == "heading" || Regex.IsMatch(n.Class, @"\bheading\d"))).Select(Txt).Where(t => t.Length > 0).Distinct().Take(15).ToList();
+        var widgets = All.Where(Vis).Select(n => WidgetName(n.Id)).Where(n => n is not null && !used.Contains(n) && n is not ("reactContainer" or "transitionContainer")).Distinct().ToList();
+        var headings = All.Where(n => Vis(n) && (n.Aria == "heading" || Regex.IsMatch(n.Class, @"\bheading\d"))).Select(Txt).Where(t => t.Length > 0).Distinct().ToList();
         return J(new { title, headings, feedback = FeedbackList(), invalid = InvalidList(), actions, inputs, tables, widgets });
     }
 }

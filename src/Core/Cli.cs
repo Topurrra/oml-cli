@@ -14,7 +14,7 @@ public static partial class Cli
     static readonly Dictionary<string, Handler> Dispatch = new()
     {
         // Commands.Read.cs
-        ["version"] = CmdVersion, ["selftest"] = CmdSelfTest, ["model-types"] = CmdApi, ["widget-types"] = CmdWidgets, ["model-coverage"] = ModelCoverage.Run,
+        ["version"] = CmdVersion, ["selftest"] = CmdSelfTest, ["crash-test"] = CrashTest.Run, ["model-types"] = CmdApi, ["widget-types"] = CmdWidgets, ["model-coverage"] = ModelCoverage.Run,
         ["find"] = CmdFind, ["inspect"] = CmdInspect, ["describe"] = CmdDescribe, ["export"] = CmdExport, ["query"] = ModelQuery.Run,["tree"] = CmdTree, ["flow"] = CmdFlow, ["map"] = CmdMap,
         ["stats"] = CmdCensus, ["validate"] = CmdValidate, ["openapi"] = CmdOpenApi,
         ["header"] = CmdMeta, ["expression"] = CmdExpr,
@@ -90,23 +90,41 @@ public static partial class Cli
             var command = args.FirstOrDefault();
             TerminalOutput.Command = command;
             if (CliUsage.IsHelp(args.ToArray())) { TerminalOutput.PrintHelp(CliUsage.HelpText(args.ToArray()), null); return 0; }
-            if (args.Contains("--help") || args.Contains("-h")) { TerminalOutput.PrintHelp(CliUsage.For(command), command); return 0; }
+            if (CliUsage.AsksHelp(args)) { TerminalOutput.PrintHelp(CliUsage.ForLine(CliUsage.For(command), args), command); return 0; }   // the launcher's gate relies on this (CommandTable.OnlyHelp)
             if (Gate?.Invoke(args.ToArray()) is { } refused) { Console.WriteLine(TerminalOutput.Render(refused)); return 2; }
             if (command is "new" or "inspect" or "stats" or "validate" or "apply" or "tidy" or "install")
                 Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
             if (command is null) { Console.Error.WriteLine(Usage); return 2; }
             if (!Dispatch.TryGetValue(command, out var handler)) return Unknown(args);
             if (handler(args) is { } code) return code;
-            // Missing arguments or an unknown option: that command's lines, not the whole usage.
+            // An unknown option: the closest real one and its usage line, so the next call is right.
+            if (CliUsage.UnknownOptionIn(args.ToArray()) is { } unknown) { Emit(new { error = CliUsage.UnknownOption(args.ToArray(), unknown) }); return 2; }
+            // Missing arguments: that command's lines, not the whole usage.
             Console.Error.WriteLine(CliUsage.For(command));
             return 2;
         }
         catch (ModelError e) { Emit(new { error = e.Message }); return 2; }
         catch (CliError e)
         {
-            Emit(new { error = e.Message });
+            Emit(new { error = e.ExitCode == 2 ? WithOptionHint(e.Message, args) : e.Message });
             return e.ExitCode;
         }
+    }
+
+    // A usage refusal while an argument is an option the command does not have: the closest real option is added, unless
+    // the message is about that option already (describe --all names --all) and is not an unknown-option message.
+    // Only a refusal of the arguments (it names options or the usage): a failure for another reason (a file not found, a
+    // module that does not load) keeps its own message, as the option may be one the parser takes. An answer already
+    // built by CliUsage (Did you mean, Its options) is kept as the parser chose it (find's name form).
+    static string WithOptionHint(string message, List<string> args)
+    {
+        if (CliUsage.UnknownOptionIn(args.ToArray()) is not { } unknown) return message;
+        if (message.Contains("Did you mean ", StringComparison.Ordinal) || message.Contains("Its options: ", StringComparison.Ordinal)) return message;
+        var unknownMessage = message.StartsWith("Unknown option", StringComparison.Ordinal);
+        if (!unknownMessage && !message.Contains("--", StringComparison.Ordinal) && !message.Contains("Usage", StringComparison.Ordinal)) return message;
+        if (!unknownMessage && System.Text.RegularExpressions.Regex.IsMatch(message, "(?<![\\w-])" + System.Text.RegularExpressions.Regex.Escape(unknown) + "(?![\\w-])")) return message;
+        var hint = CliUsage.UnknownOption(args.ToArray(), unknown);
+        return unknownMessage ? hint : message + " " + hint;
     }
 
     // `oml doctor --selftest`: the same self-test as `oml doctor --selftest --show`, returned as JSON and not printed.

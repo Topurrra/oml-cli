@@ -73,14 +73,13 @@ internal static class WarmPool
 
     internal static Settings Read()
     {
-        var values = ProjectConfig.Load(null);
+        // Fail closed, as every decision (ProjectConfig.Concern): warm only when every concerned project has it on, and the
+        // fewest workers and shortest idle time any of them sets.
+        var concern = ProjectConfig.ConcernOf([]);
         var forced = Environment.GetEnvironmentVariable("OML_WARM") is "0" or "1" ? Environment.GetEnvironmentVariable("OML_WARM") : null;
-        var on = forced is not null ? forced == "1" : values.On("performance.warm");
-        return new Settings(on, Number(values, "performance.warmWorkers"), Number(values, "performance.warmIdleMinutes"), forced is null ? null : $"OML_WARM={forced}");
+        var on = forced is not null ? forced == "1" : concern.AllOn("performance.warm");
+        return new Settings(on, concern.Least("performance.warmWorkers"), concern.Least("performance.warmIdleMinutes"), forced is null ? null : $"OML_WARM={forced}");
     }
-
-    static int Number(ProjectConfig.Values values, string key) =>
-        int.TryParse(values.Get(key), out var n) ? n : int.Parse(ProjectConfig.Find(key)!.Default);
 
     // ---------------------------------------------------------------- the caller
 
@@ -89,33 +88,61 @@ internal static class WarmPool
     // Service Studio again each time); its Console is the call's buffer, so the worker's output lands there.
     public static int? Run(string[] args, string[] filtered, bool fromMcp = false)
     {
-        if (McpServer.Active && !fromMcp || WarmWorker.Active || Program.LoadedCore is not null || !CommandTable.Warms(filtered)) return null;
-        Settings settings;
-        Build? build;
+        if (McpServer.Active && !fromMcp || Program.LoadedCore is not null) return null;
+        if (Prepare(args, filtered, JsonOutput.Pretty) is not { } call) return null;
+        var code = Dispatch(call, Console.Out, Console.Error, out var crash, out _);
+        if (crash is not null) UsageLog.CrashType = crash;
+        return code;
+    }
+
+    // A call ready for a worker: the request holds everything the worker needs from this process (folder, environment,
+    // output settings), read when Prepare runs. oml mcp prepares a parallel read on its command thread, in order with the
+    // commands it runs itself; Dispatch then only talks to the pipes and writes to the writers it is given, so several
+    // can run at once on other threads.
+    internal sealed record Prepared(Build Build, Settings Settings, string Request);
+
+    // Null when no worker may run this command line here: warm is off, the build has no worker, or the self-test is
+    // not recorded yet.
+    internal static Prepared? Prepare(string[] args, string[] filtered, bool pretty)
+    {
+        if (WarmWorker.Active || !CommandTable.Warms(filtered)) return null;
         try
         {
-            settings = Read();
+            var settings = Read();
             if (!settings.On || settings.Workers < 1) return null;
-            build = Current();
+            var build = Current();
             if (build is null || !SelfTestRecorded(build.ServiceStudioBuild)) return null;
+            return new Prepared(build, settings, Request(args, filtered, settings, pretty));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
 
-        string? request = null;
-        var workers = Math.Min(settings.Workers, MaxWorkers);
+    // The exit code when a worker ran the call (its stdout and stderr went to output and error), or null when none
+    // could: every worker busy or starting, or the one that took it gone before it printed anything. crash: the usage
+    // log's crash type, if any. busy: null because every worker that runs was busy or starting (at least one runs),
+    // so the same call may get a worker later; nothing was written to output or error then.
+    internal static int? Dispatch(Prepared call, TextWriter output, TextWriter error, out string? crash, out bool busy)
+    {
+        crash = null;
+        busy = false;
+        var workers = Math.Min(call.Settings.Workers, MaxWorkers);
         var spawn = true;
+        var running = false;
+        var waitable = true;
         int? free = null;
         for (var slot = 0; slot < workers; slot++)
         {
-            if (!Alive(build.Key, slot)) { free ??= slot; continue; }
-            request ??= Request(args, filtered, settings);
-            var (outcome, code) = Send(build.Key, slot, request);
+            if (!Alive(call.Build.Key, slot)) { free ??= slot; continue; }
+            running = true;
+            var (outcome, code) = Send(call.Build.Key, slot, call.Request, output, error, ref crash);
             if (outcome == Outcome.Ran) return code;
             if (outcome == Outcome.Lost) return null;   // it died before it printed anything: run it here
             if (outcome != Outcome.Busy) spawn = false;   // one is starting (or refused): no new one yet
+            if (outcome is not (Outcome.Busy or Outcome.Starting)) waitable = false;
         }
+        busy = running && waitable;
         // Every worker that runs is busy, and the pool has room: one more for the next command. This one runs here.
-        if (spawn && free is { } empty) Spawn(build, empty, settings.IdleMinutes);
+        if (spawn && free is { } empty) Spawn(call.Build, empty, call.Settings.IdleMinutes);
         return null;
     }
 
@@ -127,7 +154,7 @@ internal static class WarmPool
 
     enum Outcome { Ran, Busy, Starting, Refused, Unreachable, Lost }
 
-    static string Request(string[] args, string[] filtered, Settings settings)
+    static string Request(string[] args, string[] filtered, Settings settings, bool pretty)
     {
         var env = new JsonObject();
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
@@ -140,7 +167,7 @@ internal static class WarmPool
             ["filtered"] = new JsonArray(filtered.Select(a => (JsonNode?)a).ToArray()),
             ["cwd"] = Environment.CurrentDirectory,
             ["env"] = env,
-            ["pretty"] = JsonOutput.Pretty,
+            ["pretty"] = pretty,
             ["forceJson"] = TerminalOutput.ForceJson,
             ["forceHuman"] = TerminalOutput.ForceHuman == true,   // the menu sets it
             ["stdoutRedirected"] = Console.IsOutputRedirected,
@@ -153,7 +180,7 @@ internal static class WarmPool
         }.ToJsonString();
     }
 
-    static (Outcome, int) Send(string key, int slot, string request)
+    static (Outcome, int) Send(string key, int slot, string request, TextWriter output, TextWriter error, ref string? crash)
     {
         var wrote = false;
         try
@@ -166,15 +193,15 @@ internal static class WarmPool
             {
                 switch (frame.Kind)
                 {
-                    case 'o': Pass(Console.Out, frame.Text); wrote = true; break;
-                    case 'e': Pass(Console.Error, frame.Text); wrote = true; break;
+                    case 'o': Pass(output, frame.Text); wrote = true; break;
+                    case 'e': Pass(error, frame.Text); wrote = true; break;
                     case 'b': return (Outcome.Busy, 0);
                     case 's': return (Outcome.Starting, 0);
                     case 'r': return (Outcome.Refused, 0);   // always before any output
                     case 'x':
                         var end = JsonNode.Parse(frame.Text)!.AsObject();
-                        if (end["crash"]?.GetValue<string>() is { } crash) UsageLog.CrashType = crash;
-                        Console.Out.Flush();
+                        if (end["crash"]?.GetValue<string>() is { } type) crash = type;
+                        output.Flush();
                         return (Outcome.Ran, end["code"]!.GetValue<int>());
                 }
             }
@@ -183,8 +210,10 @@ internal static class WarmPool
         if (!wrote) return (Outcome.Lost, 0);
         // The worker died in the middle of the command, after it printed part of the answer: the same report as a crash
         // the launcher catches (Program.Guard), and the usage log notes it.
-        UsageLog.CrashType = "WarmWorkerLost";
-        TerminalOutput.PrintObject(new { error = "The warm oml worker stopped in the middle of this command.", hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker." });
+        crash = "WarmWorkerLost";
+        var lost = new { error = "The warm oml worker stopped in the middle of this command.", hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker." };
+        if (ReferenceEquals(output, Console.Out)) TerminalOutput.PrintObject(lost);
+        else output.WriteLine(JsonOutput.Serialize(lost));   // a parallel read of oml mcp: its own buffer, machine JSON
         return (Outcome.Ran, 1);
     }
 

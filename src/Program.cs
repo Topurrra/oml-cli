@@ -11,6 +11,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        CrashGuard.Install(); // before Core or any Service Studio assembly loads: an unhandled exception ends the process here, never in Studio's crash handler
         SetUpConsole();
         args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
         JsonOutput.Pretty = args.Contains("--pretty");
@@ -19,6 +20,9 @@ public static class Program
         if (TerminalOutput.ForceJsonFlag(filtered)) { TerminalOutput.ForceJson = true; filtered = TerminalOutput.StripJson(filtered); }
         filtered = TerminalOutput.TakeHuman(filtered);
         filtered = Prompt.TakeAsk(filtered); // --ask: ask the person for what is missing (oml create, config set, ...)
+        // The project oml was started in is concerned by every decision it takes (ProjectConfig.GateFolders), also when a
+        // server is later handed another folder. A warm worker runs each command in its caller's folder instead.
+        if (filtered is not ["warm", "serve", ..]) ProjectConfig.StartedIn = Environment.CurrentDirectory;
         // These commands run in the launcher (or print their own output) and have no phases to time.
         if (filtered.Contains("--timings") && filtered.FirstOrDefault() is { } command && TimingsRefused.Contains(command))
         {
@@ -79,11 +83,14 @@ public static class Program
         TerminalOutput.Command = filtered.FirstOrDefault();
         // `oml`, `oml help`, `oml --help`: the overview, or every usage line with --all. Needs no Service Studio.
         if (CliUsage.IsHelp(filtered)) { TerminalOutput.PrintHelp(CliUsage.HelpText(filtered), null); return 0; }
-        // Commands the launcher runs itself print their usage lines here, without Service Studio.
-        if (filtered.FirstOrDefault() is { } helpName && CommandTable.PrintsHelp(helpName) && (filtered.Contains("--help") || filtered.Contains("-h")))
+        // --help or -h anywhere: every command prints its usage here and runs nothing (CommandTable.OnlyHelp, which the gates
+        // rely on), without Service Studio. A command with a fuller help of its own prints that (CommandTable.OwnHelpLine).
+        if (CommandTable.OnlyHelp(filtered))
         {
+            if (CommandTable.OwnHelpLine(filtered) is { } own) return CommandTable.Find(own)!.Run!(own, own);
             // lifetime: one line per subcommand, with its options.
-            TerminalOutput.PrintHelp(filtered[0] == "lifetime" ? LifeTime.Usage.Replace(" | ", Environment.NewLine + "oml lifetime ") : CliUsage.For(filtered[0]), filtered[0]);
+            // A subcommand (oml map impact --help) prints only its own lines.
+            TerminalOutput.PrintHelp(CliUsage.ForLine(filtered[0] == "lifetime" ? LifeTime.Usage.Replace(" | ", Environment.NewLine + "oml lifetime ") : CliUsage.For(filtered[0]), filtered), filtered[0]);
             return 0;
         }
         // qa, test scenarios and the commands a project can turn off (commands.*, ProjectConfig.Gate: --no-profile never
@@ -129,7 +136,7 @@ public static class Program
     {
         var filtered = args.Where(a => a != "--pretty").ToArray();
 
-        ProjectConfig.ApplyEnvironment(); // the project's Service Studio MCP address, for pull, publish, references and studio
+        ProjectConfig.ApplyEnvironment(filtered); // the project's Service Studio MCP address, for pull, publish, references and studio
         var ss = Locations.ServiceStudio;
         if (CoreProblem(ss) is { } problem)
         {

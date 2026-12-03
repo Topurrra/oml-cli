@@ -7,7 +7,7 @@ namespace OmlCli;
 // `oml map ...` queries: short answers from an application map that `oml map build` (Core) wrote, without loading a
 // module or Service Studio. brief, overview, uses, impact, data, api and list. The project comes from --project, else from
 // .oml/map.json in the current folder (written by map build), else the only map there is.
-static class MapCommand
+static partial class MapCommand
 {
     sealed class MapException(string message, int code = 2, string? hint = null) : Exception(message)
     {
@@ -20,7 +20,9 @@ static class MapCommand
         try
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help") { Console.WriteLine(CliUsage.For("map")); return args.Length == 0 ? 2 : 0; }
-            var (words, project, module) = Options(args[1..]);
+            // impact takes more: several elements, --change, --versions, --html (the plain report for people).
+            if (args[0] == "impact") return ImpactCommand(args[1..]);
+            var (words, project, module) = Options(args[1..], args[0]);
             if (module is not null && args[0] != "brief") throw new MapException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
             return args[0] switch
             {
@@ -28,7 +30,6 @@ static class MapCommand
                 "overview" => Overview(Load(project)),
                 "brief" => words.Count == 0 ? Brief(Load(project), module) : throw new MapException("Usage: oml map brief [--module <Name>] [--project <name>]", 2),
                 "uses" => Uses(Load(project), One(words, "uses <element>")),
-                "impact" => Impact(Load(project), One(words, "impact <element>")),
                 "data" => Data(Load(project), One(words, "data <Entity>")),
                 "api" => Api(Load(project), One(words, "api <RestMethod>")),
                 "selftest" => SelfTest(),   // hidden: the link tracing on a large synthetic map (tests/map-check.ps1)
@@ -42,7 +43,7 @@ static class MapCommand
         }
     }
 
-    static (List<string> words, string? project, string? module) Options(string[] args)
+    static (List<string> words, string? project, string? module) Options(string[] args, string sub)
     {
         var words = new List<string>();
         string? project = null, module = null;
@@ -50,7 +51,7 @@ static class MapCommand
         {
             if (args[i] == "--project" && i + 1 < args.Length) project = args[++i].ToLowerInvariant();
             else if (args[i] == "--module" && i + 1 < args.Length) module = args[++i];
-            else if (args[i].StartsWith("--")) throw new MapException($"Unknown option {args[i]}.", 2, "Run 'oml map --help'.");
+            else if (args[i].StartsWith("--")) throw new MapException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
             else words.Add(args[i]);
         }
         return (words, project, module);
@@ -92,6 +93,7 @@ static class MapCommand
         public List<FlowRef> Flows = [];
         public List<string> Stale = [];
         public List<string> Missing = [];
+        public List<string> Old = [];                    // inputs read by an older map schema: they lack calls the queries need
         public List<string> Repeated = [];               // a module also found in another input (the newest input is used)
         public Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase);   // module -> an .oml input that holds it
     }
@@ -137,6 +139,10 @@ static class MapCommand
             var input = doc["file"]!.GetValue<string>();
             if (!File.Exists(input)) map.Missing.Add(input);
             else if (new FileInfo(input) is var fi && (fi.Length != doc["size"]?.GetValue<long>() || fi.LastWriteTimeUtc.Ticks != doc["mtime"]?.GetValue<long>())) map.Stale.Add(input);
+            // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (2) or the
+            // paths of calls to screen and block actions (3): its facts are used, and every answer says to rebuild (map
+            // build reads such files again).
+            if (S(doc["schema"]) is { Length: > 0 } schema && schema != MapSchema) map.Old.Add(input);
             foreach (var m in doc["modules"]!.AsArray().OfType<JsonObject>())
             {
                 var name = m["name"]!.GetValue<string>();
@@ -179,6 +185,12 @@ static class MapCommand
         _ => n.ToJsonString(),
     };
 
+    // The schema oml map build writes (MapBuild.Schema in Core).
+    const string MapSchema = "4";
+
+    // Calls that run another action: a call node, a function in an expression, a JavaScript node's $actions.
+    static bool RunsAction(JsonObject call) => S(call["type"]) is "action" or "function" or "javascript";
+
     static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     static IEnumerable<JsonObject> Each(JsonNode? array) => (array as JsonArray)?.OfType<JsonObject>() ?? [];
@@ -196,6 +208,9 @@ static class MapCommand
         var o = new JsonObject { ["project"] = map.Project, ["builtAt"] = map.Info["builtAt"]?.DeepClone() };
         if (map.Stale.Count + map.Missing.Count > 0)
             o["stale"] = $"{map.Stale.Count} input file(s) changed and {map.Missing.Count} are gone since the map was built. Run: oml map build {map.Project}";
+        if (map.Old.Count > 0)
+            o["stale"] = (o["stale"] is null ? "" : S(o["stale"]) + " ")
+                + $"{map.Old.Count} input file(s) were read by an older oml: their calls may leave out actions used as functions in expressions, $actions calls of JavaScript nodes, and which screen or block action a call runs (so same-named screen actions look like one action). Run: oml map build {map.Project}";
         if (map.Repeated.Count > 0)
             o["repeated"] = $"{map.Repeated.Count} module(s) differ between inputs; the newest input is used: {string.Join(", ", map.Repeated)}";
         return o;
@@ -308,9 +323,9 @@ static class MapCommand
             .GroupBy(f => f.Module + "/" + f.Path[..f.Path.LastIndexOf('/')], StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => $"{g.Key}: {Few(g.Select(f => Leaf(f.Path)))}").ToList();
-        // Public actions and who calls them from other modules.
+        // Public actions and who calls them from other modules: call nodes, functions in expressions, JavaScript $actions.
         var publicFlows = flows.Where(f => f.Flow["public"]?.GetValue<bool>() == true && !f.Path.Contains('/'))
-            .Select(f => (flow: f, callers: CallersOf(map, f.Module, f.Path).Where(c => S(c.call["type"]) == "action").Select(c => c.flow.Module).ToList())).ToList();
+            .Select(f => (flow: f, callers: CallersOf(map, f.Module, f.Path, exact: true).Where(c => RunsAction(c.call)).Select(c => c.flow.Module).ToList())).ToList();
         var calledPublic = publicFlows.Select(p => (p.flow, others: p.callers.Where(c => !Is(c, p.flow.Module)).ToList())).Where(p => p.others.Count > 0)
             .OrderByDescending(p => p.others.Count).ThenBy(p => p.flow.Id, StringComparer.OrdinalIgnoreCase)
             .Select(p => $"{p.flow.Module}.{p.flow.Path} <- {p.others.Count} call(s) from {Few(p.others.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}").ToList();
@@ -432,9 +447,13 @@ static class MapCommand
 
     // ---- uses and impact ----
 
-    // Flows that call the element (an action, entity action, REST method or process launch) by name.
-    static List<(FlowRef flow, JsonObject call)> CallersOf(Map map, string? module, string name) =>
-        map.Flows.SelectMany(f => Each(f.Flow["calls"]).Where(c => Is(S(c["target"]), name) && (module is null || Is(S(c["module"]), module) || Is(S(c["api"]), module))).Select(c => (f, c))).ToList();
+    // Flows that call the element (an action, entity action, REST method or process launch). A call to a screen's or
+    // block's own action holds that action's path: a name with a slash (MainFlow/Home/Refresh) matches only calls to that
+    // path. A plain name matches by name; exact (the name of one module-level flow, as brief and impact ask) leaves out
+    // the calls to screen actions, whose names repeat across screens.
+    static List<(FlowRef flow, JsonObject call)> CallersOf(Map map, string? module, string name, bool exact = false) =>
+        map.Flows.SelectMany(f => Each(f.Flow["calls"]).Where(c => (module is null || Is(S(c["module"]), module) || Is(S(c["api"]), module))
+            && (name.Contains('/') ? Is(S(c["path"]), name) : Is(S(c["target"]), name) && !(exact && S(c["path"]).Length > 0))).Select(c => (f, c))).ToList();
 
     static List<JsonObject> Definitions(Map map, string? module, string name)
     {
@@ -455,11 +474,37 @@ static class MapCommand
         return found;
     }
 
-    static int Uses(Map map, string text)
+    static int Uses(Map map, string text) => Print(map, UsesBody(map, text));
+
+    // oml studio uses: the map half of an element's references and uses, as data. Problem says why there is no map.
+    internal static (JsonObject? Answer, string? Problem) UsesFor(string? project, string text, bool exact = false)
+    {
+        try
+        {
+            var map = Load(project);
+            var answer = Freshness(map);
+            foreach (var (k, v) in UsesBody(map, text, exact)) answer[k] = v?.DeepClone();
+            return (answer, null);
+        }
+        catch (MapException e) { return (null, e.Message + (e.Hint is { Length: > 0 } hint ? " " + hint : "")); }
+    }
+
+    // One caller as uses lists it; a call that is not a call node says how the flow uses the action.
+    static JsonObject CalledBy(FlowRef flow, JsonObject call)
+    {
+        var o = new JsonObject { ["flow"] = flow.Id, ["application"] = flow.App, ["node"] = S(call["node"]) };
+        // A call to a screen's or block's own action names which one: screens repeat names like Refresh.
+        if (S(call["path"]) is { Length: > 0 } path) o["calls"] = S(call["module"]) + "/" + path;
+        if (S(call["type"]) == "function") o["use"] = "function: used in an expression of node " + S(call["node"]);
+        else if (S(call["type"]) == "javascript") o["use"] = $"javascript: node {S(call["node"])} uses $actions.{S(call["target"])}";
+        return o;
+    }
+
+    static JsonObject UsesBody(Map map, string text, bool exact = false)
     {
         var (module, name) = Split(text);
         var defined = Definitions(map, module, name);
-        var callers = CallersOf(map, module, name);
+        var callers = CallersOf(map, module, name, exact);
         var referencedBy = map.Edges.Where(e => Each(e["elements"]).Any(x => Is(S(x["name"]), name)) && (module is null || Is(S(e["to"]), module)))
             .Select(e => S(e["from"])).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
         var readers = map.Flows.Where(f => Each(f.Flow["reads"]).Any(r => Strings(r["entities"]).Any(e => Is(e, name)))).Select(f => f.Id).Distinct().ToArray();
@@ -467,41 +512,65 @@ static class MapCommand
         {
             ["element"] = text,
             ["definedIn"] = new JsonArray(defined.Select(d => (JsonNode)d).ToArray()),
-            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)new JsonObject { ["flow"] = c.flow.Id, ["application"] = c.flow.App, ["node"] = S(c.call["node"]) }).ToArray()),
+            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)CalledBy(c.flow, c.call)).ToArray()),
             ["readBy"] = readers.Length == 0 ? null : new JsonArray(readers.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
             ["referencedBy"] = new JsonArray(referencedBy.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
         };
         if (defined.Count == 0 && callers.Count == 0 && referencedBy.Length == 0) body["hint"] = $"Nothing named '{text}' in the map. Names are exact (letters case ignored); use Module.Element to pick one module.";
-        return Print(map, body);
+        return body;
     }
 
     // Everything that runs the element, up through callers (flows calling flows), processes launched on what it writes,
     // and what starts those flows (timers, process activities, launches). Depth 5.
-    static int Impact(Map map, string text)
+    // The trace behind impact: every flow that runs the element (depth 1: it calls, reads or writes it; parts: also the
+    // flows inside it, a screen's own actions), the processes launched on it as an entity, and the timers that start the
+    // affected flows. The JSON answer and the plain report (MapImpactReport.cs) both read it.
+    sealed record Trace(Dictionary<string, (FlowRef flow, int depth, string via)> Affected, List<JsonObject> Launched, List<JsonObject> Starters);
+
+    static Trace TraceImpact(Map map, string? module, string name, string text, string? partsOf = null)
     {
-        var (module, name) = Split(text);
         var affected = new Dictionary<string, (FlowRef flow, int depth, string via)>(StringComparer.OrdinalIgnoreCase);
-        var queue = new Queue<(string? module, string name, int depth, string via)>();
-        queue.Enqueue((module, name, 0, text));
+        // A flow found on the way is asked for by its path (exact): a screen action only through calls to that screen's
+        // action, a module action never through calls to same-named screen actions.
+        var queue = new Queue<(string? module, string name, int depth, string via, bool exact)>();
+        queue.Enqueue((module, partsOf ?? name, 0, text, false));
+        // The element itself, by a plain name: in a module where the name is a module-level flow (M.Refresh), only calls
+        // to that flow, never calls to same-named screen or block actions (they hold a path). Elsewhere (an entity, a
+        // name only screen actions have, a module without such a flow when no module is given) every call by that name.
+        var moduleLevel = partsOf is null && !name.Contains('/')
+            ? map.Flows.Where(f => Is(f.Path, name) && (module is null || Is(f.Module, module))).Select(f => f.Module).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : [];
         // An entity: every flow that writes or reads it is affected, and the processes launched on it.
         var launched = new List<JsonObject>();
         foreach (var f in map.Facts)
             foreach (var p in Each(f["processes"]).Where(p => Is(S(p["launchOn"]?["entity"]), name)))
                 launched.Add(new JsonObject { ["process"] = S(p["name"]), ["module"] = S(f["name"]), ["on"] = S(p["launchOn"]?["event"]) });
         foreach (var f in map.Flows.Where(f => Each(f.Flow["calls"]).Any(c => Is(S(c["entity"]), name)) || Each(f.Flow["reads"]).Any(r => Strings(r["entities"]).Any(e => Is(e, name)))))
-            if (affected.TryAdd(f.Id, (f, 1, "uses entity " + name))) queue.Enqueue((f.Module, Leaf(f.Path), 1, f.Id));
+            if (affected.TryAdd(f.Id, (f, 1, "uses entity " + name))) queue.Enqueue((f.Module, f.Path, 1, f.Id, true));
+        // A screen, block, flow or process by its path: the flows inside it are part of the change.
+        if (partsOf is not null)
+            foreach (var f in map.Flows.Where(f => (module is null || Is(f.Module, module)) && f.Path.StartsWith(partsOf + "/", StringComparison.OrdinalIgnoreCase)))
+                if (affected.TryAdd(f.Id, (f, 1, "part of " + partsOf))) queue.Enqueue((f.Module, f.Path, 1, f.Id, true));
         while (queue.TryDequeue(out var item))
         {
             if (item.depth >= 5) continue;
-            foreach (var (flow, _) in CallersOf(map, item.module, item.name))
-                if (affected.TryAdd(flow.Id, (flow, item.depth + 1, item.via)))
-                    queue.Enqueue((flow.Module, Leaf(flow.Path), item.depth + 1, flow.Id));
+            foreach (var (flow, call) in CallersOf(map, item.module, item.name, item.exact))
+                if (!(item.depth == 0 && S(call["path"]).Length > 0 && moduleLevel.Contains(S(call["module"])))
+                    && affected.TryAdd(flow.Id, (flow, item.depth + 1, item.via)))
+                    queue.Enqueue((flow.Module, flow.Path, item.depth + 1, flow.Id, true));
         }
         // What starts the affected flows: timers on them, process activities that call them.
         var starters = new List<JsonObject>();
         foreach (var f in map.Facts)
-            foreach (var t in Each(f["timers"]).Where(t => affected.Values.Any(a => Is(a.flow.Module, S(f["name"])) && Is(Leaf(a.flow.Path), S(t["action"])))))
+            foreach (var t in Each(f["timers"]).Where(t => affected.Values.Any(a => Is(a.flow.Module, S(f["name"])) && Is(a.flow.Path, S(t["action"])))))
                 starters.Add(new JsonObject { ["timer"] = S(t["name"]), ["module"] = S(f["name"]), ["runs"] = S(t["action"]) });
+        return new Trace(affected, launched, starters);
+    }
+
+    static int Impact(Map map, string text)
+    {
+        var (module, name) = Split(text);
+        var (affected, launched, starters) = TraceImpact(map, module, name, text);
         var body = new JsonObject
         {
             ["element"] = text,

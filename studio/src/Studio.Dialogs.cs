@@ -515,7 +515,7 @@ internal static partial class Studio
                 if (modules.Count == 0 && !Described.TryGetValue(window, out _) && MessageOf(window) == null)
                 {
                     Describe(window, $"Dialog \"{WindowTitle(window)}\" ({window.GetType().Name}) has no progress module; its web views host "
-                        + string.Join(", ", HostedModules(window).Select(m => m.GetType().Name).Distinct().Take(25)));
+                        + string.Join(", ", HostedModules(window).Select(m => m.GetType().Name).Distinct()));
                 }
             }
 
@@ -848,7 +848,7 @@ internal static partial class Studio
         foreach (var (module, title, message) in closed)
         {
             Log.Info($"Closed Service Studio's \"{title}\" message ({message.Id}, {message.Type}) while {doing} {module}: {message.Text}");
-            var text = message.Text.Length > 300 ? message.Text[..300] + "…" : message.Text;
+            var text = message.Text;
             Remember(title, [module], $"Closed as its close button does, which gives the message's own Cancel answer. {message.Type}: {text}");
         }
     }

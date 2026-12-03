@@ -48,7 +48,16 @@ try {
     }
     function Stop-Host($p) { try { $p.Kill() } catch { }; $p.WaitForExit(5000) | Out-Null }
     function Listening { try { $c = [Net.Sockets.TcpClient]::new(); $c.Connect('127.0.0.1', $port); $c.Dispose(); $true } catch { $false } }
-    function Host-Line { $deadline = (Get-Date).AddSeconds(10); while (-not (Test-Path -LiteralPath $out) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }; if (Test-Path -LiteralPath $out) { Get-Content -LiteralPath $out -Raw } else { '' } }
+    # The host creates the file, then writes its line: wait for the line, not only the file (an empty read failed the .NET 8 check).
+    function Host-Line {
+        $deadline = (Get-Date).AddSeconds(10); $text = ''
+        while ((Get-Date) -lt $deadline) {
+            if (Test-Path -LiteralPath $out) { try { $text = [IO.File]::ReadAllText($out) } catch { $text = '' } }
+            if ($text -match 'add-on loaded: (True|False)') { break }
+            Start-Sleep -Milliseconds 100
+        }
+        $text
+    }
     if (Listening) { throw "Port $port is already in use." }
 
     # Processes that aren't Service Studio, or that opt out, must not start oml studio.
@@ -67,7 +76,9 @@ try {
         Build (Join-Path $repo 'tests/fake-host/FakeHost.csproj') (Join-Path $Work 'host8') @('-f', 'net8.0')
         $p = Start-Host (Join-Path $Work 'host8/ServiceStudio.exe')
         $line = Host-Line; Start-Sleep -Seconds 1
-        Check 'a .NET 8 app named ServiceStudio starts with the hook' $true (-not $p.HasExited -and $line -match 'fake host')
+        $started = -not $p.HasExited -and $line -match 'fake host'
+        if (-not $started) { Write-Host "     .NET 8 host: exited $($p.HasExited)$(if ($p.HasExited) { " (exit code $($p.ExitCode))" }), its line: [$line]" }
+        Check 'a .NET 8 app named ServiceStudio starts with the hook' $true $started
         Check 'no oml studio on .NET 8' $false (Listening)
         Stop-Host $p
     } else { Write-Host 'skip .NET 8 checks: no .NET 8 runtime installed' }
@@ -118,12 +129,12 @@ try {
 
     $list = (Rpc 'tools/list') | ConvertFrom-Json
     $tools = @($list.result.tools)
-    Check 'tools/list has 24 tools' 24 $tools.Count
-    foreach ($t in 'status', 'listApplications', 'listModules', 'getModuleVersions', 'getConsumers', 'getElementConsumers', 'searchPublicElements', 'getApplicationDependencies', 'listReferenceable', 'downloadModule', 'downloadModules', 'openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'layoutFlows', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier') {
+    Check 'tools/list has 29 tools' 29 $tools.Count
+    foreach ($t in 'status', 'listApplications', 'listModules', 'getModuleVersions', 'getConsumers', 'getElementConsumers', 'searchPublicElements', 'getApplicationDependencies', 'listReferenceable', 'downloadModule', 'downloadModules', 'openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'layoutFlows', 'getFlowLayout', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges') {
         Check "tool $t listed" $true ($tools.name -contains $t)
     }
     Check 'fifteen tools are not read-only' 15 @($tools | Where-Object { -not $_.annotations.readOnlyHint }).Count
-    Check 'open-module tools take a tabId, key or name' 9 ([regex]::Matches(($list | ConvertTo-Json -Depth 20), 'tabId, key or name').Count)
+    Check 'open-module tools take a tabId, key or name' 11 ([regex]::Matches(($list | ConvertTo-Json -Depth 20), 'tabId, key or name').Count)
     $listText = $list | ConvertTo-Json -Depth 20
     Check 'the lists describe Studio''s ownership flags' $true ($listText -match 'IsSystemApplication' -and $listText -match 'IsProtectedModule')
     Check 'no tool text says bridge' $false ($listText -match '(?i)\bbridge\b')
@@ -147,6 +158,10 @@ try {
         @('addDependency fails cleanly', 'addDependency', @{ module = 'X'; element = 'Y' }, '"isError":true'),
         @('uploadModules fails cleanly', 'uploadModules', @{}, '"isError":true'),
         @('layoutFlows needs the module', 'layoutFlows', @{}, 'module is required'),
+        @('getFlowLayout needs the module', 'getFlowLayout', @{}, 'module is required'),
+        @('getTrueChange needs the module', 'getTrueChange', @{}, 'module is required'),
+        @('getTrueChange fails cleanly outside Service Studio', 'getTrueChange', @{ module = 'X' }, '"isError":true'),
+        @('checkJavaScript fails cleanly outside Service Studio', 'checkJavaScript', @{ items = @('var a = 1;') }, '"isError":true'),
         @('downloadModule needs the module', 'downloadModule', @{}, 'module is required'),
         @('relative outputDir refused', 'downloadModule', @{ module = 'X'; outputDir = 'relative/dir' }, 'outputDir must be an absolute path'),
         @('downloadModules needs a selection', 'downloadModules', @{}, 'Pass applications'),

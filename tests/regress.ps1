@@ -149,8 +149,9 @@ $runner = {
 $units = [System.Collections.Generic.List[object]]::new()
 # -Group: units of one group share something (a browser, the usage log, the self-test record) and run at most
 # $groupLimit[group] at a time; all other units run side by side, up to -Throttle at once.
-function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group) {
-  $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false })
+# -Minutes: a unit that is long by design (speccode-check, about 35 min cold alone) gets its own limit, never below -UnitMinutes.
+function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group, [int]$Minutes = 0) {
+  $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false; Minutes = [math]::Max($Minutes, $UnitMinutes) })
 }
 $groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; lifetime = 1 }
 
@@ -342,6 +343,11 @@ Unit 'commands-check' -Group hkcu {
   try { & (Join-Path $tests 'commands-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL commands checks: $_" }
 }
+# crash-check: an unhandled exception ends an oml process with one JSON line on stderr and never starts Service Studio's crash handler.
+Unit 'crash-check' {
+  try { & (Join-Path $tests 'crash-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL crash checks: $_" }
+}
 Unit 'mcp-check' {
   try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL mcp checks: $_" }
@@ -407,6 +413,20 @@ Unit 'studio-check' {
 Unit 'studio-addin-check' {
   try { & (Join-Path $tests 'studio-addin-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-addin checks: $_" }
 }
+# studio-refs-check: oml studio status (the update canary), uses (references and uses in one answer) and layout, against the same mock; the uses
+# part builds a map (Service Studio's libraries).
+Unit 'studio-refs-check' {
+  try { & (Join-Path $tests 'studio-refs-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-refs checks: $_" }
+}
+# studio-verdict-check: the same mock of oml studio, for Service Studio's own verdict (oml studio check); it loads
+# modules (Service Studio's libraries).
+Unit 'studio-verdict-check' {
+  try { & (Join-Path $tests 'studio-verdict-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-verdict checks: $_" }
+}
+# watch-check runs oml watch against the same mock of oml studio: the baseline, a changed and a new module, no change, --app, commands.studio off.
+Unit 'watch-check' {
+  try { & (Join-Path $tests 'watch-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL watch checks: $_" }
+}
 # studio-addin-smoke builds oml studio (studio/) and checks it with no Service Studio: the hook in a fake process named
 # ServiceStudio, the HTTP and MCP surface, argument checks (studio/tests/smoke.ps1); then that the installed Service
 # Studio still has the members its tools resolve, without starting it (studio/tests/servicestudio-check.ps1).
@@ -466,6 +486,14 @@ Unit 'hooks-check' {
   try { & (Join-Path $tests 'hooks-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL hooks checks: $_" }
 }
+Unit 'agents-check' {
+  try { & (Join-Path $tests 'agents-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL agents checks: $_" }
+}
+Unit 'prompts-check' {
+  try { & (Join-Path $tests 'prompts-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL prompts checks: $_" }
+}
 Unit 'memory-check' {
   try { & (Join-Path $tests 'memory-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL memory checks: $_" }
@@ -502,9 +530,22 @@ Unit 'map-check' {
   try { & (Join-Path $tests 'map-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL map checks: $_" }
 }
+Unit 'impact-check' {
+  try { & (Join-Path $tests 'impact-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL impact checks: $_" }
+}
 Unit 'evolve-check' {
   try { & (Join-Path $tests 'evolve-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL evolve checks: $_" }
+}
+# upskill-check: oml upskill collect on a made-up home folder (five harnesses, another project, patterns, masks, limits, --write, exit codes).
+Unit 'upskill-check' {
+  try { & (Join-Path $tests 'upskill-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL upskill checks: $_" }
+}
+Unit 'afk-check' {
+  try { & (Join-Path $tests 'afk-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL afk checks: $_" }
 }
 Unit 'library-check' {
   try { & (Join-Path $tests 'library-check.ps1') -Oml $oml -Tmp $tmp }
@@ -590,7 +631,7 @@ $coldUnits = @(
 # --- Smoke tier: -Smoke keeps only the quick units. The fixtures (tmp\base) are built once above, as for the full run. ---
 # Chosen for speed and breadth: text and parser checks, the spec and doc tooling, hooks, the usage log, encoding, and a few apply fixtures.
 $smokeUnits = 'improvements-check', 'corpus-check', 'map-check', 'scenarios-check', 'logic.json', 'service.json', 'web.json', 'datamodel.json', 'edits.json', 'edits-check', 'names-check', 'validate-check', 'parsers-check', 'encoding-check',
-  'hooks-check', 'migrate-check', 'spec-check', 'doc-check', 'evolve-check', 'inspect-check', 'turns-check', 'log-check', 'aliases-check'
+  'hooks-check', 'agents-check', 'prompts-check', 'migrate-check', 'spec-check', 'doc-check', 'evolve-check', 'upskill-check', 'inspect-check', 'turns-check', 'log-check', 'aliases-check'
 if ($Smoke) {
   $unknown = @($smokeUnits | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
   if ($unknown) { throw "-Smoke names units that do not exist: $($unknown -join ', ')" }
@@ -653,17 +694,17 @@ while ($true) {
   }
   if ($running.Count -eq 0) { break }
   $finished = Wait-Job -Job @($running.Values | ForEach-Object Job) -Any -Timeout 5
-  # A unit past -UnitMinutes (default 30; the slowest takes about 15 under load) is stopped and fails with what it printed:
+  # A unit past -UnitMinutes (default 30; most take under 15 under load) or its own -Minutes is stopped and fails with what it printed:
   # one hung unit never holds the run, and the release gate still sees a failure.
   foreach ($r in @($running.Values)) {
-    if (-not $r.TimedOut -and $r.Job.PSBeginTime -and ([DateTime]::Now - $r.Job.PSBeginTime).TotalMinutes -gt $UnitMinutes) {
+    if (-not $r.TimedOut -and $r.Job.PSBeginTime -and ([DateTime]::Now - $r.Job.PSBeginTime).TotalMinutes -gt $r.Minutes) {
       $r.TimedOut = $true; Stop-Job $r.Job; $finished = @(@($finished) + $r.Job | Where-Object { $_ })
     }
   }
   foreach ($job in @($finished)) {
     $u = $running[$job.Id]; $running.Remove($job.Id)
     $res = Receive-Job $job -ErrorAction SilentlyContinue | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['Fail'] } | Select-Object -Last 1
-    if ($u.TimedOut) { $res = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): stopped after $UnitMinutes minutes without a result (hung?)" } }
+    if ($u.TimedOut) { $res = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): stopped after $($u.Minutes) minutes without a result (hung?)" } }
     if (-not $res) { $res = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): unit process ended without a result ($($job.State)) $($job.ChildJobs[0].JobStateInfo.Reason)" } }
     $res | Add-Member Seconds (($job.PSEndTime - $job.PSBeginTime).TotalSeconds) -Force
     $script:fail += $res.Fail

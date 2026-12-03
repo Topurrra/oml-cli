@@ -45,17 +45,51 @@ internal static class CodeMode
         foreach (var a in args) start.ArgumentList.Add(a);
         start.Environment["OML_EXE"] = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe");
         start.Environment["OML_CODE_PROJECT"] = root;
+        // code.daemon: oml code run goes through the project's local daemon (oml_code.py adds --daemon); "0" turns every route to it off.
+        start.Environment["OML_CODE_DAEMON"] = ProjectConfig.ConcernOf([], root).AllOn("code.daemon") ? "1" : "0";
         // Ctrl+C reaches Python too, which stops its program and exits 130; oml waits for that exit code.
         ConsoleCancelEventHandler keep = (_, e) => e.Cancel = true;
         Console.CancelKeyPress += keep;
+        // A one-shot command whose output is already captured (an agent's shell, a pipe) is relayed byte for byte, and its
+        // first KeepText characters go to the usage log: a failed run then logs its error, not "(no message)". serve (a
+        // stdio MCP server) and a terminal keep the inherited streams.
+        var relay = UsageLog.Enabled && Console.IsOutputRedirected && args.FirstOrDefault(a => !a.StartsWith('-')) is not ("serve" or null);
+        if (relay) start.RedirectStandardOutput = start.RedirectStandardError = true;
         try
         {
             using var process = Process.Start(start)!;
+            if (!relay) { process.WaitForExit(); return process.ExitCode; }
+            var kept = (new System.Text.StringBuilder(), new System.Text.StringBuilder());
+            var pumps = new[]
+            {
+                Pump(process.StandardOutput.BaseStream, Console.OpenStandardOutput(), kept.Item1),
+                Pump(process.StandardError.BaseStream, Console.OpenStandardError(), kept.Item2),
+            };
             process.WaitForExit();
+            Task.WaitAll(pumps);
+            UsageLog.ChildOut = kept.Item1.ToString();
+            UsageLog.ChildErr = kept.Item2.ToString();
             return process.ExitCode;
         }
         finally { Console.CancelKeyPress -= keep; }
     }
+
+    // Copies a child's stream to ours as it arrives, and keeps the start of it as text for the usage log.
+    static Task Pump(Stream from, Stream to, System.Text.StringBuilder kept) => Task.Run(() =>
+    {
+        var buffer = new byte[16 * 1024];
+        var chars = new char[buffer.Length + 4];
+        var decoder = new System.Text.UTF8Encoding(false).GetDecoder();
+        int read;
+        while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            to.Write(buffer, 0, read);
+            to.Flush();
+            Interlocked.Add(ref UsageLog.ChildBytes, read);
+            var count = decoder.GetChars(buffer, 0, read, chars, 0);
+            if (kept.Length < UsageLog.KeepText) kept.Append(chars, 0, Math.Min(count, UsageLog.KeepText - kept.Length));
+        }
+    });
 
     // The arguments after the command word, as typed: --json goes on to the runtime; oml's --pretty before it does not.
     internal static string[] AfterCommand(string[] args)
@@ -137,7 +171,7 @@ internal static class CodeMode
     internal static bool McpAvailable() =>
         CommandTable.All.Any(c => c.Name == "mcp") || CliUsage.Text.Split('\n').Select(l => l.Trim()).Any(l => l == "oml mcp" || l.StartsWith("oml mcp "));
 
-    static readonly string[] TopKeys = ["connectors", "policy", "approval", "limits", "executor", "llm", "agent", "helpers", "retention", "work_dir", "guidance"];
+    static readonly string[] TopKeys = ["connectors", "policy", "approval", "limits", "executor", "llm", "agent", "helpers", "retention", "work_dir", "guidance", "compact_results"];
     static readonly string[] HostVariables = ["ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramFiles(x86)", "ProgramW6432", "ALLUSERSPROFILE",
         "PUBLIC", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"];
     static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase);
@@ -149,7 +183,8 @@ internal static class CodeMode
     internal static string WriteConfig(string root, string home, string folder, bool needsConnector, out string? note)
     {
         note = null;
-        var settings = ProjectConfig.Load(root);
+        // Every switch read here is a decision (the approval, the deny rules): ProjectConfig.Concern, fail closed.
+        var settings = ProjectConfig.ConcernOf([], root);
         var config = Defaults(root, folder, McpAvailable(), settings);
         var own = Path.Combine(root, ".oml", "codemode.json");
         if (File.Exists(own)) Merge(config, ReadProjectConfig(own));
@@ -163,6 +198,10 @@ internal static class CodeMode
             throw new CodeModeConfigError(note ?? ".oml/codemode.json removes every connector.", "Add a connector in .oml/codemode.json, or update oml to a build with `oml mcp`.");
         var policy = config["policy"]!.AsObject();
         var replace = policy["replace"] is JsonValue flag && flag.TryGetValue<bool>(out var yes) && yes;
+        // code.requireTerminal is a setting of the person (oml config); .oml/codemode.json is a file an agent can write. While
+        // the setting is on the file can only tighten: it cannot lower approval, drop oml.gated from the rules that ask,
+        // replace oml's rules or switch the policy off. Each of those is ignored, and the note says so.
+        if (settings.AnyOn("code.requireTerminal")) replace = PinApproval(config, policy, replace, ref note);
         if (connectors["oml"] is not null && !replace)
         {
             Prepend(policy, "allow", "oml.read", "oml.write");
@@ -184,14 +223,49 @@ internal static class CodeMode
         return path;
     }
 
-    static JsonObject Defaults(string root, string folder, bool mcp, ProjectConfig.Values settings)
+    // The part of .oml/codemode.json that would let an agent approve its own gated calls. Returns the value of "replace" to use.
+    static bool PinApproval(JsonObject config, JsonObject policy, bool replace, ref string? note)
+    {
+        var ignored = new List<string>();
+        var approval = config["approval"] as JsonObject ?? new JsonObject();
+        config["approval"] = approval;
+        if (!(approval["require_terminal"] is JsonValue terminal && terminal.TryGetValue<bool>(out var on) && on))
+        {
+            approval["require_terminal"] = true;
+            ignored.Add("approval.require_terminal false");
+        }
+        if (config["connectors"] is JsonObject connectors && connectors["oml"] is not null)
+        {
+            if (replace) { replace = false; ignored.Add("policy.replace"); }
+            if (policy["mode"] is not JsonValue mode || !mode.TryGetValue<string>(out var m) || m != "enforce")
+            {
+                policy["mode"] = "enforce";
+                ignored.Add("a policy.mode other than enforce");
+            }
+            if (policy["default"] is JsonValue d && d.TryGetValue<string>(out var action) && action == "allow")
+            {
+                policy["default"] = "ask";
+                ignored.Add("policy.default allow");
+            }
+        }
+        if (ignored.Count > 0)
+        {
+            var warning = $"warning: .oml/codemode.json lowers approval ({string.Join(", ", ignored)}); ignored while code.requireTerminal is on. Only a person turns it off: oml config set code.requireTerminal off.";
+            note = note is null ? warning : note + " " + warning;
+        }
+        return replace;
+    }
+
+    static JsonObject Defaults(string root, string folder, bool mcp, ProjectConfig.Concern settings)
     {
         // The runtime starts a server with a short list of host variables. oml needs its own settings (OML_*: Service
         // Studio's folder and port, the platform server, the usage log), .NET's (DOTNET_*) and the Windows folders.
         // A variable is passed as a ${NAME} reference: its value is read when the server starts and never written here.
         var env = new JsonObject { ["OML_EXE"] = "${OML_EXE}" };
         var secrets = new JsonArray();
-        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        // In name order: the environment comes in a different order in each process, and the file is written (and the
+        // project's code daemon restarted) only when its text changed.
+        foreach (var entry in Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().OrderBy(e => ((string)e.Key).ToUpperInvariant(), StringComparer.Ordinal))
         {
             var name = (string)entry.Key;
             var upper = name.ToUpperInvariant();
@@ -208,8 +282,8 @@ internal static class CodeMode
         if (secrets.Count > 0) oml["secrets"] = secrets;
         oml["startup_timeout_s"] = 60;
         oml["max_concurrency"] = 4;
-        var valueBytes = long.Parse(settings.Get("code.maxValueBytes"));
-        var resultChars = int.Parse(settings.Get("code.maxResultChars")) is > 0 and var cap ? cap : valueBytes; // 0: the whole result
+        var valueBytes = long.Parse(settings.First.Get("code.maxValueBytes"));
+        var resultChars = int.Parse(settings.First.Get("code.maxResultChars")) is > 0 and var cap ? cap : valueBytes; // 0: the whole result
         return new JsonObject
         {
             ["connectors"] = new JsonObject { ["oml"] = oml },
@@ -220,10 +294,15 @@ internal static class CodeMode
             // an agent cannot tell what a cut left out, and writes its report with gaps (a 34 KB result cut at 24,000
             // characters lost a Haiku agent its node lists and site properties). A number a person sets cuts there and the
             // runtime says so. require_terminal: an agent must not approve its own gated calls. Each comes from oml config
-            // (code.*), and .oml/codemode.json wins over it (commands.md, Code mode).
+            // (code.*), and .oml/codemode.json wins over it for the limits; for approval it can only tighten (PinApproval; commands.md, Code mode).
             ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60,
-                ["max_value_bytes"] = valueBytes, ["max_result_chars"] = resultChars, ["max_log_chars"] = resultChars },
-            ["approval"] = new JsonObject { ["require_terminal"] = settings.On("code.requireTerminal") },
+                ["max_value_bytes"] = valueBytes, ["max_result_chars"] = resultChars, ["max_log_chars"] = resultChars,
+                ["max_guidance_chars"] = valueBytes }, // the project's own words for its agents are never cut (the runtime's default is 4,000)
+            ["approval"] = new JsonObject { ["require_terminal"] = settings.AnyOn("code.requireTerminal") },
+            // The daemon and `oml code serve` keep 3 started sandboxes, not 1: programs that arrive together do not wait
+            // for a sandbox to start (3 at once in serve: 61 ms to 6 ms). compact_results stays off (the runtime's
+            // default): a person turns it on in .oml/codemode.json.
+            ["executor"] = new JsonObject { ["warm_pool_size"] = 3 },
             ["helpers"] = Slash(Path.Combine(folder, "oml_helpers")),
             ["work_dir"] = ".oml/code",
         };
@@ -282,7 +361,7 @@ internal static class CodeMode
     // The deny rules of the gated tool for each commands.* setting that is off: the command word (and its old name), and
     // the options that reach the server or LifeTime (review --server, check and architecture --team), matched on the
     // whole argument list as compact JSON. The read and write tools need none: oml itself refuses there with the setting.
-    static void DenyTurnedOff(JsonObject policy, ProjectConfig.Values settings)
+    static void DenyTurnedOff(JsonObject policy, ProjectConfig.Concern settings)
     {
         var rules = new List<JsonNode>();
         JsonNode Rule(string path, string glob) => new JsonObject { ["tool"] = "oml.gated", ["args"] = new JsonObject { [path] = glob } };

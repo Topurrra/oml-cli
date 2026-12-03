@@ -98,7 +98,7 @@ static class AgentHooks
         {
             if (rest[i] == "--dir" && i + 1 < rest.Length) dir = rest[++i];
             else if (rest[i] == "--agent" && i + 1 < rest.Length) agent = rest[++i].ToLowerInvariant();
-            else return Fail($"Unknown or incomplete option {rest[i]}. {Usage}");
+            else return Fail($"Unknown or incomplete option {rest[i]}.{CliUsage.DidYouMean("hooks", rest[i])} {Usage}");
         }
         if (verb == "install" && !rest.Contains("--agent") && Prompt.Person())
         {
@@ -225,8 +225,8 @@ static class AgentHooks
         if (Environment.GetEnvironmentVariable("OML_MEMORY_REMINDER")?.Trim() is "0" or "off" or "false") return null;
         if (o["stop_hook_active"] is JsonValue a && a.TryGetValue<bool>(out var active) && active) return null;
         var cwd = Str(o, "cwd") ?? Environment.CurrentDirectory;
-        var config = ProjectConfig.Load(cwd);
-        if (!config.On("memory.reminder") || !config.On("memory.write")) return null;
+        var config = ProjectConfig.ConcernOf([], cwd);
+        if (!config.AllOn("memory.reminder") || !config.AllOn("memory.write")) return null;
         if (!File.Exists(MemStore.LogPathOf(cwd))) return null;
         var log = UsageLog.FilePath;
         if (log is null || !File.Exists(log)) return null;
@@ -274,9 +274,10 @@ static class AgentHooks
         var (kind, tool, input) = Payload(payload);
         if (kind == Kind.Other) return null; // a tool with nothing to check costs no file read
         var cwd = Str(payload, "cwd") ?? Environment.CurrentDirectory;
-        var config = ProjectConfig.Load(cwd);
-        bool bigDocs = config.On("hooks.bigDocs"), testApi = config.On("hooks.testDataApi");
-        var noBrowser = config.Get("browser") == "agent" && config.On("hooks.externalBrowser");
+        // Guards, fail closed (ProjectConfig.Concern): on when any project the call concerns has them on, or cannot be read.
+        var config = ProjectConfig.ConcernOf([], cwd);
+        bool bigDocs = config.AnyOn("hooks.bigDocs"), testApi = config.AnyOn("hooks.testDataApi");
+        var noBrowser = config.GuardsExternalBrowser;
         string? Text(params string[] keys) => keys.Select(k => input[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(s => s is not null);
         int? Number(string key) => input[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
         var path = Text("file_path", "path", "absolute_path", "notebook_path", "filePath");
@@ -388,6 +389,14 @@ static class AgentHooks
             if (command is not null && command.StartsWith('"') && Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?[0]?["powershell"] is null) found.Add(t.File);
         }
         return found;
+    }
+
+    // oml's pre-tool hook is installed for this agent (claude, copilot, codex, gemini) in the folder.
+    internal static bool HooksInstalled(string dir, string agent)
+    {
+        if (Targets.FirstOrDefault(t => t.Agent == agent) is not { } t) return false;
+        var file = Path.Combine(dir, t.File);
+        return File.Exists(file) && Load(file, out _) is { } root && Entries(root, t)?.Any(t.Agent == "copilot" ? OursFlat : Ours) == true;
     }
 
     static JsonArray? Entries(JsonObject root, Target t, bool stop = false) => root["hooks"]?[stop ? t.StopEvent : t.Event] as JsonArray;

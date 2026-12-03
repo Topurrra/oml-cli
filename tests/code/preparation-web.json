@@ -1,0 +1,15 @@
+{
+  "entities": [{ "name": "PrepItem", "attributes": [{ "name": "Name", "length": 100 }] }],
+  "screens": [
+    { "name": "PrepItems", "inputs": [{ "name": "Filter", "mandatory": false }],
+      "locals": [{ "name": "Count", "type": "Integer" }, { "name": "Label" }],
+      "preparation": [
+        { "kind": "aggregate", "name": "GetItems", "sources": ["PrepItem"], "filters": ["PrepItem.Name like \"%\" + Filter + \"%\""], "maxRecords": 50, "next": "CheckEmpty" },
+        { "kind": "if", "name": "CheckEmpty", "condition": "GetItems.List.Empty", "true": "GoToPrepEmpty", "false": "SetCount" },
+        { "kind": "destination", "name": "GoToPrepEmpty", "screen": "PrepEmpty" },
+        { "kind": "assign", "name": "SetCount", "assign": { "Count": "GetItems.Count", "Label": "\"Items\"" }, "next": "End" }
+      ],
+      "actions": [{ "name": "Recount", "flow": [{ "kind": "assign", "name": "Recounted", "assign": { "Count": "Count + 1" } }] }] },
+    { "name": "PrepEmpty", "locals": [{ "name": "Shown", "type": "Boolean" }] }
+  ]
+}

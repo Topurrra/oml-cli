@@ -25,8 +25,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .jsonutil import dumps_line
 from .procutil import child_options, kill_tree
@@ -59,9 +60,10 @@ class SandboxProtocolError(Exception):
 class SandboxProcess:
     """One running sandbox. Frames in and out; nothing else."""
 
-    def __init__(self, popen: subprocess.Popen, workdir: Optional[str]) -> None:
+    def __init__(self, popen: subprocess.Popen, workdir: Optional[str], max_frame_bytes: int = MAX_FRAME_BYTES) -> None:
         self._popen = popen
         self._workdir = workdir
+        self._max_frame_bytes = max(1024, int(max_frame_bytes))
         self._frames: "queue.Queue[Any]" = queue.Queue()
         self._outbox: "queue.Queue[Optional[bytes]]" = queue.Queue()
         self._stderr = bytearray()
@@ -95,12 +97,12 @@ class SandboxProcess:
         stream = self._popen.stdout
         assert stream is not None
         while True:
-            line = stream.readline(MAX_FRAME_BYTES + 1)
+            line = stream.readline(self._max_frame_bytes + 1)
             if not line:
                 self._frames.put(SandboxEOF())
                 return
-            if len(line) > MAX_FRAME_BYTES and not line.endswith(b"\n"):
-                self._frames.put(SandboxProtocolError("a frame exceeded %d bytes" % MAX_FRAME_BYTES))
+            if len(line) > self._max_frame_bytes and not line.endswith(b"\n"):
+                self._frames.put(SandboxProtocolError("a frame exceeded %d bytes" % self._max_frame_bytes))
                 return
             try:
                 frame = json.loads(line)
@@ -176,11 +178,126 @@ class SandboxProcess:
 class SubprocessExecutor:
     """Runs the sandbox as a local process, or as whatever ``command`` wraps
     it in. ``{bootstrap}`` in the command is replaced by the bootstrap code
-    and ``{python}`` by the host interpreter."""
+    and ``{python}`` by the host interpreter.
 
-    def __init__(self, command: Optional[List[str]] = None, env_passthrough: Optional[List[str]] = None) -> None:
+    When ``warm_pool`` is enabled (used by long-lived servers), one virgin
+    process is pre-started and parked at ``ready`` in the background so the
+    next execution skips Python/container startup. Each execution still gets
+    its own disposable process and never shares memory with any prior run.
+    """
+
+    def __init__(
+        self,
+        command: Optional[List[str]] = None,
+        env_passthrough: Optional[List[str]] = None,
+        warm_pool: bool = False,
+        warm_pool_size: int = 1,
+        max_frame_bytes: Optional[int] = None,
+    ) -> None:
         self._command = command
         self._passthrough = list(env_passthrough or [])
+        self._warm_pool = bool(warm_pool)
+        self._warm_pool_size = max(1, min(8, int(warm_pool_size)))
+        self._max_frame_bytes = max(MAX_FRAME_BYTES, int(max_frame_bytes)) if max_frame_bytes else MAX_FRAME_BYTES
+        self._lock = threading.Lock()
+        self._standbys: List[SandboxProcess] = []
+        self._warming = 0
+        self._warm_threads: List[threading.Thread] = []
+        self._closed = False
+        if self._warm_pool:
+            with self._lock:
+                self._trigger_warm_locked()
+
+    @property
+    def _standby(self) -> Optional[SandboxProcess]:
+        return self._standbys[0] if self._standbys else None
+
+    def set_warm_pool(self, enabled: bool, size: Optional[int] = None) -> None:
+        to_kill: List[SandboxProcess] = []
+        with self._lock:
+            self._warm_pool = bool(enabled)
+            if size is not None:
+                self._warm_pool_size = max(1, min(8, int(size)))
+            if self._warm_pool and not self._closed:
+                self._trigger_warm_locked()
+            elif not self._warm_pool and self._standbys:
+                to_kill, self._standbys = self._standbys, []
+        for proc in to_kill:
+            proc.kill()
+
+    def _trigger_warm_locked(self) -> None:
+        if not self._warm_pool or self._closed:
+            return
+        self._warm_threads = [t for t in self._warm_threads if t.is_alive()]
+        while len(self._standbys) + self._warming < self._warm_pool_size:
+            self._warming += 1
+            thread = threading.Thread(target=self._warm_one, daemon=True)
+            self._warm_threads.append(thread)
+            thread.start()
+
+    def _warm_one(self) -> None:
+        proc: Optional[SandboxProcess] = None
+        try:
+            proc = self.start()
+            proc.send({"op": "init", "runner": RUNNER_SOURCE})
+            deadline = time.monotonic() + 15.0
+            while True:
+                if self._closed or not self._warm_pool:
+                    return
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return
+                try:
+                    frame = proc.recv(min(left, 0.25))
+                except TimeoutError:
+                    continue
+                if frame.get("op") == "ready":
+                    with self._lock:
+                        if self._closed or not self._warm_pool or len(self._standbys) >= self._warm_pool_size:
+                            return
+                        self._standbys.append(proc)
+                        proc = None
+                    return
+                return
+        except Exception:
+            return
+        finally:
+            if proc is not None:
+                proc.kill()
+            with self._lock:
+                self._warming = max(0, self._warming - 1)
+
+    def acquire(self) -> Tuple[SandboxProcess, bool]:
+        """Return ``(proc, already_ready)``. Uses a pre-warmed standby process
+        when one is available and still alive; otherwise starts a fresh one."""
+        while True:
+            with self._lock:
+                proc = self._standbys.pop(0) if self._standbys else None
+                warm = self._warm_pool and not self._closed
+            if proc is None:
+                break
+            if proc.exit_code() is None:
+                if warm:
+                    with self._lock:
+                        self._trigger_warm_locked()
+                return proc, True
+            proc.kill()
+        if warm:
+            with self._lock:
+                self._trigger_warm_locked()
+        return self.start(), False
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            procs, self._standbys = self._standbys, []
+            threads, self._warm_threads = self._warm_threads, []
+        for proc in procs:
+            proc.kill()
+        cur = threading.current_thread()
+        for thread in threads:
+            if thread is not cur and thread.is_alive():
+                thread.join(timeout=2.0)
 
     def argv(self) -> List[str]:
         if self._command is None:
@@ -208,4 +325,4 @@ class SubprocessExecutor:
         except OSError:
             shutil.rmtree(workdir, ignore_errors=True)
             raise
-        return SandboxProcess(popen, workdir)
+        return SandboxProcess(popen, workdir, max_frame_bytes=self._max_frame_bytes)

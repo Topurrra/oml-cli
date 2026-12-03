@@ -10,8 +10,9 @@ namespace OmlCli;
 
 // The dashboard's API: one handler per action of the page. Each builds the arguments of a normal oml command from checked
 // input and runs it through Dashboard.Oml. Read-only by design: no install, publish, references, apply, or LifeTime write
-// (tag, deploy, abort, continue) is reachable from here. It writes only the picked project's settings and clears oml's own
-// allow-listed logs (DashboardSettings.cs). The platform server endpoints (DashboardServer.cs) only read. To add an endpoint, add a case to Api and a handler below.
+// (tag, deploy, abort, continue) is reachable from here. It writes only the picked project's settings, clears oml's own
+// allow-listed logs (DashboardSettings.cs) and, for the Environment page, runs oml watch (DashboardWatch.cs: it downloads
+// module copies under .oml/watch, behind commands.studio, and changes nothing in the environment). The platform server endpoints (DashboardServer.cs) only read. To add an endpoint, add a case to Api and a handler below.
 static partial class Dashboard
 {
     internal sealed record Reply(int Status, JsonNode Body);
@@ -30,11 +31,22 @@ static partial class Dashboard
                 (true, "doctor") => await DoctorCached(request.QueryString["fresh"] == "1"),
                 (true, "queue") => QueueState(),
                 (true, "studio") => Wrap(await Oml("studio")),
+                // What oml saw last of Service Studio's version and the oml studio tools that work with it: oml's own record, Service Studio is not asked.
+                (true, "studio/canary") => new Reply(200, new JsonObject { ["code"] = 0, ["output"] = StudioBridge.CanaryRecord(), ["cli"] = "oml studio status" }),
+                // "Check now": oml studio status asks oml's part inside Service Studio (no dialog) and writes the record.
+                (false, "studio/canary") => Wrap(await Oml("studio", "status")),
+                (true, "watch") => WatchLast(request.QueryString["dir"]),
+                (false, "watch/run") => await WatchRun(Body()),
+                (true, "studio/apps") => Wrap(await Oml("studio", "apps")),
+                (false, "studio/changes") => await StudioChanges(Body()),
+                (false, "studio/api") => await StudioApi(Body()),
                 (false, "pull") => await Pull(Body()),
                 (false, "inspect") => await InspectModule(Body()),
                 (false, "describe") => await DescribeElement(Body()),
                 (false, "find") => await FindElements(Body()),
                 (false, "architecture") => await ArchitectureReport(Body()),
+                (true, "map/list") => Wrap(await Oml("map", "list")),
+                (false, "map/impact") => await ImpactReport(Body()),
                 (false, "modules/folder") => FolderModules(Body()),
                 (false, "modules/app") => Wrap(await Oml("app", "list", PackageFile(Body()))),
                 (false, "modules/extract") => await ExtractPackage(Body()),
@@ -86,6 +98,9 @@ static partial class Dashboard
                 (true, "code") => CodePrograms(request.QueryString["dir"] is { Length: > 0 } dir ? dir : null),
                 (true, "evolve") => await Evolve("show", request.QueryString["dir"]),
                 (true, "evolve/report") => await Evolve("report", request.QueryString["dir"]),
+                (false, "upskill") => await UpskillCollect(Body()),
+                (true, "afk") => await Afk("show", request.QueryString["dir"], request.QueryString["date"]),
+                (true, "afk/list") => await Afk("list", request.QueryString["dir"], null),
                 (false, "shutdown") => Shutdown(),
                 _ => new Reply(404, new JsonObject { ["error"] = "No such dashboard action." }),
             };
@@ -325,9 +340,8 @@ static partial class Dashboard
     {
         var folder = UserPath(Str(body, "folder"), "a folder");
         if (!Directory.Exists(folder)) throw new BadInput($"Folder not found: {folder}");
-        const int limit = 500;
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 5 };
-        // A large tree (a whole drive, a network share) must not hold the page: stop after 10 seconds and say so.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        // A large tree (a whole drive, a network share) must not hold the page: stop after 10 seconds and say so (stoppedEarly). Every file found is listed.
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var found = new List<string>();
         var timedOut = false;
@@ -336,16 +350,15 @@ static partial class Dashboard
             if (clock.Elapsed > FolderTimeLimit) { timedOut = true; break; }
             if (!ModuleTypes.Contains(Path.GetExtension(file).ToLowerInvariant())) continue;
             found.Add(file);
-            if (found.Count > limit) break;
         }
         var files = new JsonArray();
-        foreach (var file in found.Take(limit).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in found.Order(StringComparer.OrdinalIgnoreCase))
         {
             var info = new FileInfo(file);
             files.Add(new JsonObject { ["path"] = file, ["name"] = info.Name, ["kind"] = info.Extension.TrimStart('.').ToLowerInvariant(), ["bytes"] = info.Length,
                 ["modified"] = info.LastWriteTimeUtc.ToString("o") });
         }
-        return new Reply(200, new JsonObject { ["folder"] = folder, ["files"] = files, ["truncated"] = found.Count > limit, ["stoppedEarly"] = timedOut,
+        return new Reply(200, new JsonObject { ["folder"] = folder, ["files"] = files, ["stoppedEarly"] = timedOut,
             ["cli"] = $"Get-ChildItem {Quote(folder)} -Recurse -Include *.oml,*.oap" });
     }
 
@@ -754,13 +767,9 @@ static partial class Dashboard
         var lines = new List<string>();
         using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
-            while (reader.ReadLine() is { } line)
-            {
-                lines.Add(line);
-                if (lines.Count > 400) lines.RemoveRange(0, 200);
-            }
+            while (reader.ReadLine() is { } line) lines.Add(line);
         var rows = new JsonArray();
-        foreach (var line in Enumerable.Reverse(lines).Take(200))
+        foreach (var line in Enumerable.Reverse(lines))
         {
             try { if (JsonNode.Parse(line) is JsonObject row) rows.Add(row); }
             catch (JsonException) { } // a damaged line is skipped, as in oml learn usage
@@ -776,6 +785,34 @@ static partial class Dashboard
         var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");
         if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
         return Wrap(await Oml("learn", sub, "--dir", dir), new JsonObject { ["dir"] = dir });
+    }
+
+    // What your sessions cost: oml upskill collect on a click (a POST: it reads private agent history, so opening the page
+    // never runs it). Counts and examples only; the working files of --write are never written from the dashboard.
+    static async Task<Reply> UpskillCollect(JsonObject body)
+    {
+        var dir = ProjectDir(Str(body, "dir")) ?? Environment.CurrentDirectory;
+        if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
+        return Wrap(await Oml("upskill", "collect", "--dir", dir), new JsonObject { ["dir"] = dir });
+    }
+
+    // The end-of-session run (oml afk show, list): only the read subcommands. The page shows the commands that plan, idea,
+    // verify and report; the developer runs them. The report file, when there is one, comes with it for the viewer.
+    static async Task<Reply> Afk(string sub, string? typed, string? date)
+    {
+        var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");
+        if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
+        var args = new List<string> { "afk", sub, "--dir", dir };
+        if (date is { Length: > 0 })
+        {
+            if (!AfkCommand.DatePattern.IsMatch(date)) throw new BadInput("The run must be named like 2026-12-02.");
+            args.AddRange(["--date", date]);
+        }
+        var result = await Oml([.. args]);
+        var extra = new JsonObject { ["dir"] = dir };
+        if (sub == "show" && result.Output is JsonObject shown && shown["reportFile"] is JsonValue report && report.TryGetValue<string>(out var file) && File.Exists(file))
+            foreach (var (name, value) in Report(file, Path.Combine(Path.GetDirectoryName(file)!, "report.json"))) extra[name] = value?.DeepClone();
+        return Wrap(result, extra);
     }
 
     static Reply Shutdown()

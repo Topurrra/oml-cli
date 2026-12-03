@@ -19,6 +19,44 @@ static class JavaScriptSyntax
 
     internal sealed record Snippet(IObjectSignature Owner, string Key, string Code, bool Body);
 
+    static readonly System.Text.RegularExpressions.Regex ActionUse = new(
+        @"(?<![\w$])\$actions\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*([""'])([A-Za-z_][A-Za-z0-9_]*)\2\s*\])", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // The client actions a JavaScript node names through $actions, each once, in the order the code first names them:
+    // what the platform checks, and what runs. The platform's check (Unknown 'X' action used, measured on apply) reads
+    // the text with its own simple scanner: a quote opens a string that runs to the same quote, across lines (a quote in
+    // a regular expression too); /* */ is a comment anywhere outside strings; // is a comment only at the start of a line.
+    // Every $actions.Name outside those comments counts, in strings and after code too: deleting that action breaks the
+    // module, so the name is a use. $actions . Name and $actions["Name"] run but are not checked; they count as well.
+    internal static List<string> Actions(string code) =>
+        ActionUse.Matches(Checked(code)).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value).Distinct(StringComparer.Ordinal).ToList();
+
+    // The text the platform's check reads: without /* */ comments and lines that are only a // comment.
+    static string Checked(string code)
+    {
+        var text = new StringBuilder(code.Length);
+        bool LineStart()
+        {
+            for (var k = text.Length - 1; k >= 0 && text[k] != '\n'; k--) if (!char.IsWhiteSpace(text[k])) return false;
+            return true;
+        }
+        for (var i = 0; i < code.Length; i++)
+        {
+            var c = code[i];
+            var next = i + 1 < code.Length ? code[i + 1] : '\0';
+            if (c is '"' or '\'' or '`')
+            {
+                var start = i;
+                for (i++; i < code.Length && code[i] != c; i++) if (code[i] == '\\') i++;
+                text.Append(code, start, Math.Min(i, code.Length - 1) - start + 1);
+            }
+            else if (c == '/' && next == '*') { var end = code.IndexOf("*/", i + 2, StringComparison.Ordinal); i = end < 0 ? code.Length : end + 1; text.Append(' '); }
+            else if (c == '/' && next == '/' && LineStart()) { while (i + 1 < code.Length && code[i + 1] != '\n') i++; }
+            else text.Append(c);
+        }
+        return text.ToString();
+    }
+
     // OML_NODE (tests) wins; otherwise node.exe in the Service Studio folder. Null when there is none.
     static string Candidate => Environment.GetEnvironmentVariable("OML_NODE") is { Length: > 0 } env ? env : Path.Combine(Model.ServiceStudioDir, "node.exe");
 
@@ -112,7 +150,7 @@ static class JavaScriptSyntax
         return (errors.ToArray(), null);
     }
 
-    static string First(string text) => text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) is { } l ? (l.Length > 200 ? l[..200] : l) : "no message";
+    static string First(string text) => text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) is { } l ? l : "no message";
 
     // Reads [{code, body}] on stdin, writes [{i, line, column, message}] for each snippet that does not compile.
     // vm.Script only compiles; nothing is run. The first stack line is "js:<line>"; the caret line marks the column.

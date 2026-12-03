@@ -68,7 +68,7 @@ static class ModelTypes
         var keys = Settable(type).Keys.ToList();
         var near = keys.Select(k => (k, d: SpecHelp.Distance(key.ToLowerInvariant(), k.ToLowerInvariant()))).Where(x => x.d <= Math.Max(2, key.Length / 3))
             .OrderBy(x => x.d).Select(x => x.k).Take(3).ToList();
-        return $". {(near.Count > 0 ? $"Closest: {string.Join(", ", near)}. " : "")}{Short(type)} takes: {string.Join(", ", keys.Take(30))}{(keys.Count > 30 ? ", ..." : "")} (oml spec model-types {Short(type)})";
+        return $". {(near.Count > 0 ? $"Closest: {string.Join(", ", near)}. " : "")}{Short(type)} takes: {string.Join(", ", keys)} (oml spec model-types {Short(type)})";
     }
 
     /// What a value of this type is written as in a spec.
@@ -109,7 +109,7 @@ static class ModelTypes
         };
         if (!ok) return $"'{key}' takes {ValueKind(t)}, not {Describe(v)}";
         if (t.IsEnum && v.ValueKind == JsonValueKind.String && !Enum.GetNames(t).Contains(v.GetString(), StringComparer.OrdinalIgnoreCase))
-            return $"'{v.GetString()}' is not a {key} value{SpecHelp.Hint(v.GetString()!, Enum.GetNames(t))}; use one of: {string.Join(", ", Enum.GetNames(t).Take(40))}";
+            return $"'{v.GetString()}' is not a {key} value{SpecHelp.Hint(v.GetString()!, Enum.GetNames(t))}; use one of: {string.Join(", ", Enum.GetNames(t))}";
         return null;
     }
 
@@ -125,7 +125,7 @@ static class ModelTypes
 
     /// Every type whose Create* methods make a `wanted`, for the refusal when the parent cannot.
     internal static List<string> Makers(Type wanted) => All().Where(t => Factories(t, wanted).Any(f => f.DeclaringType == t))
-        .Select(Short).Distinct().Take(8).ToList();
+        .Select(Short).Distinct().ToList();
 
     internal static string Signature(MethodInfo m) =>
         $"{m.Name}{(m.IsGenericMethodDefinition ? "<T>" : "")}({string.Join(", ", m.GetParameters().Select(p => $"{Short(p.ParameterType)} {p.Name}"))})";
@@ -156,7 +156,7 @@ partial class Builder
         if (factories.Count == 0)
         {
             var makers = typeName is null ? [] : ModelTypes.Makers(wanted);
-            var own = ModelTypes.Factories(parent.GetType(), typeof(object)).Where(f => f.Name.StartsWith("Create")).Select(f => f.Name).Distinct().Take(15).ToList();
+            var own = ModelTypes.Factories(parent.GetType(), typeof(object)).Where(f => f.Name.StartsWith("Create")).Select(f => f.Name).Distinct().ToList();
             throw new ModelError($"{ModelTypes.Short(parentType)} '{parentPath ?? "(module)"}' has no {factoryName ?? "Create* method"}{(typeName is null ? "" : $" that makes a {ModelTypes.Short(wanted)}")}."
                 + (makers.Count > 0 ? $" A {ModelTypes.Short(wanted)} is made by: {string.Join(", ", makers)}; point \"parent\" at one of those." : "")
                 + (own.Count > 0 ? $" This parent makes: {string.Join(", ", own)}." : "") + $" See oml spec model-types {ModelTypes.Short(parentType)}.");
@@ -244,7 +244,7 @@ partial class Builder
             if (sequence is not System.Collections.IEnumerable items || !items.Cast<object>().Contains(element)) continue;
             var siblings = items.Cast<object>().ToList();
             object Sibling(string name) => siblings.FirstOrDefault(s => !ReferenceEquals(s, element) && Model.NameOf(s) == name)
-                ?? throw new ModelError($"no sibling named '{name}' in {p.Name}; siblings: {string.Join(", ", siblings.Select(Model.NameOf).Where(n => n is not null).Take(30))}");
+                ?? throw new ModelError($"no sibling named '{name}' in {p.Name}; siblings: {string.Join(", ", siblings.Select(Model.NameOf).Where(n => n is not null))}");
             var item = seqType.GetGenericArguments()[0];
             MethodInfo Op(string n) => seqType.GetMethod(n) ?? throw new ModelError($"{p.Name} cannot be reordered on this build");
             try

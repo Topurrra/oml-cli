@@ -17,7 +17,7 @@ static partial class Dashboard
     // A variable of this process, else the person's Windows user variable (HKCU\Environment): a dashboard started
     // before the variables were set still finds them, as `oml mcp` does.
     static string? ServerSetting(string name) =>
-        name == "OML_SERVER_HOST" ? ProjectConfig.ServerHost(ProjectConfig.Load(null)) is { Length: > 0 } host ? host : null
+        name == "OML_SERVER_HOST" ? ProjectConfig.ServerHostHere() is { Length: > 0 } host ? host : null
         : ServerApi.Variable(name);
 
     // Before a server command: the missing variables from the Windows user variables, in this process only.
@@ -210,7 +210,7 @@ static partial class Dashboard
         }
 
         var project = CodeMode.ProjectRoot(Environment.CurrentDirectory);
-        var runsList = CodeRuns(project, 20);
+        var runsList = CodeRuns(project, int.MaxValue);
         body["code"] = new JsonObject
         {
             ["folder"] = project,
@@ -232,13 +232,13 @@ static partial class Dashboard
         {
             ["folder"] = project,
             ["executions"] = Path.Combine(project, ".oml", "codemode", "executions"),
-            ["programs"] = new JsonArray(CodeRuns(project, 25).Select(r => (JsonNode?)r).ToArray()),
+            ["programs"] = new JsonArray(CodeRuns(project, int.MaxValue).Select(r => (JsonNode?)r).ToArray()),
         });
     }
 
     const long CodeLogLimit = 8L * 1024 * 1024;
 
-    // The newest programs, newest first: status, calls per tool, failed calls, and the calls that wait for a person.
+    // Every program, newest first: status, calls per tool, failed calls, and the calls that wait for a person.
     static List<JsonObject> CodeRuns(string project, int count)
     {
         var folder = Path.Combine(project, ".oml", "codemode", "executions");
@@ -285,6 +285,13 @@ static partial class Dashboard
                 row["ended"] = end?["ts"]?.DeepClone();
                 row["calls"] = tools.Count;
                 row["failed"] = tools.Count(c => c["state"]?.ToString() == "error");
+                // Each failed call with its message (and hint): a failure with a count and no reason cannot be fixed.
+                row["failures"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "error").Select(c => (JsonNode?)new JsonObject
+                {
+                    ["seq"] = c["seq"]?.DeepClone(), ["tool"] = c["name"]?.DeepClone(), ["command"] = CallText(c),
+                    ["error"] = c["error"] is JsonObject fe ? fe["message"]?.DeepClone() ?? fe.DeepClone() : c["error"]?.DeepClone() ?? "the log holds no message for this call",
+                    ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
+                }).ToArray());
                 row["tools"] = new JsonObject(tools.GroupBy(c => c["name"]?.ToString() ?? "?").OrderByDescending(g => g.Count())
                     .Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Count())));
                 row["pending"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "pending" && !approved.Contains(c["seq"]!.GetValue<int>()))

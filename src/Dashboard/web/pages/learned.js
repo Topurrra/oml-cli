@@ -30,7 +30,7 @@ export default {
       const dir = shown.dir || dirInput.value;
       if (shown.dir && !dirInput.value) dirInput.placeholder = shown.dir;
       const report = await task(null, body, 'Reading the usage log…', () => api('evolve/report' + q));
-      add(body, proposalsSection(shown, dir), report ? reportSection(report, dir) : null);
+      add(body, proposalsSection(shown, dir), report ? reportSection(report, dir) : null, upskillSection(dirInput));
     };
     await load();
   },
@@ -104,5 +104,48 @@ function proposalsSection(r, dir) {
   }).el,
   list.length ? h('p', { class: 'hint' }, 'Accepted changes are listed by ', h('code', { text: 'oml learn history' }), ' and can be undone with ', h('code', { text: 'oml learn undo <id>' }), '.')
     : cli(`oml learn propose --dir ${quote(dir)}`));
+  return s.el;
+}
+
+// What your sessions cost: `oml upskill collect` on a click. It reads the agent session history on this machine, so
+// opening the page never runs it, and nothing it prints leaves the machine. Counts and a few redacted examples only.
+const PATTERNS = {
+  failedCommands: 'Commands that failed', retries: 'Failed, then run again', refusals: 'Refused by a hook, a permission or a gate',
+  longOutputs: 'Very long results', corrections: 'You corrected the agent', repeatedPrompts: 'The same prompt again and again', askedAgain: 'The same question asked again',
+};
+
+function upskillSection(dirInput) {
+  const s = section('What your sessions cost', { key: 'learned-upskill' });
+  const out = h('div', { class: 'stack' });
+  const run = iconButton('refresh', 'Collect', () => collect(), { primary: true });
+  add(s.body,
+    h('p', { class: 'hint' }, 'Reads what you typed to coding agents on this project and what they ran, from this machine only, and counts the patterns that cost time. Nothing is sent anywhere; to save the redacted prompts for the upskill skill, run oml upskill collect --write yourself.'),
+    h('div', { class: 'toolbar' }, run), out);
+  const collect = async () => {
+    out.replaceChildren();
+    const dir = dirInput.value.trim();
+    const r = await task(run, out, 'Reading your agent sessions…', () => api('upskill', { dir }));
+    if (!r) return;
+    const o = r.output || {};
+    if (r.code !== 0) {
+      add(out, r.code === 1 ? h('p', { class: 'muted' }, o.error || 'No agent history found.') : errorBox(o.error || r.stderr || 'oml upskill collect failed.'),
+        o.hint || o.next ? h('p', { class: 'hint' }, o.hint || o.next) : null, cli(r.cli));
+      return;
+    }
+    const p = o.prompts || {};
+    const rows = Object.entries(PATTERNS).filter(([key]) => (o.patterns || {})[key]).map(([key, label]) => ({ key, label, ...o.patterns[key] }));
+    const example = e => h('li', {}, h('span', { class: 'small muted', text: `${e.when} ${e.harness} ` }), h('code', { text: e.text }), e.detail ? h('span', { class: 'small muted', text: ' ' + e.detail }) : null);
+    add(out,
+      h('p', { class: 'muted small' }, `${p.total || 0} prompts in ${p.sessions || 0} sessions${p.from ? `, ${p.from} to ${p.to}` : ''}; ${(o.sources || []).map(x => `${x.harness} ${x.prompts}`).join(', ') || 'no harness found'}.`),
+      dataTable({
+        caption: 'Costly patterns', rows, sort: { key: 'count', desc: true }, rowKey: x => x.key,
+        columns: [{ key: 'label', label: 'Pattern', width: '44%' }, { key: 'count', label: 'Count', width: '14%', num: true }, { key: 'recent', label: 'Recent', width: '14%', num: true },
+          { key: 'sessions', label: 'Sessions', width: '14%', num: true }, { key: 'days', label: 'Days', width: '14%', num: true }],
+        detail: x => h('ul', { class: 'small' }, (x.examples || []).map(example)),
+      }).el,
+      (o.missing || []).length ? h('p', { class: 'hint' }, 'Not found: ' + o.missing.map(m => `${m.harness} (${m.why})`).join('; ') + '.') : null,
+      h('p', { class: 'hint' }, 'These are signals, not verdicts: whether a correction was the agent failing or you changing your mind is for the upskill skill to read.'),
+      cli(r.cli));
+  };
   return s.el;
 }

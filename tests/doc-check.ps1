@@ -32,12 +32,13 @@ function Tokens($path) { [math]::Ceiling((Get-Content -Raw $path).Replace("`r`n"
 # ui-checklist was raised by 50 for the pointer to the frontend skills (skill/frontend).
 # traditional-to-reactive was raised by 100 for oml migrate check, the last step of the flow.
 # traditional-to-reactive was raised by 100 for the rules taken from the comparison with Service Studio's converter (ServerValues, Radio Group, Download, emails, page-only calls).
+# harnesses was raised from 300 to 650 for the agent file formats per harness, the tiers and the hooks rule (3.0.0).
 # warnings by 150, logic-rules by 125 and ui-reactive by 75 for the traps checked on Service Studio 11.55.98 (Date vs Date Time, FormatPercent arguments, role checks on the client, chart DataPointList, Dropdown labels and values, theme on every screen).
 $budget = [ordered]@{
   'ui-reactive' = 1725; 'osui-patterns' = 2000; 'data-rules' = 1250; 'logic-rules' = 1325; 'security' = 800
   'rest' = 950; 'processes-timers-email' = 1200; 'architecture-rules' = 800; 'warnings' = 2550
   'traditional-to-reactive' = 2300; 'troubleshooting' = 2300; 'ui-checklist' = 750; 'testing' = 2000
-  'best-practices' = 1300; 'rules' = 900; 'memory' = 1300; 'dif' = 800; 'harnesses' = 300; 'golden-rules' = 1300
+  'best-practices' = 1300; 'rules' = 900; 'memory' = 1300; 'dif' = 800; 'harnesses' = 650; 'golden-rules' = 1300
 }
 # Where a topic's file is: skill/reference/<topic>.md, except rules (skill/rules.md; SKILL.md holds the same 11 rules).
 function TopicFile($t) { if ($t -eq 'rules') { Join-Path $repo 'skill/rules.md' } else { Join-Path $ref "$t.md" } }
@@ -120,7 +121,7 @@ foreach ($t in $budget.Keys) {
 }
 $load = Tokens (Join-Path $repo 'skill/SKILL.md')
 # 2900: the two golden rules (oml doc golden-rules holds the details).
-if ($load -gt 2920 * 1.15) { Fail "SKILL.md is $load tokens; budget 2920 (+15%): 2920 for find --text over modules" }
+if ($load -gt 2930 * 1.15) { Fail "SKILL.md is $load tokens; budget 2930 (+15%): 2920 for find --text over modules, 2930 for the oml agents mention (2.4.0)" }
 
 # 7b. AGENTS.md points to the rules and holds none, SKILL.md holds every rule, and every rule on the website, read as in rules.md
 $ruleLines = @{}
@@ -159,9 +160,24 @@ foreach ($x in @(@('skill/architect.md', 2500), @('skill/reference/worker-brief.
   if ($n -gt $x[1] * 1.15) { Fail "$($x[0]) is $n tokens; budget $($x[1]) (+15%)" }
 }
 if (-not $skill.Contains('(architect.md)')) { Fail 'SKILL.md does not point to architect.md' }
+if (-not $skill.Contains('oml agents')) { Fail 'SKILL.md does not name oml agents' }
+# the specialist agents (3.0.0): sources within budget (tests/agents-check.ps1 checks them whole), named by the conductor guide, the brief has its three lines
+$architectText = Get-Content -Raw (Join-Path $repo 'skill/architect.md')
+foreach ($a in 'oml-data', 'oml-logic', 'oml-ui', 'oml-review') {
+  if (-not $architectText.Contains("``$a``")) { Fail "architect.md does not name $a" }
+  $ap = Join-Path $repo "skill/agents/$a.md"
+  if (-not (Test-Path $ap)) { Fail "skill/agents/$a.md is missing" }
+  if ((Get-Content -Raw $ap) -match '[^\x00-\x7F]') { Fail "skill/agents/$a.md has a non-ASCII character" }
+  $n = Tokens $ap
+  if ($n -gt 350 * 1.15 + 80) { Fail "skill/agents/$a.md is $n tokens (frontmatter included); body budget 350 (+15%)" }
+}
+if ((Tokens (Join-Path $repo 'skill/agents/_worker.md')) -gt 500 * 1.15) { Fail 'skill/agents/_worker.md is over 500 tokens (+15%)' }
+$briefText = Get-Content -Raw (Join-Path $repo 'skill/reference/worker-brief.md')
+foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contains($line)) { Fail "worker-brief.md has no $line line" } }
 
 # 7e. the command reference (commands.md, about 47k tokens) is read by section only: oml doc commands lists the
-# sections, each one prints within its budget (the largest, check with its rule table, is about 5.6k tokens), and no
+# sections, each one prints within its budget (the largest, check with its rule table, is about 5.6k tokens; the usage lines
+# went from 5600 to 6200 for the 2.4.0 lines (agents, upskill, afk, watch, studio verbs, map impact): measured 7113 tokens, 7113 / 1.15 rounded up to the next 50), and no
 # skill file sends an agent to the whole file. oml --help is the overview (budget 700 tokens, +15%); oml help --all is the whole usage.
 $r = Run 'doc', 'commands'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'Sections: ' -or $r.Text.Length -gt 2500) { Fail "oml doc commands: exit $($r.Exit), $($r.Text.Length) characters" }
@@ -172,7 +188,7 @@ foreach ($s in $sections) {
   $t = Run 'doc', "commands#$s"
   if ($t.Exit -ne 0) { Fail "oml doc commands#${s}: exit $($t.Exit), $($t.Text)" }
   $n = [math]::Ceiling($t.Text.Length / 4)
-  if ($n -gt 5600 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 5600 (+15%)" }
+  if ($n -gt 6200 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 6200 (+15%)" }
   $biggest = [math]::Max($biggest, $n)
 }
 $r = Run 'doc', 'commands#no-such-section'
@@ -190,7 +206,9 @@ if ($help -gt 700 * 1.15) { Fail "oml --help is $help tokens; budget 700 (+15%)"
 $helpAll = [math]::Ceiling((Run 'help', '--all').Text.Length / 4)
 # 3350 for oml browser look, sweep and diff; 3450 for oml browser try and oml migrate check; 3500 for oml server; 3550 for oml browser raw and --attach;
 # 3600 for oml server pull --app, oml server check and oml review --server; 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0); 3800 for the oml doc read line and documents in doc --search --in; 3850 for oml config presets and preset; 4000 for the oml studio lines of oml studio inside Service Studio; 4050 for oml studio start and setup (2.2.2).
-if ($helpAll -gt 4050 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 4050 (+15%)" }
+# 4750 for 2.4.0: the agents, upskill, afk, watch, studio status/uses/layout/api/check and map impact lines, the find and flow callers hints
+# (measured 5455 tokens, 5455 / 1.15 rounded up to the next 50).
+if ($helpAll -gt 4750 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 4750 (+15%)" }
 # every command word of the full usage is named in the overview (a word is whole: `test` is not `testing`)
 $fullUsage = (Run 'help', '--all').Text
 $overview = (Run '--help').Text

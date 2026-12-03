@@ -129,7 +129,7 @@ static class QaCommand
             if (args[i] == "--attach") values[args[i]] = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? args[++i] : null;
             else if (Flags.Contains(args[i])) values[args[i]] = null;
             else if (Valued.Contains(args[i]) && i + 1 < args.Length) values[args[i]] = args[++i];
-            else throw new QaUsage($"Unknown or incomplete option {args[i]}. {CliUsage.For("browser")}");
+            else throw new QaUsage($"Unknown or incomplete option {args[i]}.{CliUsage.DidYouMean("browser", args[i])} {CliUsage.For("browser")}");
         }
         return new Settings(values);
     }

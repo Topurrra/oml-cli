@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
@@ -13,10 +12,20 @@ namespace OmlCli;
 // full path, write time and length). Which tool runs which command is CommandTable.McpTools.
 //
 // Threads: the reader answers initialize, ping, tools/list and refusals at once. Commands in this process run one at
-// a time on one worker thread, because they share Console.Out, the current Service Studio model, Timings and other
+// a time on one command thread, because they share Console.Out, the current Service Studio model, Timings and other
 // process-wide state. Commands in a child oml process (InChild) run at the same time as everything else. Every request
 // with an id gets exactly one answer. Only JSON-RPC messages go to stdout: a command's output is captured per call, and
 // anything written outside a call goes to stderr.
+//
+// Parallel reads: the command thread takes the calls in the order they came. A read call a warm worker may run
+// (WarmPool.Prepare) is prepared there, then handed to a worker on its own thread, and the command thread goes on to
+// the next call, so the reads of oml code's parallel([...]) run in several workers at once. That thread only talks
+// to the worker's pipe and fills the call's own buffers: it never touches Console or anything else of this process.
+// When every worker is busy with this server's other reads, the read waits for one of them (never a cold Service
+// Studio load in this process for a burst bigger than the pool). When no worker can take it otherwise (another process
+// keeps them busy, one was lost), the read comes back to the command thread before anything else (Fallbacks). A write waits
+// until every read that came before it has its answer, and the calls after a write wait for it, so a read never sees
+// a write in progress. With warm workers off (the default for tests, OML_WARM=0), every read runs here as before.
 internal static class McpServer
 {
     // Set while the server runs: Program.RunCore then asks Core to keep modules open and the process alive (Cli.Serve).
@@ -27,8 +36,17 @@ internal static class McpServer
     // With JsonOutput.Safe: pure ASCII as oml prints it (\uXXXX above 0x7F), quotes and angle brackets not escaped.
     static readonly JsonSerializerOptions Wire = new() { MaxDepth = 1024, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     static readonly JsonDocumentOptions Deep = new() { MaxDepth = 1024 };
-    static readonly BlockingCollection<Action> Queue = new();
     static readonly object WriteLock = new();
+    // The command thread's calls in arrival order, the parallel reads no worker could take (run first), how many
+    // parallel reads run in workers now, and whether stdin closed. All under Gate.
+    sealed record Work(Action Run, bool Write, Func<bool>? Parallel);
+    static readonly object Gate = new();
+    static readonly Queue<Work> Commands = new();
+    static readonly Queue<Work> Fallbacks = new();
+    static int reading;
+    // Parallel reads inside WarmPool.Dispatch now, and how many of them a worker ran so far (each one freed a worker).
+    static int inWorker, freed;
+    static bool stopping;
     static TextWriter protocol = TextWriter.Null;
     static int pending;
 
@@ -39,6 +57,11 @@ internal static class McpServer
             TerminalOutput.PrintObject(new { error = "oml mcp takes no arguments.", next = "Start it as an MCP server over stdio: oml mcp" });
             return 2;
         }
+        return Serve();
+    }
+
+    static int Serve()
+    {
         Active = true;
         TerminalOutput.InRun = true;   // every captured output is machine JSON
         TerminalOutput.ForceJson = true;
@@ -46,13 +69,13 @@ internal static class McpServer
         Console.SetOut(Console.Error);   // output outside a call (a late thread) must never reach the protocol stream
         Console.SetIn(TextReader.Null);   // a command that reads stdin gets nothing instead of protocol messages
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-        new Thread(() => { foreach (var work in Queue.GetConsumingEnumerable()) work(); }, 16 * 1024 * 1024) { IsBackground = true, Name = "oml mcp" }.Start();
+        new Thread(CommandLoop, 16 * 1024 * 1024) { IsBackground = true, Name = "oml mcp" }.Start();
 
         while (input.ReadLine() is { } line)
             if (line.Trim().Length > 0) Handle(line);
 
         // stdin closed: answer what was asked (at most 5 minutes more), then end.
-        Queue.CompleteAdding();
+        lock (Gate) { stopping = true; Monitor.PulseAll(Gate); }
         var wait = Stopwatch.StartNew();
         while (Volatile.Read(ref pending) > 0 && wait.Elapsed < TimeSpan.FromMinutes(5)) Thread.Sleep(50);
         return 0;
@@ -85,7 +108,8 @@ internal static class McpServer
                 Send(id, new JsonObject());
                 break;
             case "tools/list":
-                Send(id, new JsonObject { ["tools"] = new JsonArray(Tools.Select(t => (JsonNode)ToolEntry(t)).ToArray()) });
+                var tools = new JsonArray(Tools.Select(t => (JsonNode?)ToolEntry(t)).ToArray());
+                Send(id, new JsonObject { ["tools"] = tools });
                 break;
             case "tools/call":
                 Call(id, parameters);
@@ -120,12 +144,16 @@ internal static class McpServer
     {
         var commands = string.Join(", ", CommandTable.McpCommands(tool));
         var result = " Returns {exit, output, stderr}: output is the command's JSON.";
+        // What writes a file by default (CommandTable.WritesByDefault), for both descriptions.
+        var defaults = string.Join(", ", CommandTable.WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
         return tool switch
         {
-            "read" => $"Run an oml command that only reads. Commands: {commands}, help. Not: memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
+            "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
+                      + $"what writes a file by default ({defaults}), any file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>), "
                       + "review --server, check or architecture --team, test data allow/create/update/cleanup. A batch here may only have read steps." + result,
-            "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, team-rules add/remove. "
-                       + "A batch goes here when a step writes (apply). apply --user-approved is gated. browser runs in a child process." + result,
+            "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
+                       + $"what writes a file by default ({defaults}), and a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>). "
+                       + "A batch goes here when a step writes (apply). apply --user-approved is gated. browser runs in a child process. Nothing here starts a server (dashboard and mcp run in a terminal)." + result,
             _ => $"Run a command that needs a person's approval first: {commands}, apply --user-approved, review --server, check or architecture --team, "
                  + "test data allow/create/update/cleanup. Runs in a child oml process." + result,
         };
@@ -134,7 +162,10 @@ internal static class McpServer
     static void Call(JsonNode id, JsonObject? parameters)
     {
         var tool = (parameters?["name"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null;
-        if (tool is null || !Tools.Contains(tool)) { Send(id, error: Error(-32602, $"Unknown tool: {tool ?? "(none)"}. The tools are read, write and gated.")); return; }
+        if (tool is null || !Tools.Contains(tool))
+        {
+            Send(id, error: Error(-32602, $"Unknown tool: {tool ?? "(none)"}. The tools are read, write and gated.")); return;
+        }
         if ((parameters!["arguments"] as JsonObject)?["args"] is not JsonArray list || list.Count == 0
             || !list.All(a => a is JsonValue value && value.TryGetValue<string>(out _)))
         {
@@ -157,12 +188,127 @@ internal static class McpServer
             try { Send(id, Result(envelope, false)); }
             finally { Delete(temp); Interlocked.Decrement(ref pending); }
         }
-        if (InChild(tool, args)) Task.Run(() => Answer(Guarded(() => Child(args))));
+        if (InChild(tool, args)) Task.Run(() => Answer(Guarded(() => Child(args, tool == "gated"))));
         else
         {
-            try { Queue.Add(() => Answer(Guarded(() => InProcess(args)))); }
-            catch (InvalidOperationException) { Answer(Envelope(2, JsonOutput.Serialize(new { error = "oml mcp is stopping." }), "")); }
+            void Run() => Answer(Guarded(() => InProcess(args)));
+            var read = tool == "read";
+            var work = new Work(Run, Write: !read, Parallel: read ? () => TryParallel(args, Run, Answer) : null);
+            bool queued;
+            lock (Gate)
+            {
+                queued = !stopping;
+                if (queued) { Commands.Enqueue(work); Monitor.PulseAll(Gate); }
+            }
+            if (!queued) Answer(Envelope(2, JsonOutput.Serialize(new { error = "oml mcp is stopping." }), ""));
         }
+    }
+
+    // The command thread: one call at a time, in order. A read a worker takes runs on (TryParallel true) while this
+    // thread goes on; a write first waits for the reads before it.
+    static void CommandLoop()
+    {
+        while (Next() is { } work)
+        {
+            try
+            {
+                if (work.Parallel?.Invoke() == true) continue;
+                if (work.Write) WaitForReads();
+            }
+            catch (Exception e) { Console.Error.WriteLine($"oml mcp: {e.Message}"); }   // the call still runs here
+            work.Run();
+        }
+    }
+
+    static Work? Next()
+    {
+        lock (Gate)
+            while (true)
+            {
+                if (Fallbacks.Count > 0) return Fallbacks.Dequeue();
+                if (Commands.Count > 0) return Commands.Dequeue();
+                if (stopping && reading == 0) return null;   // a parallel read may still come back: wait for it
+                Monitor.Wait(Gate);
+            }
+    }
+
+    // Until no parallel read runs; a read that comes back (no worker was free) runs here meanwhile, before the write.
+    static void WaitForReads()
+    {
+        while (true)
+        {
+            Work back;
+            lock (Gate)
+            {
+                while (reading > 0 && Fallbacks.Count == 0) Monitor.Wait(Gate);
+                if (Fallbacks.Count == 0) return;
+                back = Fallbacks.Dequeue();
+            }
+            back.Run();
+        }
+    }
+
+    static void ReadDone()
+    {
+        lock (Gate) { reading--; Monitor.PulseAll(Gate); }
+    }
+
+    // On the command thread: hands a read to a warm worker on its own thread and returns true, or returns false (warm
+    // off, no worker for this command, --timings, an abandoned self-test): then it runs here as before. Everything the
+    // worker needs from this process is read now (WarmPool.Prepare), in order with the commands that run here.
+    static bool TryParallel(string[] args, Action runHere, Action<JsonObject> answer)
+    {
+        var filtered = Filter(args);
+        if (filtered.Contains("--timings") || Abandoned() is not null) return false;
+        if (WarmPool.Prepare(args, filtered, args.Contains("--pretty")) is not { } call) return false;
+        lock (Gate) reading++;
+        try
+        {
+            new Thread(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                var (output, error) = (new StringWriter(), new StringWriter());
+                int? code = null;
+                while (true)
+                {
+                    int seen;
+                    lock (Gate) { inWorker++; seen = freed; }
+                    var busy = false;
+                    try { code = WarmPool.Dispatch(call, output, error, out _, out busy); }
+                    catch (Exception e) { Console.Error.WriteLine($"oml mcp: a parallel read runs here instead: {e.Message}"); }
+                    finally { lock (Gate) { inWorker--; if (code is not null) freed++; Monitor.PulseAll(Gate); } }
+                    if (code is not null || !busy) break;
+                    // Every worker busy, most likely with this server's other reads: wait until one of them is done and
+                    // try again, as the reads did when they ran one after another. Running it here would load Service
+                    // Studio's model in this process first (seconds). When none of this server's reads holds a worker
+                    // (another process keeps them busy) or the model is loaded here already, it runs here as before.
+                    lock (Gate)
+                    {
+                        while (freed == seen && inWorker > 0 && Program.LoadedCore is null) Monitor.Wait(Gate);
+                        if (freed == seen || Program.LoadedCore is not null) break;
+                    }
+                }
+                if (code is not { } exit)
+                {
+                    // No worker took it: back to the command thread, before any other call (its buffers are dropped).
+                    lock (Gate)
+                    {
+                        Fallbacks.Enqueue(new Work(() => { try { runHere(); } finally { ReadDone(); } }, false, null));
+                        Monitor.PulseAll(Gate);
+                    }
+                    return;
+                }
+                try
+                {
+                    var (stdout, stderr) = (output.ToString(), error.ToString());
+                    UsageLog.Record(filtered, exit, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
+                    answer(Envelope(exit, stdout, stderr));
+                }
+                finally { ReadDone(); }
+            }) { IsBackground = true, Name = "oml mcp read" }.Start();
+        }
+        catch (Exception e) when (e is OutOfMemoryException or ThreadStartException) { ReadDone(); return false; }   // no thread: run it here
+        return true;
     }
 
     // Whatever goes wrong around a command, the call still gets its one answer.
@@ -241,14 +387,13 @@ internal static class McpServer
         var watch = Stopwatch.StartNew();
         var (output, error) = (new StringWriter(), new StringWriter());
         var (previousOut, previousError) = (Console.Out, Console.Error);
-        var filtered = TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask")).ToArray());
+        var filtered = Filter(args);
         var code = 2;
         Console.SetOut(output);
         Console.SetError(error);
         try
         {
-            // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
-            if (Program.LoadedCore?.GetType("OmlCli.Cli")?.GetMethod("SelfTestAbandoned")?.Invoke(null, null) is string stopped)
+            if (Abandoned() is { } stopped)
                 TerminalOutput.PrintObject(new { error = stopped });
             else if (filtered.Contains("--timings") && Program.TimingsRefused.Contains(filtered[0]))
                 TerminalOutput.PrintObject(new { error = Program.TimingsRefusal(filtered[0]) });
@@ -276,7 +421,12 @@ internal static class McpServer
         return Envelope(code, stdout, stderr);
     }
 
-    static JsonObject Child(string[] args)
+    static string[] Filter(string[] args) => TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask")).ToArray());
+
+    // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
+    static string? Abandoned() => Program.LoadedCore?.GetType("OmlCli.Cli")?.GetMethod("SelfTestAbandoned")?.Invoke(null, null) as string;
+
+    static JsonObject Child(string[] args, bool approved)
     {
         try
         {
@@ -288,6 +438,8 @@ internal static class McpServer
             };
             foreach (var a in args) info.ArgumentList.Add(a);
             info.Environment["OML_OUTPUT"] = "json";
+            // A gated call runs only after the person's approval: that is the one call that may open Service Studio (StudioLaunch).
+            if (approved) info.Environment[StudioLaunch.ApprovedVariable] = "1"; else info.Environment.Remove(StudioLaunch.ApprovedVariable);
             if (args[0] == "server" || args[0] == "review" && args.Contains("--server")) AddServerVariables(info.Environment);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start oml.");
             process.StandardInput.Close();   // nothing to read: a command that waits for stdin ends at once

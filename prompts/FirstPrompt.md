@@ -39,12 +39,14 @@ Steps:
    ```python
    oml = helpers.oml
    flows = oml.many([["flow", "modules/<App>/<Module>.oml", "<flow path>"], ["map", "data", "<Entity>"]])
+   flows   # the last expression is the result; a program that ends in an assignment returns nothing
    ```
    Return one short line per flow (its main nodes in order). A screen has no flow of its own: `flow` on a screen names
    its flows, the one its OnReady or OnInitialize runs first. `oml code --help` lists what each read returns.
 4. Only for what the brief does not show (entity attributes, site properties, roles):
    `oml inspect --in modules --recursive --own --only entities,siteProperties,roles`. For dependency problems between
-   modules: `oml architecture --in modules --json architecture.json --force`, and read only its `findings`.
+   modules: `oml.write("architecture", "--in", "modules", "--json", "architecture.json", "--force")` (it writes architecture.json and
+   architecture.html, so not `oml.read`), then read only `findings` from architecture.json.
 5. Read the requirements, if the project has them: look for documents outside modules/ (.docx, .doc, .xlsx, .xls,
    .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown, whole
    (`--out <file.md>` also writes it to a file); `oml doc --search "<words>" --in <folder>` finds where a topic is.
@@ -63,6 +65,7 @@ Steps:
    `oml.write("memory", "add", ...)`. Good records: what each application and module is for, how a request flows through
    the main application, how shared components are used, the important entities and who writes them, anything
    surprising or fragile.
+   Last, one task record: `oml memory add "Learned the project: LEARNING.md written, <n> records, no module changed" --kind log --tags task`
 8. Finally, write LEARNING.md in this folder:
    - the application in one paragraph
    - a table of modules: layer, purpose, key elements
@@ -70,7 +73,9 @@ Steps:
    - external APIs and what they exchange
    - the requirement documents, if any, and which module or flow each describes
    - risks and open questions for me
-   Keep it short and factual, citing element names. Delete architecture.json if you made it. Then show me
+   Keep it short and factual, citing element names. Delete architecture.json and architecture.html if you made them. Then show me
    `oml memory list --top 40`.
 
-Ask me when something is unclear instead of guessing.
+Never put a credential, token or connection string in a memory record.
+
+Ask me when something is unclear instead of guessing. A later session starts with the ContinuePrompt (prompts/ContinuePrompt.md of the oml release).

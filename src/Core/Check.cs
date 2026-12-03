@@ -50,13 +50,23 @@ static class Check
         };
         try
         {
-            if (request.Json is { } jsonPath) Write(jsonPath, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            // The --json file has the shape stdout has (by rule with --by-rule); the page reads the flat document.
+            if (request.Json is { } jsonPath)
+            {
+                var saved = document.DeepClone().AsObject();
+                if (!request.Flat) CheckShape.ByRule(saved);
+                Write(jsonPath, saved.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            }
             if (request.Html is { } html) Write(html, CheckPage.Render(document.ToJsonString()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError(e.Message, 2); }
         document["html"] = request.Html;
         document["json"] = request.Json;
         if (Timings.Enabled) document["timings"] = Timings.Report();
+        // With --by-rule, what an agent reads on stdout leaves out the options that were not given (team, rules, baseline, layers,
+        // html, json are null then); a zero or an empty list stays, it says "none". The report files keep the full document, as does --pretty.
+        if (!JsonOutput.Pretty && !request.Flat) { DropNulls(document); DropNulls(document["input"]!.AsObject()); }
+        if (!request.Flat) CheckShape.ByRule(document);
         TerminalOutput.PrintNode(document);
         if (request.FailOn is not { } failOn) return 0;
         // A gate must not pass on a partial check: anything skipped is an input error.
@@ -123,11 +133,13 @@ static class Check
     // or when a rule or module was skipped (a partial check cannot prove anything).
     static int Diff(List<string> args, Stopwatch watch)
     {
-        const string usage = "check --diff needs <before.oml> <after.oml> and accepts --rules <oml-rules.json>.";
+        const string usage = "check --diff needs <before.oml> <after.oml> and accepts --rules <oml-rules.json> and --by-rule.";
         var files = new List<string>();
         string? rulesFile = null;
+        var flat = true;
         for (var i = 1; i < args.Count; i++)
-            if (args[i] == "--diff") continue;
+            if (args[i] is "--diff" or "--flat") continue;
+            else if (args[i] == "--by-rule") flat = false;
             else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count && !args[i + 1].StartsWith("--")) rulesFile = Path.GetFullPath(args[++i]);
             else if (!args[i].StartsWith("--")) files.Add(args[i]);
             else throw new CliError(usage, 2);
@@ -176,6 +188,7 @@ static class Check
             ["before"] = Path.GetFullPath(files[0]), ["after"] = Path.GetFullPath(files[1]),
         };
         if (skipped.Count > 0) document["skipped"] = skipped;
+        if (!flat) CheckShape.DiffByRule(document);
         document["elapsedSeconds"] = Math.Round(watch.Elapsed.TotalSeconds, 3);
         TerminalOutput.PrintNode(document);
         return skipped.Count > 0 ? 2 : introduced.Count > 0 ? 1 : 0;
@@ -198,7 +211,13 @@ static class Check
             });
         }
         return findings.OrderBy(f => Rank(Text(f, "severity"))).ThenBy(f => Text(f, "rule"), StringComparer.Ordinal)
-            .ThenBy(f => Text(f, "module"), StringComparer.OrdinalIgnoreCase).ThenBy(f => Text(f, "element"), StringComparer.Ordinal).ToList();
+            .ThenBy(f => Text(f, "module"), StringComparer.OrdinalIgnoreCase).ThenBy(f => Text(f, "module"), StringComparer.Ordinal)
+            .ThenBy(f => Text(f, "element"), StringComparer.Ordinal).ThenBy(f => Text(f, "detail"), StringComparer.Ordinal).ToList();
+    }
+
+    static void DropNulls(JsonObject o)
+    {
+        foreach (var key in o.Where(p => p.Value is null).Select(p => p.Key).ToArray()) o.Remove(key);
     }
 
     internal static string Text(JsonObject o, string key) => o[key]?.GetValue<string>() ?? "";

@@ -124,7 +124,7 @@ static class SpecCommand
         {
             if (args[i] == "--out" && i + 1 < args.Length) output = args[++i];
             else if (args[i] == "--force") force = true;
-            else return Fail($"Unknown option {args[i]}. Usage: oml spec schema [--out <file.json>] [--force]");
+            else return Fail(CliUsage.UnknownOption("spec schema", args[i]));
         }
         var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))

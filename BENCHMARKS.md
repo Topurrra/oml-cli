@@ -18,7 +18,7 @@ Re-run any of them with [tests/bench](tests/bench/README.md). Every run uses rea
 
 An agent learns an application it has never seen (OUIAI: 5 modules, a chat front end, an AI gateway, an MCP server and
 its shared plumbing) and saves what it learns. Nothing is changed. Model: Claude Haiku 5.5, medium effort, one fresh
-session per side, November 30, 2026, oml 2.2.2. The oml side gets [FirstPrompt.md](FirstPrompt.md); the MCP side gets
+session per side, November 30, 2026, oml 2.2.2. The oml side gets [prompts/FirstPrompt.md](prompts/FirstPrompt.md); the MCP side gets
 the same steps written for Service Studio's MCP server and OutSystems' official skill (commit 5ded562). Both prompts and
 the setup: [tests/bench/tasks/learn-project.md](tests/bench/tasks/learn-project.md).
 
@@ -60,7 +60,7 @@ Both built every block, input, event, placeholder, the screen and the structure.
 
 ## Small task
 
-An entity, two CRUD actions and a list screen. Model `gpt-6-luna`.
+An entity, two CRUD actions and a list screen. Model GPT-6 Luna.
 
 | | OutSystems MCP + O11 skill | oml |
 |---|---:|---:|

@@ -244,7 +244,7 @@ static partial class ServerApi
             }
             else if (a == "--timings") flags.Add(a);
             else if (!a.StartsWith("--")) throw new ServerError("review --server takes <Module> <v1> <v2> in place of two module files. " + ReviewUsage);
-            else throw new ServerError($"Unknown option {a}. " + ReviewUsage);
+            else throw new ServerError(CliUsage.UnknownOption("review", a) + " " + ReviewUsage);
         }
         if (module is null) throw new ServerError(ReviewUsage);
         foreach (var v in versions)

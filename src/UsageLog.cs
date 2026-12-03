@@ -20,7 +20,7 @@ namespace OmlCli;
 static class UsageLog
 {
     const int MaxMessage = 200, MaxQuery = 100;
-    const int KeepText = 64 * 1024;
+    internal const int KeepText = 64 * 1024;
     static readonly string[] ModuleExtensions = [".oml", ".oap", ".osp", ".xif"];
     // Commands whose second word is a verb worth telling apart in the summary (`lifetime status` vs `lifetime deploy`).
     static readonly Dictionary<string, string[]> Verbs = new()
@@ -28,7 +28,7 @@ static class UsageLog
         ["lifetime"] = ["environments", "apps", "teams", "team-apps", "download", "tag", "deploy", "status", "abort", "continue"],
         ["server"] = ["modules", "versions", "pull", "check"],
         ["app"] = ["list", "extract", "pack"], ["extension"] = ["inspect", "new"], ["font"] = ["woff2", "batch"],
-        ["image"] = ["batch"], ["spec"] = ["check", "schema"], ["translations"] = ["export"], ["test"] = ["bdd"], ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
+        ["image"] = ["batch"], ["spec"] = ["check", "schema"], ["translations"] = ["export"], ["test"] = ["bdd", "data"], ["studio"] = ["open", "start", "setup", "pull"], ["outsystems-docs"] = ["fetch", "update"], ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
         ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["team-rules"] = ["list", "add", "remove"], ["config"] = ["show", "init", "set"],
     };
     // The agent's own session variables, read in this order; the value is hashed before it is written.
@@ -54,6 +54,11 @@ static class UsageLog
     // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the type name is logged.
     internal static string? CrashType;
 
+    // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher relays
+    // it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
+    internal static string ChildOut = "", ChildErr = "";
+    internal static long ChildBytes;
+
     public static bool Enabled => FilePath is not null;
 
     // Runs one whole command with stdout and stderr copied (not held back), then logs it.
@@ -74,7 +79,8 @@ static class UsageLog
             watch.Stop();
             Console.SetOut(originalOut);
             Console.SetError(originalError);
-            Record(args, code, watch.ElapsedMilliseconds, copyOut.Bytes, copyOut.Text, crash ?? copyError.Text, crashType: CrashType);
+            Record(args, code, watch.ElapsedMilliseconds, copyOut.Bytes + ChildBytes, copyOut.Text.Length > 0 ? copyOut.Text : ChildOut,
+                crash ?? (copyError.Text.Length > 0 ? copyError.Text : ChildErr), crashType: CrashType);
         }
     }
 
@@ -171,8 +177,12 @@ static class UsageLog
         return parts.Length == 0 ? null : string.Join('.', parts);
     }
 
-    static string CommandName(IReadOnlyList<string> args) =>
-        Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1]) ? $"{args[0]} {args[1]}" : args[0];
+    // `test data create` and the other forms that change data on a server keep their verb, so a reader of the log (oml afk) can tell them from `test data module`.
+    static string CommandName(IReadOnlyList<string> args)
+    {
+        var name = Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1]) ? $"{args[0]} {args[1]}" : args[0];
+        return name == "test data" && args.Count > 2 && args[2] is "allow" or "create" or "update" or "cleanup" ? $"{name} {args[2]}" : name;
+    }
 
     // The file NAME of the first .oml/.oap/.osp/.xif argument; never its folder.
     static string? ModuleName(IReadOnlyList<string> args)
@@ -324,7 +334,7 @@ static class UsageLog
                 command = g.Key, count = g.Count(), failures = failed.Count, medianMs = median,
                 totalSeconds = hours is null ? (double?)null : Math.Round(g.Where(r => !r.InRun).Sum(r => r.Ms) / 1000.0, 1),
                 topFailures = failed.GroupBy(r => r.Error ?? "(no message)").OrderByDescending(f => f.Count()).ThenBy(f => f.Key, StringComparer.Ordinal)
-                    .Take(5).Select(f => new { message = f.Key, count = f.Count() }).ToArray(),
+                    .Select(f => new { message = f.Key, count = f.Count() }).ToArray(),
             };
         }).ToArray();
         object? sessions = null;
@@ -341,7 +351,7 @@ static class UsageLog
                     start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), end = last.ToLocalTime().ToString("HH:mm"),
                     commands = g.Count(), omlSeconds = Math.Round(oml), wallSeconds = Math.Round(Math.Max(wall, oml)),
                     betweenCommandsSeconds = Math.Round(Math.Max(0, wall - oml)),
-                    slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms)).Take(3).Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
+                    slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms)).Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
                 };
             }).OrderBy(s => s.start, StringComparer.Ordinal).ToArray();
         TerminalOutput.PrintObject(new

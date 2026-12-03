@@ -70,7 +70,7 @@ static class CreateCommand
                 case "--no-hooks": break; // hooks are opt-in now: oml hooks install
                 case "--no-library": library = false; break;
                 case "--no-doctor": doctor = false; break;
-                default: return Fail($"Unknown or incomplete option {args[i]}.", "Usage: " + CliUsage.For("create").Trim());
+                default: return Fail($"Unknown or incomplete option {args[i]}.{CliUsage.DidYouMean("create", args[i])}", "Usage: " + CliUsage.For("create").Trim());
             }
         }
         // The name oml writes as creator and last modifier in this project (`author` in .oml/oml-config.json).
@@ -153,7 +153,7 @@ static class CreateCommand
             "staged/", "*.staged.oml", "browser/out/", "*.blank.oml",
             "# oml: caches and local state (memory.log itself is kept)",
             ".oml/memory/memory.idx", ".oml/memory/.lock", ".oml/memory/memory.log.torn-*", ".oml/testdata/", ".oml/evolve/*/", ".oml/codemode/", ".oml/code/", ".oml/test-accounts.local.json",
-            ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", "") );
+            ".oml/work/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", "") );
         created.Add(".gitignore");
 
         // Modules and the application map.
@@ -230,6 +230,7 @@ static class CreateCommand
                 author is { Length: > 0 } ? null : "oml config set author \"<name>\"   (the name Service Studio shows as creator and last modifier of what oml creates)",
                 "oml config set ui.targets desktop   (and the other settings: what agents do, skip and ask; oml config show)",
                 "oml team-rules add <file.md>   (your team's own rules)",
+                "oml agents install --agent claude|copilot|codex|gemini|qwen|cursor   (optional specialist agents for big work: oml-data, oml-logic, oml-ui, oml-review; the conductor reads skill/architect.md)",
                 hooks is null or "none" ? "oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)" : null,
                 server is { Length: > 0 } ? null : "oml config set outsystems.serverHost <host>   (the platform server: list and download modules with Service Studio closed)",
                 "fill .oml/test-accounts.local.json   (a test account of your app per role: browser scripts log in with {\"login\": \"<role>\"})",
@@ -347,13 +348,15 @@ static class CreateCommand
         var agentsUpdated = File.Exists(Path.Combine(source, "AGENTS.md")) && (!File.Exists(agents) || File.ReadAllText(agents) != File.ReadAllText(Path.Combine(source, "AGENTS.md")));
         if (agentsUpdated) File.Copy(Path.Combine(source, "AGENTS.md"), agents, overwrite: true);
         File.WriteAllText(stamp, OmlVersion + "\n");
-        TerminalOutput.PrintObject(new { skill = target, from = before ?? "unknown", to = OmlVersion, updated, added, agentsMd = agentsUpdated ? "updated" : "unchanged",
+        // The specialist agent files that were installed before: stale ones are rendered again, edited ones are kept and listed.
+        var agentFiles = AgentFiles.Refresh(dir);
+        TerminalOutput.PrintObject(new { skill = target, from = before ?? "unknown", to = OmlVersion, updated, added, agentsMd = agentsUpdated ? "updated" : "unchanged", agents = agentFiles,
             note = "Files only this project has in skill/ were kept. Start a new agent session so it reads the new rules." });
         return 0;
     }
 
     // The skill next to this oml: <release>/skill beside bin/, or the repository's skill/ for a build from source.
-    static string? SkillFolder()
+    internal static string? SkillFolder()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

@@ -557,8 +557,8 @@ static class ModelCoverage
         b.AppendLine();
         b.AppendLine("| Type | Area | Not covered | Examples |");
         b.AppendLine("|---|---|---:|---|");
-        foreach (var g in gaps.GroupBy(x => (x.type, x.area)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.type, StringComparer.Ordinal).Take(40))
-            b.AppendLine($"| {g.Key.type} | {g.Key.area} | {g.Count()} | {string.Join(", ", g.Select(x => x.m["member"]!.GetValue<string>()).Distinct().Take(6))} |");
+        foreach (var g in gaps.GroupBy(x => (x.type, x.area)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.type, StringComparer.Ordinal))
+            b.AppendLine($"| {g.Key.type} | {g.Key.area} | {g.Count()} | {string.Join(", ", g.Select(x => x.m["member"]!.GetValue<string>()).Distinct())} |");
         b.AppendLine();
         return b.ToString();
     }

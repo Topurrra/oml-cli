@@ -15,6 +15,7 @@
     <Compile Include="..\JsonOutput.cs" Link="JsonOutput.cs" />
     <Compile Include="..\AssetFiles.cs" Link="AssetFiles.cs" />
     <Compile Include="..\Locations.cs" Link="Locations.cs" />
+    <Compile Include="..\StudioLaunch.cs" Link="StudioLaunch.cs" />
     <Compile Include="..\UsageLog.cs" Link="UsageLog.cs" />
     <Compile Include="..\Memory\MemorySecrets.cs" Link="MemorySecrets.cs" />
     <!-- The human terminal view: compiled into Core too, so every command's output can use it. -->

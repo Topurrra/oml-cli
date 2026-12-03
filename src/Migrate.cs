@@ -57,7 +57,7 @@ static partial class Migrate
                     if (a[++i].Split('=') is not [var from, var to] || !ModuleName.IsMatch(from) || !ModuleName.IsMatch(to))
                         throw new Refusal($"--migrated {a[i]}: give <OldProducer>=<NewProducer>, two module names.", "The new producer's .oml must be under --in.");
                     migrated[from] = to; break;
-                case var o when o.StartsWith("--"): throw new Refusal($"Unknown or incomplete option {o}.", "Usage: " + CliUsage.For("migrate").Split('\n')[0].Trim());
+                case var o when o.StartsWith("--"): throw new Refusal($"Unknown or incomplete option {o}.{CliUsage.DidYouMean("migrate plan", o)}", "Usage: " + CliUsage.For("migrate").Split('\n')[0].Trim());
                 default: if (old is not null) throw new Refusal($"Unexpected argument {a[i]}: migrate plan takes one old module."); old = a[i]; break;
             }
         // Every refusal that needs no module comes before the first child process.
@@ -82,13 +82,16 @@ static partial class Migrate
         var files = inputs.SelectMany(i => Directory.Exists(i) ? Directory.EnumerateFiles(i, "*.oml", SearchOption.AllDirectories) : [i])
             .Select(Path.GetFullPath).Where(f => !f.Equals(old, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
         var header = new JsonArray();
+        var headerChunks = new List<string[]>();
         for (var at = 0; at < files.Count;)
         {
             var chunk = new List<string>(); var size = 0; // a command line has a length limit
             while (at < files.Count && (chunk.Count == 0 || size + files[at].Length < 24000)) { size += files[at].Length + 3; chunk.Add(files[at++]); }
-            var h = Child(["header", .. chunk], tolerateFailure: true);
-            if (h is JsonArray list) foreach (var e in list.ToArray()) { list.Remove(e); header.Add(e); } else header.Add(h);
+            headerChunks.Add([.. chunk]);
         }
+        // The chunks are independent child processes: they run together and are read back in order.
+        foreach (var h in InOrder(headerChunks.Select(c => (Func<JsonNode>)(() => Child(["header", .. c], tolerateFailure: true))).ToArray()))
+            if (h is JsonArray list) foreach (var e in list.ToArray()) { list.Remove(e); header.Add(e); } else header.Add(h);
         var (map, producerNotes) = ProducerMap(header, S(inspect, "name") ?? "");
         var reactive = ReactiveProducers(header);
         foreach (var (from, to) in migrated)
@@ -96,9 +99,10 @@ static partial class Migrate
 
         // The whole plan is decided by pure code over what the child processes print (Assemble); only the files are written here.
         // The project configuration (.oml/oml-config.json) chooses what the plan does: migrate.serverStore, mergeServerCalls, copyExposed.
-        var config = ProjectConfig.Load(null);
+        // Read as every decision is (ProjectConfig.Concern): each only when every project the line concerns has it on.
+        var config = ProjectConfig.ConcernOf(["migrate", .. a]);
         var plan = Assemble(old, name, outDir, inspect, map, producerNotes, template, (args, stdin) => Child(args, tolerateFailure: true, stdin: stdin),
-            copyExposed: copyExposed || config.On("migrate.copyExposed"), serverStore: config.On("migrate.serverStore"), mergeServerCalls: config.On("migrate.mergeServerCalls"),
+            copyExposed: copyExposed || config.AllOn("migrate.copyExposed"), serverStore: config.AllOn("migrate.serverStore"), mergeServerCalls: config.AllOn("migrate.mergeServerCalls"),
             reactive: reactive, migrated: migrated);
         Directory.CreateDirectory(outDir);
         foreach (var (file, text) in plan.Files)
@@ -117,7 +121,7 @@ static partial class Migrate
         var files = new List<string>(); string? plan = null;
         for (var i = 0; i < a.Length; i++)
             if (a[i] == "--plan" && i + 1 < a.Length) plan = a[++i];
-            else if (a[i].StartsWith("--")) throw new Refusal($"Unknown or incomplete option {a[i]}.", "Usage: " + CliUsage.For("migrate").Split('\n')[1].Trim());
+            else if (a[i].StartsWith("--")) throw new Refusal($"Unknown or incomplete option {a[i]}.{CliUsage.DidYouMean("migrate status", a[i])}", "Usage: " + CliUsage.For("migrate").Split('\n')[1].Trim());
             else files.Add(a[i]);
         if (files.Count != 2) throw new Refusal("migrate status takes two modules: oml migrate status <old.oml> <new.oml> [--plan <folder>].");
         foreach (var f in files) if (!File.Exists(f)) throw new Refusal($"{Path.GetFullPath(f)} does not exist.");
@@ -128,11 +132,22 @@ static partial class Migrate
             if (!File.Exists(planFile)) throw new Refusal($"--plan {plan}: no plan.json in that folder.", "Give the --out folder of oml migrate plan.");
             try { planJson = JsonNode.Parse(File.ReadAllText(planFile)); } catch (JsonException e) { throw new Refusal($"{planFile} is not valid JSON: {e.Message}"); }
         }
-        var newInspect = Child("inspect", Path.GetFullPath(files[1]));
-        var result = Compare(Child("inspect", Path.GetFullPath(files[0])), newInspect);
+        var both = InOrder(() => Child("inspect", Path.GetFullPath(files[1])), () => Child("inspect", Path.GetFullPath(files[0])));
+        var newInspect = both[0];
+        var result = Compare(both[1], newInspect);
         if (planJson is not null) { var p = ScreenProgress(planJson, newInspect); result["screensProgress"] = p; result["progress"] = result["progress"] + "; " + p["line"]; }
         TerminalOutput.PrintNode(result);
         return 0;
+    }
+
+    // Runs independent child calls together and returns their results in the order given. When more than one fails, the first in that order
+    // is thrown, the one a serial run would have thrown (every call is waited for, so no child is left running).
+    static T[] InOrder<T>(params Func<T>[] work)
+    {
+        if (work.Length < 2) return [.. work.Select(w => w())];
+        var tasks = work.Select(w => Task.Run(w)).ToArray();
+        try { Task.WaitAll(tasks); } catch (AggregateException) { }
+        return [.. tasks.Select(t => t.GetAwaiter().GetResult())];
     }
 
     // Starts oml with these arguments and returns its JSON output. A failed command with JSON output is returned as it is when
@@ -165,16 +180,20 @@ static partial class Migrate
     static Dictionary<string, string> Describe(Func<string[], string?, JsonNode> run, string file, List<(string query, string name)> names, List<string> notes, params string[] extra)
     {
         var texts = new Dictionary<string, string>();
-        for (var at = 0; at < names.Count; at += 150)
+        var chunks = new List<List<(string query, string name)>>();
+        for (var at = 0; at < names.Count; at += 150) chunks.Add(names.Skip(at).Take(150).ToList());
+        // One process per chunk, run together; the entries are read back in chunk order.
+        var results = InOrder(chunks.Select(chunk => (Func<JsonNode>)(() =>
         {
-            var chunk = names.Skip(at).Take(150).ToList();
             var args = new List<string> { "describe", file };
             args.AddRange(chunk.Select(n => n.query));
             args.AddRange(extra);
-            foreach (var (n, entry) in Pair(run([.. args], null), chunk.Select(c => c.query).ToList()))
+            return run([.. args], null);
+        })).ToArray());
+        for (var i = 0; i < chunks.Count; i++)
+            foreach (var (n, entry) in Pair(results[i], chunks[i].Select(c => c.query).ToList()))
                 if (S(entry, "text") is { } text) texts[n] = text.TrimEnd() + "\n";
                 else { texts[n] = $"(describe failed: {S(entry, "error") ?? "no text"})\n"; notes.Add($"oml describe could not read {n}: {S(entry, "error") ?? "no text"}"); }
-        }
         return texts;
     }
 

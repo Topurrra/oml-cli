@@ -392,13 +392,15 @@ static class Architecture
                 screens = screens.Length, blocks = blocks.Length, restExposed = restExposed.Length, restConsumed = restConsumed.Length,
                 timers = m.Timers.Count(), processes = m.Processes.Count(), siteProperties = m.SiteProperties.Count(), roles = m.Roles.Count() },
             @public = new { entities = Public("Entity"), actions = Public("ServerAction", "ServiceAction", "ClientAction"), blocks = Public("Block"), structures = Public("Structure"), staticEntities = Public("StaticEntity") },
-            entities = m.Entities.Select(e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Count(),
+            // Lists by name: the model's collections (entities, integrations, timers, processes) are not in the same order
+            // from one run to the next, and the same module must give the same output.
+            entities = m.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.Ordinal).Select(e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Count(),
                 references = e.Attributes.Where(a => !ReferenceEquals(a, e.IdentifierAttribute) && a.DataType is IIdentifierType id && id.Entity is not null)
                     .Select(a => ((IIdentifierType)a.DataType).Entity!.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray() }).ToArray(),
             screens = screens.Select(Name).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-            restExposed = restExposed.Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count() }).ToArray(),
-            restConsumed = restConsumed.Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count(), baseUrl = Reflect.Get(i, "BaseURL") as string ?? "" }).ToArray(),
-            timers = m.Timers.Select(Name).ToArray(), processes = m.Processes.Select(Name).ToArray()
+            restExposed = restExposed.OrderBy(i => Name(i), StringComparer.Ordinal).Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count() }).ToArray(),
+            restConsumed = restConsumed.OrderBy(i => Name(i), StringComparer.Ordinal).Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count(), baseUrl = Reflect.Get(i, "BaseURL") as string ?? "" }).ToArray(),
+            timers = m.Timers.Select(Name).Order(StringComparer.Ordinal).ToArray(), processes = m.Processes.Select(Name).Order(StringComparer.Ordinal).ToArray()
         });
         return new(data, publicElements, exports.Count(e => string.IsNullOrWhiteSpace(Reflect.Get(e, "Description") as string)));
     }
@@ -457,11 +459,11 @@ static class Architecture
                 var used = edges.Where(e => e.to.Equals(name, StringComparison.OrdinalIgnoreCase) && snapshots.ContainsKey(e.from) && !e.from.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(e => e.elements).ToHashSet();
                 var unused = s.exports.Where(e => e.kind is "Entity" or "StaticEntity" or "ServerAction" or "ServiceAction" or "ClientAction" or "Block").Where(e => !used.Contains(e)).ToArray();
                 if (unused.Length > 0) Add("unused-public", "low", "Public elements have no input consumer", [name],
-                    $"No other input module imports these elements: {string.Join(", ", unused.Select(e => e.name))}. Consumers outside the input may still use them.", "Check other applications before making unused contracts private.");
+                    $"No other input module imports these elements: {string.Join(", ", unused.Select(e => e.name).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal))}. Consumers outside the input may still use them.", "Check other applications before making unused contracts private.");
             }
         }
         // Tarjan SCC: one finding per cyclic component, with an actual closed path in the detail.
-        var adjacency = modules.Keys.ToDictionary(k => k, k => edges.Where(e => e.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), StringComparer.OrdinalIgnoreCase);
+        var adjacency = modules.Keys.ToDictionary(k => k, k => edges.Where(e => e.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), StringComparer.OrdinalIgnoreCase);
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var low = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var stack = new Stack<string>();
@@ -495,6 +497,7 @@ static class Architecture
             Add("cycle", "high", "Modules form a dependency cycle", component.ToArray(), "Dependency cycle: " + string.Join(" → ", path) + ". These modules cannot evolve independently.", "Move shared contracts to a lower module and remove one direction of the cycle.");
         }
         foreach (var name in modules.Keys.Order(StringComparer.OrdinalIgnoreCase)) if (!index.ContainsKey(name)) Visit(name);
-        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2).ThenBy(f => f.id).ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase).ToList();
+        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2).ThenBy(f => f.id, StringComparer.Ordinal).ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => string.Join("\n", f.modules), StringComparer.Ordinal).ThenBy(f => f.detail, StringComparer.Ordinal).ToList();
     }
 }

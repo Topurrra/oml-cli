@@ -50,7 +50,7 @@ static class MockCommand
                     case "--personas": personasFile = Path.GetFullPath(Value()); break;
                     case "--out": outDir = Path.GetFullPath(Value()); break;
                     default:
-                        if (args[i].StartsWith("--")) throw new MockException($"Unknown option {args[i]}.", 2, "Run 'oml map mock --help'.");
+                        if (args[i].StartsWith("--")) throw new MockException(CliUsage.UnknownOption("map mock", args[i]), 2, "Run 'oml map mock --help'.");
                         if (method is not null) throw new MockException("Give one Api.Method, or --api <Api>, or --all.");
                         method = args[i]; break;
                 }

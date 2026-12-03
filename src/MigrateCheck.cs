@@ -18,13 +18,12 @@ static partial class Migrate
     static int CheckCommand(string[] a)
     {
         var files = a.Where(x => !x.StartsWith("--")).ToList();
-        if (a.FirstOrDefault(x => x.StartsWith("--")) is { } option) throw new Refusal($"Unknown option {option}.", "Usage: oml migrate check <old.oml> <new.oml>");
+        if (a.FirstOrDefault(x => x.StartsWith("--")) is { } option) throw new Refusal(CliUsage.UnknownOption("migrate check", option), "Usage: oml migrate check <old.oml> <new.oml>");
         if (files.Count != 2) throw new Refusal("migrate check takes two modules: oml migrate check <old.oml> <new.oml>.");
         foreach (var f in files) if (!File.Exists(f)) throw new Refusal($"{Path.GetFullPath(f)} does not exist.");
         var (oldPath, newPath) = (Path.GetFullPath(files[0]), Path.GetFullPath(files[1]));
-        var oldI = Child("inspect", oldPath);
-        var newI = Child("inspect", newPath);
-        var validation = Child(["validate", newPath, "--warnings"], tolerateFailure: true);
+        var three = InOrder(() => Child("inspect", oldPath), () => Child("inspect", newPath), () => Child(["validate", newPath, "--warnings"], tolerateFailure: true));
+        var (oldI, newI, validation) = (three[0], three[1], three[2]);
         // The describe text of every screen and block of the new module, for the stubs the translator left.
         var notes = new List<string>();
         var elements = Names(newI, "screens").Select(n => ($"Screen:{n}", n)).Concat(Names(newI, "blocks").Select(n => ($"Block:{n}", n))).ToList();

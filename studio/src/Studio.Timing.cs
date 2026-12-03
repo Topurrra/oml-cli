@@ -13,7 +13,6 @@ internal static class Timing
     private sealed record Call(string What, int Ms, DateTime At);
 
     private const int Keep = 60;
-    private const int Show = 25;
 
     private static readonly ConcurrentQueue<Call> calls = new();
 
@@ -42,6 +41,6 @@ internal static class Timing
     /// <summary>The last calls, newest first, for status.</summary>
     public static object Status() => new
     {
-        Calls = calls.Reverse().Take(Show).Select(c => (object)new { c.What, c.Ms, AgeSeconds = (int)(DateTime.UtcNow - c.At).TotalSeconds }).ToList(),
+        Calls = calls.Reverse().Select(c => (object)new { c.What, c.Ms, AgeSeconds = (int)(DateTime.UtcNow - c.At).TotalSeconds }).ToList(),
     };
 }

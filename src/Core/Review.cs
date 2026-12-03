@@ -504,8 +504,8 @@ static class Review
     // A text change for the Markdown and HTML reports: what it is, and its changed lines.
     internal sealed record Text(string Subject, List<string> Lines);
 
-    // Changed lines, "- " before and "+ " after, with up to 2 unchanged lines around them ("  "). All of them, or at most `cap` when one is given.
-    internal static List<string> Diff(string before, string after, int cap = int.MaxValue)
+    // Changed lines, "- " before and "+ " after, with up to 2 unchanged lines around them ("  "). All of them.
+    internal static List<string> Diff(string before, string after)
     {
         static string[] Split(string s) => s.Length == 0 ? [] : s.Replace("\r\n", "\n").Split('\n');
         var (a, b) = (Split(before), Split(after));
@@ -531,7 +531,6 @@ static class Review
         }
         else { lines.AddRange(x.Select(l => "- " + l)); lines.AddRange(y.Select(l => "+ " + l)); }
         for (var i = a.Length - end; i < Math.Min(a.Length, a.Length - end + 2); i++) lines.Add("  " + a[i]);
-        if (lines.Count > cap) lines = [.. lines.Take(cap), $"... {lines.Count - cap} more lines"];
         return lines;
     }
 

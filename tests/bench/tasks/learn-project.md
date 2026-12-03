@@ -6,7 +6,7 @@ effort), Service Studio 11.55.98, the OUIAI application (5 modules: OUIAI, AI_Ch
 
 ## oml side
 
-A folder made by `oml create <project> --in <App>.oap`. The prompt is [FirstPrompt.md](../../../FirstPrompt.md), everything
+A folder made by `oml create <project> --in <App>.oap`. The prompt is [FirstPrompt.md](../../../prompts/FirstPrompt.md), everything
 below its line, unchanged.
 
 ## OutSystems MCP side

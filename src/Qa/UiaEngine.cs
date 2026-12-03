@@ -247,7 +247,7 @@ sealed class UiaEngine : IQaEngine
     static JsonElement Pick(List<UiaPage.Node> options, string option)
     {
         var pick = options.FirstOrDefault(o => o.Name.Trim() == option) ?? options.FirstOrDefault(o => o.Name.Contains(option, StringComparison.OrdinalIgnoreCase));
-        if (pick is null) return JsonSerializer.SerializeToElement(new { error = "no option " + JsonSerializer.Serialize(option), options = options.Select(o => o.Name.Trim()).Take(20).ToList() });
+        if (pick is null) return JsonSerializer.SerializeToElement(new { error = "no option " + JsonSerializer.Serialize(option), options = options.Select(o => o.Name.Trim()).ToList() });
         if (Pattern<IUIAutomationSelectionItemPattern>(pick, Uia.SelectionItemPattern) is not { } item) return JsonSerializer.SerializeToElement(new { error = "the option cannot be selected through UI Automation" });
         item.Select();
         return JsonSerializer.SerializeToElement(new { selected = pick.Name.Trim() });

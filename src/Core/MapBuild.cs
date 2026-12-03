@@ -21,7 +21,11 @@ namespace OmlCli;
 static class MapBuild
 {
     // 2: a file with a module that could not be read is marked partial and read again (1.16.0 kept such files as complete).
-    const string Schema = "2";
+    // 3: calls also hold actions used as functions in expressions ("function") and $actions of JavaScript nodes
+    // ("javascript"); a file read by an older schema is read again, and the map queries call it stale until then.
+    // 4: a call to a screen's or block's own action holds that action's path (schema 3 files have none, so a module
+    // action and same-named screen actions looked alike).
+    internal const string Schema = "4";
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
 
     internal static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
@@ -189,8 +193,9 @@ static class MapBuild
         }).ToArray());
 
         var flows = new JsonArray();
+        var functionUses = FunctionUses(m);
         foreach (var (owner, kind) in Flows(m))
-            if (Flow(m, owner, kind, restMethods) is { } f) flows.Add(f);
+            if (Flow(m, owner, kind, restMethods, functionUses) is { } f) flows.Add(f);
 
         var processes = new JsonArray();
         foreach (IProcess p in m.Processes)
@@ -291,13 +296,87 @@ static class MapBuild
 
     static string Text(object? expression) => expression is IExpression e ? (e.Text ?? "").Trim() : "";
 
-    static JsonObject? Flow(IESpace m, IObjectSignature owner, string kind, Dictionary<object, (string api, string method)> rest)
+    static IEnumerable<object> Items(object? owner, string property) =>
+        owner is null ? [] : (Reflect.Get(owner, property) as System.Collections.IEnumerable)?.Cast<object>() ?? [];
+
+    // Actions used as functions inside expressions (an If's condition, an assignment, a call's argument, an aggregate's
+    // filter), server and client, the module's own and referenced ones: the flow node that holds each expression and the
+    // actions it uses. The model keeps who refers to an element (Referers); a use in an expression is a referer that sits
+    // in an expression below the node, never the node itself (a call node's own Action).
+    static Dictionary<object, List<object>> FunctionUses(IESpace m)
+    {
+        var uses = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
+        var actions = Items(m, "ServerActions").Concat(Items(m, "ClientActions"))
+            .Concat(m.References.SelectMany(r => Items(r, "ServerActions").Concat(Items(r, "ClientActions"))));
+        foreach (var action in actions)
+        {
+            List<object> referers;
+            try { referers = Items(action, "Referers").ToList(); }
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { continue; }
+            foreach (var referer in referers)
+            {
+                if (referer is IObjectSignature { WasDeleted: true }) continue;
+                var inExpression = false;
+                for (var (o, depth) = (referer, 0); o is not null && o is not IESpace && depth < 64; o = Reflect.Property(o, "Parent") is null ? null : Reflect.Get(o, "Parent"), depth++)
+                {
+                    if (o is IExpression) inExpression = true;
+                    if (o is not IFlowNodeSignature node) continue;
+                    if (inExpression)
+                    {
+                        if (!uses.TryGetValue(node, out var list)) uses[node] = list = [];
+                        if (!list.Any(a => ReferenceEquals(a, action))) list.Add(action);
+                    }
+                    break;
+                }
+            }
+        }
+        return uses;
+    }
+
+    // The client action a JavaScript node names as $actions.Name: the screen's or block's own action, else the module's
+    // client action, else a referenced one. Null when none has that name.
+    static object? JavaScriptTarget(IESpace m, IObjectSignature owner, string name)
+    {
+        bool Named(object a) => string.Equals(Name(a), name, StringComparison.Ordinal);
+        if (owner.Parent is { } holder and not IESpace && Items(holder, "ScreenActions").FirstOrDefault(Named) is { } own) return own;
+        return Items(m, "ClientActions").FirstOrDefault(Named) ?? m.References.SelectMany(r => Items(r, "ClientActions")).FirstOrDefault(Named);
+    }
+
+    // A call's target, and the target's path when it is an action inside a screen or block of this module (a screen
+    // action): names like Refresh repeat across screens, so the map queries match such a call by its path, never by name.
+    static JsonObject Target(JsonObject call, object action)
+    {
+        call["target"] = Name(action);
+        call["module"] = Owner(action);
+        if (action is IObjectSignature sig)
+        {
+            for (var o = sig.Parent; o is not null and not IESpace; o = o.Parent) if (o is IReference) return call;
+            if (CheckRules.PathOf(sig) is var path && path.Contains('/')) call["path"] = path;
+        }
+        return call;
+    }
+
+    static JsonObject? Flow(IESpace m, IObjectSignature owner, string kind, Dictionary<object, (string api, string method)> rest, Dictionary<object, List<object>> functionUses)
     {
         var calls = new JsonArray();
         var reads = new JsonArray();
         var assigns = new JsonArray();
+        // Calls that are not call nodes: actions used as functions in the node's expressions ("function") and client
+        // actions a JavaScript node calls through $actions ("javascript"). After the node calls, in node and name order.
+        var uses = new List<JsonObject>();
         foreach (var node in ElementPaths.Children(owner).Where(c => c is IFlowNodeSignature))
         {
+            try
+            {
+                if (functionUses.TryGetValue(node, out var used))
+                    foreach (var action in used)
+                        uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "function" }, action));
+                if (Reflect.Property(node, "JavaScript") is not null && ElementPaths.Kind(node).Contains("JavaScript", StringComparison.OrdinalIgnoreCase))
+                    foreach (var name in JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? ""))
+                        if (JavaScriptTarget(m, owner, name) is { } target)
+                            uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "javascript" }, target));
+            }
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }
             try
             {
                 if (node is IAssignNode assign)
@@ -323,7 +402,7 @@ static class MapBuild
                             : actionName.StartsWith("Update") ? "update" : actionName.StartsWith("Delete") ? "delete" : "get";
                     }
                     else if (action is IObjectSignature { Parent: IProcessSignature process }) { call["type"] = "launch"; call["process"] = Name(process); }
-                    else call["type"] = "action";
+                    else { call["type"] = "action"; Target(call, action); }
                     var args = new JsonObject();
                     foreach (var arg in (Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.Cast<object>() ?? [])
                     {
@@ -339,6 +418,9 @@ static class MapBuild
             }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }
         }
+        foreach (var use in uses.OrderBy(u => u["node"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["type"]!.GetValue<string>(), StringComparer.Ordinal)
+                     .ThenBy(u => u["module"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["target"]!.GetValue<string>(), StringComparer.Ordinal))
+            calls.Add(use);
         if (calls.Count == 0 && reads.Count == 0 && assigns.Count == 0) return null;
         // Its parameters, so a wrapper action (an API call behind a server action in another module) passes the lineage on.
         static JsonArray Names(object? list) => new(((list as System.Collections.IEnumerable)?.Cast<object>() ?? []).Select(p => Name(p)).Where(n => n.Length > 0).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());

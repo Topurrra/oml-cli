@@ -31,12 +31,12 @@ static partial class SelfTest
                 failures.Add("turns: an unknown --describe name was not listed in describeErrors");
         }
 
-        // --describe-created lists at most 10 elements and counts the rest
+        // --describe-created describes every element made, however many
         var many = Write("turns-many.json", "{ \"structures\": [" + string.Join(",", Enumerable.Range(1, 12).Select(i => $"{{ \"name\": \"Part{i:00}\", \"attributes\": [{{ \"name\": \"X\" }}] }}")) + "] }");
         var (manyCode, manyReport) = Apply.Execute(blank, [many], Path.Combine(dir, "turns-many.oml"), new ApplyOptions([], true));
         var m = Json(manyReport);
-        if (manyCode != 0 || m.GetProperty("describe").EnumerateObject().Count() != 10 || m.GetProperty("describeCreatedMore").GetInt32() != 2)
-            failures.Add("turns: --describe-created cap: " + m);
+        if (manyCode != 0 || m.GetProperty("describe").EnumerateObject().Count() != 12 || m.TryGetProperty("describeCreatedMore", out _))
+            failures.Add("turns: --describe-created is not whole: " + m);
 
         // describe with several elements: one load, one entry each, a bad name becomes an error entry
         using (var built = Model.Load(oneOut))

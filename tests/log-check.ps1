@@ -90,13 +90,13 @@ try {
   Require ($inspect.count -eq 3 -and $inspect.failures -eq 1 -and $inspect.medianMs -ge 0) 'log summary: inspect count, failures, median'
   Require ($inspect.topFailures[0].message -ceq 'File not found: Missing.oml' -and $inspect.topFailures[0].count -eq 1) 'log summary: top failure message'
   Require ($summary.commands[0].command -ceq 'inspect') 'log summary: most used command first'
-  # Most common failures first, at most 5.
+  # Most common failures first, all of them (the summary never cuts a list: 7 different messages here).
   $many = Join-Path $dir 'many.jsonl'
   $generated = foreach ($i in 1..20) { $m = 'problem ' + [char](97 + ($i % 7)); '{"ts":"2026-01-01T00:00:00.000Z","cmd":"apply","exit":1,"ms":' + ($i * 10) + ',"bytes":5,"error":"' + $m + '"}' }
   $generated | Set-Content $many; 'not json' | Add-Content $many
   $s2 = & $Oml log summary --file $many | ConvertFrom-Json
   $apply = $s2.commands[0]
-  Require ($apply.count -eq 20 -and $apply.failures -eq 20 -and $apply.medianMs -eq 105 -and $apply.topFailures.Count -eq 5) 'log summary: median of 20, 5 top failures'
+  Require ($apply.count -eq 20 -and $apply.failures -eq 20 -and $apply.medianMs -eq 105 -and $apply.topFailures.Count -eq 7 -and $apply.topFailures[0].count -eq 3 -and $apply.topFailures[6].count -eq 2) 'log summary: median of 20, all 7 failure messages, most common first'
   Require ($apply.topFailures[0].count -ge $apply.topFailures[4].count) 'log summary: failures are sorted by count'
   $missing = & $Oml log summary --file (Join-Path $dir 'none.jsonl'); Require ($LASTEXITCODE -eq 2 -and ($missing -join '') -match 'No usage log') 'log summary: missing file'
   Write-Host 'ok   log summary: count, failures, median, top 5 failures'

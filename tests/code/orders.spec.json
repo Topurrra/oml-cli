@@ -1,0 +1,505 @@
+{
+  "exceptions": [
+    "InvalidOrder"
+  ],
+  "entities": [
+    {
+      "name": "Customer",
+      "attributes": [
+        {
+          "name": "Name",
+          "mandatory": true,
+          "length": 100
+        },
+        {
+          "name": "Email",
+          "type": "Email",
+          "length": 250
+        }
+      ]
+    },
+    {
+      "name": "Order",
+      "description": "A customer's order.",
+      "indexes": [
+        {
+          "attributes": [
+            "Status",
+            "IsPaid"
+          ]
+        }
+      ],
+      "attributes": [
+        {
+          "name": "CustomerId",
+          "type": "Customer Identifier"
+        },
+        {
+          "name": "Total",
+          "type": "Decimal",
+          "length": 18,
+          "decimals": 2
+        },
+        {
+          "name": "Status",
+          "length": 20,
+          "default": "\"New\""
+        },
+        {
+          "name": "IsPaid",
+          "type": "Boolean"
+        }
+      ]
+    }
+  ],
+  "structures": [
+    {
+      "name": "OrderSummary",
+      "attributes": [
+        {
+          "name": "Count",
+          "type": "Integer"
+        },
+        {
+          "name": "Sum",
+          "type": "Decimal"
+        }
+      ]
+    }
+  ],
+  "serverActions": [
+    {
+      "name": "Order_Save",
+      "description": "Saves an order after checking it.",
+      "inputs": [
+        {
+          "name": "Order",
+          "type": "Order"
+        },
+        {
+          "name": "Note",
+          "type": "Text",
+          "mandatory": false,
+          "default": "\"\""
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Id",
+          "type": "Order Identifier"
+        }
+      ],
+      "flow": [
+        {
+          "kind": "if",
+          "name": "CheckCustomerId",
+          "condition": "Order.CustomerId = NullIdentifier()",
+          "true": "RaiseInvalidOrder",
+          "false": "CheckTotal"
+        },
+        {
+          "kind": "raiseException",
+          "name": "RaiseInvalidOrder",
+          "exception": "InvalidOrder",
+          "message": "\"Pick a customer\""
+        },
+        {
+          "kind": "if",
+          "name": "CheckTotal",
+          "condition": "Order.Total < 0 or Length(Note) > 200",
+          "true": "RaiseInvalidOrder2",
+          "false": "Saved"
+        },
+        {
+          "kind": "raiseException",
+          "name": "RaiseInvalidOrder2",
+          "exception": "InvalidOrder",
+          "message": "\"Total must be 0 or more\""
+        },
+        {
+          "kind": "execute",
+          "name": "Saved",
+          "action": "CreateOrUpdateOrder",
+          "args": {
+            "Source": "Order"
+          },
+          "next": "SetId"
+        },
+        {
+          "kind": "assign",
+          "name": "SetId",
+          "assign": {
+            "Id": "Saved.Id"
+          },
+          "next": "End"
+        }
+      ]
+    },
+    {
+      "name": "Order_Totals",
+      "inputs": [
+        {
+          "name": "CustomerId",
+          "type": "Customer Identifier"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Summary",
+          "type": "OrderSummary"
+        }
+      ],
+      "flow": [
+        {
+          "kind": "aggregate",
+          "name": "Orders",
+          "sources": [
+            "Order"
+          ],
+          "filters": [
+            "Order.CustomerId = CustomerId"
+          ],
+          "next": "EachList"
+        },
+        {
+          "kind": "forEach",
+          "name": "EachList",
+          "recordList": "Orders.List",
+          "cycle": "SetCount",
+          "next": "End"
+        },
+        {
+          "kind": "assign",
+          "name": "SetCount",
+          "assign": {
+            "Summary.Count": "Summary.Count + 1"
+          },
+          "next": "CheckIsPaid"
+        },
+        {
+          "kind": "if",
+          "name": "CheckIsPaid",
+          "condition": "Orders.List.Current.Order.IsPaid and Mod(Orders.List.Current.Order.Total, 2) = 0",
+          "true": "SetSum",
+          "false": "EachList"
+        },
+        {
+          "kind": "assign",
+          "name": "SetSum",
+          "assign": {
+            "Summary.Sum": "Summary.Sum + Orders.List.Current.Order.Total"
+          },
+          "next": "EachList"
+        }
+      ]
+    },
+    {
+      "name": "Order_MarkPaid",
+      "inputs": [
+        {
+          "name": "OrderId",
+          "type": "Order Identifier"
+        }
+      ],
+      "locals": [
+        {
+          "name": "Rec",
+          "type": "Order"
+        }
+      ],
+      "flow": [
+        {
+          "kind": "execute",
+          "name": "Found",
+          "action": "GetOrder",
+          "args": {
+            "Id": "OrderId"
+          },
+          "next": "SetRec"
+        },
+        {
+          "kind": "assign",
+          "name": "SetRec",
+          "assign": {
+            "Rec": "Found.Record",
+            "Rec.IsPaid": "True",
+            "Rec.Status": "If(Rec.Total > 0, \"Paid\", \"Free\")"
+          },
+          "next": "UpdateOrder"
+        },
+        {
+          "kind": "execute",
+          "name": "UpdateOrder",
+          "action": "UpdateOrder",
+          "args": {
+            "Source": "Rec"
+          },
+          "next": "End"
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "OrderCard",
+      "inputs": [
+        {
+          "name": "OrderId",
+          "type": "Order Identifier"
+        },
+        {
+          "name": "Caption",
+          "type": "Text",
+          "mandatory": false
+        }
+      ],
+      "events": [
+        {
+          "name": "OnSelect",
+          "inputs": [
+            {
+              "name": "OrderId",
+              "type": "Order Identifier"
+            }
+          ]
+        }
+      ],
+      "widgets": [
+        {
+          "type": "Link",
+          "onClick": "Select",
+          "children": [
+            {
+              "type": "Text",
+              "text": "Open "
+            },
+            {
+              "type": "Expression",
+              "value": "Caption"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "name": "Select",
+          "flow": [
+            {
+              "kind": "triggerEvent",
+              "name": "TriggerOnSelect",
+              "event": "OnSelect",
+              "args": {
+                "OrderId": "OrderId"
+              },
+              "next": "End"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "name": "OrderDetail",
+      "inputs": [
+        {
+          "name": "OrderId",
+          "type": "Order Identifier"
+        }
+      ],
+      "widgets": [
+        {
+          "type": "Container",
+          "style": "\"detail\"",
+          "children": [
+            {
+              "type": "Text",
+              "text": "Order detail"
+            }
+          ]
+        }
+      ],
+      "access": {
+        "anonymous": false,
+        "registered": true
+      }
+    },
+    {
+      "name": "OrderList",
+      "title": "\"Orders\"",
+      "locals": [
+        {
+          "name": "Search",
+          "type": "Text"
+        }
+      ],
+      "aggregates": [
+        {
+          "name": "GetOrders",
+          "sources": [
+            "Order"
+          ],
+          "filters": [
+            "Index(Order.Status, Search) <> -1 or Search = \"\""
+          ]
+        }
+      ],
+      "widgets": [
+        {
+          "type": "Container",
+          "style": "\"orders\"",
+          "attributes": {
+            "aria-label": "\"Orders\""
+          },
+          "children": [
+            {
+              "type": "Text",
+              "text": "Found for "
+            },
+            {
+              "type": "Expression",
+              "value": "Search"
+            },
+            {
+              "type": "Text",
+              "text": ":"
+            },
+            {
+              "type": "Input",
+              "name": "SearchInput",
+              "variable": "Search",
+              "prompt": "\"Search\"",
+              "onChange": "Reload"
+            },
+            {
+              "type": "If",
+              "condition": "GetOrders.List.Empty",
+              "trueBranch": [
+                {
+                  "type": "Text",
+                  "text": "No orders yet."
+                }
+              ],
+              "falseBranch": [
+                {
+                  "type": "List",
+                  "source": "GetOrders.List",
+                  "children": [
+                    {
+                      "type": "BlockInstance",
+                      "sourceBlock": "OrderCard",
+                      "args": {
+                        "OrderId": "GetOrders.List.Current.Order.Id",
+                        "Caption": "\"order\""
+                      },
+                      "events": {
+                        "OnSelect": "Open"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Button",
+              "onClick": "Pay",
+              "args": {
+                "OrderId": "GetOrders.List.Current.Order.Id"
+              },
+              "style": "\"btn btn-primary\"",
+              "enabled": "not GetOrders.List.Empty",
+              "children": [
+                {
+                  "type": "Text",
+                  "text": "Pay first"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "access": {
+        "anonymous": false,
+        "registered": true
+      },
+      "actions": [
+        {
+          "name": "Reload",
+          "flow": [
+            {
+              "kind": "refreshData",
+              "name": "RefreshGetOrders",
+              "dataSource": "GetOrders",
+              "next": "End"
+            }
+          ]
+        },
+        {
+          "name": "Open",
+          "inputs": [
+            {
+              "name": "OrderId",
+              "type": "Order Identifier"
+            }
+          ],
+          "flow": [
+            {
+              "kind": "destination",
+              "name": "GoToOrderDetail",
+              "screen": "OrderDetail",
+              "args": {
+                "OrderId": "OrderId"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pay",
+          "inputs": [
+            {
+              "name": "OrderId",
+              "type": "Order Identifier"
+            }
+          ],
+          "flow": [
+            {
+              "kind": "execute",
+              "name": "Order_MarkPaid",
+              "action": "Order_MarkPaid",
+              "args": {
+                "OrderId": "OrderId"
+              },
+              "next": "ShowSuccess"
+            },
+            {
+              "kind": "message",
+              "name": "ShowSuccess",
+              "message": "\"Paid\"",
+              "type": "success",
+              "next": "RefreshGetOrders"
+            },
+            {
+              "kind": "refreshData",
+              "name": "RefreshGetOrders",
+              "dataSource": "GetOrders",
+              "next": "End"
+            },
+            {
+              "kind": "exceptionHandler",
+              "name": "OnInvalidOrder",
+              "exception": "InvalidOrder",
+              "next": "ShowError"
+            },
+            {
+              "kind": "message",
+              "name": "ShowError",
+              "message": "\"Not paid: \" + OnInvalidOrder.ExceptionMessage",
+              "type": "error",
+              "next": "End"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

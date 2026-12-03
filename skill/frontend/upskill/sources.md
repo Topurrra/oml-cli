@@ -2,6 +2,8 @@
 
 Where `upskill` finds its records, and the brief for reader subagents.
 
+`oml upskill collect` reads the harnesses in the table below that keep their sessions as files (Claude Code, Qwen Code, GitHub Copilot CLI, Codex, Cursor, Gemini CLI, VS Code's Copilot chat) and lists each one it could not read under `missing`. This page is for a harness it does not read, for a format that changed, and for what the command leaves out: Claude Code's `history.jsonl` (the command reads the project's session files instead), Codex's `history.jsonl` (it has no folder), Copilot's `session-store.db` and Antigravity (SQLite and protobuf, not read).
+
 ## Where sessions live
 
 Check each path and use what exists. Formats change between versions: read the first line of a file before you parse it.
@@ -11,7 +13,11 @@ Check each path and use what exists. Formats change between versions: read the f
 | Claude Code | `~/.claude/history.jsonl`: one JSON object per line with `display`, `timestamp` (milliseconds), `project`, `sessionId`, `pastedContents` | `~/.claude/projects/<project path with separators as dashes>/*.jsonl` |
 | Codex | `~/.codex/history.jsonl`: `text`, `ts` (seconds), `session_id` | `~/.codex/sessions/<year>/<month>/<day>/`; the first line of a session holds its folder at `payload.cwd` |
 | Cursor | none in one file | `~/.cursor/projects/<project path with separators as dashes>/agent-transcripts/<id>/<id>.jsonl`; no dates inside, use the file time |
-| GitHub Copilot, Gemini CLI, others | look under the home folder and the editor's storage | |
+| Qwen Code | none in one file | `~/.qwen/projects/<project path, lower case, separators as dashes>/chats/*.jsonl`: `type` `user` with `provenance` `real_user` is the person; `tool_result` lines hold the outputs |
+| GitHub Copilot CLI | none in one file | `~/.copilot/session-state/<id>/events.jsonl` with `workspace.yaml` beside it (`cwd`); `user.message`, `tool.execution_start` and `tool.execution_complete` events |
+| Gemini CLI | `~/.gemini/tmp/<hash or project name>/logs.json` | `~/.gemini/tmp/<hash or project name>/chats/session-*.json`; the hash is the SHA-256 of the project path |
+| VS Code Copilot chat | none | `%APPDATA%/Code/User/workspaceStorage/<id>/chatSessions/*.json` (the folder is in `workspace.json` beside it); prompts only |
+| Others | look under the home folder and the editor's storage | |
 
 `~` is the user's home folder (`%USERPROFILE%` on Windows). A harness missing here still keeps its history somewhere: look before you report it missing.
 
@@ -21,6 +27,7 @@ Claude Code shows a screenshot as `[Image #1]` and a paste as `[Pasted text #1 +
 
 ## oml's record
 
+- `oml upskill collect [--write]`: the session history and the usage log in one report of counts per costly pattern, with redacted examples (`oml doc commands#upskill`).
 - Usage log: `%LOCALAPPDATA%\oml-cli\usage.jsonl` (or the file `OML_LOG` names; `OML_LOG=0` means none was written). One line per oml command. `oml log summary [--hours N]` gives counts, failures and the top failure messages per command.
 - `oml learn report [--since <date>] --md <file.md>`: repeated failures, retries and what fixed them, failing spec keys, doc searches with no good hit, ignored memory traps.
 - Memory: `oml memory list --top 50`, `oml memory traps`.

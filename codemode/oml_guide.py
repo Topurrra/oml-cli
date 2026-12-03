@@ -13,8 +13,10 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oml_reads.tx
 # Used when the server cannot be asked for its own descriptions.
 _FALLBACK = [
     ("read", "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
-             "architecture, map, doc, spec, explain-warning, memory recall/list, batch."),
-    ("write", "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract."),
+             "architecture --publish-order, map, doc, spec, explain-warning, memory recall/list, batch, help and a command's --help."),
+    ("write", "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
+              "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "
+              "a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>)."),
     ("gated", "install, publish, references, pull, lifetime, server, review --server."),
 ]
 
@@ -46,6 +48,14 @@ Rules:
 - The result is the last expression, or `return value` at the top level.
 - Return only what you need: counts, names, the few fields you will use. Never return whole inspect, export or check output.
   Large values may stay inside the program (a whole inspect is fine there); only the result costs you.
+  pick(rows, ["name", "kind"]) keeps those keys of a dict or of each dict in a list; table(rows, cols=["name", "kind"])
+  returns {"cols": [...], "rows": [[...], ...]}, each key once instead of on every row.
+- Look several tools up in one call: describe(["oml.read", "oml.gated"], compact=False) (the whole description and schema of each, a dict by name). The default list form is compact: every parameter with its enum values and description, without the raw schema.
+- search() is limited by default: 10 matches for a query, 50 for none. It says so (stderr, or a note in the logs); pass limit=N for more.
+  describe("ns") and catalog() list every tool; catalog("oml") gives dicts (path, params, required, policy, description) to filter in Python.
+  A failed program's variables come back as shapes with the command that reads each whole (code get --select variables.NAME).
+- When .oml/codemode.json has "compact_results": true (off by default; a person sets it), a result list of dicts with the same
+  keys comes back as {"$cols": [keys], "$rows": [[values], ...]}: the same data, each key once, marked resultCompact.
 - A gated call pauses the program: tell the user what is pending and the approve command from the hint. Several
   independent gated calls in one many() or parallel() pause once and are approved together."""
 

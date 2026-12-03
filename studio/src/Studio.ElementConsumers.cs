@@ -316,7 +316,7 @@ internal static partial class Studio
                 .Select(g =>
                 {
                     var names = g.Select(c => NameOf(c.Part)).Where(n => n.Length > 0).Order(StringComparer.OrdinalIgnoreCase).ToList();
-                    return $"{g.Key.ToLowerInvariant()}s: {string.Join(", ", names.Take(80))}{(names.Count > 80 ? $" and {names.Count - 80} more" : string.Empty)}";
+                    return $"{g.Key.ToLowerInvariant()}s: {string.Join(", ", names)}";
                 });
             throw new BridgeException($"{described} has no {(wantedKind ?? "part").ToLowerInvariant()} named {part}. It has {string.Join("; ", available)}."
                 + (readOnly ? " It's exposed read-only, so consumers can use only its Get action." : string.Empty));

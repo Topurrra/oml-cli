@@ -175,7 +175,7 @@ const spec = {
       msg.replaceChildren(errors.length === 0
         ? status('ok', 'The shape is right. oml spec check also checks flow targets, node kinds and edit operations.')
         : h('div', { class: 'message error', role: 'alert' }, h('strong', {}, `${errors.length} problem${errors.length > 1 ? 's' : ''}:`),
-          h('ul', {}, errors.slice(0, 50).map(([p, m]) => h('li', {}, h('code', { text: p || '(top level)' }), ' ', m)))),
+          h('ul', {}, errors.map(([p, m]) => h('li', {}, h('code', { text: p || '(top level)' }), ' ', m)))),
         cli('oml spec check C:\\Work\\change.json'));
     };
     const showKeys = async () => {

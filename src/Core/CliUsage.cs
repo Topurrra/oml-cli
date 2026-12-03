@@ -12,6 +12,7 @@ static class CliUsage
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the project profile, .oml/oml-config.json: what agents do, skip, ask; presets: work styles; example: all settings; bare: summary, then what agents follow)
         oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
+        oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (the specialist agents oml-data, oml-logic, oml-ui, oml-review as files for each harness; edited files stay; tiers: cheap, mid)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
         oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build)
         oml version
@@ -22,15 +23,16 @@ static class CliUsage
         oml inspect --header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)
         oml inspect --header --diff <a.oml> <b.oml>   (which header fields differ)
         oml describe <module.oml> <Element>... [--depth N] [--in <folder|file.oml>]... [--history] [--css|--sql [--out <file>]]
-        oml find <Name|Pat*> [module.oml] [--in <folder|file.oml>]...  (which module has it: own, referenced, producer files)
+        oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)
         oml find <module.oml>... [--in <folder|file.oml>]... --text "<words>" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)
         oml query <module.oml> "<ModelQL>" [--limit N] [--max-chars N] [--live] | --fields <Type>   (read-only model questions: "Root { Entities { Name } }"; Studio may be closed)
         oml tree <module.oml> <ElementName> [--depth N]   (object tree of one action, screen, entity, ...; at most 250 parts)
-        oml flow <module.oml> <Action>   (one flow as a graph: nodes with their positions and what they do, and the connectors; the Dif page draws it)
+        oml flow <module.oml> <Action>   (one flow as a graph: nodes, their positions and what they do, connectors; callers: oml map uses)
         oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)
         The whole system:
         oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of every module of a project: calls, APIs, entities, processes; rebuilds only changed files)
         oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)
+        oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)
         oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
         oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]
         oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)
@@ -54,9 +56,9 @@ static class CliUsage
         oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)
         oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)
         Quality:
-        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low]
-        oml check --init-rules [--out <oml-rules.json>]   (writes the team rules file: every rule, on/off, severity, options)
-        oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>]   (findings fixed and introduced per rule; exit 1 when one is introduced)
+        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]   (one entry per finding; --by-rule: findings grouped by rule, rules[f.rule] has title, fix, detail)
+        oml check --init-rules [--out <oml-rules.json>]   (team rules file)
+        oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)
         oml validate <module.oml> [--warnings]
         oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)
         oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)
@@ -74,9 +76,15 @@ static class CliUsage
         oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)
         oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)
         oml studio start | setup [--remove]   (Service Studio with oml studio inside; a Start-menu shortcut)
+        oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)
         oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)
         oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
+        oml studio uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count]   (references and uses in one answer: modules that reference it with their usage counts, flows that call it from oml map, safeToDelete; without Service Studio the map half alone)
+        oml studio layout <Module> [--flows <path>[,<path>...]]   (where every node and comment of the open module's logic flows sits, whole; no width or height in the model)
+        oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, consumes and its live URL; what was published lately, by whom: module, version, who, when, commit message)
         oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all --out <folder>   (a folder: <App>/<Module>.oml and a manifest; a rerun downloads only what changed)
+        oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)
+        oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed; report in .oml/watch; changes nothing)
         Server and LifeTime:
         oml server modules [--app <Name>] | versions <Module>   (platform server modules and versions, Studio closed; OML_SERVER_HOST, _USER, _PASSWORD)
         oml server pull <Module> [--version N] --out <file.oml> | --app <Name> --out <folder>   (one version, default published; or each module of an app)
@@ -116,6 +124,11 @@ static class CliUsage
         oml learn report [--since <date>] [--file <usage.jsonl>]... [--check <report.json>]... [--md <file.md>]   (where agents fail and retry, from the local log and memory; changes nothing)
         oml learn propose [--maintainer [--repo <folder>]] [report options]   (proposals with evidence: trap records, a draft company skill, doc patches; nothing applied)
         oml learn show [<id>] | accept <id> | reject <id> [--why <text>] | history | undo <id>   (a person accepts; each accepted change can be undone)
+        oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project, from every harness on this machine, and oml's usage log: counts per costly pattern with redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, each replacing the prompts-*.txt files there; local, only when asked)
+        oml afk plan [--dir <project>] [--module <M.oml>]... [--date <YYYY-MM-DD>] [--hours N | --since <date>] [--browser <file|folder>]... [--no-check] [--top N]   (the end of a session: what it touched and what the project says, ranked, into .afk/<date>/; changes no module)
+        oml afk idea <id> --title "<text>" [--from <candidate>] [--status candidate|built|shrunk|dropped|not-built] [--kind K] [--size small|medium|large] [--person ..] [--sees ..] [--evidence ..] [--risk ..] [--reason ..] [--module <M.oml>] [--staged <file>] [--preview <png>] | --remove   (keep one idea; a staged file only inside the run folder)
+        oml afk verify [<id>...] | note "<line>" [--section not-looked|decision|verified]   (review, check --diff and test scenarios of each built idea; a line for the report)
+        oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)
         Look things up:
         oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them. Runs without Service Studio)
         oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings and commands; --in: .md files and documents too; --library: the OutSystems 11 docs; compact JSON)
@@ -153,15 +166,15 @@ static class CliUsage
     // command word of its lines (tests/doc-check.ps1 and `oml commands --check` check it). `oml help --all` prints Text instead.
     public const string Overview = """
         Commands by area (OutSystems 11 modules; compact JSON out, --human for a readable view; oml menu for a menu):
-        Project: create, config, skill, hooks, doctor, version (a folder ready to work in; what agents do, skip and ask; refresh skill/; agent guards; the setup and build check)
+        Project: create, config, skill, hooks, agents, doctor, version (a folder ready to work in; what agents do, skip and ask; refresh skill/; agent guards; specialist agent files; the setup and build check)
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
         Quality: check, validate, review, team-rules (rules and findings; validation; a change before and after; company rules)
-        Service Studio: pull, install, publish, references, studio (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio)
+        Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
         Server and LifeTime: server, lifetime (any module version on the server; the LifeTime API)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
-        Agents: code, mcp, memory, learn (Python programs over many oml calls; an MCP server; project facts and traps; lessons and the usage log)
+        Agents: code, mcp, memory, learn, upskill, afk (Python programs over many oml calls; an MCP server; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)
         Look things up: doc (OutSystems rules by topic, search; cause and fix of a warning; the OutSystems 11 docs)
         Other files: app, extension, openapi, translations, font, image (.oap and .osp packages; .xif extensions; OpenAPI; translations; woff2 fonts; images)
         For people: dashboard, menu (the local web dashboard and change walkthroughs; a menu of tasks; Explorer right-click entries)
@@ -250,7 +263,207 @@ static class CliUsage
         var at = copy[0] == "help" && copy.Length > 1 ? 1 : 0;
         copy[at] = NewName(copy[at]);
         if (copy[0] == "test" && copy.Length > 1 && copy[1] == "scaffold") copy[1] = "bdd";
-        return at == 0 ? Merge(copy) : copy;
+        return at == 0 ? HtmlOut(Merge(copy)) : copy;
+    }
+
+    // ---- Options agents guess: the same thing under another name, and the closest real option ----
+
+    // Flags every command takes: the launcher and Cli.Run read them before the command sees its arguments.
+    static readonly string[] GlobalOptions = ["--json", "--human", "--pretty", "--timings", "--ask", "--help", "-h", "--no-profile"];
+
+    // Words agents use for an option the command names otherwise; the first one the command has is offered.
+    static readonly Dictionary<string, string[]> Synonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["--html"] = ["--out"], ["--out"] = ["--html"], ["--output"] = ["--out", "--html"], ["-o"] = ["--out", "--html"],
+        ["--file"] = ["--out", "--html"], ["--report"] = ["--out", "--html"], ["--to"] = ["--out"], ["--save"] = ["--out"],
+        ["--module"] = ["--in", "--module"], ["--modules"] = ["--in", "--module"], ["--oml"] = ["--in", "--module"],
+        ["--folder"] = ["--dir", "--in"], ["--directory"] = ["--dir", "--in"], ["--path"] = ["--in", "--dir"],
+        ["--dir"] = ["--in"], ["--in"] = ["--dir"], ["--project"] = ["--dir"],
+        ["--query"] = ["--text"], ["--search"] = ["--text"], ["--limit"] = ["--top"],
+        // A count of items (query --limit, find --text --top), never --max-chars, a cap in characters.
+        ["--max"] = ["--limit", "--top"], ["--count"] = ["--limit", "--top"], ["-n"] = ["--limit", "--top"],
+        ["--severity"] = ["--fail-on"], ["--element"] = ["--only"], ["--recurse"] = ["--recursive"], ["-r"] = ["--recursive"],
+    };
+
+    // Options a parser takes that its usage lines leave out (another name, or a rare switch): never unknown.
+    static readonly Dictionary<string, string[]> Unlisted = new(StringComparer.Ordinal)
+    {
+        ["find"] = ["--module"], ["describe"] = ["--check", "--all"],
+    };
+
+    // Words for the module where a command takes it as its first argument (describe, tree, flow, inspect, query).
+    static readonly string[] ModuleWords = ["--module", "--modules", "--oml"];
+
+    // The usage lines of a command that fit these arguments: the subcommand's lines when the second word is one.
+    static List<string> LinesFor(string[] args)
+    {
+        if (args.Length == 0) return [];
+        var lines = Lines(Text, args[0]);
+        if (lines.Count == 0) lines = Lines(MergedText, args[0]);
+        if (args.Length > 1 && !args[1].StartsWith('-'))
+        {
+            if (lines.Where(l => l.StartsWith($"oml {args[0]} {args[1]} ") || l == $"oml {args[0]} {args[1]}").ToList() is { Count: > 0 } sub) return sub;
+            if (Alternative(lines, args[0], args[1]) is { } one) return [one];
+        }
+        return lines;
+    }
+
+    // Several subcommands on one line (`oml map brief [--module <Name>] | overview | uses <element> | ... | list
+    // [--project <name>]   (...)`): the one asked for, with the options that close the line (they are for each of them).
+    // map uses then has --project only, never brief's --module nor map build's --in.
+    static string? Alternative(List<string> lines, string command, string sub)
+    {
+        var head = $"oml {command} ";
+        foreach (var line in lines.Where(l => l.StartsWith(head, StringComparison.Ordinal)))
+        {
+            var body = line[head.Length..];
+            if (body.IndexOf("   (", StringComparison.Ordinal) is var comment and >= 0) body = body[..comment];
+            var parts = body.Split(" | ");
+            if (parts.Length < 2) continue;
+            var at = Array.FindIndex(parts, p => p == sub || p.StartsWith(sub + " ", StringComparison.Ordinal));
+            if (at < 0) continue;
+            var shared = at == parts.Length - 1 ? "" : string.Concat(System.Text.RegularExpressions.Regex.Matches(parts[^1], @"\[--[^\]]*\]").Select(m => " " + m.Value));
+            return head + parts[at] + shared;
+        }
+        return null;
+    }
+
+    static List<string> OptionsIn(IEnumerable<string> lines) =>
+        lines.SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, @"(?<![\w-])--[a-z][a-z0-9-]*").Select(m => m.Value)).Distinct().ToList();
+
+    // The options the usage lines of a command name (with a subcommand given, that subcommand's lines only).
+    public static List<string> OptionsOf(string[] args) => OptionsIn(LinesFor(args));
+
+    // Every option any usage line of the command names: what is not unknown (a subcommand may take another's option).
+    static List<string> KnownOptions(string[] args) => OptionsOf(args).Union(OptionsIn(Lines(Text, args.FirstOrDefault() ?? "")).Concat(OptionsIn(Lines(MergedText, args.FirstOrDefault() ?? ""))))
+        .Concat(Unlisted.GetValueOrDefault(args.FirstOrDefault() ?? "", [])).Distinct().ToList();
+
+    // --html where the command writes its HTML page with --out (check, architecture, review, server check, afk report),
+    // or --out <file.html> where it writes it with --html (map impact): the same thing, so it is accepted as written.
+    // Only when the fitting usage lines have the one and not the other, and the arguments do not have both.
+    static string[] HtmlOut(string[] args)
+    {
+        var (from, to) = args.Contains("--html") ? ("--html", "--out") : args.Contains("--out") ? ("--out", "--html") : (null, null);
+        if (from is null || args.Contains(to!) || args.Length < 2) return args;
+        var lines = LinesFor(args);
+        // Lines that hold every other option given: `check --init-rules --out <oml-rules.json>` is not the HTML report.
+        var given = args.Where(a => a.StartsWith("--") && a != from && !GlobalOptions.Contains(a)).ToList();
+        if (lines.Where(l => given.All(o => OptionsIn([l]).Contains(o))).ToList() is { Count: > 0 } fitting) lines = fitting;
+        bool Html(string option) => lines.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, System.Text.RegularExpressions.Regex.Escape(option) + @" <[^>]*\.html>"));
+        if (OptionsIn(lines).Contains(from) || !Html(to!)) return args;
+        var at = Array.IndexOf(args, from);
+        // --out given where --html is meant: only a value that is an .html file (map mock's --out is a folder).
+        if (from == "--out" && !(at + 1 < args.Length && args[at + 1].EndsWith(".html", StringComparison.OrdinalIgnoreCase))) return args;
+        var copy = (string[])args.Clone();
+        copy[at] = to!;
+        return copy;
+    }
+
+    // The real option closest to one a command does not have: a known synonym it has first, then the nearest spelling.
+    public static string? ClosestOption(string[] args, string option) => ClosestIn(OptionsOf(args), option);
+
+    // The same among the options a parser knows itself (image, font, afk, learn, memory, upskill).
+    public static string? ClosestIn(IEnumerable<string> known, string option)
+    {
+        // Never the option itself: it was refused, so offering it back would send the agent round in circles.
+        var options = known.Distinct().Where(o => o != option).ToList();
+        if (Synonyms.TryGetValue(option, out var same) && same.FirstOrDefault(s => s != option && options.Contains(s)) is { } synonym) return synonym;
+        var typed = option.TrimStart('-').ToLowerInvariant();
+        if (typed.Length == 0) return null;
+        return options.Select(o => (o, word: o.TrimStart('-'))).Select(x => (x.o, d: Distance(typed, x.word), prefix: typed.Length >= 3 && (x.word.StartsWith(typed) || typed.StartsWith(x.word))))
+            .Where(x => x.d <= Math.Max(1, typed.Length / 3) || x.prefix).OrderBy(x => x.d).ThenBy(x => x.o, StringComparer.Ordinal).Select(x => x.o).FirstOrDefault();
+    }
+
+    // The first argument that looks like an option and is not one of the command's (nor a global flag), or null.
+    // A value after an option of the command is skipped (find --text "--x" searches for --x).
+    public static string? UnknownOptionIn(string[] args)
+    {
+        if (args.Length == 0 || LinesFor(args).Count == 0) return null;   // a command with no usage line: nothing to compare with
+        var options = KnownOptions(args);
+        for (var i = 1; i < args.Length; i++)
+        {
+            var a = args[i];
+            if (!a.StartsWith('-') || a.Length < 2 || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)) continue;
+            if (GlobalOptions.Contains(a)) continue;
+            if (options.Contains(a)) { if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) i++; continue; }
+            return a;
+        }
+        return null;
+    }
+
+    // The answer to an option a command does not have: the closest real one and the usage lines that hold it, whole.
+    // command: how the command is named in the message (args[0], or "doc read").
+    // form: the usage lines of the form the parser reads (find's name form, not find --text), when one command has several.
+    public static string UnknownOption(string[] args, string option, string? command = null, Func<string, bool>? form = null)
+    {
+        command ??= args.FirstOrDefault() ?? "";
+        var all = LinesFor(args);
+        var lines = form is null ? all : all.Where(form).ToList() is { Count: > 0 } fitting ? fitting : all;
+        var options = OptionsIn(lines);
+        string Usage(IEnumerable<string> shown) => string.Join(Environment.NewLine, shown) is { Length: > 0 } u ? " Usage: " + u : "";
+        // The module as an option where it is the first argument: the call in the right order (describe --in is not it).
+        if (ModuleWords.Contains(option) && !options.Contains(option) && lines.Count > 0
+            && lines.All(l => l.StartsWith($"oml {command} <module.oml>", StringComparison.Ordinal)))
+        {
+            var at = Array.IndexOf(args, option);
+            var value = at >= 0 && at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null;
+            var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+            var rest = args.Select((a, i) => (a, i)).Where(x => x.i >= words && x.i != at && !(value is not null && x.i == at + 1)).Select(x => QuoteArg(x.a));
+            var call = value is null ? "" : $": oml {command} {QuoteArg(value)}{string.Concat(rest.Select(r => " " + r))}";
+            return $"oml {command} takes the module as its first argument, not {option}{call}.{Usage(lines)}";
+        }
+        // An option this form has with a value (or takes unlisted), refused all the same and nothing after it: the value
+        // is missing.
+        var at2 = Array.IndexOf(args, option);
+        var bare = at2 < 0 || at2 + 1 >= args.Length || args[at2 + 1].StartsWith("--");
+        var holding2 = lines.Where(l => OptionsIn([l]).Contains(option)).ToList();
+        var takesValue = Unlisted.GetValueOrDefault(args.FirstOrDefault() ?? "", []).Contains(option)
+            || holding2.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, System.Text.RegularExpressions.Regex.Escape(option) + @" [<A-Za-z0-9""]"));
+        if (bare && takesValue) return $"{option} for oml {command} needs a value after it.{Usage(holding2.Count > 0 ? holding2 : lines)}";
+        // An option of the command refused here (find --top is for find --text, doctor --show goes with --selftest): the
+        // lines that hold it, never the option itself as the fix.
+        if (options.Contains(option) || OptionsIn(all).Contains(option))
+            return $"Unknown option {option} for oml {command} here: it goes with another form.{Usage(all.Where(l => OptionsIn([l]).Contains(option)))}";
+        var closest = ClosestIn(options, option);
+        if (closest is not null && lines.Where(l => OptionsIn([l]).Contains(closest)).ToList() is { Count: > 0 } holding) lines = holding;
+        if (closest is null && options.Count == 0) return $"Unknown option {option}: oml {command} takes no option.{Usage(lines)}";
+        return closest is not null
+            ? $"Unknown option {option} for oml {command}. Did you mean {closest}?{Usage(lines)}"
+            : $"Unknown option {option} for oml {command}. Its options: {string.Join(", ", options)}.{Usage(lines)}";
+    }
+
+    static string QuoteArg(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
+
+    // The usage-line answer for a command the launcher runs: "map impact", "doc read", "watch".
+    public static string UnknownOption(string command, string option) => UnknownOption(command.Split(' ', StringSplitOptions.RemoveEmptyEntries), option, command);
+
+    // " Did you mean --x?" for a message that keeps its own wording (an unknown or incomplete option), or "".
+    public static string DidYouMean(string command, string option) =>
+        !OptionsOf(command.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Contains(option) && ClosestOption(command.Split(' ', StringSplitOptions.RemoveEmptyEntries), option) is { } closest
+            ? $" Did you mean {closest}?" : "";
+
+    // The answer for a parser that knows its options: the closest one, else all of them, whole.
+    public static string UnknownOptionAmong(IEnumerable<string> known, string option)
+    {
+        var options = known.Distinct().Order(StringComparer.Ordinal).ToList();
+        return ClosestIn(options, option) is { } closest
+            ? $"Unknown option {option}. Did you mean {closest}?"
+            : $"Unknown option {option}. Its options: {string.Join(", ", options)}.";
+    }
+
+    // Edit distance for close names: insertions, deletions, changes and two neighbours swapped (agnet for agent) count 1.
+    public static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+            for (var j = 1; j <= b.Length; j++)
+            {
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i, j] = Math.Min(d[i, j], d[i - 2, j - 2] + 1);
+            }
+        return d[a.Length, b.Length];
     }
 
     static string[] Merge(string[] a)
@@ -276,9 +489,15 @@ static class CliUsage
 
     // The help request: no arguments, or help, --help or -h first. Such a request prints Overview, or Text with --all.
     public static bool IsHelp(string[] args) => args.Length == 0 || args[0] is "help" or "--help" or "-h";
-    // `oml help <command>` is the same as `oml <command> --help`.
+    // `oml <command> ... --help` or `-h` anywhere: the usage of the command, nothing run (Core's Cli.Run, the launcher's Help entries).
+    public static bool AsksHelp(IEnumerable<string> args) => args.Contains("--help") || args.Contains("-h");
+    // `oml help <command>` is the same as `oml <command> --help`, and `oml help map impact` (or "map impact") the same as
+    // `oml map impact --help`: only that subcommand's lines.
     public static string HelpText(string[] args) =>
-        args.Contains("--all") ? Text : args.Length > 1 && args[0] == "help" && !args[1].StartsWith('-') ? For(args[1]) : Overview;
+        args.Contains("--all") ? Text
+        : args.Length > 1 && args[0] == "help" && !args[1].StartsWith('-')
+            ? ForLine(For(args[1]), [.. args[1].Split(' ', StringSplitOptions.RemoveEmptyEntries), .. args.Skip(2)])
+        : Overview;
 
     // `oml <command> --help`: only that command's usage lines; the whole usage when the command has none. A merged
     // command's old name gets its old lines; a new form ("inspect --stats", "doc library") the lines that hold all its words.
@@ -288,6 +507,17 @@ static class CliUsage
         var lines = Lines(Text, command);
         if (lines.Count == 0) lines = Lines(MergedText, command);
         return lines.Count > 0 ? string.Join(Environment.NewLine, lines) : Text;
+    }
+
+    // `oml <command> <subcommand> ... --help`: only the lines of that subcommand (`oml map impact --help` prints the
+    // `oml map impact` line) when the usage has lines for it; otherwise the usage of the command whole, as bare
+    // `oml <command> --help` prints it. args: the command line, command first.
+    public static string ForLine(string usage, IReadOnlyList<string> args)
+    {
+        if (args.Count < 2 || args[1].Length == 0 || args[1][0] is < 'a' or > 'z' || !args[1].All(c => c is (>= 'a' and <= 'z') or '-')) return usage;
+        var head = "oml " + args[0] + " " + args[1];
+        var lines = usage.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l == head || l.StartsWith(head + " ", StringComparison.Ordinal)).ToList();
+        return lines.Count > 0 ? string.Join(Environment.NewLine, lines) : usage;
     }
 
     static List<string> Lines(string text, string command)

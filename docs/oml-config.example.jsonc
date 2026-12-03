@@ -76,12 +76,43 @@
     "pull": true,
     // oml lifetime may run. Off: it is refused; deployments are done in LifeTime.
     "lifetime": true,
-    // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused.
+    // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull, check). Off: it is refused, and oml apply, validate and review do not ask Service Studio (its TrueChange and JavaScript checker) either.
     "studio": true,
     // oml migrate may run. Off: it is refused.
     "migrate": true,
+    // oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand.
+    "agents": true,
+    // oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read.
+    "upskill": true,
     // oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through oml studio inside Service Studio.
     "server": false
+  },
+
+  "agents": {
+    // The model id for the cheap tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.claude.cheap": "",
+    // The model id for the mid tier in the claude agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.claude.mid": "",
+    // The model id for the cheap tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.copilot.cheap": "",
+    // The model id for the mid tier in the copilot agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.copilot.mid": "",
+    // The model id for the cheap tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.codex.cheap": "",
+    // The model id for the mid tier in the codex agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.codex.mid": "",
+    // The model id for the cheap tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.gemini.cheap": "",
+    // The model id for the mid tier in the gemini agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.gemini.mid": "",
+    // The model id for the cheap tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.qwen.cheap": "",
+    // The model id for the mid tier in the qwen agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.qwen.mid": "",
+    // The model id for the cheap tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.cursor.cheap": "",
+    // The model id for the mid tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.
+    "models.cursor.mid": ""
   },
 
   "apply": {
@@ -137,8 +168,10 @@
     "maxResultChars": 0,
     // oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it. A whole number from 1048576 to 1073741824.
     "maxValueBytes": 67108864,
-    // oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json wins over it.
-    "requireTerminal": true
+    // oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten).
+    "requireTerminal": true,
+    // On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps the oml server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses.
+    "daemon": false
   },
 
   "memory": {

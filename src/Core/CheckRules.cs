@@ -49,10 +49,19 @@ static class CheckRules
     // A Refresh Data node has no name: label it by its source, as describe does.
     static string NodeLabel(object n) => n is IRefreshDataNode && Reflect.Get(n, "DataSource") is { } source ? "Refresh " + Name(source) : Name(n);
     static string Text(object? expression) => expression is IExpression e ? e.Text ?? "" : "";
-    static bool Implements(object o, string token) => o.GetType().GetInterfaces().Any(i => i.Name.Contains(token, StringComparison.Ordinal));
+    // Interface tests by name, once per concrete type: the walk asks them for every object and node.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, string), bool> implemented = new();
+    static bool Implements(object o, string token) => implemented.GetOrAdd((o.GetType(), token),
+        static k => k.Item1.GetInterfaces().Any(i => i.Name.Contains(k.Item2, StringComparison.Ordinal)));
     static IEnumerable<object> List(object o, string key) => Reflect.Get(o, key) is IEnumerable xs ? xs.Cast<object>() : [];
-    static bool IsScreenOrBlock(object o) => o is IScreenSignature || Inspect.IsBlock(o);
-    static bool IsComment(object o) => o.GetType().GetInterfaces().Any(i => i.Name == "IComment");
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> screenOrBlock = new(), comment = new();
+    static bool IsScreenOrBlock(object o)
+    {
+        if (!screenOrBlock.TryGetValue(o.GetType(), out var value)) screenOrBlock[o.GetType()] = value = o is IScreenSignature || Inspect.IsBlock(o);
+        return value;
+    }
+    static bool IsComment(object o) => comment.GetOrAdd(o.GetType(), static t => t.GetInterfaces().Any(i => i.Name == "IComment"));
+    static bool IsHandler(object o) => Implements(o, "ExceptionHandler");
 
     // Names from the module down, Kind[index] only for unnamed parts (the form `oml tree` prints). Names keep the
     // path stable when other elements are added, which baselines and ignore entries need; Kind[index] can shift.
@@ -78,6 +87,9 @@ static class CheckRules
 
     static Flow? ReadFlow(IObjectSignature owner, bool reactive)
     {
+        // ElementPaths.Children is the model's children in a stable order plus field mappings (never a Start node): an
+        // object without a Start among its model children is no flow, and needs no ordered list.
+        if (!FieldMappings.Is(owner) && !owner.Children.Any(c => c is IStartNode)) return null;
         var children = ElementPaths.Children(owner).ToList();
         if (!children.Any(c => c is IStartNode)) return null;
         var nodes = children.Where(c => c is IFlowNodeSignature).ToList();
@@ -85,15 +97,18 @@ static class CheckRules
         var next = new Dictionary<IObjectSignature, List<(IObjectSignature, bool)>>();
         foreach (var node in nodes)
         {
-            var targets = new List<(IObjectSignature, bool)>();
+            var targets = new List<(IObjectSignature target, bool cycle, string kind)>();
             foreach (var c in ElementPaths.Children(node))
             {
                 // Sequence, True, False, Cycle and Otherwise connectors point at TargetNode; switch conditions through Link.
                 var connector = Reflect.Get(c, "Link") as IObjectSignature ?? c;
                 if (Reflect.Get(connector, "TargetNode") is IObjectSignature target && set.Contains(target))
-                    targets.Add((target, ElementPaths.Kind(c) == "Cycle"));
+                    targets.Add((target, ElementPaths.Kind(c) == "Cycle", ElementPaths.Kind(c)));
             }
-            next[node] = targets;
+            // In a fixed order (connector kind, then the target's kind and name): the model does not keep the order of a
+            // node's connectors from one run to the next, and the duplicate fingerprint walks them in this order.
+            next[node] = targets.OrderBy(t => t.kind, StringComparer.Ordinal).ThenBy(t => t.target.GetType().Name, StringComparer.Ordinal)
+                .ThenBy(t => Name(t.target), StringComparer.Ordinal).Select(t => (t.target, t.cycle)).ToList();
         }
         IObjectSignature? screen = null;
         for (var p = owner.Parent; p is not null && p is not IESpace; p = p.Parent)
@@ -103,14 +118,25 @@ static class CheckRules
         return new Flow { Owner = owner, Nodes = nodes, Next = next, Screen = screen, Client = client, Comment = children.Any(IsComment) };
     }
 
-    // Every object of the module itself; referenced modules' signatures are not walked.
-    static List<IObjectSignature> Own(IESpace m)
+    // Every object of the module itself; referenced modules' signatures are not walked. parts: in the same walk, the
+    // objects below each screen or block (what ModuleReferences.Descendants of it gives), for the rules on screen queries.
+    static List<IObjectSignature> Own(IESpace m, out Dictionary<IObjectSignature, List<IObjectSignature>> parts)
     {
         var result = new List<IObjectSignature>();
         var seen = new HashSet<IObjectSignature>();
-        var pending = new Stack<IObjectSignature>(((IObjectSignature)m).Children);
-        while (pending.TryPop(out var o))
-            if (o is not IReference && seen.Add(o)) { result.Add(o); foreach (var c in o.Children) pending.Push(c); }
+        parts = new();
+        // Each object with the screens and blocks above it on the way down (null for none, the usual case).
+        var pending = new Stack<(IObjectSignature o, IObjectSignature[]? screens)>(((IObjectSignature)m).Children.Select(c => (c, (IObjectSignature[]?)null)));
+        while (pending.TryPop(out var item))
+        {
+            var (o, screens) = item;
+            if (o is IReference || !seen.Add(o)) continue;
+            result.Add(o);
+            if (screens is not null)
+                foreach (var screen in screens) parts[screen].Add(o);
+            if (IsScreenOrBlock(o)) { screens = [.. screens ?? [], o]; parts[o] = []; }
+            foreach (var c in o.Children) pending.Push((c, screens));
+        }
         return result;
     }
 
@@ -128,7 +154,7 @@ static class CheckRules
         }
         var predecessors = f.Nodes.ToDictionary(n => n, _ => new List<IObjectSignature>());
         foreach (var (node, targets) in f.Next) foreach (var t in targets) predecessors[t.target].Add(node);
-        var entries = f.Nodes.Where(n => n is IStartNode || n.GetType().GetInterfaces().Any(i => i.Name.Contains("ExceptionHandler")));
+        var entries = f.Nodes.Where(n => n is IStartNode || IsHandler(n));
         var outside = Reach(entries, f.Successors);                        // reachable without passing the loop
         var after = Reach(f.Next[loop].Where(t => t.cycle).Select(t => t.target), f.Successors);
         var back = Reach(predecessors[loop], n => predecessors[n]);        // can reach the loop again
@@ -140,7 +166,7 @@ static class CheckRules
     {
         var bodies = f.Nodes.OfType<IForEachNode>().Cast<IObjectSignature>().Select(l => (loop: l, body: LoopBody(f, l))).ToList();
         foreach (var node in bodies.SelectMany(b => b.body).Distinct())
-            yield return (node, bodies.Where(b => b.body.Contains(node)).MinBy(b => b.body.Count).loop);
+            yield return (node, bodies.Where(b => b.body.Contains(node)).OrderBy(b => b.body.Count).ThenBy(b => Name(b.loop), StringComparer.Ordinal).First().loop);
     }
 
     static bool ServerCall(IObjectSignature node)
@@ -176,13 +202,15 @@ static class CheckRules
         var kind = m.Kind.ToString();
         var reactive = kind is "CrossDevice" or "Mobile" || kind.Contains("Library", StringComparison.OrdinalIgnoreCase);
         var traditional = kind is "WebResponsive" or "Web";
-        var all = Own(m);
+        var all = Own(m, out var screenParts);
         var flows = all.Select(o => ReadFlow(o, reactive)).OfType<Flow>().ToList();
         var anonymous = Reflect.Get(m, "AnonymousRole");
         var registered = Reflect.Get(m, "RegisteredRole");
         var studio = new[] { "unused-action", "unused-query", "server-call-in-client-loop", "multiple-server-calls", "sql-expand-inline", "sql-expand-inline-input", "render-assign", "self-refreshing-aggregate", "escape-content-off" }.Any(enabled)
             ? Model.Warnings(m) : [];
-        IEnumerable<OutSystems.Model.IValidationMessage> Warned(params string[] ids) => studio.Where(w => ids.Contains(w.Id) && w.Owner is not null);
+        // In a fixed order (id, then text): a rule that keeps one warning per element keeps the same one on every run.
+        IEnumerable<OutSystems.Model.IValidationMessage> Warned(params string[] ids) => studio.Where(w => ids.Contains(w.Id) && w.Owner is not null)
+            .OrderBy(w => w.Id, StringComparer.Ordinal).ThenBy(w => w.Detail ?? "", StringComparer.Ordinal);
 
         // Performance: queries and server calls.
         Try("query-in-loop", () =>
@@ -266,7 +294,8 @@ static class CheckRules
                 {
                     var flow = flows.FirstOrDefault(f => f.Nodes.Contains((IObjectSignature)sql));
                     var inputs = flow is null ? new HashSet<string>() : ExternalInputs(flow);
-                    var expanded = sql.Arguments.Where(a => a.Parameter is OutSystems.Model.Logic.ISQLInputParameter { ExpandInline: true }).ToList();
+                    var expanded = sql.Arguments.Where(a => a.Parameter is OutSystems.Model.Logic.ISQLInputParameter { ExpandInline: true })
+                        .OrderBy(a => Name(a.Parameter), StringComparer.Ordinal).ToList();
                     var fed = expanded.Select(a => (parameter: Name(a.Parameter), input: Identifier.Matches(StringLiteral.Replace(Unsanitized(Text(a.Value)), ""))
                         .Select(x => x.Value).FirstOrDefault(inputs.Contains))).FirstOrDefault(x => x.input is not null);
                     var names = string.Join(", ", expanded.Select(a => Name(a.Parameter)));
@@ -307,13 +336,13 @@ static class CheckRules
         Try("aggregate-unlimited", () =>
         {
             foreach (var screen in all.Where(IsScreenOrBlock))
-                foreach (var o in ModuleReferences.Descendants(screen).OfType<IAggregate>())
+                foreach (var o in screenParts[screen].OfType<IAggregate>())
                     if (Text(o.MaxRecords).Trim().Length == 0) Add("aggregate-unlimited", (IObjectSignature)o, $"{Name(o)} runs for {Name(screen)}.");
         });
         Try("sql-unlimited", () =>
         {
             foreach (var screen in all.Where(IsScreenOrBlock))
-                foreach (var sql in ModuleReferences.Descendants(screen).OfType<ISQLNode>())
+                foreach (var sql in screenParts[screen].OfType<ISQLNode>())
                 {
                     var statement = sql.Statement ?? "";
                     if (Text(sql.MaxRecords).Trim().Length > 0 || RowLimit.IsMatch(statement) || !statement.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
@@ -359,10 +388,12 @@ static class CheckRules
             if (!reactive) return;
             foreach (var screen in screens.Where(s => HasRole(s, anonymous)))
             {
-                var parts = ModuleReferences.Descendants(screen).ToList();
+                var parts = screenParts[screen];
+                // Sorted: the model's order of a screen's parts is not the same from one run to the next.
                 var data = parts.OfType<IAggregate>().Where(a => !a.IsClientSide).Select(Name)
-                    .Concat(parts.OfType<OutSystems.Model.UI.Mobile.IDataAction>().Select(Name)).ToList();
-                var calls = parts.Where(p => p is IFlowNodeSignature && p is not IRefreshDataNode && ServerCall(p)).Select(p => Name(Reflect.Get(p, "Action")!)).ToList();
+                    .Concat(parts.OfType<OutSystems.Model.UI.Mobile.IDataAction>().Select(Name)).Distinct().Order(StringComparer.Ordinal).ToList();
+                var calls = parts.Where(p => p is IFlowNodeSignature && p is not IRefreshDataNode && ServerCall(p)).Select(p => Name(Reflect.Get(p, "Action")!))
+                    .Distinct().Order(StringComparer.Ordinal).ToList();
                 // A sign-in screen must be public and must call the server to sign in: not a finding unless it also fetches data.
                 if (data.Count == 0 && (calls.Count == 0 || SignInScreen.IsMatch(Name(screen)))) continue;
                 Add("anonymous-screen-server", screen, $"{Name(screen)} allows Anonymous and calls the server: {string.Join(", ", data.Concat(calls).Distinct())}.");
@@ -559,7 +590,8 @@ static class CheckRules
         var order = new Dictionary<IObjectSignature, int>();
         var text = new StringBuilder();
         var pending = new Stack<IObjectSignature>();
-        foreach (var root in f.Nodes.Where(n => n is IStartNode || n.GetType().GetInterfaces().Any(i => i.Name.Contains("ExceptionHandler"))).Reverse()) pending.Push(root);
+        foreach (var root in f.Nodes.Where(n => n is IStartNode || IsHandler(n))
+            .OrderBy(n => n is IStartNode ? 0 : 1).ThenBy(n => n.GetType().Name, StringComparer.Ordinal).ThenBy(Name, StringComparer.Ordinal).Reverse()) pending.Push(root);
         while (pending.TryPop(out var n))
         {
             if (order.ContainsKey(n)) continue;
@@ -573,7 +605,7 @@ static class CheckRules
             try { parts.AddRange(ModuleReferences.Descendants(n)); }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException) { }
             var references = parts.Where(p => p is not IExpression).SelectMany(p => ReferenceKeys.Select(k => Read(p, k)))
-                .OfType<IObjectSignature>().Where(r => !parts.Contains(r)).Select(r => r.GetType().Name + ":" + PathOf(r)).Order(StringComparer.Ordinal);
+                .OfType<IObjectSignature>().Where(r => !parts.Contains(r)).Select(r => r.GetType().Name + ":" + StableLabel(r)).Order(StringComparer.Ordinal);
             text.Append(" {").Append(string.Join("|", references)).Append('}');
             var expressions = parts.OfType<IExpression>().Select(e => Read(e, "Text") as string ?? "").Order(StringComparer.Ordinal);
             text.Append(" [").Append(string.Join("|", expressions)).Append(']');
@@ -582,6 +614,17 @@ static class CheckRules
             text.Append('\n');
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    // An element a flow points at, by names from the module down and the kind for an unnamed part, without the
+    // Kind[index] of PathOf: that index follows the model's order of siblings, which changes from one run to the next
+    // for a referenced module's elements (System's exceptions), and the fingerprint must be the same on every run.
+    static string StableLabel(IObjectSignature o)
+    {
+        var parts = new List<string>();
+        for (; o.Parent is { } parent && o is not IESpace; o = parent)
+            parts.Insert(0, Model.NameOf(o) is { Length: > 0 } name ? name : ElementPaths.Kind(o));
+        return string.Join("/", parts);
     }
 
     // Groups of equal fingerprints across all modules: each copy after the first (by module, then path) is one finding.

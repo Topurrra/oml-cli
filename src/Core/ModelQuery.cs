@@ -145,7 +145,7 @@ static class ModelQuery
         return Short(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "no message");
     }
 
-    static string Short(string text) => text.Length <= 300 ? text : text[..300] + "...";
+    static string Short(string text) => text;
 
     // The data of a JSON-RPC answer (offline) or of Service Studio's runQuery result (live).
     static JsonNode Answer(JsonNode response)

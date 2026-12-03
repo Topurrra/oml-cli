@@ -13,6 +13,12 @@
     ] },
     { "name": "GetCredits", "public": true, "inputs": [{ "name": "CustomerId" }], "flow": [
       { "kind": "execute", "name": "Lines", "action": "CrmApi.GetCreditLines", "args": { "CustomerId": "CustomerId" } }
+    ] },
+    { "name": "IsVip", "public": true, "function": true, "inputs": [{ "name": "CustomerId" }], "outputs": [{ "name": "Result", "type": "Boolean" }], "flow": [
+      { "kind": "assign", "name": "Decide", "assign": { "Result": "CustomerId <> \"\"" } }
+    ] },
+    { "name": "NeverUsed", "public": true, "outputs": [{ "name": "Done", "type": "Boolean" }], "flow": [
+      { "kind": "assign", "name": "Mark", "assign": { "Done": "True" } }
     ] }
   ]
 }

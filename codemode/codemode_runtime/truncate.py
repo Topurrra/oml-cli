@@ -10,7 +10,7 @@ over half a value as if it were whole.
 from __future__ import annotations
 
 import json
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 
 def _marker(dropped: int) -> str:
@@ -40,14 +40,50 @@ def budget_result(value: Any, budget: int) -> Tuple[Any, bool, int]:
     """Return (shown, truncated, total_chars) for a result value.
 
     Under budget the value passes through untouched. Over budget the caller
-    gets a string preview of the JSON text, flagged as truncated: never a
-    partial structure that still looks like the value.
+    gets a string preview flagged as truncated: for lists and dicts with a
+    reasonable budget (>= 80 chars), complete leading items/entries are
+    shown cleanly instead of cutting JSON mid-token.
     """
+    budget = max(0, int(budget))
     text = json.dumps(value, ensure_ascii=True)
-    if len(text) <= max(0, int(budget)):
-        return value, False, len(text)
+    total = len(text)
+    if total <= budget:
+        return value, False, total
+    if budget >= 80:
+        if isinstance(value, list) and value:
+            kept: List[str] = []
+            used = 2  # []
+            for item in value:
+                chunk = json.dumps(item, ensure_ascii=True)
+                sep = 2 if kept else 0
+                if used + sep + len(chunk) > budget:
+                    break
+                kept.append(chunk)
+                used += sep + len(chunk)
+            if kept:
+                body = "[" + ", ".join(kept) + "]"
+                note = "\n[... %d of %d items shown; %d chars dropped ...]\n" % (len(kept), len(value), total - len(body))
+                return body + note, True, total
+        elif isinstance(value, dict) and value:
+            kept_kv: List[str] = []
+            used = 2  # {}
+            for k, v in value.items():
+                k_json = json.dumps(str(k), ensure_ascii=True)
+                v_json = json.dumps(v, ensure_ascii=True)
+                if len(v_json) > budget // 2:
+                    v_json = json.dumps({"$shape": shape_of(v, depth=2, keys=8)}, ensure_ascii=True)
+                entry = "%s: %s" % (k_json, v_json)
+                sep = 2 if kept_kv else 0
+                if used + sep + len(entry) > budget:
+                    break
+                kept_kv.append(entry)
+                used += sep + len(entry)
+            if kept_kv:
+                body = "{" + ", ".join(kept_kv) + "}"
+                note = "\n[... %d of %d keys shown; %d chars dropped ...]\n" % (len(kept_kv), len(value), total - len(body))
+                return body + note, True, total
     preview, _ = truncate_text(text, budget, keep="head")
-    return preview, True, len(text)
+    return preview, True, total
 
 
 def shape_of(value: Any, depth: int = 3, keys: int = 12) -> Any:
@@ -127,3 +163,43 @@ class BoundedLog:
         head = "".join(self._head)
         tail = "".join(self._tail)
         return head + (_marker(self.dropped) if self.dropped else "") + tail
+
+
+def _columnarize_list(items: Any, min_rows: int) -> Tuple[Any, bool]:
+    if not isinstance(items, list) or len(items) < min_rows:
+        return items, False
+    first = items[0]
+    if not isinstance(first, dict) or len(first) < 2:
+        return items, False
+    cols = list(first.keys())
+    col_set = set(cols)
+    if not all(isinstance(row, dict) and len(row) == len(cols) and set(row.keys()) == col_set for row in items[1:]):
+        return items, False
+    cand = {"$cols": cols, "$rows": [[row[c] for c in cols] for row in items]}
+    raw_len = len(json.dumps(items, ensure_ascii=True, separators=(",", ":")))
+    comp_len = len(json.dumps(cand, ensure_ascii=True, separators=(",", ":")))
+    if comp_len < raw_len:
+        return cand, True
+    return items, False
+
+
+def columnarize(value: Any, min_rows: int = 3) -> Tuple[Any, bool]:
+    """Losslessly convert homogeneous lists of dicts into ``{"$cols": ..., "$rows": ...}``
+    when doing so produces fewer JSON bytes. Returns ``(value, changed)``."""
+    if isinstance(value, list):
+        return _columnarize_list(value, min_rows)
+    if isinstance(value, dict):
+        if "$cols" in value and "$rows" in value:
+            return value, False
+        changed = False
+        out: Dict[Any, Any] = {}
+        for k, v in value.items():
+            if isinstance(v, list):
+                nv, c = _columnarize_list(v, min_rows)
+                out[k] = nv
+                if c:
+                    changed = True
+            else:
+                out[k] = v
+        return (out, True) if changed else (value, False)
+    return value, False

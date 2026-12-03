@@ -111,9 +111,18 @@ static class Model
     }
 
     // path: the file the bytes came from, for the error when they are not a module.
+    // The file each module was loaded from, for a message that names the next call (oml find --in <its folder>).
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IESpace, string> loadedFrom = new();
+    internal static string? FileOf(IESpace module) => loadedFrom.TryGetValue(module, out var file) ? file : null;
+
     public static IESpace Load(byte[] bytes, string phase = "load", string? path = null)
     {
-        try { return Timings.Measure(phase, () => Services().LoadESpace(bytes, null, null, null)); }
+        try
+        {
+            var module = Timings.Measure(phase, () => Services().LoadESpace(bytes, null, null, null));
+            if (path is not null) loadedFrom.AddOrUpdate(module, Path.GetFullPath(path));
+            return module;
+        }
         catch (InvalidDataException e)
         {
             if (IsPackage(path)) throw new CliError($"{path} is {PackageKind(path!)}, not a module. {PackageNext(path!)}", 2);

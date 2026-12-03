@@ -164,7 +164,7 @@ export default {
         const data = await api('flow', { path: join(folder, file), name: v.action });
         // A screen or block answers with the flows it holds and no nodes: the fence must name one of them.
         if (data.code === 0 && data.output && data.output.flows && !(data.output.nodes || []).length)
-          throw new Error(`${v.action} is a ${data.output.kind} with no flow of its own; name one of its flows in "action:": ${data.output.flows.slice(0, 5).map(f => f.path).join(', ')}`);
+          throw new Error(`${v.action} is a ${data.output.kind} with no flow of its own; name one of its flows in "action:": ${data.output.flows.map(f => f.path).join(', ')}`);
         if (data.code === 0) return data;
         if (diff && /no element|has no flow|not a flow/i.test(JSON.stringify(data.output || ''))) return null; // the action is new or removed
         throw new Error((data.output && data.output.error) || data.stderr || 'oml flow failed');
@@ -243,7 +243,7 @@ export default {
     }
 
     function asMarkdown(list) {
-      return [`Comments on ${current.file}:`, ...list.map((c, n) => `${n + 1}. ${c.section ? 'In "' + c.section + '", on' : 'On'} "${c.quote.replace(/\s+/g, ' ').slice(0, 200)}": ${c.text}`)].join('\n');
+      return [`Comments on ${current.file}:`, ...list.map((c, n) => `${n + 1}. ${c.section ? 'In "' + c.section + '", on' : 'On'} "${c.quote.replace(/\s+/g, ' ')}": ${c.text}`)].join('\n');
     }
 
     // A selection inside the walkthrough shows a Comment button next to it.
@@ -256,7 +256,7 @@ export default {
       const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
       if (!text || !doc.contains(sel.anchorNode) || doc.querySelector('.dif-form')) { button.hidden = true; return; }
       const box = sel.getRangeAt(0).getBoundingClientRect();
-      pending = { quote: text.slice(0, 600), section: sectionOf(sel.anchorNode), after: (sel.anchorNode.parentElement || doc).closest('p, li, pre, table, blockquote, h2, h3, h4, .dif-review') || doc.lastElementChild };
+      pending = { quote: text, section: sectionOf(sel.anchorNode), after: (sel.anchorNode.parentElement || doc).closest('p, li, pre, table, blockquote, h2, h3, h4, .dif-review') || doc.lastElementChild };
       button.style.top = Math.round(window.scrollY + box.bottom + 6) + 'px';
       button.style.left = Math.round(window.scrollX + Math.max(8, box.left)) + 'px';
       button.hidden = false;

@@ -8,7 +8,7 @@ serves these files from this folder instead, so a change shows on reload (`oml-d
 The dashboard is for looking; it changes very little. The only actions that make something are the Developer
 tools (fonts and images), Architecture, and Config (`oml config set` one setting at a time, `oml config preset` after
 a preview, `oml config init`, always with `--dir` of the project picked on the page); Get modules copies or downloads
-modules into the work folder. The Clear buttons (`core/logs.js`) delete oml's own logs by an allow-list key the server
+modules into the work folder; What changed (`pages/watch.js`) shows the last `oml watch` report and runs `oml watch` (it downloads module copies under the project's `.oml/watch`, behind `commands.studio`, and changes nothing in the environment). The Clear buttons (`core/logs.js`) delete oml's own logs by an allow-list key the server
 knows (`usage`, `code`): the page never sends a file path.
 
 ## Structure

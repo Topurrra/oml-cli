@@ -4,7 +4,7 @@
 # and a failure that holds 20 MB, a gated call that pauses (exit 3) and is approved together with its
 # neighbour, get, approve refused without a terminal (a pipe and NUL), reject, a missing program file, the merge of
 # .oml/codemode.json (rules added, the limits and approval keys win, a bad file refused), prompt and instructions, and the vendored runtime's own unit
-# cases. The oml calls go to this oml's `oml mcp`, as the default config says. No Service Studio window, nothing is
+# cases, and the python programs of prompts/*.md run against a small project (they must return what the prompt promises). The oml calls go to this oml's `oml mcp`, as the default config says. No Service Studio window, nothing is
 # published, installed or pulled: the gated calls are only paused and rejected. Skips the Python part with a message when no Python 3.9+ is found.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
@@ -86,6 +86,32 @@ raw = parallel([("oml.read", {"args": ["validate", "S.oml"]}), ("oml.read", {"ar
   Assert ($x.saved -and ($x.entities -join ',') -eq 'Customer,Order,OrderLine' -and $x.name -eq 'M' -and ($x.exits -join ',') -eq '0,0' -and $x.found) "run reads.py result: $($r.Out)"
   Assert ($x.text -eq 'a\b' -and $r.Json.stats.toolCalls -eq 6) "run reads.py text or calls: $($r.Out)"
 
+  # 4b. The guide's tree and check shapes hold: a program that reads the keys the guide promises gets no KeyError.
+  #     tree prints type on every node; check prints every field in every finding (as 2.2.2; --flat is the same), and
+  #     --by-rule puts title and fix in rules.
+  $guide = Get-Content -LiteralPath (Join-Path $repo 'codemode\oml_reads.txt') -Raw
+  Assert ($guide.Contains('"type", the model class, is on every node') -and $guide.Contains('--by-rule') -and $guide.Contains('"title", "fix"')) "guide: tree type and the check shapes not described: $guide"
+  Set-Content -LiteralPath (Join-Path $work '.oml\code\shapes.py') -Encoding utf8NoBOM -Value @'
+oml = helpers.oml
+tree, plain, by, old = oml.many([("read", ["tree", "S.oml", "FetchOrder"]), ("read", ["check", "S.oml"]), ("read", ["check", "S.oml", "--by-rule"]), ("read", ["check", "S.oml", "--flat"])])
+def walk(n):
+    yield n
+    for c in n.get("children", []):
+        yield from walk(c)
+nodes = list(walk(tree))
+{"nodes": len(nodes), "types": [n["type"] for n in nodes], "paths": all("path" in n for n in nodes),
+ "typeEverywhere": all("type" in n for n in nodes),
+ "plain": [f["rule"] + "|" + f["severity"] + "|" + f["module"] + "|" + f["element"] + "|" + f["title"] + "|" + f["fix"] for f in plain["findings"]],
+ "byRule": [f["rule"] + "|" + f["severity"] + "|" + f["module"] + "|" + f["element"] + "|" + by["rules"][f["rule"]]["title"] + "|" + by["rules"][f["rule"]]["fix"] for f in by["findings"]],
+ "moved": all("title" not in f and "fix" not in f for f in by["findings"]),
+ "alias": old["findings"] == plain["findings"]}
+'@
+  $r = Invoke-Code @('run', '--json', '-f', '.oml/code/shapes.py')
+  Assert ($r.Exit -eq 0 -and $r.Json.status -eq 'completed') "run shapes.py: exit $($r.Exit) $($r.Out) $($r.Err)"
+  $x = $r.Json.result
+  Assert ($x.nodes -gt 1 -and @($x.types).Count -eq $x.nodes -and $x.paths -and $x.typeEverywhere) "shapes.py tree: $($r.Out)"
+  Assert (@($x.plain).Count -gt 0 -and (($x.plain | Sort-Object) -join "`n") -ceq (($x.byRule | Sort-Object) -join "`n") -and $x.moved -and $x.alias) "shapes.py check, --flat and --by-rule: $($r.Out)"
+
   # 5. A program on stdin (run -), with --json before the subcommand.
   $r = Invoke-Code @('--json', 'run', '-') 'len(parallel([("oml.read", {"args": ["header", "M.oml"]}), ("oml.read", {"args": ["header", "S.oml"]})]))'
   Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2) "run - : exit $($r.Exit) $($r.Out) $($r.Err)"
@@ -142,6 +168,44 @@ before
   $r = Invoke-Code @('reject', $id, '--reason', 'code-check', '--json')
   Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'rejected') "reject: exit $($r.Exit) $($r.Out)"
 
+  # 6b. code.daemon is off by default (2.4.0): the runs above started no daemon. Turned on, oml code run goes through
+  #     the project's daemon in .oml/codemode, and the next run is answered by it (its pass runs in the daemon's process).
+  #     (oml config set writes a project profile here; it stays with code.daemon on for the config-change check below.)
+  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'a daemon started with code.daemon at its default (off)'
+  $profile = Join-Path $work '.oml/oml-config.json'
+  $hadProfile = Test-Path $profile
+  Push-Location $work
+  try { $set = & $Oml config set code.daemon on --json 2>&1 | Out-String; $setExit = $LASTEXITCODE } finally { Pop-Location }
+  Assert ($setExit -eq 0) "config set code.daemon on: $set"
+  $r = Invoke-Code @('run', '--json', '0')
+  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 0) "first run with code.daemon on: exit $($r.Exit) $($r.Out) $($r.Err)"
+  $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
+  Assert ($info.pid -and (Get-Process -Id $info.pid -ErrorAction SilentlyContinue)) "no daemon after the runs: $($info | ConvertTo-Json -Compress)"
+  $r = Invoke-Code @('run', '--json', '1 + 1')
+  $log = Get-Content (Join-Path $work ".oml/codemode/executions/$($r.Json.executionId).jsonl") | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'pass_start' }
+  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2 -and @($log).Count -eq 1 -and $log[0].pid -eq $info.pid) "run through the daemon: exit $($r.Exit) $($r.Out) pass $($log | ConvertTo-Json -Compress)"
+  $daemonPid = $info.pid
+  # code.daemon off: the run is in its own process, the daemon is stopped, --daemon runs here and says so, and
+  # oml code daemon start refuses. Back on, the next run starts a new one.
+  Push-Location $work
+  try { $set = & $Oml config set code.daemon off --json 2>&1 | Out-String; $setExit = $LASTEXITCODE } finally { Pop-Location }
+  Assert ($setExit -eq 0) "config set code.daemon off: $set"
+  $r = Invoke-Code @('run', '--json', '--daemon', '3')
+  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 3 -and $r.Err -match 'code\.daemon is off') "run --daemon with code.daemon off: exit $($r.Exit) $($r.Out) $($r.Err)"
+  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) -and -not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) 'code.daemon off left the daemon running'
+  $r = Invoke-Code @('daemon', 'start', '--json')
+  Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'UsageError' -and $r.Json.error.message -match 'code\.daemon is off') "daemon start with code.daemon off: exit $($r.Exit) $($r.Out)"
+  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'daemon start wrote daemon.json with code.daemon off'
+  Push-Location $work
+  try { & $Oml config set code.daemon on --json 2>&1 | Out-Null } finally { Pop-Location }
+  $r = Invoke-Code @('run', '--json', '4')
+  $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
+  Assert ($r.Json.result -eq 4 -and $info.pid -and $info.pid -ne $daemonPid) "code.daemon on again: $($r.Out) $($info | ConvertTo-Json -Compress)"
+  $daemonPid = $info.pid
+  # Only the daemon switch stays in the profile (and commands.server on, its default being off), so the policy checks
+  # below see the rules of .oml/codemode.json alone.
+  Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": true }, "commands": { "server": true } }' -Encoding utf8NoBOM
+
   # 7. A missing program file is a usage error.
   $r = Invoke-Code @('run', '--json', '-f', '.oml/code/no-such-program.py')
   Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'UsageError') "missing program: exit $($r.Exit) $($r.Out)"
@@ -172,9 +236,17 @@ before
   $tight | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
   try {
     $r = Invoke-Code @('config', '--json')
-    Assert ($r.Json.limits.max_result_chars -eq 500 -and $r.Json.limits.max_value_bytes -eq 3000000 -and $r.Json.approval.require_terminal -eq $false) "override of the three keys: $($r.Out)"
+    # approval.require_terminal false in the file is ignored while code.requireTerminal is on (a person's setting): it can only tighten.
+    Assert ($r.Json.limits.max_result_chars -eq 500 -and $r.Json.limits.max_value_bytes -eq 3000000 -and $r.Json.approval.require_terminal -eq $true -and $r.Err -match 'lowers approval') "override of the limits, approval pinned: $($r.Out) $($r.Err)"
     $r = Invoke-Code @('run', '--json', '-') 'return "y" * 3000'
     Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $r.Json.resultChars -ge 3000 -and $r.Json.result.Length -lt 1000 -and $r.Json.hint -match 'code get \S+ --select result') "max_result_chars from .oml/codemode.json: $($r.Out)"
+    # A change of the config reaches the daemon: the old one stopped and a new one answered.
+    $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
+    Assert ($info.pid -ne $daemonPid -and -not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) "the daemon of the old config still runs: $daemonPid, now $($info.pid)"
+    # The file cannot replace oml's rules, switch the policy off or let an allow default reach oml.gated either.
+    @{ approval = @{ require_terminal = $false }; policy = @{ replace = $true; mode = 'observe'; default = 'allow' } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
+    $r = Invoke-Code @('config', '--json')
+    Assert ($r.Exit -eq 0 -and ($r.Json.policy.ask -join ',') -eq 'oml.gated' -and ($r.Json.policy.allow -join ',') -eq 'oml.read,oml.write' -and $r.Json.policy.mode -eq 'enforce' -and $r.Json.policy.default -eq 'ask' -and $r.Json.approval.require_terminal -eq $true -and $r.Err -match 'policy\.replace') "the file lowered approval: $($r.Out) $($r.Err)"
   } finally { Set-Content -LiteralPath $own -Value $saved -NoNewline -Encoding utf8NoBOM }
   $r = Invoke-Code @('run', '--json', 'helpers.oml.write("new", "W.oml", "--name", "W")')
   Assert ($r.Exit -eq 1 -and $r.Json.error.type -eq 'PolicyDenied') "deny rule from .oml/codemode.json: exit $($r.Exit) $($r.Out)"
@@ -190,13 +262,95 @@ before
   $r = Invoke-Code @('instructions')
   Assert ($r.Exit -eq 0 -and $r.Out -match '\.oml/code/' -and $r.Out -match 'code run --json -f' -and $r.Out -match 'Never approve it yourself') "instructions: $($r.Out)"
 
+  # 9b. A failed program logs its error in the usage log, not "(no message)": the runtime prints through its own streams,
+  #     which oml relays (byte for byte, the answer above is unchanged) and keeps the start of for the log.
+  $usage = Join-Path $work 'usage.jsonl'; $savedLog = $env:OML_LOG; $env:OML_LOG = $usage
+  try {
+    Set-Content -LiteralPath (Join-Path $work '.oml\code\boom.py') -Encoding utf8NoBOM -Value 'raise ValueError("boom in the program")'
+    $r = Invoke-Code @('run', '--json', '-f', '.oml/code/boom.py')
+    Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'error' -and $r.Json.error.message -eq 'boom in the program') "failed program answer: exit $($r.Exit) $($r.Out) $($r.Err)"
+    $line = Get-Content -LiteralPath $usage | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.cmd -eq 'code' -and $_.exit -eq 1 } | Select-Object -Last 1
+    Assert ($line -and $line.error -eq 'boom in the program') "the usage log of a failed oml code run: $($line | ConvertTo-Json -Compress)"
+  } finally { $env:OML_LOG = $savedLog }
+
+  # 9c. The programs the prompts and the guide teach run against a small project and return what they promise. Every
+  #     python program in prompts/*.md (a ```python fence, and the one-line `import re; return ...` of PromptAfterUpdate)
+  #     and the example of skill/reference/commands.md: placeholders filled, run with oml code run, and each fails the
+  #     test when it errors or returns None or an empty value. FirstPrompt's risks.py must return a rule, title, module
+  #     and element for every high finding (a title is in rules[rule], not in the finding: the step once read f["title"]).
+  $pp = Join-Path $work 'modules\App'
+  New-Item -ItemType Directory -Force $pp | Out-Null
+  $savedMaps = $env:OML_MAPS; $savedLog2 = $env:OML_LOG
+  $env:OML_MAPS = Join-Path $work 'maps'; $env:OML_LOG = '0'
+  Push-Location $work
+  try {
+    & $Oml new (Join-Path $pp 'Bad0.oml') --name Bad --kind CrossDevice | Out-Null
+    $a = (& $Oml apply (Join-Path $pp 'Bad0.oml') (Join-Path $PSScriptRoot 'check-bad.json') (Join-Path $pp 'Bad.oml') | Out-String | ConvertFrom-Json)
+    Assert ($a.saved) "prompt programs: the Bad module did not save: $a"
+    Remove-Item (Join-Path $pp 'Bad0.oml')
+    & $Oml new (Join-Path $pp 'Orders0.oml') --name Orders | Out-Null
+    $a = (& $Oml apply (Join-Path $pp 'Orders0.oml') (Join-Path $PSScriptRoot 'datamodel.json') (Join-Path $pp 'Orders.oml') | Out-String | ConvertFrom-Json)
+    Assert ($a.saved) "prompt programs: the Orders module did not save: $a"
+    Remove-Item (Join-Path $pp 'Orders0.oml')
+    & $Oml map build prompts --in modules | Out-Null
+    & $Oml memory init | Out-Null
+    & $Oml memory add 'oml 2.0.0: a note for the update program' --kind fact | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'prompt programs: memory add failed'
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $programs = New-Object System.Collections.Generic.List[object]
+    $fill = { param($s) $s.Replace('<App>', 'App').Replace('<Module>', 'Orders').Replace('<flow path>', 'FetchOrder').Replace('<Entity>', 'Order') }
+    foreach ($f in Get-ChildItem (Join-Path $repo 'prompts') -Filter *.md) {
+      $text = (Get-Content -Raw -LiteralPath $f.FullName -Encoding utf8).Replace("`r`n", "`n")
+      $i = 0
+      foreach ($m in [regex]::Matches($text, '(?ms)^( *)```python\n(.*?)^\1```')) {
+        $indent = $m.Groups[1].Value.Length
+        $code = (($m.Groups[2].Value -split "`n" | ForEach-Object { if ($_.Length -ge $indent) { $_.Substring($indent) } else { $_ } }) -join "`n")
+        $i++; $programs.Add([pscustomobject]@{ Name = "prompts/$($f.Name) program $i"; Code = (& $fill $code) })
+      }
+      foreach ($m in [regex]::Matches($text, '`(import re; return [^`\n]+)`')) { $i++; $programs.Add([pscustomobject]@{ Name = "prompts/$($f.Name) program $i"; Code = $m.Groups[1].Value.Replace('; return', "`nreturn", 1) }) }
+    }
+    $guideText = (Get-Content -Raw -LiteralPath (Join-Path $repo 'skill\reference\commands.md') -Encoding utf8).Replace("`r`n", "`n")
+    $g = [regex]::Match($guideText, '(?ms)^```python\n(oml = helpers\.oml\nfiles = .*?)^```')
+    Assert $g.Success 'prompt programs: the code mode example of commands.md is gone'
+    $programs.Add([pscustomobject]@{ Name = 'commands.md code mode example'; Code = $g.Groups[1].Value.Replace('modules/Orders.oml', 'modules/App/Orders.oml').Replace('modules/Customers.oml', 'modules/App/Bad.oml') })
+    Assert ($programs.Count -ge 4 -and ($programs | Where-Object Name -like 'prompts/FirstPrompt.md*').Count -ge 2 -and ($programs | Where-Object Name -like 'prompts/ContinuePrompt.md*').Count -ge 1 -and ($programs | Where-Object Name -like 'prompts/PromptAfterUpdate.md*').Count -ge 1) "prompt programs: found only $(($programs | ForEach-Object Name) -join ', ')"
+    $n = 0
+    foreach ($p in $programs) {
+      $n++
+      $file = ".oml/code/prompt-$n.py"
+      Set-Content -LiteralPath (Join-Path $work $file) -Encoding utf8NoBOM -Value $p.Code
+      $r = Invoke-Code @('run', '--json', '-f', $file)
+      Assert ($r.Exit -eq 0 -and $r.Json.status -eq 'completed') "$($p.Name) did not run: exit $($r.Exit) $($r.Out) $($r.Err)`n$($p.Code)"
+      $v = $r.Json.result
+      Assert ($null -ne $v -and "$v" -ne '' -and -not ($v -is [array] -and $v.Count -eq 0)) "$($p.Name) returned nothing: $($r.Out)`n$($p.Code)"
+      if ($p.Code -match '"high"') {
+        $high = @($v.high)
+        Assert ($high.Count -ge 5 -and $v.summary.high -eq $high.Count) "$($p.Name): $($high.Count) high findings listed, the summary says $($v.summary.high)"
+        foreach ($h in $high) { foreach ($k in 'rule', 'title', 'module', 'element') { Assert ($h.PSObject.Properties.Name -contains $k -and $null -ne $h.$k) "$($p.Name): a high finding has no $k`: $($h | ConvertTo-Json -Compress)" } }
+        Assert (-not @($high | Where-Object { -not $_.rule -or -not $_.title -or -not $_.module }).Count) "$($p.Name): a high finding has an empty rule, title or module: $($high | ConvertTo-Json -Compress)"
+      }
+    }
+    $flowsProgram = $programs | Where-Object { $_.Code -match 'flows = oml\.many' } | Select-Object -First 1
+    Assert $flowsProgram 'prompt programs: FirstPrompt has no flows program'
+    $update = $programs | Where-Object { $_.Name -like 'prompts/PromptAfterUpdate.md*' } | Select-Object -First 1
+    $r = Invoke-Code @('run', '--json', '-f', ".oml/code/prompt-$($programs.IndexOf($update) + 1).py")
+    Assert (($r.Json.result -join ',') -eq 'oml 2.0.0') "PromptAfterUpdate step 1 did not find the saved note: $($r.Out)"
+    Write-Host "ok   code: $($programs.Count) programs of prompts/*.md and commands.md run against a small project and return what they promise ($([math]::Round($sw.Elapsed.TotalSeconds, 1)) s)"
+  } finally {
+    Pop-Location
+    $env:OML_MAPS = $savedMaps; $env:OML_LOG = $savedLog2
+  }
+
   # 10. The vendored runtime's own unit cases (pure logic, isolated states): a few seconds.
   Push-Location (Join-Path $repo 'codemode\tests')
-  try { $unit = & $python -m unittest test_pure_logic test_isolated 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
+  try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython
+  # The daemon holds this oml.exe (its oml server) and the work folder until it idles out: stop it first.
+  if (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) { Push-Location $work; try { & $Oml code daemon stop --json 2>&1 | Out-Null } finally { Pop-Location } }
   Remove-TestWorkFolder $work
 }

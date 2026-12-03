@@ -21,7 +21,7 @@ static class EvolveCommand
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help" || args.Contains("--help") || args.Contains("-h"))
             {
-                (args.Length == 0 ? Console.Error : Console.Out).WriteLine(CliUsage.For("evolve"));
+                (args.Length == 0 ? Console.Error : Console.Out).WriteLine(CliUsage.For("learn"));
                 return args.Length == 0 ? 2 : 0;
             }
             var o = Opts.Parse(args[1..]);
@@ -74,7 +74,7 @@ static class EvolveCommand
                     else o.Values[a] = v;
                     continue;
                 }
-                if (a.StartsWith("--", StringComparison.Ordinal)) throw new EvolveException($"Unknown option {a}.", 2, "Run 'oml learn --help'.");
+                if (a.StartsWith("--", StringComparison.Ordinal)) throw new EvolveException(CliUsage.UnknownOption("learn", a), 2, "Run 'oml learn --help'.");
                 o.Words.Add(a);
             }
             return o;

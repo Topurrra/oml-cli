@@ -1,5 +1,5 @@
 {
-  "references": [{ "producer": "{{PRODUCER}}", "elements": ["GetClientInfo", "GetCredits", "ClientInfo"] }],
+  "references": [{ "producer": "{{PRODUCER}}", "elements": ["GetClientInfo", "GetCredits", "ClientInfo", "IsVip"] }],
   "entities": [{ "name": "Customer", "attributes": [{ "name": "ExternalId" }, { "name": "Name" }] }],
   "serverActions": [
     { "name": "SyncCustomer", "inputs": [{ "name": "Id" }], "locals": [{ "name": "Rec", "type": "Customer" }], "flow": [
@@ -10,10 +10,24 @@
     { "name": "LoadCredits", "flow": [
       { "kind": "aggregate", "name": "FindCustomers", "sources": ["Customer"], "maxRecords": 1 },
       { "kind": "execute", "name": "Credits", "action": "GetCredits", "args": { "CustomerId": "FindCustomers.List.Current.Customer.ExternalId" } }
+    ] },
+    { "name": "CheckVip", "inputs": [{ "name": "Id" }], "outputs": [{ "name": "Vip", "type": "Boolean" }], "flow": [
+      { "kind": "if", "name": "VipCheck", "condition": "IsVip(Id)", "true": "Yes", "false": "End" },
+      { "kind": "assign", "name": "Yes", "assign": { "Vip": "True" } }
+    ] },
+    { "name": "SyncNow", "public": true, "outputs": [{ "name": "Done", "type": "Boolean" }], "flow": [
+      { "kind": "assign", "name": "Mark", "assign": { "Done": "True" } }
     ] }
   ],
+  "clientActions": [{ "name": "Notify", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('synced');" }] },
+    { "name": "Ghost", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('ghost');" }] },
+    { "name": "Total", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('total');" }] }],
   "screens": [{ "name": "CustomerSync", "locals": [{ "name": "ClientId" }],
-    "actions": [{ "name": "SyncNow", "flow": [ { "kind": "execute", "name": "CallSync", "action": "SyncCustomer", "args": { "Id": "ClientId" } } ] }] }],
+    "actions": [{ "name": "SyncNow", "flow": [ { "kind": "execute", "name": "CallSync", "action": "SyncCustomer", "args": { "Id": "ClientId" } } ] },
+      { "name": "Refresh", "flow": [ { "kind": "javaScript", "name": "Go", "javaScript": "// $actions.Old() is gone\n$actions.SyncNow();\n$actions[\"Notify\"]();" } ] }] },
+    { "name": "CustomerList",
+    "actions": [{ "name": "SyncNow", "flow": [ { "kind": "javaScript", "name": "Noop", "javaScript": "console.log('list');" } ] },
+      { "name": "Kick", "flow": [ { "kind": "javaScript", "name": "K", "javaScript": "$actions.SyncNow();\nconsole.warn(\"$actions.Ghost is retired\");\n/* $actions.Old() */\n  // $actions.Old()\nvar s = \"/*\"; $actions[\"Notify\"](); var t = \"*/\";\nvar re = /it's/;\n// $actions.Total()" } ] }] }],
   "processes": [{ "name": "CustomerCredits", "launchOn": "Customer", "detail": "\"Credits\"", "flow": [
       { "kind": "start", "name": "Start", "next": "Load" }, { "kind": "automaticActivity", "name": "Load", "action": "LoadCredits" }, { "kind": "end", "name": "Done" } ] }]
 }

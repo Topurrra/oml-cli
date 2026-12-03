@@ -26,6 +26,10 @@ export default {
     const studioStatus = h('div', { class: 'row small' }, h('span', { class: 'muted' }, 'Checking whether the MCP server answers…'));
     const studioOut = h('div');
     const studioAgain = h('button', { class: 'button', type: 'button' }, 'Show open modules in Service Studio');
+    // The Service Studio update check: oml's own record of the last build it checked (no contact with Service Studio);
+    // the button asks oml studio inside Service Studio which of its tools still work.
+    const canaryOut = h('div');
+    const canaryAgain = h('button', { class: 'button', type: 'button' }, 'Check which oml studio tools work now');
     const setupTitle = h('h2', { id: 'setup-title', tabindex: '-1' }, 'Setup check');
     const setupTile = { id: 'tile-setup', label: 'Setup', iconName: 'check', value: '…', note: 'Checking…', onclick: () => { setupTitle.scrollIntoView({ block: 'start' }); setupTitle.focus({ preventScroll: true }); } };
     const tileSlots = [h('div', { role: 'listitem' }, tile(setupTile)), h('div', { role: 'listitem' }), h('div', { role: 'listitem' }), h('div', { role: 'listitem' })];
@@ -40,6 +44,10 @@ export default {
         studioStatus,
         h('div', { class: 'field' }), studioAgain, h('p', { class: 'hint' }, CONNECT_NOTE),
         studioOut),
+      h('section', { class: 'card', 'aria-labelledby': 'canary-title' },
+        h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'canary-title' }, 'Service Studio updates'),
+          h('p', { class: 'muted small' }, 'Service Studio updates itself. oml studio finds what it drives there by name, so a build can switch a tool off. This says which, before an agent runs into it.'))),
+        canaryOut, h('div', { class: 'field' }), canaryAgain, h('p', { class: 'hint' }, 'Needs Service Studio started with oml studio start. Nothing in Service Studio changes.')),
       h('section', { 'aria-labelledby': 'links-title' },
         h('h2', { id: 'links-title', class: 'section-title' }, 'Go to'),
         h('div', { class: 'links' }, ctx.pages.filter(p => p.id !== 'home' && NAV.some(g => g.ids.includes(p.id))).map(p =>
@@ -116,8 +124,41 @@ export default {
             return h('tr', {}, h('td', {}, a.name), h('td', { class: 'num' }, b));
           })))), out, cli(data.cli));
     };
+    // A saved record (no call to Service Studio) or the answer of oml studio status: versions, then the tools that are off.
+    const showCanary = (c, fresh) => {
+      if (!c || c.checked === false) {
+        add(canaryOut, h('p', { class: 'muted' }, 'oml has not checked a Service Studio build yet.'), h('p', { class: 'small muted', text: (c && c.next) || 'Start Service Studio with oml studio start, then check.' }));
+        return;
+      }
+      const off = c.toolsOff || [];
+      const missing = c.missingTools || (c.oml && c.oml.missingTools) || [];
+      const all = [...off, ...missing];
+      const bad = !c.ok || c.updatedSinceCheck;
+      add(canaryOut,
+        h('div', { class: 'row' }, h('span', { class: 'badge ' + (bad ? 'warn' : 'ok') }, h('span', { class: 'dot' }), bad ? 'Check' : 'All tools work'),
+          h('span', {}, `Service Studio ${c.serviceStudio || c.installed || '(version unknown)'}` + (c.previous ? `, updated from ${c.previous}` : '') + (c.checkedAt ? ` · checked ${c.checkedAt}` : ''))),
+        c.updatedSinceCheck ? h('p', { class: 'small', text: `The installed Service Studio is ${c.installed} now, not the build checked before. Check again.` }) : null,
+        all.length ? h('div', {}, h('p', { class: 'small' }, `${all.length} oml studio tool${all.length === 1 ? ' is' : 's are'} off in this build:`),
+          h('ul', { class: 'small' }, (c.off && c.off.length ? c.off.map(o => h('li', {}, h('strong', {}, (o.tools || []).join(', ') || o.group), ' — ', o.because || '')) : all.map(t => h('li', {}, t))))) : null,
+        c.summary ? h('p', { class: 'small muted', text: c.summary }) : null,
+        c.next && c.next !== 'Nothing to do.' ? h('p', { class: 'small muted', text: c.next }) : null);
+    };
+    const loadCanary = async () => {
+      try { const d = await api('studio/canary'); canaryOut.replaceChildren(); showCanary(d.output, false); } catch { /* the record is optional */ }
+    };
+    canaryAgain.addEventListener('click', async () => {
+      const data = await task(canaryAgain, canaryOut, 'Asking oml studio inside Service Studio…', async () => api('studio/canary', {}));
+      if (!data) return;
+      if (data.code === 2 || !data.output || !data.output.canary) {
+        add(canaryOut, h('div', { class: 'message info' }, h('p', { text: (data.output && data.output.error) || 'oml studio does not answer.' }),
+          h('p', { class: 'small muted' }, 'Start Service Studio with oml studio start, signed in to an environment, then check again.')), cli(data.cli));
+        return;
+      }
+      add(canaryOut, cli(data.cli));
+      showCanary(data.output.canary, true);
+    });
     again.addEventListener('click', () => runDoctor(true));
     studioAgain.addEventListener('click', runStudio);
-    await Promise.all([overview(), runDoctor(false)]);
+    await Promise.all([overview(), runDoctor(false), loadCanary()]);
   },
 };

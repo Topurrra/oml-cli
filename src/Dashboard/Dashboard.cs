@@ -355,7 +355,7 @@ static partial class Dashboard
 
     internal sealed record Result(int Code, JsonNode? Output, string Stderr, string Cli);
 
-    static readonly string[] LauncherCommands = ["doctor", "spec", "doc", "explain-warning", "font", "lifetime", "log", "learn", "server", "config"];
+    static readonly string[] LauncherCommands = ["doctor", "spec", "doc", "explain-warning", "font", "lifetime", "log", "learn", "upskill", "afk", "server", "config", "map", "watch"];
 
     // The only way the dashboard runs oml. The arguments are built by DashboardApi.cs, never taken from the page as they are.
     internal static Task<Result> Oml(params string[] args)
@@ -401,7 +401,9 @@ static partial class Dashboard
         // `review --server` pulls two versions from the platform server first, as on the command line.
         var serverReview = args[0] == "review" && args.Contains("--server");
         if (args[0] == "server" || serverReview) FillServerVariables();
-        if (LauncherCommands.Contains(args[0]) || team || serverReview)
+        // oml studio's reads (applications, api, changes) run in the launcher; bare oml studio and its other forms go to Core.
+        var studioRead = args[0] == "studio" && args.Length > 1 && args[1] is "apps" or "api" or "changes";
+        if (LauncherCommands.Contains(args[0]) || team || serverReview || studioRead)
         {
             var (previousOut, previousError) = (Console.Out, Console.Error);
             var (output, error) = (new StringWriter(), new StringWriter());
@@ -425,9 +427,17 @@ static partial class Dashboard
                     "architecture" or "check" => LifeTime.Architecture(args, CoreRun),
                     "learn" when EvolveCommand.ReadSubcommands.Contains(args[1]) => EvolveCommand.Run(rest),
                     "learn" => Refuse("The dashboard only reads: run oml learn accept, reject and undo yourself."),
+                    "upskill" => UpskillCommand.Run(rest),
+                    "afk" when AfkCommand.ReadSubcommands.Contains(args[1]) => AfkCommand.Run(rest),
+                    "afk" => Refuse("The dashboard only reads: run oml afk plan, idea, verify and report yourself, at the end of a session."),
                     "server" => ServerApi.Run(rest),
                     "review" => ServerApi.Review(rest),
                     "config" => ProjectConfig.Run(rest),
+                    // The map's queries only read the stored map; building it loads modules (Core) and is not offered here.
+                    "map" when rest.Length > 0 && rest[0] == "build" => Refuse("The dashboard only reads the map: run oml map build yourself."),
+                    "map" => MapCommand.Run(rest),
+                    "studio" => StudioBridge.Run(rest),
+                    "watch" => RunWatch(rest),
                     _ => UsageLog.Summary(rest),
                 };
             }
@@ -452,6 +462,14 @@ static partial class Dashboard
         try { parsed = text.Length == 0 ? null : JsonNode.Parse(text); }
         catch (JsonException) { parsed = JsonValue.Create(text); }
         return new Result(code, parsed, stderr.Trim(), CliText(args));
+    }
+
+    // oml watch reviews and checks through Core: here that is the dashboard's own Core (CoreRun), as lifetime has it.
+    static int RunWatch(string[] args)
+    {
+        StudioBridge.CoreRunner = CoreRun;
+        try { return StudioBridge.Watch(args); }
+        finally { StudioBridge.CoreRunner = Program.RunCore; }
     }
 
     static int Refuse(string error)

@@ -60,9 +60,12 @@ static class ProjectConfig
         new("commands.references", "bool", "true", null, "oml references may run. Off: it is refused; references are refreshed in Service Studio."),
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
         new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
-        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
+        new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull, check). Off: it is refused, and oml apply, validate and review do not ask Service Studio (its TrueChange and JavaScript checker) either."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
+        new("commands.agents", "bool", "true", null, "oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand."),
+        new("commands.upskill", "bool", "true", null, "oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read."),
         new("commands.server", "bool", "false", null, "oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through oml studio inside Service Studio."),
+        .. AgentModelSettings(),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),
         new("migrate.serverStore", "bool", "true", null, "oml migrate keeps session variables that server logic writes (or sensitive, or records) in a server store (entity SessionValue). Off: they stay manual."),
         new("migrate.mergeServerCalls", "bool", "true", null, "oml migrate merges consecutive server calls of a screen action into one server action (one request). Off: each call stays."),
@@ -79,7 +82,8 @@ static class ProjectConfig
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
         new("code.maxResultChars", "number", "0", null, "oml code: 0 (the default) gives the agent a program's whole result and printed output; a number cuts both there and says so (limits.max_result_chars). .oml/codemode.json wins over it.", Max: 1_000_000, Min: 0),
         new("code.maxValueBytes", "number", "67108864", null, "oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it.", Max: 1_073_741_824, Min: 1_048_576),
-        new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json wins over it."),
+        new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten)."),
+        new("code.daemon", "bool", "false", null, "On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps the oml server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses."),
         new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task."),
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
@@ -127,6 +131,7 @@ static class ProjectConfig
         ["ask.publish"] = "replaced by autoApprove.publish and autoApprove.references (true: agents do it without asking).",
         ["ask.deploy"] = "replaced by autoApprove.deploy (true: agents run LifeTime steps without asking).",
         ["ask.dataDeletion"] = "replaced by autoApprove.dataDeletion (true: agents delete data without asking).",
+        ["output.cap"] = "removed: oml never cuts what it returns (only an explicit --top, --limit, --max-chars or --depth leaves something out, and says so).",
     };
 
     // Old defaults oml itself wrote into every profile it made (oml create writes every setting). A stored value equal to
@@ -138,7 +143,7 @@ static class ProjectConfig
     };
 
     // The values of a project: the file's values over the defaults. A file that cannot be read gives the defaults and
-    // an error text (the hooks ignore it: a broken file must never block an agent).
+    // an error text; a decision never reads one Values itself but a Concern, which fails closed on that error.
     internal sealed class Values
     {
         readonly Dictionary<string, string> set = new(StringComparer.OrdinalIgnoreCase);
@@ -387,12 +392,20 @@ static class ProjectConfig
     static readonly (string Key, string Command)[] Commands =
     [
         ("commands.install", "oml install"), ("commands.publish", "oml publish"), ("commands.references", "oml references"), ("commands.pull", "oml pull"),
-        ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.server", "oml server"),
+        ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.server", "oml server"), ("commands.agents", "oml agents"), ("commands.upskill", "oml upskill"),
     ];
 
-    // The commands.* settings that are off. No profile turns nothing off, as Gate has it (commands.server's default, off,
-    // applies in a project with a profile only).
-    internal static IEnumerable<string> OffCommands(Values v) => v.File is null ? [] : Commands.Where(c => !v.On(c.Key)).Select(c => c.Key);
+    // agents.models.<harness>.<tier>: the model id oml agents install writes into that harness's agent files for a tier (cheap
+    // or mid). Empty: the verified default, else the file inherits the session's model. Only the person sets it.
+    static IEnumerable<Setting> AgentModelSettings() =>
+        from harness in AgentFiles.HarnessIds
+        from tier in AgentFiles.Tiers
+        select new Setting($"agents.models.{harness}.{tier}", "text", "", null,
+            $"The model id for the {tier} tier in the {harness} agent files that oml agents install writes (a model name or id that harness accepts; empty: oml's verified default, else the file inherits the model of the session). Only the user sets it; an agent must not.", Max: 80);
+
+    // The commands.* settings that are off in any project of the concern (Concern.AllOn: no profile turns nothing off, as
+    // Gate has it; a profile that cannot be read turns every one off).
+    internal static IEnumerable<string> OffCommands(Concern c) => Commands.Where(x => !c.AllOn(x.Key)).Select(x => x.Key);
 
     // The approval lines: what agents run without asking (autoApprove.* on) and what still needs a yes. A step whose command
     // is turned off is in neither.
@@ -429,6 +442,8 @@ static class ProjectConfig
     // outsystems.serverHost of the project with any scheme and path dropped.
     internal static string ServerHost(Values v) =>
         ServerApi.Variable("OML_SERVER_HOST") is { Length: > 0 } host ? host : Host("OML_SERVER_HOST", v, "outsystems.serverHost");
+    // The same for the project oml runs in (the current folder).
+    internal static string ServerHostHere() => ServerHost(Load(null));
 
     // The LifeTime host: OML_LIFETIME_HOST as it is, else outsystems.lifetimeHost of the project (the folder oml
     // runs in) with any scheme and path dropped. The token is only ever read from OML_LIFETIME_TOKEN.
@@ -450,10 +465,12 @@ static class ProjectConfig
 
     // The Service Studio MCP address of the project, for the commands that call it (Locations.StudioUrl reads
     // OML_STUDIO_URL), and the author Core writes on what it creates or changes (Authorship reads OML_AUTHOR).
-    // A variable the person set wins; a broken config file changes nothing.
-    internal static void ApplyEnvironment()
+    // A variable the person set wins; a broken config file changes no value. The switches (autoApprove.*, commands.*) are
+    // decisions, so they come from Concern: every project the line (args, command first) could concern, fail closed.
+    internal static void ApplyEnvironment(string[]? args = null)
     {
         var v = Load(null);
+        var c = ConcernOf(args ?? []);
         if (Environment.GetEnvironmentVariable("OML_AUTHOR") is not { Length: > 0 } && v.Get("author") is { Length: > 0 } author)
             Environment.SetEnvironmentVariable("OML_AUTHOR", author);
         // Core reads it in FlowLayout.Apply: "keep" leaves flows that existed before the apply as they are.
@@ -461,16 +478,17 @@ static class ProjectConfig
             Environment.SetEnvironmentVariable("OML_FLOW_LAYOUT", "keep");
         // Core reads them in Apply: deletes of existing elements and data-risk changes save without --user-approved. Always
         // from the profile, never from the caller's environment.
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DELETES", v.On("autoApprove.deletes") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DATA", v.On("autoApprove.dataDeletion") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DELETES", c.AllOn("autoApprove.deletes") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DATA", c.AllOn("autoApprove.dataDeletion") ? "1" : null);
         // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as install does).
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL", InPlace(v) ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL", c.AllOn("autoApprove.install") && c.AllOn("commands.install") ? "1" : null);
         // Core and lifetime read them in ProfileSteps: the next step of a command says what this project wants for publish,
         // references and LifeTime (run without asking, ask, or the user's step when the command is off).
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", v.On("autoApprove.publish") && v.On("commands.publish") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", v.On("autoApprove.references") && v.On("commands.references") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DEPLOY", v.On("autoApprove.deploy") && v.On("commands.lifetime") ? "1" : null);
-        var off = new[] { "install", "publish", "references", "lifetime" }.Where(c => !v.On("commands." + c)).ToList();
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
+        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DEPLOY", c.AllOn("autoApprove.deploy") && c.AllOn("commands.lifetime") ? "1" : null);
+        // studio: Core asks oml studio inside Service Studio itself (apply --studio, the JavaScript check), so the switch reaches it here too.
+        var off = new[] { "install", "publish", "references", "lifetime", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
         Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off.Count > 0 ? string.Join(",", off) : null);
         if (Environment.GetEnvironmentVariable("OML_STUDIO_URL") is { Length: > 0 } || Environment.GetEnvironmentVariable("OML_STUDIO_PORT") is { Length: > 0 }) return;
         if (v.Get("outsystems.mcpServer") is not { Length: > 0 } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
@@ -492,6 +510,7 @@ static class ProjectConfig
         var name = CliUsage.NewName(args[0]);
         if (name == "review" && args.Contains("--server")) return ("commands.server", "oml review --server");
         if (name is "check" or "architecture" && args.Contains("--team")) return ("commands.lifetime", $"oml {name} --team");
+        if (name == "watch") return ("commands.studio", "oml watch");   // downloads through oml studio, as studio pull does
         var command = Commands.FirstOrDefault(c => c.Command == "oml " + name);
         return command.Key is null ? null : command;
     }
@@ -499,21 +518,106 @@ static class ProjectConfig
     // The one gate of commands.*. Every route asks it (the launcher's dispatch, which oml mcp, oml code, the menu and
     // a warm worker's sender go through; Core's Cli.Run, which oml batch steps and the dashboard reach; the entries of
     // oml server, lifetime, migrate and review --server), so a route nobody listed is still refused. --no-profile never
-    // passes it; --help only prints the usage. Only the user turns a command on (TurnOnRefusal).
-    internal static GateRefusal? Gate(string[] args, string? start = null)
+    // passes it, and neither does --help: only the launcher lets a line by that just prints its usage (Adjust, with
+    // CommandTable.OnlyHelp, the predicate the launcher and Core print the usage by). Only the user turns a command on (TurnOnRefusal).
+    // It fails closed: every project the line could concern is checked (Concern), and the first that has the switch off,
+    // or a profile that cannot be read, refuses the line.
+    internal static GateRefusal? Gate(string[] args, string? start = null) =>
+        GateOf(args) is { } gate && ConcernOf(args, start).Off(gate.Key) is { } v ? GateIn(gate, args, v) : null;
+
+    // The refusal by one project's profile, which has the switch off or cannot be read.
+    static GateRefusal GateIn((string Key, string Command) gate, string[] args, Values v)
     {
-        if (GateOf(args) is not { } gate || args.Contains("--help") || args.Contains("-h")) return null;
-        var v = Load(start);
-        if (v.File is null) return null;
         // A profile that cannot be read cannot say the command is on, so it does not run (breaking the file is no way past a gate).
         if (v.Error is not null)
             return new GateRefusal($"The project profile {v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
                 "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio, LifeTime or the environment's own pages. An agent must not change this file.");
-        if (v.On(gate.Key)) return null;
         var instead = gate.Key == "commands.server" && v.On("commands.studio") ? StudioInstead(args) : null;
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
             (instead is null ? "" : $"The same through oml studio inside Service Studio (Service Studio's own sign-in, no server login): {instead}. ")
             + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
+    }
+
+    // The folder this oml process was started in (Program.Main sets it; a warm worker leaves it null, as it runs in the
+    // caller's folder). A server (the dashboard, oml mcp) that is handed another folder still answers to
+    // the project it was started in, so that one is concerned too.
+    internal static string? StartedIn;
+
+    // Every folder whose project a line could concern; Load looks upwards from each. The folder the caller names (start),
+    // the current folder and the one oml was started in (StartedIn); every --dir value in any form (--dir <v>, --dir=<v>,
+    // a value that is empty or starts with -- included, past a literal --: a command's parser may read any of them, and
+    // checking one more project only adds refusals). An empty value is the current folder.
+    internal static List<string?> GateFolders(string[] args, string? start = null)
+    {
+        var folders = new List<string?> { start, null, StartedIn };
+        foreach (var dir in DirValues(args))
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            folders.Add(dir);
+            if (dir.Trim('"') is var bare && bare != dir && bare.Trim().Length > 0) folders.Add(bare);
+        }
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return folders.Where(f => seen.Add(Full(f))).ToList();
+
+        static string Full(string? f)
+        {
+            try { return Path.GetFullPath(string.IsNullOrWhiteSpace(f) ? Environment.CurrentDirectory : f).TrimEnd('\\', '/'); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException) { return "?" + f; }
+        }
+    }
+
+    // Every --dir value of a line (command first), in order, as typed: --dir <next word, whatever it is> or --dir=<value>.
+    static List<string> DirValues(string[] args)
+    {
+        var dirs = new List<string>();
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--dir" && i + 1 < args.Length) dirs.Add(args[i + 1]);
+            else if (args[i].StartsWith("--dir=")) dirs.Add(args[i][6..]);
+        }
+        return dirs;
+    }
+
+    // ---------------------------------------------------------------- the one reader of switches for a decision
+    // Written once, applied everywhere: every decision oml takes from a profile (a command may run, a check or a size or a
+    // theme is refused, a step runs without asking, a hook refuses, the warm workers or the code daemon run, oml code's
+    // policy) reads it through a Concern: the profiles of every project the line could concern (GateFolders), fail closed.
+    // A switch that lets something happen (commands.*, autoApprove.*, checks.*, performance.warm, ...) counts only when
+    // every one of them has it on (AllOn); a guard (hooks.*, code.requireTerminal) counts when any has it on (AnyOn); a
+    // list (ui.targets, ui.themes) offers only what all of them support (Common). A profile that cannot be read lets
+    // nothing through and guards everything. A folder with no profile has the defaults, and no commands.* off (Gate).
+    // Nothing outside this file reads a switch itself: tests/gate-check.ps1 greps src and fails on one.
+    internal sealed class Concern
+    {
+        readonly List<Values> all;
+        internal Concern(List<Values> all) => this.all = all;
+
+        static bool OnIn(Values v, string key) => v.File is null && key.StartsWith("commands.", StringComparison.OrdinalIgnoreCase) || v.On(key);
+
+        // The project that keeps a switch from letting the line through: the first with it off or a profile that cannot be
+        // read; null when every concerned project has it on.
+        internal Values? Off(string key) => all.FirstOrDefault(v => v.Error is not null || !OnIn(v, key));
+        internal bool AllOn(string key) => Off(key) is null;
+        // A guard: on when any concerned project has it on, or a profile that cannot be read.
+        internal bool AnyOn(string key) => all.Any(v => v.Error is not null || OnIn(v, key));
+        // The hook's external browser guard: a project that has the agent's browser and the guard on (or cannot be read).
+        internal bool GuardsExternalBrowser => all.Any(v => v.Error is not null || v.Get("browser") == "agent" && v.On("hooks.externalBrowser"));
+        // The project that does not support this item of a list setting (or cannot be read); null when all do.
+        internal Values? NotSupporting(string key, string item) => all.FirstOrDefault(v => v.Error is not null || !v.List(key).Contains(item));
+        // The items of a list setting every concerned project supports, in the setting's order; none when a profile cannot be read.
+        internal string[] Common(string key) => Find(key)!.Choices!.Where(item => NotSupporting(key, item) is null).ToArray();
+        // The smallest value of a number setting among the concerned projects (how many warm workers, how long they idle).
+        internal int Least(string key) => all.Min(v => int.TryParse(v.Get(key), out var n) ? n : int.Parse(Find(key)!.Default));
+        // The values of the first concerned folder (the one named, else the current one), for what decides nothing: the
+        // limits of oml code, the model ids of agent files.
+        internal Values First => all[0];
+    }
+
+    // The concern of a line (command first; [] for none) and a folder it names (null: the current folder).
+    internal static Concern ConcernOf(string[] args, string? start = null)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return new Concern(GateFolders(args, start).Select(Load).Where(v => seen.Add(v.File ?? "")).ToList());
     }
 
     // The oml studio command that reads what this oml server (or review --server) command reads, through oml studio.
@@ -541,9 +645,9 @@ static class ProjectConfig
     static object GateOutput(GateRefusal r) => new { error = r.Error, setting = r.Setting, next = r.Next };
 
     // The gate at a command's own entry: prints the refusal and returns 2, or null when the command may run.
-    internal static int? Refuse(string[] args)
+    internal static int? Refuse(string[] args, string? start = null)
     {
-        if (Gate(args) is not { } refusal) return null;
+        if (Gate(args, start) is not { } refusal) return null;
         TerminalOutput.PrintObject(GateOutput(refusal));
         return 2;
     }
@@ -558,22 +662,28 @@ static class ProjectConfig
     internal static (string[] Args, object? Refusal) Adjust(string[] args)
     {
         if (args.Length == 0) return (args, null);
-        if (Gate(args) is { } gated) return (args, GateOutput(gated));
+        // A line the launcher's route only prints the usage for runs nothing, so the gate lets it by (CommandTable.OnlyHelp).
+        if (!CommandTable.OnlyHelp(args) && Gate(args) is { } gated) return (args, GateOutput(gated));
         if (args[0] is not ("browser" or "qa") && args is not ["test", "scenarios", ..]) return (args, null);
         if (args.Contains("--no-profile")) return (args.Where(a => a != "--no-profile").ToArray(), null);
-        if (args.Contains("--help") || args.Contains("-h")) return (args, null);
-        var v = Load(null);
-        if (v.File is null || v.Error is not null) return (args, null);
+        if (CommandTable.OnlyHelp(args)) return (args, null);
+        // Fail closed, as the gate: every project the line could concern (Concern), and a profile that cannot be read refuses.
+        var c = ConcernOf(args);
+        var command = args[0] == "test" ? "test scenarios" : args[0];
+        static string Unreadable(Values v, string what) =>
+            $"The project profile {v.File} cannot be read, so {what}: oml cannot tell what the project allows. {v.Error!.Replace("; the defaults apply.", ".")} Ask the user to fix the file (oml config show names the problem), or add --no-profile when the user asked for this in this task.";
         // Only the commands that do the check: browser start, stop and the bare browser only manage the browser session.
         var check = args[0] == "test" ? "checks.testScenarios" : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "checks.browser" : null;
-        if (check is not null && !v.On(check))
-            return (args, new { error = $"{check} is off for this project ({v.File}), so oml {(args[0] == "test" ? "test scenarios" : args[0])} is not run. Turn it on with oml config set {check} on, or add --no-profile to run it once when the user asked for it in this task." });
-        string[] targets = v.List("ui.targets"), themes = v.List("ui.themes");
+        if (check is not null && c.Off(check) is { } off)
+            return (args, new { error = off.Error is not null ? Unreadable(off, $"oml {command} is not run")
+                : $"{check} is off for this project ({off.File}), so oml {command} is not run. Turn it on with oml config set {check} on, or add --no-profile to run it once when the user asked for it in this task." });
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        if (Value("--width") is { } w && int.TryParse(w, out var width) && !targets.Contains(SizeOf(width)))
-            return (args, new { error = $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", targets)} (ui.targets in {v.File}). Leave it out, or add --no-profile when the user asked for this size in this task." });
-        if (Value("--theme") is { } theme && theme is "light" or "dark" && !themes.Contains(theme))
-            return (args, new { error = $"--theme {theme}: this project supports only the {string.Join(", ", themes)} theme (ui.themes in {v.File}). Leave it out, or add --no-profile when the user asked for this theme in this task." });
+        if (Value("--width") is { } w && int.TryParse(w, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
+            return (args, new { error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
+                : $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", narrow.List("ui.targets"))} (ui.targets in {narrow.File ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this size in this task." });
+        if (Value("--theme") is { } theme && theme is "light" or "dark" && c.NotSupporting("ui.themes", theme) is { } plain)
+            return (args, new { error = plain.Error is not null ? Unreadable(plain, $"--theme {theme} is not used")
+                : $"--theme {theme}: this project supports only the {string.Join(", ", plain.List("ui.themes"))} theme (ui.themes in {plain.File ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this theme in this task." });
         return (args, null);
     }
 
@@ -745,6 +855,8 @@ static class ProjectConfig
         var current = Load(root);
         if (current.Error is not null) return (current.Error, "Fix or remove the file first. Nothing was changed.", value, null);
         if (TurnOnRefusal(current, [(setting.Key, value)]) is { } refused) return (refused, $"{setting.Key}: {setting.About}", value, null);
+        if (setting.Key.StartsWith("agents.models.", StringComparison.Ordinal) && !fromDashboard && !PersonAtTerminal())
+            return ($"{setting.Key} names the model of the agent files, and only the user sets it: at their own terminal (oml config set {setting.Key} \"<id>\") or in the Settings page of a dashboard they started themselves. An agent must not change this setting. Nothing was changed.", setting.About, value, null);
         current.Put(setting.Key, value);
         Save(root, current);
         return (null, null, value, current);

@@ -88,7 +88,7 @@ public static partial class Cli
         return problems.ToJsonString();
     }
 
-    static int New(string outPath, string? name, string? kind)
+    internal static int New(string outPath, string? name, string? kind)
     {
         outPath = Path.GetFullPath(outPath);
         if (File.Exists(outPath)) throw new CliError($"Output already exists: {outPath}. Use a new output path, or delete that file first.", 2);

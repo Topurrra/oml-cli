@@ -1,0 +1,18 @@
+{
+  "entities": [{ "name": "AjaxItem", "attributes": [{ "name": "Name", "length": 100 }] }],
+  "screens": [
+    { "name": "AjaxItems", "locals": [{ "name": "Count", "type": "Integer" }],
+      "preparation": [
+        { "kind": "aggregate", "name": "GetItems", "sources": ["AjaxItem"], "maxRecords": 50, "next": "End" }
+      ],
+      "actions": [{ "name": "Again", "flow": [
+        { "kind": "assign", "name": "Recounted", "assign": { "Count": "Count + 1" }, "next": "RefreshItems" },
+        { "kind": "refreshData", "name": "RefreshItems", "dataSource": "GetItems", "next": "AjaxRefresh1" },
+        { "kind": "ajaxRefresh", "name": "AjaxRefresh1", "widget": "Panel", "next": "AjaxRefresh2" },
+        { "kind": "ajaxRefresh", "name": "AjaxRefresh2", "widget": "Counter", "animationEffect": "Highlight", "next": "End" }] }],
+      "widgets": [
+        { "type": "Container", "name": "Panel", "children": [{ "type": "Expression", "value": "GetItems.Count" }] },
+        { "type": "Container", "name": "Counter", "children": [{ "type": "Expression", "value": "Count" }] },
+        { "type": "Button", "onClick": "Again", "children": [{ "type": "Text", "text": "Go" }] }] }
+  ]
+}

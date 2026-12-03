@@ -21,7 +21,7 @@ internal static class Tools
     /// <summary>What a tool acting on an open module says of the module, as Service Studio's own server says of eSpaceName.</summary>
     private const string OpenModuleForms = "its tabId, key or name, as Service Studio's listOpenModules gives them; when several open tabs match a name or key, pass the tabId.";
 
-    private static readonly Parameter Limit = new("limit", "integer", "How many items to return at most (default 200, up to 2000). Results say the total and whether some were left out.");
+    private static readonly Parameter Limit = new("limit", "integer", "How many items to return at most (1 to 2000). Without it a list returns every item; with it, the result says the total and how many were left out.");
 
     private static readonly Parameter Details = new("details", "boolean", "Also return descriptions and keys (longer results).");
 
@@ -120,6 +120,20 @@ internal static class Tools
             "An application's dependencies on other applications.",
             [Host, new("application", "string", "The application's name.", Required: true), Refresh],
             a => Studio.GetApplicationDependencies(Text(a, "host"), Required(a, "application"), Flag(a, "refresh"))),
+        new("getApplicationApi",
+            "What an application exposes and consumes, with its live address, as the server describes them (the calls Service Studio's own application pages make): " +
+            "Url (the deployed application's address), Details (kind, description, forge base version, revision, its modules with version and last upload), " +
+            "Exposes (the public elements of each of its modules, whole, with kind, producer and signature hash, and the API and content hashes) and " +
+            "Consumes (the APIs of the other applications it uses, in the same shape). A part the server did not answer is named under Problems with its reason; " +
+            "the other parts are still returned. Read only.",
+            [Host, new("application", "string", "The application's name.", Required: true), Refresh],
+            a => Studio.GetApplicationApi(Text(a, "host"), Required(a, "application"), Flag(a, "refresh"))),
+        new("listChanges",
+            "What was published in the environment since a date, newest first: module, application, version, who uploaded it, when and the commit message, as the " +
+            "server lists commits (ListCommits). Where the server does not answer that, each module's latest upload from the module list stands in, and Source says so. " +
+            "DeveloperOperations lists the developer and module of the operations Service Studio reports since that date. Team data: it stays on this machine. Read only.",
+            [Host, new("since", "string", "Only changes from this date on, such as 2026-12-01 or 2026-12-01T08:00 (the environment's time).", Required: true), Limit, Refresh],
+            a => Studio.ListChanges(Text(a, "host"), Required(a, "since"), Number(a, "limit"), Flag(a, "refresh"))),
         new("listReferenceable",
             "The producers a module can reference (Manage Dependencies' list): name, kind, runtime kind and signature hash.",
             [Host, Module, new("filter", "string", "Case-insensitive part of the producer name."), Details, Limit, Refresh],
@@ -316,6 +330,33 @@ internal static class Tools
                 new("dryRun", "boolean", "Say what would move and change nothing.")],
             a => Studio.LayoutFlows(Text(a, "host"), Required(a, "module"), Text(a, "flows"), Flag(a, "dryRun")),
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Flag(a, "dryRun") ? [] : [Text(a, "module")], [])),
+        new("getFlowLayout",
+            "Where every node and comment note of a module's logic flows sits in Service Studio, as the open module holds it (read only, nothing is changed): " +
+            "per flow, each node with its Index, Kind, Name, X and Y (the top-left corner of its icon, in the model's units) and Targets (the Index of each node " +
+            "it leads to, in branch order, null for a branch that leads nowhere), and each comment with its X and Y (its top-left corner), Text and LinksTo. " +
+            "The model holds no width or height, so Width and Height are null; a note's EstimatedWidth and EstimatedHeight come from its text, the way layoutFlows " +
+            "places notes. It is what layoutFlows with dryRun compares against, whole: every flow and every node is returned.",
+            [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
+                new("flows", "string", "Flows to read, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow.")],
+            a => Studio.GetFlowLayout(Text(a, "host"), Required(a, "module"), Text(a, "flows"))),
+        new("getTrueChange",
+            "Service Studio's own TrueChange (Verify) messages of a module open in Service Studio, every one, as its TrueChange tab lists them: " +
+            "Id (the message id), Type (Error, Warning…), IsError, Hidden (a warning someone hid), Message, Detail, ExtraInfo, HelpRef (Studio's help " +
+            "topic number), HelpUrl, and the element it points to: ElementKey (its GlobalKey, as oml reports keys), Element (name), ElementKind, Path " +
+            "(names from the module down), Properties (the properties it is about), Parameters, and Start and Length in an expression. By default Service " +
+            "Studio brings its verify caches up to date first (ESpace.Verify, what the TrueChange tab does; the module is not changed); cachedOnly reads " +
+            "them as they are. keys keeps the messages on those elements or inside them, and says which keys the open module lacks (then the open copy " +
+            "is not the version the keys come from). Read only.",
+            [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
+                new("keys", "string", "Element keys (GlobalKey texts, as oml apply and describe report them), comma-separated: only messages on these elements or inside them."),
+                new("cachedOnly", "boolean", "Read the verify caches as they are, without bringing them up to date.")],
+            a => Studio.GetTrueChange(Text(a, "host"), Required(a, "module"), Text(a, "keys"), Flag(a, "cachedOnly"))),
+        new("checkJavaScript",
+            "Checks JavaScript (and JSON) texts with Service Studio's own checker, the one its JavaScript and JSON editors use (JavaScriptValidator, " +
+            "JsonValidator: Studio's node process). Each result: Index, Kind, Valid, and for an invalid text the Line, Column and Error the checker reports. " +
+            "Nothing runs: the texts are only parsed. Read only.",
+            [new("items", "array", "The texts, in order: each a JavaScript text, or {\"code\": \"...\", \"json\": true} for JSON.", Required: true)],
+            a => Studio.CheckJavaScript(a["items"] as JsonArray ?? throw new ArgumentException("items must be an array of texts."))),
     ];
 
     public static JsonArray Definitions() => new(All.Select(t => (JsonNode?)new JsonObject

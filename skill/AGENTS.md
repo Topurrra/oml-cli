@@ -41,6 +41,10 @@ For every change task, follow the Standard loop in `skill/SKILL.md` (steps 0 to 
 
 Modules are `.oml` files. An `.oap` is an application package that holds several modules; no module command reads it. Extract it once, `oml app extract modules/<App>.oap modules/<App>`, and work on the `.oml` files in that folder (`oml create --in <App>.oap` already did it).
 
+## Memory and sessions
+
+End each task with `oml memory add "<what, staged path, what is left>" --kind log --tags task`. A new session may be given the ContinuePrompt (the `prompts/` folder of the oml release, not part of this project) and rebuilds the picture from that record. Never put a credential, token or connection string in a record.
+
 ## Without a spec
 
 - See a whole project in one call: `oml map brief` (entry points, screens and their actions, who writes and reads each entity, names in several modules, the commands to run next).

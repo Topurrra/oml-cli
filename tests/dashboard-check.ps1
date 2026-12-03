@@ -59,6 +59,8 @@ function Token-State { @(Get-ChildItem $tokenFolder -Filter 'studio-token-*' -Er
 $tokensBefore = Token-State
 # doctor sends an MCP initialize; a closed port keeps it away from a real Service Studio.
 $studioPort = $env:OML_STUDIO_PORT; $env:OML_STUDIO_PORT = '9'
+# oml studio's record of the last Service Studio it checked: none, so the doctor line for it stays out and the page says so.
+$canarySaved = $env:OML_STUDIO_CANARY; $env:OML_STUDIO_CANARY = Join-Path $Tmp "dash-$id-no-canary.json"
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
 # Platform server page: a check history in its own cache (OML_SERVER_CACHE), three runs over one application, the
 # last with a report. The page reads it with no login. The server variables point at a closed port, so no endpoint
@@ -160,6 +162,9 @@ try {
     # Home must not reach Service Studio on every load: the result is kept for the run until "Check again" (fresh=1).
     Require ($doctor.run -ge 1 -and (Api 'doctor').run -eq $doctor.run) 'doctor must answer from the kept result'
     Require ((Api 'doctor?fresh=1').run -gt $doctor.run) 'doctor?fresh=1 must run doctor again'
+    # The Home page's Service Studio update card reads oml's own record (no call to Service Studio): none yet here.
+    $canary = Api 'studio/canary'
+    Require ($canary.code -eq 0 -and $canary.output.checked -eq $false -and $canary.cli -eq 'oml studio status' -and $canary.output.next -match 'oml studio status') 'studio/canary endpoint with no record'
     $queue = Api 'queue'
     Require ($null -ne $queue.waiting -and $queue.PSObject.Properties.Name -contains 'running') "queue endpoint: $($queue | ConvertTo-Json -Compress)"
     $inspect = Api 'inspect' @{ path = $module }
@@ -594,9 +599,9 @@ try {
         $m = [uri]::EscapeDataString($module)
         $targets = @(@{ page = 'home'; hash = '#/home' }, @{ page = 'explorer'; hash = "#/explorer?module=$m" }, @{ page = 'tools'; hash = '#/tools?tool=images'; expect = 'Fonts to WOFF2' },
             @{ page = 'dif'; hash = "#/dif?file=$([uri]::EscapeDataString($difFile))&selftest=1"; expect = 'ShowCard' },
-            @{ page = 'modules'; hash = '#/modules'; expect = 'Platform server' }, @{ page = 'prompt'; hash = '#/prompt?selftest=1' }, @{ page = 'architecture'; hash = '#/architecture' }, @{ page = 'lifetime'; hash = '#/lifetime' },
+            @{ page = 'modules'; hash = '#/modules'; expect = 'Platform server' }, @{ page = 'prompt'; hash = '#/prompt?selftest=1' }, @{ page = 'architecture'; hash = '#/architecture' }, @{ page = 'impact'; hash = '#/impact' }, @{ page = 'lifetime'; hash = '#/lifetime' },
             @{ page = 'server'; hash = '#/server'; expect = 'OrdersCore' }) +
-            @('agents', 'recipes', 'activity', 'learned' | ForEach-Object { @{ page = $_; hash = "#/$_"; themes = @('light') } }) +
+            @('agents', 'recipes', 'activity', 'learned', 'watch', 'afk' | ForEach-Object { @{ page = $_; hash = "#/$_"; themes = @('light') } }) +
             @(@{ page = 'config'; hash = '#/config'; themes = @('light'); expect = 'Checks agents run' }) +
             # An old address of a removed page opens where the thing is now.
             @(@{ page = 'tools'; hash = '#/assets'; themes = @('light'); expect = 'Fonts to WOFF2'; shot = 'assets-moved' })
@@ -645,6 +650,9 @@ try {
             $_.Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim("'") } } | Where-Object { $_ })
         $actualNav = @([regex]::Matches((Get-Content (Join-Path $Tmp 'dashboard-home-light.html') -Raw), '<a class="nav-link"[^>]*data-id="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
         Require (($expectedNav -join ',') -eq ($actualNav -join ',')) "nav.js order differs from the sidebar on screen: expected [$($expectedNav -join ', ')] got [$($actualNav -join ', ')]"
+        # Every sidebar page has an icon: the sidebar draws icon(id) from core/dom.js ICONS.
+        $domJs = Get-Content (Join-Path $web 'core/dom.js') -Raw
+        foreach ($navId in $expectedNav) { Require ($domJs -match "(?m)^\s+$navId\s*:\s*'") "sidebar page '$navId' has no icon in core/dom.js ICONS" }
         # Recipe gallery: the two agent prompt templates replace the per-recipe "Copy prompt".
         $recipesDom = Get-Content (Join-Path $Tmp 'dashboard-recipes-light.html') -Raw
         Require ($recipesDom -match '\[oml\] Small task' -and $recipesDom -match '\[oml\] Architect task') 'Recipe gallery: the prompt templates are missing'
@@ -674,7 +682,7 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort
+    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {

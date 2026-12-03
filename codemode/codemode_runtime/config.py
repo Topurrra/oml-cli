@@ -25,7 +25,7 @@ from .errors import ConfigError
 from .policy import Policy, policy_from_dict
 from .textio import read_text
 
-TOP_KEYS = {"connectors", "policy", "approval", "limits", "executor", "llm", "agent", "helpers", "retention", "work_dir", "guidance"}
+TOP_KEYS = {"connectors", "policy", "approval", "limits", "executor", "llm", "agent", "helpers", "retention", "work_dir", "guidance", "mcp", "compact_results"}
 
 # Where agents are told to write their program files, unless the project
 # names another folder. The instructions name it and init keeps it out of
@@ -55,18 +55,18 @@ DEFAULT_LIMITS: Dict[str, float] = {
     "startup_timeout_s": 20,  # executor start, connector start
     "max_calls": 200,  # tool calls per execution
     "max_value_bytes": 1_000_000,  # one argument object, tool result or step value
-    "max_result_chars": 24_000,  # result text returned to the caller
+    "max_result_chars": 24_000,  # result text returned to the caller; 0 = no limit, -1 = cut everything
     "max_log_chars": 8_000,  # log text returned to the caller
     "max_state_bytes": 1_000_000,  # one session's state
     "catalog_cache_s": 300,  # how long a server's tool list is trusted from disk; 0 turns the cache off
     "max_guidance_chars": 4000,  # the project's own text in the tool description and the instructions
 }
-_MAY_BE_ZERO = {"catalog_cache_s"}
+_MAY_BE_ZERO = {"catalog_cache_s", "max_result_chars"}
 
 # Names the sandbox defines. A connector with one of these names would be
 # unreachable or would shadow the API.
 RESERVED_NAMES = {
-    "tools", "call", "parallel", "search", "describe", "state", "step", "run",
+    "tools", "call", "parallel", "search", "describe", "catalog", "state", "step", "run",
     "snippets", "args", "ToolError",
 }
 
@@ -88,8 +88,9 @@ CONNECTOR_KEYS = {
     # An HTTP API, from its OpenAPI document: one tool per operation.
     "openapi": COMMON_CONNECTOR_KEYS | {"spec", "base_url", "headers", "query", "secrets"},
 }
-EXECUTOR_KEYS = {"command", "env_passthrough"}
+EXECUTOR_KEYS = {"command", "env_passthrough", "warm_pool_size"}
 LLM_KEYS = {"base_url", "model", "api_key", "max_turns", "timeout_s"}
+MCP_KEYS = {"expose_direct"}
 
 DEMO_CONFIG: Dict[str, Any] = {
     "connectors": {"demo": {"type": "demo"}},
@@ -162,7 +163,10 @@ class Config:
     call_timeouts: List[Tuple[str, float]] = field(default_factory=list)
     executor_command: Optional[List[str]] = None
     executor_env_passthrough: List[str] = field(default_factory=list)
+    executor_warm_pool_size: int = 1
     llm: Dict[str, Any] = field(default_factory=dict)
+    mcp_expose_direct: List[str] = field(default_factory=list)
+    compact_results: bool = False
     agent: Optional[str] = None
     source: str = "built-in demo config"
     path: Optional[Path] = None  # the file this came from; None for the built-in config
@@ -230,8 +234,11 @@ class Config:
             "executor": {
                 "command": self.executor_command,
                 "env_passthrough": self.executor_env_passthrough,
+                "warm_pool_size": self.executor_warm_pool_size,
             },
             "llm": llm,
+            "mcp": {"expose_direct": list(self.mcp_expose_direct)},
+            "compact_results": self.compact_results,
             "agent": self.agent,
             "helpers": str(self.helpers_dir) if self.helpers_dir is not None else None,
             "work_dir": self.work_dir,
@@ -395,6 +402,14 @@ def _limits(raw: Any) -> "tuple[Dict[str, float], List[Tuple[str, float]]]":
                     raise ConfigError("limits.call_timeouts[%r] must be a positive number of seconds, got %r" % (pattern, seconds))
                 timeouts.append((pattern, float(seconds)))
             continue
+        if key == "max_result_chars":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < -1:
+                raise ConfigError(
+                    "limits.max_result_chars must be a positive number, 0 (no limit), or -1 (cut everything); got %r"
+                    % (value,)
+                )
+            limits[key] = value
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (value == 0 and key not in _MAY_BE_ZERO):
             raise ConfigError("limits.%s must be a positive number, got %r" % (key, value))
         limits[key] = value
@@ -443,9 +458,9 @@ def _retention(raw: Any) -> Dict[str, float]:
     return retention
 
 
-def _executor(raw: Any) -> "tuple[Optional[List[str]], List[str]]":
+def _executor(raw: Any) -> "tuple[Optional[List[str]], List[str], int]":
     if raw is None:
-        return None, []
+        return None, [], 1
     if not isinstance(raw, dict):
         raise ConfigError("executor must be an object")
     _check_keys("executor", raw, EXECUTOR_KEYS)
@@ -462,7 +477,10 @@ def _executor(raw: Any) -> "tuple[Optional[List[str]], List[str]]":
     passthrough = raw.get("env_passthrough", [])
     if not isinstance(passthrough, list) or not all(isinstance(v, str) for v in passthrough):
         raise ConfigError("executor.env_passthrough must be a list of variable names")
-    return command, list(passthrough)
+    warm_pool_size = raw.get("warm_pool_size", 1)
+    if isinstance(warm_pool_size, bool) or not isinstance(warm_pool_size, int) or not 1 <= warm_pool_size <= 8:
+        raise ConfigError("executor.warm_pool_size must be a whole number from 1 to 8; got %r" % (warm_pool_size,))
+    return command, list(passthrough), warm_pool_size
 
 
 def _llm(raw: Any, env: Mapping[str, str]) -> Dict[str, Any]:
@@ -492,12 +510,35 @@ def _llm(raw: Any, env: Mapping[str, str]) -> Dict[str, Any]:
     return llm
 
 
+def _mcp(raw: Any) -> List[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, dict):
+        raise ConfigError("mcp must be an object", hint='Example: {"mcp": {"expose_direct": ["demo.list_notes"]}}')
+    _check_keys("mcp", raw, MCP_KEYS)
+    direct = raw.get("expose_direct")
+    if direct is None:
+        return []
+    if not isinstance(direct, list) or not all(isinstance(v, str) and v for v in direct):
+        raise ConfigError(
+            "mcp.expose_direct must be a list of tool paths or globs",
+            hint='Example: {"expose_direct": ["demo.list_notes"]}',
+        )
+    for item in direct:
+        if item in ("execute", "approve"):
+            raise ConfigError("mcp.expose_direct cannot expose %r" % item)
+    return list(direct)
+
+
 def config_from_dict(raw: Any, source: str, env: Optional[Mapping[str, str]] = None) -> Config:
     env = os.environ if env is None else env
     if not isinstance(raw, dict):
         raise ConfigError("%s: the config must be a JSON object" % source)
     _check_keys("the config", raw, TOP_KEYS)
-    command, passthrough = _executor(raw.get("executor"))
+    command, passthrough, warm_pool_size = _executor(raw.get("executor"))
+    compact_results = raw.get("compact_results", False)
+    if not isinstance(compact_results, bool):
+        raise ConfigError("compact_results must be true or false, got %r" % (compact_results,))
     agent = raw.get("agent")
     if agent is not None and not isinstance(agent, str):
         raise ConfigError("agent must be a string")
@@ -539,7 +580,10 @@ def config_from_dict(raw: Any, source: str, env: Optional[Mapping[str, str]] = N
         approval=approval,
         executor_command=command,
         executor_env_passthrough=passthrough,
+        executor_warm_pool_size=warm_pool_size,
         llm=_llm(raw.get("llm"), env),
+        mcp_expose_direct=_mcp(raw.get("mcp")),
+        compact_results=compact_results,
         agent=agent,
         source=source,
     )

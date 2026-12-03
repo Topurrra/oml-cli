@@ -44,7 +44,6 @@ record ApplyOptions(List<string> Describe, bool DescribeCreated, bool UserApprov
 
 static class Apply
 {
-    const int DescribeCreatedCap = 10;
     static readonly string[] DescribableKinds = ["entity", "structure", "static entity", "serverAction", "serviceAction", "clientAction", "screen", "block"];
     static readonly string[] PartKinds = ["aggregate", "dataAction", "screenAction"];
 
@@ -196,25 +195,23 @@ static class Apply
         public HashSet<int> Edits { get; } = edits;
     }
 
-    // Describes the named elements, then the created ones (capped), of the saved module.
-    static (Dictionary<string, object>? described, object[]? errors, int? more) DescribeResults(IESpace saved, ApplyOptions? options, List<string> created)
+    // Describes the named elements, then every created one, of the saved module.
+    static (Dictionary<string, object>? described, object[]? errors) DescribeResults(IESpace saved, ApplyOptions? options, List<string> created)
     {
-        if (options is null) return (null, null, null);
+        if (options is null) return (null, null);
         var names = options.Describe.Distinct().ToList();
-        int? more = null;
         if (options.DescribeCreated)
         {
             // A part added to an existing screen or block ("aggregate Home/GetMore") is described through its owner.
             var all = created.Select(c => DescribableKinds.FirstOrDefault(k => c.StartsWith(k + " ")) is { } k ? c[(k.Length + 1)..]
                     : PartKinds.FirstOrDefault(k => c.StartsWith(k + " ")) is { } part ? c[(part.Length + 1)..].Split('/')[0] : null)
                 .OfType<string>().Except(names).Distinct().ToList();
-            names.AddRange(all.Take(DescribeCreatedCap));
-            if (all.Count > DescribeCreatedCap) more = all.Count - DescribeCreatedCap;
+            names.AddRange(all);
         }
-        if (names.Count == 0) return (null, null, null);
+        if (names.Count == 0) return (null, null);
         var results = Describe.Many(saved, names, 0, [], collectErrors: true);
         var described = names.Zip(results).Where(x => x.Second is not Describe.DescribeError).ToDictionary(x => x.First, x => x.Second);
-        return (described, results.OfType<Describe.DescribeError>().Cast<object>().ToArray(), more);
+        return (described, results.OfType<Describe.DescribeError>().Cast<object>().ToArray());
     }
 
     static bool UsesModelOps(Spec spec) => spec.Edits?.Any(e => e.ValueKind == System.Text.Json.JsonValueKind.Object
@@ -534,7 +531,7 @@ static class Apply
                 next = "Nothing was changed: these errors show only after the module is saved and opened again. Fix the spec and apply again." });
         var backup = inPlace ? Cli.WriteWithBackup(source, bytes!, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes!))) : null;
         if (inPlace) Model.Share(source, bytes!, reopened); // the next command of a batch reads the changed module without loading it again
-        var (described, describeErrors, describeMore) = Timings.Measure("describe", () => DescribeResults(reopened, options, created));
+        var (described, describeErrors) = Timings.Measure("describe", () => DescribeResults(reopened, options, created));
         return (reopenNew.Length == 0 ? 0 : 1, new
         {
             saved = true,
@@ -558,7 +555,6 @@ static class Apply
             newWarnings = Model.Grouped(newWarnings).Concat(Notices(notices)).ToArray(),
             describe = described,
             describeErrors,
-            describeCreatedMore = describeMore,
             next = (inPlace ? $"The module is changed; it was backed up to {Arg(backup!)}. oml review {Arg(backup!)} {Arg(source)} --md <new .md> shows the change."
                               + (ProfileSteps.Publish(Arg(source)) is { } publish ? " " + publish : "")
                             : $"Run oml review {Arg(source)} {Arg(output)} --md <new .md> and show it; " + ProfileSteps.Install($"oml install {Arg(output)} {Arg(source)}"))

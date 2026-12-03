@@ -27,7 +27,7 @@ Read one with `oml doc <name>` (or `skill/frontend/<name>/SKILL.md`). A linked f
 | `break` | Stress tests one block with worst-case content, injected into the DEV page with `oml browser try` |
 | `state-machine` | Shows every state of one block on a test screen with mock data and a switcher |
 | `variant` | Previews three variants of one piece in the DEV page with a picker, then builds the chosen one |
-| `afk` | Improves the app while the user is away: staged copies and review files, never an install or publish |
+| `afk` | Run at the end of a session: improves the app as staged copies with review files and a report (`oml afk`), never an install or publish |
 | `upskill` | Studies past agent sessions and oml's logs, proposes team rules, hooks, checks and settings, builds the ones picked |
 
 ## Shared ground

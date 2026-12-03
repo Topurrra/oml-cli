@@ -170,7 +170,7 @@ sealed class EvolveAnalysis
         {
             var at = DateTime.Parse(a["at"]!.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
             var commands = (a["commands"] as JsonArray ?? []).Select(c => c!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-            var rows = Rows.Where(r => commands.Contains(r.Cmd)).ToList();
+            var rows = Rows.Where(r => commands.Contains(r.Cmd) || commands.Any(c => r.Cmd.StartsWith(c + " ", StringComparison.Ordinal))).ToList(); // a proposal stored for "studio" or "test" also counts the forms the log now names "studio open", "test data create"
             var (before, after) = (Evidence.StatsOf(rows.Where(r => r.Ts < at)), Evidence.StatsOf(rows.Where(r => r.Ts >= at)));
             string verdict;
             if (after.Count < 5 || before.Count < 5) verdict = "too early";

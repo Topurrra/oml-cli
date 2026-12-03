@@ -3,13 +3,13 @@ using System.Text.Json.Nodes;
 namespace OmlCli;
 
 // One entry per command the launcher knows about, so a new command is added in one place: how it runs, when the
-// launcher takes it, whether --timings is refused and whether the launcher prints its --help. Anything not here (and
+// launcher takes it, whether --timings is refused and whether the command prints a fuller --help of its own (OwnHelp). Anything not here (and
 // any entry whose condition says no) goes to Core. `oml commands` prints this table; `--check` guards it against CliUsage.Text.
 // Run takes args (what Core would get: --pretty and --json kept) and filtered (without them); null means Core runs it.
 // Mcp: the tool of `oml mcp` that runs the command ("read", "write", "gated", or "read write" for both); null: no tool
 // runs it. McpTools adds the rules per subcommand and option. Hidden: no usage line in CliUsage.Text: the maintainer commands
 // and the old names of merged commands (CliUsage.Merged: the new form, such as `doc warning`, runs the old entry).
-internal sealed record Cmd(string Name, Func<string[], string[], int>? Run, Func<string[], bool>? When = null, bool NoTimings = false, bool Help = false, bool Hidden = false, string? Mcp = null, bool Warm = false);
+internal sealed record Cmd(string Name, Func<string[], string[], int>? Run, Func<string[], bool>? When = null, bool NoTimings = false, bool OwnHelp = false, bool Hidden = false, string? Mcp = null, bool Warm = false);
 
 internal static class CommandTable
 {
@@ -17,49 +17,56 @@ internal static class CommandTable
 
     public static readonly Cmd[] All =
     [
-        new("hooks", (_, f) => AgentHooks.Run(Rest(f)), NoTimings: true, Help: true),
-        new("lifetime", (_, f) => LifeTime.Run(Rest(f), Program.RunCore), NoTimings: true, Help: true, Mcp: "gated"),
-        new("server", (_, f) => ServerApi.Run(Rest(f)), NoTimings: true, Help: true, Mcp: "gated"),
-        new("font", (_, f) => FontAssets.Run(Rest(f)), NoTimings: true, Help: true),
-        new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Help: true, Mcp: "read"),
-        new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, Mcp: "read write", Warm: true),
-        new("doc", (_, f) => DocCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
-        new("explain-warning", (_, f) => DocCommand.Warn(Rest(f)), NoTimings: true, Hidden: true, Mcp: "read"),   // doc warning <id>
+        new("hooks", (_, f) => AgentHooks.Run(Rest(f)), NoTimings: true),
+        new("agents", (_, f) => AgentFiles.Run(Rest(f)), NoTimings: true),
+        new("lifetime", (_, f) => LifeTime.Run(Rest(f), Program.RunCore), NoTimings: true, Mcp: "gated"),
+        new("server", (_, f) => ServerApi.Run(Rest(f)), NoTimings: true, Mcp: "gated"),
+        new("font", (_, f) => FontAssets.Run(Rest(f)), NoTimings: true),
+        new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Mcp: "read"),
+        new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
+        new("doc", (_, f) => DocCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read"),
+        new("explain-warning", (_, f) => DocCommand.Warn(Rest(f)), NoTimings: true, OwnHelp: true, Hidden: true, Mcp: "read"),   // doc warning <id>
         new("memory", (_, f) => MemoryCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("learn", (_, f) => EvolveCommand.Run(Rest(f)), NoTimings: true),
+        // oml upskill collect: reads this person's agent session history and the usage log, local only, on request; no Mcp tool (private history), no hook. Gated by commands.upskill.
+        new("upskill", (_, f) => UpskillCommand.Run(Rest(f)), NoTimings: true),
+        // oml afk: the end of a session; plan gathers and ranks evidence, idea and verify keep staged ideas, report writes one HTML file. Never installs or publishes (McpTools: show and list read, the rest write).
+        new("afk", (_, f) => AfkCommand.Run(Rest(f)), NoTimings: true, Mcp: "read write"),
         // oml map: build loads modules (Core); the queries read the stored map here, without Service Studio.
         new("map", (_, f) => MapCommand.Run(Rest(f)), f => !(f.Length > 1 && f[1] == "build"), Mcp: "read"),
         new("mock", (_, f) => MockCommand.Run(Rest(f)), Hidden: true),   // map mock
         new("create", (_, f) => CreateCommand.Run(Rest(f))),
         new("skill", (_, f) => CreateCommand.Skill(Rest(f))),
-        new("migrate", (_, f) => Migrate.Run(Rest(f)), NoTimings: true, Help: true, Mcp: "write"),
+        new("migrate", (_, f) => Migrate.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("config", (_, f) => ProjectConfig.Run(Rest(f)), NoTimings: true),
         // oml code: the code-mode runtime in codemode/ (Python); the arguments go to it as typed, --json included.
-        new("code", (a, _) => CodeMode.Run(CodeMode.AfterCommand(a)), NoTimings: true),
+        new("code", (a, _) => CodeMode.Run(CodeMode.AfterCommand(a)), NoTimings: true, OwnHelp: true),
         // oml test data: the module spec needs the producer module (Core); the rest calls the test-data API here.
         new("test", (_, f) => TestDataCommand.Run(Rest(f, 2)), f => f.Length > 1 && f[1] == "data" && !(f.Length > 2 && f[2] == "module"), Mcp: "read", Warm: true),
-        new("outsystems-docs", (_, f) => Library.Run(Rest(f)), NoTimings: true, Help: true, Hidden: true),   // doc library
+        new("outsystems-docs", (_, f) => Library.Run(Rest(f)), NoTimings: true, Hidden: true),   // doc library
         new("team-rules", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
-        new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true, Help: true),
-        new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Help: true, Mcp: "write"),
-        new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Help: true, Hidden: true),   // dashboard --change
-        new("explorer-menu", (_, f) => Setup.Run(Rest(f)), _ => OperatingSystem.IsWindows(), NoTimings: true, Help: true, Hidden: true),   // menu explorer
+        new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
+        new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
+        new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
+        new("explorer-menu", (_, f) => Setup.Run(Rest(f)), _ => OperatingSystem.IsWindows(), NoTimings: true, Hidden: true),   // menu explorer
         new("architecture", TeamRun, f => f.Contains("--team"), Mcp: "read", Warm: true),
         new("check", TeamRun, f => f.Contains("--team"), Mcp: "read", Warm: true),
         // oml review --server: pulls two versions from the platform server (a login), then Core reviews them.
         new("review", (_, f) => ServerApi.Review(Rest(f)), f => f.Contains("--server"), Mcp: "read", Warm: true),
-        // oml studio apps, modules, versions, consumers, search, deps, pull: the environment through oml's part inside Service
+        // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part inside Service
         // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service
         // Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close) talk to that server (Core).
         new("studio", (_, f) => StudioBridge.Run(Rest(f)), f => (f.Length == 1 || StudioBridge.Verbs.Contains(f[1])) && !f.Contains("--help") && !f.Contains("-h"), Mcp: "read"),
+        // oml watch: what changed in the environment since the last run, through oml studio (pull's gate: commands.studio); it writes files under .oml/watch only.
+        new("watch", (_, f) => StudioBridge.Watch(Rest(f)), NoTimings: true, Mcp: "write"),
         // The launcher only prints image's help and refuses --timings; Core converts the image.
-        new("image", null, NoTimings: true, Help: true),
+        new("image", null, NoTimings: true),
         // Taken in Main, before the usage log wraps the call (a summary of the log is not itself logged); --help goes to Core.
         new("log", (_, f) => UsageLog.Summary(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true, Hidden: true),   // learn usage
         // Taken in Main (a person's terminal; the usage log does not copy it); --help goes to the launcher's help.
-        new("menu", (_, f) => MenuApp.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true, Help: true),
+        new("menu", (_, f) => MenuApp.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
         // `oml mcp`: a server on stdin and stdout. Taken in Main, before the usage log wraps it (each call is logged on its own).
-        new("mcp", (_, f) => McpServer.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true, Help: true),
+        new("mcp", (_, f) => McpServer.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
         // Commands Core runs, listed here only for the tool of `oml mcp` that runs them.
         // Warm: the command may run in a warm worker (WarmPool); Warms has the exceptions per subcommand and option.
         new("version", null, Mcp: "read"), new("inspect", null, Mcp: "read", Warm: true), new("describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
@@ -73,6 +80,8 @@ internal static class CommandTable
         // Hidden maintainer commands: not in the usage text, not in help.
         new("terminal-test", (_, _) => { var result = TerminalRender.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
+        // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 1 and one JSON line (tests/crash-check.ps1).
+        new("crash-test", null, NoTimings: true, Hidden: true),
         new("menu-test", (_, _) => { var result = MenuTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
         new("platform-predicates-test", null, NoTimings: true, Hidden: true),
         new("platform-flags-test", (_, _) => { var result = PlatformApps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
@@ -103,18 +112,47 @@ internal static class CommandTable
     public static Cmd? Find(string[] filtered) =>
         filtered.FirstOrDefault() is { } name ? All.FirstOrDefault(c => c.Name == name && c.Run is not null && (c.When?.Invoke(filtered) ?? true)) : null;
 
-    public static bool PrintsHelp(string name) => All.Any(c => c.Name == name && c.Help);
+    // Whether this line (normalized, command first) only prints the usage and runs nothing: --help or -h anywhere, for
+    // every command (Program.DispatchCommand prints it before the profile, a warm worker or the command itself; Core's
+    // Cli.Run does the same for an oml batch step). The commands.* gate lets only these by (ProjectConfig.Adjust), and
+    // oml mcp's read tool runs them (OnlyPrintsHelp).
+    public static bool OnlyHelp(string[] f) => f.Length > 0 && CliUsage.AsksHelp(f);
+
+    // The help line an OwnHelp command prints its fuller help for (its own parser takes help first only): the command and
+    // --help; oml code keeps a subcommand of its usage (the runtime prints that one's help) and oml doc keeps read. Null:
+    // the launcher prints CliUsage's lines.
+    public static string[]? OwnHelpLine(string[] f)
+    {
+        if (!OnlyHelp(f) || !All.Any(c => c.Name == f[0] && c.OwnHelp)) return null;
+        var sub = f.Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(f[1], "^[a-z][a-z-]*$") ? f[1] : null;
+        if (f[0] == "code" && sub is not null && CliUsage.For("code").Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Contains(sub)) return ["code", sub, "--help"];
+        if (f[0] == "doc" && sub == "read") return ["doc", "read", "--help"];
+        return [f[0], "--help"];
+    }
 
     // The tools of `oml mcp` that may run this command line (normalized, command first); empty when no tool does. The
     // table's Mcp field, except where a subcommand or option writes, or reaches a server or LifeTime. `batch` is read
-    // or write by its steps; McpServer checks them with this same function.
+    // or write by its steps; McpServer checks them with this same function. A line that only prints usage
+    // (OnlyPrintsHelp) writes nothing: read runs it too, next to the tool that runs the command.
     public static string[] McpTools(string[] a)
+    {
+        var tools = McpToolsOfLine(a);
+        return tools.Length > 0 && !tools.Contains("read") && OnlyPrintsHelp(a) ? ["read", .. tools] : tools;
+    }
+
+    // Does this command line (normalized, command first) only print usage? Help first (CliUsage.IsHelp), or --help or
+    // -h anywhere (OnlyHelp: the launcher prints the usage of every command before anything runs).
+    internal static bool OnlyPrintsHelp(string[] a) => CliUsage.IsHelp(a) || OnlyHelp(a);
+
+    static string[] McpToolsOfLine(string[] a)
     {
         var (cmd, sub) = (a.FirstOrDefault() ?? "", a.Length > 1 ? a[1] : "");
         if (cmd == "review" && a.Contains("--server")) return ["gated"];   // signs in to the platform server
         if (cmd is "check" or "architecture" && a.Contains("--team")) return ["gated"];   // downloads from LifeTime
+        if (cmd == "afk") return sub is "show" or "list" ? ["read"] : ["write"];   // plan, idea, note, verify and report write under .afk
         if (cmd == "memory" && sub is "add" or "retract" or "dream" or "init") return ["write"];
         if (cmd == "map" && sub == "build") return ["write"];   // writes the stored map
+        if (cmd == "map" && a.Contains("--html")) return ["write"];   // map impact --html writes a page (--force replaces one)
         if (cmd == "studio" && sub == "open") return ["gated"];   // opens a module in Service Studio
         if (cmd == "studio" && sub == "pull") return ["write"];   // writes .oml files through oml studio
         if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
@@ -122,7 +160,49 @@ internal static class CommandTable
         if (cmd == "team-rules" && sub is "add" or "remove") return ["write"];   // installs or removes a company skill
         if (cmd == "outsystems-docs") return sub is "fetch" or "update" ? ["gated"] : ["read"];   // doc library: status reads; fetch and update download
         if (cmd == "test" && sub == "data" && a.Length > 2 && a[2] is "allow" or "create" or "update" or "cleanup") return ["gated"];   // changes data on a server
-        return All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];
+        var tools = All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];
+        // What only reads by its table entry but writes a file with these arguments: the write tool only.
+        return tools.Contains("read") && WritesFile(a) ? ["write"] : tools;
+    }
+
+    // Options that name a file or folder the command writes (or --force, which replaces one). Any command reached through
+    // the read tool with one of them goes to write instead, so a new --out on a read command never writes through read.
+    internal static readonly string[] WriteOptions = ["--out", "--html", "--md", "--notes", "--save", "--write", "--prepare", "--assets", "--init-rules", "--keep", "--snapshot", "--screenshot", "--force"];
+
+    // The command lines that write a file with no file option (a default output), by their first words: a read command
+    // that matches one goes to the write tool. Unless: an option that turns the default output off. Hidden: a maintainer
+    // form, not named in the tool's description. A new default output of a read command is added here, nowhere else.
+    internal sealed record DefaultWrite(string Form, string Writes, string? Unless = null, bool Hidden = false)
+    {
+        public bool Matches(string[] a)
+        {
+            var words = Form.Split(' ');
+            return a.Length >= words.Length && words.Select((w, i) => a[i] == w).All(b => b) && (Unless is null || !a.Contains(Unless));
+        }
+        public string Label => Unless is null ? Form : $"{Form} (not {Unless})";
+    }
+
+    internal static readonly DefaultWrite[] WritesByDefault =
+    [
+        new("architecture", "architecture.html in the current folder", Unless: "--publish-order"),
+        new("app extract", "the .oml and .xif files of the package into a folder"),
+        new("app pack", "the .oap package"),
+        new("openapi", "<Module>.<Api>.openapi.json in the current folder"),
+        new("test bdd", "<Module>_Tests.bdd-spec.json in the current folder"),
+        new("test scenarios", "the folder <staged>.scenarios (scenarios.md and browser steps)"),
+        new("test data module", "<Producer>TestData.spec.json next to the producer"),
+        new("memory bench", "a generated memory store in a new folder (bench --quality only reads, but runs with write too)", Hidden: true),
+    ];
+
+    // Does this command line (normalized, command first) write a file, though the command itself may only read? Every
+    // WriteOptions option (also as --out=<file>); --json <file> where it is a file (check, architecture: TerminalOutput.StripJson
+    // keeps the same rule); every default output (WritesByDefault).
+    internal static bool WritesFile(string[] a)
+    {
+        var cmd = a.FirstOrDefault() ?? "";
+        if (a.Skip(1).Any(x => WriteOptions.Any(o => x == o || x.StartsWith(o + "=")))) return true;
+        if (cmd is "check" or "architecture" && a.Select((x, i) => x == "--json" && i + 1 < a.Length && !a[i + 1].StartsWith("--")).Any(b => b)) return true;
+        return WritesByDefault.Any(w => w.Matches(a));
     }
 
     // Every command a tool of `oml mcp` runs, for the tool's description.
@@ -172,6 +252,33 @@ internal static class CommandTable
             if (!CliUsage.Text.Split('\n').Any(l => CliUsage.FormOf(l.TrimEnd('\r')) == form)) yield return $"The new form {form} has no usage line.";
     }
 
+    // The tools of oml mcp against the usage text: no option of a usage line that writes a file (WriteOptions) runs through
+    // read, and nothing that starts a server (or a person's terminal) runs through read or write.
+    static IEnumerable<string> McpProblems()
+    {
+        foreach (var line in CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ")))
+        {
+            var words = line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeWhile(w => !w.StartsWith('(')).ToList();
+            if (words.Count == 0) continue;
+            var head = words.Count > 1 && System.Text.RegularExpressions.Regex.IsMatch(words[1], "^[a-z][a-z-]*$") ? new[] { words[0], words[1] } : new[] { words[0] };
+            foreach (var option in WriteOptions.Where(o => words.Any(w => System.Text.RegularExpressions.Regex.Matches(w, "--[a-z-]+").Any(m => m.Value == o))))
+            {
+                var args = CliUsage.Normalize([.. head, option, "x"]);
+                if (McpTools(args).Contains("read")) yield return $"oml mcp's read tool runs '{string.Join(' ', args)}', which writes a file ({option}).";
+            }
+        }
+        // A default output: no rule of McpTools before the table may send the form to read.
+        foreach (var w in WritesByDefault)
+        {
+            var args = CliUsage.Normalize([.. w.Form.Split(' '), "x"]);
+            if (McpTools(args).Contains("read")) yield return $"oml mcp's read tool runs '{string.Join(' ', args)}', which writes {w.Writes}.";
+        }
+        string[][] servers = [["dashboard"], ["dashboard", "--change", "x.md"], ["mcp"], ["code", "serve"], ["code", "run"], ["menu"], ["warm", "serve"]];
+        foreach (var server in servers)
+            if (McpTools(CliUsage.Normalize(server)) is { Length: > 0 } tools && (tools.Contains("read") || tools.Contains("write")))
+                yield return $"oml mcp's {string.Join(" and ", tools)} tool runs '{string.Join(' ', server)}', which starts a server or a long-running process.";
+    }
+
     // oml commands [--check]: the table as JSON (the source for a later MCP tool list); --check compares it with the usage text.
     static int Commands(string[] filtered)
     {
@@ -196,6 +303,7 @@ internal static class CommandTable
                 .Concat(usage.Where(u => !list.Any(n => n!["name"]!.GetValue<string>() == u)).Select(u => $"{u} has a usage line but is missing from the output."))
                 .Concat(All.GroupBy(c => c.Name).Where(g => g.Count() > 1).Select(g => $"{g.Key} is in the command table twice."))
                 .Concat(OverviewProblems())
+                .Concat(McpProblems())
                 .ToList();
             TerminalOutput.PrintObject(new { ok = problems.Count == 0, commands = list.Count, problems });
             return problems.Count == 0 ? 0 : 1;

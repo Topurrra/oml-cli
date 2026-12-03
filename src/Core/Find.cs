@@ -62,7 +62,7 @@ static class Finder
 
         var near = matches.Count > 0 ? [] : close.DistinctBy(c => (c.module, c.name, c.kind))
             .OrderBy(c => !c.starts).ThenBy(c => c.name.Length).ThenBy(c => c.name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.module, StringComparer.Ordinal)
-            .Take(10).ToList();
+            .ToList();
         string Where() => string.Join(" ", (modulePath is null ? [] : new[] { Quote(modulePath) }).Concat(searchIn.Select(i => "--in " + Quote(i))));
         var result = System.Text.Json.JsonSerializer.SerializeToNode(new
         {
@@ -76,6 +76,57 @@ static class Finder
         })!.AsObject();
         if (unreadable.Items() is { } items) result["unreadable"] = System.Text.Json.JsonSerializer.SerializeToNode(items); // absent, not null, also with --pretty
         return result;
+    }
+
+    // Who calls an action that was found: the project map answers in one call (oml map uses), never a scan of every flow.
+    // With a map of this project (.oml/map.json, written by map build), the call to make; without one, how to build it.
+    // modulesFolder: where the searched modules are, for the build when the project has no modules folder.
+    public static void AddCallers(System.Text.Json.Nodes.JsonObject result, string name, string? projectRoot, string? modulesFolder = null)
+    {
+        if (result["matches"] is not System.Text.Json.Nodes.JsonArray matches) return;
+        var actions = matches.OfType<System.Text.Json.Nodes.JsonObject>().Where(m => m["kind"]?.GetValue<string>() is { } k && k.EndsWith("Action", StringComparison.Ordinal)).ToList();
+        if (actions.Count == 0) return;
+        // map uses takes exact names: every action found by its own name, never the pattern (Get* finds nothing there).
+        var names = actions.Select(a => a["name"]?.GetValue<string>()).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        if (names.Count == 0) names = [name];
+        var route = CallersRoute(names, projectRoot, modulesFolder);
+        result["callers"] = route.StartsWith("oml map uses", StringComparison.Ordinal)
+            ? route + "; do not read flows one by one."
+            : "Who calls it: " + route + ". Do not read flows one by one.";
+    }
+
+    // The call that lists who calls these elements: oml map uses on the project's map when it is built (a project.json in
+    // the map store, not only the .oml/map.json that oml create writes ahead), else the map build to run first. The
+    // build names a valid map name (MapBuild's 1-40 lower-case letters, digits and hyphens) and a modules folder that
+    // works from the current folder; --project is always given, so the call works from anywhere.
+    public static string CallersRoute(IReadOnlyList<string> names, string? projectRoot, string? modulesFolder = null)
+    {
+        var target = names.Count == 1 ? names[0] : "<Name>";
+        var each = names.Count == 1 ? "" : $" (one call per name: {string.Join(", ", names)})";
+        string? project = null;
+        var pointer = projectRoot is null ? null : Path.Combine(projectRoot, ".oml", "map.json");
+        try { if (pointer is not null && File.Exists(pointer)) project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(pointer))?["project"]?.GetValue<string>(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
+        if (project is not null && File.Exists(Path.Combine(MapBuild.Root, project, "project.json")))
+            return $"oml map uses {target} --project {project}{each} lists every flow and node that calls it";
+        var folder = projectRoot is not null && Path.Combine(projectRoot, "modules") is var m && Directory.Exists(m) ? m : modulesFolder;
+        project ??= MapName(projectRoot ?? (folder is null ? null : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)).Equals("modules", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) : folder));
+        var here = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.CurrentDirectory));
+        // Away from the project folder (a subfolder, or outside it): the whole path, which works from anywhere.
+        var away = projectRoot is not null && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)), here, StringComparison.OrdinalIgnoreCase);
+        var shown = folder is null ? "<folder of the modules>"
+            : !away && Path.GetRelativePath(here, folder) is var rel && !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel) ? Quote(rel) : Quote(Path.GetFullPath(folder));
+        var where = away ? $", best run in {projectRoot}, which then remembers the project" : "";
+        return $"build the project map once (a write{where}), then ask it: oml map build {project} --in {shown}, then oml map uses {target} --project {project}{each}";
+    }
+
+    // A map name from a folder name: lower case, other characters as hyphens, at most 40 (map build refuses the rest).
+    static string MapName(string? folder)
+    {
+        var raw = folder is null ? "" : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)).ToLowerInvariant();
+        var name = System.Text.RegularExpressions.Regex.Replace(raw, "[^a-z0-9]+", "-").Trim('-');
+        if (name.Length > 40) name = name[..40].TrimEnd('-');
+        return name.Length > 0 ? name : "project";
     }
 
     static IEnumerable<string> Files(string path)

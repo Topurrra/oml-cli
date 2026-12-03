@@ -107,11 +107,11 @@ static class StudioPush
         return backup;
     }
 
-    // Modules in the file's folder that reference this one (.oml files only, the first 40). Unreadable files are skipped.
+    // Modules in the file's folder that reference this one (.oml files only). Unreadable files are skipped.
     internal static List<string> ConsumersInFolder(string file, string module)
     {
         var found = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*.oml").Where(p => !string.Equals(p, file, StringComparison.OrdinalIgnoreCase)).Take(40))
+        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*.oml").Where(p => !string.Equals(p, file, StringComparison.OrdinalIgnoreCase)))
             try
             {
                 using var m = Model.Load(path);

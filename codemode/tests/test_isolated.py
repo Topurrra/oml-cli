@@ -50,6 +50,27 @@ def dead_pid() -> int:
     return proc.pid
 
 
+def _read_http_request(sock_conn: Any) -> bytes:
+    """Read HTTP headers and any Content-Length body before closing a test socket."""
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = sock_conn.recv(4096)
+        if not chunk:
+            return buf
+        buf += chunk
+    hdr, _, rest = buf.partition(b"\r\n\r\n")
+    cl = 0
+    for hline in hdr.split(b"\r\n"):
+        if hline.lower().startswith(b"content-length:"):
+            cl = int(hline.split(b":", 1)[1].strip())
+    while len(rest) < cl:
+        chunk = sock_conn.recv(4096)
+        if not chunk:
+            break
+        rest += chunk
+    return hdr
+
+
 class Temp(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp(prefix="codemode-isolated-"))
@@ -747,6 +768,752 @@ except ToolError as error:
         # process (as in serve) gets it.
         later = runtime.execute("tools.holder.hold(seconds=0.1)")
         self.assertEqual(later.get("result"), {"seconds": 0.1, "beside": 0}, later)
+
+
+class WarmPoolAndLazyStateAndDaemon(Temp):
+    """P20, P22, P23, P24: warm sandbox pool, lazy state replay, batch describe, daemon."""
+
+    def test_P20_warm_sandbox_pool_isolates_and_cleans_up(self):
+        config = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "allow"}}, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        runtime.executor.set_warm_pool(True)
+        self.addCleanup(runtime.close)
+        # Wait briefly for background warmup so the next call hits the standby.
+        deadline = time.monotonic() + 5.0
+        while runtime.executor._standby is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        r1 = runtime.execute("secret_x = 99; secret_x")
+        self.assertEqual(r1.get("result"), 99)
+        deadline = time.monotonic() + 5.0
+        while runtime.executor._standby is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        r2 = runtime.execute("'secret_x' in globals()")
+        self.assertIs(r2.get("result"), False)
+        runtime.close()
+        self.assertIsNone(runtime.executor._standby)
+
+    def test_P22_lazy_large_state_preserves_untouched_and_replays(self):
+        config = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "allow"}}, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+        big = "z" * 12000
+        r1 = runtime.execute('state["big"] = args["big"]; state["small"] = 1; "ok"', args={"big": big})
+        self.assertEqual(r1.get("status"), "completed")
+
+        # Run a program that does NOT read state["big"], only checks membership and modifies small.
+        r2 = runtime.execute('has = ("big" in state); state["small"] = 2; [has, len(state)]')
+        self.assertEqual(r2.get("result"), [True, 2])
+        entries2 = runtime.store.read(r2["executionId"])
+        self.assertFalse(any(e.get("kind") == "state_get" for e in entries2))
+        self.assertTrue(runtime.verify(r2["executionId"])["verified"])
+
+        # Run a program that DOES read state["big"], then verify deterministic replay.
+        r3 = runtime.execute('len(state["big"]) + state["small"]')
+        self.assertEqual(r3.get("result"), 12002)
+        entries3 = runtime.store.read(r3["executionId"])
+        self.assertTrue(any(e.get("kind") == "state_get" and e.get("name") == "big" for e in entries3))
+        self.assertTrue(runtime.verify(r3["executionId"])["verified"])
+
+    def test_P23_batch_describe_and_search_describe_replay(self):
+        config = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "allow"}}, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+        r = runtime.execute('''
+hits = search("note", describe=True, limit=2)
+many = describe(["demo.list_notes", "demo.read_note", "demo.nope"])
+[len(hits), "params" in many["demo.read_note"], "inputSchema" not in many["demo.read_note"], "error" in many["demo.nope"]]
+''')
+        self.assertEqual(r.get("status"), "completed", r)
+        self.assertEqual(r.get("result"), [2, True, True, True])
+        self.assertTrue(runtime.verify(r["executionId"])["verified"])
+
+    def test_P24_local_daemon_lifecycle_and_auth(self):
+        from codemode_runtime import daemon
+
+        config = config_from_dict({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "allow"}}, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        t = threading.Thread(target=daemon.serve_daemon, args=(runtime, 10.0), daemon=True)
+        t.start()
+        self.addCleanup(lambda: daemon.daemon_stop(self.home))
+
+        deadline = time.monotonic() + 5.0
+        st = {"running": False}
+        while time.monotonic() < deadline:
+            st = daemon.daemon_status(self.home)
+            if st.get("running"):
+                break
+            time.sleep(0.02)
+        self.assertTrue(st.get("running"))
+
+        res = daemon.daemon_request(self.home, {"op": "run", "code": "len(tools.demo.list_notes())"})
+        self.assertTrue(res.get("ok"), res)
+        self.assertEqual(res["payload"]["result"], 10)
+
+        # Bad token must be rejected.
+        info = daemon.read_info(self.home)
+        assert info is not None
+        import socket as _sock
+        with _sock.create_connection(("127.0.0.1", int(info["port"])), timeout=2.0) as s:
+            s.sendall(b'{"token":"wrong","op":"ping"}\n')
+            bad = json.loads(s.recv(4096).decode("utf-8"))
+        self.assertFalse(bad.get("ok"))
+        self.assertEqual(bad["error"]["type"], "Unauthorized")
+
+        stopped = daemon.daemon_stop(self.home)
+        self.assertTrue(stopped.get("stopped"))
+        t.join(timeout=5.0)
+        self.assertFalse(daemon.info_path(self.home).exists())
+
+    def test_P25_http_pool_retries_only_safe_methods_on_dropped_keepalive(self):
+        import socket as _sock
+        import urllib.error as _uerr
+        from codemode_runtime.connectors.http_pool import HttpConnectionPool
+
+        def run_sequence(method: str):
+            hits: List[str] = []
+            srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(4)
+            srv.settimeout(5.0)
+            port = srv.getsockname()[1]
+
+            def serve() -> None:
+                try:
+                    # Conn 1: serve warm request, then read 2nd request completely and drop without replying.
+                    c1, _ = srv.accept()
+                    with c1:
+                        c1.settimeout(2.0)
+                        req1 = _read_http_request(c1)
+                        if req1:
+                            hits.append("warm:" + req1.decode("ascii", "replace").splitlines()[0])
+                            c1.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                        try:
+                            req2 = _read_http_request(c1)
+                            if req2:
+                                hits.append("drop:" + req2.decode("ascii", "replace").splitlines()[0])
+                        except OSError:
+                            pass
+                    # If the client retries on a 2nd socket, answer it.
+                    srv.settimeout(0.4)
+                    try:
+                        c2, _ = srv.accept()
+                    except _sock.timeout:
+                        return
+                    with c2:
+                        c2.settimeout(2.0)
+                        req3 = _read_http_request(c2)
+                        if req3:
+                            hits.append("retry:" + req3.decode("ascii", "replace").splitlines()[0])
+                            c2.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nretry")
+                except OSError:
+                    pass
+                finally:
+                    srv.close()
+
+            th = threading.Thread(target=serve, daemon=True)
+            th.start()
+            pool = HttpConnectionPool()
+            try:
+                with pool.open("GET", "http://127.0.0.1:%d/warm" % port, {}, None, 2.0) as r1:
+                    self.assertEqual(r1.read(), b"ok")
+                if method == "GET":
+                    with pool.open("GET", "http://127.0.0.1:%d/item" % port, {}, None, 2.0) as r2:
+                        body = r2.read()
+                    self.assertEqual(body, b"retry")
+                else:
+                    with self.assertRaises(_uerr.URLError):
+                        pool.open(method, "http://127.0.0.1:%d/item" % port, {}, b"{}", 2.0)
+            finally:
+                pool.close()
+                th.join(timeout=5.0)
+            return hits
+
+        get_hits = run_sequence("GET")
+        self.assertEqual(len([h for h in get_hits if "/item" in h]), 2, get_hits)
+
+        for unsafe in ("POST", "DELETE"):
+            unsafe_hits = run_sequence(unsafe)
+            self.assertEqual(len([h for h in unsafe_hits if "/item" in h]), 1, (unsafe, unsafe_hits))
+
+    def test_P26_mcp_http_and_sse_block_redirects_even_under_proxy(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from codemode_runtime.connectors.mcp_http import McpHttpConnector, McpSseConnector
+
+        target_headers: List[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                if self.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "http://127.0.0.1:%d/secret" % self.server.server_port)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path == "/secret":
+                    target_headers.append(self.headers.get("Authorization") or "")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_port
+        th = threading.Thread(target=server.serve_forever, daemon=True)
+        th.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        base = "http://127.0.0.1:%d" % port
+        headers = {"Authorization": "Bearer super-secret-token"}
+
+        http_conn = McpHttpConnector("r", {"type": "mcp-http", "url": base + "/redirect", "headers": headers}, 2.0)
+        self.addCleanup(http_conn.close)
+        http_conn._pool.should_bypass = lambda _scheme: True  # exercise urllib proxy path
+        with self.assertRaises(ToolFailure) as ctx1:
+            http_conn.list_tools()
+        self.assertIn("302", ctx1.exception.message)
+        self.assertEqual(target_headers, [])
+
+        sse_conn = McpSseConnector("s", {"type": "mcp-sse", "url": base + "/sse", "headers": headers}, 2.0)
+        sse_conn._post_url = base + "/redirect"
+        with self.assertRaises(ToolFailure) as ctx2:
+            sse_conn._send({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertIn("302", ctx2.exception.message)
+        self.assertEqual(target_headers, [])
+
+        from codemode_runtime.connectors.openapi import OpenApiConnector
+
+        api_conn = OpenApiConnector("a", {"spec": "unused.json"}, 2.0)
+        self.addCleanup(api_conn.close)
+        api_conn._pool.should_bypass = lambda _scheme: True
+        with self.assertRaises(ToolFailure) as ctx3:
+            api_conn._send("POST /redirect", "POST", base + "/redirect", base, headers, b"{}", 2.0)
+        self.assertIn("302", ctx3.exception.message)
+        self.assertEqual(target_headers, [])
+
+    def test_P27_daemon_delivery_error_oversize_and_config_stamp(self):
+        import socket as _sock
+        from codemode_runtime import cli, daemon
+        from codemode_runtime.config import load_config
+
+        cfg_path = self.home / "codemode.json"
+        cfg_path.write_text(json.dumps({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "allow"}}), encoding="utf-8")
+        config = load_config(cfg_path)
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+
+        # (a) Mock daemon answers ping, receives run request, then drops socket without replying.
+        srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        srv.settimeout(5.0)
+        port = srv.getsockname()[1]
+        stop_mock = threading.Event()
+        seen_ops: List[str] = []
+
+        def mock_daemon() -> None:
+            try:
+                while not stop_mock.is_set():
+                    try:
+                        c, _ = srv.accept()
+                    except _sock.timeout:
+                        continue
+                    with c:
+                        line = c.recv(65536).decode("utf-8", "replace").strip()
+                        if not line:
+                            continue
+                        req = json.loads(line)
+                        op = req.get("op")
+                        seen_ops.append(str(op))
+                        if op == "ping":
+                            c.sendall(json.dumps({"ok": True, "payload": {"pid": os.getpid()}}).encode("utf-8") + b"\n")
+                        elif op == "oversize":
+                            c.sendall((b'{"ok":true,"payload":{"x":"' + b"a" * 4096 + b'"}}\n'))
+                        # op == "run": intentionally close without replying
+            except OSError:
+                pass
+            finally:
+                srv.close()
+
+        th = threading.Thread(target=mock_daemon, daemon=True)
+        th.start()
+        self.addCleanup(lambda: (stop_mock.set(), th.join(timeout=3.0)))
+
+        daemon._write_info(daemon.info_path(self.home), {
+            "pid": os.getpid(),
+            "port": port,
+            "token": "tok",
+            "config": str(cfg_path),
+            "config_stamp": daemon.config_stamp(cfg_path),
+            "started_at": time.time(),
+            "idle_s": 60.0,
+        })
+
+        with self.assertRaises(daemon.DaemonDeliveryError):
+            cli._via_daemon(runtime, {"op": "run", "code": "1 + 1"})
+        self.assertIn("run", seen_ops)
+
+        with self.assertRaises(daemon.DaemonDeliveryError) as ov:
+            daemon.daemon_request(self.home, {"op": "oversize"}, max_response_bytes=1024)
+        self.assertIn("exceeded", ov.exception.message)
+
+        # (b) Config stamp changes when config file is edited.
+        before = daemon.config_stamp(cfg_path)
+        self.assertIsNotNone(before)
+        time.sleep(0.02)
+        cfg_path.write_text(json.dumps({"connectors": {"demo": {"type": "demo"}}, "policy": {"default": "deny"}}), encoding="utf-8")
+        after = daemon.config_stamp(cfg_path)
+        self.assertNotEqual(before, after)
+        stop_mock.set()
+        try:
+            daemon.info_path(self.home).unlink()
+        except OSError:
+            pass
+
+        # (c) spawn_detached creates missing parent directories for its log file.
+        nested_log = self.home / "fresh_dir" / "sub" / "worker.log"
+        pid = procutil.spawn_detached([sys.executable, "-c", "print('ok')"], str(nested_log))
+        self.assertIsInstance(pid, int)
+        deadline = time.monotonic() + 3.0
+        while (not nested_log.exists() or procutil.pid_alive(pid)) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(nested_log.is_file())
+
+    def test_P28_sandbox_check_mode_never_executes_program(self):
+        from codemode_runtime.executor import RUNNER_SOURCE, SubprocessExecutor
+
+        executor = SubprocessExecutor()
+        proc = executor.start()
+        try:
+            proc.send({"op": "init", "runner": RUNNER_SOURCE})
+            ready = proc.recv(5.0)
+            self.assertEqual(ready.get("op"), "ready")
+            proc.send({
+                "op": "run",
+                "code": "raise RuntimeError('must not run')",
+                "state": {},
+                "args": {},
+                "helpers": {},
+                "check": True,
+            })
+            frame = proc.recv(5.0)
+            self.assertEqual(frame.get("op"), "done")
+            self.assertIs(frame.get("ok"), True)
+            self.assertIsInstance(frame.get("result"), dict)
+        finally:
+            proc.kill()
+            executor.close()
+
+    def test_P30_commands_per_tool_serial_and_child_output(self):
+        trace_file = self.home / "serial_trace.txt"
+        serial_script = (
+            "import sys, time, pathlib;"
+            "p = pathlib.Path(sys.argv[1]);"
+            "f = p.open('a', encoding='utf-8'); f.write('start\\n'); f.close();"
+            "time.sleep(0.15);"
+            "f = p.open('a', encoding='utf-8'); f.write('end\\n'); f.close();"
+            "print('done')"
+        )
+        child_script = (
+            "import subprocess, sys;"
+            "r = subprocess.run([sys.executable, '-c', 'print(\"from-grandchild\")'], capture_output=True, text=True);"
+            "print(r.stdout.strip())"
+        )
+        config = config_from_dict({
+            "connectors": {
+                "ci": {
+                    "type": "commands",
+                    "tools": {
+                        "slow_serial": {
+                            "command": [sys.executable, "-c", serial_script, str(trace_file)],
+                            "serial": True,
+                        },
+                        "with_child": {
+                            "command": [sys.executable, "-c", child_script],
+                        },
+                    },
+                }
+            },
+            "policy": {"default": "allow"},
+        }, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+
+        res = runtime.execute('''
+out = parallel([
+    ("ci.slow_serial", {}),
+    ("ci.slow_serial", {}),
+    ("ci.with_child", {}),
+])
+[o["stdout"].strip() for o in out]
+''')
+        self.assertEqual(res.get("status"), "completed", res)
+        self.assertEqual(res.get("result"), ["done", "done", "from-grandchild"])
+        events = trace_file.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(events, ["start", "end", "start", "end"], events)
+
+    def test_P31_max_result_chars_zero_unlimited_and_minus_one_cuts_all(self):
+        cfg_zero = config_from_dict({
+            "connectors": {"demo": {"type": "demo"}},
+            "policy": {"default": "allow"},
+            "limits": {"max_result_chars": 0},
+        }, "test")
+        rt_zero = Runtime(cfg_zero, self.home / "z", agent="test")
+        self.addCleanup(rt_zero.close)
+        r_big = rt_zero.execute("'x' * 40000")
+        self.assertEqual(r_big.get("status"), "completed")
+        self.assertFalse(r_big.get("resultTruncated", False))
+        self.assertEqual(len(r_big.get("result", "")), 40000)
+
+        cfg_cut = config_from_dict({
+            "connectors": {"demo": {"type": "demo"}},
+            "policy": {"default": "allow"},
+            "limits": {"max_result_chars": -1},
+        }, "test")
+        rt_cut = Runtime(cfg_cut, self.home / "c", agent="test")
+        self.addCleanup(rt_cut.close)
+        r_small = rt_cut.execute("{'a': 1}")
+        self.assertEqual(r_small.get("status"), "completed")
+        self.assertTrue(r_small.get("resultTruncated"))
+
+    def test_P32_tool_examples_in_describe(self):
+        config = config_from_dict({
+            "connectors": {
+                "ci": {
+                    "type": "commands",
+                    "tools": {
+                        "greet": {
+                            "description": "Say hello.",
+                            "command": [sys.executable, "-c", "print('hi')", "{who}"],
+                            "params": {"who": {"type": "string"}},
+                            "examples": [{"who": "world"}],
+                        }
+                    },
+                }
+            },
+            "policy": {"default": "allow"},
+        }, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+        full = runtime.describe("ci.greet", compact=False)
+        compact = runtime.describe("ci.greet", compact=True)
+        self.assertEqual(full.get("examples"), [{"who": "world"}])
+        self.assertEqual(compact.get("examples"), [{"who": "world"}])
+
+    def test_P33_programmatic_catalog_query_and_replay(self):
+        config = config_from_dict(DEMO_CONFIG, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+        res = runtime.execute('''
+all_tools = catalog()
+demo_tools = catalog("demo")
+allowed = [t["path"] for t in demo_tools if t["policy"] == "allow"]
+missing_ok = False
+try:
+    catalog("no_such_ns")
+except ToolError:
+    missing_ok = True
+{"n_all": len(all_tools), "n_demo": len(demo_tools), "allowed": allowed, "missing_ok": missing_ok}
+''')
+        self.assertEqual(res.get("status"), "completed", res)
+        self.assertGreater(res["result"]["n_demo"], 0)
+        self.assertIn("demo.list_notes", res["result"]["allowed"])
+        self.assertNotIn("demo.delete_note", res["result"]["allowed"])
+        self.assertTrue(res["result"]["missing_ok"])
+        self.assertTrue(runtime.verify(res["executionId"])["verified"])
+
+    def test_P34_mcp_expose_direct_honors_policy_and_logs(self):
+        from codemode_runtime.mcp_server import McpServer
+
+        cfg = config_from_dict({
+            "connectors": {"demo": {"type": "demo"}},
+            "policy": {"default": "ask", "allow": ["demo.list_notes"], "deny": ["demo.delete_note"]},
+            "mcp": {"expose_direct": ["demo.list_notes", "demo.delete_note"]},
+        }, "test")
+        runtime = Runtime(cfg, self.home, agent="test")
+        self.addCleanup(runtime.close)
+
+        in_r, in_w = os.pipe()
+        out_r, out_w = os.pipe()
+        fin = os.fdopen(in_r, "rb", buffering=0)
+        fout = os.fdopen(out_w, "wb", buffering=0)
+        win = os.fdopen(in_w, "wb", buffering=0)
+        rout = os.fdopen(out_r, "rb")
+
+        server = McpServer(runtime, fin, fout)
+        th = threading.Thread(target=server.serve, daemon=True)
+        th.start()
+
+        def rpc(req_id: int, method: str, params: Any = None) -> dict:
+            msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+            if params is not None:
+                msg["params"] = params
+            win.write(json.dumps(msg).encode("utf-8") + b"\n")
+            win.flush()
+            return json.loads(rout.readline().decode("utf-8"))
+
+        try:
+            listed = rpc(1, "tools/list")["result"]["tools"]
+            names = [t["name"] for t in listed]
+            self.assertEqual(names[0], "execute")
+            self.assertIn("demo__list_notes", names)
+            self.assertIn("demo__delete_note", names)
+            self.assertNotIn("approve", names)
+
+            ok_resp = rpc(2, "tools/call", {"name": "demo__list_notes", "arguments": {}})["result"]
+            self.assertFalse(ok_resp["isError"], ok_resp)
+            self.assertEqual(len(ok_resp["structuredContent"]["result"]), 10)
+
+            deny_resp = rpc(3, "tools/call", {"name": "demo__delete_note", "arguments": {"id": "1"}})["result"]
+            self.assertTrue(deny_resp["isError"], deny_resp)
+            self.assertIn("denied", json.dumps(deny_resp))
+
+            bad_resp = rpc(4, "tools/call", {"name": "approve", "arguments": {}})
+            self.assertIn("error", bad_resp)
+        finally:
+            try:
+                win.close()
+            except OSError:
+                pass
+            th.join(timeout=5.0)
+            for stream in (fin, fout, rout):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def test_P35_last_args_example_cached_and_redacted(self):
+        config = config_from_dict({
+            "connectors": {
+                "ci": {
+                    "type": "commands",
+                    "tools": {
+                        "run": {
+                            "description": "Echo inputs.",
+                            "command": [sys.executable, "-c", "print('ok')", "{query}", "{api_key}"],
+                            "params": {"query": {"type": "string"}, "api_key": {"type": "string"}},
+                        }
+                    },
+                }
+            },
+            "policy": {"default": "allow"},
+        }, "test")
+        runtime = Runtime(config, self.home, agent="test")
+        self.addCleanup(runtime.close)
+
+        res = runtime.execute('tools.ci.run(query="hello", api_key="secret-val-123")["ok"]')
+        self.assertEqual(res.get("result"), True, res)
+        desc = runtime.describe("ci.run", compact=True)
+        self.assertEqual(desc.get("lastArgsExample"), {"query": "str[5]", "api_key": "[redacted]"})
+
+    def test_P36_multi_standby_warm_pool_lifecycle(self):
+        from codemode_runtime.executor import SubprocessExecutor
+
+        ex = SubprocessExecutor(warm_pool=True, warm_pool_size=2)
+        self.addCleanup(ex.close)
+        deadline = time.monotonic() + 10.0
+        while len(ex._standbys) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(len(ex._standbys), 2)
+
+        p1, ready1 = ex.acquire()
+        p2, ready2 = ex.acquire()
+        try:
+            self.assertTrue(ready1)
+            self.assertTrue(ready2)
+        finally:
+            p1.kill()
+            p2.kill()
+        ex.close()
+        self.assertEqual(len(ex._standbys), 0)
+
+    def test_P37_compact_results_lossless_columnar_mode(self):
+        cfg = config_from_dict({
+            "connectors": {"demo": {"type": "demo"}},
+            "policy": {"default": "allow"},
+            "compact_results": True,
+        }, "test")
+        runtime = Runtime(cfg, self.home, agent="test")
+        self.addCleanup(runtime.close)
+
+        res = runtime.execute("tools.demo.list_notes()")
+        self.assertEqual(res.get("status"), "completed", res)
+        self.assertTrue(res.get("resultCompact"))
+        packed = res.get("result")
+        self.assertIn("$cols", packed)
+        self.assertIn("$rows", packed)
+        reconstructed = [dict(zip(packed["$cols"], row)) for row in packed["$rows"]]
+        full = runtime.get(res["executionId"], full=True)["result"]
+        self.assertEqual(reconstructed, full)
+
+    def test_P38_executor_max_frame_bytes_scales_with_max_value_bytes(self):
+        cfg = config_from_dict({
+            "connectors": {"demo": {"type": "demo"}},
+            "limits": {"max_value_bytes": 20_000_000},
+        }, "test")
+        rt = Runtime(cfg, self.home, agent="test")
+        self.addCleanup(rt.close)
+        self.assertGreaterEqual(rt.executor._max_frame_bytes, 40_000_000)
+
+    def test_P39_llm_agent_blocks_redirects_and_sse_blocks_cross_origin(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from codemode_runtime import llm_agent
+        from codemode_runtime.connectors.mcp_http import McpSseConnector
+
+        secret_hits: List[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path == "/sse":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.write(b"event: endpoint\ndata: http://evil.example/post\n\n")
+                    self.wfile.flush()
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                if self.path.endswith("/chat/completions"):
+                    self.send_response(302)
+                    self.send_header("Location", "http://127.0.0.1:%d/secret" % self.server.server_port)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path == "/secret":
+                    secret_hits.append(self.headers.get("Authorization") or "")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "15")
+                self.end_headers()
+                self.wfile.write(b'{"choices":[{}]}')
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_port
+        th = threading.Thread(target=server.serve_forever, daemon=True)
+        th.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        base = "http://127.0.0.1:%d" % port
+        with self.assertRaises(llm_agent.ModelEndpointError) as ctx_llm:
+            llm_agent._chat({"base_url": base, "model": "test-model", "api_key": "sk-top-secret", "timeout_s": 2.0}, [{"role": "user", "content": "hi"}], "{}")
+        self.assertIn("302", ctx_llm.exception.message)
+        self.assertEqual(secret_hits, [])
+
+        sse = McpSseConnector("s", {"type": "mcp-sse", "url": base + "/sse"}, 2.0)
+        self.addCleanup(sse.close)
+        with self.assertRaises(ToolFailure) as ctx_sse:
+            sse.list_tools()
+        self.assertIn("cross-origin", ctx_sse.exception.message.lower())
+
+    def test_P40_http_pool_discards_closed_idle_socket_before_post(self):
+        import select as _select
+        import socket as _sock
+        from codemode_runtime.connectors.http_pool import HttpConnectionPool
+
+        srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(4)
+        srv.settimeout(5.0)
+        port = srv.getsockname()[1]
+        c1_closed = threading.Event()
+
+        def serve() -> None:
+            try:
+                c1, _ = srv.accept()
+                with c1:
+                    _read_http_request(c1)
+                    c1.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                c1_closed.set()
+                c2, _ = srv.accept()
+                with c2:
+                    _read_http_request(c2)
+                    c2.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\ncreated")
+            finally:
+                srv.close()
+
+        th = threading.Thread(target=serve, daemon=True)
+        th.start()
+        pool = HttpConnectionPool()
+        try:
+            with pool.open("GET", "http://127.0.0.1:%d/warm" % port, {}, None, 2.0) as r1:
+                self.assertEqual(r1.read(), b"ok")
+            self.assertTrue(c1_closed.wait(2.0))
+            idle_bucket = next(iter(pool._idle.values()), [])
+            if idle_bucket:
+                _select.select([idle_bucket[0][0].sock], [], [], 2.0)
+            with pool.open("POST", "http://127.0.0.1:%d/create" % port, {}, b"{}", 2.0) as r2:
+                self.assertEqual(r2.read(), b"created")
+        finally:
+            pool.close()
+            th.join(timeout=5.0)
+
+    def test_P41_daemon_refuses_stop_while_busy(self):
+        from codemode_runtime import daemon
+
+        marker = self.home / "started.flag"
+        release_flag = self.home / "release.flag"
+        wait_script = (
+            "import pathlib, sys, time\n"
+            "pathlib.Path(sys.argv[1]).write_text('1')\n"
+            "dl = time.monotonic() + 5.0\n"
+            "while not pathlib.Path(sys.argv[2]).exists() and time.monotonic() < dl:\n"
+            "    time.sleep(0.02)\n"
+            "print('done')\n"
+        )
+        cfg = config_from_dict({
+            "connectors": {
+                "ci": {
+                    "type": "commands",
+                    "tools": {"hold": {"command": [sys.executable, "-c", wait_script, str(marker), str(release_flag)]}},
+                }
+            },
+            "policy": {"default": "allow"},
+        }, "test")
+        rt = Runtime(cfg, self.home, agent="test")
+        t_srv = threading.Thread(target=daemon.serve_daemon, args=(rt, 15.0), daemon=True)
+        t_srv.start()
+        self.addCleanup(lambda: (release_flag.write_text("1"), daemon.daemon_stop(self.home, force=True)))
+
+        dl = time.monotonic() + 5.0
+        while time.monotonic() < dl and not daemon.daemon_status(self.home).get("running"):
+            time.sleep(0.02)
+
+        op_result: List[dict] = []
+        t_op = threading.Thread(target=lambda: op_result.append(daemon.daemon_request(self.home, {"op": "run", "code": "tools.ci.hold()['ok']"})), daemon=True)
+        t_op.start()
+
+        dl = time.monotonic() + 5.0
+        while not marker.exists() and time.monotonic() < dl:
+            time.sleep(0.02)
+        self.assertTrue(marker.exists())
+
+        busy_stop = daemon.daemon_stop(self.home)
+        self.assertEqual(busy_stop.get("stopped"), False, busy_stop)
+        self.assertGreaterEqual(int(busy_stop.get("running", 0)), 1)
+
+        release_flag.write_text("1")
+        t_op.join(timeout=5.0)
+        self.assertTrue(op_result and op_result[0].get("ok"), op_result)
+
+        idle_stop = daemon.daemon_stop(self.home)
+        self.assertEqual(idle_stop.get("stopped"), True, idle_stop)
+        t_srv.join(timeout=5.0)
 
 
 if __name__ == "__main__":

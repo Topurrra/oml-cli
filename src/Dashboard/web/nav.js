@@ -3,8 +3,8 @@
 // The order here is the order of the sidebar on screen (tests/dashboard-check.ps1 compares them).
 export const NAV = [
   { group: 'Start', title: 'Start', ids: ['home', 'modules'] },
-  { group: 'Module', title: 'Your module', ids: ['explorer', 'architecture'] },
-  { group: 'Agents', title: 'Agents', ids: ['agents', 'activity', 'learned'] },
-  { group: 'Environment', title: 'Environment', ids: ['server', 'lifetime'] },
+  { group: 'Module', title: 'Your module', ids: ['explorer', 'architecture', 'impact'] },
+  { group: 'Agents', title: 'Agents', ids: ['agents', 'activity', 'learned', 'afk'] },
+  { group: 'Environment', title: 'Environment', ids: ['watch', 'server', 'lifetime'] },
   { group: 'Tools', title: 'Tools', ids: ['tools'] },
 ];

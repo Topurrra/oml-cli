@@ -386,6 +386,9 @@ static class Setup
     {
         try
         {
+            // Explorer opens a .oml file in Service Studio: that happens only through StudioLaunch (a person, one at a time).
+            if (kind != "select" && kind != "dashboard" && StudioLaunch.IsOmlFile(path))
+                return StudioLaunch.FileRefusal(path) ?? "Open the file in Service Studio yourself.";
             if (kind == "select") Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
             else if (kind == "dashboard")
             {

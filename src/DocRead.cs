@@ -43,7 +43,7 @@ static class DocRead
                 case "--force": force = true; break;
                 case "--help" or "-h": Console.WriteLine(Usage); return 0;
                 default:
-                    if (args[i].StartsWith("--")) return Fail($"Unknown option {args[i]}. {Usage}");
+                    if (args[i].StartsWith("--")) return Fail(CliUsage.UnknownOption("doc read", args[i]));
                     if (file is not null) return Fail($"One file at a time. {Usage}");
                     file = args[i];
                     break;

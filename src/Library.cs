@@ -43,7 +43,7 @@ static class Library
         {
             if (args[i] == "--source" && i + 1 < args.Length) names.Add(args[++i]);
             else if (args[i] == "--from" && i + 1 < args.Length) from = args[++i];
-            else return Fail($"Unknown option {args[i]}. {Usage}");
+            else return Fail(CliUsage.UnknownOption(["outsystems-docs", "fetch"], args[i], "doc library fetch"));
         }
         var unknown = names.FirstOrDefault(n => !Sources.Any(s => s.Name == n));
         if (unknown is not null) return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");
@@ -111,7 +111,7 @@ static class Library
         {
             if (args[i] == "--check") check = true;
             else if (args[i] == "--source" && i + 1 < args.Length) names.Add(args[++i]);
-            else return Fail($"Unknown option {args[i]}. {Usage}");
+            else return Fail(CliUsage.UnknownOption(["outsystems-docs", "update"], args[i], "doc library update"));
         }
         var unknown = names.FirstOrDefault(n => !Sources.Any(s => s.Name == n));
         if (unknown is not null) return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");

@@ -56,6 +56,7 @@ static partial class StudioBridge
     static int Start(string[] args)
     {
         if (args.Length > 0) return Problem($"oml studio start takes no options. {Usage}");
+        if (StudioLaunch.StartRefusal() is { } refusal) return Problem(refusal);
         var exe = ServiceStudioExe();
         if (!File.Exists(exe)) return Problem($"Service Studio not found: no ServiceStudio.exe in {Locations.ServiceStudio}. Set OML_SERVICE_STUDIO to the folder that has it.");
         var source = AddinSource();
@@ -101,6 +102,8 @@ static partial class StudioBridge
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Path.Combine(bin, HookFile));
         Environment.SetEnvironmentVariable("OML_STUDIO_HOME", home);
         Process? started;
+        using var slot = StudioLaunch.Begin(out var busy);   // one launch at a time on this machine
+        if (slot is null) return Problem(busy!);
         try { started = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

@@ -142,7 +142,7 @@ static class CheckInput
     internal sealed record Ignore(string Rule, string Pattern, Regex Match, string Reason);
     internal sealed record Settings(Dictionary<string, RuleSetting> Rules, List<Ignore> Ignores);
     internal sealed record Request(List<string> Sources, List<string> Apps, string? TeamLabel, string? Layers, string? Html, string? Json,
-        string? RulesPath, string? BaselinePath, string? FailOn, string? InitRules, Settings Settings, Dictionary<string, int>? Baseline);
+        string? RulesPath, string? BaselinePath, string? FailOn, string? InitRules, Settings Settings, Dictionary<string, int>? Baseline, bool Flat = true);
 
     // args[0] is "check". teamPreflight: the launcher's check before a --team download (no input module yet).
     public static Request Parse(IReadOnlyList<string> args, bool teamPreflight = false)
@@ -151,14 +151,19 @@ static class CheckInput
         var apps = new List<string>();
         var singles = new Dictionary<string, string>();
         var init = false;
+        var flat = false;
+        var byRule = false;
         for (var i = 1; i < args.Count; i++)
         {
             var option = args[i];
             if (option == "--init-rules") { init = true; continue; }
+            // Flat (per finding) is the default shape; --by-rule groups the findings by rule. --flat is accepted and changes nothing.
+            if (option == "--by-rule") { byRule = true; continue; }
+            if (option == "--flat") { flat = true; continue; }
             if (!option.StartsWith("--") && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json" or "--fail-on" or "--team-label")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
-                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --team <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, or --init-rules [--out <oml-rules.json>].");
+                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --team <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, or --init-rules [--out <oml-rules.json>].");
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);
@@ -167,7 +172,7 @@ static class CheckInput
         string? Full(string key) => singles.TryGetValue(key, out var v) ? Path.GetFullPath(v) : null;
         if (init)
         {
-            if (sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
+            if (flat || byRule || sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
             var target = Full("--out") ?? Path.GetFullPath("oml-rules.json");
             NewOutput(target);
             return new(sources, apps, null, null, null, null, null, null, null, target, ReadSettings(null), null);
@@ -183,7 +188,7 @@ static class CheckInput
         if (layers is not null && !File.Exists(layers)) throw new CheckInputError($"Layers file not found: {layers}");
         var rules = Full("--rules");
         var baseline = Full("--baseline");
-        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules), ReadBaseline(baseline));
+        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules), ReadBaseline(baseline), Flat: flat || !byRule);
     }
 
     // Outputs are new files in an existing folder; both are checked before anything is read or written.

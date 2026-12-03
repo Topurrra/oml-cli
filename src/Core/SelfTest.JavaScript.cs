@@ -6,7 +6,16 @@ static partial class SelfTest
 {
     // JavaScript syntax check: a broken JavaScript node or Script refuses the apply with JavaScriptSyntax newErrors (line and
     // column in the snippet); return, await and $parameters in a node parse. Skipped when Service Studio has no node.exe.
+    // node.exe's positions are compared, so Service Studio's checker is kept out (OML_JS_CHECK=node) while it runs.
     static void JavaScriptSyntaxTest(string blank, string dir, List<string> failures)
+    {
+        var saved = Environment.GetEnvironmentVariable("OML_JS_CHECK");
+        Environment.SetEnvironmentVariable("OML_JS_CHECK", "node");
+        try { JavaScriptSyntaxNodeTest(blank, dir, failures); }
+        finally { Environment.SetEnvironmentVariable("OML_JS_CHECK", saved); }
+    }
+
+    static void JavaScriptSyntaxNodeTest(string blank, string dir, List<string> failures)
     {
         if (JavaScriptSyntax.NodePath() is null) { Console.Error.WriteLine("self-test: " + JavaScriptSyntax.NotFound); return; }
         var folder = Path.Combine(dir, "javascript");

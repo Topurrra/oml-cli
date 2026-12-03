@@ -232,7 +232,7 @@ internal static partial class Studio
 
         var results = candidates.Select((c, i) =>
         {
-            var text = c.Message?.Text is { Length: > 300 } full ? full[..300] + "…" : c.Message?.Text;
+            var text = c.Message?.Text;
             var left = closed[i] ? null : verdicts[i].Left ?? (verdicts[i].Answer != null ? "it had closed already" : null);
             if (closed[i])
             {

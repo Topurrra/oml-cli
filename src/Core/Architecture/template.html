@@ -92,7 +92,7 @@ const rank = a => listed.indexOf(a) < 0 ? 1e9 : listed.indexOf(a);
 const appNames = [...new Set(modules.map(appOf).filter(Boolean))].sort((a,b) => rank(a)-rank(b) || compare(a,b));
 const inputMods = modules.filter(m => !m.external), externals = modules.filter(m => m.external);
 const appMods = new Map(appNames.map(a => [a, modules.filter(m => appOf(m)===a)]));
-const some = (names,max=4) => names.length>max ? names.slice(0,max).join(' · ')+' +'+(names.length-max)+' more' : names.join(' · ');
+const some = names => names.join(' · ');
 // A loose .oml has no application: the module names are the title.
 const label = appNames.length ? some(appNames) : some(inputMods.map(m => m.name));
 $('title').textContent = label ? label+' — Architecture' : 'Architecture'; document.title = $('title').textContent;
@@ -277,11 +277,11 @@ function draw(g) {
  for(const [map,tag] of [[portOut,'o'],[portIn,'i']]) for(const [node,list] of map) { list.sort((a,b) => a.x-b.x || a.k-b.k); list.forEach((p,j) => portX.set(tag+p.k,pos[node].x+10+(j+1)*(CARD_W-20)/(list.length+1))); }
  const plural = (n,one,many) => `${n} ${n===1?one:many}`;
  function linkTitle(l) {
-  const lines=l.items.slice(0,8).map(it => it.e.from+' uses '+it.e.to+': '+(it.e.elements || []).map(v => v.kind+' '+v.name).join(', '));
+  const lines=l.items.map(it => it.e.from+' uses '+it.e.to+': '+(it.e.elements || []).map(v => v.kind+' '+v.name).join(', '));
   const bad=l.items.filter(it => violation(it.e)).length, head=[];
   if(l.items.length>1)head.push(plural(l.items.length,'dependency','dependencies')+(bad?`, ${bad} of them ${bad===1?'is a finding':'are findings'}`:''));
   if(l.items.some(it => it.a===l.bot && !violation(it.e)) && (nodes[l.top].type!=='module'||nodes[l.bot].type!=='module'))head.push('Drawn upward because an application sits in the layer where most of its modules are. That alone is not a finding.');
-  return head.concat(lines).join('\n')+(l.items.length>8?`\n… and ${l.items.length-8} more`:'');
+  return head.concat(lines).join('\n');
  }
  // An arc joins two cards of the same level: over the top inside one row, or straight down to the card in the row below.
  function arcPath(l) {

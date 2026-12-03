@@ -21,7 +21,7 @@ static class Doctor
         var unknown = args.FirstOrDefault(a => a is not ("--text" or "--selftest"));
         if (unknown is not null)
         {
-            Console.Error.WriteLine($"Unknown option {unknown}. Usage: {Usage}");
+            Console.Error.WriteLine(CliUsage.UnknownOption("doctor", unknown));
             return 2;
         }
         var selfTest = args.Contains("--selftest");
@@ -81,6 +81,11 @@ static class Doctor
         // 5. studioMcp
         checks.Add(StudioMcp(version));
 
+        // 5b. studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
+        // (oml studio status writes it; Service Studio is not asked here). Silent otherwise, and when commands.studio is off.
+        if (ProjectConfig.ConcernOf(["doctor"]).AllOn("commands.studio") && StudioBridge.CanaryWarning(version) is { } canary)
+            checks.Add(new Check("studioCanary", "warn", canary.Detail, canary.Fix));
+
         // 6. lifeTime
         var host = ProjectConfig.LifeTimeHost();
         var token = Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN"); // never printed, never measured
@@ -120,6 +125,9 @@ static class Doctor
         if (CreateCommand.StaleSkill(Environment.CurrentDirectory) is { } stale)
             checks.Add(new Check("skill", "warn", $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
                 "Run: oml skill refresh   (the project's own files in skill/ stay)"));
+
+        // 10. specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
+        foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(new Check("agents", "warn", detail, fix));
 
         var ok = checks.All(c => c.Status != "fail");
         if (args.Contains("--text"))

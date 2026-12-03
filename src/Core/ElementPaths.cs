@@ -3,7 +3,11 @@ using OutSystems.Model;
 
 namespace OmlCli;
 
-class AmbiguousPathError(string message) : ModelError(message);
+class AmbiguousPathError(string message, IReadOnlyList<string>? paths = null) : ModelError(message)
+{
+    // The exact path of each match (the ones that have one): a read can show them all.
+    public IReadOnlyList<string> Paths { get; } = paths ?? [];
+}
 
 // Element paths, the one syntax that describe, tree, edits, copy, folders and tidyFlows read:
 //   Name          a name; from the module: this module's own top-level element, then a referenced one, then a nested one
@@ -121,7 +125,7 @@ static class ElementPaths
         // The missing part itself, else the part after it (a UI flow that does not exist: Common/Dashboard/...).
         for (var k = failure.Depth; k < parts.Length && k <= failure.Depth + 1; k++)
         {
-            var hits = Matches(root, root, [parts[k]], 0, new Failure()).Take(4).ToList();
+            var hits = Matches(root, root, [parts[k]], 0, new Failure()).ToList();
             if (hits.Count == 0) continue;
             var tail = string.Join("", parts[(k + 1)..].Select(p => "/" + p));
             return $"'{parts[k]}' is at {string.Join(", ", hits.Select(h => $"{CheckRules.PathOf(h)} ({Kind(h)})"))}"
@@ -146,9 +150,11 @@ static class ElementPaths
             ? p.Split('/')[^1].StartsWith(Describe.Kind(h) + ":", StringComparison.Ordinal) ? p : $"{p} ({Describe.Kind(h)})"
             : $"{Describe.Kind(h)} {Model.NameOf(h)} (no exact path; give it a unique name)").Order(StringComparer.Ordinal);
         var more = string.Join(", ", listed);
+        // Every match's exact path (no cap: a read shows them all), only when each one has an exact path.
+        var exact = part is null && shown.All(h => PathTo(root, h) is not null) ? shown.Select(h => PathTo(root, h)!).ToList() : null;
         return new AmbiguousPathError(part is null
             ? $"ambiguous path '{path}': {hits.Count} elements match. Use one of these exact paths: " + more
-            : $"ambiguous path '{path}': '{part}' matches {hits.Count} elements, and a change must name one. Use one of these exact paths for '{part}': " + more);
+            : $"ambiguous path '{path}': '{part}' matches {hits.Count} elements, and a change must name one. Use one of these exact paths for '{part}': " + more, exact);
     }
 
     // The shortest path that resolves to exactly this element: Name, Module.Name, Kind:Name, then the parent's path.
@@ -209,23 +215,48 @@ static class ElementPaths
         readonly List<IObjectSignature> scopes = [];
         public int Depth => depth;
         public string Part => part;
+        IObjectSignature? top;
         public void Note(int i, string[] parts, IObjectSignature scope, bool fromRoot)
         {
             if (i < depth) return;
             if (i > depth) { depth = i; part = parts[i]; under = fromRoot ? null : parts[i - 1]; kinds.Clear(); scopes.Clear(); }
             if (!fromRoot) { kinds.Add(Describe.Kind(scope)); scopes.Add(scope); }
+            else top = scope;
         }
-        // The names that are there, closest to the missing part first, so a guessed name (Send for SendMessage) costs no
-        // second call to look.
+        // A name close to the missing part: it holds it, it is held by it, or it is a near spelling of it.
+        bool Close(string n) => n.Contains(part, StringComparison.OrdinalIgnoreCase) || part.Length >= 3 && part.Contains(n, StringComparison.OrdinalIgnoreCase) && n.Length >= 3
+            || CliUsage.Distance(n.ToLowerInvariant(), part.ToLowerInvariant()) <= Math.Max(1, part.Length / 3);
+        // Names that hold the part (or that it holds) first, then the nearest spelling: OrderDto before Order for OrderDt.
+        int Rank(string n) => (n.Contains(part, StringComparison.OrdinalIgnoreCase) || part.Contains(n, StringComparison.OrdinalIgnoreCase) ? 0 : 1000) + CliUsage.Distance(n.ToLowerInvariant(), part.ToLowerInvariant());
+        // The names that are there, the close ones first, so a guessed name (Send for SendMessage) costs no second call to
+        // look. Every one of them (no cut).
         string Near()
         {
             var names = scopes.SelectMany(Children).Select(Model.NameOf).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
-                .OrderBy(n => n.Contains(part, StringComparison.OrdinalIgnoreCase) || part.Contains(n, StringComparison.OrdinalIgnoreCase) ? 0 : Cli.Distance(n.ToLowerInvariant(), part.ToLowerInvariant()))
-                .ThenBy(n => n, StringComparer.Ordinal).Take(8).ToList();
+                .OrderBy(Rank).ThenBy(n => n, StringComparer.Ordinal).ToList();
             return names.Count > 0 ? $"; under it: {string.Join(", ", names)}" : "";
         }
+        // A name missing from the module: its elements and the referenced ones with a close name, each with its kind (whole
+        // list); none close: where to look next.
+        string NearTop()
+        {
+            if (top is not IESpace m) return "";
+            var own = ((OutSystems.Model.Applications.IModule)m).Name;
+            var close = Unreadable.Try("elements of " + own, () => Refs.All(m).ToArray(), [])
+                .Select(x => (x.owner, element: x.element as IObjectSignature, name: Model.NameOf(x.element)))
+                .Where(x => x.element is not null && x.name is { Length: > 0 } n && Close(n))
+                .Select(x => (x.name!, shown: (x.owner == own ? x.name! : x.owner + "." + x.name) + $" ({Describe.Kind(x.element!)})"))
+                .DistinctBy(x => x.shown).OrderBy(x => Rank(x.Item1)).ThenBy(x => x.shown, StringComparer.Ordinal).Select(x => x.shown).ToList();
+            if (close.Count > 0) return $". Close names in {own}: {string.Join(", ", close)}";
+            // The module's folder with --in: a bare oml find needs a project or .oml files in the current folder.
+            static string Q(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
+            var folder = Model.FileOf(m) is { } file ? Path.GetDirectoryName(file) : null;
+            return folder is not null
+                ? $". No close name in {own} or its references: oml find {Q(part)} --in {Q(folder)} searches every module in its folder, oml inspect <module.oml> lists this one's elements"
+                : $". No close name in {own} or its references: oml find {Q(part)} --in <folder of the modules> searches every module there, oml inspect <module.oml> lists this one's elements";
+        }
         public string Message(string path) => under is null
-            ? $"no element '{part}' in path '{path}'"
+            ? $"no element '{part}' in path '{path}'{NearTop()}"
             : $"no element '{part}' under '{under}' ({string.Join(", ", kinds)}) in path '{path}'{Near()}";
     }
 

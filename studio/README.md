@@ -52,9 +52,12 @@ off for that start.
 | `getElementConsumers` | Modules that reference one public element, as *Find Usages in all Modules* lists them first; on request each one's usage count, also of a static record, attribute or entity action. Several elements in one call (`elements`), without counts |
 | `searchPublicElements` | Public elements, as *Manage Dependencies* searches them |
 | `getApplicationDependencies` | An application's dependencies on other applications |
+| `getApplicationApi` | What an application exposes (public elements per module) and consumes, its details and live URL; a part the server did not answer is named under `Problems` |
+| `listChanges` | What was published since a date, newest first (module, application, version, who, when, commit message; `ListCommits`, else each module's latest upload), and the developer operations Service Studio reports |
 | `listReferenceable` | The producers a module can reference, with signature hashes |
 | `downloadModule` | A module's OML file, published, latest or any version number, and its path |
 | `downloadModules` | Many modules' OML files in one call into `<outputDir>\<Application>\<Module>.oml`, fetching only what changed (the manifest `oml-studio.json`, oml studio pull's) |
+| `getFlowLayout` | Read only: where every node and comment note of an open module's logic flows sits (`X`, `Y`, kind, name, targets; a note's text, links and estimated size). The model holds no width or height, so those are null |
 | `openModule`, `closeModule`, `closeDialog` | Open a module in a tab, close a tab (refuses unsaved changes unless told to discard them), close a dialog whose close answer commits nothing |
 | `addDependency`, `layoutFlows`, `convertModule`, `setReferenceTenantIdentifier` | Change a module open in Service Studio, unsaved |
 | `uploadModules`, `createApplication`, `updateApplication`, `createModule`, `cloneModule`, `moveModule` | Upload new versions without publishing; create or change applications; create, clone or move modules |

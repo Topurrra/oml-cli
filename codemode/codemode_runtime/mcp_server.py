@@ -24,7 +24,8 @@ import json
 import queue
 import sys
 import threading
-from typing import Any, BinaryIO, Dict, Optional
+from fnmatch import fnmatchcase
+from typing import Any, BinaryIO, Dict, List, Optional
 
 from . import __version__
 from .errors import CodemodeError
@@ -38,31 +39,16 @@ _PROGRESS_EVERY_S = 5.0
 _INPUT_SCHEMA = {
     "type": "object",
     "properties": {
-        "code": {"type": "string", "description": "The Python program to run."},
-        "executionId": {
-            "type": "string",
-            "description": "Instead of code: return the current outcome of this earlier execution.",
-        },
-        "session": {
-            "type": "string",
-            "description": "Which state dict the program sees. Defaults to 'default'.",
-        },
-        "args": {"type": "object", "description": "With code: arguments for the program, read there as args[name]."},
-        "background": {
-            "type": "boolean",
-            "description": "With code: return the executionId at once and keep the program running. Ask about it with executionId.",
-        },
-        "reuse": {
-            "type": "string",
-            "description": "With code: an earlier executionId. Steps that match that execution are taken from its log and not run again.",
-        },
-        "check": {"type": "boolean", "description": "With code: do not run; compile the program and look up the tools it names."},
-        "wait": {"type": "number", "description": "With executionId: wait up to this many seconds for it to stop running."},
-        "select": {
-            "type": "string",
-            "description": "With executionId: return one part only, by dotted path: result.rows.0, variables.NAME, logs.",
-        },
-        "cancel": {"type": "boolean", "description": "With executionId: stop the execution. Calls that already ran stay applied."},
+        "code": {"type": "string", "description": "Python program to run."},
+        "executionId": {"type": "string", "description": "Fetch status/result of an earlier execution instead of code."},
+        "session": {"type": "string", "description": "State dict namespace (default 'default')."},
+        "args": {"type": "object", "description": "Inputs read in code as args[name]."},
+        "background": {"type": "boolean", "description": "With code: return executionId immediately and run async."},
+        "reuse": {"type": "string", "description": "With code: reuse matching steps from an earlier executionId."},
+        "check": {"type": "boolean", "description": "With code: compile and verify tool names without running."},
+        "wait": {"type": "number", "description": "With executionId: wait up to N seconds for completion."},
+        "select": {"type": "string", "description": "With executionId: return dotted path only (e.g. result.rows.0, variables.X, logs)."},
+        "cancel": {"type": "boolean", "description": "With executionId: stop execution (applied calls stay)."},
     },
     "additionalProperties": False,
 }
@@ -79,6 +65,8 @@ class McpServer:
         self._workers: Dict[Any, threading.Thread] = {}  # request id -> the thread running it
         self._state_lock = threading.Lock()
         runtime.surface = "mcp"  # hints then name the tool call to make, not a command line
+        if hasattr(runtime.executor, "set_warm_pool"):
+            runtime.executor.set_warm_pool(True)
 
     # -- transport --------------------------------------------------------
 
@@ -159,20 +147,33 @@ class McpServer:
             elif method == "ping":
                 self._result(request_id, {})
             elif method == "tools/list":
+                if self._runtime.config.mcp_expose_direct:
+                    self._result(request_id, {"tools": self._tools_with_direct()})
+                    return
                 self._result(request_id, {"tools": [{
                     "name": "execute",
                     "description": self._runtime.tool_description(),
                     "inputSchema": _INPUT_SCHEMA,
                 }]})
             elif method == "tools/call":
-                if params.get("name") != "execute":
-                    self._error(request_id, -32602, "unknown tool %r; the only tool is 'execute'" % (params.get("name"),))
+                tool_name = params.get("name")
+                direct = None if tool_name == "execute" else self._direct_map().get(str(tool_name or ""))
+                if tool_name != "execute" and direct is None:
+                    self._error(
+                        request_id,
+                        -32602,
+                        "unknown tool %r; the only tool is 'execute'" % (tool_name,)
+                        if not self._runtime.config.mcp_expose_direct
+                        else "unknown tool %r" % (tool_name,),
+                    )
                     return
                 # On its own thread: a program may run for minutes, and the
                 # client must still get answers to ping, to a question about
                 # another execution, and to a cancellation.
                 cancel = threading.Event()
-                worker = threading.Thread(target=self._call, args=(request_id, params, cancel), daemon=True)
+                target_fn = self._call if direct is None else self._call_direct
+                worker_args = (request_id, params, cancel) if direct is None else (request_id, direct, params, cancel)
+                worker = threading.Thread(target=target_fn, args=worker_args, daemon=True)
                 with self._state_lock:
                     self._cancels[request_id] = cancel
                     self._workers[request_id] = worker
@@ -202,10 +203,44 @@ class McpServer:
         if cancel.is_set():
             return  # the spec says a cancelled request gets no response
         self._result(request_id, {
-            "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=True)}],
+            "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"), ensure_ascii=True)}],
             "structuredContent": payload,
             "isError": payload.get("status") in ("error", "rejected"),
         })
+
+    def _tools_with_direct(self) -> List[Dict[str, Any]]:
+        tools_list: List[Dict[str, Any]] = [{
+            "name": "execute",
+            "description": self._runtime.tool_description(),
+            "inputSchema": _INPUT_SCHEMA,
+        }]
+        for mcp_name, entry in self._direct_map().items():
+            tools_list.append({
+                "name": mcp_name,
+                "description": ("[direct %s] %s" % (entry.path, entry.description)).strip(),
+                "inputSchema": entry.input_schema if isinstance(entry.input_schema, dict) else {"type": "object"},
+            })
+        return tools_list
+
+    def _direct_map(self) -> Dict[str, Any]:
+        patterns = self._runtime.config.mcp_expose_direct
+        if not patterns:
+            return {}
+        out: Dict[str, Any] = {}
+        for entry in self._runtime.catalog.iter_entries():
+            if any(fnmatchcase(entry.path, pat) or fnmatchcase(entry.original_path, pat) for pat in patterns):
+                mcp_name = entry.path.replace(".", "__")
+                if mcp_name not in ("execute", "approve") and mcp_name not in out:
+                    out[mcp_name] = entry
+        return out
+
+    def _call_direct(self, request_id: Any, entry: Any, params: Dict[str, Any], cancel: threading.Event) -> None:
+        raw_args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        exec_params = {
+            "arguments": {"code": "call(%r, args)" % entry.path, "args": raw_args},
+            "_meta": params.get("_meta"),
+        }
+        self._call(request_id, exec_params, cancel)
 
     def _execute(self, args: Dict[str, Any], cancel: threading.Event, token: Any) -> Dict[str, Any]:
         runtime = self._runtime

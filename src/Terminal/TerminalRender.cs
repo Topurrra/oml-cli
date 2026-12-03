@@ -189,7 +189,7 @@ internal static class TerminalRender
     }
 
     // Columns come from the first row's keys, then any key later rows add. Columns whose value is null/empty in every
-    // row are hidden. Cells are truncated to the column width; a cell is never cut (a table that cannot fit is stacked blocks).
+    // row are hidden. A cell is never cut (a table that cannot fit is stacked blocks).
     static void RenderTable(StringBuilder sb, JsonObject[] rows, int indent)
     {
         var columns = new List<string>();
@@ -508,6 +508,8 @@ internal static class TerminalRender
 
     static void CheckView(StringBuilder sb, JsonObject root)
     {
+        // By rule (the default) or flat: the view is the same, with each finding's title in its row.
+        root = CheckShape.Flat(root);
         // `check --diff`: fixed and introduced findings per rule.
         if (root["summary"] is JsonObject diff && diff["fixed"] is not null && root["rules"] is JsonArray changed)
         {

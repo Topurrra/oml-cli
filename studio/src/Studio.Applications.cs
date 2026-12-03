@@ -310,7 +310,7 @@ internal static partial class Studio
             .ToList();
         if (blocking.Count > 0)
         {
-            var shown = string.Join(", ", blocking.Take(15)) + (blocking.Count > 15 ? $", and {blocking.Count - 15} more" : string.Empty);
+            var shown = string.Join(", ", blocking);
             throw new BridgeException($"{appName} has {blocking.Count} modules that aren't Service modules on the server: {shown}. "
                 + "Convert each with convertModule and publish it, then convert the application.");
         }

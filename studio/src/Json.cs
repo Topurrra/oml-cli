@@ -11,13 +11,12 @@ namespace ServiceStudioBridge;
 /// <summary>
 /// Turns Service Studio's objects into JSON by reflection, without JsonSerializer (whose
 /// reflection mode a host can switch off). Byte arrays become their length, Service Studio's
-/// object keys become their ID, members whose name looks like a secret are left out, and list
-/// length and the depth of Service Studio's own object graphs are capped.
+/// object keys become their ID, members whose name looks like a secret are left out, and
+/// the depth of Service Studio's own object graphs is capped (a list is never cut).
 /// </summary>
 internal static partial class Json
 {
     private const int MaxDepth = 4;
-    private const int MaxItems = 5000;
 
     public static JsonNode? ToNode(object? value) => ToNode(value, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
 
@@ -157,12 +156,6 @@ internal static partial class Json
                 var array = new JsonArray();
                 foreach (var item in sequence)
                 {
-                    if (array.Count >= MaxItems)
-                    {
-                        array.Add((JsonNode?)JsonValue.Create("(truncated)"));
-                        break;
-                    }
-
                     array.Add(ToNode(item, next, path));
                 }
 

@@ -23,6 +23,13 @@ static class Locations
         ? Path.GetFullPath(record)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "selftest-passed.txt");
 
+    // The Service Studio version oml studio last saw and which of its tools worked with it (oml studio status writes it,
+    // oml doctor and the dashboard read it): oml's own local state, never kept inside Service Studio. OML_STUDIO_CANARY
+    // (tests only) points it at another file.
+    public static string StudioCanary => Environment.GetEnvironmentVariable("OML_STUDIO_CANARY") is { Length: > 0 } canary
+        ? Path.GetFullPath(canary)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio-canary.json");
+
     // Headless Edge or Chrome for `oml browser`. OML_BROWSER wins when it is set.
     public static string? BrowserPath()
     {

@@ -1,1 +1,1 @@
-{"error":"no element 'NoSuchElement' in path 'NoSuchElement'"}
+{"error":"no element 'NoSuchElement' in path 'NoSuchElement'. No close name in Reg or its references: oml find NoSuchElement --in <FOLDER> searches every module in its folder, oml inspect <module.oml> lists this one's elements"}

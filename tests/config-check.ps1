@@ -97,7 +97,7 @@ try {
   Require ((Run $c @('config', 'set', 'code.maxResultChars', '-1')).Exit -eq 2) 'maxResultChars below 0 is refused'
   Run $c @('config', 'set', 'code.maxValueBytes', '3000000') | Out-Null
   $shown = (Run $c @('config', 'show')).Json.settings | Where-Object { $_.key -like 'code.*' }
-  Require (@($shown).Count -eq 4) 'config show lists the code.* keys'
+  Require (@($shown).Count -eq 5) 'config show lists the code.* keys (use, maxResultChars, maxValueBytes, requireTerminal, daemon)'
   $python = $null
   foreach ($cand in @(@('py', '-3'), @('python'), @('python3'))) {
     try { $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1); $a = & $exe @rest -I -c "import sys; print(sys.version_info >= (3, 9))" 2>$null; if ($LASTEXITCODE -eq 0 -and $a -eq 'True') { $python = $exe; break } } catch { }

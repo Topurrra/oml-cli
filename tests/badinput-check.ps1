@@ -13,6 +13,8 @@ $skip = [ordered]@{
   'skill'          = 'rewrites a project''s skill/ folder; tests/create-check.ps1 covers it'
   'dashboard'      = 'starts a web server'
   'show-change'    = 'starts a web server'
+  'upskill'        = 'reads the agent session history of this machine (every harness) and writes .upskill/ with --write; tests/upskill-check.ps1 covers it on a made-up home folder'
+  'afk'            = 'plan writes .afk in the project folder and runs oml on the modules it finds; tests/afk-check.ps1 covers its refusals'
   'explorer-menu'  = 'writes Explorer registry entries'
   'lifetime'       = 'reaches the LifeTime server'
   'server'         = 'reaches the platform server; tests/server-check.ps1 covers its bad inputs against a local mock'
@@ -20,9 +22,11 @@ $skip = [ordered]@{
   'references'     = 'refreshes references through Service Studio'
   'pull'           = 'reads a module from Service Studio'
   'studio'         = 'reaches Service Studio''s MCP server'
+  'watch'          = 'reaches Service Studio''s MCP server and downloads modules into .oml/watch; tests/watch-check.ps1 covers its bad input against a mock'
   'browser'        = 'browser start/record/run/page/look/sweep/diff/try start or attach to a browser and reach a running app; browser stop only closes one; browser raw needs a session (tests/qa-check.ps1 covers its refusals)'
   'outsystems-docs' = 'outsystems-docs fetch/update download from GitHub (outsystems-docs status takes no path)'
   'hooks'          = 'hooks install/remove change the project''s Claude settings'
+  'agents'         = 'agents install/remove write and delete agent files in the project folder (tests/agents-check.ps1 covers it)'
   'version'        = 'takes no path'
   'templates'      = 'takes no path'
   'expression'     = 'takes no path'
@@ -168,6 +172,137 @@ try {
   if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "     $_" } }
   Require ($bad.Count -eq 0) "badinput: $($bad.Count) of $runs runs crashed or hung"
   Write-Host "ok   badinput: $runs runs on bad paths, none crashed (exit 1 or 2, no stack trace)"
+
+  # 2. --help or -h anywhere prints the usage of every command and runs nothing (CommandTable.OnlyHelp, which the gates
+  #    and oml mcp's read tool rely on): each command and subcommand of `oml help --all`, with the flag last, after a
+  #    word, and before one. In an empty folder, so a line that ran anyway would leave a file here.
+  $helpDir = Join-Path $dir 'help'
+  New-Item -ItemType Directory -Force $helpDir | Out-Null
+  $heads = [Collections.Generic.List[string]]::new()
+  foreach ($l in $helpLines) {
+    $w = @($l.Substring(4) -split ' ' | Where-Object { $_ })
+    if ($w.Count -eq 0 -or $w[0] -notmatch '^[a-z][a-z-]*$') { continue }
+    if (-not $heads.Contains($w[0])) { $heads.Add($w[0]) }
+    if ($w.Count -gt 1 -and $w[1] -match '^[a-z][a-z-]*$' -and -not $heads.Contains("$($w[0]) $($w[1])")) { $heads.Add("$($w[0]) $($w[1])") }
+  }
+  $lines = foreach ($h in $heads) { foreach ($tail in @('--help'), @('x', '-h'), @('-h', 'x')) { , (@($h -split ' ') + $tail) } }
+  $answers = $lines | ForEach-Object -ThrottleLimit 8 -Parallel {
+    Set-Location $using:helpDir
+    $env:OML_LOG = '0'
+    $text = (& $using:Oml @_ 2>&1 | Out-String)
+    [pscustomobject]@{ Line = $_ -join ' '; First = $_[0]; Code = $LASTEXITCODE; Text = $text }
+  }
+  $wrong = @($answers | Where-Object { $_.Code -ne 0 -or $_.Text -match 'Unknown (option|command)|Unhandled exception' -or $_.Text -notmatch "(oml(\.exe)? $([regex]::Escape($_.First))\b|usage: .*$([regex]::Escape($_.First)))" })
+  if ($wrong.Count -gt 0) { $wrong | ForEach-Object { Write-Host "     oml $($_.Line): exit $($_.Code) $(($_.Text -split "`n" | Select-Object -First 2) -join ' ')" } }
+  Require ($wrong.Count -eq 0) "badinput: $($wrong.Count) of $($answers.Count) help lines did not print the usage"
+  $left = @(Get-ChildItem $helpDir -Force -Recurse | Where-Object { $_.Name -ne '.oml' -and $_.FullName -notmatch '\\\.oml(\\|$)' })
+  Require ($left.Count -eq 0) "badinput: a help line wrote $($left.FullName -join ', ')"
+  Write-Host "ok   badinput: $($answers.Count) help lines ($($heads.Count) commands and subcommands; --help last, -h after and before a word) print the usage and run nothing"
+
+  # 3. A subcommand's help is only its own lines (oml map impact --help: the map impact line); the command alone, a
+  #    word that is no subcommand, or -h before the subcommand gives every line of the command. Commands that print a
+  #    fuller help of their own (CommandTable OwnHelp) and lifetime (its own usage text) are left out.
+  $own = @('help', 'spec', 'doc', 'explain-warning', 'code', 'lifetime')
+  $narrow = [Collections.Generic.List[string]]::new()
+  $subs = 0
+  foreach ($a in $answers) {
+    $w = @($a.Line -split ' ')
+    if ($w[0] -in $own) { continue }
+    $cmd = [regex]::Escape($w[0])
+    $printed = @($a.Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^oml $cmd( |$)" })
+    $all = @($helpLines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^oml $cmd( |$)" })
+    $sub = if ($w.Count -ge 2 -and $w[1] -cmatch '^[a-z][a-z-]*$') { $w[1] } else { $null }
+    $subLines = if ($sub) { @($all | Where-Object { $_ -match "^oml $cmd $([regex]::Escape($sub))( |$)" }) } else { @() }
+    $want = if ($subLines.Count -gt 0) { $subs++; $subLines } else { $all }
+    if (($printed -join "`n") -cne ($want -join "`n")) { $narrow.Add("oml $($a.Line): printed $($printed.Count) usage lines of $($w[0]), expected $($want.Count)") }
+  }
+  if ($narrow.Count -gt 0) { $narrow | Select-Object -First 15 | ForEach-Object { Write-Host "     $_" } }
+  Require ($narrow.Count -eq 0) "badinput: $($narrow.Count) help lines printed other usage lines than their command or subcommand"
+  Require ($subs -gt 0) 'badinput: no subcommand help line was checked'
+  Write-Host "ok   badinput: $subs subcommand help lines print only their own usage lines; the others print every line of their command"
+
+  # 4. oml help <command> [<subcommand>] (and the quoted "<command> <subcommand>") prints the lines that
+  #    oml <command> [<subcommand>] --help prints (oml help map impact: the map impact line alone).
+  $helpOf = @{}
+  foreach ($a in $answers) { if ($a.Line.EndsWith(' --help')) { $helpOf[$a.Line.Substring(0, $a.Line.Length - 7)] = $a.Text } }
+  $asks = foreach ($h in $heads) {
+    if (@($h -split ' ')[0] -in $own) { continue }
+    , (@('help') + @($h -split ' '))
+    if ($h.Contains(' ')) { , @('help', $h) }
+  }
+  $said = $asks | ForEach-Object -ThrottleLimit 8 -Parallel {
+    Set-Location $using:helpDir
+    $env:OML_LOG = '0'
+    $text = (& $using:Oml @_ 2>&1 | Out-String)
+    [pscustomobject]@{ Head = ($_[1..($_.Count - 1)] -join ' '); Line = ($_ | ForEach-Object { if ($_.Contains(' ')) { "`"$_`"" } else { $_ } }) -join ' '; Code = $LASTEXITCODE; Text = $text }
+  }
+  $differ = [Collections.Generic.List[string]]::new()
+  foreach ($s in $said) {
+    $cmd = [regex]::Escape(@($s.Head -split ' ')[0])
+    $got = @($s.Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^oml $cmd( |$)" })
+    $want = @($helpOf[$s.Head] -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^oml $cmd( |$)" })
+    if ($s.Code -ne 0 -or $want.Count -eq 0 -or ($got -join "`n") -cne ($want -join "`n")) { $differ.Add("oml $($s.Line): exit $($s.Code), $($got.Count) usage lines; oml $($s.Head) --help prints $($want.Count)") }
+  }
+  if ($differ.Count -gt 0) { $differ | Select-Object -First 15 | ForEach-Object { Write-Host "     $_" } }
+  Require ($differ.Count -eq 0) "badinput: $($differ.Count) oml help lines printed other usage lines than the same command's --help"
+  Write-Host "ok   badinput: $(@($said).Count) oml help lines (command, subcommand, quoted) print what the command's --help prints"
+
+  # 5. An option a command does not have: exit 2 and the closest real option (spelling, or a word agents use for it:
+  #    --output and --html for --out, --folder for --in or --dir), in Core and in the launcher alike; no option close:
+  #    every option of the command, whole. In an empty folder, so a line that ran anyway would leave a file here.
+  $optDir = Join-Path $dir 'options'
+  New-Item -ItemType Directory -Force $optDir | Out-Null
+  $m = Join-Path $optDir 'none.oml'
+  $guesses = @(
+    @(@('find', 'Foo', '--folder', $optDir), '--in'), @(@('check', $m, '--output', (Join-Path $optDir 'r.html')), '--out'),
+    @(@('describe', $m, 'Foo', '--output', 'x.sql'), '--out'), @(@('inspect', $m, '--onlyy', 'entities'), '--only'),
+    @(@('tidy', $m, '--flow', 'A*'), '--flows'), @(@('watch', '--folder', $optDir), '--dir'), @(@('spec', 'schema', '--output', 'x.json'), '--out'),
+    @(@('doc', 'read', 'x.docx', '--outt', 'x.md'), '--out'), @(@('hooks', 'status', '--agnet', 'claude'), '--agent'),
+    @(@('map', 'brief', '--modul', 'Y'), '--module'), @(@('doctor', '--txt'), '--text'), @(@('learn', 'report', '--fiel', 'x.jsonl'), '--file'),
+    @(@('query', $m, 'Root { Name }', '--max', '5'), '--limit'), @(@('map', 'uses', 'X', '--projec', 'p'), '--project')
+  )
+  $missed = foreach ($g in $guesses) {
+    $r = Invoke-Oml $g[0] $optDir
+    if ($r.Code -ne 2 -or $r.Text -notmatch ('[Dd]id you mean ' + [regex]::Escape($g[1]) + '\?')) { "oml $($g[0] -join ' '): exit $($r.Code) $(($r.Text -split "`n" | Select-Object -First 2) -join ' ')" }
+  }
+  if ($missed) { $missed | ForEach-Object { Write-Host "     $_" } }
+  Require (@($missed).Count -eq 0) "badinput: $(@($missed).Count) of $($guesses.Count) unknown options without the closest real one"
+  # No close option: the whole list, and an option where the command has none says so.
+  $r = Invoke-Oml @('tidy', $m, '--bogus') $optDir
+  Require ($r.Code -eq 2 -and $r.Text -match 'Its options: --flows' -and $r.Text -match 'oml tidy <module\.oml>') "badinput: tidy --bogus: $($r.Text)"
+  $r = Invoke-Oml @('flow', $m, 'X', '--depth', '2') $optDir
+  Require ($r.Code -eq 2 -and $r.Text -match 'oml flow takes no option' -and $r.Text -match 'oml flow <module\.oml> <Action>') "badinput: flow --depth: $($r.Text)"
+  # Never the refused option back, nor one the subcommand refuses: map uses has --project only (not build's --in or
+  # --app, impact's --force, brief's --module); find's name form has no --top (find --text has); a known option without
+  # its value says so; the module as --module where it is the first argument gives the call in the right order.
+  $loops = @(
+    @(@('map', 'uses', 'X', '--in', 'modules'), 'Its options: --project\.'), @(@('map', 'uses', 'X', '--app', 'Foo'), 'Its options: --project\.'),
+    @(@('map', 'uses', 'X', '--forc'), 'Its options: --project\.'), @(@('map', 'data', 'E', '--htm', 'x.html'), 'Its options: --project\.'),
+    @(@('map', 'uses', 'X', '--module', 'Y'), 'for oml map brief only'),
+    @(@('find', 'Foo', '--top', '5'), 'Unknown option --top for oml find here: it goes with another form\..+--text'), @(@('find', 'Foo', '--limit', '5'), 'Its options: --in\.'),
+    @(@('find', 'Foo', '--in'), '--in for oml find needs a value after it'),
+    @(@('describe', 'Foo', '--module', $m), ('oml describe takes the module as its first argument, not --module: oml describe ' + [regex]::Escape(($m -replace '\\', '\\')) + ' Foo')),
+    @(@('tree', 'Foo', '--module', $m), 'oml tree takes the module as its first argument')
+  )
+  $loopFails = foreach ($l in $loops) {
+    $r = Invoke-Oml $l[0] $optDir
+    $mean = [regex]::Matches($r.Text, 'Did you mean (--[a-z-]+)\?') | ForEach-Object { $_.Groups[1].Value }
+    $echo = @($mean | Where-Object { $l[0] -contains $_ })
+    if ($r.Code -ne 2 -or $r.Text -notmatch $l[1] -or $echo.Count -gt 0) { "oml $($l[0] -join ' '): exit $($r.Code) $(($r.Text -split "`n" | Select-Object -First 2) -join ' ')" }
+  }
+  if ($loopFails) { $loopFails | ForEach-Object { Write-Host "     $_" } }
+  Require (@($loopFails).Count -eq 0) "badinput: $(@($loopFails).Count) of $($loops.Count) option answers offer a refused option or miss the right one"
+  # A failure for another reason keeps its own message: find takes --module (no 'Unknown option' on a missing file).
+  $r = Invoke-Oml @('find', 'Foo', '--module', $m) $optDir
+  Require ($r.Code -eq 2 -and $r.Text -notmatch 'Unknown option') "badinput: find --module <missing file>: $($r.Text)"
+  # A module where find wants the name: refused with the order, never searched as a name (an empty answer, exit 0).
+  $r = Invoke-Oml @('find', $m) $optDir
+  Require ($r.Code -eq 2 -and $r.Text -match 'find takes the element name first' -and $r.Text -match 'oml inspect') "badinput: find <module.oml>: $($r.Text)"
+  $r = Invoke-Oml @('find', $m, 'Foo') $optDir
+  Require ($r.Code -eq 2 -and $r.Text -match 'The name comes first: oml find Foo ') "badinput: find <module.oml> <Name>: $($r.Text)"
+  $left = @(Get-ChildItem $optDir -Force -Recurse | Where-Object { $_.FullName -notmatch '\\\.oml(\\|$)' })
+  Require ($left.Count -eq 0) "badinput: an unknown option wrote $($left.FullName -join ', ')"
+  Write-Host "ok   badinput: $($guesses.Count) guessed options answered with the closest real one; no close option lists them all"
 } finally {
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }

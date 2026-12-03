@@ -156,10 +156,130 @@ internal static partial class Studio
             FlowsChanged = report.Changing,
             NodesMoved = report.Moving,
             NotesWrapped = report.Wrapping,
-            Flows = report.Lines.Take(200).ToList(),
+            Flows = report.Lines.ToList(),
             Note = !dryRun && changed.Count > 0 ? "Unsaved in Service Studio, as one undoable step (Layout Flows)." : null,
             Warning = warning,
         });
+    }
+
+    /// <summary>
+    /// getFlowLayout: where every node and comment note of an open module's logic flows sits, as
+    /// the module holds it. Read only: no edit session check is needed, and nothing is written.
+    /// </summary>
+    public static object GetFlowLayout(string? host, string module, string? flows)
+    {
+        var (connection, tab, name) = ResolveOpenModule(host, module);
+        if (tab == null)
+        {
+            throw NotOpen(module, connection);
+        }
+
+        module = name;
+        var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+        var m = LayoutMembers();
+        var only = (flows ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var model = new List<Flow>();
+        var read = new List<(object Node, FlowNode Copy, int X, int Y, string? Text)>();
+        InContext(tab, $"Reading the flows of {module}", () => ReadFlows(m, eSpace, model, read), wait: true);
+
+        // Kind and name of each real node, by its copy: the model's own interface names, not the layout's few kinds.
+        var details = read.ToDictionary(r => r.Copy, r => (Kind: KindName(r.Node, r.Copy.Kind), Name: Reflect.TryGet(r.Node, "Name") as string));
+        var rows = new List<object>();
+        int nodes = 0, comments = 0;
+        foreach (var flow in model.Where(f => only.Length == 0 || only.Any(o => FlowNamed(f.Path, o))))
+        {
+            var index = flow.Nodes.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i);
+            int? Link(FlowNode? target) => target != null && index.TryGetValue(target, out var i) ? i : null;
+            var nodeRows = new List<object>();
+            var commentRows = new List<object>();
+            foreach (var node in flow.Nodes)
+            {
+                var (kind, nodeName) = details[node];
+                if (node.Kind == NodeKind.Comment)
+                {
+                    var (width, height) = NoteSize(node.Text);
+                    commentRows.Add(new
+                    {
+                        Index = index[node],
+                        X = node.X,
+                        Y = node.Y,
+                        Width = (int?)null,
+                        Height = (int?)null,
+                        EstimatedWidth = width,
+                        EstimatedHeight = height,
+                        node.Text,
+                        LinksTo = node.Targets.Select(Link).Where(i => i != null).ToList(),
+                    });
+                }
+                else
+                {
+                    nodeRows.Add(new
+                    {
+                        Index = index[node],
+                        Kind = kind,
+                        Name = nodeName,
+                        X = node.X,
+                        Y = node.Y,
+                        Width = (int?)null,
+                        Height = (int?)null,
+                        // In branch order; null is a branch that leads nowhere.
+                        Targets = node.Targets.Select(Link).ToList(),
+                    });
+                }
+            }
+
+            nodes += nodeRows.Count;
+            comments += commentRows.Count;
+            rows.Add(new { flow.Path, Nodes = nodeRows, Comments = commentRows });
+        }
+
+        if (only.Length > 0 && rows.Count == 0)
+        {
+            throw new BridgeException($"{module} has no logic flow {string.Join(", ", only)}. Names are paths or action names, as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\"); "
+                + "leave flows empty for every flow.");
+        }
+
+        return Scoped(connection, new
+        {
+            Module = module,
+            FlowCount = rows.Count,
+            NodeCount = nodes,
+            CommentCount = comments,
+            Units = "Service Studio's model units (X and Y: the top-left corner of a node's icon or of a note).",
+            SizeNote = "The model holds no width or height for a node or a note, so Width and Height are null. A node's icon is "
+                + $"{IconUnits} units square; a note's EstimatedWidth and EstimatedHeight come from its text the way layoutFlows places it, not from Service Studio's drawing.",
+            Flows = rows,
+        });
+    }
+
+    private const int IconUnits = 430;
+
+    private static bool FlowNamed(string path, string wanted) =>
+        string.Equals(path, wanted, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(path.TrimStart('/'), wanted.TrimStart('/'), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(path[(path.LastIndexOf('/') + 1)..], wanted, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The node's kind as the model names it (IIfNode: If), else the layout's kind.</summary>
+    private static string KindName(object node, NodeKind kind)
+    {
+        if (kind != NodeKind.Other)
+        {
+            return kind.ToString();
+        }
+
+        var named = node.GetType().GetInterfaces()
+            .Where(i => i.Namespace == "OutSystems.Model.Logic.Nodes" && i.Name.Length > 5 && i.Name.StartsWith('I') && i.Name.EndsWith("Node") && i.Name != "IActionNode")
+            .Select(i => i.Name[1..^4])
+            .FirstOrDefault();
+        return named ?? "Other";
+    }
+
+    /// <summary>A note's size from its text, as layoutFlows places notes: 320 + 68 per character of the longest line (at most 100), 320 + 175 per line.</summary>
+    private static (int Width, int Height) NoteSize(string? text)
+    {
+        var lines = (text ?? string.Empty).Replace("\r", string.Empty).Split('\n');
+        return (320 + 68 * Math.Min(100, lines.Max(l => l.Length)), 320 + 175 * lines.Length);
     }
 
     /// <summary>Every action's nodes into the model, with each real node and its values as read.</summary>

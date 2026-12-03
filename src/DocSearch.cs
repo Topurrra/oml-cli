@@ -42,7 +42,7 @@ static class DocSearch
                 if (i + 1 >= args.Length) return Fail(Usage);
                 folder = args[++i];
             }
-            else if (args[i].StartsWith("--")) return Fail($"Unknown option {args[i]}. {Usage}");
+            else if (args[i].StartsWith("--")) return Fail(CliUsage.UnknownOption("doc", args[i]));
             else words.Add(args[i]);
         }
         var query = string.Join(" ", words).Trim();

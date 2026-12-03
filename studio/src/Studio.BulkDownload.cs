@@ -208,7 +208,7 @@ internal static partial class Studio
             if (wanted.Count == 0)
             {
                 var close = Applications(connection).Select(a => Reflect.TryGet(a, "Name") as string)
-                    .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase)).Take(10).ToList();
+                    .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
                 throw new BridgeException($"No application named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listApplications lists them."));
             }
 

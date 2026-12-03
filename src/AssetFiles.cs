@@ -27,7 +27,7 @@ static class AssetFiles
                 if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"{arg} needs a value.");
                 if (!result.Values.TryAdd(arg, args[i])) throw new ArgumentException($"Repeated {arg}.");
             }
-            else if (arg.StartsWith("--")) throw new ArgumentException($"Unknown option {arg}.");
+            else if (arg.StartsWith("--")) throw new ArgumentException(CliUsage.UnknownOptionAmong([.. values, .. flags], arg));
             else result.Paths.Add(arg);
         }
         return result;

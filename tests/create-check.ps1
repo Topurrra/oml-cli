@@ -24,6 +24,11 @@ try {
   Require (-not (Test-Path (Join-Path $root '.claude')) -and -not (Test-Path (Join-Path $root '.codex')) -and -not (Test-Path (Join-Path $root '.gemini'))) 'no hooks by default'
   Require (@($r.optional | Where-Object { $_ -like 'oml hooks install*' }).Count -eq 1) "optional names oml hooks install: $($r.optional -join '; ')"
   Require ((Get-Content (Join-Path $root '.gitignore') -Raw) -match '(?m)^staged/') '.gitignore'
+  # Specialist agents: their sources travel with skill/, no agent file is installed, .oml/work/ (the conductor's scratch copies) stays out of git.
+  Require ((Get-Content (Join-Path $root '.gitignore') -Raw) -match '(?m)^\.oml/work/') '.gitignore has .oml/work/'
+  foreach ($p in 'skill/agents/_worker.md', 'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md') { Require (Test-Path (Join-Path $root $p)) "missing $p" }
+  Require (-not (Test-Path (Join-Path $root '.claude/agents')) -and -not (Test-Path (Join-Path $root '.github/agents')) -and -not (Test-Path (Join-Path $root '.codex/agents')) -and -not (Test-Path (Join-Path $root '.gemini/agents')) -and -not (Test-Path (Join-Path $root '.qwen')) -and -not (Test-Path (Join-Path $root '.cursor'))) 'create installed agent files'
+  Require (@($r.optional | Where-Object { $_ -like 'oml agents install*' }).Count -eq 1) "optional names oml agents install: $($r.optional -join '; ')"
   Require (@($r.ready | Where-Object { $_.step -in 'folders', 'memory', 'config', 'skill' -and $_.status -eq 'done' }).Count -eq 4 -and @($r.ready | Where-Object { $_.step -in 'library', 'doctor' -and $_.status -eq 'skipped' }).Count -eq 2) "ready list: $($r.ready | ConvertTo-Json -Compress)"
   Require ((Get-Content (Join-Path $root '.oml\oml-config.json') -Raw | ConvertFrom-Json).ui.targets.Count -eq 3) 'oml-config.json has the defaults'
   Push-Location $root

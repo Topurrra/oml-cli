@@ -35,12 +35,17 @@
   <ItemGroup>
     <!-- No model types: the launcher uses it to check the input of a check with a team before it downloads anything. -->
     <Compile Include="Core\CheckCatalog.cs" Link="CheckCatalog.cs" />
+    <!-- No model types: the two shapes of check output (by rule and flat), for the human view, afk, map and watch. -->
+    <Compile Include="Core\CheckShape.cs" Link="CheckShape.cs" />
     <!-- No model types: the usage text, for the help of the commands the launcher runs itself. -->
     <Compile Include="Core\CliUsage.cs" Link="CliUsage.cs" />
     <!-- No model types: `oml spec check` resolves {"file": ...} spec values as apply does. -->
     <Compile Include="Core\SpecFiles.cs" Link="SpecFiles.cs" />
     <!-- No model types: the next steps that follow the project profile, for lifetime's next step. -->
     <Compile Include="Core\ProfileSteps.cs" Link="ProfileSteps.cs" />
+    <!-- No model types: oml studio check prints Service Studio's TrueChange messages as oml apply - -studio does. -->
+    <Compile Include="Core\StudioAddin.cs" Link="StudioAddin.cs" />
+    <Compile Include="Core\TrueChange.cs" Link="TrueChange.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- `oml spec` prints sections of spec.md; embedding it keeps it working from a release zip. -->
@@ -68,6 +73,10 @@
     <!-- oml migrate: what each Traditional UI library element (OutSystemsUIWeb, RichWidgets, OutSystemsChartsWeb) becomes in Reactive. -->
     <EmbeddedResource Include="Data\ui-library-map.json" LogicalName="OmlCli.ui-library-map.json" />
     <EmbeddedResource Include="Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
+    <!-- oml map impact with html output: the offline impact report for people (MapImpactReport.cs). -->
+    <EmbeddedResource Include="Map\impact-template.html" LogicalName="OmlCli.impact.template.html" />
+    <!-- Its words, one table (ImpactText.cs). -->
+    <EmbeddedResource Include="Map\impact-text.json" LogicalName="OmlCli.impact.text.json" />
     <!-- Double-click shortcut that starts `oml dashboard`. -->
     <None Include="oml-dashboard.cmd" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

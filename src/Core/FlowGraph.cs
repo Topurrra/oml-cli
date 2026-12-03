@@ -114,6 +114,11 @@ static class FlowGraph
             if (Reflect.Get(node, "Destination") is { } to) return "go to " + Model.NameOf(to);
             if (Reflect.Get(node, "DataSource") is { } source) return "refresh " + Model.NameOf(source);
             if (Reflect.Property(node, "AsDatabaseAggregate") is not null) return "aggregate";
+            // A JavaScript node: the client actions it names through $actions (JavaScriptSyntax.Actions: what the platform checks
+            // and what runs), every one (an agent cannot see them otherwise).
+            if (kind.Contains("Javascript", StringComparison.OrdinalIgnoreCase) && Reflect.Property(node, "JavaScript") is not null
+                && JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? "") is { Count: > 0 } actions)
+                return "javascript: uses " + string.Join(", ", actions.Select(a => "$actions." + a));
             return null;
         }
         catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException) { return null; }

@@ -15,7 +15,6 @@ internal static partial class Studio
     private static readonly object CallGate = new();
 
     // Claude Code refuses tool results above about 25,000 tokens: long lists come in pages.
-    private const int DefaultLimit = 200;
     private const int MaxLimit = 2000;
 
     /// <summary>
@@ -493,6 +492,11 @@ internal static partial class Studio
             ConvertModule = Check(() => ConvertModuleMembers()),
             // setReferenceTenantIdentifier sets a property of Service Studio's own model object for a referenced entity.
             ReferenceTenantIdentifier = Check(() => ReferenceEntityMembers()),
+            // getTrueChange reads Service Studio's own Verify messages; checkJavaScript asks its JavaScript checker.
+            TrueChange = Check(() => VerifyMembers()),
+            JavaScriptCheck = Check(() => ScriptMembers()),
+            // getApplicationApi and listChanges call the application and publish services' read members.
+            ApplicationApi = Check(FeedMembers),
         };
     }
 
@@ -1043,7 +1047,6 @@ internal static partial class Studio
         var close = modules
             .Select(m => Reflect.TryGet(m, "Name") as string)
             .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase))
-            .Take(10)
             .ToList();
         throw new BridgeException($"No module named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : string.Empty));
     }
@@ -1067,7 +1070,6 @@ internal static partial class Studio
         var close = modules
             .Select(m => Reflect.TryGet(m, "Name") as string)
             .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase))
-            .Take(10)
             .ToList();
         throw new BridgeException($"No module named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listModules lists them."));
     }
@@ -1154,7 +1156,7 @@ internal static partial class Studio
     /// </summary>
     private static object Page<T>(List<T> items, int? limit, string? narrow, bool newest = false, int? cacheAge = null)
     {
-        var max = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
+        var max = limit is { } asked ? Math.Clamp(asked, 1, MaxLimit) : Math.Max(items.Count, 1);
         var shown = newest ? $"The {max} newest of {items.Count}" : $"The first {max} of {items.Count}";
         var more = narrow == null ? $"raise limit (up to {MaxLimit}) for more" : $"{narrow}, or raise limit (up to {MaxLimit}) for more";
         return new

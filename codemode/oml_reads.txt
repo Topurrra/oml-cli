@@ -6,8 +6,14 @@ What the main reads return (helpers.oml.read gives this; read these keys, do not
   flow A.oml X                    {"element", "kind", "nodes": [{"id", "name", "kind", "x", "y"}], "edges": [{"from", "to", "kind"}]}
                                   (a screen or block: {"element", "kind", "flows": [{"path", "event"}], "next"}, handler first)
   tree A.oml X                    {"type", "kind", "name", "path", "children": [...the same]}
+                                  ("type", the model class, is on every node; "name" and "children" only when the node has them: n.get("name"), n.get("children", []))
   find X A.oml                    {"name", "matches": [{"module", "name", "qualified", "kind", "path", "file"}]}
-  check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}
+                                  (no module: every project module, "searched" names them; an action found: "callers")
+  Where is X used / who calls X: oml map build <project> --in modules (once; a write), then map uses X: every
+  calling flow and node in one call (call nodes, functions in expressions and JavaScript $actions, which "use" names).
+  Never run flow or describe on every action to find the callers.
+  check A.oml (or --in <folder>)  {"summary": {"findings", "high", "medium", "low"}, "findings": [{"rule", "severity", "module", "element", "title", "fix"}]}   (--by-rule: title, fix and category once per rule in "rules")
+  To return a few fields: table(info["entities"], cols=["name", "public"]) or pick(m["matches"], ["qualified", "file"]).
   A name two elements share fails with the exact paths to use (RestClient:BankModel, SiteProperty:BankModel).
 A failed command raises ToolError; str(e) is "OmlFailed: " and oml's message, which is short and starts with the
 answer (the path, names or fix to use). When you catch it, keep str(e) whole: never cut it. e.exit is the exit code.

@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-addin'
-$names = @('OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
@@ -42,6 +42,8 @@ function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     $env:OML_SERVER_USER_VARIABLES = '0'
+    # oml studio writes what it saw of Service Studio to its local record: keep this run's mock out of the real one.
+    $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'
     # No project profile above the test folder decides for these commands.
     Set-Location $Tmp
     $readyFile = Join-Path $Tmp 'mock-ready'
@@ -113,7 +115,7 @@ try {
     $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server: nothing there
     $r = Studio @() 2
     $s = $r.omlStudio
-    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 24 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
+    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 29 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome $studioHome $token ($port + 2)
     $r = Studio @() 2
     Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.error -match 'not signed in') "oml studio, not signed in: $($r | ConvertTo-Json -Compress)"
@@ -169,7 +171,25 @@ try {
     Assert ($r.total -eq 1 -and $r.elements[0].name -eq 'Order') "search by producer and kind, no text: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('deps', 'Orders')
     Assert ($r.application -eq 'Orders' -and $r.total -eq 1 -and $r.dependsOn[0].name -eq 'OutSystems UI' -and $r.next -eq 'oml studio pull --app "Orders,OutSystems UI" --out <folder>') "deps: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    Write-Host 'ok   studio-addin: apps, modules, versions, consumers (of one element, of several modules and elements), search, deps; paging, next, --refresh; unknown names'
+    # api and changes: the contract of an application and what was published lately.
+    $r = Studio @('api', 'Orders')
+    Assert ($r.application -eq 'Orders' -and $r.url -eq 'https://mock-env.example.com/Orders/' -and $r.details.kind -eq 'CrossDevice' -and $r.details.modules[0].name -eq 'Reg' `
+        -and $r.exposes.apiHash -eq 'h1' -and $r.exposes.modules[0].module -eq 'Reg' -and $r.exposes.modules[0].elements[0].name -eq 'GetOrders' -and @($r.consumes).Count -eq 0 -and $null -eq $r.problems) "api: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    $r = Studio @('api', 'Nope') 2
+    Assert ($r.error -match 'No application named Nope') "api of an unknown application: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('api') 2
+    Assert ($r.error -match 'api needs the application') "api without a name: $($r.error)"
+    $r = Studio @('changes', '--since', '2026-11-01')
+    Assert ($r.total -eq 5 -and $r.returned -eq 5 -and $r.source -eq 'ListCommits' -and $r.changes[0].by -eq 'dev@example.com' -and $r.changes[0].comment -like 'mock commit *' -and $r.operations[0].module -eq 'Reg') "changes: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('changes', '--since', '2026-11-01', '--app', 'Orders')
+    Assert ($r.total -eq 1 -and $r.changes[0].module -eq 'Reg' -and $r.changes[0].application -eq 'Orders') "changes of one application: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('changes', '--since', '2026-11-01', '--limit', '2')
+    Assert ($r.total -eq 5 -and $r.returned -eq 2 -and $r.note -match 'The newest 2 of 5') "changes --limit says what it left out: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('changes', '--since', '2099-01-01')
+    Assert ($r.total -eq 0 -and $r.next -match 'Nothing was published') "changes of an empty time: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('changes', '--since', 'last week') 2
+    Assert ($r.error -match '--since takes a date') "changes with a bad date: $($r.error)"
+    Write-Host 'ok   studio-addin: apps, modules, versions, consumers (of one element, of several modules and elements), search, deps, api, changes; paging, next, --refresh; unknown names'
 
     # 4. An older oml studio (0.18.0): a missing tool is named (exit 2) with oml studio start; every answer says to restart
     #    Service Studio with oml studio start; consumers of several and pull --app go one call per module; no --refresh sent.
@@ -178,7 +198,7 @@ try {
     Assert ($r.missingTool -eq 'getApplicationDependencies' -and $r.error -match 'has no tool getApplicationDependencies, which oml studio deps needs' -and $r.next -eq 'oml studio start') "missing tool: $($r | ConvertTo-Json -Compress)"
     $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'
     $r = Studio @() 2
-    Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadModules,getApplicationDependencies' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
+    Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadModules,getApplicationApi,getApplicationDependencies,listChanges' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
     Remove-Item -LiteralPath Env:OML_STUDIO_URL
     $r = Studio @('apps', '--refresh')
     Assert ($r.studioVersion -eq '0.18.0-mock' -and $r.next -match '^Service Studio runs oml studio 0\.18\.0-mock, older than this oml .*oml studio start\. Then: oml studio modules') "an older one: next says to restart Studio: $($r | ConvertTo-Json -Compress)"
@@ -244,6 +264,50 @@ try {
     $r = Studio @('pull', '--app', 'Shop: Main*.', '--out', $all)
     Assert ((Downloads | Where-Object { $_ -like 'RegSvc *' }).Count -eq 2) 'the latest upload seen is remembered: no download on the next run'
     Write-Host 'ok   studio-addin: second run downloads nothing; a new version downloads one module; an unpublished upload keeps the file'
+
+    # 7b. The metadata fast path: a file whose size and modified time are the ones in the manifest is not read again (its stored
+    #     SHA-256 stands); a different time means it is hashed; an older manifest entry (no mtimeTicks) is hashed once and gains it.
+    $fast = Join-Path $Tmp 'fast'
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
+    $regFile = Join-Path $fast 'Orders/Reg.oml'
+    $read = { (Get-Content -LiteralPath (Join-Path $fast 'oml-studio.json') -Raw | ConvertFrom-Json -AsHashtable).modules['k-reg'] }
+    $e = & $read
+    $info = Get-Item -LiteralPath $regFile
+    Assert ($e.bytes -eq $info.Length -and $e.mtimeTicks -eq $info.LastWriteTimeUtc.Ticks) "the manifest keeps size and modified time: $($e | ConvertTo-Json -Compress)"
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
+    Assert ($r.downloaded -eq 0 -and $r.unchanged -eq 1 -and $null -eq $r.skipped) "metadata equal: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # Same size, same time, other content: the stored hash is trusted, so the file counts as the one pulled (nothing was read).
+    $bytes = [IO.File]::ReadAllBytes($regFile); $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 1
+    [IO.File]::WriteAllBytes($regFile, $bytes); $info.LastWriteTimeUtc = [DateTime]::new([long]$e.mtimeTicks, [DateTimeKind]::Utc)
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
+    Assert ($r.unchanged -eq 1 -and $null -eq $r.skipped) "same size and time: not hashed, trusted: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # ... but never overwritten: a newer version of that module reads the file before replacing it, and the edit is refused.
+    $edited = [IO.File]::ReadAllBytes($regFile)
+    $mods[0].Version = 6; $mods[0].Published = 6; Set-State $mods
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it' -and $r.downloaded -eq 0 -and [IO.File]::ReadAllBytes($regFile).Length -eq $edited.Length -and [IO.File]::ReadAllBytes($regFile)[$edited.Length - 1] -eq $edited[$edited.Length - 1]) "same size and time, newer version: refused, file kept: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $mods[0].Version = 4; $mods[0].Published = 4; Set-State $mods
+    # Same size, other time: hashed, and it is not the file oml pulled.
+    $info.LastWriteTimeUtc = [DateTime]::new([long]$e.mtimeTicks, [DateTimeKind]::Utc).AddSeconds(5)
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it') "same size, other time: hashed, refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # A manifest from an older oml (no size or time): hashed as before, and the entry gains them.
+    Remove-Item -LiteralPath $fast -Recurse -Force
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
+    $path = Join-Path $fast 'oml-studio.json'
+    $doc = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+    $doc.modules['k-reg'].Remove('mtimeTicks'); $doc.modules['k-reg'].Remove('bytes')
+    Set-Content -LiteralPath $path -Value ($doc | ConvertTo-Json -Depth 10)
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
+    $e = & $read
+    $info = Get-Item -LiteralPath $regFile
+    Assert ($r.unchanged -eq 1 -and $null -eq $r.skipped -and $e.bytes -eq $info.Length -and $e.mtimeTicks -eq $info.LastWriteTimeUtc.Ticks) "legacy entry upgrades: $($r | ConvertTo-Json -Depth 5 -Compress) $($e | ConvertTo-Json -Compress)"
+    $doc.modules['k-reg'].Remove('mtimeTicks'); $doc.modules['k-reg'].Remove('bytes')
+    Set-Content -LiteralPath $path -Value ($doc | ConvertTo-Json -Depth 10)
+    $bytes = [IO.File]::ReadAllBytes($regFile); $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 1; [IO.File]::WriteAllBytes($regFile, $bytes)
+    $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].reason -match 'oml did not pull it') "legacy entry, edited file: still hashed and refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Write-Host 'ok   studio-addin: pull metadata fast path (size and time equal: stored hash trusted; time differs: hashed; older entry hashed once and upgraded)'
 
     # 8. A module that moved to another application moves with it: the old file goes, the result says so.
     $mods[1].App = 'Orders'; Set-State $mods
@@ -349,6 +413,9 @@ try {
     $hooksBefore = [Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User')
     $fake = Join-Path $Tmp 'fake-studio'
     $env:OML_SERVICE_STUDIO = (Join-Path $Tmp 'no-studio')
+    $r = Studio @('start') 2
+    Assert ($r.error -match 'does not start Service Studio without a person') "start without a person: $($r.error)"
+    $env:OML_ASK = '1'   # a person: oml studio start launches only for one (StudioLaunch)
     $r = Studio @('start') 2
     Assert ($r.error -match 'no ServiceStudio.exe in') "start without Service Studio: $($r.error)"
     & dotnet build (Join-Path $PSScriptRoot '..\studio\tests\fake-host\FakeHost.csproj') -c Release -f net10.0 --nologo -v q -o $fake 2>&1 | Out-Null

@@ -32,6 +32,7 @@ import urllib.request
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from ..errors import ToolFailure
+from .http_pool import HttpConnectionPool
 from .mcp_common import MAX_MESSAGE_BYTES, Mailbox, McpConnector, Progress
 from .mcp_stdio import resolve_env
 
@@ -40,6 +41,28 @@ _AUTH_HINT = (
     "The server refused the credentials. Set them as headers on the connector, for example "
     '"headers": {"Authorization": "Bearer ${TOKEN_NAME}"}, and export that variable.'
 )
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, not an instruction. Following one would send
+    the connector's headers to an address that came from the other side."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _same_origin(url_a: str, url_b: str) -> bool:
+    a = urllib.parse.urlsplit(url_a)
+    b = urllib.parse.urlsplit(url_b)
+    sa, sb = a.scheme.lower(), b.scheme.lower()
+    if sa != sb or sa not in ("http", "https"):
+        return False
+    pa = a.port or (443 if sa == "https" else 80)
+    pb = b.port or (443 if sb == "https" else 80)
+    return (a.hostname or "").lower() == (b.hostname or "").lower() and pa == pb
 
 
 def iter_sse(lines: Iterator[bytes]) -> Iterator[Tuple[str, str]]:
@@ -123,6 +146,7 @@ class McpHttpConnector(_HttpBase):
         super().__init__(name, spec, startup_timeout_s)
         self._session: Optional[str] = None
         self._ready = False
+        self._pool = HttpConnectionPool()
 
     def _ensure(self) -> None:
         with self._state_lock:
@@ -152,10 +176,14 @@ class McpHttpConnector(_HttpBase):
 
     def _post(self, message: Dict[str, Any], timeout: float) -> Any:
         initializing = message.get("method") == "initialize"
-        request = urllib.request.Request(
-            self._url, data=json.dumps(message).encode("utf-8"), headers=self._headers(initializing), method="POST"
-        )
-        response = urllib.request.urlopen(request, timeout=max(0.1, timeout))
+        data = json.dumps(message).encode("utf-8")
+        headers = self._headers(initializing)
+        scheme = urllib.parse.urlsplit(self._url).scheme.lower()
+        if self._pool.should_bypass(scheme):
+            request = urllib.request.Request(self._url, data=data, headers=headers, method="POST")
+            response: Any = _NO_REDIRECT_OPENER.open(request, timeout=max(0.1, timeout))
+        else:
+            response = self._pool.open("POST", self._url, headers, data, timeout, error_threshold=400)
         if initializing and response.headers.get("Mcp-Session-Id"):
             self._session = response.headers.get("Mcp-Session-Id")
         return response
@@ -266,14 +294,20 @@ class McpHttpConnector(_HttpBase):
 
     def close(self) -> None:
         session, self._session, self._ready = self._session, None, False
-        if not session:
-            return
-        try:  # ending the session is a courtesy the spec asks for; the server may refuse it
-            headers = self._base_headers()
-            headers["Mcp-Session-Id"] = session
-            urllib.request.urlopen(urllib.request.Request(self._url, headers=headers, method="DELETE"), timeout=3).close()
-        except Exception:
-            pass
+        try:
+            if session:
+                try:  # ending the session is a courtesy the spec asks for; the server may refuse it
+                    headers = self._base_headers()
+                    headers["Mcp-Session-Id"] = session
+                    scheme = urllib.parse.urlsplit(self._url).scheme.lower()
+                    if self._pool.should_bypass(scheme):
+                        _NO_REDIRECT_OPENER.open(urllib.request.Request(self._url, headers=headers, method="DELETE"), timeout=3).close()
+                    else:
+                        self._pool.open("DELETE", self._url, headers, None, 3.0, error_threshold=400).close()
+                except Exception:
+                    pass
+        finally:
+            self._pool.close()
 
 
 class McpSseConnector(_HttpBase):
@@ -331,6 +365,12 @@ class McpSseConnector(_HttpBase):
                 "MCP server %r opened an event stream but never said where to send messages (no endpoint event)" % self.name,
                 'If the server speaks streamable HTTP, use "type": "mcp-http" for it.',
             )
+        if not self._post_url:
+            self.close()
+            raise ToolFailure(
+                "ConnectorUnavailable",
+                "MCP server %r sent a cross-origin or invalid endpoint event" % self.name,
+            )
         try:
             self._handshake()
         except ToolFailure as exc:
@@ -350,7 +390,12 @@ class McpSseConnector(_HttpBase):
 
         for event, data in iter_sse(lines()):
             if event == "endpoint":
-                self._post_url = urllib.parse.urljoin(self._url, data.strip())
+                candidate = urllib.parse.urljoin(self._url, data.strip())
+                if _same_origin(self._url, candidate):
+                    self._post_url = candidate
+                else:
+                    self._post_url = None
+                    box.note_noise(("refused cross-origin endpoint %s" % candidate).encode("utf-8", "replace"))
                 self._endpoint.set()
                 continue
             try:
@@ -373,7 +418,7 @@ class McpSseConnector(_HttpBase):
         headers["Content-Type"] = "application/json"
         request = urllib.request.Request(self._post_url, data=json.dumps(message).encode("utf-8"), headers=headers, method="POST")
         try:
-            urllib.request.urlopen(request, timeout=30).close()
+            _NO_REDIRECT_OPENER.open(request, timeout=30).close()
         except urllib.error.HTTPError as exc:
             raise self._http_failure(exc, str(message.get("method") or "a reply"))
         except (urllib.error.URLError, OSError) as exc:

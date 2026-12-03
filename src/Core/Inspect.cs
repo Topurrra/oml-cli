@@ -10,8 +10,17 @@ namespace OmlCli;
 
 static class Inspect
 {
-    public static object Module(IESpace m, History.View h)
+    // The sections --only reads: the plain ones, then the groups and the output keys that also work as filters.
+    static readonly string[] Plain = ["entities", "structures", "screens", "blocks", "references", "timers", "roles", "processes", "siteProperties", "sessionVariables", "exceptions", "uiFlows", "otherContent"];
+    internal static readonly string[] SectionNames = [.. Plain, "actions", "rest", "static", "serverActions", "serviceActions", "clientActions", "restClients", "restServices", "staticEntities"];
+
+    // only: the output keys to build (null: all). A section that is not asked for is neither walked nor serialized.
+    // Every section key of the module's output (name and kind are always there).
+    static readonly string[] ModuleKeys = ["module", "content", "defaultScreen", "entities", "staticEntities", "structures", "serverActions", "serviceActions", "clientActions", "restClients", "restServices", "screens", "blocks", "timers", "processes", "sessionVariables", "roles", "siteProperties", "exceptions", "uiFlows", "references", "otherContent"];
+
+    public static object Module(IESpace m, History.View h, HashSet<string>? only = null)
     {
+        bool want(string key) => only is null || only.Contains(key);
         object Attr(IAttributeSignature a) => new
         {
             name = a.Name,
@@ -40,44 +49,44 @@ static class Inspect
         return new
         {
             name = ((IModule)m).Name,
-            module = One("module", () => ModuleSettings.Inspect(m)),
+            module = !want("module") ? null : One("module", () => ModuleSettings.Inspect(m)),
             kind = m.Kind.ToString(),
-            content = One("content", () => Content.Inspect(m)),
-            defaultScreen = One("defaultScreen", () => m.DefaultScreen is { } landing ? Model.NameOf(landing) : null),
+            content = !want("content") ? null : One("content", () => Content.Inspect(m)),
+            defaultScreen = !want("defaultScreen") ? null : One("defaultScreen", () => m.DefaultScreen is { } landing ? Model.NameOf(landing) : null),
             // The spec's entity keys for its special attributes, when set (identifier only when it is not Id): a dropdown's options read them.
-            entities = Rows("entities", h.Keep(m.Entities), e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Select(Attr),
+            entities = !want("entities") ? null : Rows("entities", h.Keep(m.Entities), e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Select(Attr),
                 identifier = e.IdentifierAttribute?.Name is { } id && id != "Id" ? id : null, labelAttribute = e.LabelAttribute?.Name,
                 orderByAttribute = e.OrderByAttribute?.Name, isActiveAttribute = e.IsActiveAttribute?.Name, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
-            staticEntities = Rows("staticEntities", h.Keep(m.Entities).Where(e => Reflect.Get(e, "EntityKind")?.ToString() == "Static")
+            staticEntities = !want("staticEntities") ? null : Rows("staticEntities", h.Keep(m.Entities).Where(e => Reflect.Get(e, "EntityKind")?.ToString() == "Static")
                 .Cast<OutSystems.Model.Data.IStaticEntity>(), e => new { name = e.Name, @public = e.Public,
                     // The model gives the records (and a record's values) in no fixed order, another on each load: records by
                     // identifier, values in the entity's attribute order, so the same module always prints the same JSON.
                     records = e.Records.OrderBy(r => r.Identifier, StringComparer.Ordinal).Select(r => new { identifier = r.Identifier,
                         values = r.AttributeValues.OrderBy(v => e.Attributes.TakeWhile(a => a.Name != v.Attribute.Name).Count())
                             .ToDictionary(v => v.Attribute.Name, v => v.Value?.Text) }), lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
-            structures = Rows("structures", h.Keep(m.Structures), s => new { name = s.Name, @public = s.Public, attributes = s.Attributes.Select(Attr), lastModifiedBy = h.By(s), lastModifiedDate = h.On(s) }),
-            serverActions = Rows("serverActions", h.Keep(m.ServerActions), Params),
-            serviceActions = Rows("serviceActions", h.Keep(m.ServiceActions), Params),
-            clientActions = Rows("clientActions", h.Keep(m.ClientActions), Params),
-            restClients = One("restClients", () => RestModel.Inspect(m, service: false, h)),
-            restServices = One("restServices", () => RestModel.Inspect(m, service: true, h)),
-            screens = Rows("screens", Screens(m).Where(s => !IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
-            blocks = Rows("blocks", Screens(m).Where(s => IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
-            timers = Rows("timers", h.Keep(m.Timers), t => new { name = Model.NameOf(t), action = t.Action is { } a ? Model.NameOf(a) : null, schedule = t.Schedule,
+            structures = !want("structures") ? null : Rows("structures", h.Keep(m.Structures), s => new { name = s.Name, @public = s.Public, attributes = s.Attributes.Select(Attr), lastModifiedBy = h.By(s), lastModifiedDate = h.On(s) }),
+            serverActions = !want("serverActions") ? null : Rows("serverActions", h.Keep(m.ServerActions), Params),
+            serviceActions = !want("serviceActions") ? null : Rows("serviceActions", h.Keep(m.ServiceActions), Params),
+            clientActions = !want("clientActions") ? null : Rows("clientActions", h.Keep(m.ClientActions), Params),
+            restClients = !want("restClients") ? null : One("restClients", () => RestModel.Inspect(m, service: false, h)),
+            restServices = !want("restServices") ? null : One("restServices", () => RestModel.Inspect(m, service: true, h)),
+            screens = !want("screens") ? null : Rows("screens", Screens(m).Where(s => !IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
+            blocks = !want("blocks") ? null : Rows("blocks", Screens(m).Where(s => IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
+            timers = !want("timers") ? null : Rows("timers", h.Keep(m.Timers), t => new { name = Model.NameOf(t), action = t.Action is { } a ? Model.NameOf(a) : null, schedule = t.Schedule,
                 timeout = t.TimeoutInMinutes, priority = t.Priority.ToString(), description = t.Description, lastModifiedBy = h.By(t), lastModifiedDate = h.On(t) }),
-            processes = Rows("processes", h.Keep(m.Processes), p => new { name = Model.NameOf(p), launchOn = Reflect.Get(p.LaunchOn, "Entity") is { } e ? Model.NameOf(e) : null,
+            processes = !want("processes") ? null : Rows("processes", h.Keep(m.Processes), p => new { name = Model.NameOf(p), launchOn = Reflect.Get(p.LaunchOn, "Entity") is { } e ? Model.NameOf(e) : null,
                 inputs = p.InputParameters.Select(Param),
                 nodes = ElementPaths.Ordered(p.Nodes.OfType<IObjectSignature>()).Select(n => new { name = Model.NameOf(n), kind = ElementPaths.Kind(n) }), lastModifiedBy = h.By(p), lastModifiedDate = h.On(p) }),
-            sessionVariables = Rows("sessionVariables", h.Keep(Describe.List(m, "SessionVariables")), v => new { name = Model.NameOf(v), type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
+            sessionVariables = !want("sessionVariables") ? null : Rows("sessionVariables", h.Keep(Describe.List(m, "SessionVariables")), v => new { name = Model.NameOf(v), type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
                 @default = (Reflect.Get(v, "DefaultValue") as IExpression)?.Text, lastModifiedBy = h.By(v), lastModifiedDate = h.On(v) }, v => v),
-            roles = Rows("roles", h.Keep(m.Roles), r => new { name = Model.NameOf(r), @public = Reflect.Get(r, "Public") as bool?, description = r.Description, persistent = r.IsPersistent,
+            roles = !want("roles") ? null : Rows("roles", h.Keep(m.Roles), r => new { name = Model.NameOf(r), @public = Reflect.Get(r, "Public") as bool?, description = r.Description, persistent = r.IsPersistent,
                 actions = new[] { r.CheckRoleAction, r.GrantRoleAction, r.RevokeRoleAction }.Where(a => a is not null).Select(a => Model.NameOf(a!)), lastModifiedBy = h.By(r), lastModifiedDate = h.On(r) }),
-            siteProperties = Rows("siteProperties", h.Keep(m.SiteProperties), p => new { name = p.Name, type = Model.Describe(m, p.DataType),
+            siteProperties = !want("siteProperties") ? null : Rows("siteProperties", h.Keep(m.SiteProperties), p => new { name = p.Name, type = Model.Describe(m, p.DataType),
                 @default = p.DefaultValue?.Text, multiTenant = p.IsMultiTenant.ToString(), description = p.Description, lastModifiedBy = h.By(p), lastModifiedDate = h.On(p) }),
-            exceptions = Rows("exceptions", h.Keep(m.UserExceptions), e => new { name = e.Name, @public = Reflect.Get(e, "Public") as bool?, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
+            exceptions = !want("exceptions") ? null : Rows("exceptions", h.Keep(m.UserExceptions), e => new { name = e.Name, @public = Reflect.Get(e, "Public") as bool?, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
             // Each UI flow and its OnException action (a property of the flow, not a node), so a migration knows which flows handle exceptions.
-            uiFlows = Rows("uiFlows", m.WebFlows.Cast<object>().Concat(m.MobileFlows), f => new { name = Model.NameOf(f), onException = Reflect.Get(f, "OnExceptionHandler") is { } x ? Model.NameOf(x) : null }),
-            references = Rows("references", m.References, r => new
+            uiFlows = !want("uiFlows") ? null : Rows("uiFlows", m.WebFlows.Cast<object>().Concat(m.MobileFlows), f => new { name = Model.NameOf(f), onException = Reflect.Get(f, "OnExceptionHandler") is { } x ? Model.NameOf(x) : null }),
+            references = !want("references") ? null : Rows("references", m.References, r => new
             {
                 module = r.Name,
                 entities = ByName(r.Entities).Select(e => e.Name),
@@ -87,7 +96,7 @@ static class Inspect
                 serviceActions = ByName(r.ServiceActions).Select(a => Model.NameOf(a)),
                 elements = ByName(ModuleReferences.Elements(r)).Select(e => new { name = Model.NameOf(e), kind = e.GetInterface().Name }),
             }),
-            otherContent = One("otherContent", () => OtherContent(m)),
+            otherContent = !want("otherContent") ? null : One("otherContent", () => OtherContent(m)),
         };
     }
 
@@ -218,15 +227,8 @@ static class Inspect
     {
         var since = changedSince is null ? null : History.ParseSince(changedSince);
         using var unreadable = new Unreadable();
-        var result = JsonSerializer.SerializeToNode(Module(m, new History.View(history, since)))!.AsObject();
-        // Only Traditional Web modules have session variables. An empty list is left out, so --pretty output of the other modules stays as it was.
-        if (result["sessionVariables"] is JsonArray { Count: 0 }) result.Remove("sessionVariables");
-        // A date filter lists changed elements only: module settings, content and references have no change date.
-        if (since is not null) foreach (var key in new[] { "module", "content", "defaultScreen", "references", "otherContent" }) result.Remove(key);
-        // The change fields are null when not asked for, and --pretty would print them.
-        if (!history)
-            foreach (var row in result.Select(p => p.Value).OfType<JsonArray>().SelectMany(a => a.OfType<JsonObject>()))
-            { row.Remove("lastModifiedBy"); row.Remove("lastModifiedDate"); }
+        // The sections asked for are worked out first, so that Module builds only those (a name that is not a section fails before the module is read).
+        HashSet<string>? keep = null;
         if (only is not null)
         {
             var groups = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -237,18 +239,34 @@ static class Inspect
                 ["serverActions"] = ["serverActions"], ["serviceActions"] = ["serviceActions"], ["clientActions"] = ["clientActions"],
                 ["restClients"] = ["restClients"], ["restServices"] = ["restServices"], ["staticEntities"] = ["staticEntities"],
             };
-            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var key in only.Split(',', StringSplitOptions.TrimEntries))
             {
                 if (groups.TryGetValue(key, out var sections)) keep.UnionWith(sections);
-                else if (new[] { "entities", "structures", "screens", "blocks", "references", "timers", "roles", "processes", "siteProperties", "sessionVariables", "exceptions", "uiFlows", "otherContent" }.Contains(key, StringComparer.OrdinalIgnoreCase)) keep.Add(key);
+                else if (Plain.Contains(key, StringComparer.OrdinalIgnoreCase)) keep.Add(key);
                 else throw new CliError($"Unknown inspect section '{key}'.", 2);
             }
             if (since is not null && keep.All(k => k.Equals("references", StringComparison.OrdinalIgnoreCase)))
                 throw new CliError("--changed-since cannot list references: they have no change date. Name other sections with --only.", 2);
+        }
+        // Sections the output drops anyway are not built: a date filter has no settings, content, landing screen, references or other content; --own has no references.
+        var build = new HashSet<string>(keep is null ? ModuleKeys : keep, StringComparer.OrdinalIgnoreCase);
+        if (since is not null) build.ExceptWith(["module", "content", "defaultScreen", "references", "otherContent"]);
+        if (own) build.Remove("references");
+        var result = JsonSerializer.SerializeToNode(Module(m, new History.View(history, since), build))!.AsObject();
+        // A section that was not built is null in the object; it is not in the output (one that was built and is null stays).
+        foreach (var key in ModuleKeys) if (!build.Contains(key)) result.Remove(key);
+        // Only Traditional Web modules have session variables. An empty list is left out, so --pretty output of the other modules stays as it was.
+        if (result["sessionVariables"] is JsonArray { Count: 0 }) result.Remove("sessionVariables");
+        // A date filter lists changed elements only: module settings, content and references have no change date.
+        if (since is not null) foreach (var key in new[] { "module", "content", "defaultScreen", "references", "otherContent" }) result.Remove(key);
+        // The change fields are null when not asked for, and --pretty would print them.
+        if (!history)
+            foreach (var row in result.Select(p => p.Value).OfType<JsonArray>().SelectMany(a => a.OfType<JsonObject>()))
+            { row.Remove("lastModifiedBy"); row.Remove("lastModifiedDate"); }
+        if (keep is not null)
             foreach (var key in result.Select(p => p.Key).ToArray())
                 if (!keep.Contains(key)) result.Remove(key);
-        }
         if (since is not null) result["changedSince"] = since;
         if (own) result.Remove("references");
         // Only the entries of the sections still in the output.

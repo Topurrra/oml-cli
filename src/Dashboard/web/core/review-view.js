@@ -22,11 +22,10 @@ export function reviewResult(data, options = {}) {
     h('h3', {}, `Changes (${(r.changes || []).length})`),
     (r.changes || []).length ? table(['Area', 'Element', 'Change'], r.changes.map(c => h('tr', {},
       h('td', {}, h('span', { class: 'badge' }, c.area)), h('td', {}, h('strong', {}, c.name), h('div', { class: 'tiny muted' }, c.kind)),
-      h('td', {}, h('span', { class: 'badge ' + ({ added: 'ok', removed: 'fail', recreated: 'fail' }[c.change] || 'warn') }, c.change), (c.details || []).length ? h('ul', { class: 'checklist' }, c.details.map(d => h('li', {}, d)), c.moreDetails ? h('li', { class: 'muted' }, `${c.moreDetails} more in the Markdown`) : null) : null)))) : h('p', { class: 'muted' }, 'No change found.'),
+      h('td', {}, h('span', { class: 'badge ' + ({ added: 'ok', removed: 'fail', recreated: 'fail' }[c.change] || 'warn') }, c.change), (c.details || []).length ? h('ul', { class: 'checklist' }, c.details.map(d => h('li', {}, d))) : null)))) : h('p', { class: 'muted' }, 'No change found.'),
     h('h3', {}, `New findings (${(r.newFindings || []).length})`),
     (r.newFindings || []).length ? table(['Severity', 'Finding', 'Element'], r.newFindings.map(f => h('tr', {}, h('td', {}, severityBadge(f.severity)),
       h('td', {}, h('strong', {}, f.title), h('div', { class: 'small' }, f.fix)), h('td', { class: 'mono small' }, f.element || '(module)')))) : h('p', { class: 'muted' }, 'No new check finding.'),
-    r.truncated ? h('p', { class: 'hint' }, 'The lists here are cut. The Markdown and the report page have everything.') : null,
     h('p', { class: 'hint' }, r.note || 'Logic bugs are not covered; 0 findings does not mean the code is correct.'),
     !options.compact && data.folder ? h('p', { class: 'hint' }, 'Markdown, release notes and the page are saved in ', h('code', { text: data.folder })) : null,
     cli(data.cli));
