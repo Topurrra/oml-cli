@@ -109,6 +109,11 @@ static class PublishOrderSelfTest
         var doubt = StudioLaunch.DepthDoubt;
         foreach (var (what, text) in new[] { ("file", StudioLaunch.FileRefusalText("A.oml", null, doubt)), ("start", StudioLaunch.StartRefusalText(null, doubt)) })
             Expect(text.Contains("came through oml mcp's gated tool, but oml could not confirm") && text.Contains("more than 8 wrappers") && !text.Contains(gatedOffer), $"launch: a {what} refusal with an unconfirmed client: {text}");
+        // A process read that fails once the parent is confirmed as oml mcp (fromMcp) is a doubt with the exception named, not the
+        // gated offer. The fromMcp switch itself needs a real oml mcp parent and a failing Windows call, so only its text is checked.
+        var caught = StudioLaunch.CaughtDoubt(new IOException("Access is denied"));
+        foreach (var (what, text) in new[] { ("file", StudioLaunch.FileRefusalText("A.oml", null, caught)), ("start", StudioLaunch.StartRefusalText(null, caught)) })
+            Expect(text.Contains("came through oml mcp's gated tool, but oml could not finish checking the MCP client") && text.Contains("(IOException: Access is denied)") && !text.Contains(gatedOffer), $"launch: a {what} refusal after a failed process read: {text}");
         Expect(StudioLaunch.FileRefusalText("A.oml", null, null).Contains(gatedOffer) && StudioLaunch.StartRefusalText(null, null).Contains(gatedOffer), "launch: a plain agent refusal offers oml mcp's gated tool");
         var shellText = StudioLaunch.FileRefusalText("A.oml", StudioLaunch.ShellWording("bash.exe", ["env.exe"]), null);
         Expect(shellText.Contains("started by bash.exe, a shell, not by an MCP client (through env.exe)") && !shellText.Contains(gatedOffer), "launch: a shell's refusal: " + shellText);

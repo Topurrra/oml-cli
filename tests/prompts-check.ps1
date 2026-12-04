@@ -109,7 +109,7 @@ foreach ($store in $stores) {
 Require ($after.Contains('oml skill refresh') -and $after -notmatch '(?m)^2b\.' -and -not $after.Contains('oml agents status')) 'PromptAfterUpdate.md still has step 2b (agent files), or lacks oml skill refresh'
 # What 2.2.2 users lose or must do once, in the 2.4.0 section (and the map rebuild in the text for people too).
 $s240 = [regex]::Match($after, '(?s)\n## 2\.4\.0\n(.*?)(\n## |$)').Groups[1].Value
-foreach ($must in 'oml map build', 'schema 4', 'team together', '--flat', '`oml.write`', 'architecture', 'openapi', 'approval.require_terminal false', 'code.requireTerminal') {
+foreach ($must in 'oml map build', 'schema 5', 'team together', '--flat', '`oml.write`', 'architecture', 'openapi', 'approval.require_terminal false', 'code.requireTerminal') {
   Require ($s240.Contains($must)) "the 2.4.0 section of PromptAfterUpdate.md lacks: $must"
 }
 # The crash note names its exit code (scripts branch on 1 and 2), and the --flat note says 2.2.2 refuses --flat (a shared

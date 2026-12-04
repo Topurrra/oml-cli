@@ -141,8 +141,8 @@ static partial class MapCommand
             var input = doc["file"]!.GetValue<string>();
             if (!File.Exists(input)) map.Missing.Add(input);
             else if (new FileInfo(input) is var fi && (fi.Length != doc["size"]?.GetValue<long>() || fi.LastWriteTimeUtc.Ticks != doc["mtime"]?.GetValue<long>())) map.Stale.Add(input);
-            // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (2), the
-            // paths of calls to screen and block actions (3) or the uses outside the flows (4): its facts are used, and
+            // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (3), the
+            // paths of calls to screen and block actions (4) or the uses outside the flows (5): its facts are used, and
             // every answer says to rebuild (map build reads such files again). The same rule as oml doctor's map line
             // (OtherSchemaThan, Doctor.cs).
             if (OtherSchemaThan(S(doc["schema"]))) map.Old.Add(input);

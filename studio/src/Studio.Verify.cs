@@ -362,7 +362,7 @@ internal static partial class Studio
     }
 
     /// <summary>An ECMAScript version number as its edition's name: 6 to 2014 are numbers of a year (8 is ES2017), earlier ones
-    /// ES3, ES5, and a build that reports the year itself (2017) keeps it. The same rule as oml's (src/Core/JavaScriptSyntax.cs).</summary>
+    /// ES3, ES5, and a build that reports the year itself (2017) keeps it.</summary>
     private static string? EsEdition(int? version) =>
         version is not int v ? null : v >= 6 && v < 2015 ? $"ES{2009 + v}" : $"ES{v}";
 

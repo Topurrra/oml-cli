@@ -94,6 +94,8 @@ static class StudioLaunch
     static readonly string[] Wrappers = ["env", "timeout", "nohup", "nice", "stdbuf", "time", "xargs", "winpty", "winpty-agent", "conhost", "start", "setsid", "sudo"];
     const int WrapperDepth = 8;
     internal static readonly string DepthDoubt = $"oml could not confirm the MCP client that started oml mcp (more than {WrapperDepth} wrappers stand between them)";
+    // The doubt when reading a process fails after the parent is confirmed as oml mcp (ApprovedByMcp's catch).
+    internal static string CaughtDoubt(Exception e) => $"oml could not finish checking the MCP client that started oml mcp ({e.GetType().Name}: {e.Message})";
 
     // How FileRefusal and StartRefusal name a shell that started oml mcp, with the wrappers between them.
     internal static string ShellWording(string shell, IReadOnlyList<string> through) =>
@@ -154,7 +156,7 @@ static class StudioLaunch
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException or IOException or System.Security.SecurityException)
         {
-            if (fromMcp) doubt = $"oml could not finish checking the MCP client that started oml mcp ({e.GetType().Name}: {e.Message})";
+            if (fromMcp) doubt = CaughtDoubt(e);
             return false;
         }
     }

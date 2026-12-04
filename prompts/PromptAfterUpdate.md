@@ -31,7 +31,7 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.4.0: the specialist agents are oml-data, oml-logic, oml-ui and oml-review. They are installed with
   `oml agents install --agent <harness>`. The conductor guide is skill/architect.md. One agent does a task by default;
   split only for 2 or more disjoint lanes of 4 or more elements each.
-- Note: oml 2.4.0: maps have schema 4. A map built by an older oml reads as stale (`oml doctor` says so) until
+- Note: oml 2.4.0: maps have schema 5. A map built by an older oml reads as stale (`oml doctor` says so) until
   `oml map build <project>` runs once. Upgrade the whole team together: 2.2.2 and 2.4.0 rebuild each other's maps in full.
 - Note: oml 2.4.0: `oml map impact <A> <B>`, `--change <review.json>` or `--html <file>` gives the plain impact report
   for people (verdict, what to test, who is affected). One element alone still gives the JSON for agents.

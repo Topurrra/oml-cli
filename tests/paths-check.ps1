@@ -211,7 +211,15 @@ $f = Oml @('find', 'Zzq*', $m)
 Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.hint -ceq 'No match: no element matches Zzq* in what was searched.') "find of a pattern with no match: $($f.Text)"
 $f = Oml @('find', 'Twi', '--in', $tieDir)
 Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.close -and $f.Json.hint -like 'No match: no element is named Twi; * name(s) hold it, first PathsTie.Twin (*') "find of a name others hold: $($f.Text)"
+# Close names but a file that could not be read (Find.cs: problems or unreadable): the hint never says "No match:" (the
+# name may be in that file), still names the close names, and the file is in problems.
+$tieBroken = Join-Path $Tmp 'paths-tie-broken'; New-Item -ItemType Directory -Force $tieBroken | Out-Null
+Copy-Item -LiteralPath (Join-Path $tieDir 'a.oml') -Destination $tieBroken
+Set-Content -LiteralPath (Join-Path $tieBroken 'Broken.oml') -Value 'not a module'
+$f = Oml @('find', 'Twi', '--in', $tieBroken)
+Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.close -and @($f.Json.problems).Count -ge 1 -and $f.Json.hint -like 'No match in what could be read: no element is named Twi; * name(s) hold it, first PathsTie.Twin (*); Twi may be in what could not (problems, unreadable).') "find of a name others hold with an unreadable file: $($f.Text)"
 Write-Host 'ok   find: a free name, a pattern with no match and a name others hold each get a hint that starts No match:'
+Write-Host 'ok   find: close names with an unreadable file say No match in what could be read, never No match:'
 
 # Index paths name the same element on every load: switch conditions in evaluation order, arguments in parameter order.
 $s = Oml @('tree', $m, 'Classify/S')
