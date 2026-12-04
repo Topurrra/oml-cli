@@ -102,7 +102,9 @@ try {
     ))
     foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll',
         # oml doc read: the vendored omldoc (src/OmlDoc) and its two NuGet packages.
-        'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll')) {
+        'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
+        # oml doc --search: the bundled Model2Vec model of the semantic search (models/NOTICE.md), next to oml.exe.
+        'potion-base-8M.omlv')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bin $required) -PathType Leaf)) {
             throw "Publish output is missing $required."
         }
@@ -114,6 +116,12 @@ try {
     }
     if ((Get-Item -LiteralPath (Join-Path $bin 'studio/ServiceStudioBridge.dll')).VersionInfo.ProductVersion -notlike "$Version*") {
         throw "bin/studio/ServiceStudioBridge.dll does not have oml's version $Version."
+    }
+    # The model's license notice ships with it; the file in bin/ must be the committed one.
+    New-Item -ItemType Directory -Force -Path (Join-Path $stage 'models') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'models/NOTICE.md') -Destination (Join-Path $stage 'models')
+    if ((Get-FileHash -LiteralPath (Join-Path $bin 'potion-base-8M.omlv') -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash) {
+        throw 'bin/potion-base-8M.omlv is not models/potion-base-8M.omlv.'
     }
     foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
@@ -166,6 +174,9 @@ try {
         Invoke-Checked (Join-Path $smoke 'bin/oml.exe') @('--help')
         foreach ($required in @('bin/studio/ServiceStudioBridge.dll', 'bin/studio/ServiceStudioBridge.Hook.dll')) {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (oml studio start)." }
+        }
+        foreach ($required in @('bin/potion-base-8M.omlv', 'models/NOTICE.md')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (the semantic search model)." }
         }
         # The prompts for people and the specialist agents' sources (oml agents install reads skill/agents).
         foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/_worker.md',

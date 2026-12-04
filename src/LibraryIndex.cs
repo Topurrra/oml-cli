@@ -17,7 +17,7 @@ static class LibraryIndex
     static string NotesFile => File + ".notes.json";
 
     static string Key(List<string> folders) =>
-        $"{Format}|{typeof(LibraryIndex).Assembly.GetName().Version}|" +
+        $"{Format}|{typeof(LibraryIndex).Assembly.GetName().Version}|{SemanticModel.KeyPart}|" +
         string.Join("|", folders.Select(f => Path.GetFileName(f) + "@" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(f, "source.json"))))[..16]));
 
     // The index of the fetched sources: the saved one when its key matches, else a new one (saved for the next search).

@@ -46,6 +46,74 @@ try {
 } finally { $env:OML_SEARCH_CACHE = $old }
 Write-Host 'ok   search cache: same hits from the saved index, a damaged file is ignored and replaced, OML_SEARCH_CACHE=0 saves nothing'
 
+# 1c. semantic search (the bundled Model2Vec model, search.semantic; OML_SEARCH_SEMANTIC and OML_SEARCH_MODEL are the variables
+#     the launcher sets from the profile): off by default (measured: tests/search-check.ps1 section 2, hybrid), a missing or broken
+#     model is words only with one note, off never opens the model (a broken file does not even make a note), the saved index
+#     never mixes words-only and hybrid, and the release carries the model.
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$sem = @{ s = $env:OML_SEARCH_SEMANTIC; m = $env:OML_SEARCH_MODEL; c = $env:OML_SEARCH_CACHE }
+$semQuery = 'how do I make a screen show data from the database'
+function SemSearch([string]$state, [string]$model = '', [string]$cacheFile = '0') {
+  $env:OML_SEARCH_SEMANTIC = $state; $env:OML_SEARCH_MODEL = $model; $env:OML_SEARCH_CACHE = $cacheFile
+  Search $semQuery
+}
+try {
+  $broken = Join-Path $work 'broken.omlv'; [IO.File]::WriteAllBytes($broken, [byte[]](1..200))
+  $lex = SemSearch 'off'
+  if ($lex.notes) { Fail "semantic off made a note: $($lex.notes -join '; ')" }
+  # default (nothing set) is off: the same hits and no note
+  Remove-Item Env:OML_SEARCH_SEMANTIC; $def = Search $semQuery
+  if (($def | ConvertTo-Json -Depth 6 -Compress) -ne ($lex | ConvertTo-Json -Depth 6 -Compress)) { Fail 'the default is not words only' }
+  $hyb = SemSearch 'on'
+  if ($hyb.notes) { Fail "semantic on with the bundled model made a note: $($hyb.notes -join '; ')" }
+  if ((($hyb.hits | ForEach-Object score) -join ',') -eq (($lex.hits | ForEach-Object score) -join ',')) { Fail 'semantic on gives the scores of words only: the model is not used' }
+  # a model that is missing or broken: the words-only hits, one note, exit 0
+  foreach ($case in @(@('missing', (Join-Path $work 'no-such-model.omlv'), 'is missing'), @('broken', $broken, 'cannot be read'))) {
+    $r = SemSearch 'on' $case[1]
+    if (@($r.notes | Where-Object { $_ -match $case[2] }).Count -ne 1) { Fail "semantic on with a $($case[0]) model: expected one note matching '$($case[2])', got: $($r.notes -join '; ')" }
+    if (($r.hits | ConvertTo-Json -Depth 6 -Compress) -ne ($lex.hits | ConvertTo-Json -Depth 6 -Compress)) { Fail "semantic on with a $($case[0]) model changed the hits" }
+  }
+  # off never loads the model by any route: a broken or missing file makes no note, by the variable and by the profile
+  foreach ($file in $broken, (Join-Path $work 'no-such-model.omlv')) {
+    $r = SemSearch 'off' $file
+    if ($r.notes) { Fail "semantic off still touched the model $file : $($r.notes -join '; ')" }
+  }
+  $proj = Join-Path $work 'sem-project'; New-Item -ItemType Directory -Force (Join-Path $proj '.oml') | Out-Null
+  '{ "search": { "semantic": false } }' | Set-Content -LiteralPath (Join-Path $proj '.oml/oml-config.json') -Encoding utf8
+  Push-Location $proj
+  try {
+    $env:OML_SEARCH_SEMANTIC = 'on'; $env:OML_SEARCH_MODEL = $broken; $env:OML_SEARCH_CACHE = '0'
+    $r = Search $semQuery
+    if ($r.notes -or (($r.hits | ConvertTo-Json -Depth 6 -Compress) -ne ($lex.hits | ConvertTo-Json -Depth 6 -Compress))) { Fail "search.semantic off in the profile did not hold against OML_SEARCH_SEMANTIC=on: $($r | ConvertTo-Json -Depth 6 -Compress)" }
+    '{ "search": { "semantic": true } }' | Set-Content -LiteralPath (Join-Path $proj '.oml/oml-config.json') -Encoding utf8
+    Remove-Item Env:OML_SEARCH_SEMANTIC; $env:OML_SEARCH_MODEL = ''
+    $r = Search $semQuery
+    if ((($r.hits | ForEach-Object score) -join ',') -ne (($hyb.hits | ForEach-Object score) -join ',')) { Fail 'search.semantic on in the profile did not turn the model on' }
+  } finally { Pop-Location }
+  # the saved index keeps words-only and hybrid apart: each state reads its own, in any order
+  $semCache = Join-Path $work 'sem-index.oml2'; Remove-Item $semCache -ErrorAction SilentlyContinue
+  foreach ($step in 'off', 'on', 'off', 'on', 'on', 'off') {
+    $r = SemSearch $step '' $semCache
+    $want = if ($step -eq 'on') { $hyb } else { $lex }
+    if (($r | ConvertTo-Json -Depth 6 -Compress) -ne ($want | ConvertTo-Json -Depth 6 -Compress)) { Fail "saved index mixed words-only and hybrid: after '$step' the hits differ from a fresh $step search" }
+  }
+  # the release carries the model: the build output has it (the publish copies it the same way), release.ps1 checks it in bin and in the zip
+  $built = Join-Path (Split-Path $Oml -Parent) 'potion-base-8M.omlv'
+  if (-not (Test-Path $built)) { Fail "the build output has no potion-base-8M.omlv next to oml.exe" }
+  if ((Get-FileHash $built -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $repoRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash) { Fail 'the model next to oml.exe is not models/potion-base-8M.omlv' }
+  $release = Get-Content -Raw (Join-Path $repoRoot 'release.ps1')
+  foreach ($want in "'potion-base-8M.omlv'", "'bin/potion-base-8M.omlv', 'models/NOTICE.md'", "'models/NOTICE.md') -Destination") { if (-not $release.Contains($want)) { Fail "release.ps1 does not check the model: missing $want" } }
+  if ((Get-Content -Raw (Join-Path $repoRoot 'src/OmlCli.csproj')) -notmatch 'omlv" Link="%\(Filename\)%\(Extension\)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory') { Fail 'OmlCli.csproj does not copy models/*.omlv to the build and the publish' }
+  if ((Get-Content -Raw (Join-Path $repoRoot 'models/NOTICE.md')) -notmatch (Get-FileHash (Join-Path $repoRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash.ToLowerInvariant()) { Fail 'models/NOTICE.md does not hold the SHA-256 of the model' }
+} finally {
+  $env:OML_SEARCH_SEMANTIC = $sem.s; $env:OML_SEARCH_MODEL = $sem.m; $env:OML_SEARCH_CACHE = $sem.c
+  if ($null -eq $sem.s) { Remove-Item Env:OML_SEARCH_SEMANTIC -ErrorAction SilentlyContinue }
+  if ($null -eq $sem.m) { Remove-Item Env:OML_SEARCH_MODEL -ErrorAction SilentlyContinue }
+  if ($null -eq $sem.c) { Remove-Item Env:OML_SEARCH_CACHE -ErrorAction SilentlyContinue }
+}
+Write-Host 'ok   search semantic: off by default, missing or broken model = words only with one note, off (variable or profile) never opens the model, saved indexes do not mix, the build and the release carry the model'
+
+
 # 2. benchmark: each mode on five sets. tune: used for tuning. held: 60 queries written blind after the first tuning.
 # blind2: 30 blind queries from a reviewer, in general words. After both were measured, the synonym gate and the
 # concept links were cross-validated on all three, so held and blind2 are no longer blind. blind3: 60 queries from a
@@ -116,6 +184,18 @@ $table = foreach ($mode in 'grep', 'bm25', 'bm25f', 'synonyms', 'typos', 'full')
 }
 Write-Host ('     {0,-9} {1,-6} {2,4} {3,6} {4,6} {5,6}' -f 'mode', 'set', 'n', 'top1', 'top3', 'MRR')
 foreach ($t in $table) { Write-Host ('     {0,-9} {1,-6} {2,4} {3,6:P0} {4,6:P0} {5,6:N3}' -f $t.mode, $t.set, $t.n, $t.top1, $t.top3, $t.mrr) }
+# hybrid: the full engine with the bundled model, measured here but not the default (search.semantic is off): on 2.4.0 it raised
+# blind3 MRR +0.013, blind4 0.589/0.768/0.691 -> 0.643/0.857/0.747 and the commands set +0.090, but lowered tune -0.053, held
+# -0.082 and blind2 -0.032 and cut the unanswerable queries flagged weak from 9 to 5 of 17; find --text was about 70% slower.
+$hy = Run 'doc', '--search-bench', $bench, '--mode', 'hybrid'
+if ($hy.Exit -ne 0) { Fail "bench hybrid exit $($hy.Exit): $($hy.Text)" }
+$hyOut = $hy.Text | ConvertFrom-Json
+foreach ($set in $sets) {
+  $m = Metrics ($hyOut.results | Where-Object set -eq $set)
+  $lexm = $table | Where-Object { $_.mode -eq 'full' -and $_.set -eq $set }
+  Write-Host ('     hybrid    {0,-6} {1,4} {2,6:P0} {3,6:P0} {4,6:N3} (words only MRR {5:N3})' -f $set, $m.n, $m.top1, $m.top3, $m.mrr, $lexm.mrr)
+  if ($set -eq 'blind4' -and $m.mrr -lt 0.70) { Fail "hybrid blind4 MRR $([math]::Round($m.mrr, 3)) fell below 0.70" }
+}
 $full = @($table | Where-Object mode -eq 'full')
 foreach ($t in $full) {
   foreach ($k in 'top1', 'top3', 'mrr') { if ($t.$k -lt $min[$t.set][$k]) { Fail "full $($t.set) $k $([math]::Round($t.$k, 3)) is below $($min[$t.set][$k])" } }

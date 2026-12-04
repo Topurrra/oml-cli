@@ -96,6 +96,7 @@ static class DocSearch
                 ["kind"] = h.Document.Kind, ["title"] = h.Document.Title, ["open"] = h.Document.Open, ["snippet"] = h.Snippet, ["score"] = h.Score,
             }).ToArray()),
         };
+        if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
         if (notes.Count > 0) result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         if (hits.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
         else if (weak)
@@ -353,7 +354,7 @@ static class DocSearch
         OmlCli.LibraryIndex.Get(folders, notes, LibraryOptions, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))));
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance };
+    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -568,7 +569,17 @@ static class DocSearch
         var misses = args.Contains("--misses");
         for (var i = 1; i < args.Length; i++)
         {
-            if (args[i] == "--mode" && i + 1 < args.Length) options = SearchOptions.Mode(args[++i], OutSystemsDomainPack.Instance);
+            // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
+            if (args[i] == "--mode" && i + 1 < args.Length)
+            {
+                var mode = args[++i];
+                if (mode == "hybrid")
+                {
+                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder() };
+                    if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
+                }
+                else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance);
+            }
             else if (args[i] == "--set" && i + 1 < args.Length)
             {
                 // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1). It does not pick a

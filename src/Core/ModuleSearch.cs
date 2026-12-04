@@ -10,6 +10,8 @@ namespace OmlCli;
 // weakest). Each hit has the path that describe, tree and edits accept, and says which fields matched.
 static class ModuleSearch
 {
+    // Always the words only (no Embedder): the semantic model made find --text about 70% slower on 15 modules (12,097 elements: the
+    // model embeds every element), over the 20% allowed, so search.semantic does not reach it.
     // Code bodies can be long (JavaScript, SQL): a strong length normalization keeps them from outranking a matching name.
     internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9, DomainPack = OutSystemsDomainPack.Instance };
     static readonly string[] FieldNames = ["name", "description or kind", "text"];
