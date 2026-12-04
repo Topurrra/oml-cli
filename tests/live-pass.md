@@ -14,7 +14,12 @@ Write the date, the Service Studio build and the result after each line.
    - 2026-12-04, Service Studio 11.55.99.65464, 2.4.0 (b7cf207): single file passed. `oml references JsLab-copy.oml`
      (same open path as publish: Studio.cs OpenFile) from the user's terminal with Studio running (pid 9340, 1 window,
      3 tabs) opened JsLab as a 4th tab of that window; still one ServiceStudio.exe (pid 9340), 1 window. A file whose
-     module name was already open was refused before any open. Batch publish: not yet run.
+     module name was already open was refused before any open.
+   - 2026-12-04, same build: batch passed. `oml publish --in <folder> --order <order.json>` of Oml222Flows, Oml222Theme,
+     Oml222Trad (fresh `oml studio pull --app`, order from `oml architecture --publish-order`) from the user's terminal,
+     Studio running with no tab open (pid 9340): 3 of 3 published (server versions 2, 4, 2), the three opened as tabs
+     of the one window, still one ServiceStudio.exe (pid 9340). The same command from an agent shell was refused (exit
+     2) before anything opened.
 2. The same while Service Studio is busy (a publish running) or shows a dialog: the file still goes to the running
    instance, or oml waits and times out; a second instance never starts.
 3. A first open with no Service Studio running starts one and counts one start in the launch record
