@@ -82,7 +82,7 @@ static class CliUsage
         oml references <Module | file.oml>  (Refresh All references through Service Studio)
         oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)
         oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)
-        oml studio start | setup [--remove]   (Service Studio with oml studio inside; a Start-menu shortcut)
+        oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h at most)
         oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)
         oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)
         oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
@@ -368,7 +368,7 @@ static class CliUsage
 
     // oml studio's verbs: those of oml's part inside Service Studio (run by StudioBridge) and those of Service Studio's own
     // server (tabs, focus, open, close: run here in Core). One list for both, so the unknown-verb answers agree.
-    public static readonly string[] StudioVerbs = ["start", "setup", "status", "apps", "modules", "versions", "consumers", "uses", "search", "deps", "layout", "api", "changes", "check", "pull"];
+    public static readonly string[] StudioVerbs = ["start", "setup", "permit", "status", "apps", "modules", "versions", "consumers", "uses", "search", "deps", "layout", "api", "changes", "check", "pull"];
     public static readonly string[] StudioCoreVerbs = ["tabs", "focus", "open", "close"];
 
     // The real option closest to one a command does not have: a known synonym it has first, then the nearest spelling.

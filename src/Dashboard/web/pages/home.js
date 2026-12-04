@@ -30,6 +30,7 @@ export default {
     // the button asks oml studio inside Service Studio which of its tools still work.
     const canaryOut = h('div');
     const canaryAgain = h('button', { class: 'button', type: 'button' }, 'Check which oml studio tools work now');
+    const permitOut = h('div');
     const setupTitle = h('h2', { id: 'setup-title', tabindex: '-1' }, 'Setup check');
     const setupTile = { id: 'tile-setup', label: 'Setup', iconName: 'check', value: '…', note: 'Checking…', onclick: () => { setupTitle.scrollIntoView({ block: 'start' }); setupTitle.focus({ preventScroll: true }); } };
     const tileSlots = [h('div', { role: 'listitem' }, tile(setupTile)), h('div', { role: 'listitem' }), h('div', { role: 'listitem' }), h('div', { role: 'listitem' })];
@@ -48,6 +49,10 @@ export default {
         h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'canary-title' }, 'Service Studio updates'),
           h('p', { class: 'muted small' }, 'Service Studio updates itself. oml studio finds what it drives there by name, so a build can switch a tool off. This says which, before an agent runs into it.'))),
         canaryOut, h('div', { class: 'field' }), canaryAgain, h('p', { class: 'hint' }, 'Needs Service Studio started with oml studio start. Nothing in Service Studio changes.')),
+      h('section', { class: 'card', 'aria-labelledby': 'permit-title' },
+        h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'permit-title' }, 'Agent permit for Service Studio'),
+          h('p', { class: 'muted small' }, 'Without a permit, an agent cannot start Service Studio or open a file in it. You can allow your own agent on one environment for up to 24 hours. This page only shows the permit; you make or end it in your own terminal.'))),
+        permitOut),
       h('section', { 'aria-labelledby': 'links-title' },
         h('h2', { id: 'links-title', class: 'section-title' }, 'Go to'),
         h('div', { class: 'links' }, ctx.pages.filter(p => p.id !== 'home' && NAV.some(g => g.ids.includes(p.id))).map(p =>
@@ -143,6 +148,18 @@ export default {
         c.summary ? h('p', { class: 'small muted', text: c.summary }) : null,
         c.next && c.next !== 'Nothing to do.' ? h('p', { class: 'small muted', text: c.next }) : null);
     };
+    // The person's permit (read only): the environment, until when, and how many launches it has allowed.
+    const loadPermit = async () => {
+      try {
+        const d = await api('studio/permit');
+        const p = d.output || {};
+        permitOut.replaceChildren();
+        if (!p.permit) { add(permitOut, h('p', { class: 'muted', text: p.note || 'There is no permit.' }), p.next ? h('p', { class: 'small muted' }, h('code', { text: p.next })) : null); return; }
+        add(permitOut, h('div', { class: 'row' }, h('span', { class: 'badge warn' }, h('span', { class: 'dot' }), 'Agent allowed'),
+          h('span', {}, `${p.environment} until ${p.untilLocal} (${p.minutesLeft} min left) · ${p.launches} launch${p.launches === 1 ? '' : 'es'} so far`)),
+          h('p', { class: 'small muted' }, 'Made by ', h('code', { text: p.user + ' on ' + p.machine }), ' at ', h('code', { text: p.createdLocal }), '. The log: ', h('code', { text: p.log }), '. To end it now: ', h('code', { text: 'oml studio permit --revoke' }), ' in your own terminal.'));
+      } catch { /* optional */ }
+    };
     const loadCanary = async () => {
       try { const d = await api('studio/canary'); canaryOut.replaceChildren(); showCanary(d.output, false); } catch { /* the record is optional */ }
     };
@@ -159,6 +176,6 @@ export default {
     });
     again.addEventListener('click', () => runDoctor(true));
     studioAgain.addEventListener('click', runStudio);
-    await Promise.all([overview(), runDoctor(false), loadCanary()]);
+    await Promise.all([overview(), runDoctor(false), loadCanary(), loadPermit()]);
   },
 };

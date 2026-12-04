@@ -158,6 +158,7 @@ internal static class CommandTable
         if (cmd == "map" && a.Contains("--html")) return ["write"];   // map impact --html writes a page (--force replaces one)
         if (cmd == "studio" && sub == "open") return ["gated"];   // opens a module in Service Studio
         if (cmd == "studio" && sub == "pull") return ["write"];   // writes .oml files through oml studio
+        if (cmd == "studio" && sub == "permit") return a.Length > 2 ? [] : ["read"];   // showing a permit reads; making or revoking one is the person's own act, no tool does it
         if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
         if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
         if (cmd == "team-rules" && sub is "add" or "remove") return ["write"];   // installs or removes a company skill
