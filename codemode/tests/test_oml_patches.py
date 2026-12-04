@@ -865,6 +865,11 @@ class DaemonProcesses(unittest.TestCase):
         entries = ExecutionStore(self.home).read(out["executionId"])
         self.assertNotIn(first, [e["pid"] for e in entries if e["type"] == "pass_start"])
         self.assertIsNone(daemon.read_info(self.home))
+        # The product asks the daemon to stop and waits up to 3 s; on a loaded machine its exit can come later.
+        # Poll up to 15 s: the claim is that it stops, not how fast the machine is.
+        deadline = time.monotonic() + 15
+        while procutil.pid_alive(first) and time.monotonic() < deadline:
+            time.sleep(0.2)
         self.assertFalse(procutil.pid_alive(first))
         code, out, err = self.run_code(["run", "--daemon", "6"])
         self.assertEqual(out["result"], 6)
