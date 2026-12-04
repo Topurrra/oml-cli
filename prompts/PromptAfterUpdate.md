@@ -24,10 +24,10 @@ oml was updated. Do not change any module in this session.
 
 ## 2.4.0
 
-- Note: oml 2.4.0: `oml doc read` and `doc --search --in` use OmlDoc 3.0.0: also .pdf (text layer; a scanned one gives code
-  needsOcr), .ppt, .html, .eml, .msg, .tsv, .txt. The output is richer: front matter, comments as notes, headers and footers,
-  `[colspan=N]` markers, and a line for hidden or deleted content left out (`--hidden` includes hidden sheets, rows and
-  slides). `--anydoc-compat` gives the 2.2.2 output. Cached conversions are keyed by the parser version.
+- Note: oml 2.4.0: `oml doc read` and `doc --search --in` use OmlDoc 3.0.0: also .pdf (text layer; scanned gives code
+  needsOcr), .ppt, .html, .eml, .msg, .tsv, .txt. `--anydoc-compat` gives the 2.2.2 output. Cache is keyed by parser version.
+- Note: oml 2.4.0: the doc output is richer: front matter, comments as notes, headers and footers, `[colspan=N]` markers,
+  and a line for hidden or deleted content left out (`--hidden` includes hidden sheets, rows and slides).
 - Note: oml 2.4.0: `oml afk plan`, `idea`, `verify`, `report` run the end-of-session improvements into .afk/<date>/; the
   afk skill uses them. Install commands are shown in the report, never run.
 - Note: oml 2.4.0: `oml upskill collect` counts costly patterns in what you typed to coding agents on this project, with
