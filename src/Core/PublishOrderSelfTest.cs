@@ -58,12 +58,13 @@ static class PublishOrderSelfTest
         {
             published.Add(NameOf(file));
             if (NameOf(file) == failOn) return throwOnFail ? throw new CliError("Service Studio is not reachable", 2) : new(NameOf(file), false, null, JsonNode.Parse("""{ "published": false }"""));
-            return new(NameOf(file), true, NameOf(file) == "Core" ? "version 0" : null, null);
+            // A publish that succeeded can still warn (an upload Service Studio skipped; never the version-0 note, StudioGuards.VersionZeroAfter).
+            return new(NameOf(file), true, NameOf(file) == "Core" ? "Service Studio skipped the upload" : null, null);
         }
         string Show(object o) => System.Text.Json.JsonSerializer.Serialize(o);
 
         var (okCode, okReport) = PublishBatch.Run(plan, f => Fake(f, null));
-        Expect(okCode == 0 && string.Join(",", published) == "Lib,Core,App" && Show(okReport).Contains("\"published\":3") && Show(okReport).Contains("\"stoppedAt\":null") && Show(okReport).Contains("\"notRun\":[]") && Show(okReport).Contains("version 0"), "batch: all succeed, in order, warnings kept: " + Show(okReport));
+        Expect(okCode == 0 && string.Join(",", published) == "Lib,Core,App" && Show(okReport).Contains("\"published\":3") && Show(okReport).Contains("\"stoppedAt\":null") && Show(okReport).Contains("\"notRun\":[]") && Show(okReport).Contains("skipped the upload"), "batch: all succeed, in order, warnings kept: " + Show(okReport));
 
         published.Clear();
         var (failCode, failReport) = PublishBatch.Run(plan, f => Fake(f, "Core"));

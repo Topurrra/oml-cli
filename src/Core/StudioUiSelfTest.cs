@@ -39,15 +39,17 @@ static class StudioUiSelfTest
         Check(StudioGuards.VersionZeroAfter("M", zeroNote, published: false, concurrent: true) is { } fits && fits.Contains("showed version 0 for 'M'") && !fits.Contains("concurrent"), "concurrent: only the version 0 is new");
         Check(StudioGuards.VersionZeroAfter("M", null, published: false, concurrent: true) is null, "no version 0, no note");
 
-        // What a publish leaves for oml studio: the module and when; recent while younger than the cache, gone after a day.
+        // What a publish leaves for oml studio: the module and when; the newest time is what oml studio drops its kept lists
+        // before. Gone after a day; a time ahead of the clock counts as now for a minute, further ahead it is ignored and dropped.
         var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
-        var record = StudioPublishRecord.With(new JsonObject { ["Old"] = now.AddDays(-2).ToString("o"), ["Bad"] = "x" }, "A", now.AddSeconds(-100));
-        record = StudioPublishRecord.With(record, "B", now.AddSeconds(-400));
-        Check(record["Old"] is null && record["A"] is not null && record["B"] is not null, "the record drops entries older than a day");
-        Check(StudioPublishRecord.Recent(record, now, 300) is ["A"], "published within cacheSeconds");
-        Check(StudioPublishRecord.Recent(record, now, 600) is ["B", "A"], "oldest first");
-        Check(StudioPublishRecord.Recent(record, now, 0).Length == 0 && StudioPublishRecord.Recent(null, now, 300).Length == 0, "nothing kept, nothing recent");
-        Check(StudioPublishRecord.Recent(StudioPublishRecord.With(new JsonObject(), "A", now.AddSeconds(30)), now, 300) is ["A"], "a time ahead of now counts as recent");
+        var record = StudioPublishRecord.With(new JsonObject { ["Old"] = now.AddDays(-2).ToString("o"), ["Bad"] = "x", ["Ahead"] = now.AddHours(1).ToString("o") }, "B", now.AddSeconds(-400));
+        record = StudioPublishRecord.With(record, "A", now.AddSeconds(-100));
+        Check(record["Old"] is null && record["Ahead"] is null && record["A"] is not null && record["B"] is not null, "the record drops entries older than a day or far ahead of the clock");
+        Check(StudioPublishRecord.Newest(record, now) == now.AddSeconds(-100), "the newest publish");
+        Check(StudioPublishRecord.Newest(null, now) is null && StudioPublishRecord.Newest(new JsonObject { ["Bad"] = "x" }, now) is null, "no record, no time");
+        Check(StudioPublishRecord.Newest(new JsonObject { ["A"] = now.AddSeconds(30).ToString("o") }, now) == now, "a time a little ahead counts as now");
+        Check(StudioPublishRecord.Newest(new JsonObject { ["A"] = now.AddHours(2).ToString("o"), ["B"] = now.AddSeconds(-50).ToString("o") }, now) == now.AddSeconds(-50), "a time far ahead is ignored (it never expired)");
+        Check(StudioPublishRecord.Newest(new JsonObject { ["A"] = now.AddDays(-2).ToString("o") }, now) is null, "a publish a day old is not read");
 
         Check(StudioPush.StaleBase("M", "own", ["own", "pub", "old"], "f", ["pub", "old"]) is null, "the file holds the last saved version");
         Check(StudioPush.StaleBase("M", "own", ["own", "pub", "old"], "f", ["old"])?.Contains("concurrent publication") == true, "an older file is refused");

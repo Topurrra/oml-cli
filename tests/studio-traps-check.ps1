@@ -64,6 +64,8 @@ try {
   # 2b. Version 0 in Service Studio (a file it opened): a publish that succeeds carries no version-0 warning; one that did not
   #     keeps the note (Locked, blocked), and after 'concurrent publication' only what is new (the version 0 it showed).
   Assert ($r.Json.warning -match "has version 0 in Service Studio" ) "a failed publish of a version-0 module keeps the note: $($r.Out)"
+  # A blocked publish leads with what blocked it (the version 0 is not the cause): the note comes after it.
+  Assert ("$($r.Json.warning)".IndexOf('blocked the publish') -ge 0 -and "$($r.Json.warning)".IndexOf('blocked the publish') -lt "$($r.Json.warning)".IndexOf('has version 0')) "a blocked publish leads with the block, the version-0 note after it: $($r.Out)"
   $r = Run 1 @('publish', 'Fresh')
   Assert ($r.Exit -eq 0 -and $r.Json.published -eq $true -and $null -eq $r.Json.warning) "a version-0 module that published carries no warning: $($r.Out)"
   $env:OML_STUDIO_PORT = "$($port + 1)"; $human = & $Oml publish Fresh --human 2>&1 | Out-String

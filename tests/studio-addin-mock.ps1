@@ -16,7 +16,10 @@
 # it keeps, CacheAgeSeconds 42, unless refresh: true); a module's file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line
 # "<Name> <version>" in $DownloadLog. A list answers CacheAgeSeconds 42, or null when refresh: true was passed. listModules
 # answers as server-sent events (as an MCP server may); a write tool, an argument the tool does not take, or a request of
-# the wrong shape is written to $ProblemFile, so the check fails with the reason.
+# the wrong shape is written to $ProblemFile, so the check fails with the reason. forgetKept (on $Port, unless the state
+# has noForget: an add-on older than it) writes its time to "$StateFile.forget": a kept answer (age 42 s) fetched before
+# that time is dropped, so the call answers as with refresh: true. While "$StateFile.calls" exists, each tools/call on $Port
+# adds a line "<tool> refresh=<value sent>" to it.
 param([int]$Port, [string]$Token, [string]$ReadyFile, [string]$ProblemFile, [string]$StateFile, [string]$OmlDir, [string]$DownloadLog, [string]$Version)
 $ErrorActionPreference = 'Stop'
 $listener = [System.Net.HttpListener]::new()
@@ -30,7 +33,7 @@ $readTools = [ordered]@{
     downloadModules = @('applications', 'modules', 'all', 'version', 'outputDir', 'changedOnly', 'workers', 'job', 'refresh', 'limit')
     getFlowLayout = @('module', 'flows')
     getTrueChange = @('module', 'keys', 'cachedOnly'); checkJavaScript = @('items')
-    getApplicationApi = @('application', 'refresh'); listChanges = @('since', 'limit', 'refresh')
+    getApplicationApi = @('application', 'refresh'); listChanges = @('since', 'limit', 'refresh'); forgetKept = @('before')
 }
 $newArgs = @('refresh', 'modules', 'elements', 'job', 'countUsages')
 $writeTools = @('openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'layoutFlows')
@@ -40,7 +43,8 @@ $envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.ex
 function Tools($mode) {
     $t = [ordered]@{}
     foreach ($k in $readTools.Keys) {
-        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules', 'getFlowLayout', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges') { continue }
+        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules', 'getFlowLayout', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges', 'forgetKept') { continue }
+        if ($k -eq 'forgetKept' -and (Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json).noForget) { continue }
         $t[$k] = @($readTools[$k] | Where-Object { -not ($mode -eq 1 -and $_ -in $newArgs) })
     }
     foreach ($k in $writeTools) { $t[$k] = @('module') }
@@ -79,7 +83,16 @@ function Save-Module($m, $v, $path) {
 
 function Invoke-Tool($name, $a, $mode, $state) {
     $mods = @($state.modules)
+    # What forgetKept dropped: a kept answer is 42 s old, so one fetched before the time it was given is fetched now.
+    $forget = "$StateFile.forget"
+    if ($mode -eq 0 -and $name -ne 'forgetKept' -and (Test-Path -LiteralPath $forget) -and [datetime]::Parse((Get-Content -LiteralPath $forget -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) -gt (Get-Date).ToUniversalTime().AddSeconds(-42)) { $a['refresh'] = $true }
     switch ($name) {
+        'forgetKept' {
+            # ConvertFrom-Json may have made the text a DateTime already.
+            $t = if ($a.before -is [datetime]) { $a.before.ToUniversalTime() } else { [datetime]::Parse("$($a.before)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal') }
+            Set-Content -LiteralPath $forget -Value $t.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
+            return [ordered]@{ Before = $t.ToString('o', [Globalization.CultureInfo]::InvariantCulture); Dropped = 3; Kept = 0 }
+        }
         'status' {
             $conn = [Collections.ArrayList]::new()
             if ($mode -ne 2) { [void]$conn.Add([ordered]@{ Module = $null; Host = $envInfo.Host; DisplayName = $envInfo.DisplayName; User = $envInfo.User; Ready = $true }) }
@@ -174,7 +187,15 @@ function Invoke-Tool($name, $a, $mode, $state) {
             if ($a.elements) {
                 $rows = @(($a.elements -split ',') | ForEach-Object {
                     $e = $_.Trim()
-                    if ($e -ne 'GetOrders') { [ordered]@{ Element = $e; Status = 'failed'; Reason = "No module exposes a public element named $e. searchPublicElements finds names that are close." } }
+                    # An element of the state with KeptConsumers: its row answered from what oml studio kept (42 s old) unless refresh: true.
+                    $known = @($state.elements | Where-Object { $_.Name -eq $e -and $_.PSObject.Properties['KeptConsumers'] })
+                    if ($known.Count -eq 1) {
+                        $kept = -not $a.refresh
+                        $list = @($(if ($kept) { $known[0].KeptConsumers } else { $known[0].Consumers }) | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App } })
+                        $page = Page $list $a.limit $null; $page.CacheAgeSeconds = $(if ($kept) { 42 } else { $null })
+                        [ordered]@{ Element = "$e (Action) in $($known[0].Producer)"; Producer = $known[0].Producer; Kind = 'Action'; ReadFrom = 'published'; Consumers = $page }
+                    }
+                    elseif ($e -ne 'GetOrders') { [ordered]@{ Element = $e; Status = 'failed'; Reason = "No module exposes a public element named $e. searchPublicElements finds names that are close." } }
                     else { [ordered]@{ Element = 'GetOrders (Action) in Reg'; Producer = 'Reg'; Kind = 'Action'; ReadFrom = 'published'; Consumers = (Page @([ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; Application = 'Shop: Main*.' }) $a.limit $null) } } })
                 return Wrap ([ordered]@{ Selected = $rows.Count; Reached = $rows.Count; Failed = @($rows | Where-Object { $_.Status }).Count; Seconds = 0; Note = 'mock'; Unreached = $null; Elements = (Page $rows $null $null) })
             }
@@ -339,6 +360,7 @@ try {
                     $state = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
                     try {
                         if (-not $tools.Contains($name)) { throw [System.MissingMethodException]::new() }
+                        if ($mode -eq 0 -and (Test-Path -LiteralPath "$StateFile.calls")) { Add-Content -LiteralPath "$StateFile.calls" -Value "$name refresh=$($msg.params.arguments['refresh'])" }
                         foreach ($arg in @($msg.params.arguments.Keys)) {
                             if ($arg -notin $tools[$name]) { Add-Content -LiteralPath $ProblemFile -Value "$name on port +$mode does not take $arg"; throw "argument $arg" }
                         }

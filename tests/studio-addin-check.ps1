@@ -119,7 +119,7 @@ try {
     $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server: nothing there
     $r = Studio @() 2
     $s = $r.omlStudio
-    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 29 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
+    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 30 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome $studioHome $token ($port + 2)
     $r = Studio @() 2
     Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.error -match 'not signed in') "oml studio, not signed in: $($r | ConvertTo-Json -Compress)"
@@ -184,22 +184,46 @@ try {
     Set-State $kept
     $r = Studio @('versions', 'Reg')
     Assert (($r.versions.version -join ',') -eq '3,2,1' -and $r.cacheAgeSeconds -eq 0) "a kept versions list older than the module list is read again: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    # A publish by oml (published.json in oml studio's data folder, StudioPublishRecord) younger than cacheSeconds: every
-    # read is fresh (refresh: true); an older one, or none, leaves the kept lists alone.
+    # A publish by oml (published.json in oml studio's data folder, StudioPublishRecord): oml studio drops what it kept from
+    # before it (forgetKept, once per run) and oml sends no refresh: true, so what was read since stays kept (a partial
+    # answer's "ask again" gets further). A kept list younger than the publish stays.
     $record = Join-Path $studioHome 'published.json'
-    Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-30).ToString('o') } | ConvertTo-Json)
-    foreach ($a in @(@('versions', 'Reg'), @('apps'), @('modules'))) {
+    $calls = "$state.calls"; $forget = "$state.forget"
+    function Calls { @(Get-Content -LiteralPath $calls | Where-Object { $_ -and $_ -notmatch '^status ' }) }
+    $published = (Get-Date).ToUniversalTime().AddSeconds(-30)
+    Set-Content -LiteralPath $record -Value (@{ Reg = $published.ToString('o') } | ConvertTo-Json)
+    foreach ($a in @(@('versions', 'Reg'), @('apps'), @('modules'), @('deps', 'Orders'), @('api', 'Orders'))) {
+        Set-Content -LiteralPath $calls -Value $null
         $r = Studio $a
-        Assert ($r.cacheAgeSeconds -eq 0 -and $null -eq $r.cacheNote -and ($a[0] -ne 'versions' -or ($r.versions.version -join ',') -eq '3,2,1')) "after a publish by oml, $($a -join ' ') reads fresh: $($r | ConvertTo-Json -Depth 5 -Compress)"
+        Assert (@(Calls)[0] -eq 'forgetKept refresh=' -and @(Calls | Where-Object { $_ -match 'refresh=True' }).Count -eq 0) "after a publish by oml, $($a -join ' ') has oml studio drop what it kept before it and sends no refresh: true: $(Calls)"
+        Assert (($null -eq $r.cacheAgeSeconds -or $r.cacheAgeSeconds -eq 0) -and $null -eq $r.cacheNote -and ($a[0] -ne 'versions' -or ($r.versions.version -join ',') -eq '3,2,1')) "after a publish by oml, $($a -join ' ') reads fresh: $($r | ConvertTo-Json -Depth 5 -Compress)"
     }
+    $sent = [datetime]::Parse((Get-Content -LiteralPath $forget -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+    Assert ([math]::Abs(($sent - $published).TotalSeconds) -lt 1) "forgetKept gets the publish time: $sent, published $published"
     Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-400).ToString('o') } | ConvertTo-Json)
     $r = Studio @('apps')
-    Assert ($r.cacheAgeSeconds -eq 42) "a publish older than cacheSeconds (300) leaves the kept lists: $($r | ConvertTo-Json -Compress)"
-    Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $port, `"cacheSeconds`": 600}"
+    Assert ($r.cacheAgeSeconds -eq 42 -and $r.cacheNote -match 'from 42 s ago') "a list kept after the publish (400 s ago) stays: $($r | ConvertTo-Json -Compress)"
+    # An oml studio older than forgetKept: an answer older than the publish is read again with refresh: true, a younger one stays.
+    Remove-Item -LiteralPath $forget
+    Set-Content -LiteralPath $state -Value (@{ modules = @($mods); noForget = $true } | ConvertTo-Json -Depth 5)
     $r = Studio @('apps')
-    Assert ($r.cacheAgeSeconds -eq 0) "config.json cacheSeconds 600 keeps a publish 400 s ago recent: $($r | ConvertTo-Json -Compress)"
-    Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $port}"
-    Remove-Item -LiteralPath $record
+    Assert ($r.cacheAgeSeconds -eq 42) "without forgetKept, a list kept after the publish stays: $($r | ConvertTo-Json -Compress)"
+    Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-20).ToString('o') } | ConvertTo-Json)
+    Set-Content -LiteralPath $calls -Value $null
+    $r = Studio @('apps')
+    Assert ($r.cacheAgeSeconds -eq 0 -and ((Calls) -join ';') -eq 'listApplications refresh=;listApplications refresh=True') "without forgetKept, a list kept from before the publish is read again: $(Calls) $($r | ConvertTo-Json -Compress)"
+    Remove-Item -LiteralPath $calls, $record
+    # The consumers of several elements: a row answered from a kept list says its age (it read 0: no cacheNote on a stale list).
+    $helper = [ordered]@{ Name = 'Helper'; Producer = 'Reg'; Consumers = @([ordered]@{ Name = 'RegSvc'; App = 'Shop: Main*.' }); KeptConsumers = @() }
+    Set-Content -LiteralPath $state -Value (@{ modules = @($mods); elements = @($helper) } | ConvertTo-Json -Depth 6)
+    $r = Studio @('consumers', 'Reg', '--element', 'Helper,GetOrders')
+    Assert ($r.cacheAgeSeconds -eq 42 -and $r.cacheNote -match 'from 42 s ago' -and $r.elements[0].total -eq 0 -and $r.elements[1].consumers[0].name -eq 'RegSvc') "kept element consumers say their age: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('consumers', 'Reg', '--element', 'Helper,GetOrders', '--refresh')
+    Assert ($r.cacheAgeSeconds -eq 0 -and $null -eq $r.cacheNote -and $r.elements[0].consumers[0].name -eq 'RegSvc') "element consumers --refresh: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-20).ToString('o') } | ConvertTo-Json)
+    $r = Studio @('consumers', 'Reg', '--element', 'Helper,GetOrders')
+    Assert ($r.elements[0].consumers[0].name -eq 'RegSvc' -and $null -eq $r.cacheNote) "after a publish by oml, element consumers kept from before it are read again: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    Remove-Item -LiteralPath $record, $forget
     Set-State $mods
     $r = Studio @('versions', 'Nope') 2
     Assert ($r.error -match '^No module named Nope\.' -and $r.next -match '^oml studio modules lists every module') "unknown module: $($r | ConvertTo-Json -Compress)"

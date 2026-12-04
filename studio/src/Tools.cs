@@ -151,6 +151,12 @@ internal static class Tools
             "Team data: it stays on this machine. Read only.",
             [Host, new("since", "string", "Only changes from this date on, such as 2026-12-01 or 2026-12-01T08:00 (the environment's time).", Required: true), Limit, Refresh],
             a => Studio.ListChanges(Text(a, "host"), Required(a, "since"), Number(a, "limit"), Flag(a, "refresh"))),
+        new("forgetKept",
+            "Drops what oml studio keeps of the environments (the lists the read tools answer from, see refresh) that was fetched before a time, " +
+            "as after a publish or deploy made outside oml studio (Service Studio's own server, LifeTime), which it cannot see: the next read " +
+            "fetches those lists again, and what was fetched after that time stays kept. Changes nothing on the server or in Service Studio.",
+            [new("before", "string", "A time, ISO 8601 (UTC unless it says otherwise), such as 2026-12-04T10:00:00Z: what was fetched before it is dropped.", Required: true)],
+            a => Studio.ForgetKept(Required(a, "before"))),
         new("listReferenceable",
             "The producers a module can reference (Manage Dependencies' list): name, kind, runtime kind and signature hash.",
             [Host, Module, new("filter", "string", "Case-insensitive part of the producer name."), Details, Limit, Refresh],

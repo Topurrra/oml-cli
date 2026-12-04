@@ -141,7 +141,8 @@ static class Studio
             result = Call("omlPublish", new JsonObject { ["eSpaceName"] = name });
         }
         // Without the user's permission for automatic merge and publish, omlPublish answers at once with status "blocked".
-        if (StudioGuards.Blocked(result))
+        var blocked = StudioGuards.Blocked(result);
+        if (blocked)
             warnings.Add($"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again: " +
                          "ask the user to allow automatic merge and publish in Service Studio's MCP Server dialog, or to publish there.");
         if (how == "pushed")
@@ -156,8 +157,9 @@ static class Studio
         if (concurrent)
             warnings.Add($"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from oml server pull or a package is version 0 to Service Studio). " +
                          $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it.");
+        // First only when it may be the cause: after 'concurrent publication' or a blocked publish, that warning leads.
         if (StudioGuards.VersionZeroAfter(name, zero, published, concurrent) is { } zeroAfter)
-            if (concurrent) warnings.Add(zeroAfter); else warnings.Insert(0, zeroAfter);
+            if (concurrent || blocked) warnings.Add(zeroAfter); else warnings.Insert(0, zeroAfter);
         // The server has a new version: what oml studio keeps of the environment is stale (StudioPublishRecord).
         if (published) StudioPublishRecord.Note(name, DateTime.UtcNow);
         // The server now has the open copy: the file becomes that copy, so the next cycle starts from the server's version.
