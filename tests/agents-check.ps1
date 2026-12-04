@@ -1,6 +1,7 @@
 # oml agents: the specialist agents (skill/agents/*.md) as files for each harness.
 #   1. the sources: ASCII, size budgets (each role body 350 tokens, _worker.md 500, a rendered worker 850; +15%), frontmatter
-#      keys, the gate line and the report contract in the writing workers, no write tool in oml-review;
+#      keys, the gate line and the report contract in the writing workers, no write tool in oml-review; the brief story
+#      (filled text, prose fallback, oml find not grep, Scratch wins, one folder, glossary) and each worker's spec keys;
 #   2. oml agents install --agent all in a throwaway project: every file parses (YAML frontmatter; TOML for Codex), has the
 #      marker with the right sha, the effort of its tier, no absolute path and no unknown key, and equals tests/agents-golden/
 #      (the file without its marker line); a second install is byte-identical; --model lands only in its tier;
@@ -48,10 +49,26 @@ Require ($worker -notmatch '[^\x00-\x7F]') '_worker.md has a non-ASCII character
 Require ($worker -match 'Never: install, publish, references, pull, lifetime, server or studio') '_worker.md lacks the gate line'
 Require ($worker -match 'Rules 3, 4, 7, 8' -and $worker -match 'never Name2 \(rule 4\)' -and $worker -match 'an existing name') '_worker.md lacks the rules line or the name-clash stop'
 Require ($worker -match '"status":"done\|blocked\|failed"' -and $worker -match '## Report') '_worker.md lacks the report contract with status'
+# the brief story (2.4.0 Haiku run): the brief is the filled text in the task, never a path; a prose task is filled in, blocked
+# only on a named gap; oml find, never grep (a module is binary); describe only existing elements; memory recall only for a
+# named store; the brief's Scratch wins; part and tries in one folder; a glossary line; no 3.0.0 in any agent text
+Require ($worker -match 'filled worker-brief text in your task' -and $worker -notmatch 'skill/reference/worker-brief\.md' -and $worker -notmatch 'brief path') '_worker.md does not say the brief is the filled text in the task'
+Require ($worker -match '0\. Prose task: fill those fields' -and $worker -match 'Expected warnings: none' -and $worker -match 'say exactly what in doubts') '_worker.md lacks the prose-task fallback'
+Require ($worker -match 'oml find <Name> <scratch>/<M>\.oml' -and $worker -match 'never grep' -and $worker -notmatch 'grep the module') '_worker.md must check a name with oml find, never grep'
+Require ($worker -match 'describe only existing elements') '_worker.md describes elements that do not exist yet'
+Require ($worker -match '`oml memory recall` only if the brief names a store' -and $worker -notmatch 'if a memory store exists') '_worker.md runs memory recall without a named store'
+Require ($worker -match "<scratch> = the brief's Scratch, else \.oml/work/") "_worker.md: the brief's Scratch does not win over .oml/work"
+Require ($worker -match 'part\.json and your tries') '_worker.md: the part and the tries are not in the scratch folder'
+Require ($worker -match 'validate = spec check ok and apply saved, no newErrors') '_worker.md lacks the glossary line'
+$brief = Read-Lf (Join-Path $repo 'skill/reference/worker-brief.md'); $arch = Read-Lf (Join-Path $repo 'skill/architect.md')
+Require ($brief -match 'Never send the worker a path' -and $brief -match '<scratch>/part\.json' -and $brief -notmatch 'specs/<task>' -and $brief -match '"validate" means') 'worker-brief.md: the brief story, the part path or the glossary line'
+Require ($arch -match 'never a path to it' -and $arch -match 'its part \(`part\.json`\)' -and $arch -notmatch 'specs/<task>') 'architect.md: the brief story or the part path'
+foreach ($t in @($worker, $brief, $arch)) { Require ($t -notmatch '3\.0\.0') 'an agent text names 3.0.0' }
 $parsed = @{}
 foreach ($r in $roles) {
   $text = Read-Lf (Join-Path $src "$r.md")
   Require ($text -notmatch '[^\x00-\x7F]') "$r.md has a non-ASCII character"
+  Require ($text -notmatch '3\.0\.0') "$r.md names 3.0.0"
   $m = [regex]::Match($text, '(?s)^---\n(.*?)\n---\n(.*)$')
   Require $m.Success "$r.md has no frontmatter"
   $fm = @{}; foreach ($line in $m.Groups[1].Value -split "`n") { if ($line -match '^([\w-]+):\s*(.*)$') { $fm[$Matches[1]] = $Matches[2] } }
@@ -65,6 +82,13 @@ foreach ($r in $roles) {
     Require ($fm.tools -match 'write') "$r has no write tool"
     if ($r -in 'oml-data', 'oml-ui') { Require ($body -match '\(rule 7\)' -and $body -match '\(rule 3\)') "$r.md Never lacks rule 3 or rule 7" }
     Require ($body -match '(?m)^## Recipes') "$r.md has no Recipes section"
+    # the spec keys that hold the type names and defaults are named, and each one exists
+    $keysLine = [regex]::Match($body, '(?m)^.*Spec keys:.*$').Value
+    Require $keysLine "$r.md names no spec keys"
+    $sk = @([regex]::Matches($keysLine.Substring($keysLine.IndexOf('Spec keys:')), '`([A-Za-z]+)`') | ForEach-Object { $_.Groups[1].Value })
+    foreach ($k in @{ 'oml-data' = @('entities', 'serverActions'); 'oml-logic' = @('serverActions', 'restClients'); 'oml-ui' = @('screens', 'blocks') }[$r]) { Require ($sk -contains $k) "$r.md does not name the spec key $k" }
+    if ($r -eq 'oml-data') { Require ($keysLine -match 'Email' -and $keysLine -match 'default is an expression') 'oml-data.md does not say where type names and defaults are' }
+    foreach ($k in $sk) { $s = Call 'spec', $k; Require ($s.Exit -eq 0 -and $s.Text.Length -ge 20) "$r.md names spec key $k, which oml spec does not know" }
     Require ((Tokens ($body + "`n`n" + $worker)) -le 850 * 1.15) "$r rendered body is over 850 tokens (+15%)"
     foreach ($recipe in [regex]::Matches((($body -split '(?m)^## Recipes')[1] -split '(?m)^## ')[0], '[a-z]+(?:-[a-z]+)+')) {
       if ($recipe.Value -in 'form-with-validation' -or (Test-Path (Join-Path $repo "skill/recipes/$($recipe.Value).jsonc"))) { continue }

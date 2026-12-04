@@ -55,7 +55,7 @@ public static class ImageAssets
             if (batch && !Directory.Exists(opt.Paths[0])) throw new DirectoryNotFoundException($"Folder not found: {opt.Paths[0]}");
             var inputs = batch ? Directory.GetFiles(opt.Paths[0]).Where(p => Extensions.Contains(Path.GetExtension(p).ToLowerInvariant())).Order(StringComparer.OrdinalIgnoreCase).ToArray() : [Path.GetFullPath(opt.Paths[0])];
             if (batch && inputs.Length == 0) throw new ArgumentException($"No images in {opt.Paths[0]} (looked for {string.Join(", ", Extensions)}; subfolders are not read).");
-            var results = new List<object>(); var failed = 0;
+            var results = new List<object>(); var failed = 0; var crashed = 0;
             var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var input in inputs)
             {
@@ -72,13 +72,35 @@ public static class ImageAssets
                 catch (Exception e)
                 {
                     if (!batch) throw;
-                    failed++; results.Add(new { input, error = Error(e) });
+                    failed++;
+                    if (ExitCode(e) == Cli.CrashExit) { crashed++; results.Add(new { input, error = $"{e.GetType().Name}: {Error(e)}", hint = BugHint }); }
+                    else results.Add(new { input, error = Error(e) });
                 }
             }
             TerminalOutput.PrintObject(batch ? new { results, failed } : results[0]);
-            return failed == 0 ? 0 : 1;
+            return crashed > 0 ? Cli.CrashExit : failed == 0 ? 0 : 1;
         }
-        catch (Exception e) { TerminalOutput.PrintObject(new { error = Error(e) }); return 2; }
+        catch (Exception e) when (ExitCode(e) == 2) { TerminalOutput.PrintObject(new { error = Error(e) }); return 2; }
+        catch (Exception e) { TerminalOutput.PrintObject(new { error = $"{e.GetType().Name}: {Error(e)}", hint = BugHint }); return Cli.CrashExit; }
+    }
+
+    const string BugHint = "This is a bug in oml. Report the command and this message.";
+
+    // The exit code of an exception (the launcher's rule, CliUsage.PathProblem): 2 for what the person fixes, a path or an
+    // argument, an image that does not decode (InvalidDataException, XmlException) or SkiaSharp's native library missing
+    // from the Service Studio install; CrashExit (4) for anything else, an oml bug. A batch item that crashed makes the
+    // batch exit 4 too; the other items' results are kept.
+    internal static int ExitCode(Exception e)
+    {
+        while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+        return CliUsage.PathProblem(e) || e is InvalidDataException or XmlException || NativeMissing(e) ? 2 : Cli.CrashExit;
+    }
+
+    static bool NativeMissing(Exception e)
+    {
+        for (Exception? current = e; current is not null; current = current.InnerException)
+            if (current is DllNotFoundException or BadImageFormatException || current.Message.Contains("libSkiaSharp", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     static double Decimal(string? text, string key, double fallback, double min, double max)

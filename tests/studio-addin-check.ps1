@@ -466,6 +466,8 @@ try {
         Assert ((Get-Content -LiteralPath (Join-Path $startHome 'studio.log') -Raw) -match "Starting $omlVersion") 'studio.log in the data folder names the version'
         $r = Console-Studio @('start')
         Assert ($r.Exit -eq 0 -and @(Fake-Studios).Count -eq 1) "start while it runs with oml studio: exit $($r.Exit), $($r.Error), fake Service Studio processes $(@(Fake-Studios).Count)"
+        # Finding it running starts nothing, so it is no start in the launch record (rule 3 counts starts only).
+        Assert (@(Get-LaunchRecordLines).Count -eq 1) "start while it runs counted in the launch record: $(Get-LaunchRecordLines)"
     } finally { if ($fakePid) { Stop-Process -Id $fakePid -Force -ErrorAction SilentlyContinue } }
     Assert ([Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User') -eq $hooksBefore) 'start sets no user variable'
     $menu = Join-Path $Tmp 'start-menu'

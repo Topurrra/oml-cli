@@ -64,13 +64,18 @@ static class PublishBatch
         if (clash.Count > 0) throw new CliError($"Nothing was published. Already open in Service Studio: {string.Join(", ", clash)}. Close them there and run again, or publish them one by one with 'oml publish <Module>' to use the open copy.", 2);
     }
 
-    // Publishes in order and stops at the first module that does not publish. Any exception from the publisher counts as a failure,
-    // so the report of the modules already published is never lost.
-    // Exit code: 0 all published, 1 stopped on a failure.
+    internal const string BugHint = "This is a bug in oml (the publish crashed). Report the command and this message.";
+
+    // Publishes in order and stops at the first module that does not publish. An exception from the publisher stops it too,
+    // and the report of the modules already published is never lost.
+    // Exit code: 0 all published; 1 a module did not publish; a CliError's own code (2 for a refusal, such as the launch
+    // guard's); 2 for a ModelError, a path problem (CliUsage.PathProblem) or a system module Service Studio refuses;
+    // CrashExit (4) for anything else, an oml bug: its result names the exception type and has the bug hint.
     internal static (int code, object report) Run(IReadOnlyList<Item> plan, Func<string, PublishResult> publish)
     {
         var results = new List<object>();
         string? stoppedAt = null;
+        var code = 0;
         foreach (var item in plan)
         {
             try
@@ -78,14 +83,29 @@ static class PublishBatch
                 var r = publish(item.file);
                 if (r.published) { results.Add(new { module = item.module, file = item.file, published = true, warning = r.warning }); continue; }
                 results.Add(new { module = item.module, file = item.file, published = false, warning = r.warning, result = r.result });
+                code = 1;
             }
-            catch (Exception e) { results.Add(new { module = item.module, file = item.file, published = false, error = e.Message }); }
+            catch (Exception thrown)
+            {
+                var e = thrown;
+                while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+                code = e switch
+                {
+                    CliError cli => cli.ExitCode == 0 ? 1 : cli.ExitCode,
+                    ModelError => 2,
+                    _ when CliUsage.PathProblem(e) || e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase) => 2,
+                    _ => Cli.CrashExit,
+                };
+                results.Add(code == Cli.CrashExit
+                    ? (object)new { module = item.module, file = item.file, published = false, error = $"{e.GetType().Name}: {e.Message}", hint = BugHint }
+                    : new { module = item.module, file = item.file, published = false, error = e.Message });
+            }
             stoppedAt = item.module;
             break;
         }
         var done = results.Count - (stoppedAt is null ? 0 : 1);
         var notRun = plan.Skip(results.Count).Select(i => i.module).ToArray();
-        return (stoppedAt is null ? 0 : 1, new { total = plan.Count, published = done, stoppedAt, results, notRun, manualStep = stoppedAt is null ? null : Manual });
+        return (code, new { total = plan.Count, published = done, stoppedAt, results, notRun, manualStep = stoppedAt is null ? null : Manual });
     }
 
     public static int Execute(string folder, string orderFile)
@@ -98,13 +118,11 @@ static class PublishBatch
         var plan = Plan(order, files, path => { using var m = Model.Load(path); return ((OutSystems.Model.Applications.IModule)m).Name; });
         foreach (var item in plan) PlatformGuard.RefuseFile(item.file);   // before anything is published
         RefuseOpen(plan, Studio.OpenModuleNames());
-        // Every module here is a file Service Studio opens: the batch takes one launch slot and one count for the whole run
-        // (Studio.BatchLaunchSlot). Without a person, or at the launch limit, nothing is published (exit 2).
-        IDisposable slot;
-        try { slot = Studio.BatchLaunchSlot(plan[0].file); }
-        catch (CliError e) { throw new CliError("Nothing was published. " + e.Message, e.ExitCode); }
-        int code; object report;
-        using (slot) (code, report) = Run(plan, file => Studio.PublishOne(file));
+        // Every module here is a file Service Studio opens, so only a person runs the batch (StudioLaunch rule 1): without one
+        // nothing is published (exit 2). Each module then takes the launch slot like a single publish: one launch at a time,
+        // and only a module that starts a new Service Studio counts toward the limit (one opened in a running one does not).
+        if (StudioLaunch.FileRefusal(plan[0].file) is { } refusal) throw new CliError("Nothing was published. " + refusal, 2);
+        var (code, report) = Run(plan, file => Studio.PublishOne(file));
         TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!); // as a built tree: empty lists and a null stoppedAt stay in the output
         return code;
     }

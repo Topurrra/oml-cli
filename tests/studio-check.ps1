@@ -77,8 +77,8 @@ try {
 
   # 4. oml never opens Service Studio in bulk or without a person (the incident of 46 windows), StudioLaunch's three rules:
   #    a person is likely present (a console with no agent or CI variable; --ask and OML_ASK never count; or the approved
-  #    gated call of an oml mcp that an MCP client started, not a shell), one launch at a time on this machine, and at most
-  #    3 launches in 10 minutes. The launcher is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was given): no
+  #    gated call of an oml mcp that an MCP client started, not a shell, also through a wrapper), one launch at a time on
+  #    this machine, and at most 3 starts of a new Service Studio in 10 minutes (a file opened in a running one is no start). The launcher is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was given): no
   #    real Service Studio is ever started. Every launch counts in the machine's launch record (%ProgramData%\oml-cli, else
   #    %LOCALAPPDATA%\oml-cli), a fake one too, and no variable moves the record or the lock (OML_STUDIO_LAUNCH_LOCK is set
   #    here to show it has no effect): the record is saved and cleared now and put back at the end (regress runs this unit
@@ -147,34 +147,59 @@ try {
 
   # An oml mcp that a shell started (this test's pwsh, as an agent's shell would) is no MCP client: its gated call is refused
   # with that reason, also when it is approved, and nothing is launched. An agent variable around the server changes nothing.
+  # Shell-Gated starts <program> <arguments> (the last one is mcp), asks for a gated references call and returns its text.
   $env:CLAUDECODE = '1'; $env:OML_STUDIO_PORT = "$($port + 1)"
-  $psi = [Diagnostics.ProcessStartInfo]::new($Oml)
-  $psi.ArgumentList.Add('mcp')
-  $psi.UseShellExecute = $false
-  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-  $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-  $psi.WorkingDirectory = (Get-Location).Path
-  $mcp = [Diagnostics.Process]::Start($psi)
-  try {
-    $mcpErr = $mcp.StandardError.ReadToEndAsync()
-    function McpAsk($id, $method, $params) {
-      $mcp.StandardInput.WriteLine((@{ jsonrpc = '2.0'; id = $id; method = $method; params = $params } | ConvertTo-Json -Depth 10 -Compress)); $mcp.StandardInput.Flush()
-      $task = $mcp.StandardOutput.ReadLineAsync()
-      if (-not $task.Wait(120000)) { throw 'no answer from oml mcp in 120 s' }
-      if ($null -eq $task.Result) { throw "oml mcp closed stdout; stderr: $($mcpErr.Result)" }
-      $task.Result | ConvertFrom-Json
+  function Shell-Gated([string]$Program, [string[]]$Arguments) {
+    $psi = [Diagnostics.ProcessStartInfo]::new($Program)
+    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    $psi.WorkingDirectory = (Get-Location).Path
+    $mcp = [Diagnostics.Process]::Start($psi)
+    try {
+      $mcpErr = $mcp.StandardError.ReadToEndAsync()
+      $ask = {
+        param($id, $method, $params)
+        $mcp.StandardInput.WriteLine((@{ jsonrpc = '2.0'; id = $id; method = $method; params = $params } | ConvertTo-Json -Depth 10 -Compress)); $mcp.StandardInput.Flush()
+        $task = $mcp.StandardOutput.ReadLineAsync()
+        if (-not $task.Wait(120000)) { throw "no answer from $(Split-Path -Leaf $Program) $($Arguments -join ' ') in 120 s" }
+        if ($null -eq $task.Result) { throw "oml mcp ($(Split-Path -Leaf $Program)) closed stdout; stderr: $($mcpErr.Result)" }
+        $task.Result | ConvertFrom-Json
+      }
+      $m = & $ask 1 'initialize' @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'studio-check'; version = '1' } }
+      Assert ($m.id -eq 1) "oml mcp initialize ($(Split-Path -Leaf $Program)): $($m | ConvertTo-Json -Depth 5 -Compress)"
+      $m = & $ask 2 'tools/call' @{ name = 'gated'; arguments = @{ args = @('references', $omlFile) } }
+      Assert ($m.id -eq 2) "gated call ($(Split-Path -Leaf $Program)): $($m | ConvertTo-Json -Depth 5 -Compress)"
+      return "$($m.result.content[0].text)"
+    } finally {
+      try { $mcp.StandardInput.Close() } catch { }
+      if (-not $mcp.WaitForExit(30000)) { Stop-Process -Id $mcp.Id -Force -ErrorAction SilentlyContinue }
     }
-    $m = McpAsk 1 'initialize' @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'studio-check'; version = '1' } }
-    Assert ($m.id -eq 1) "oml mcp initialize: $($m | ConvertTo-Json -Depth 5 -Compress)"
-    $m = McpAsk 2 'tools/call' @{ name = 'gated'; arguments = @{ args = @('references', $omlFile) } }
-    $text = $m.result.content[0].text
-    Assert ($m.id -eq 2 -and $text -match 'oml mcp was started by (pwsh|powershell)\.exe, a shell, not by an MCP client' -and $text -match 'in Service Studio yourself') "gated call of an oml mcp a shell started: $text"
-    Assert (@(Launches).Count -eq 0) "the gated call of an oml mcp a shell started launched Service Studio: $(Launches)"
-  } finally {
-    try { $mcp.StandardInput.Close() } catch { }
-    if (-not $mcp.WaitForExit(30000)) { Stop-Process -Id $mcp.Id -Force -ErrorAction SilentlyContinue }
   }
+  $text = Shell-Gated $Oml @('mcp')
+  Assert ($text -match 'oml mcp was started by (pwsh|powershell)\.exe, a shell, not by an MCP client' -and $text -notmatch '\(through ' -and $text -match 'in Service Studio yourself') "gated call of an oml mcp a shell started: $text"
+  Assert (@(Launches).Count -eq 0) "the gated call of an oml mcp a shell started launched Service Studio: $(Launches)"
   Write-Host 'ok   studio launch: the gated call of an oml mcp that a shell started is refused with that reason; nothing launched'
+  # A wrapper between the shell and oml mcp (env oml mcp, timeout 600 oml mcp) is looked through: the shell above it is
+  # named, with the wrapper (it passed as the client before 2.4.0's fix). Git for Windows' usr\bin\env.exe and timeout.exe
+  # (GNU coreutils) are the wrappers here; a machine without Git skips this case with a note.
+  $gitUsrBin = $null
+  foreach ($root in @((Get-Command git -ErrorAction SilentlyContinue | ForEach-Object { Split-Path -Parent (Split-Path -Parent $_.Source) }), (Join-Path ${env:ProgramFiles} 'Git'))) {
+    if ($root -and (Test-Path -LiteralPath (Join-Path $root 'usr\bin\env.exe'))) { $gitUsrBin = Join-Path $root 'usr\bin'; break }
+  }
+  if ($gitUsrBin) {
+    $omlPosix = $Oml.Replace('\', '/')
+    $wrapped = @(@{ Program = (Join-Path $gitUsrBin 'env.exe'); Arguments = @($omlPosix, 'mcp') })
+    if (Test-Path -LiteralPath (Join-Path $gitUsrBin 'timeout.exe')) { $wrapped += @{ Program = (Join-Path $gitUsrBin 'timeout.exe'); Arguments = @('600', $omlPosix, 'mcp') } }
+    foreach ($w in $wrapped) {
+      $leaf = Split-Path -Leaf $w.Program
+      $text = Shell-Gated $w.Program $w.Arguments
+      Assert ($text -match 'oml mcp was started by (pwsh|powershell)\.exe, a shell, not by an MCP client \(through ' -and $text -match [regex]::Escape($leaf) -and $text -match 'in Service Studio yourself') "gated call of an oml mcp started through $leaf from a shell: $text"
+    }
+    Assert (@(Launches).Count -eq 0) "the gated call of an oml mcp started through a wrapper launched Service Studio: $(Launches)"
+    Write-Host "ok   studio launch: an oml mcp started through a wrapper from a shell ($((@($wrapped | ForEach-Object { Split-Path -Leaf $_.Program })) -join ', ')) is refused as the shell's; nothing launched"
+  } else { Write-Host 'skip studio launch through a wrapper: no Git for Windows usr\bin\env.exe on this machine, so env oml mcp from a shell is not checked' }
 
   # The approved gated call of an oml mcp a program that is not a shell started (an MCP client; here Python, else Windows'
   # own cscript running a JScript client) launches: oml mcp sets OML_GATED_APPROVED for its own gated child, which checks
@@ -290,7 +315,7 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Assert (@(Launches).Count -eq 3 -and @(Get-LaunchRecordLines).Count -eq 3) "3 launches, 3 records in the machine's launch record: $(Launches); $(Get-LaunchRecordLines)"
   Assert (-not (Test-Path -LiteralPath $movedRecord)) "OML_STUDIO_LAUNCH_LOCK moved the launch record to $movedRecord"
   $r = Console-Result (Console-Run @('publish', $omlFile))
-  Assert ($r.Exit -eq 2 -and $r.Error -match 'Service Studio was launched 3 times on this machine in the last 10 minutes' -and $r.Error -match 'oml launches it again after \d\d:\d\d') "a fourth launch in 10 minutes: exit $($r.Exit), $($r.Error)"
+  Assert ($r.Exit -eq 2 -and $r.Error -match 'Service Studio was launched 3 times on this machine in the last 10 minutes' -and $r.Error -match 'oml starts it again after \d\d:\d\d') "a fourth launch in 10 minutes: exit $($r.Exit), $($r.Error)"
   Assert (@(Launches).Count -eq 3) "a fourth launch in 10 minutes started Service Studio: $(Launches)"
   # Another OML_STUDIO_LAUNCH_LOCK value does not get past the limit either (it once gave each value a record of its own).
   $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
@@ -299,37 +324,51 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Assert ($r.Exit -eq 2 -and $r.Error -match 'Service Studio was launched 3 times' -and @(Launches).Count -eq 3) "a fourth launch with another OML_STUDIO_LAUNCH_LOCK: exit $($r.Exit), $($r.Error); launches $(Launches)"
   Write-Host "ok   studio launch: at most 3 launches in 10 minutes (the fourth is refused with when it frees up); a fake launcher counts in the machine's record and OML_STUDIO_LAUNCH_LOCK moves nothing"
 
-  # A batch publish (oml publish --in <folder> --order <file>) of 4 modules is one launch: it takes the slot and one count
-  # for its whole run, so the limit of 3 never stops its 4th module. The fake launcher writes each module's name for the
-  # mock, which then lists it as open, so every module publishes. The record is cleared first (it is full now).
-  Clear-LaunchRecord
+  # Rule 3 counts only a start of a new Service Studio: a file opened while a ServiceStudio.exe of the install that opens it
+  # runs (here the folder of the fake launcher, OML_STUDIO_OPEN_WITH) opens there and does not count. A batch publish of 5
+  # modules into a running Service Studio therefore publishes all 5 even with the record full (it is: 3 starts above);
+  # without one, its first module would start Service Studio and is refused (exit 2, the refusal's own code), nothing
+  # opened. The stand-in for a running Service Studio is a copy of Windows' ping.exe named ServiceStudio.exe, pinging
+  # 127.0.0.1 until it is stopped. The fake launcher writes each module's name for the mock, which then lists it as open.
+  $install = Join-Path $Tmp 'studio-install'; New-Item -ItemType Directory $install | Out-Null
   $batch = Join-Path $Tmp 'batch'; New-Item -ItemType Directory $batch | Out-Null
-  $batchNames = 'BatchA', 'BatchB', 'BatchC', 'BatchD'
+  $batchNames = 'BatchA', 'BatchB', 'BatchC', 'BatchD', 'BatchE'
   foreach ($n in $batchNames) {
     & $Oml new (Join-Path $batch "$n.oml") --name $n --kind CrossDevice | Out-Null
     Assert ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $batch "$n.oml"))) "oml new $n for the batch publish: exit $LASTEXITCODE"
   }
   $order = Join-Path $Tmp 'order.json'
   @{ order = @($batchNames | ForEach-Object { @{ module = $_ } }) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $order -Encoding utf8
-  $batchLauncher = Join-Path $Tmp 'fake-open-batch.cmd'
+  $batchLauncher = Join-Path $install 'fake-open-batch.cmd'
   Set-Content -LiteralPath $batchLauncher -Value "@echo %~1>>`"$launched`"`r`n@echo %~n1>>`"$openedNames`"" -Encoding ascii
   Remove-Item -LiteralPath $openedNames -ErrorAction SilentlyContinue
   $env:OML_STUDIO_OPEN_WITH = $batchLauncher; $env:OML_STUDIO_OPEN_WAIT = '30'
+  Assert (@(Get-LaunchRecordLines).Count -eq 3) "the record is full before the batch publish: $(Get-LaunchRecordLines)"
   $before = @(Launches).Count
   $r = Console-Result (Console-Run @('publish', '--in', $batch, '--order', $order)) 180
+  Assert ($r.Exit -eq 2 -and @(Launches).Count -eq $before -and @(Get-LaunchRecordLines).Count -eq 3) "a batch publish with no Service Studio running and the record full: exit $($r.Exit), $($r.Error); launches $(@(Launches).Count - $before)"
+  Write-Host 'ok   studio launch: a batch publish that would start a 4th Service Studio in 10 minutes is refused on its first module (exit 2), nothing opened'
+  $fakeStudio = Join-Path $install 'ServiceStudio.exe'
+  Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $fakeStudio
+  $fakeRunning = Start-Process -FilePath $fakeStudio -ArgumentList '-n', '3600', '127.0.0.1' -WindowStyle Hidden -PassThru
+  try {
+    Start-Sleep -Milliseconds 500
+    Assert (-not $fakeRunning.HasExited -and @(Get-Process -Name ServiceStudio -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $fakeRunning.Id }).Count -eq 1) "the stand-in ServiceStudio.exe (a copy of ping.exe) is not running"
+    $before = @(Launches).Count
+    $r = Console-Result (Console-Run @('publish', '--in', $batch, '--order', $order)) 240
+    $batchLaunches = @(Launches | Select-Object -Skip $before)
+    Assert ($r.Exit -eq 0) "a batch publish of 5 modules into a running Service Studio: exit $($r.Exit), $($r.Error); launches $($batchLaunches -join '|')"
+    Assert ($batchLaunches.Count -eq 5 -and (($batchLaunches | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) -join ',') -eq ($batchNames -join ',')) "a batch publish of 5 modules opened [$($batchLaunches -join '|')], expected the 5 files in order"
+    Assert (@(Get-LaunchRecordLines).Count -eq 3) "a batch publish into a running Service Studio counted launches: $(@(Get-LaunchRecordLines).Count) records, expected the 3 from before"
+  } finally { Stop-Process -Id $fakeRunning.Id -Force -ErrorAction SilentlyContinue }
   $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '1'
-  $batchLaunches = @(Launches | Select-Object -Skip $before)
-  Assert ($r.Exit -eq 0) "a batch publish of 4 modules: exit $($r.Exit), $($r.Error); launches $($batchLaunches -join '|')"
-  Assert ($batchLaunches.Count -eq 4 -and (($batchLaunches | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) -join ',') -eq ($batchNames -join ',')) "a batch publish of 4 modules opened [$($batchLaunches -join '|')], expected the 4 files in order"
-  Assert (@(Get-LaunchRecordLines).Count -eq 1) "a batch publish of 4 modules counted $(@(Get-LaunchRecordLines).Count) launches, expected 1"
-  Write-Host 'ok   studio launch: a batch publish of 4 modules opens all 4 and counts as one launch (the limit of 3 does not stop it)'
-  # An empty order is refused before the batch takes its slot (it takes the slot for the plan's first file): exit 2, the
-  # order file's own message, nothing launched or counted.
+  Write-Host 'ok   studio launch: a batch publish of 5 modules into a running Service Studio opens all 5 and counts none, with the record full'
+  # An empty order is refused before anything is opened: exit 2, the order file's own message, nothing launched or counted.
   $emptyOrder = Join-Path $Tmp 'order-empty.json'
   Set-Content -LiteralPath $emptyOrder -Value '{"order": []}' -Encoding utf8
   $before = @(Launches).Count
   $r = Console-Result (Console-Run @('publish', '--in', $batch, '--order', $emptyOrder))
-  Assert ($r.Exit -eq 2 -and $r.Error -match 'lists no module' -and @(Launches).Count -eq $before -and @(Get-LaunchRecordLines).Count -eq 1) "a batch publish of an empty order: exit $($r.Exit), $($r.Error); launches $(@(Launches).Count - $before), records $(@(Get-LaunchRecordLines).Count)"
+  Assert ($r.Exit -eq 2 -and $r.Error -match 'lists no module' -and @(Launches).Count -eq $before -and @(Get-LaunchRecordLines).Count -eq 3) "a batch publish of an empty order: exit $($r.Exit), $($r.Error); launches $(@(Launches).Count - $before), records $(@(Get-LaunchRecordLines).Count)"
   Write-Host 'ok   studio launch: a batch publish of an empty order is refused (exit 2) and launches and counts nothing'
   # oml studio start: refused for an agent before anything is looked up or started (a person path is not run here: it would start a Service Studio).
   foreach ($n in 'OML_ASK', 'OML_GATED_APPROVED') { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }

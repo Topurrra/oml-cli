@@ -1,6 +1,6 @@
 # Worker brief (the conductor fills this in for each lane)
 
-Copy the text below the line into the worker's task. Replace every <placeholder>. Change nothing else.
+The brief is the text below the line, filled in and pasted into the worker's task. Never send the worker a path to this file. Replace every <placeholder>. Change nothing else.
 
 ---
 
@@ -24,8 +24,8 @@ Scratch: `.oml/work/<task>/<lane>/`
 - Read-only modules: `<path>`. Pass them as `--in <path>` to `oml describe` and `oml find`.
 - Recipe to copy: `<skill/recipes/NAME.jsonc>`. Rename: <old name to new name list>.
 - Spec keys you need: <keys>. For one key, run `oml spec <key>`. Do not read `skill/reference/spec.md` whole.
-- Write your part to: `<specs/<task>/<lane>.json>`
-- Every path above exists (the conductor checked). Scratch copy made by the conductor.
+- Scratch copy of the module: `<scratch>/<M>.oml`. Write your part to `<scratch>/part.json` and each try to `<scratch>/try<n>.oml`.
+- Every path above exists (the conductor checked).
 - Names owned by other lanes: <list, or none>. Unresolved names owned by lane <X> are expected; stop at `spec check` for those.
 - Expected warnings: <id: why, or none>. Name any public element here.
 - URL to look at (UI lanes): <url, or none>.
@@ -35,6 +35,8 @@ Scratch: `.oml/work/<task>/<lane>/`
 1. `oml spec check <part> --module <scratch copy>` prints `"ok":true`.
 2. `oml apply <scratch copy> <part> <scratch>/try<n>.oml` gives `saved: true`, no `newErrors` and no unexpected `newWarnings`. Use a NEW path for each try. Fix only what the report names.
 3. Your part creates only the elements above.
+
+This is what "validate" means: spec check ok and apply saved, no new errors.
 
 Warnings listed under expected warnings are fine. Report them; do not fix them.
 

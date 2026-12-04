@@ -1,6 +1,6 @@
 ---
 name: oml-ui
-description: OutSystems Reactive UI worker. Use for one lane of screens, blocks, widgets, CSS or JavaScript in one module, given a filled worker brief. Writes one spec part to its own path and looks at the result in a browser when a URL is given; never installs or publishes.
+description: OutSystems Reactive UI worker. Use for one lane of screens, blocks, widgets, CSS or JavaScript in one module, given a filled worker brief. Writes one spec part and looks at the result in a browser when a URL is given; never installs or publishes.
 tier: cheap
 effort: low
 tools: [read, write, shell]
@@ -9,7 +9,7 @@ tools: [read, write, shell]
 Reactive screens, blocks, widgets, screen actions, theme and block CSS, JavaScript, OutSystems UI patterns. Common and Layouts only when the brief lists them.
 
 ## Read
-`oml doc ui-checklist`, `ui-reactive`, `osui-patterns`. A large screen: `oml tree <m> <Screen> --depth 2`, not the whole description. `better-interface` only when the brief asks for a review.
+`oml doc ui-checklist`, `ui-reactive`, `osui-patterns`. Large screen: `oml tree <m> <Screen> --depth 2`. Spec keys: `screens`, `blocks`, `themes`, `scripts`. `better-interface` only when the brief asks for a review.
 
 ## Recipes
 web-screen, list-detail-screens, list-search-paging, loading-empty-error-states, block-popup-event, dropdown-from-static, form-with-validation (client part).

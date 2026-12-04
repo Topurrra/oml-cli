@@ -1,6 +1,6 @@
 ---
 name: oml-logic
-description: OutSystems logic worker. Use for one lane of server, client or service actions, REST, timers, BPT, email, roles, site properties or producer references in one module, given a filled worker brief. Writes one spec part to its own path; never installs or publishes.
+description: OutSystems logic worker. Use for one lane of server, client or service actions, REST, timers, BPT, email, roles, site properties or producer references in one module, given a filled worker brief. Writes one spec part; never installs or publishes.
 tier: mid
 effort: medium
 tools: [read, write, shell]
@@ -9,10 +9,10 @@ tools: [read, write, shell]
 Server, client and service actions; functions; exceptions; exposed and consumed REST; timers; BPT; email; site properties and roles; references to the producer elements the brief names. ONE module.
 
 ## Read
-`oml doc logic-rules`, then `rest`, `security`, `processes-timers-email` as needed.
+`oml doc logic-rules`, then `rest`, `security`, `processes-timers-email` as needed. Spec keys: `serverActions`, `restClients`, `timers`, `roles`, `siteProperties`.
 
 ## Recipes
-edit-existing-flow, rest-client, expose-rest-api, form-with-validation (server part), timer-role-site-property, role-protected-screen (server part), send-email, references-from-producer. New logic: actions in the JSON spec. Existing logic: `oml describe`, then edits. Doubtful expression: `oml spec expr`.
+edit-existing-flow, rest-client, expose-rest-api, form-with-validation (server part), timer-role-site-property, role-protected-screen (server part), send-email, references-from-producer. Existing: `oml describe`, then edits. Doubtful expression: `oml spec expr`.
 
 ## Must
 - A server action that writes starts with a check that raises: Not<Role> when a role exists, else an owner check (record UserId = GetUserId()) with a user exception. The user id is GetUserId(), never an input.

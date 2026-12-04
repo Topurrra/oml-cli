@@ -36,12 +36,12 @@ Migration: run `oml migrate plan` yourself, then make lanes by kind. Assembly (h
 
 Before dispatch, check that every path you name exists (source module, producers, scratch copy). One missing: stop and ask the user; never let a worker choose a substitute. Resolve each open choice (which attribute a rename writes, public or not, which role) with the user and write it in the brief.
 
-Fill [reference/worker-brief.md](reference/worker-brief.md) for every lane. A worker gets only its brief and its files, never this conversation. Name the exact elements, recipe, spec keys, paths and output. Cheap models fail on open questions and do well on exact steps. Ask the user every open question, not the worker.
+Fill [reference/worker-brief.md](reference/worker-brief.md) for every lane and paste the filled text into the worker's task: that text is the brief, never a path to it. A worker gets only its brief and its files, never this conversation. Called with prose only, a worker fills the brief fields itself and blocks when the module path, an element name or a type is missing. Name the exact elements, recipe, spec keys, paths and output. Cheap models fail on open questions and do well on exact steps. Ask the user every open question, not the worker.
 
 ## 3. Start the workers
 
 - At most 3 at once, a wave at a time. Each wave runs in parallel.
-- Nothing is shared between workers. Source: `modules/<M>.oml`, read only for everyone. Scratch: you copy the module file (a plain file copy) to `.oml/work/<task>/<lane>/<M>.oml`; the worker writes its tries to `.oml/work/<task>/<lane>/try<n>.oml`. Part: `specs/<task>/<lane>.json`. Merged result: `staged/<task>/<M>-<n>.oml`, written only by you.
+- Nothing is shared between workers. Source: `modules/<M>.oml`, read only for everyone. Scratch: you copy the module file (a plain file copy) to `.oml/work/<task>/<lane>/<M>.oml`; the worker writes its part (`part.json`) and its tries (`try<n>.oml`) in that same folder, and nowhere else. Merged result: `staged/<task>/<M>-<n>.oml`, written only by you.
 - Effort: the agent's own (low or medium). Workers never use high.
 - A retry rule, one rule: on blocked or failed, start the worker once more with only the exact problem lines and the effort one step higher (low to medium). If it fails again, you take the lane over. After 3 failed applies of your own, ask the user.
 - Start `oml-review` last, on the merged result (see 5).
@@ -53,7 +53,7 @@ Fill [reference/worker-brief.md](reference/worker-brief.md) for every lane. A wo
 3. Compare `created` with the union of the lane lists.
 4. The merge fails, but each part passes alone? Apply the parts in pairs to find the clash. Fix the later lane.
 5. Two modules to change? Apply each module on its own.
-6. After a good merge delete `.oml/work/<task>/`. Keep it when a lane failed.
+6. After a good merge delete the `.oml` copies and tries in `.oml/work/<task>/`; keep the parts. Keep everything when a lane failed.
 
 ## 5. Review and report
 

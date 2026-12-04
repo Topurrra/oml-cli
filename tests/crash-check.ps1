@@ -99,6 +99,21 @@ $out = & $Oml crash-test --app-item 2>&1 | Out-String; $code = $LASTEXITCODE
 $e = Last-Json $out
 Assert ($code -eq 1 -and $e.saved -eq $false -and "$($e.problems)" -like '*package refused*') "oml's own refusal inside oml app's guard: exit $code, $out"
 Write-Host 'ok   oml app guard: a crash exits 4 with the bug hint; a refused item is still {saved: false, problems}, exit 1'
+# oml font and oml image follow the same rule in their catch-alls (they gave 2 for everything): a crash is 4 with the bug
+# hint, while a broken input stays the person's, 2 (a failed item in a batch, 1). A font whose table offset does not fit an
+# int threw OverflowException, which that rule would call a crash: it is a broken font. (ImageAssets.ExitCode and the batch
+# publish's codes are checked in the self-test, PublishOrderSelfTest; no command makes the font code crash on purpose.)
+$fontDir = Join-Path $Tmp 'font-overflow'; New-Item -ItemType Directory $fontDir | Out-Null
+$badFont = Join-Path $fontDir 'overflow.ttf'
+# sfnt 1.0 with one table record: 'head', checksum 0, offset 0xFFFFFFF0, length 54.
+[IO.File]::WriteAllBytes($badFont, [byte[]](0,1,0,0, 0,1, 0,16, 0,0, 0,0, 0x68,0x65,0x61,0x64, 0,0,0,0, 0xFF,0xFF,0xFF,0xF0, 0,0,0,0x36))
+$out = & $Oml font woff2 $badFont (Join-Path $Tmp 'overflow.woff2') 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 2 -and $e.error -like '*offset or length is out of range*' -and "$($e.hint)" -notlike '*bug in oml*') "font woff2 of a font with an offset past an int: exit $code, $out"
+$out = & $Oml font batch $fontDir --out (Join-Path $Tmp 'font-out') 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 1 -and $e.failed -eq 1 -and @($e.results)[0].error -like '*out of range*' -and $out -notmatch 'bug in oml') "font batch with that font: exit $code, $out"
+Write-Host 'ok   oml font: a broken font (a table offset past an int) is exit 2 (a failed batch item, 1), never the crash code'
 # Environment.Exit that hangs (a ProcessExit handler that never returns): the watchdog ends the process after 5 s with 4.
 $r = Invoke-Crash @('crash-test', '--hang-exit')
 Assert ($r.Started.Count -eq 0) "crash-test --hang-exit started Service Studio: $($r.Started -join '; ')"

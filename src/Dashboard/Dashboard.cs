@@ -367,7 +367,21 @@ static partial class Dashboard
             var temp = Path.GetTempPath();
             running = Tuple.Create(CliText(args.Select(a => a.StartsWith(temp, StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(a) : a)), DateTime.UtcNow);
             try { done.SetResult(Execute(args)); }
-            catch (Exception e) { done.SetResult(new Result(2, new JsonObject { ["error"] = (e.InnerException ?? e).Message }, "", CliText(args))); }
+            catch (Exception thrown)
+            {
+                // The launcher's rule (Program.Guard): 2 for a path problem (CliUsage.PathProblem) or a system module Service
+                // Studio refuses, each with its next step; anything else is an oml bug, 4 (CrashGuard.ExitCode) with the bug hint.
+                var e = thrown;
+                while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
+                var system = Program.IsSystemModuleRefusal(e);
+                var path = !system && CliUsage.PathProblem(e);
+                var failure = new JsonObject
+                {
+                    ["error"] = system || path ? e.Message : $"{e.GetType().Name}: {e.Message}",
+                    ["hint"] = system ? Program.SystemModuleHint : path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message.",
+                };
+                done.SetResult(new Result(system || path ? 2 : CrashGuard.ExitCode, failure, "", CliText(args)));
+            }
             finally { running = null; }
         });
         return done.Task;

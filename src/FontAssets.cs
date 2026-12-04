@@ -33,7 +33,7 @@ static class FontAssets
                 return 0;
             }
             var files = Directory.GetFiles(opt.Paths[0]).Where(Supported).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-            var results = new List<object>(); var failed = 0;
+            var results = new List<object>(); var failed = 0; var crashed = 0;
             var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var input in files)
             {
@@ -43,12 +43,21 @@ static class FontAssets
                     if (!outputs.Add(output)) throw new IOException($"Multiple inputs map to {output}; use separate batches.");
                     results.Add(Convert(input, output, opt.Has("--force"), files));
                 }
-                catch (Exception e) { failed++; results.Add(new { input, error = e.Message }); }
+                catch (Exception e) when (InputProblem(e)) { failed++; results.Add(new { input, error = e.Message }); }
+                catch (Exception e) { failed++; crashed++; results.Add(new { input, error = $"{e.GetType().Name}: {e.Message}", hint = BugHint }); }
             }
-            TerminalOutput.PrintObject(new { results, failed }); return failed == 0 ? 0 : 1;
+            TerminalOutput.PrintObject(new { results, failed }); return crashed > 0 ? CrashGuard.ExitCode : failed == 0 ? 0 : 1;
         }
-        catch (Exception e) { TerminalOutput.PrintObject(new { error = e.Message }); return 2; }
+        catch (Exception e) when (InputProblem(e)) { TerminalOutput.PrintObject(new { error = e.Message }); return 2; }
+        catch (Exception e) { TerminalOutput.PrintObject(new { error = $"{e.GetType().Name}: {e.Message}", hint = BugHint }); return CrashGuard.ExitCode; }
     }
+
+    const string BugHint = "This is a bug in oml. Report the command and this message.";
+
+    // The launcher's rule (CliUsage.PathProblem): a path or an argument, or a font that is not valid (InvalidDataException),
+    // is the person's to fix, exit 2 (a failed item in a batch, 1); anything else is an oml bug: exit 4 (CrashGuard.ExitCode)
+    // with the bug hint, in a batch too (the other fonts' results are kept).
+    static bool InputProblem(Exception e) => CliUsage.PathProblem(e) || e is InvalidDataException;
 
     static bool Supported(string path) => new[] { ".ttf", ".otf", ".woff", ".woff2", ".ttc" }.Contains(Path.GetExtension(path).ToLowerInvariant());
     static object Convert(string input, string output, bool force, string[] inputs)
@@ -67,7 +76,14 @@ static class FontAssets
             tables = font.Tables.Select(t => new { tag = t.Tag, bytes = t.Data.Length }) };
     }
 
+    // A table offset or length past what an int holds is a broken font, not an oml bug: InvalidDataException (exit 2).
     internal static Font Read(byte[] bytes)
+    {
+        try { return ReadChecked(bytes); }
+        catch (OverflowException) { throw new InvalidDataException("Invalid font directory: a table offset or length is out of range."); }
+    }
+
+    static Font ReadChecked(byte[] bytes)
     {
         if (bytes.Length < 12) throw new InvalidDataException("Truncated font header.");
         var signature = U32(bytes, 0);

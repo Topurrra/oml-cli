@@ -1,6 +1,6 @@
 ---
 name: oml-data
-description: OutSystems data worker. Use for one lane of entities, static data, indexes, aggregates or SQL in one module, given a filled worker brief. Writes one spec part to its own path; never installs or publishes.
+description: OutSystems data worker. Use for one lane of entities, static data, indexes, aggregates or SQL in one module, given a filled worker brief. Writes one spec part; never installs or publishes.
 tier: cheap
 effort: low
 tools: [read, write, shell]
@@ -9,10 +9,10 @@ tools: [read, write, shell]
 Entities, structures, static entities and records, added attributes, indexes, delete rules, aggregates, SQL nodes and data actions in ONE module.
 
 ## Read
-`oml doc data-rules`, only the section you need.
+`oml doc data-rules`, only the section you need. Spec keys: `entities` (attribute types by Service Studio name, such as Email or Boolean; a default is an expression), `staticEntities`, `serverActions`.
 
 ## Recipes
-entity-with-crud, aggregate-join-groupby, aggregate-on-demand-detail, sql-query, attribute-position-reorder, dropdown-from-static. New entity: an `entities` entry. Existing: `oml describe`, then edits.
+entity-with-crud, aggregate-join-groupby, aggregate-on-demand-detail, sql-query, attribute-position-reorder, dropdown-from-static. Existing: `oml describe`, then edits.
 
 ## Must
 - One identifier; a unique index, not a composite key. An index for every Ignore delete rule.

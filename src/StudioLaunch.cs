@@ -6,26 +6,36 @@ namespace OmlCli;
 
 // The one place where oml starts Service Studio or shell-opens a .oml file in it. Linked into OmlCli.Core as well (see the
 // Core csproj), so the launcher's `oml studio start` and Core's publish/references follow the same three rules. Service
-// Studio opens a window for every launch, and an agent in a loop once opened about 46 of them. The rules bound such a loop
-// and make an agent's launch harder; they cannot prove that a person is there, and an agent that sets out to get past
-// rule 1 can (see what is not caught below), so rules 2 and 3 are what holds then:
+// Studio opens a window for every start, and an agent in a loop once opened about 46 of them. The rules make an agent's
+// launch harder and bound an accidental loop; they cannot prove that a person is there, and they do not stop an agent that
+// sets out to get past them (see what is not caught below):
 //  1. A person is likely present: a console (stdin and stdout not redirected) with no agent or CI variable set (the gates'
 //     rule, ProjectConfig.PersonAtTerminal; --ask and OML_ASK never count, an agent can add them), or a call that oml mcp's
 //     gated tool ran (its MCP client asks the person first): OML_GATED_APPROVED=1, which oml mcp sets for its gated child
 //     only, and which counts only when this process's parent is that oml mcp and that oml mcp's own parent is not a shell
-//     (ApprovedByMcp: an MCP client starts oml mcp itself; a shell is an agent or a script that started its own). The
-//     variable set in an agent's shell, or passed through another oml command that starts oml, is refused. What is not
-//     caught: an agent whose terminal is a real console and sets no agent variable, or that starts oml mcp from a program
-//     that is not a shell (a short Python script is enough).
+//     (ApprovedByMcp: an MCP client starts oml mcp itself; a shell is an agent or a script that started its own). Known
+//     wrappers between them (env, timeout, nohup, xargs, winpty, ...) are looked through: `env oml mcp` from a shell is a
+//     shell's. The variable set in an agent's shell, or passed through another oml command that starts oml, is refused.
 //  2. One launch at a time on this machine: a named mutex held from the launch until Service Studio has opened the module
-//     (or the launch call has returned; a batch publish holds it for its whole run). A second launch is refused while one
-//     is starting; the mutex dies with its process, so a crashed oml never blocks the next launch.
-//  3. At most LaunchLimit (3) launches in LaunchWindow (10 minutes) on this machine, whoever asks: the launch record
-//     (one time per launch, read and written while the mutex is held) refuses the next one and says when it frees up. A
-//     batch publish (oml publish --in) is one launch however many modules it opens: the person approved the batch.
-// No environment variable moves the mutex or the record: every launch counts, a test's too. Tests: OML_STUDIO_OPEN_WITH runs
-// another program with the file instead of shell-opening it, and OML_STUDIO_OPEN_WAIT shortens the wait for the module to
-// open (seconds); the tests save the machine's record, clear it, and put it back when they end.
+//     (or the launch call has returned). A second launch is refused while one is starting; the mutex dies with its
+//     process, so a crashed oml never blocks the next launch. A batch publish takes it for each module it opens.
+//  3. At most LaunchLimit (3) starts of a new Service Studio process in LaunchWindow (10 minutes) on this machine, whoever
+//     asks. A start is `oml studio start`, or a file opened while no ServiceStudio.exe of the install that opens it runs in
+//     this Windows session (StartsStudio). A file opened in a Service Studio that runs already opens there, in no new
+//     window, and does not count, so a batch publish into a running Service Studio is never stopped by the limit. The launch
+//     record (one time per start, read and written while the mutex is held) refuses the next start and says when it frees up.
+// What is not caught:
+//  - an agent whose terminal is a real console and that sets no agent variable; for example Start-Process (or start) with
+//    the agent variables removed gives oml a console of its own (tests/studio-check.ps1's Console-Run does exactly this);
+//  - an oml mcp started by a program that is neither a shell nor a wrapper (a short Python script is enough), and oml
+//    code's own oml mcp when code.requireTerminal is off: the agent approves those gated calls itself;
+//  - the launch record is a plain file this user can write: deleting it resets rule 3 (tests/lib.ps1 Clear-LaunchRecord);
+//  - a process named ServiceStudio.exe in the folder of the program that opens the file makes rule 3 count nothing.
+// So rules 2 and 3 bound an accidental loop, not an agent that sets out to get past them.
+// No environment variable moves the mutex or the record: every start counts, a test's too. Tests: OML_STUDIO_OPEN_WITH runs
+// another program with the file instead of shell-opening it (the install that opens it is then that program's folder), and
+// OML_STUDIO_OPEN_WAIT shortens the wait for the module to open (seconds); the tests save the machine's record, clear it,
+// and put it back when they end.
 static class StudioLaunch
 {
     public const string ApprovedVariable = "OML_GATED_APPROVED";
@@ -42,7 +52,7 @@ static class StudioLaunch
     {
         if (PersonAtConsole() || ApprovedByMcp(out var shell)) return null;
         return shell is not null
-            ? $"oml mcp was started by {shell}, a shell, not by an MCP client, so its gated call is not a person's approval and oml does not open Service Studio. Open {file} in Service Studio yourself, then run with the module name; or ask the person to run this command in their own terminal."
+            ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not open Service Studio. Open {file} in Service Studio yourself, then run with the module name; or ask the person to run this command in their own terminal."
             : $"oml does not open Service Studio without a person, and an agent's call is not one. Open {file} in Service Studio yourself, then run with the module name; or ask the person to run this command in their own terminal, or call it through oml mcp's gated tool (the person approves it).";
     }
 
@@ -51,17 +61,26 @@ static class StudioLaunch
     {
         if (PersonAtConsole() || ApprovedByMcp(out var shell)) return null;
         return shell is not null
-            ? $"oml mcp was started by {shell}, a shell, not by an MCP client, so its gated call is not a person's approval and oml does not start Service Studio. Start Service Studio yourself (oml studio start in your own terminal, or the Start-menu shortcut from oml studio setup), then run with the module name."
+            ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not start Service Studio. Start Service Studio yourself (oml studio start in your own terminal, or the Start-menu shortcut from oml studio setup), then run with the module name."
             : "oml does not start Service Studio without a person, and an agent's call is not one. Start Service Studio yourself (oml studio start in your own terminal, or the Start-menu shortcut from oml studio setup), then run with the module name; or call oml studio start through oml mcp's gated tool (the person approves it).";
     }
 
-    // The programs that count as a shell when they started oml mcp (by file name, without .exe).
-    static readonly string[] Shells = ["cmd", "powershell", "pwsh", "bash", "sh", "wsl", "zsh", "fish", "dash", "nu"];
+    // The programs that count as a shell when they started oml mcp (by file name, without .exe). busybox runs its sh applet.
+    static readonly string[] Shells = ["cmd", "powershell", "pwsh", "bash", "sh", "wsl", "zsh", "fish", "dash", "nu", "busybox"];
+    // The programs that only run another one (`env oml mcp`, `timeout 600 oml mcp`, ...): oml mcp's client is looked for
+    // above them. `start` and `time` are also shell built-ins; their .exe forms (and conhost, winpty's agent) are listed here.
+    static readonly string[] Wrappers = ["env", "timeout", "nohup", "nice", "stdbuf", "time", "xargs", "winpty", "winpty-agent", "conhost", "start", "setsid", "sudo", "runas"];
+    const int WrapperDepth = 8;
+
+    // How FileRefusal and StartRefusal name a shell that started oml mcp, with the wrappers between them.
+    internal static string ShellWording(string shell, IReadOnlyList<string> through) =>
+        $"{shell}, a shell, not by an MCP client" + (through.Count == 0 ? "" : $" (through {string.Join(", ", through)})");
 
     // oml mcp's approved gated call: the variable is set, the parent process is oml mcp itself (the same oml.exe, started
     // before this process: a reused process id belongs to a later process), and oml mcp's own parent, its client, is not a
-    // shell (`shell` names it then). The variable alone is not enough: an agent can set it in its own shell. Any doubt (not
-    // Windows, a process that is gone or cannot be read) is no.
+    // shell (`shell` words it then, ShellWording). A known wrapper (Wrappers) is no client: its own parent is checked, up to
+    // WrapperDepth wrappers. The variable alone is not enough: an agent can set it in its own shell. Any doubt (not Windows,
+    // a process that is gone or cannot be read, more wrappers than WrapperDepth) is no.
     static bool ApprovedByMcp(out string? shell)
     {
         shell = null;
@@ -77,17 +96,28 @@ static class StudioLaunch
                 if (!StartedBefore(parent, self) || ImagePath(parent) is not { } image || Environment.ProcessPath is not { } own
                     || !string.Equals(Path.GetFullPath(image), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(FirstCommand(CommandLine(parent)), "mcp", StringComparison.OrdinalIgnoreCase)) return false;
-                // oml mcp's client: the program that started it.
-                if (ParentId(parent) is not { } clientId) return false;
-                var client = OpenProcess(QueryLimitedInformation, false, clientId);
-                if (client == IntPtr.Zero) return false;
+                // oml mcp's client: the program that started it, above any wrapper.
+                var through = new List<string>();
+                var child = parent;
+                var opened = new List<IntPtr>();
                 try
                 {
-                    if (!StartedBefore(client, parent) || ImagePath(client) is not { } clientImage) return false;
-                    if (Shells.Contains(Path.GetFileNameWithoutExtension(clientImage), StringComparer.OrdinalIgnoreCase)) { shell = Path.GetFileName(clientImage); return false; }
-                    return true;
+                    while (true)
+                    {
+                        if (ParentId(child) is not { } clientId) return false;
+                        var client = OpenProcess(QueryLimitedInformation, false, clientId);
+                        if (client == IntPtr.Zero) return false;
+                        opened.Add(client);
+                        if (!StartedBefore(client, child) || ImagePath(client) is not { } clientImage) return false;
+                        var name = Path.GetFileNameWithoutExtension(clientImage);
+                        if (Shells.Contains(name, StringComparer.OrdinalIgnoreCase)) { shell = ShellWording(Path.GetFileName(clientImage), through); return false; }
+                        if (!Wrappers.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+                        if (through.Count >= WrapperDepth) return false;
+                        through.Add(Path.GetFileName(clientImage));
+                        child = client;
+                    }
                 }
-                finally { CloseHandle(client); }
+                finally { foreach (var h in opened) CloseHandle(h); }
             }
             finally { CloseHandle(parent); }
         }
@@ -164,9 +194,11 @@ static class StudioLaunch
         }
     }
 
-    // The launch slot, or null with `refusal` set when another launch is starting or the machine had LaunchLimit launches in
-    // LaunchWindow. Dispose it on the thread that took it. The launch this slot is for is counted when it is taken.
-    public static IDisposable? Begin(out string? refusal)
+    // The launch slot, or null with `refusal` set when another launch is starting, or when this launch starts a new Service
+    // Studio and the machine had LaunchLimit starts in LaunchWindow. fileOpen: the launch opens a .oml file (OpenFile), which
+    // starts Service Studio only when none of its install runs (StartsStudio, checked with the mutex held); false: oml studio
+    // start, always a start. A start is counted when its slot is taken. Dispose the slot on the thread that took it.
+    public static IDisposable? Begin(out string? refusal, bool fileOpen)
     {
         const string name = "oml-studio-launch";
         var mutex = new Mutex(false, @"Global\" + name);
@@ -180,7 +212,7 @@ static class StudioLaunch
             return null;
         }
         var slot = new Held(mutex);
-        if (LaunchRecordRefusal(name) is { } tooMany)
+        if ((!fileOpen || StartsStudio()) && LaunchRecordRefusal(name) is { } tooMany)
         {
             slot.Dispose();
             refusal = tooMany;
@@ -224,8 +256,8 @@ static class StudioLaunch
                     if (recent.Count >= LaunchLimit)
                     {
                         var free = (recent[recent.Count - LaunchLimit] + LaunchWindow).ToLocalTime();
-                        return $"Service Studio was launched {recent.Count} times on this machine in the last {LaunchWindow.TotalMinutes:0} minutes, the most oml allows; oml launches it again after {free:HH:mm} (local time). "
-                            + "Until then use the Service Studio that is open: open the file there yourself, then run with the module name. The limit guards against a loop of launches.";
+                        return $"Service Studio was launched {recent.Count} times on this machine in the last {LaunchWindow.TotalMinutes:0} minutes, the most oml allows; oml starts it again after {free:HH:mm} (local time). "
+                            + "Until then start Service Studio yourself and open the file there, then run with the module name: oml opens a file in a Service Studio that runs already without counting it. The limit guards against a loop of launches.";
                     }
                     recent.Add(now);
                     var text = Encoding.ASCII.GetBytes(string.Join("\n", recent.Select(t => t.Ticks)) + "\n");
@@ -257,6 +289,61 @@ static class StudioLaunch
             }
         }
     }
+
+    // Whether opening a .oml file now starts a new Service Studio process: no ServiceStudio.exe of the install that opens it
+    // runs in this Windows session. That install is the folder of the program that opens the file: OML_STUDIO_OPEN_WITH
+    // (tests), else the .oml file association, else Locations.ServiceStudio. A file opened in a running Service Studio opens
+    // there, in no new window. Any doubt (not Windows, no folder, a process that cannot be read) is yes: the open counts.
+    internal static bool StartsStudio()
+    {
+        if (!OperatingSystem.IsWindows() || OpenerFolder() is not { } folder) return true;
+        var expected = LongPath(Path.Combine(folder, "ServiceStudio.exe"));
+        int session;
+        using (var own = Process.GetCurrentProcess()) session = own.SessionId;
+        var running = Process.GetProcessesByName("ServiceStudio");
+        try
+        {
+            foreach (var p in running)
+            {
+                try
+                {
+                    if (p.SessionId != session) continue;
+                    var handle = OpenProcess(QueryLimitedInformation, false, p.Id);
+                    if (handle == IntPtr.Zero) continue;
+                    try { if (ImagePath(handle) is { } image && string.Equals(LongPath(Path.GetFullPath(image)), expected, StringComparison.OrdinalIgnoreCase)) return false; }
+                    finally { CloseHandle(handle); }
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException or NotSupportedException or IOException) { }
+            }
+            return true;
+        }
+        finally { foreach (var p in running) p.Dispose(); }
+    }
+
+    // The folder of the program that opens a .oml file (see StartsStudio), or null.
+    static string? OpenerFolder()
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("OML_STUDIO_OPEN_WITH") is { Length: > 0 } fake) return Path.GetDirectoryName(Path.GetFullPath(fake));
+            var size = 4096;
+            var exe = new StringBuilder(size);
+            if (AssocQueryString(0, AssocExecutable, ".oml", null, exe, ref size) == 0 && exe.Length > 0) return Path.GetDirectoryName(Path.GetFullPath(exe.ToString()));
+            return Locations.ServiceStudio is { Length: > 0 } studio ? Path.GetFullPath(studio) : null;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException or IOException or System.Security.SecurityException) { return null; }
+    }
+
+    // The path with 8.3 short names (RUNNER~1) spelled out, so two spellings of one file compare equal; as given when it fails.
+    static string LongPath(string path)
+    {
+        var buffer = new StringBuilder(32768);
+        return GetLongPathName(path, buffer, buffer.Capacity) is var n && n > 0 && n < buffer.Capacity ? buffer.ToString() : path;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetLongPathNameW")] static extern int GetLongPathName(string shortPath, StringBuilder longPath, int length);
+    const int AssocExecutable = 2;   // ASSOCSTR_EXECUTABLE
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, EntryPoint = "AssocQueryStringW")] static extern int AssocQueryString(int flags, int str, string assoc, string? extra, StringBuilder? output, ref int length);
 
     // Opens a .oml file in Service Studio (its file association), or in the OML_STUDIO_OPEN_WITH program (tests).
     public static void OpenFile(string path)

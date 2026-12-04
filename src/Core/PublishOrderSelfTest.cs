@@ -70,12 +70,33 @@ static class PublishOrderSelfTest
         var failText = Show(failReport);
         Expect(failCode == 1 && string.Join(",", published) == "Lib,Core" && failText.Contains("\"stoppedAt\":\"Core\"") && failText.Contains("\"notRun\":[\"App\"]") && failText.Contains("\"published\":1") && failText.Contains("1-Click Publish"), "batch: the second fails, the third is never called: " + failText);
 
+        // A CliError keeps its own code (2: a refusal such as the launch guard's; it read as 1, "stopped on a failure").
         published.Clear();
         var (throwCode, throwReport) = PublishBatch.Run(plan, f => Fake(f, "Lib", throwOnFail: true));
-        Expect(throwCode == 1 && string.Join(",", published) == "Lib" && Show(throwReport).Contains("not reachable") && Show(throwReport).Contains("\"notRun\":[\"Core\",\"App\"]"), "batch: a publisher error stops the batch: " + Show(throwReport));
+        Expect(throwCode == 2 && string.Join(",", published) == "Lib" && Show(throwReport).Contains("not reachable") && !Show(throwReport).Contains("bug in oml") && Show(throwReport).Contains("\"notRun\":[\"Core\",\"App\"]"), "batch: a publisher refusal stops the batch with its own exit code 2: " + throwCode + " " + Show(throwReport));
+        var (ownCode, _) = PublishBatch.Run(plan, f => throw new CliError("refused with 3", 3));
+        Expect(ownCode == 3, "batch: a CliError passes its own exit code through: " + ownCode);
 
+        // Any other exception is an oml bug: exit 4 (CrashExit) with the type and the bug hint, the report kept (it was 1).
         published.Clear();
         var (crashCode, crashReport) = PublishBatch.Run(plan, f => NameOf(f) == "Core" ? throw new InvalidOperationException("boom") : Fake(f, null));
-        Expect(crashCode == 1 && Show(crashReport).Contains("\"stoppedAt\":\"Core\"") && Show(crashReport).Contains("boom") && Show(crashReport).Contains("\"published\":1"), "batch: any exception stops the batch and keeps the report: " + Show(crashReport));
+        Expect(crashCode == Cli.CrashExit && Show(crashReport).Contains("\"stoppedAt\":\"Core\"") && Show(crashReport).Contains("InvalidOperationException: boom") && Show(crashReport).Contains("bug in oml")
+            && Show(crashReport).Contains("\"published\":1") && Show(crashReport).Contains("\"notRun\":[\"App\"]"), "batch: a crash stops the batch with exit 4 and the bug hint, and keeps the report: " + crashCode + " " + Show(crashReport));
+        foreach (var (thrown, expected) in new (Exception, int)[] { (new NullReferenceException("null"), Cli.CrashExit), (new ArgumentOutOfRangeException("index"), Cli.CrashExit),
+                     (new System.Reflection.TargetInvocationException(new NullReferenceException("inner")), Cli.CrashExit), (new ModelError("refused"), 2),
+                     (new FileNotFoundException("gone"), 2), (new UnauthorizedAccessException("denied"), 2), (new ArgumentException("bad path"), 2),
+                     (new InvalidOperationException("System modules cannot be loaded"), 2) })
+        {
+            var (c, report) = PublishBatch.Run(plan, f => throw thrown);
+            var text = Show(report);
+            Expect(c == expected && text.Contains("bug in oml") == (expected == Cli.CrashExit) && text.Contains("\"notRun\":[\"Core\",\"App\"]"), $"batch: {thrown.GetType().Name} gives exit {c}, expected {expected}: {text}");
+        }
+
+        // The same rule in oml image's catch-alls (ImageAssets.ExitCode): 2 for a path, an argument or a bad image (the
+        // person fixes it), 4 with the bug hint for anything else (they were all 2).
+        foreach (var (thrown, expected) in new (Exception, int)[] { (new FileNotFoundException("gone"), 2), (new IOException("exists"), 2), (new ArgumentException("--to"), 2),
+                     (new InvalidDataException("cannot decode"), 2), (new System.Xml.XmlException("DTD"), 2), (new DllNotFoundException("libSkiaSharp"), 2),
+                     (new NullReferenceException("null"), Cli.CrashExit), (new ArgumentOutOfRangeException("index"), Cli.CrashExit), (new InvalidOperationException("boom"), Cli.CrashExit) })
+            if (ImageAssets.ExitCode(thrown) != expected) failures.Add($"ImageExit: {thrown.GetType().Name} gives exit {ImageAssets.ExitCode(thrown)}, expected {expected}");
     }
 }
