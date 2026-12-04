@@ -13,9 +13,15 @@ static class JsonOutput
     // A built JSON tree as it is, with empty values kept (Serialize drops them).
     public static string Write(JsonNode node) => Safe(node.ToJsonString(Pretty ? Indented : Compact), Pretty);
 
+    // Arrays that Serialize keeps although they are empty: a list the documented answer names (`tabs: []`), so a reader
+    // finds the key. Built as a JsonNode tree (Emit takes a JsonNode as it is); the array is marked by reference.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonArray, object> Kept = new();
+    public static JsonArray Keep(JsonArray array) { Kept.TryAdd(array, array); return array; }
+    public static JsonArray Keep(IEnumerable<JsonNode?> items) => Keep(new JsonArray(items.ToArray()));
+
     public static string Serialize(object value, bool progress = false)
     {
-        var node = JsonSerializer.SerializeToNode(value, Compact);
+        var node = value as JsonNode ?? JsonSerializer.SerializeToNode(value, Compact);
         if (!Pretty) Prune(node);
         return node is null ? "null" : Safe(node.ToJsonString(Pretty && !progress ? Indented : Compact), Pretty && !progress);
     }
@@ -71,6 +77,7 @@ static class JsonOutput
         }
         if (node is JsonArray array)
         {
+            if (Kept.TryGetValue(array, out _)) return false;
             for (var i = array.Count - 1; i >= 0; i--)
                 if (Prune(array[i])) array.RemoveAt(i);
             return array.Count == 0;

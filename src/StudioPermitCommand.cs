@@ -57,9 +57,7 @@ static partial class StudioBridge
         if (host.Length == 0 || host.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return Problem($"--environment takes the host Service Studio is signed in to, such as myenv.outsystemscloud.com, not '{environment}'.");
         if (!StudioLaunch.TryParseUntil(until, DateTime.UtcNow, out var untilUtc, out var error)) return Problem(error);
         if (StudioLaunch.WritePermit(host, untilUtc) is { } failed) return Problem(failed);
-        var made = PermitRecord();
-        made["created"] = true;
-        TerminalOutput.PrintNode(made);
+        TerminalOutput.PrintNode(StudioLaunch.Created(PermitRecord()));
         return 0;
     }
 }
