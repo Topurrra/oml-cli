@@ -58,8 +58,17 @@ static partial class SelfTest
             // identifier 'console'"). Said at the } itself.
             ("var a = 1;\n}\nconsole.log(a);", "at line 2, column 1: this } closes more than it opens, so it ends the function the platform runs a JavaScript node in (node.exe reports Unexpected identifier 'console' at line 3, column 1", "line 2: }"),
             ("if (a) {\n  b();\n}  }\nfoo();", "at line 3, column 4: this } closes more than it opens", "line 3: }  }"),
+            // A stray } with a comment after it (a common style) is still said at the }.
+            ("var a = 1;\n} // end\nconsole.log(a);", "at line 2, column 1: this } closes more than it opens", "line 2: } // end"),
+            ("var a = 1;\n} /* end */\nconsole.log(a);", "at line 2, column 1: this } closes more than it opens", "line 2: } /* end */"),
+            // A stray } before an error of its own: the bare text stops at the } itself.
+            ("var a = 1;\n}\nconsole.log(a;", "at line 2, column 1: this } closes more than it opens", "line 2: }"),
             // A } before an error of its own is not the cause: node's message and position stay.
             ("if (a) { b(); }\n)", "at line 2, column 1: Unexpected token ')'", "line 2: )"),
+            // Taking out a } the code needs only moves the error to the end; that is no stray }. Review: a missing comma
+            // after an object's method and a do without while were told to delete the }.
+            ("var o = {\n  f: function () {\n    return 1;\n  }\n  g: 1\n};", "at line 5, column 3: Unexpected identifier 'g'", "line 5: g: 1"),
+            ("do {\n  a();\n}\nb();", "at line 4, column 1: Unexpected identifier 'b'", "line 4: b();"),
         })
         {
             var got = JavaScriptSyntax.Check([new JavaScriptSyntax.Snippet(m, "k", code2, true)]).errors;

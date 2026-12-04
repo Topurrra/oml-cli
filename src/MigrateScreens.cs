@@ -3860,7 +3860,7 @@ static class ScreenTranslator
         "sources": ["WebItem"],
         "maxRecords": "10",
         "next": "End",
-        "_path": "MainFlow/WebItems/WebPreparation[0]/FetchItems"
+        "_path": "MainFlow/WebItems/Preparation/FetchItems"
       }
     ],
     "complete": true

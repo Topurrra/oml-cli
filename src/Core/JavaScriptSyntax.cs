@@ -190,7 +190,7 @@ static class JavaScriptSyntax
     // vm.Script only compiles; nothing is run. The first stack line is "js:<line>"; the caret line marks the column.
     // A JavaScript node whose error is past its last line (the wrapper's closing line) also gets end: true and close: the
     // one } ) or ] that, added at the end of the text, makes it compile (none: no close). One whose error comes just after
-    // a } that closes the wrapper early (the text compiles without that }, or fails only later) gets stray: true, the }'s
+    // a } that closes the wrapper early (the text compiles without that }, or the bare text stops at it) gets stray: true, the }'s
     // line and column, and reported: node's own message and position.
     const string Program = """
         const vm = require('vm'); let s = ''; process.stdin.setEncoding('utf8');
@@ -213,24 +213,43 @@ static class JavaScriptSyntax
                 if (close) item.close = close;
               } else if (x.body && m) {
                 // A } that closes more than it opens closes the wrapper function: node stops at the next token, past the }.
-                // The } is the last thing before the error; it is the stray one when the text without it compiles, or
-                // fails only later.
+                // The } is the last thing before the error (blanks and comments aside); it is the stray one when the text
+                // without it compiles, or when the bare text (no wrapper) stops at that very } with "Unexpected token '}'".
+                // A failure that only moves later is not enough: taking out a } the code needs often just moves the error
+                // to the end (a missing comma after an object's method, a do without while).
                 const rows = x.code.split('\n');
                 let at = 0;
                 for (let r = 0; r < item.line - 1 && r < rows.length; r++) at += rows[r].length + 1;
                 at += item.column - 1;
                 let k = Math.min(at, x.code.length) - 1;
-                while (k >= 0 && /\s/.test(x.code[k])) k--;
-                if (k >= 0 && x.code[k] === '}') {
-                  let later;
-                  try { new vm.Script(start + x.code.slice(0, k) + ' ' + x.code.slice(k + 1) + '\n})', { filename: 'js', lineOffset: -1 }); later = true; }
-                  catch (e2) {
-                    const l2 = String(e2.stack || '').split('\n');
-                    const m2 = /^js:(\d+)/.exec(l2[0] || '');
-                    const c2 = (l2[2] || '').indexOf('^') + 1;
-                    later = !!m2 && (+m2[1] > item.line || +m2[1] === item.line && c2 > item.column);
+                for (let moved = true; moved && k >= 0;) {
+                  moved = false;
+                  while (k >= 0 && /\s/.test(x.code[k])) { k--; moved = true; }
+                  if (k >= 1 && x.code[k] === '/' && x.code[k - 1] === '*') {
+                    const open = x.code.lastIndexOf('/*', k - 2);
+                    if (open >= 0) { k = open - 1; moved = true; continue; }
                   }
-                  if (later) {
+                  const lineStart = x.code.lastIndexOf('\n', k) + 1;
+                  // A // after an even count of each quote on its line starts a comment (not a URL in a string).
+                  const slash = x.code.slice(lineStart, k + 1).indexOf('//');
+                  const lead = slash >= 0 ? x.code.slice(lineStart, lineStart + slash) : '';
+                  if (slash >= 0 && ["'", '"', '`'].every(q => lead.split(q).length % 2 === 1)) { k = lineStart + slash - 1; moved = true; }
+                }
+                if (k >= 0 && x.code[k] === '}') {
+                  let stray = false;
+                  try { new vm.Script(start + x.code.slice(0, k) + ' ' + x.code.slice(k + 1) + '\n})'); stray = true; } catch (_) { }
+                  if (!stray) {
+                    try { new vm.Script(x.code, { filename: 'js' }); }
+                    catch (e3) {
+                      const l3 = String(e3.stack || '').split('\n');
+                      const m3 = /^js:(\d+)/.exec(l3[0] || '');
+                      const c3 = (l3[2] || '').indexOf('^') + 1;
+                      const upTo = x.code.slice(0, k).split('\n');
+                      stray = !!e3 && e3.name === 'SyntaxError' && e3.message === "Unexpected token '}'" && !!m3
+                        && +m3[1] === upTo.length && c3 === upTo[upTo.length - 1].length + 1;
+                    }
+                  }
+                  if (stray) {
                     const before = x.code.slice(0, k).split('\n');
                     item.reported = e.message + ' at line ' + item.line + ', column ' + item.column;
                     item.line = before.length;

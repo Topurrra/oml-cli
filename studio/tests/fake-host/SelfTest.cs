@@ -299,6 +299,16 @@ internal static class SelfTest
         var fromRow = new HashSet<string>(StringComparer.Ordinal);
         Call(studio, "MarkPresent", wanted, "M*Theme.#StyleSheet", fromRow);
         Check("check --keys: a message's own key counts as found", fromRow.SetEquals(["M*Theme.#StyleSheet"]), Json(fromRow));
+        // A cached message list (Service Studio refused to verify, or --cached) can name elements the open copy no longer has:
+        // only fresh messages vouch for a key, or keysMissing would not flag a stale copy.
+        var rowType = studio.GetNestedType("VerifyRow", BindingFlags.NonPublic)!;
+        var ctor = rowType.GetConstructors().Single();
+        var row = ctor.Invoke(ctor.GetParameters().Select(p => p.Name == "Keys" ? (object)new[] { "M*Gone" } : p.ParameterType == typeof(bool) ? false : null).ToArray());
+        var rowList = Array.CreateInstance(rowType, 1);
+        rowList.SetValue(row, 0);
+        int Fresh(string how) => ((System.Collections.IEnumerable)Call(studio, "FreshRows", how, rowList)!).Cast<object>().Count();
+        Check("check --keys: only fresh messages vouch for a key", Fresh("verified") == 1 && Fresh("verified (without the model feature messages)") == 1
+            && Fresh("cached") == 0 && Fresh("cached: Service Studio could not verify now (x)") == 0, $"{Fresh("verified")} {Fresh("cached")}");
     }
 
     // oml studio changes: ListCommits and DeveloperOperations failed and fell back to the module list (earlier versions and

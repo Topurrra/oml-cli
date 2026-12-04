@@ -289,5 +289,18 @@ $miss = Oml @('flow', $web, 'MainFlow/WebItems/Prep')
 Require ($miss.Code -ne 0 -and $miss.Text -match 'under it: [^"]*Preparation') "the error does not list the preparation: $($miss.Text)"
 $tree = (Oml @('flow', $web, 'MainFlow/WebItems')).Text
 Require ($tree -match 'MainFlow/WebItems/Preparation' -and $tree -notmatch 'WebPreparation\[0\]') "oml flow of the screen does not name the preparation Preparation: $tree"
+# A sibling really named Preparation keeps that path: it is not ambiguous with the unnamed preparation (printed
+# WebPreparation[0] then), and edits reach it alone.
+$clash = Join-Path $Tmp 'PathsWeb-clash.oml'
+$r = Apply $web '{ "edits": [{ "op": "rename", "element": "MainFlow/WebItems/ItemName", "to": "Preparation" }] }' $clash
+Require $r.saved "rename a local to Preparation: $($r | ConvertTo-Json -Depth 6 -Compress)"
+$own = Oml @('tree', $clash, 'MainFlow/WebItems/Preparation')
+Require ($own.Code -eq 0 -and $own.Json.kind -notmatch 'Preparation') "MainFlow/WebItems/Preparation should reach the local named so: $($own.Text)"
+$f = Oml @('flow', $clash, 'MainFlow/WebItems/WebPreparation[0]')
+Require ($f.Code -eq 0 -and $f.Text -match 'FetchItems') "WebPreparation[0] beside a local named Preparation: $($f.Text)"
+$tree = (Oml @('flow', $clash, 'MainFlow/WebItems')).Text
+Require ($tree -match 'WebPreparation\[0\]') "beside a local named Preparation, the preparation should be printed WebPreparation[0]: $tree"
+$r = Apply $clash '{ "edits": [{ "op": "rename", "element": "MainFlow/WebItems/Preparation", "to": "ItemName" }] }' (Join-Path $Tmp 'PathsWeb-clash2.oml')
+Require $r.saved "an edit through MainFlow/WebItems/Preparation beside the preparation: $($r | ConvertTo-Json -Depth 6 -Compress)"
 Write-Host 'ok   element paths: top-level wins, no fall-through, no edits of references, ambiguous candidates work everywhere, stable index paths, a preparation is Preparation'
 } finally { Remove-TestWorkFolder $Tmp }

@@ -131,7 +131,7 @@ internal static partial class Studio
 
             if (wanted.Count > 0)
             {
-                FindKeys(api, eSpace, wanted, present, rows);
+                FindKeys(api, eSpace, wanted, present, FreshRows(how, rows));
             }
         }, wait: true, timeoutSeconds: 55);
 
@@ -261,7 +261,8 @@ internal static partial class Studio
 
     /// <summary>
     /// Which of the keys the open module has: every element is read once (IObjectSignature.GetAllDescendantsOfType), and
-    /// every key of the messages read (rows: the element of each message and the ones holding it, all live in the module).
+    /// every key of the messages read when they are fresh (rows: the element of each message and the ones holding it, all
+    /// live in the module; the caller passes none for a cached list).
     /// </summary>
     private static void FindKeys(VerifyApi api, object eSpace, HashSet<string> wanted, HashSet<string> present, IEnumerable<VerifyRow> rows)
     {
@@ -298,6 +299,13 @@ internal static partial class Studio
             }
         }
     }
+
+    /// <summary>
+    /// The messages that vouch for a key: only a fresh list (how starts with "verified"). A cached list can name elements the
+    /// open copy no longer has, and keysMissing is there to catch such a stale copy.
+    /// </summary>
+    private static IEnumerable<VerifyRow> FreshRows(string how, IEnumerable<VerifyRow> rows) =>
+        how.StartsWith("verified", StringComparison.Ordinal) ? rows : [];
 
     /// <summary>
     /// A key the module has: the one asked for, and a part of it asked for ("&lt;key&gt;.#StyleSheet", a theme's style sheet,

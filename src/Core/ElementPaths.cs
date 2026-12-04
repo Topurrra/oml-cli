@@ -361,8 +361,9 @@ static class ElementPaths
             // An unnamed refresh node answers to "refresh <data source>", as describe prints it.
             : o is OutSystems.Model.Logic.Nodes.IRefreshDataNode && part.StartsWith("refresh ", StringComparison.OrdinalIgnoreCase)
               && Reflect.Get(o, "DataSource") is { } source && string.Equals(Model.NameOf(source), part[8..].Trim(), StringComparison.Ordinal)
-            // A Traditional Web preparation answers to "Preparation", the name describe and oml studio layout give it.
-            || part == PreparationName && IsPreparation(o);
+            // A Traditional Web preparation answers to "Preparation", the name describe and oml studio layout give it, unless
+            // a sibling is named so (Segment then prints WebPreparation[0], and "Preparation" is that sibling's path).
+            || part == PreparationName && IsPreparation(o) && o.Parent is { } owner && !Children(owner).Any(c => Model.NameOf(c) == PreparationName);
         if (first && ReferenceEquals(scope, root) && root is IESpace m)
         {
             var own = ((OutSystems.Model.Applications.IModule)m).Name;
