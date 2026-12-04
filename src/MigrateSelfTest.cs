@@ -47,6 +47,7 @@ static partial class Migrate
         { "module": "Producer", "entities": [], "structures": [], "serverActions": ["GetCustomerById"], "clientActions": [], "serviceActions": [],
           "elements": [ { "name": "GetCustomerById", "kind": "IServerAction" }, { "name": "CustomerCard", "kind": "IWebBlock" } ] },
         { "module": "Missing", "elements": [ { "name": "Tax", "kind": "IServerAction" } ] },
+        { "module": "(System)", "entities": ["User"], "elements": [ { "name": "User", "kind": "IServerEntitySignature" } ] },
         { "module": "System", "elements": [] } ] }
     """;
 
@@ -165,6 +166,8 @@ static partial class Migrate
         var rf = Rows(r.Plan, "references");
         string RD(string m) => rf.First(x => S(x, "module") == m) is { } x ? S(x, "decision")! : "";
         Check(RD("Producer") == "add" && RD("Missing") == "unresolved" && RD("System") == "builtin", "reference decisions");
+        // oml inspect names System Objects "(System)": built in, never unresolved or a producer to find (a plain "System" match missed it).
+        Check(RD("(System)") == "builtin" && !r.Unresolved.Any(u => u.Contains("System")) && !r.Notes.Any(n => n.Contains("Reference (System)")), "(System) is built in");
         Check(Strings(rf.First(x => S(x, "module") == "Producer"), "elements").SequenceEqual(["GetCustomerById"]) && Strings(rf.First(x => S(x, "module") == "Producer"), "skippedUi").SequenceEqual(["CustomerCard"]), "the web block is left out of the producer's elements");
         Check(r.Notes.Any(n => n.Contains("Missing") && n.Contains("--in")) && r.Notes.Any(n => n.Contains("CurrentCustomerId")) && r.Notes.Any(n => n.Contains("NightlyCleanup") && n.Contains("both modules")) && r.Notes.Any(n => n.Contains("service module")) && r.Notes.Any(n => n.Contains("Customer_Update") && n.Contains("already exist")) && r.Notes.Any(n => n.Contains("Wrappers are made for the entity actions")) && r.Notes.Any(n => n.Contains("read only") && n.Contains("gains 2 public wrapper")), "notes");
 

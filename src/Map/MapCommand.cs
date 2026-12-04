@@ -91,11 +91,13 @@ static partial class MapCommand
         public List<JsonObject> Facts = [];              // MapBuild facts, one per module
         public List<JsonObject> Edges = [];
         public List<FlowRef> Flows = [];
+        public List<FlowRef> Uses = [];                  // otherUses: the screens, blocks and module elements that use an action outside the flows
         public List<string> Stale = [];
         public List<string> Missing = [];
         public List<string> Old = [];                    // inputs read by an older map schema: they lack calls the queries need
         public List<string> Repeated = [];               // a module also found in another input (the newest input is used)
         public Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase);   // module -> an .oml input that holds it
+        public Dictionary<string, JsonObject> SourceOf = new(StringComparer.OrdinalIgnoreCase);   // module -> the input file's record its facts come from
     }
 
     static Map Load(string? project)
@@ -139,9 +141,10 @@ static partial class MapCommand
             var input = doc["file"]!.GetValue<string>();
             if (!File.Exists(input)) map.Missing.Add(input);
             else if (new FileInfo(input) is var fi && (fi.Length != doc["size"]?.GetValue<long>() || fi.LastWriteTimeUtc.Ticks != doc["mtime"]?.GetValue<long>())) map.Stale.Add(input);
-            // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (2) or the
-            // paths of calls to screen and block actions (3): its facts are used, and every answer says to rebuild (map
-            // build reads such files again). The same rule as oml doctor's map line (OtherSchemaThan, Doctor.cs).
+            // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (2), the
+            // paths of calls to screen and block actions (3) or the uses outside the flows (4): its facts are used, and
+            // every answer says to rebuild (map build reads such files again). The same rule as oml doctor's map line
+            // (OtherSchemaThan, Doctor.cs).
             if (OtherSchemaThan(S(doc["schema"]))) map.Old.Add(input);
             foreach (var m in doc["modules"]!.AsArray().OfType<JsonObject>())
             {
@@ -166,8 +169,11 @@ static partial class MapCommand
                     continue;
                 }
                 map.Facts.Add(f);
+                map.SourceOf[S(f["name"])] = doc;
                 foreach (var flow in f["flows"]!.AsArray().OfType<JsonObject>())
                     map.Flows.Add(new FlowRef(f["name"]!.GetValue<string>(), f["application"]?.GetValue<string>() ?? "", flow));
+                foreach (var use in Each(f["otherUses"]))
+                    map.Uses.Add(new FlowRef(f["name"]!.GetValue<string>(), f["application"]?.GetValue<string>() ?? "", use));
             }
         }
         foreach (var (name, m) in modules)
@@ -186,10 +192,11 @@ static partial class MapCommand
     };
 
     // The schema oml map build writes (MapBuild.Schema in Core).
-    const string MapSchema = "4";
+    const string MapSchema = "5";
 
-    // Calls that run another action: a call node, a function in an expression, a JavaScript node's $actions.
-    static bool RunsAction(JsonObject call) => S(call["type"]) is "action" or "function" or "javascript";
+    // Calls that run or name another action: a call node, a function in an expression (in a flow, or on a screen or
+    // block), a JavaScript node's $actions, a property or node that names it.
+    static bool RunsAction(JsonObject call) => S(call["type"]) is "action" or "function" or "javascript" or "expression" or "reference";
 
     static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -212,7 +219,7 @@ static partial class MapCommand
             o["stale"] = $"{map.Stale.Count} input file(s) changed and {map.Missing.Count} are gone since the map was built. Run: oml map build {map.Project}";
         if (map.Old.Count > 0)
             o["stale"] = (o["stale"] is null ? "" : S(o["stale"]) + " ")
-                + $"{map.Old.Count} input file(s) were read by an older oml: their calls may leave out actions used as functions in expressions, $actions calls of JavaScript nodes, and which screen or block action a call runs (so same-named screen actions look like one action). Run: oml map build {map.Project}";
+                + $"{map.Old.Count} input file(s) were read by an older oml: their calls may leave out actions used as functions in expressions, $actions calls of JavaScript nodes, which screen or block action a call runs (so same-named screen actions look like one action), and uses outside the flows (screen and block expressions, properties). Run: oml map build {map.Project}";
         if (map.Repeated.Count > 0)
             o["repeated"] = $"{map.Repeated.Count} module(s) differ between inputs; the newest input is used: {string.Join(", ", map.Repeated)}";
         return o;
@@ -453,8 +460,9 @@ static partial class MapCommand
     // block's own action holds that action's path: a name with a slash (MainFlow/Home/Refresh) matches only calls to that
     // path. A plain name matches by name; exact (the name of one module-level flow, as brief and impact ask) leaves out
     // the calls to screen actions, whose names repeat across screens.
+    // The holders of uses outside the flows (screens, blocks) are callers too.
     static List<(FlowRef flow, JsonObject call)> CallersOf(Map map, string? module, string name, bool exact = false) =>
-        map.Flows.SelectMany(f => Each(f.Flow["calls"]).Where(c => (module is null || Is(S(c["module"]), module) || Is(S(c["api"]), module))
+        map.Flows.Concat(map.Uses).SelectMany(f => Each(f.Flow["calls"]).Where(c => (module is null || Is(S(c["module"]), module) || Is(S(c["api"]), module))
             && (name.Contains('/') ? Is(S(c["path"]), name) : Is(S(c["target"]), name) && !(exact && S(c["path"]).Length > 0))).Select(c => (f, c))).ToList();
 
     static List<JsonObject> Definitions(Map map, string? module, string name)
@@ -486,19 +494,72 @@ static partial class MapCommand
             var map = Load(project);
             var answer = Freshness(map);
             foreach (var (k, v) in UsesBody(map, text, exact)) answer[k] = v?.DeepClone();
+            // Whether the map holds the producer at all (its own uses are only known then; an action with nothing in its
+            // flow has no flow in the map, so an empty definedIn alone does not say it), and the timers that run it.
+            var (module, name) = Split(text);
+            if (module is not null) answer["producerMapped"] = map.Facts.Any(f => Is(S(f["name"]), module));
+            // Whether the map's copy of the producer has the action (a copy older than the action lacks it). Left out when
+            // the facts list no actions (a map an older oml built): then it is not known.
+            if (module is not null && map.Facts.Where(f => Is(S(f["name"]), module)).Select(f => f["actions"]).OfType<JsonArray>().ToList() is { Count: > 0 } lists)
+                answer["producerHas"] = lists.Any(l => Each(l).Any(a => Is(S(a["name"]), name)));
+            // Which version of the producer the map's copy is (null: no manifest says), for oml studio uses to compare with
+            // the environment's latest: a copy older than it may lack uses added since.
+            if (module is not null && map.SourceOf.TryGetValue(module, out var source))
+            {
+                var (version, folder) = PulledVersion(S(source["file"]), S(source["sha256"]));
+                answer["producerCopy"] = new JsonObject { ["file"] = S(source["file"]), ["version"] = version, ["pulledInto"] = folder };
+            }
+            // The timers of every module: one may run a referenced action (actionModule; a map without it: the timer's own module's).
+            var timers = map.Facts
+                .SelectMany(f => Each(f["timers"]).Where(t => Is(S(t["action"]), name) && (module is null || Is(S(t["actionModule"]) is { Length: > 0 } owner ? owner : S(f["name"]), module)))
+                    .Select(t => (JsonNode)new JsonObject { ["timer"] = S(t["name"]), ["module"] = S(f["name"]) }))
+                .ToArray();
+            if (timers.Length > 0) answer["startedBy"] = new JsonArray(timers);
+            // Modules where the model could not say who uses the element: its uses there are unknown.
+            var unread = map.Facts.Where(f => Strings(f["usesUnread"]).Any(a => module is null ? a.EndsWith("." + name, StringComparison.OrdinalIgnoreCase) : Is(a, module + "." + name)))
+                .Select(f => (JsonNode)JsonValue.Create(S(f["name"]))!).ToArray();
+            if (unread.Length > 0) answer["usesUnread"] = new JsonArray(unread);
             return (answer, null);
         }
         catch (MapException e) { return (null, e.Message + (e.Hint is { Length: > 0 } hint ? " " + hint : "")); }
     }
 
-    // One caller as uses lists it; a call that is not a call node says how the flow uses the action.
-    static JsonObject CalledBy(FlowRef flow, JsonObject call)
+    // The environment version of a map input: the version the oml-studio.json manifest (oml studio pull --app or --all, in
+    // the file's folder or the two above it) gives the file, when its entry has the bytes the map read; folder is the
+    // manifest's. Null when no manifest says (a module pulled by name, an .oap, a file changed since its pull).
+    internal static (int? Version, string? Folder) PulledVersion(string file, string sha256)
+    {
+        try
+        {
+            var full = Path.GetFullPath(file);
+            var dir = Path.GetDirectoryName(full);
+            for (var level = 0; level < 3 && dir is not null; level++, dir = Path.GetDirectoryName(dir))
+            {
+                var manifest = Path.Combine(dir, StudioBridge.ManifestName);
+                if (!File.Exists(manifest)) continue;
+                if (JsonNode.Parse(File.ReadAllText(manifest))?["modules"] is not JsonObject modules) return (null, null);
+                foreach (var (_, entry) in modules)
+                    if (entry is JsonObject e && S(e["file"]) is { Length: > 0 } rel && string.Equals(Path.GetFullPath(Path.Combine(dir, rel)), full, StringComparison.OrdinalIgnoreCase))
+                        return Is(S(e["sha256"]), sha256) && sha256.Length > 0 && e["version"] is JsonValue v && v.TryGetValue<int>(out var n) ? (n, dir) : (null, dir);
+                return (null, dir);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException) { }
+        return (null, null);
+    }
+
+    // One caller as uses lists it; a call that is not a call node says how the flow uses the action. outside: the use is
+    // one of the module's uses outside the flows (otherUses: a screen or block, a property), not a flow's.
+    static JsonObject CalledBy(FlowRef flow, JsonObject call, bool outside = false)
     {
         var o = new JsonObject { ["flow"] = flow.Id, ["application"] = flow.App, ["node"] = S(call["node"]) };
+        if (outside) o["outside"] = true;
         // A call to a screen's or block's own action names which one: screens repeat names like Refresh.
         if (S(call["path"]) is { Length: > 0 } path) o["calls"] = S(call["module"]) + "/" + path;
         if (S(call["type"]) == "function") o["use"] = "function: used in an expression of node " + S(call["node"]);
         else if (S(call["type"]) == "javascript") o["use"] = $"javascript: node {S(call["node"])} uses $actions.{S(call["target"])}";
+        else if (S(call["type"]) == "expression") o["use"] = $"expression: an expression of {flow.Id}" + (S(call["node"]) is { Length: > 0 } part ? $" ({part})" : "") + " uses it, outside any flow";
+        else if (S(call["type"]) == "reference") o["use"] = $"reference: {flow.Id}" + (S(call["node"]) is { Length: > 0 } by ? $" names it ({by})" : " names it");
         return o;
     }
 
@@ -507,6 +568,7 @@ static partial class MapCommand
         var (module, name) = Split(text);
         var defined = Definitions(map, module, name);
         var callers = CallersOf(map, module, name, exact);
+        var outside = new HashSet<object>(map.Uses, ReferenceEqualityComparer.Instance);
         var referencedBy = map.Edges.Where(e => Each(e["elements"]).Any(x => Is(S(x["name"]), name)) && (module is null || Is(S(e["to"]), module)))
             .Select(e => S(e["from"])).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
         var readers = map.Flows.Where(f => Each(f.Flow["reads"]).Any(r => Strings(r["entities"]).Any(e => Is(e, name)))).Select(f => f.Id).Distinct().ToArray();
@@ -514,7 +576,7 @@ static partial class MapCommand
         {
             ["element"] = text,
             ["definedIn"] = new JsonArray(defined.Select(d => (JsonNode)d).ToArray()),
-            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)CalledBy(c.flow, c.call)).ToArray()),
+            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)CalledBy(c.flow, c.call, outside.Contains(c.flow))).ToArray()),
             ["readBy"] = readers.Length == 0 ? null : new JsonArray(readers.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
             ["referencedBy"] = new JsonArray(referencedBy.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
         };
@@ -584,7 +646,7 @@ static partial class MapCommand
             ["referencedBy"] = new JsonArray(map.Edges.Where(e => Each(e["elements"]).Any(x => Is(S(x["name"]), name)) && (module is null || Is(S(e["to"]), module)))
                 .Select(e => S(e["from"])).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Select(m => (JsonNode)JsonValue.Create(m)!).ToArray()),
         };
-        if (affected.Count == 0 && launched.Count == 0) body["hint"] = $"No flow in the map calls, reads or writes '{text}'. Screens and blocks that only show it are not traced.";
+        if (affected.Count == 0 && launched.Count == 0) body["hint"] = $"No flow in the map calls, reads or writes '{text}'. Screens and blocks that only show it (a screen aggregate, a type) are not traced.";
         return Print(map, body);
     }
 

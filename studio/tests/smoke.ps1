@@ -19,7 +19,6 @@ function Build([string]$Project, [string]$Out, [string[]]$More = @()) {
     $log = & dotnet build $Project -c Release --nologo -v q -o $Out @More 2>&1
     if ($LASTEXITCODE -ne 0) { throw "build of $Project failed: $($log -join "`n")" }
 }
-$probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
 $hook = Join-Path $Work 'hook'
 $studioHome = Join-Path $Work 'home'
 $http = [Net.Http.HttpClient]::new(); $http.Timeout = [TimeSpan]::FromSeconds(15)
@@ -27,6 +26,8 @@ try {
     Build (Join-Path $repo 'src/ServiceStudioBridge.csproj') $hook
     Build (Join-Path $repo 'src/Hook/ServiceStudioBridge.Hook.csproj') $hook
     Build (Join-Path $repo 'tests/fake-host/FakeHost.csproj') (Join-Path $Work 'host') @('-f', 'net10.0')
+    # The free port is picked after the builds: picked before them, another unit running in parallel could take it meanwhile.
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
     New-Item -ItemType Directory -Force $studioHome | Out-Null
     Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{ `"port`": $port }"
     $url = "http://127.0.0.1:$port/mcp"

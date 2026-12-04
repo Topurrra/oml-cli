@@ -21,8 +21,11 @@
   ],
   "clientActions": [{ "name": "Notify", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('synced');" }] },
     { "name": "Ghost", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('ghost');" }] },
-    { "name": "Total", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('total');" }] }],
-  "screens": [{ "name": "CustomerSync", "locals": [{ "name": "ClientId" }],
+    { "name": "Total", "flow": [{ "kind": "javaScript", "name": "Log", "javaScript": "console.log('total');" }] },
+    { "name": "Badge", "public": true, "function": true, "inputs": [{ "name": "Id" }], "outputs": [{ "name": "Result" }], "flow": [
+      { "kind": "assign", "name": "Pick", "assign": { "Result": "\"VIP \" + Id" } } ] },
+    { "name": "GetOrders", "outputs": [{ "name": "Count", "type": "Integer" }], "flow": [{ "kind": "assign", "name": "Zero", "assign": { "Count": "0" } }] }],
+  "screens": [{ "name": "CustomerSync", "locals": [{ "name": "ClientId" }], "widgets": [{ "type": "Expression", "value": "Badge(ClientId)" }],
     "actions": [{ "name": "SyncNow", "flow": [ { "kind": "execute", "name": "CallSync", "action": "SyncCustomer", "args": { "Id": "ClientId" } } ] },
       { "name": "Refresh", "flow": [ { "kind": "javaScript", "name": "Go", "javaScript": "// $actions.Old() is gone\n$actions.SyncNow();\n$actions[\"Notify\"]();" } ] }] },
     { "name": "CustomerList",

@@ -122,7 +122,7 @@ export const cookbook = [
     ['oml studio search GetOrders --producer OrdersCore', 'Search the public elements that modules expose, as Manage Dependencies lists them.'],
     ['oml studio deps Orders', 'List the applications an application depends on.'],
     ['oml studio check OrdersCore', 'Show Service Studio\'s own TrueChange errors and warnings of a module open in it, every one, with the element each points to.'],
-    ['oml studio api Orders', 'What an application exposes (the public elements of each module), what it consumes and its live address, as the server describes them.'],
+    ['oml studio api Orders', 'What an application exposes (the public elements of each module), who uses it, what it uses and its live address, as the server describes them.'],
     ['oml studio changes --since 2026-12-01', 'What was published since a day, newest first: module, application, version, who, when and the commit message (default: the last 7 days; --app keeps one application).'],
     ['oml watch', 'Run it whenever you want: download what changed in the environment since the last run, review each changed module, and report new findings, broken references and who changed what (.oml/watch). Nothing is changed or published; the first run is the baseline. The dashboard has it on What changed.'],
     ['oml studio pull OrdersCore --version 12 --out C:\\Work\\OrdersCore-v12.oml', 'Save one version of a module to a file (default: the published one).'],

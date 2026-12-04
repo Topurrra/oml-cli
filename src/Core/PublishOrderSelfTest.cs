@@ -117,6 +117,8 @@ static class PublishOrderSelfTest
         var startText = StudioLaunch.LimitText(3, free, fileOpen: false, opener: null);
         Expect(openText.StartsWith("Service Studio was launched 3 times on this machine in the last 10 minutes") && openText.Contains("oml starts it again after 21:05")
             && openText.Contains(@"(C:\Studio)") && openText.Contains("open the file in Service Studio yourself") && !openText.Contains("without counting"), "launch: the limit's text for a file open: " + openText);
+        var uncheckedText = StudioLaunch.LimitText(3, free, fileOpen: true, opener: null);
+        Expect(uncheckedText.Contains("oml could not check which Service Studio runs") && !uncheckedText.Contains("none of the install") && !uncheckedText.Contains("unknown"), "launch: the limit's text for a file open with no install found: " + uncheckedText);
         Expect(startText.Contains("oml starts it again after 21:05") && startText.Contains("Start-menu shortcut") && !startText.Contains("open the file") && !startText.Contains("module name"), "launch: the limit's text for studio start: " + startText);
     }
 }

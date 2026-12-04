@@ -247,31 +247,9 @@ static partial class ServerApi
         { Next = "oml server modules" };
     }
 
-    // Names that contain the word (or the other way round), or are a few typing errors away; at most 5, closest first.
-    internal static string[] ClosestNames(string word, IEnumerable<string> names)
-    {
-        var w = word.ToLowerInvariant();
-        return names.Select(n => (n, d: n.ToLowerInvariant() is var l && (l.Contains(w) || w.Contains(l)) ? 0 : Distance(w, l)))
-            .Where(x => x.d <= Math.Max(2, w.Length / 3)).OrderBy(x => x.d).ThenBy(x => x.n, StringComparer.OrdinalIgnoreCase)
-            .Select(x => x.n).Take(5).ToArray();
-    }
-
-    static int Distance(string a, string b)
-    {
-        var row = Enumerable.Range(0, b.Length + 1).ToArray();
-        for (var i = 1; i <= a.Length; i++)
-        {
-            var previous = row[0];
-            row[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var current = row[j];
-                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), previous + (a[i - 1] == b[j - 1] ? 0 : 1));
-                previous = current;
-            }
-        }
-        return row[b.Length];
-    }
+    // The names close to the word, every one, closest first: oml studio's ranking (a near spelling before a short name inside
+    // a misspelt one), so a message and its next name the likeliest application.
+    internal static string[] ClosestNames(string word, IEnumerable<string> names) => StudioBridge.Closest(word, names);
 
     // <Module>.oml; when two modules of the list share a name, <Module>.<key>.oml for each of them.
     static string FileName(JsonNode module, IEnumerable<JsonNode?> list)

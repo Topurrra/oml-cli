@@ -14,9 +14,10 @@ namespace OmlCli;
 // `oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...`: an application map of every module of
 // a project, for agents to query without loading modules (`oml map overview|uses|impact|data|api`, in the launcher).
 // The map holds what Service Studio itself sees: references, the public elements, every flow's calls (actions, REST
-// methods, entity actions, process launches), aggregate sources, assignments and argument expressions (the lineage of
-// an API's output into an entity attribute and into the next API's input), processes (launch on an entity event, the
-// launch action, the activities), timers, REST methods with their sample request and response, structures and entities.
+// methods, entity actions, process launches), the uses of actions outside the flows (screen and block expressions,
+// properties), aggregate sources, assignments and argument expressions (the lineage of an API's output into an entity
+// attribute and into the next API's input), processes (launch on an entity event, the launch action, the activities),
+// timers, REST methods with their sample request and response, structures and entities.
 // One file per input file, so a rebuild reads only the inputs whose bytes changed. Read only: no module is saved.
 static class MapBuild
 {
@@ -25,7 +26,10 @@ static class MapBuild
     // ("javascript"); a file read by an older schema is read again, and the map queries call it stale until then.
     // 4: a call to a screen's or block's own action holds that action's path (schema 3 files have none, so a module
     // action and same-named screen actions looked alike).
-    internal const string Schema = "4";
+    // 5: uses of an action outside the flows (otherUses: expressions on screens and blocks, properties that name it) and
+    // the actions whose uses could not be read (usesUnread); schema 4 left a function used only on a screen unused. Also
+    // the module's own actions (actions), so a copy of a module older than an action is not taken for "nothing uses it".
+    internal const string Schema = "5";
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
 
     internal static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
@@ -151,6 +155,25 @@ static class MapBuild
 
     static string Name(object? o) => o is null ? "" : Model.NameOf(o) ?? "";
 
+    // A timer's facts; a part the model cannot read is left blank (an action that cannot be read is then no timer use: the
+    // referers of the action keep it as a use outside the flows, see ActionUsesOf).
+    static JsonObject TimerFact(object t)
+    {
+        static string? Read(Func<string?> read) { try { return read(); } catch (Exception e) when (CannotRead(e)) { return null; } }
+        var run = TimerAction(t);
+        return new JsonObject
+        {
+            ["name"] = Read(() => Name(t)) ?? "", ["action"] = run is null ? "" : Read(() => Name(run)) ?? "", ["actionModule"] = run is null ? null : Read(() => Owner(run!)),
+            ["schedule"] = Read(() => Reflect.Get(t, "Schedule") as string),
+        };
+    }
+
+    static object? TimerAction(object timer)
+    {
+        try { return Reflect.Get(timer, "Action"); }
+        catch (Exception e) when (CannotRead(e)) { return null; }
+    }
+
     // The module that owns an element: this module, or the reference it comes from.
     static string Owner(object element)
     {
@@ -194,9 +217,19 @@ static class MapBuild
         }).ToArray());
 
         var flows = new JsonArray();
-        var functionUses = FunctionUses(m);
+        var actionUses = ActionUsesOf(m);
+        var placed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var called = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach (var (owner, kind) in Flows(m))
-            if (Flow(m, owner, kind, restMethods, functionUses) is { } f) flows.Add(f);
+            if (Flow(m, owner, kind, restMethods, actionUses.InFlow, placed, called) is { } f) flows.Add(f);
+        // A call node no flow recorded (its flow is not one Flows() lists, or the node could not be read): its call is kept
+        // with its holder, as a use outside the flows.
+        foreach (var (node, action) in actionUses.CallNodes)
+            if (!called.Contains(node)) actionUses.Outside.Add((node, "reference", action));
+        // A node with a use that sits in no flow the map reads (a screen's own aggregate): the use is kept with its screen.
+        foreach (var (node, list) in actionUses.InFlow)
+            if (!placed.Contains(node))
+                foreach (var (action, type) in list) actionUses.Outside.Add((node, type == "function" ? "expression" : type, action));
 
         var processes = new JsonArray();
         foreach (IProcess p in m.Processes)
@@ -215,10 +248,8 @@ static class MapBuild
                 }).ToArray()), "name"),
             });
         }
-        var timers = new JsonArray(m.Timers.Select(t => (JsonNode)new JsonObject
-        {
-            ["name"] = Name(t), ["action"] = Name(Reflect.Get(t, "Action")), ["schedule"] = Reflect.Get(t, "Schedule") as string,
-        }).ToArray());
+        // actionModule: the module that owns the action the timer runs (this one, or a reference), so uses matches it by both.
+        var timers = new JsonArray(m.Timers.Cast<object>().Select(t => (JsonNode)TimerFact(t)).ToArray());
 
         return new JsonObject
         {
@@ -235,6 +266,12 @@ static class MapBuild
             }).ToArray()), "name"),
             ["restConsumed"] = Sorted(consumed, "name"), ["restExposed"] = Sorted(exposed, "name"),
             ["processes"] = Sorted(processes, "name"), ["timers"] = Sorted(timers, "name"), ["flows"] = Sorted(flows, "path"),
+            // The module's own actions: a query tells an action this copy of the module lacks (an older copy) from one
+            // nothing uses, since an action with nothing in its flow has no flow here.
+            ["actions"] = Sorted(new JsonArray(new[] { ("ServerActions", "ServerAction"), ("ClientActions", "ClientAction"), ("ServiceActions", "ServiceAction") }
+                .SelectMany(x => Items(m, x.Item1).Select(a => (JsonNode)new JsonObject { ["name"] = Name(a), ["kind"] = x.Item2 })).ToArray()), "name"),
+            ["otherUses"] = OtherUses(actionUses.Outside),
+            ["usesUnread"] = new JsonArray(actionUses.Unread.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
         };
     }
 
@@ -300,38 +337,132 @@ static class MapBuild
     static IEnumerable<object> Items(object? owner, string property) =>
         owner is null ? [] : (Reflect.Get(owner, property) as System.Collections.IEnumerable)?.Cast<object>() ?? [];
 
-    // Actions used as functions inside expressions (an If's condition, an assignment, a call's argument, an aggregate's
-    // filter), server and client, the module's own and referenced ones: the flow node that holds each expression and the
-    // actions it uses. The model keeps who refers to an element (Referers); a use in an expression is a referer that sits
-    // in an expression below the node, never the node itself (a call node's own Action).
-    static Dictionary<object, List<object>> FunctionUses(IESpace m)
+    // Every use of an action that is not a call node's own Action. InFlow: the flow node that holds it, with "function"
+    // (in an expression: an If's condition, an assignment, a call's argument, an aggregate's filter) or "reference" (the
+    // node names it otherwise). Outside: a referer in no flow node, with "expression" (an Expression widget, Visible, a
+    // style class, a block's argument, a site property's default) or "reference" (a property that names it, such as a
+    // system event). Unread: the actions whose referers the model could not give (Module.Action): their uses are unknown.
+    // A timer that runs the action is left out (the facts' timers hold it), and so is a referer inside a reference or the action
+    // itself. A referer under a timer whose Action is not this action, or cannot be read, stays a use outside the flows ("reference"):
+    // the timer facts may not name it.
+    sealed class ActionUses
     {
-        var uses = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
-        var actions = Items(m, "ServerActions").Concat(Items(m, "ClientActions"))
-            .Concat(m.References.SelectMany(r => Items(r, "ServerActions").Concat(Items(r, "ClientActions"))));
-        foreach (var action in actions)
+        public readonly Dictionary<object, List<(object action, string type)>> InFlow = new(ReferenceEqualityComparer.Instance);
+        public readonly List<(object referer, string type, object action)> Outside = [];
+        public readonly SortedSet<string> Unread = new(StringComparer.Ordinal);
+        // The call nodes whose own Action was left to Flow(): one Flow() did not record (a flow Flows() does not list, a node
+        // that could not be read) is kept as a use outside the flows, so the action never looks unused.
+        public readonly List<(object node, object action)> CallNodes = [];
+    }
+
+    static ActionUses ActionUsesOf(IESpace m)
+    {
+        var uses = new ActionUses();
+        var timers = new HashSet<object>(m.Timers.Cast<object>(), ReferenceEqualityComparer.Instance);
+        static IEnumerable<object> Actions(object holder) => Items(holder, "ServerActions").Concat(Items(holder, "ClientActions")).Concat(Items(holder, "ServiceActions"));
+        foreach (var action in Actions(m).Concat(m.References.SelectMany(r => Actions(r))))
         {
-            List<object> referers;
-            try { referers = Items(action, "Referers").ToList(); }
-            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { continue; }
+            if (Referers(action) is not { } referers) { uses.Unread.Add(Owner(action) + "." + Name(action)); continue; }
             foreach (var referer in referers)
             {
                 if (referer is IObjectSignature { WasDeleted: true }) continue;
-                var inExpression = false;
-                for (var (o, depth) = (referer, 0); o is not null && o is not IESpace && depth < 64; o = Reflect.Property(o, "Parent") is null ? null : Reflect.Get(o, "Parent"), depth++)
+                // The whole way up: a use inside the action itself (its own recursion) does not keep it from a delete.
+                var (inExpression, skip, underTimer) = (false, false, false);
+                IFlowNodeSignature? node = null;
+                for (var (o, depth) = (referer, 0); o is not null && o is not IESpace && depth < 64; o = Parent(o), depth++)
                 {
-                    if (o is IExpression) inExpression = true;
-                    if (o is not IFlowNodeSignature node) continue;
-                    if (inExpression)
-                    {
-                        if (!uses.TryGetValue(node, out var list)) uses[node] = list = [];
-                        if (!list.Any(a => ReferenceEquals(a, action))) list.Add(action);
-                    }
-                    break;
+                    if (o is IReference || ReferenceEquals(o, action)) { skip = true; break; }
+                    if (timers.Contains(o)) { if (TimerAction(o) is { } run && (ReferenceEquals(run, action) || run.Equals(action))) skip = true; else underTimer = true; break; }
+                    if (node is null && o is IExpression) inExpression = true;
+                    if (node is null && o is IFlowNodeSignature n) node = n;
                 }
+                if (skip) continue;
+                if (underTimer) { uses.Outside.Add((referer, "reference", action)); continue; }
+                if (node is null) { uses.Outside.Add((referer, inExpression ? "expression" : "reference", action)); continue; }
+                // The call node's own Action is the call the flow records.
+                if (!inExpression && node is IExecuteServerActionNode or IExecuteClientActionNode)
+                {
+                    if (!uses.CallNodes.Any(x => ReferenceEquals(x.node, node) && ReferenceEquals(x.action, action))) uses.CallNodes.Add((node, action));
+                    continue;
+                }
+                var type = inExpression ? "function" : "reference";
+                if (!uses.InFlow.TryGetValue(node, out var list)) uses.InFlow[node] = list = [];
+                if (!list.Any(x => ReferenceEquals(x.action, action) && x.type == type)) list.Add((action, type));
             }
         }
         return uses;
+    }
+
+    static bool CannotRead(Exception e) => e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException or NotSupportedException;
+
+    // Who refers to an action; null when the model cannot say (no Referers on this build, or reading it failed).
+    static List<object>? Referers(object action)
+    {
+        try { return Reflect.Property(action, "Referers") is not null && Reflect.Get(action, "Referers") is System.Collections.IEnumerable rs ? rs.Cast<object>().ToList() : null; }
+        catch (Exception e) when (CannotRead(e)) { return null; }
+    }
+
+    static object? Parent(object o)
+    {
+        try { return Reflect.Property(o, "Parent") is null ? null : Reflect.Get(o, "Parent"); }
+        catch (Exception e) when (CannotRead(e)) { return null; }
+    }
+
+    // The uses outside the flows, one entry per holder: the screen or block that holds them, else the module element
+    // above them (a UI flow, a site property, a theme), else "(module)". node is the part inside the holder (a widget's
+    // path) or the property that names the action (OnBeginWebRequest).
+    static JsonArray OtherUses(List<(object referer, string type, object action)> outside)
+    {
+        var holders = new Dictionary<string, (string kind, List<JsonObject> calls)>(StringComparer.Ordinal);
+        foreach (var (referer, type, action) in outside)
+        {
+            var (path, kind, node) = ("(module)", "Module", "");
+            try { (path, kind, node) = Holder(referer, action); }
+            catch (Exception e) when (CannotRead(e)) { }
+            JsonObject call;
+            try { call = Target(new JsonObject { ["node"] = node, ["type"] = type }, action); }
+            catch (Exception e) when (CannotRead(e)) { call = new JsonObject { ["node"] = node, ["type"] = type, ["target"] = Name(action), ["module"] = Owner(action) }; }
+            if (!holders.TryGetValue(path, out var h)) holders[path] = h = (kind, []);
+            if (!h.calls.Any(c => c.ToJsonString() == call.ToJsonString())) h.calls.Add(call);
+        }
+        return Sorted(new JsonArray(holders.Select(x => (JsonNode)new JsonObject
+        {
+            ["path"] = x.Key, ["kind"] = x.Value.kind,
+            ["calls"] = new JsonArray(x.Value.calls.OrderBy(c => c.ToJsonString(), StringComparer.Ordinal).Select(c => (JsonNode)c).ToArray()),
+        }).ToArray()), "path");
+    }
+
+    static (string path, string kind, string node) Holder(object referer, object action)
+    {
+        IObjectSignature? nearest = null, top = null;
+        for (var (o, depth) = (referer, 0); o is not null && o is not IESpace && depth < 64; o = Parent(o), depth++)
+        {
+            if (o is not IObjectSignature sig) continue;
+            nearest ??= sig;
+            if (Architecture.ElementKind(sig) is ("Screen" or "Block") and var kind) return (CheckRules.PathOf(sig), kind, Inside(sig, nearest, referer, action));
+            top = sig;
+        }
+        if (top is not null) return (CheckRules.PathOf(top), Architecture.ElementKind(top) is var k && k != "Other" ? k : ElementPaths.Kind(top), Inside(top, nearest!, referer, action));
+        return ("(module)", "Module", NamingProperty(referer, action) ?? "");
+    }
+
+    static string Inside(IObjectSignature holder, IObjectSignature nearest, object referer, object action)
+    {
+        if (ReferenceEquals(holder, nearest)) return NamingProperty(referer, action) ?? "";
+        var (h, n) = (CheckRules.PathOf(holder), CheckRules.PathOf(nearest));
+        return n.StartsWith(h + "/", StringComparison.Ordinal) ? n[(h.Length + 1)..] : n;
+    }
+
+    // The referer's property that holds the action (OnBeginWebRequest, Handler), when one does.
+    static string? NamingProperty(object referer, object action)
+    {
+        foreach (var p in referer.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (p.GetIndexParameters().Length > 0 || p.PropertyType == typeof(object) || !p.PropertyType.IsInstanceOfType(action)) continue;
+            try { if (ReferenceEquals(p.GetValue(referer), action)) return p.Name; }
+            catch (Exception e) when (CannotRead(e)) { }
+        }
+        return null;
     }
 
     // The client action a JavaScript node names as $actions.Name: the screen's or block's own action, else the module's
@@ -357,25 +488,37 @@ static class MapBuild
         return call;
     }
 
-    static JsonObject? Flow(IESpace m, IObjectSignature owner, string kind, Dictionary<object, (string api, string method)> rest, Dictionary<object, List<object>> functionUses)
+    static JsonObject? Flow(IESpace m, IObjectSignature owner, string kind, Dictionary<object, (string api, string method)> rest, Dictionary<object, List<(object action, string type)>> nodeUses, HashSet<object> placed, HashSet<object> called)
     {
         var calls = new JsonArray();
         var reads = new JsonArray();
         var assigns = new JsonArray();
-        // Calls that are not call nodes: actions used as functions in the node's expressions ("function") and client
-        // actions a JavaScript node calls through $actions ("javascript"). After the node calls, in node and name order.
+        // Calls that are not call nodes: actions used as functions in the node's expressions ("function") or named by it
+        // otherwise ("reference"), and client actions a JavaScript node calls through $actions ("javascript"). After the
+        // node calls, in node and name order. placed: the nodes whose uses are written here.
         var uses = new List<JsonObject>();
         foreach (var node in ElementPaths.Children(owner).Where(c => c is IFlowNodeSignature))
         {
             try
             {
-                if (functionUses.TryGetValue(node, out var used))
-                    foreach (var action in used)
-                        uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "function" }, action));
-                if (Reflect.Property(node, "JavaScript") is not null && ElementPaths.Kind(node).Contains("JavaScript", StringComparison.OrdinalIgnoreCase))
-                    foreach (var name in JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? ""))
-                        if (JavaScriptTarget(m, owner, name) is { } target)
-                            uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "javascript" }, target));
+                var scripted = new List<object>();
+                try
+                {
+                    if (Reflect.Property(node, "JavaScript") is not null && ElementPaths.Kind(node).Contains("JavaScript", StringComparison.OrdinalIgnoreCase))
+                        foreach (var name in JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? ""))
+                            if (JavaScriptTarget(m, owner, name) is { } target) scripted.Add(target);
+                }
+                catch (Exception e) when (CannotRead(e)) { scripted.Clear(); }
+                if (nodeUses.TryGetValue(node, out var used))
+                {
+                    // A JavaScript node's $actions name is also a referer of the action: it is written once, as "javascript".
+                    foreach (var (action, type) in used)
+                        if (type != "reference" || !scripted.Any(t => ReferenceEquals(t, action)))
+                            uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = type }, action));
+                    placed.Add(node);
+                }
+                foreach (var target in scripted)
+                    uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "javascript" }, target));
             }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }
             try
@@ -404,19 +547,32 @@ static class MapBuild
                             : actionName.StartsWith("Update") ? "update" : actionName.StartsWith("Delete") ? "delete" : "get";
                     }
                     else if (action is IObjectSignature { Parent: IProcessSignature process }) { call["type"] = "launch"; call["process"] = Name(process); }
-                    else { call["type"] = "action"; Target(call, action); }
-                    var args = new JsonObject();
-                    // In the called action's parameter order: the model gives a node's arguments in no fixed order.
-                    foreach (var arg in ElementPaths.Ordered((Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.OfType<IObjectSignature>() ?? [], node))
-                    {
-                        string parameter;
-                        try { parameter = Name(Reflect.Get(arg, "Parameter")); }
-                        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException) { continue; } // a broken reference
-                        var value = Text(Reflect.Get(arg, "Value"));
-                        if (parameter.Length > 0 && value.Length > 0) args[parameter] = value;
-                    }
-                    if (args.Count > 0) call["args"] = args;
+                    else call["type"] = "action";
+                    // The call is kept before its path and arguments are read: ActionUsesOf leaves a call node's own Action
+                    // to this record, so a path or an argument that cannot be read must never drop the call (the action
+                    // would look unused).
                     calls.Add(call);
+                    called.Add(node);
+                    if (call["type"]?.GetValue<string>() == "action")
+                    {
+                        try { Target(call, action); }
+                        catch (Exception e) when (CannotRead(e) || e is ArgumentException) { }
+                    }
+                    var args = new JsonObject();
+                    try
+                    {
+                        // In the called action's parameter order: the model gives a node's arguments in no fixed order.
+                        foreach (var arg in ElementPaths.Ordered((Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.OfType<IObjectSignature>() ?? [], node))
+                        {
+                            string parameter;
+                            try { parameter = Name(Reflect.Get(arg, "Parameter")); }
+                            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException) { continue; } // a broken reference
+                            var value = Text(Reflect.Get(arg, "Value"));
+                            if (parameter.Length > 0 && value.Length > 0) args[parameter] = value;
+                        }
+                    }
+                    catch (Exception e) when (CannotRead(e)) { }
+                    if (args.Count > 0) call["args"] = args;
                 }
             }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }

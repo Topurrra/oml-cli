@@ -58,7 +58,9 @@ Require ($worker -match '0\. Prose task: fill those fields' -and $worker -notmat
 # the second Haiku run: Unused* on the lane's own new elements is expected (a prose task once treated it as unexpected), a warning
 # elsewhere is reported, never fixed; the Never line keeps elements outside the list; batch steps go in a file (inline JSON fails);
 # find's No match hint means free; public only if the brief says so; apply's next steps go to notDone; the conductor copies
-Require ($worker -match 'expected newWarnings: the brief''s, and Unused\* on your new elements' -and $worker -match 'elsewhere: report, never fix') '_worker.md: Unused* on new elements is not expected, or a warning elsewhere is fixed'
+# Only the unused-element warnings of a new top-level element nothing calls yet are expected (review round 4): a blanket
+# Unused* hid UnusedArgument (an input never passed on) and UnusedScreenData (an aggregate nothing binds), real logic gaps.
+Require ($worker -match 'expected newWarnings: the brief''s, and UnusedUserAction/UnusedAction/UnusedEntity on a new element nothing calls yet; other Unused\*: real' -and $worker -notmatch 'Unused\* on your new elements' -and $worker -match 'elsewhere: report, never fix') '_worker.md: only UnusedUserAction, UnusedAction and UnusedEntity on a new element are expected, or a warning elsewhere is fixed'
 Require ($worker -match 'Never: [^\n]*change elements outside your Elements list') '_worker.md: the Never line lacks elements outside the Elements list'
 Require ($worker -match 'oml batch <steps file>`, no inline JSON' -and $worker -notmatch '\{"steps"') '_worker.md shows inline batch JSON'
 Require ($worker -match 'hint No match: free' -and $worker -match 'default private' -and $worker -match "Apply's next steps go to notDone") '_worker.md: find''s No match, the private default or apply''s next steps'
@@ -70,6 +72,7 @@ Require ($worker -match "<scratch> = the brief's Scratch, else \.oml/work/") "_w
 Require ($worker -match 'part\.json and your tries') '_worker.md: the part and the tries are not in the scratch folder'
 Require ($worker -match 'validate = spec check ok and apply saved, no newErrors') '_worker.md lacks the glossary line'
 $brief = Read-Lf (Join-Path $repo 'skill/reference/worker-brief.md'); $arch = Read-Lf (Join-Path $repo 'skill/architect.md')
+Require ($brief -match 'UnusedUserAction, UnusedAction and UnusedEntity on a new element' -and $brief -match 'other Unused\* \(UnusedArgument, UnusedScreenData\) are real' -and $brief -notmatch 'is always expected') 'worker-brief.md: a blanket Unused* is expected again'
 Require ($brief -match 'Never send the worker a path' -and $brief -match '<scratch>/part\.json' -and $brief -notmatch 'specs/<task>' -and $brief -match '"validate" means') 'worker-brief.md: the brief story, the part path or the glossary line'
 Require ($arch -match 'never a path to it' -and $arch -match 'its part \(`part\.json`\)' -and $arch -notmatch 'specs/<task>') 'architect.md: the brief story or the part path'
 foreach ($t in @($worker, $brief, $arch)) { Require ($t -notmatch '3\.0\.0') 'an agent text names 3.0.0' }

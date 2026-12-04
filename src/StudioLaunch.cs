@@ -110,6 +110,9 @@ static class StudioLaunch
         shell = null;
         doubt = null;
         if (Environment.GetEnvironmentVariable(ApprovedVariable) != "1" || !OperatingSystem.IsWindows()) return false;
+        // Set once the parent is confirmed as oml mcp: from then on a failure is a doubt, so the refusal does not offer the
+        // gated tool the call came through.
+        var fromMcp = false;
         try
         {
             var self = GetCurrentProcess();
@@ -121,6 +124,7 @@ static class StudioLaunch
                 if (!StartedBefore(parent, self) || ImagePath(parent) is not { } image || Environment.ProcessPath is not { } own
                     || !string.Equals(Path.GetFullPath(image), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(FirstCommand(CommandLine(parent)), "mcp", StringComparison.OrdinalIgnoreCase)) return false;
+                fromMcp = true;
                 // oml mcp's client: the program that started it, above any wrapper.
                 var through = new List<string>();
                 var child = parent;
@@ -148,7 +152,11 @@ static class StudioLaunch
             }
             finally { CloseHandle(parent); }
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException or IOException or System.Security.SecurityException) { return false; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException or IOException or System.Security.SecurityException)
+        {
+            if (fromMcp) doubt = $"oml could not finish checking the MCP client that started oml mcp ({e.GetType().Name}: {e.Message})";
+            return false;
+        }
     }
 
     // The id of the process that started this one, or null.
@@ -282,7 +290,7 @@ static class StudioLaunch
                         .Where(t => t > now - LaunchWindow && t <= now.AddMinutes(1)).OrderBy(t => t).ToList();
                     if (recent.Count >= LaunchLimit)
                     {
-                        return LimitText(recent.Count, (recent[recent.Count - LaunchLimit] + LaunchWindow).ToLocalTime(), fileOpen, fileOpen ? OpenerFolder() : null);
+                        return LimitText(recent.Count, (recent[recent.Count - LaunchLimit] + LaunchWindow).ToLocalTime(), fileOpen, fileOpen && OperatingSystem.IsWindows() ? OpenerFolder() : null);
                     }
                     recent.Add(now);
                     var text = Encoding.ASCII.GetBytes(string.Join("\n", recent.Select(t => t.Ticks)) + "\n");
@@ -303,11 +311,15 @@ static class StudioLaunch
     // The limit's refusal. oml studio start: start Service Studio by hand. A file open counts only when no Service Studio of
     // the install that opens .oml files runs (StartsStudio), so the text names that install (opener) and says to open the
     // file by hand; it never claims that a running Service Studio would take the file (it may run from another install).
+    // opener null (no install found, or not Windows): StartsStudio could not check, so the text says that, not "none runs".
     internal static string LimitText(int count, DateTime freeLocal, bool fileOpen, string? opener)
     {
         var head = $"Service Studio was launched {count} times on this machine in the last {LaunchWindow.TotalMinutes:0} minutes, the most oml allows; oml starts it again after {freeLocal:HH:mm} (local time). ";
+        var why = opener is null
+            ? "This open counts as a start of a new Service Studio: oml could not check which Service Studio runs (it found no install that opens .oml files)."
+            : $"This open would start a new Service Studio: none of the install that opens .oml files ({opener}) runs.";
         return head + (fileOpen
-            ? $"This open would start a new Service Studio: none of the install that opens .oml files ({opener ?? "unknown"}) runs. Until then open the file in Service Studio yourself, then run with the module name. The limit guards against a loop of launches."
+            ? why + " Until then open the file in Service Studio yourself, then run with the module name. The limit guards against a loop of launches."
             : "Until then start Service Studio yourself (the Start-menu shortcut from oml studio setup). The limit guards against a loop of launches.");
     }
 
@@ -328,8 +340,9 @@ static class StudioLaunch
 
     // Whether opening a .oml file now starts a new Service Studio process: no ServiceStudio.exe of the install that opens it
     // runs in this Windows session. That install is the folder of the program that opens the file: OML_STUDIO_OPEN_WITH
-    // (tests), else the .oml file association, else Locations.ServiceStudio. A file opened in a running Service Studio opens
-    // there, in no new window. Any doubt (not Windows, no folder, a process that cannot be read) is yes: the open counts.
+    // (tests), else the .oml file association, else Locations.ServiceStudio. A file opened in a running Service Studio is
+    // taken to open there, in no new window (not yet verified live: tests/live-pass.md, as the header says). Any doubt (not
+    // Windows, no folder, a process that cannot be read) is yes: the open counts.
     internal static bool StartsStudio()
     {
         if (!OperatingSystem.IsWindows() || OpenerFolder() is not { } folder) return true;

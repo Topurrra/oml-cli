@@ -14,9 +14,10 @@ internal static partial class Studio
     /// <summary>The Model API members layoutFlows reads and writes, resolved once.</summary>
     private sealed class FlowMembers
     {
-        public required Type ESpace, Action;
-        public required MethodInfo Actions;                // IObjectSignature.GetAllDescendantsOfType<IAction>()
-        public required PropertyInfo Nodes, X, Y, Text, Parent;
+        public required Type ESpace;
+        public required IReadOnlyList<FlowSource> Sources; // each flow-bearing type, with its descendants call and its Nodes
+        public required IReadOnlyList<string> Missing;     // the flow kinds this Model API lacks (they can't be read)
+        public required PropertyInfo X, Y, Text, Parent;
         public required (Type Type, NodeKind Kind)[] Kinds;
         public required PropertyInfo True, False, Cycle, Next, Conditions, Otherwise;
         public required PropertyInfo NodeConnectors, NoteConnectors, ConnectorTarget;
@@ -24,6 +25,84 @@ internal static partial class Studio
     }
 
     private static FlowMembers? flowMembers;
+
+    /// <summary>A model type whose objects hold a flow (Nodes), and IObjectSignature.GetAllDescendantsOfType of it.</summary>
+    private sealed record FlowSource(string What, Type Type, MethodInfo Descendants, PropertyInfo Nodes);
+
+    /// <summary>
+    /// The model types that hold logic flows, by name: IAction (server, client and service actions, Reactive and Mobile
+    /// screen and block actions), and the Traditional Web screen and block actions (UI.Web.IScreenAction) and preparations
+    /// (UI.Web.IPreparation), which are not IAction. IAction is required; a Model API without one of the others gives the
+    /// kinds it can't read under Missing, so an answer says so rather than leaving those flows out in silence.
+    /// </summary>
+    private static (List<FlowSource> Sources, List<string> Missing) FlowSources(Type signature, Func<string, Type?> modelType)
+    {
+        var descendants = signature.GetMethod("GetAllDescendantsOfType") ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing");
+        var sources = new List<FlowSource>();
+        var missing = new List<string>();
+        foreach (var (name, what, required) in new[]
+        {
+            ("OutSystems.Model.Logic.IAction", "actions", true),
+            ("OutSystems.Model.UI.Web.IScreenAction", "Traditional Web screen and block actions", false),
+            ("OutSystems.Model.UI.Web.IPreparation", "Traditional Web screen and block preparations", false),
+        })
+        {
+            var type = modelType(name);
+            var nodes = type == null ? null : new[] { type }.Concat(type.GetInterfaces()).Select(t => t.GetProperty("Nodes")).FirstOrDefault(p => p != null);
+            if (type == null || nodes == null)
+            {
+                if (required)
+                {
+                    throw new BridgeException($"{name}{(type == null ? "" : ".Nodes")} is missing");
+                }
+
+                missing.Add($"{what} ({name}{(type == null ? "" : ".Nodes")} is missing in this Service Studio build)");
+                continue;
+            }
+
+            sources.Add(new FlowSource(what, type, descendants.MakeGenericMethod(type), nodes));
+        }
+
+        return (sources, missing);
+    }
+
+    /// <summary>Every flow of the module, each once, with its nodes: the sources in order (actions first), each source's in model order.</summary>
+    private static List<(object Flow, List<object> Nodes)> FlowElements(object eSpace, IEnumerable<FlowSource> sources)
+    {
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var flows = new List<(object Flow, List<object> Nodes)>();
+        foreach (var source in sources)
+        {
+            foreach (var flow in Reflect.Enumerate(source.Descendants.Invoke(eSpace, null)))
+            {
+                if (seen.Add(flow))
+                {
+                    flows.Add((flow, Reflect.Enumerate(source.Nodes.GetValue(flow))));
+                }
+            }
+        }
+
+        return flows;
+    }
+
+    /// <summary>A node's name as Service Studio shows it: its Name, else its Label (Assign, If, Switch, For Each and others have only a Label); null for none (Start, End).</summary>
+    private static string? NodeName(object node) =>
+        (Reflect.TryGet(node, "Name") as string) is { Length: > 0 } name ? name
+        : (Reflect.TryGet(node, "Label") as string) is { Length: > 0 } label ? label
+        : null;
+
+    /// <summary>The names in flows that match no flow path (empty when every one matches).</summary>
+    private static List<string> UnmatchedFlows(IEnumerable<string> paths, IEnumerable<string> only)
+    {
+        var all = paths.ToList();
+        return only.Where(o => !all.Any(p => FlowNamed(p, o))).ToList();
+    }
+
+    /// <summary>The refusal of flows names that match no flow: the names, and every flow path of the module to pick from.</summary>
+    private static BridgeException NoSuchFlows(string module, IReadOnlyCollection<string> unmatched, IReadOnlyCollection<string> paths) =>
+        new($"{module} has no logic flow {string.Join(", ", unmatched)}. Names are paths or flow names, as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\"); "
+            + (paths.Count == 0 ? "the module has no logic flow at all." : $"its {paths.Count} flow{(paths.Count == 1 ? "" : "s")}: {string.Join(", ", paths)}.")
+            + " Leave flows empty for every flow.");
 
     private static FlowMembers LayoutMembers()
     {
@@ -40,7 +119,7 @@ internal static partial class Studio
             ?? throw new BridgeException($"{type.Name}.{name} is missing");
 
         var signature = ModelType("OutSystems.Model.IObjectSignature");
-        var action = ModelType("OutSystems.Model.Logic.IAction");
+        var (sources, missing) = FlowSources(signature, n => espace.Assembly.GetType(n));
         var node = ModelType("OutSystems.Model.Logic.Nodes.IActionNode");
         var flowNode = ModelType("OutSystems.Model.IFlowNode");
         var comment = ModelType("OutSystems.Model.Logic.Nodes.ICommentNode");
@@ -52,10 +131,8 @@ internal static partial class Studio
         return flowMembers = new FlowMembers
         {
             ESpace = espace,
-            Action = action,
-            Actions = (signature.GetMethod("GetAllDescendantsOfType") ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing"))
-                .MakeGenericMethod(action),
-            Nodes = Property(action, "Nodes"),
+            Sources = sources,
+            Missing = missing,
             X = Property(flowNode, "HorizontalPosition"),
             Y = Property(flowNode, "VerticalPosition"),
             Text = Property(comment, "Text"),
@@ -158,6 +235,7 @@ internal static partial class Studio
             NotesWrapped = report.Wrapping,
             Flows = report.Lines.ToList(),
             Note = !dryRun && changed.Count > 0 ? "Unsaved in Service Studio, as one undoable step (Layout Flows)." : null,
+            NotRead = m.Missing.Count > 0 ? m.Missing.ToList() : null,
             Warning = warning,
         });
     }
@@ -177,14 +255,30 @@ internal static partial class Studio
         module = name;
         var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
         var m = LayoutMembers();
-        var only = (flows ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
         var model = new List<Flow>();
         var read = new List<(object Node, FlowNode Copy, int X, int Y, string? Text)>();
         InContext(tab, $"Reading the flows of {module}", () => ReadFlows(m, eSpace, model, read), wait: true);
 
         // Kind and name of each real node, by its copy: the model's own interface names, not the layout's few kinds.
-        var details = read.ToDictionary(r => r.Copy, r => (Kind: KindName(r.Node, r.Copy.Kind), Name: Reflect.TryGet(r.Node, "Name") as string));
+        var details = read.ToDictionary(r => r.Copy, r => (Kind: KindName(r.Node, r.Copy.Kind), Name: NodeName(r.Node)));
+        return Scoped(connection, FlowLayoutAnswer(module, model, copy => details[copy].Kind, copy => details[copy].Name, m.Missing, flows));
+    }
+
+    /// <summary>
+    /// getFlowLayout's answer from the flows read (the self-test hands in its own): kindOf and nameOf give a node copy's kind
+    /// and name, missing the flow kinds this build can't read, flows the names asked for (comma-separated; empty: every flow).
+    /// A name that matches no flow is refused, before any row is built.
+    /// </summary>
+    private static object FlowLayoutAnswer(string module, IReadOnlyList<Flow> model, Func<FlowNode, string> kindOf, Func<FlowNode, string?> nameOf,
+        IReadOnlyList<string> missing, string? flows)
+    {
+        var only = (flows ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // Every name must match a flow: a typo next to a good name is refused too, never dropped in silence.
+        if (UnmatchedFlows(model.Select(f => f.Path), only) is { Count: > 0 } unmatched)
+        {
+            throw NoSuchFlows(module, unmatched, model.Select(f => f.Path).ToList());
+        }
+
         var rows = new List<object>();
         int nodes = 0, comments = 0;
         foreach (var flow in model.Where(f => only.Length == 0 || only.Any(o => FlowNamed(f.Path, o))))
@@ -195,7 +289,7 @@ internal static partial class Studio
             var commentRows = new List<object>();
             foreach (var node in flow.Nodes)
             {
-                var (kind, nodeName) = details[node];
+                var (kind, nodeName) = (kindOf(node), nameOf(node));
                 if (node.Kind == NodeKind.Comment)
                 {
                     var (width, height) = NoteSize(node.Text);
@@ -234,13 +328,7 @@ internal static partial class Studio
             rows.Add(new { flow.Path, Nodes = nodeRows, Comments = commentRows });
         }
 
-        if (only.Length > 0 && rows.Count == 0)
-        {
-            throw new BridgeException($"{module} has no logic flow {string.Join(", ", only)}. Names are paths or action names, as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\"); "
-                + "leave flows empty for every flow.");
-        }
-
-        return Scoped(connection, new
+        return new
         {
             Module = module,
             FlowCount = rows.Count,
@@ -249,8 +337,10 @@ internal static partial class Studio
             Units = "Service Studio's model units (X and Y: the top-left corner of a node's icon or of a note).",
             SizeNote = "The model holds no width or height for a node or a note, so Width and Height are null. A node's icon is "
                 + $"{IconUnits} units square; a note's EstimatedWidth and EstimatedHeight come from its text the way layoutFlows places it, not from Service Studio's drawing.",
+            NotRead = missing.Count > 0 ? missing.ToList() : null,
+            NotReadNote = missing.Count > 0 ? "These kinds of flow can't be read in this Service Studio build, so the module's flows of these kinds are not in Flows." : null,
             Flows = rows,
-        });
+        };
     }
 
     private const int IconUnits = 430;
@@ -282,13 +372,12 @@ internal static partial class Studio
         return (320 + 68 * Math.Min(100, lines.Max(l => l.Length)), 320 + 175 * lines.Length);
     }
 
-    /// <summary>Every action's nodes into the model, with each real node and its values as read.</summary>
+    /// <summary>Every flow's nodes into the model (actions, and Traditional Web screen and block actions and preparations), with each real node and its values as read.</summary>
     private static void ReadFlows(FlowMembers m, object eSpace, List<Flow> model, List<(object, FlowNode, int, int, string?)> read)
     {
-        foreach (var action in Reflect.Enumerate(m.Actions.Invoke(eSpace, null)))
+        foreach (var (action, nodes) in FlowElements(eSpace, m.Sources))
         {
             var flow = new Flow { Path = PathOf(m, action) };
-            var nodes = Reflect.Enumerate(m.Nodes.GetValue(action));
             var copies = new Dictionary<object, FlowNode>(ReferenceEqualityComparer.Instance);
             foreach (var node in nodes)
             {
@@ -325,13 +414,19 @@ internal static partial class Studio
         _ => Reflect.Enumerate(m.NodeConnectors.GetValue(node)).Select(c => m.ConnectorTarget.GetValue(c)),
     };
 
+    /// <summary>An element's name in a flow path: its Name; a Traditional Web preparation has none and is "Preparation", as Service Studio shows it.</summary>
+    private static string PathName(object element) =>
+        (Reflect.TryGet(element, "Name") as string) is { Length: > 0 } name ? name
+        : element.GetType().GetInterfaces().Any(i => i.Name == "IPreparation") || element.GetType().Name.EndsWith("Preparation", StringComparison.Ordinal) ? "Preparation"
+        : "?";
+
     /// <summary>"/Name/Name": the element's names up to the module, as the old layout lambda printed them.</summary>
     private static string PathOf(FlowMembers m, object element)
     {
         var path = string.Empty;
         for (var e = element; e != null && !m.ESpace.IsInstanceOfType(e); e = m.Parent.GetValue(e))
         {
-            path = "/" + (Reflect.TryGet(e, "Name") as string ?? "?") + path;
+            path = "/" + PathName(e) + path;
         }
 
         return path;

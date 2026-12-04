@@ -16,7 +16,8 @@ namespace OmlCli;
 static partial class StudioBridge
 {
     internal const string WatchUsage = "oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (download what changed in the environment since the last run, review each changed module, "
-        + "list new findings, broken references and who changed what; writes a report under .oml/watch; changes and publishes nothing; the first run is the baseline)";
+        + "list new findings, broken references and who changed what; --since moves only where the change feed starts (default: the last run), never what is downloaded; "
+        + "writes a report under .oml/watch; changes and publishes nothing; the first run is the baseline)";
 
     // What the dashboard's Environment page reads without running anything: the report of the last run, whatever the environment.
     // The one place that says which project a folder belongs to: the folder with the profile at or above it, else the folder itself
@@ -91,28 +92,71 @@ static partial class StudioBridge
             if (listIncomplete)
                 warnings.Add($"The environment has {environmentPage.Total} modules; oml studio listed {environment.Length}, so broken references are not checked (a module past the list would look missing) and some uploader names are left out.");
             var known = environment.Where(m => Text(m, "Name").Length > 0).GroupBy(m => Text(m, "Name"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            // --app is checked against this list (as pull checks it, same message) before anything under previous/ is touched: a run
+            // that fails keeps the copies the last report tells you to review against.
+            if (apps is not null)
+            {
+                var appNames = environment.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                // A list cut short may leave out an application's modules: then the application list decides.
+                foreach (var app in apps)
+                    if (!appNames.Contains(app, StringComparer.OrdinalIgnoreCase) && !(listIncomplete && FindApp(client, app).Name is not null)) throw UnknownApp(appNames, app);
+            }
+            // The list was fetched from the server once, just now: the rest of the run reads it from what oml studio keeps (pull's own
+            // listing, its application rows, the change feed's fallback) instead of fetching it again. The downloads keep refresh when
+            // oml studio has no downloadModules: its one-module download reads the version list from what it keeps unless refreshed.
+            client.Refresh = !client.Takes("downloadModules", "modules");
 
             // 2. Download what changed (oml studio pull's own logic: a module whose latest upload and file are as last time is not
-            //    downloaded again). The file a new version replaces is copied to previous/ first, to review the change against.
-            //    A run that stopped after its download left pending.json: those modules are reviewed now, against the copies it kept in
-            //    previous/ (which stays then), and are not downloaded again.
+            //    downloaded again). The file a new version replaces is copied to previous.next/ first, to review the change against.
+            //    previous/ (the copies the last report was made against) is replaced by previous.next/ only after state.json is
+            //    written: a run that fails anywhere before keeps the last run's copies and its report true. A run that stopped after
+            //    its download left pending.json: those modules are reviewed now, against the copies it kept in previous.next/ (which
+            //    stays then), and are not downloaded again.
             var pending = first ? [] : ReadPending(pendingPath);
-            if (pending.Count == 0) TryDeleteFolder(previous);
-            if (!first) CreateFolder(previous);
+            var staging = Path.Combine(home, "previous.next");
+            if (pending.Count == 0 && Directory.Exists(staging))
+            {
+                // The last run succeeded but could not move its copies from previous.next/ to previous/ (state.json names
+                // previous.next/; an older oml's state.json does not say, then previous/ is missing): its report is made against
+                // them, so the move is finished now instead of deleting them. Otherwise previous.next/ is left by a run that failed
+                // before it wrote pending.json, and no report uses it.
+                if (LastCopiesIn(statePath, staging, previous)) foreach (var w in FinishMove(statePath, staging, previous)) warnings.Add(w);
+                else TryDeleteFolder(staging);
+            }
+            var hadEntry = Manifest.Read(modules).Modules.Values.Select(e => e?["name"]?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var before = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var p in pending)
-                if (Text(p, "before") is { Length: > 0 } kept && File.Exists(kept)) before[Text(p, "module")] = kept;
+                if (KeptCopy(Text(p, "before"), staging, previous) is { } kept) { before[Text(p, "module")] = kept; p["before"] = kept; }
+            // A module that was new in the run that stopped stays new (pending.json keeps "new": the manifest has it by now). An
+            // older pending.json has no flag: its modules count as pulled before (the manifest has them by now), with no copy
+            // to compare with when it kept none.
+            var isNew = pending.Where(p => Prop(p, "new") is JsonValue v && v.TryGetValue<bool>(out var b) && b).Select(p => Text(p, "module")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var inPending = pending.Select(p => Text(p, "module")).ToHashSet(StringComparer.OrdinalIgnoreCase);
             TerminalProgress.Message(first ? "First run: downloading the environment as the baseline..." : "Downloading what changed since the last run...");
             var pullUnchanged = new List<string>();
-            var (pull, pullCode) = PullMany(client, apps, "published", modules, first ? null : (name, oldRel, oldFull) =>
+            // pending.json is written before each file is replaced (with the modules the stopped run left): a run that dies inside
+            // the download (a crash, a file that cannot be written) leaves every module it replaced pending, reviewed by the next
+            // run against its copy in previous.next/, never taken as seen.
+            var pendingRows = pending.Select(p => (JsonObject)p.DeepClone()).ToList();
+            var (pull, pullCode) = PullMany(client, apps, "published", modules, first ? null : r =>
             {
-                if (before.ContainsKey(name)) return;   // a copy kept from the run that stopped is the one to compare with
-                var copy = Path.Combine(previous, oldRel);
-                CreateFolder(Path.GetDirectoryName(copy)!);
-                File.Copy(oldFull, copy, overwrite: true);
-                before[name] = copy;
+                // A copy kept from the run that stopped is the one to compare with; a module new since the last report has none.
+                if (r.OldFull is not null && !before.ContainsKey(r.Name) && !isNew.Contains(r.Name))
+                {
+                    var copy = Path.Combine(staging, r.OldRel!);
+                    CreateFolder(Path.GetDirectoryName(copy)!);
+                    File.Copy(r.OldFull, copy, overwrite: true);
+                    before[r.Name] = copy;
+                }
+                var row = Row(("module", r.Name), ("application", r.App), ("version", r.Version), ("file", r.Rel), ("before", before.GetValueOrDefault(r.Name)),
+                    ("new", isNew.Contains(r.Name) || (!inPending.Contains(r.Name) && !hadEntry.Contains(r.Name)) ? true : null));
+                pendingRows.RemoveAll(p => Text(p, "module").Equals(r.Name, StringComparison.OrdinalIgnoreCase));
+                pendingRows.Add(row);
+                WriteAtomic(pendingPath, new JsonArray(pendingRows.Select(p => (JsonNode)p.DeepClone()).ToArray()).ToJsonString());
             }, pullUnchanged);
             var downloaded = (Prop(pull, "files") as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+            foreach (var d in downloaded)
+                if (!inPending.Contains(Text(d, "name")) && !hadEntry.Contains(Text(d, "name"))) isNew.Add(Text(d, "name"));
             var pulled = downloaded.Count;
             var resumed = 0;
             var resumedUnchanged = 0;   // resumed modules this pull also counted as unchanged (not those outside --app or that failed to download)
@@ -121,7 +165,7 @@ static partial class StudioBridge
                 { if (pullUnchanged.Contains(Text(p, "module"), StringComparer.OrdinalIgnoreCase)) resumedUnchanged++; downloaded.Add(Row(("name", Text(p, "module")), ("application", Text(p, "application")), ("version", Int(Prop(p, "version"))), ("file", Text(p, "file")))); resumed++; }
             if (!first && downloaded.Count > 0)
                 WriteAtomic(pendingPath, new JsonArray(downloaded.Select(d => (JsonNode)Row(("module", Text(d, "name")), ("application", Text(d, "application")), ("version", Int(Prop(d, "version"))),
-                    ("file", Text(d, "file")), ("before", before.GetValueOrDefault(Text(d, "name"))))).ToArray()).ToJsonString());
+                    ("file", Text(d, "file")), ("before", before.GetValueOrDefault(Text(d, "name"))), ("new", isNew.Contains(Text(d, "name")) ? true : null))).ToArray()).ToJsonString());
 
             var changed = new JsonArray();
             var newFindings = new JsonArray();
@@ -138,33 +182,74 @@ static partial class StudioBridge
                     var after = Path.Combine(modules, rel);
                     var hasBefore = before.TryGetValue(name, out var beforeFile) && File.Exists(beforeFile);
                     var entry = Row(("module", name), ("application", app), ("version", version), ("change", hasBefore ? "changed" : "new"));
+                    // Pulled before, but its copy from then is missing (deleted, or a resumed run that kept none): not a new module.
+                    var copyMissing = !hasBefore && !isNew.Contains(name);
+                    if (copyMissing) entry["copyBefore"] = "missing";
                     if (known.GetValueOrDefault(name) is { } row)
                     {
                         entry["by"] = Text(row, "UploaderUsername");
                         entry["at"] = Text(row, "UploadDate");
                     }
                     ReviewModule(entry, hasBefore ? beforeFile! : null, after, runFolder, name, newFindings, ref failures);
-                    if (!listIncomplete) ReferencesOf(entry, hasBefore ? beforeFile : null, after, name, known, broken, ref failures);
+                    if (!listIncomplete) ReferencesOf(entry, hasBefore ? beforeFile : null, after, name, known, broken, ref failures, copyMissing);
                     changed.Add(entry);
                 }
+                client.Refresh = true;   // who uses a changed module: the server's consumer lists now, not ones oml studio kept
                 UsedBy(client, changed, warnings);
             }
+            client.Refresh = false;   // the change feed: its fallback (no ListCommits) reads the module list fetched above
 
             // 3. The change feed: who published what, as the server lists it. From the last run (minus 12 hours, for clock and
             //    time-zone differences between this machine and the environment), else the last 7 days.
             var feedFrom = sinceDate ?? (lastRun is { } last ? last.ToLocalTime().AddHours(-12) : DateTime.Now.Date.AddDays(-7));
             JsonObject? feed = null;
+            var feedPartial = false;   // not read, or a part under problems: said in summary and next (watch's exit code stays the analysis')
             try
             {
                 TerminalProgress.Message("Reading the change feed...");
-                var (f, _) = Changes(client, feedFrom.ToString("s", CultureInfo.InvariantCulture), apps is { Length: 1 } ? apps[0] : null, null);
+                // The server's commits carry no application: the module list fetched in step 1 gives each one's (and --app keeps them).
+                var (f, feedCode) = Changes(client, feedFrom.ToString("s", CultureInfo.InvariantCulture), apps is { Length: 1 } ? apps[0] : null, null, appChecked: true,
+                    moduleList: environment, moduleListWhole: !listIncomplete);
                 feed = f;
+                feedPartial = feedCode != 0;
             }
-            catch (BridgeError e) when (!e.NotRunning) { warnings.Add($"The change feed was not read: {e.Message}"); }
+            catch (BridgeError e) when (!e.NotRunning) { warnings.Add($"The change feed was not read: {e.Message}"); feedPartial = true; }
             if (feed is not null)
             {
                 feed.Remove("environment");
                 feed.Remove("next");
+                // Several --app: oml studio changes keeps one application, so the feed is narrowed here to the ones asked for, its
+                // changes and its developer operations both (an operation's row names its module: its application is the one the
+                // module list of step 1 gives; a module the list does not have is left out, as a change whose application is not
+                // known), and says so.
+                if (apps is { Length: > 1 })
+                {
+                    var leftOut = new List<string>();
+                    if (Prop(feed, "changes") is JsonArray feedRows)
+                    {
+                        var keptRows = feedRows.Where(c => apps.Contains(Text(c, "application"), StringComparer.OrdinalIgnoreCase)).Select(c => c!.DeepClone()).ToArray();
+                        if (keptRows.Length < feedRows.Count)
+                        {
+                            feed["changes"] = new JsonArray(keptRows);
+                            feed["total"] = keptRows.Length;
+                            feed["returned"] = keptRows.Length;
+                            leftOut.Add($"{feedRows.Count - keptRows.Length} of other applications, or whose application is not known");
+                        }
+                    }
+                    if (Prop(feed, "operations") is JsonArray opRows)
+                    {
+                        var keptOps = opRows.Where(x => known.GetValueOrDefault(Text(x, "module")) is { } m && apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).Select(x => x!.DeepClone()).ToArray();
+                        if (keptOps.Length < opRows.Count)
+                        {
+                            if (keptOps.Length > 0) feed["operations"] = new JsonArray(keptOps);
+                            else feed.Remove("operations");
+                            var dropped = opRows.Count - keptOps.Length;
+                            leftOut.Add($"{dropped} developer operation{(dropped == 1 ? "" : "s")} on modules of other applications (or not in the module list)");
+                        }
+                    }
+                    if (leftOut.Count > 0)
+                        feed["applicationsNote"] = $"Only the changes of {string.Join(", ", apps)} (--app): {string.Join(", and ", leftOut)}, {(leftOut.Count == 1 && leftOut[0].StartsWith("1 ", StringComparison.Ordinal) ? "is" : "are")} left out (oml studio changes --since {feedFrom.ToString("s", CultureInfo.InvariantCulture)} lists them all).";
+                }
             }
 
             // 4. The report.
@@ -173,7 +258,7 @@ static partial class StudioBridge
                 ("unchanged", Math.Max(0, (Int(Prop(pull, "unchanged")) ?? 0) - resumedUnchanged)), ("downloaded", pulled), ("resumedFromLastRun", resumed > 0 ? resumed : null), ("failedToDownload", failed > 0 ? failed : null),
                 ("risks", first ? null : changed.Sum(c => Int(Prop(Prop(c, "summary"), "risks")) ?? 0)),
                 ("newFindings", first ? null : newFindings.Count), ("brokenReferences", first ? null : broken.Count), ("analysisFailed", failures > 0 ? failures : null),
-                ("feedEntries", Int(Prop(feed, "total"))));
+                ("feedEntries", Int(Prop(feed, "total"))), ("feedPartial", feedPartial ? true : null));
             var report = new JsonObject
             {
                 ["schema"] = 1,
@@ -199,7 +284,37 @@ static partial class StudioBridge
             CreateFolder(root);
             WriteAtomic(Path.Combine(root, WatchLatest), json);
             WriteAtomic(Path.Combine(root, "latest.md"), markdown);
-            WriteAtomic(statePath, new JsonObject { ["schema"] = 1, ["environment"] = host, ["lastRun"] = runAt.ToString("o"), ["report"] = reportFile }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            // "previous": the folder that holds the copies this report was made against (null for the baseline). The next run reads
+            // it: previous.next/ named here is moved to previous/ then, never deleted.
+            WriteState(statePath, host, runAt, reportFile, first ? null : previous);
+            // Now that the run succeeded, previous/ becomes the copies this run replaced (previous.next/), or empty when it replaced
+            // none (not before, see step 2). Failing that does not fail a run whose state.json is written: the copies stay in
+            // previous.next/, said in warnings, files.previous and state.json. Once moved, each review file of this run names the
+            // copy where it now is (oml review wrote previous.next/).
+            var late = new List<string>();
+            var previousNow = first ? null : previous;
+            if (!first)
+            {
+                var hadStaging = Directory.Exists(staging);
+                try
+                {
+                    if (Directory.Exists(previous)) Directory.Delete(previous, true);
+                    if (hadStaging) Directory.Move(staging, previous);
+                    else Directory.CreateDirectory(previous);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (Directory.Exists(staging))
+                    {
+                        previousNow = staging;
+                        try { WriteState(statePath, host, runAt, reportFile, staging); }
+                        catch (BridgeError) { late.Add($"{statePath} could not be updated to say the copies are in {staging}; the next run finds them there only while {previous} is missing."); }
+                    }
+                    late.Add($"{previous} could not be replaced ({e.Message}): the copies this run replaced are in {previousNow}."
+                        + (previousNow == staging ? $" The next oml watch run moves them to {previous} first." : ""));
+                }
+                if (hadStaging && previousNow == previous) late.AddRange(RepointReviews(runFolder, staging, previous));
+            }
             // Deleted after state.json on purpose: a run that stops in between reviews its modules again, never skips them. A sharing
             // violation (a scanner holding the file) is retried briefly.
             var pendingLeft = false;
@@ -214,18 +329,47 @@ static partial class StudioBridge
                 try { WriteAtomic(pendingPath, "[]"); }
                 catch (BridgeError)
                 {
-                    report["warnings"] = new JsonArray([.. warnings.Select(w => w?.DeepClone()), $"{pendingPath} could not be deleted (another program holds it). The next oml watch run will review this run's modules again and report their findings again; delete the file first to avoid that."]);
+                    late.Add($"{pendingPath} could not be deleted (another program holds it). The next oml watch run will review this run's modules again and report their findings again; delete the file first to avoid that.");
                 }
             }
+            if (late.Count > 0) report["warnings"] = new JsonArray([.. warnings.Select(w => w?.DeepClone()), .. late.Select(w => (JsonNode)JsonValue.Create(w)!)]);
 
             report["files"] = Row(("report", reportFile), ("markdown", Path.Combine(runFolder, "report.md")), ("latest", Path.Combine(root, WatchLatest)), ("modules", modules),
-                ("previous", first ? null : previous), ("state", statePath));
+                ("previous", previousNow), ("state", statePath));
             report["environment"] = host;
-            report["next"] = first ? "Run oml watch again whenever you want to see what changed since now."
-                : changed.Count == 0 ? "Nothing changed since the last run."
+            // --since moves only the change feed's start; the downloads are what changed since the last run. A feed with entries next to
+            // nothing downloaded says why, so its publishes do not read as missed.
+            var feedEntries = Int(Prop(feed, "total")) ?? 0;
+            var feedStart = feedFrom.ToString("s", CultureInfo.InvariantCulture);
+            var feedLine = feedEntries == 0 || !(changed.Count == 0 || sinceDate is not null) ? ""
+                : sinceDate is not null
+                ? $" The change feed from {feedStart} (--since) lists {feedEntries} publish{(feedEntries == 1 ? "" : "es")} (see feed): --since moves only where the feed starts; "
+                    + "the downloads are the modules whose latest version changed since the last run, so a publish the last run downloaded already is not downloaded or reviewed again."
+                : $" The change feed from {feedStart} (the last run minus 12 hours, for clock differences) lists {feedEntries} publish{(feedEntries == 1 ? "" : "es")} (see feed): "
+                    + "a publish the last run downloaded already is not downloaded or reviewed again.";
+            report["next"] = (first ? "Run oml watch again whenever you want to see what changed since now."
+                : changed.Count == 0 ? "No module changed since the last run, so nothing was downloaded or reviewed." + feedLine
                 : newFindings.Count + broken.Count > 0 ? $"Read {Path.Combine(runFolder, "report.md")}; a module's own review is in {runFolder}; oml review <previous copy> <new copy> shows it whole, oml describe and oml inspect read the new copy under {modules}."
-                : $"Nothing new to fix. The full reports are in {runFolder}.";
+                : $"Nothing new to fix. The full reports are in {runFolder}.")
+                + (!first && changed.Count > 0 ? feedLine : "")
+                + (feedPartial ? " The change feed is partial or was not read (see feed.problems or warnings): oml studio changes --since <date> reads it again." : "");
             report["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+            // The saved report gets what the steps after state.json added (their warnings, files with where the copies are, next):
+            // the dashboard and a later reader see latest.json, not this output. The first write above stays if this one fails.
+            try
+            {
+                var whole = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                var wholeMarkdown = WatchMarkdown(report);
+                WriteAtomic(reportFile, whole);
+                WriteAtomic(Path.Combine(runFolder, "report.md"), wholeMarkdown);
+                WriteAtomic(Path.Combine(root, WatchLatest), whole);
+                WriteAtomic(Path.Combine(root, "latest.md"), wholeMarkdown);
+            }
+            catch (BridgeError e)
+            {
+                report["warnings"] = new JsonArray([.. ((Prop(report, "warnings") as JsonArray) ?? []).Select(w => w?.DeepClone()),
+                    JsonValue.Create($"The report files were written before the last steps and could not be written again ({e.Message}): the files, next and warnings here are not all in them.")!]);
+            }
             TerminalOutput.PrintNode(report);
             return pullCode != 0 || failures > 0 ? 1 : 0;
         }
@@ -276,6 +420,135 @@ static partial class StudioBridge
         { return (null, $"{path} could not be read ({e.Message}), so this run is a baseline again."); }
     }
 
+    static void WriteState(string path, string host, DateTime runAt, string reportFile, string? previousFolder) =>
+        WriteAtomic(path, new JsonObject { ["schema"] = 1, ["environment"] = host, ["lastRun"] = runAt.ToString("o"), ["report"] = reportFile, ["previous"] = previousFolder }
+            .ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+    static JsonObject? ReadStateObject(string path)
+    {
+        try { return File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    static bool SameFullPath(string a, string b)
+    {
+        try { return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    // Whether previous.next/ holds the copies the last report was made against: state.json names it as "previous" (the run could
+    // not move it), or previous/ is missing while state.json names previous/ (the move failed after previous/ was deleted, and
+    // state.json could not be rewritten) or does not say (an older oml's state.json).
+    static bool LastCopiesIn(string statePath, string staging, string previous)
+    {
+        if (ReadStateObject(statePath) is not { } state) return false;
+        if (state.ContainsKey("previous") && Text(state, "previous") is var named && !(named.Length > 0 && SameFullPath(named, previous)))
+            return named.Length > 0 && SameFullPath(named, staging);
+        return !Directory.Exists(previous);
+    }
+
+    // The copy a pending module is compared with, or null when there is none. A run that stopped after moving previous.next/ to
+    // previous/ (before it deleted pending.json) left paths under previous.next/ that are under previous/ now; an older oml kept
+    // its copies in previous/. A copy under previous/ is copied into previous.next/ first, since previous/ is replaced by
+    // previous.next/ at the end of this run.
+    static string? KeptCopy(string path, string staging, string previous)
+    {
+        if (path.Length == 0) return null;
+        var full = path;
+        if (!File.Exists(full) && UnderFolder(full, staging)) full = Path.Combine(previous, Path.GetRelativePath(staging, full));
+        if (!File.Exists(full)) return null;
+        if (!UnderFolder(full, previous)) return full;
+        var copy = Path.Combine(staging, Path.GetRelativePath(previous, full));
+        try
+        {
+            CreateFolder(Path.GetDirectoryName(copy)!);
+            File.Copy(full, copy, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new BridgeError($"The last run's copy {full} could not be copied to {copy} ({e.Message}). Close the program that holds a file there, then run oml watch again. Nothing was downloaded.");
+        }
+        return copy;
+    }
+
+    static bool UnderFolder(string path, string folder)
+    {
+        try
+        {
+            var rel = Path.GetRelativePath(Path.GetFullPath(folder), Path.GetFullPath(path));
+            return rel != "." && !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    // Finishes the move the last run could not make: previous.next/ becomes previous/, state.json and the last report's review
+    // files name previous/. A move that fails stops the run before anything is downloaded, the copies kept.
+    static List<string> FinishMove(string statePath, string staging, string previous)
+    {
+        try
+        {
+            if (Directory.Exists(previous)) Directory.Delete(previous, true);
+            Directory.Move(staging, previous);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new BridgeError($"The copies the last report was made against are in {staging}, and moving them to {previous} failed ({e.Message}). "
+                + $"Close the program that holds a file there (or move the folder to {previous} yourself), then run oml watch again. Nothing was downloaded.");
+        }
+        var notes = new List<string> { $"The last run could not move its copies to {previous}; this run moved them there from {staging} before downloading." };
+        if (ReadStateObject(statePath) is { } state)
+        {
+            state["previous"] = previous;
+            WriteAtomic(statePath, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            if (Text(state, "report") is { Length: > 0 } report) notes.AddRange(RepointReviews(Path.GetDirectoryName(report), staging, previous));
+        }
+        return notes;
+    }
+
+    // Each review file in a run's folder names the copy it was made against: oml review wrote previous.next/, the copies are in
+    // previous/ once moved. Rewritten so every path points at where the file is. What could not be rewritten is said.
+    static List<string> RepointReviews(string? folder, string from, string to)
+    {
+        var problems = new List<string>();
+        if (folder is null || !Directory.Exists(folder)) return problems;
+        foreach (var file in Directory.EnumerateFiles(folder, "*.review.json"))
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(file)) is not { } doc || !Repoint(doc, from, to)) continue;
+                WriteAtomic(file, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or BridgeError)
+            { problems.Add($"{file} still names copies under {from}, which are in {to} now: it could not be rewritten ({e.Message}). Read {from} as {to} in it."); }
+        }
+        return problems;
+    }
+
+    // Every string of a JSON tree that names a path under `from` names the same path under `to`; whether anything changed.
+    static bool Repoint(JsonNode node, string from, string to)
+    {
+        string? Moved(string s)
+        {
+            if (s.Equals(from, StringComparison.OrdinalIgnoreCase)) return to;
+            var r = s.Replace(from + '\\', to + '\\', StringComparison.OrdinalIgnoreCase).Replace(from.Replace('\\', '/') + '/', to.Replace('\\', '/') + '/', StringComparison.OrdinalIgnoreCase);
+            return r == s ? null : r;
+        }
+        var changed = false;
+        if (node is JsonObject o)
+        {
+            foreach (var key in o.Select(p => p.Key).ToList())
+                if (o[key] is JsonValue v && v.TryGetValue<string>(out var s)) { if (Moved(s) is { } t) { o[key] = t; changed = true; } }
+                else if (o[key] is { } child) changed |= Repoint(child, from, to);
+        }
+        else if (node is JsonArray a)
+        {
+            for (var i = 0; i < a.Count; i++)
+                if (a[i] is JsonValue v && v.TryGetValue<string>(out var s)) { if (Moved(s) is { } t) { a[i] = t; changed = true; } }
+                else if (a[i] is { } child) changed |= Repoint(child, from, to);
+        }
+        return changed;
+    }
+
     // What pull did, whole: what could not be downloaded or put in place, and what the environment no longer lists.
     static JsonObject PullSummary(JsonObject pull, string folder)
     {
@@ -316,7 +589,15 @@ static partial class StudioBridge
             return;
         }
         var file = Path.Combine(runFolder, Safe(name) + (beforeFile is null ? ".check.json" : ".review.json"));
-        WriteAtomic(file, answer.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // A review file names the two copies it compared (oml review does not print them), so oml review can be run again from it.
+        // The before copy is in previous.next/ now; RepointReviews makes it previous/ once the run moves it there.
+        var saved = answer;
+        if (beforeFile is not null)
+        {
+            saved = new JsonObject { ["before"] = beforeFile, ["after"] = afterFile };
+            foreach (var (key, value) in answer) if (key is not ("before" or "after")) saved[key] = value?.DeepClone();
+        }
+        WriteAtomic(file, saved.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         entry[beforeFile is null ? "check" : "review"] = file;
         entry["summary"] = Prop(answer, "summary")?.DeepClone();
         // oml check prints by rule: CheckShape gives each finding its title, detail and fix again (review's are whole).
@@ -331,23 +612,32 @@ static partial class StudioBridge
         entry["newFindings"] = findings.Count;
     }
 
+    // System Objects, which every environment has and the module list never shows: oml inspect names it "(System)" (as
+    // Core/ModuleReferences.cs and Core/SystemActions.cs read it), an older answer "System".
+    static bool IsSystemReference(string module) => module.Trim().Trim('(', ')').Trim().Equals("System", StringComparison.OrdinalIgnoreCase);
+
     // A reference to a module the environment does not have (a producer deleted or renamed): broken. One the copy it replaced
-    // did not have is marked new.
-    static void ReferencesOf(JsonObject entry, string? beforeFile, string afterFile, string name, Dictionary<string, JsonNode> known, JsonArray broken, ref int failures)
+    // did not have, and every one of a new module (no copy before), is marked new.
+    // A module pulled before whose copy from then is missing (copyMissing) is no new module: whether it had a reference is not known.
+    static void ReferencesOf(JsonObject entry, string? beforeFile, string afterFile, string name, Dictionary<string, JsonNode> known, JsonArray broken, ref int failures, bool copyMissing = false)
     {
         HashSet<string>? Missing(string file)
         {
             var (code, output, _) = CaptureCore(["inspect", file, "--only", "references"]);
             if (code >= 2 || ParseJson(output) is not JsonObject answer || Prop(answer, "references") is not JsonArray references) return null;
-            return references.OfType<JsonObject>().Select(r => Text(r, "module")).Where(m => m.Length > 0 && !m.Equals("System", StringComparison.OrdinalIgnoreCase)
+            return references.OfType<JsonObject>().Select(r => Text(r, "module")).Where(m => m.Length > 0 && !IsSystemReference(m)
                 && !m.Equals(name, StringComparison.OrdinalIgnoreCase) && !known.ContainsKey(m)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         var now = Missing(afterFile);
         if (now is null) { entry["referencesNotRead"] = "oml inspect could not read the references of this module."; failures++; return; }
         var then = beforeFile is null ? null : Missing(beforeFile);
+        var thenUnread = beforeFile is not null && then is null;   // the copy it replaced could not be read: whether a reference is new is unknown
         foreach (var producer in now.Order(StringComparer.OrdinalIgnoreCase))
             broken.Add(Row(("module", name), ("application", Text(entry, "application")), ("missingProducer", producer),
-                ("new", then is null || !then.Contains(producer) ? true : null), ("note", "The environment has no module of this name.")));
+                ("new", (beforeFile is null && !copyMissing) || (then is not null && !then.Contains(producer)) ? true : null),
+                ("note", thenUnread ? BrokenNote + " oml inspect could not read the copy this version replaced, so whether that copy had this reference too is not known."
+                    : copyMissing ? BrokenNote + " The module was pulled before, but the copy from then is missing, so whether it had this reference too is not known."
+                    : BrokenNote)));
     }
 
     // The modules that reference each changed module (references from their published versions, one bulk call of oml studio):
@@ -370,29 +660,49 @@ static partial class StudioBridge
         catch (BridgeError e) when (!e.NotRunning) { warnings.Add($"usedBy was not read: {e.Message}"); }
     }
 
-    // The report as Markdown, for people and for an agent that reads a file: everything in report.json, as lists.
+    // The report as Markdown, for people and for an agent that reads a file: every part of report.json, whole, as lists.
     static string WatchMarkdown(JsonObject report)
     {
         var sb = new StringBuilder();
         var run = Prop(report, "run");
         sb.AppendLine($"# Environment watch: {Text(run, "environment")}").AppendLine();
         sb.AppendLine($"Run at {Text(run, "at")}" + (Text(run, "previousRun") is { Length: > 0 } p ? $", since the run at {p}." : ".")).AppendLine();
+        var about = new List<string>();
+        if (Text(run, "user") is { Length: > 0 } user) about.Add($"signed in as {user}");
+        if (Text(run, "feedFrom") is { Length: > 0 } feedFrom) about.Add($"change feed from {feedFrom}");
+        if (Text(run, "omlVersion") is { Length: > 0 } omlVersion) about.Add($"oml {omlVersion}");
+        if (Text(run, "seconds") is { Length: > 0 } seconds) about.Add($"{seconds} s");
+        if (about.Count > 0) sb.AppendLine("Run: " + string.Join(", ", about) + ".").AppendLine();
         if (Text(report, "baseline") is { Length: > 0 } baseline) sb.AppendLine(baseline).AppendLine();
         sb.AppendLine("## Summary").AppendLine();
         foreach (var (key, value) in (Prop(report, "summary") as JsonObject) ?? []) sb.AppendLine($"- {key}: {value}");
         sb.AppendLine();
+        var newModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var noCopy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // pulled before, but the copy from then is missing
         if (Prop(report, "changed") is JsonArray { Count: > 0 } changed)
         {
             sb.AppendLine("## What changed").AppendLine().AppendLine("| Module | Application | Version | Change | By | At | New findings | Used by |").AppendLine("|---|---|---|---|---|---|---|---|");
             foreach (var c in changed.OfType<JsonObject>())
-                sb.AppendLine($"| {Cell(Text(c, "module"))} | {Cell(Text(c, "application"))} | {Text(c, "version")} | {Text(c, "change")} | {Cell(Text(c, "by"))} | {Cell(Text(c, "at"))} | {Text(c, "newFindings")} | {Cell(string.Join(", ", ((Prop(c, "usedBy") as JsonArray) ?? []).Select(u => Text(u, "name"))))} |");
+                sb.AppendLine($"| {Cell(Text(c, "module"))} | {Cell(Text(c, "application"))} | {Text(c, "version")} | {Text(c, "change")} | {Cell(Text(c, "by"))} | {Cell(Text(c, "at"))} | {Text(c, "newFindings")} | "
+                    + $"{Cell(string.Join(", ", ((Prop(c, "usedBy") as JsonArray) ?? []).Select(u => Text(u, "name") + (Text(u, "application") is { Length: > 0 } a ? $" ({a})" : ""))))} |");
             sb.AppendLine();
-            foreach (var c in changed.OfType<JsonObject>().Where(c => Text(c, "error").Length > 0))
-                sb.AppendLine($"- {Text(c, "module")} was not analysed: {Text(c, "error")}");
-            foreach (var c in changed.OfType<JsonObject>().Where(c => Prop(c, "risks") is JsonArray { Count: > 0 }))
+            foreach (var c in changed.OfType<JsonObject>())
             {
-                sb.AppendLine($"### Risks in {Text(c, "module")}").AppendLine();
-                foreach (var r in ((JsonArray)Prop(c, "risks")!).OfType<JsonObject>()) sb.AppendLine($"- {Text(r, "title")}{(Text(r, "element").Length > 0 ? " (" + Text(r, "element") + ")" : "")}: {Text(r, "detail")}");
+                if (Text(c, "change") == "new") (Text(c, "copyBefore") == "missing" ? noCopy : newModules).Add(Text(c, "module"));
+                sb.AppendLine($"### {Text(c, "module")}").AppendLine();
+                if (Text(c, "review") is { Length: > 0 } review) sb.AppendLine($"- Review against the copy it replaced: {review}");
+                if (Text(c, "check") is { Length: > 0 } check)
+                    sb.AppendLine(noCopy.Contains(Text(c, "module")) ? $"- Check (pulled before, but the copy from then is missing, so nothing to compare with): {check}" : $"- Check (a new module): {check}");
+                if (Prop(c, "summary") is { } s) sb.AppendLine($"- Summary: {s.ToJsonString()}");
+                if (Text(c, "error") is { Length: > 0 } error) sb.AppendLine($"- Not analysed: {error}");
+                if (Text(c, "referencesNotRead") is { Length: > 0 } notRead) sb.AppendLine($"- References not checked: {notRead}");
+                foreach (var r in ((Prop(c, "risks") as JsonArray) ?? []).OfType<JsonObject>())
+                {
+                    var rule = Text(r, "rule") is { Length: > 0 } ruleId ? $"[{ruleId}] " : "";
+                    var title = Text(r, "title") is { Length: > 0 } t ? t : Text(r, "element");
+                    var detail = Text(r, "text") is { Length: > 0 } text ? text : Text(r, "detail");
+                    sb.AppendLine($"- {(Text(r, "info") == "true" ? "To look at" : "Risk")}: {rule}{title}{(Text(r, "title").Length > 0 && Text(r, "element").Length > 0 ? " (" + Text(r, "element") + ")" : "")}: {detail}");
+                }
                 sb.AppendLine();
             }
         }
@@ -400,31 +710,85 @@ static partial class StudioBridge
         {
             sb.AppendLine("## New findings").AppendLine();
             foreach (var f in findings.OfType<JsonObject>())
-                sb.AppendLine($"- [{Text(f, "severity")}] {Text(f, "module")}: {Text(f, "title")}{(Text(f, "element").Length > 0 ? " (" + Text(f, "element") + ")" : "")}. {Text(f, "fix")}");
+                sb.AppendLine($"- [{Text(f, "severity")}] {Text(f, "module")}{(Text(f, "application").Length > 0 ? " (" + Text(f, "application") + ")" : "")}, {Text(f, "rule")}: {Text(f, "title")}"
+                    + $"{(Text(f, "element").Length > 0 ? " (" + Text(f, "element") + ")" : "")}.{(Text(f, "detail").Length > 0 ? " " + Text(f, "detail") : "")}{(Text(f, "fix").Length > 0 ? " Fix: " + Text(f, "fix") : "")}");
             sb.AppendLine();
         }
         if (Prop(report, "brokenReferences") is JsonArray { Count: > 0 } broken)
         {
             sb.AppendLine("## Broken references").AppendLine();
             foreach (var b in broken.OfType<JsonObject>())
-                sb.AppendLine($"- {Text(b, "module")} references {Text(b, "missingProducer")}, which the environment does not have{(Text(b, "new") == "true" ? " (new since the copy it replaced)" : "")}.");
+            {
+                // A module whose copy from before is missing: its note says whether it had the reference is not known.
+                var since = newModules.Contains(Text(b, "module")) ? " (the module itself is new since the last run)"
+                    : Text(b, "new") == "true" ? " (new since the copy it replaced)"
+                    : Text(b, "note") == BrokenNote ? " (the copy it replaced had it too)" : "";
+                sb.AppendLine($"- {Text(b, "module")}{(Text(b, "application").Length > 0 ? " (" + Text(b, "application") + ")" : "")} references {Text(b, "missingProducer")}{since}. {Text(b, "note")}");
+            }
             sb.AppendLine();
         }
         if (Prop(report, "feed") is JsonObject feed)
         {
             sb.AppendLine($"## Change feed since {Text(feed, "since")}").AppendLine();
             if (Text(feed, "source") is { Length: > 0 } source) sb.AppendLine($"Source: {source}.").AppendLine();
+            if (Prop(feed, "problems") is JsonArray { Count: > 0 } problems)
+            {
+                sb.AppendLine("What the server did not answer (so the feed may be partial):").AppendLine();
+                foreach (var x in problems) sb.AppendLine($"- {Fields(x)}");
+                sb.AppendLine();
+            }
+            sb.AppendLine($"{Text(feed, "total")} entries{(Text(feed, "returned") is { Length: > 0 } returned && returned != Text(feed, "total") ? $", {returned} listed" : "")}.{(Text(feed, "note") is { Length: > 0 } note ? " " + note : "")}"
+                + $"{(Text(feed, "applicationNote") is { Length: > 0 } placed ? " " + placed : "")}{(Text(feed, "applicationsNote") is { Length: > 0 } narrowed ? " " + narrowed : "")}").AppendLine();
             foreach (var x in ((Prop(feed, "changes") as JsonArray) ?? []).OfType<JsonObject>())
-                sb.AppendLine($"- {Text(x, "at")} {Text(x, "module")} v{Text(x, "version")} ({Text(x, "application")}) by {Text(x, "by")}{(Text(x, "comment").Length > 0 ? ": " + Text(x, "comment") : "")}");
+                sb.AppendLine($"- {Text(x, "at")} {Text(x, "module")} v{Text(x, "version")} ({(Text(x, "application") is { Length: > 0 } feedApp ? feedApp : "application not known")}) by {Text(x, "by")}{(Text(x, "byName").Length > 0 ? " (" + Text(x, "byName") + ")" : "")}{(Text(x, "comment").Length > 0 ? ": " + Text(x, "comment") : "")}");
+            sb.AppendLine();
+            if (Prop(feed, "operations") is JsonArray { Count: > 0 } operations)
+            {
+                sb.AppendLine("Developer operations Service Studio reports since then:").AppendLine();
+                foreach (var x in operations) sb.AppendLine($"- {Fields(x)}");
+                sb.AppendLine();
+            }
+        }
+        if (Prop(report, "pull") is JsonObject pull)
+        {
+            sb.AppendLine("## Download").AppendLine();
+            foreach (var (key, value) in pull)
+            {
+                if (value is JsonArray list)
+                {
+                    sb.AppendLine($"- {key}:");
+                    foreach (var x in list) sb.AppendLine($"  - {Fields(x)}");
+                }
+                else sb.AppendLine($"- {key}: {Fields(value)}");
+            }
             sb.AppendLine();
         }
         if (Prop(report, "warnings") is JsonArray { Count: > 0 } warnings)
         {
             sb.AppendLine("## Warnings").AppendLine();
             foreach (var w in warnings) sb.AppendLine($"- {w}");
+            sb.AppendLine();
         }
+        if (Prop(report, "files") is JsonObject files)
+        {
+            sb.AppendLine("## Files").AppendLine();
+            foreach (var (key, value) in files) sb.AppendLine($"- {key}: {Fields(value)}");
+            sb.AppendLine();
+        }
+        if (Text(report, "next") is { Length: > 0 } next) sb.AppendLine("## Next").AppendLine().AppendLine(next);
         return sb.ToString();
     }
+
+    const string BrokenNote = "The environment has no module of this name.";
+
+    // One row of a report list as text, every field of it: an object as "key: value; ...", a value as it is.
+    static string Fields(JsonNode? node) => node switch
+    {
+        JsonObject o => string.Join("; ", o.Select(p => $"{p.Key}: {(p.Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : p.Value?.ToJsonString() ?? "null")}")),
+        JsonValue v when v.TryGetValue<string>(out var s) => s,
+        null => "null",
+        _ => node!.ToJsonString(),
+    };
 
     static string Cell(string text) => text.Replace("|", "\\|").Replace("\r", " ").Replace("\n", " ");
 }

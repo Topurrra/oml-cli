@@ -56,7 +56,8 @@ internal static class CommandTable
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part inside Service
         // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service
         // Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close) talk to that server (Core).
-        new("studio", (_, f) => StudioBridge.Run(Rest(f)), f => (f.Length == 1 || StudioBridge.Verbs.Contains(f[1])) && !f.Contains("--help") && !f.Contains("-h"), Mcp: "read"),
+        // An unknown verb goes to StudioBridge too, so its error is oml studio's (JSON under --json), not Core's plain usage.
+        new("studio", (_, f) => StudioBridge.Run(Rest(f)), f => (f.Length == 1 || StudioBridge.Verbs.Contains(f[1]) || !StudioBridge.CoreVerbs.Contains(f[1]) && !f[1].StartsWith('-')) && !f.Contains("--help") && !f.Contains("-h"), Mcp: "read"),
         // oml watch: what changed in the environment since the last run, through oml studio (pull's gate: commands.studio); it writes files under .oml/watch only.
         new("watch", (_, f) => StudioBridge.Watch(Rest(f)), NoTimings: true, Mcp: "write"),
         // The launcher only prints image's help and refuses --timings; Core converts the image.

@@ -167,10 +167,7 @@ internal static partial class Studio
         var matches = PublicElementsNamed(connection, element, producer, kind, refresh);
         if (matches.Count == 0)
         {
-            throw new BridgeException($"No module exposes a public element named {element}"
-                + (kind != null ? $" of kind {kind}" : string.Empty) + (producer != null ? $" in {producer}" : string.Empty)
-                + ". searchPublicElements finds names that are close."
-                + (part == null ? " For a static record, an attribute or an entity action, name its entity as element and the record, attribute or action as part." : string.Empty));
+            throw NoPublicElement(element, producer, kind, part);
         }
 
         if (matches.Count > 1)
@@ -279,6 +276,20 @@ internal static partial class Studio
         var search = StartUsageSearch(connection, usage!, match, readFrom, consumers, elementKey!, partTarget, producerId, modules, request);
         return Collect(search, Math.Max(5, CallBudgetSeconds - (int)(DateTime.UtcNow - started).TotalSeconds), limit);
     }
+
+    /// <summary>
+    /// No public element by that name. A static record, attribute or entity action is no public element of its own, so the
+    /// step names its entity, in the words of each caller: oml studio uses and consumers take a top-level element only,
+    /// getElementConsumers takes the entity as element and the record, attribute or action as part.
+    /// </summary>
+    private static BridgeException NoPublicElement(string element, string? producer, string? kind, string? part) =>
+        new($"No module exposes a public element named {element}"
+            + (kind != null ? $" of kind {kind}" : string.Empty) + (producer != null ? $" in {producer}" : string.Empty)
+            + ". searchPublicElements (oml studio search) finds names that are close."
+            + (part == null
+                ? " A static record, an attribute or an entity action is not a public element of its own: ask about its entity (oml studio uses and "
+                    + "consumers take the entity's name; getElementConsumers takes the entity as element and the record, attribute or action as part)."
+                : string.Empty));
 
     /// <summary>
     /// The part of the element named part, among those Find Usages in all Modules goes down to: an

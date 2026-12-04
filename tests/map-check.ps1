@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'map'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_STUDIO_HOME', 'OML_SERVER_USER_VARIABLES') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "map: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
@@ -56,7 +56,13 @@ try {
     Require (@($u.calledBy).Count -eq 1 -and $u.calledBy[0].flow -eq 'CrmCore/CheckVip' -and $u.calledBy[0].node -eq 'VipCheck' -and $u.calledBy[0].use -like 'function*VipCheck*') "uses of a function in an expression: $($u | ConvertTo-Json -Compress -Depth 6)"
     Require (@(Json map uses GetClientInfo).calledBy[0].PSObject.Properties.Name -notcontains 'use') 'a call node has no use field'
     # CrmCore.SyncNow is public and called by nothing: the $actions.SyncNow calls run the screens' own SyncNow actions.
+    # CrmCore.Badge is used only in a screen expression, so it is not unused either.
     Require ((@($br.notice.unusedPublic) -join ',') -eq 'CrmCore.SyncNow,CrmIS.NeverUsed' -and @($br.entryPoints.publicActions) -contains 'CrmIS.IsVip <- 1 call(s) from CrmCore') "brief unusedPublic and publicActions count function uses: $($br.notice | ConvertTo-Json -Compress -Depth 4) | $($br.entryPoints.publicActions -join ' | ')"
+    # A public client function used only outside the flows, in its own module's screen (CustomerSync's Expression widget:
+    # Badge(ClientId)): uses names the screen, impact reaches it (schema 4 recorded no use, so uses called it unused).
+    $u = Json map uses CrmCore.Badge
+    Require (@($u.calledBy | Where-Object { $_.flow -eq 'CrmCore/MainFlow/CustomerSync' -and $_.use -like 'expression:*CustomerSync*outside any flow' }).Count -eq 1) "uses of a function in a screen expression: $($u | ConvertTo-Json -Compress -Depth 6)"
+    Require (@((Json map impact CrmCore.Badge).affected | ForEach-Object flow) -contains 'CrmCore/MainFlow/CustomerSync') 'impact of a function used in a screen expression'
     $u = Json map uses SyncNow
     Require (@($u.calledBy | Where-Object { $_.flow -eq 'CrmCore/MainFlow/CustomerSync/Refresh' -and $_.node -eq 'Go' -and $_.use -like 'javascript*$actions.SyncNow*' }).Count -eq 1) "uses of a screen action through `$actions: $($u | ConvertTo-Json -Compress -Depth 6)"
     Require (@((Json map uses CrmCore.Notify).calledBy | ForEach-Object flow) -contains 'CrmCore/MainFlow/CustomerSync/Refresh') 'uses of a module client action through $actions["Notify"]'
@@ -81,7 +87,7 @@ try {
     Require (@((Json map uses CrmCore.Notify).calledBy | ForEach-Object flow) -contains 'CrmCore/MainFlow/CustomerList/Kick') 'a /* in a string opens no comment'
     $g = Json flow (Join-Path $in 'CrmCore.oml') MainFlow/CustomerList/Kick
     Require (($g.nodes | Where-Object id -eq 'K').detail -eq 'javascript: uses $actions.SyncNow, $actions.Ghost, $actions.Notify, $actions.Total') "flow detail follows the platform's check: $($g | ConvertTo-Json -Compress -Depth 6)"
-    Write-Host 'ok   map: functions in expressions and JavaScript $actions are calls (uses, brief, impact); oml flow names the $actions'
+    Write-Host 'ok   map: functions in expressions (flows and screens) and JavaScript $actions are calls (uses, brief, impact); oml flow names the $actions'
 
     # 3. Data lineage: the API output saved in the entity, through the wrapper; the entity feeds the next API.
     $d = Json map data Customer
@@ -176,6 +182,11 @@ try {
     Require ((Json map uses IsVip).stale -like '*1 input file(s) were read by an older oml*Run: oml map build crm') 'a schema 3 map is called stale'
     $b = Json map build crm
     Require ($b.read -eq 1 -and $b.reused -eq 1 -and -not (Json map overview).stale) "rebuild after schema 3: $($b | ConvertTo-Json -Compress)"
+    # Schema 4 (no uses outside the flows): called stale, and the rebuild reads it again.
+    $doc = Get-Content $cached.FullName -Raw | ConvertFrom-Json; $doc.schema = '4'; $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $cached.FullName
+    Require ((Json map uses IsVip).stale -like '*1 input file(s) were read by an older oml*uses outside the flows*Run: oml map build crm') 'a schema 4 map is called stale'
+    $b = Json map build crm
+    Require ($b.read -eq 1 -and $b.reused -eq 1 -and -not (Json map overview).stale) "rebuild after schema 4: $($b | ConvertTo-Json -Compress)"
     (Get-Item (Join-Path $in 'CrmCore.oml')).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(1)
     Require ((Json map overview).stale -like '*1 input file(s) changed*') 'stale after a change'
     # Only the write time changed (same bytes: a folder made again, a copy): the rebuild reuses the file and takes its
@@ -233,7 +244,7 @@ try {
   function Doc($file, $module, $layer, $kind, $fact) {
     Set-Content $file 'not a module' -NoNewline
     $fi = Get-Item $file
-    @{ schema = '4'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
+    @{ schema = '5'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
        modules = @(@{ name = $module; application = 'Shop App'; external = $false; layer = $layer; kind = $kind; counts = @{ entities = @($fact.entities).Count } })
        facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path $env:OML_MAPS "shop\sources\$module.json")
   }
@@ -242,13 +253,19 @@ try {
     entities = @(@{ name = 'Order' }, @{ name = 'Product' }, @{ name = 'AuditLog' }, @{ name = 'Country'; static = $true })
     restExposed = @(@{ name = 'orders'; methods = @(@{ name = 'Get'; verb = 'GET'; url = '/orders/{Id}' }) })
     timers = @(@{ name = 'Nightly'; action = 'SaveOrder'; schedule = 'daily' })
+    # The model could not give who uses Quiet (usesUnread): oml studio uses calls the map half notCovered for it.
+    usesUnread = @('Shop.Quiet')
     flows = @(
       (Flow 'orders/Get' 'RestServiceAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
       (Flow 'ListOrders' 'ServerAction' @() @(@{ node = 'Q'; entities = @('Order', 'Product', 'Country') }) $true),
       (Flow 'SaveOrder' 'ServerAction' @(@{ type = 'entity'; node = 'C'; module = 'Shop'; target = 'CreateOrder'; entity = 'Order'; op = 'create' }, @{ type = 'action'; node = 'N'; module = 'Shop'; target = 'LogIt' })),
       (Flow 'LogIt' 'ServerAction' @(@{ type = 'entity'; node = 'C'; module = 'Shop'; target = 'CreateAuditLog'; entity = 'AuditLog'; op = 'create' })),
       (Flow 'Notify' 'ServerAction' @(@{ type = 'action'; node = 'N'; module = 'Shop'; target = 'LogIt' }) @() $true)) }
-  Doc (Join-Path $bw 'Web.oml') 'Web' 'EndUser' 'Reactive' @{ name = 'Web'; application = 'Shop App'; entities = @(); structures = @(); restExposed = @(); processes = @(); timers = @()
+  # Web's timer runs Shop's Idle2 (a referenced action, actionModule Shop): a use of Idle2 outside Shop.
+  Doc (Join-Path $bw 'Web.oml') 'Web' 'EndUser' 'Reactive' @{ name = 'Web'; application = 'Shop App'; entities = @(); structures = @(); restExposed = @(); processes = @()
+    timers = @(@{ name = 'WebNightly'; action = 'Idle2'; actionModule = 'Shop'; schedule = 'daily' })
+    # The Home screen names Shop's Hook in a property (otherUses, type reference): a use outside the flows.
+    otherUses = @(@{ path = 'MainFlow/Home'; kind = 'Screen'; calls = @(@{ node = 'OnReady'; type = 'reference'; module = 'Shop'; target = 'Hook' }) })
     restConsumed = @(@{ name = 'Pay'; baseUrl = 'https://pay.example'; methods = @(@{ name = 'Charge'; verb = 'POST'; url = '/charge' }) })
     flows = @(
       (Flow 'MainFlow/Home/OnClick' 'ClientAction' @(@{ type = 'action'; node = 'L'; module = 'Shop'; target = 'ListOrders' })),
@@ -278,7 +295,7 @@ try {
     Require ((@($b.notice.neverWritten) -join ',') -eq 'Shop.Product' -and (@($b.notice.neverRead) -join ',') -eq 'Shop.AuditLog' -and @($b.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web') "brief notice: $show"
     Require (@($b.consumedApis) -contains 'Web.Pay.Charge POST /charge <- Web/MainFlow/Home/Pay') "brief consumed APIs: $show"
     Require (@($b.next) -contains 'oml flow Shop.oml orders/Get' -and @($b.next) -contains 'oml flow Shop.oml SaveOrder' -and @($b.next) -contains 'oml check --in .' -and @($b.next).Count -le 8) "brief next: $show"
-    Require (@($b.data.PSObject.Properties).Count -eq 64 -and @($b.notice.neitherReadNorWritten).Count -ge 60 -and @($b.entryPoints.timers).Count -eq 31 -and -not $b.cut -and $show -notmatch ' more' -and $show -notmatch 'not shown') "brief returns every entity and timer: $($b.data.PSObject.Properties.Count) entities, $(@($b.entryPoints.timers).Count) timers"
+    Require (@($b.data.PSObject.Properties).Count -eq 64 -and @($b.notice.neitherReadNorWritten).Count -ge 60 -and @($b.entryPoints.timers).Count -eq 32 -and -not $b.cut -and $show -notmatch ' more' -and $show -notmatch 'not shown') "brief returns every entity and timer: $($b.data.PSObject.Properties.Count) entities, $(@($b.entryPoints.timers).Count) timers"
     $w = Json map brief --module web --project shop
     Require ($LASTEXITCODE -eq 0 -and @($w.applications[0].modules).Count -eq 1 -and -not $w.entryPoints.restExposed -and -not $w.data.'Shop.Order' -and @($w.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web' -and @($w.next) -contains 'oml check Web.oml') "brief --module: $($w | ConvertTo-Json -Compress -Depth 8)"
     $x = Json map brief --module Nope --project shop
@@ -296,6 +313,41 @@ try {
     Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a screen action by its path: $($i | ConvertTo-Json -Compress -Depth 6)"
     $i = Json map impact Web.Load --project shop
     Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a name only a screen action has: $($i | ConvertTo-Json -Compress -Depth 6)"
+    # oml studio uses, map half alone (no Service Studio): an action whose referers the model could not give is notCovered,
+    # never answered; a timer in another module that runs a referenced action is a use (only the producer's timers counted).
+    $env:OML_SERVER_USER_VARIABLES = '0'
+    $env:OML_STUDIO_HOME = Join-Path $Tmp 'no-studio'; New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
+    $s = Json studio uses Shop.Quiet --kind ServerAction --project shop
+    $e = $s.elements[0]
+    Require ($LASTEXITCODE -eq 1 -and $e.map -eq 'notCovered' -and $e.mapNote -match 'could not read who uses Quiet in Shop' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete) "uses of an action whose uses were not read: $($s | ConvertTo-Json -Compress -Depth 8)"
+    $s = Json studio uses Shop.Idle2 --kind ServerAction --project shop
+    $e = $s.elements[0]
+    Require ($e.verdict -eq 'inUse' -and @(($e.usedIn | Where-Object module -eq 'Web').flows) -contains 'timer WebNightly (runs it)') "a timer of another module runs the action: $($s | ConvertTo-Json -Compress -Depth 8)"
+    # A real timer that runs an action: the timer facts hold it (startedBy) and the timer is no use outside the flows as well. A
+    # referer under a timer is left out only when that timer's Action is this action (compared on the model; an Action that
+    # cannot be read, or another one, keeps the referer as an outside "reference" so a use is never lost).
+    $tmIn = Join-Path $Tmp 'tm-in'; New-Item -ItemType Directory -Force $tmIn | Out-Null
+    $tmSpec = Join-Path $Tmp 'tm.json'
+    Set-Content -LiteralPath $tmSpec -Value '{ "serverActions": [{ "name": "Sweep", "outputs": [{ "name": "Done", "type": "Boolean" }], "flow": [{ "kind": "assign", "name": "Mark", "assign": { "Done": "True" } }] }], "timers": [{ "name": "Nightly", "action": "Sweep", "schedule": "WhenPublished" }] }'
+    & $Oml new (Join-Path $Tmp 'tm-blank.oml') --name TimerHost --kind CrossDevice | Out-Null
+    $r = Json apply (Join-Path $Tmp 'tm-blank.oml') $tmSpec (Join-Path $tmIn 'TimerHost.oml')
+    Require $r.saved "fixture TimerHost: $($r | ConvertTo-Json -Compress -Depth 5)"
+    $tmWork = Join-Path $Tmp 'tm-project'; New-Item -ItemType Directory -Force $tmWork | Out-Null
+    Push-Location $tmWork
+    try {
+      $b = Json map build tm --in $tmIn
+      Require ($LASTEXITCODE -eq 0 -and $b.read -eq 1) "map build of the timer module: $($b | ConvertTo-Json -Compress)"
+      # map uses lists flows only: the timer is no caller there, and no use outside the flows either.
+      $u = Json map uses TimerHost.Sweep
+      Require (@($u.calledBy).Count -eq 0) "a timer's action, map uses: no caller, no outside use: $($u | ConvertTo-Json -Compress -Depth 6)"
+      # oml studio uses (map half, no Service Studio) counts the timer once, as the timer that runs it, never also as a reference.
+      $s = Json studio uses TimerHost.Sweep --kind ServerAction --project tm
+      $e = $s.elements[0]
+      Require ($e.map -eq 'answered' -and @($e.usedIn).Count -eq 1 -and $e.usedIn[0].calls -eq 1 -and @($e.usedIn[0].flows).Count -eq 1 -and $e.usedIn[0].flows[0] -eq 'timer Nightly (runs it)') "a timer's action, studio uses: the timer once, no outside use: $($s | ConvertTo-Json -Compress -Depth 8)"
+    } finally { Pop-Location }
+    # A property that names an action (otherUses, type reference) is marked outside: oml studio uses counts only those as outside the flows.
+    $u = Json map uses Shop.Hook --project shop
+    Require (@($u.calledBy | Where-Object { $_.flow -eq 'Web/MainFlow/Home' -and $_.outside -eq $true -and $_.use -eq 'reference: Web/MainFlow/Home names it (OnReady)' }).Count -eq 1) "uses of an action a property names: $($u | ConvertTo-Json -Compress -Depth 6)"
     # map api on an EXPOSED method answers with the module, the flow that implements it and what it calls.
     $a = Json map api orders --project shop
     Require ($LASTEXITCODE -eq 1 -and $a.error -like "'orders' is a REST API exposed by Shop*orders.Get*") "api exposed API name: $($a | ConvertTo-Json -Compress)"

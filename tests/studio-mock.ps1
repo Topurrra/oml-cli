@@ -11,10 +11,258 @@
 # $Scenario 'traps' (studio-traps-check.ps1) adds: on $Port a reference row named Orders with version 0 before the open
 # Orders; on both ports an open module Locked whose omlPublish answers "blocked", and a first runQuery of Orders that
 # fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads).
+# $Scenario 'addin' (studio-check.ps1, part 5) is instead oml's own part inside Service Studio (studio/, oml studio start) on
+# $Port alone, with the answers the live check of Service Studio 11.55.99 got: Bearer mock-addin-token; Independent Modules
+# (Oml222Theme, Oml222Flows), OutSystems UI, Users and an extension BinaryData (Kind Extension, a default ESpaceKind);
+# getApplicationApi of Users (GetApplicationUrl empty, so the address is the front-office module's) with Exposes, ConsumedBy and
+# Consumes failed (null, under Problems), of OutSystems UI with no front-office module (UrlNote), who uses it (ConsumedBy) and
+# what it uses (Consumes, a system application); listChanges with DeveloperOperations not implemented and commits without ApplicationName
+# (as ListCommits answers), one of a module the list no longer has; getTrueChange of the open Oml222Flows (one element key
+# found, the others missing), of any other module not open (for a module named Busy, another failure; a tabId with the
+# add-on's listOpenModules words); getFlowLayout of Oml222Flows (two flows, a comment with line breaks). getApplicationApi of
+# Extensions Lib answers as the add-on before the api fix (Consumes listed the users, no ConsumedBy or ConsumesSource);
+# listChanges since 2001 answers as the add-on whose module list could not be read (ApplicationsNote, rows without an
+# application), and the listModules call after it fails too.
 # $OpenedFile (studio-check's batch publish): on $Port + 1 every module name in that file (one per line, written by the
 # test's fake launcher) is an open module, so a file oml opened in the "Service Studio" shows up as open and publishes.
 param([int]$Port, [string]$ReadyFile, [string]$ProblemFile, [string]$CallLog, [string]$Scenario = '', [string]$OpenedFile = '')
 $ErrorActionPreference = 'Stop'
+
+if ($Scenario -eq 'addin') {
+    $listener = [System.Net.HttpListener]::new()
+    $listener.Prefixes.Add("http://127.0.0.1:$Port/")
+    $listener.Start()
+    $envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.example.com'; User = 'dev@example.com' }
+    # Key: the module key (a GUID, as listModules gives it with details); an element key starts with it in base64 (16 bytes,
+    # '/' as '_', no padding): Oml222Flows' is Dh88a0otXEuOfwobLD1OXw, Oml222Theme's TD0uH2pbeEmGlaSzwtHg+Q.
+    $mods = @(
+        [ordered]@{ Name = 'Oml222Theme'; App = 'Independent Modules'; Kind = 'Espace'; Key = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9' },
+        [ordered]@{ Name = 'Oml222Flows'; App = 'Independent Modules'; Kind = 'Espace'; Key = '6b3c1f0e-2d4a-4b5c-8e7f-0a1b2c3d4e5f' },
+        # OML: a short name inside the misspelling oml222thme (the live environment has one): the closest names rank it after Oml222Theme.
+        [ordered]@{ Name = 'OML'; App = 'Independent Modules'; Kind = 'Espace'; Key = '2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d' },
+        [ordered]@{ Name = 'OutSystemsUI'; App = 'OutSystems UI'; Kind = 'Espace'; Key = '0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f' },
+        [ordered]@{ Name = 'Users'; App = 'Users'; Kind = 'Espace'; Key = '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d' },
+        [ordered]@{ Name = 'BinaryData'; App = 'Extensions Lib'; Kind = 'Extension'; Key = '9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4' })
+    $elements = @(
+        [ordered]@{ Name = 'GetName'; Kind = 'Action'; Producer = 'Oml222Theme'; Description = '' },
+        [ordered]@{ Name = 'Customer'; Kind = 'Entity'; Producer = 'Oml222Flows'; Description = '' })
+    # The tools and the arguments each takes (an argument outside them is a bad call).
+    $tools = [ordered]@{
+        status = @(); listApplications = @('filter', 'limit', 'refresh'); listModules = @('filter', 'application', 'details', 'limit', 'refresh')
+        getModuleVersions = @('module', 'limit', 'refresh'); getConsumers = @('module', 'limit', 'refresh'); searchPublicElements = @('text', 'kind', 'producer', 'limit', 'refresh')
+        getApplicationDependencies = @('application', 'refresh'); getApplicationApi = @('application', 'refresh'); listChanges = @('since', 'limit', 'refresh')
+        getTrueChange = @('module', 'keys', 'cachedOnly'); getFlowLayout = @('module', 'flows')
+    }
+    # Oml222Flows is open (check and layout answer for it): the one element key its copy has, and its flows. A tabId is refused
+    # with the add-on's own words (studio/src/Studio.cs NotOpen), which name its MCP tool listOpenModules.
+    $flowsKeys = @('Dh88a0otXEuOfwobLD1OXw*FlowA')
+    $tabIdText = " A tabId stops matching once its tab closes or holds another module: Service Studio's listOpenModules gives the current ones."
+    function Wrap($result) { [ordered]@{ Environment = $envInfo; Result = $result } }
+    function Page($items, $limit) {
+        $all = @($items | Where-Object { $null -ne $_ })
+        $some = @($all | Select-Object -First $(if ($limit) { [int]$limit } else { $all.Count }))
+        [ordered]@{ Total = $all.Count; Returned = $some.Count; Items = $some; CacheAgeSeconds = 0 }
+    }
+    function Fail-Tool([string]$text) { throw [System.ArgumentException]::new($text) }
+    function Find-Module($name) { $mods | Where-Object { $_.Name -eq $name } | Select-Object -First 1 }
+    function Answer($name, $a) {
+        switch ($name) {
+            'status' {
+                $conn = @([ordered]@{ Module = $null; Host = $envInfo.Host; DisplayName = $envInfo.DisplayName; User = $envInfo.User; Ready = $true })
+                return [ordered]@{ OmlStudio = '999.0.0'; ServiceStudio = '11.55.99.65464'; Port = $Port; Connections = $conn; Capabilities = [ordered]@{}; Tabs = @() }
+            }
+            'listApplications' {
+                $apps = @($mods | ForEach-Object { $_.App } | Sort-Object -Unique)
+                if ($a.filter) { $apps = @($apps | Where-Object { $_ -like "*$($a.filter)*" }) }
+                return Wrap (Page @($apps | ForEach-Object { $app = $_; [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; Key = "app-$app"; Modules = @($mods | Where-Object { $_.App -eq $app } | ForEach-Object { $_.Name }) } }) $a.limit)
+            }
+            'listModules' {
+                # Names and applications match in any case (PowerShell's -eq and -like), as the add-on's do. A look-up of
+                # Unlisted fails (a module list that cannot be read): consumers must not take its empty list for "unused".
+                if ($a.filter -eq 'Unlisted') { Fail-Tool 'The module list could not be read right now.' }
+                if ($script:failModulesOnce) { $script:failModulesOnce = $false; Fail-Tool 'The module list could not be read right now.' }
+                $list = @($mods)
+                if ($a.application) { $list = @($list | Where-Object { $_.App -eq $a.application }) }
+                if ($a.filter) { $list = @($list | Where-Object { $_.Name -like "*$($a.filter)*" }) }
+                return Wrap (Page @($list | ForEach-Object { $row = [ordered]@{ Name = $_.Name; Kind = $_.Kind; ESpaceKind = 'WebResponsive'; ApplicationName = $_.App; Version = 3; IsActive = $true
+                    UploaderUsername = 'dev@example.com'; UploadDate = '2026-11-30T10:00:00' }
+                    if ($a.details) { $row.Key = $_.Key }
+                    $row }) $a.limit)
+            }
+            'getModuleVersions' {
+                $m = Find-Module $a.module
+                if (-not $m) { Fail-Tool "No module named $($a.module)." }
+                $versions = @(3, 2, 1 | ForEach-Object { [ordered]@{ Version = $_; Published = ($_ -eq 3); UploaderUsername = 'dev@example.com'; UploadDate = '2026-11-30T10:00:00'; CommitMessage = "v$_" } })
+                return Wrap ([ordered]@{ Module = $m.Name; PublishedVersion = 3; Versions = (Page $versions $a.limit) })
+            }
+            'getConsumers' {
+                if ($a.module -eq 'Unlisted') { return Wrap (Page @() $a.limit) }
+                $m = Find-Module $a.module
+                if (-not $m) { Fail-Tool "No module named $($a.module)." }
+                $rows = @()
+                if ($m.Name -eq 'Oml222Theme') { $rows = @([ordered]@{ Name = 'Oml222Flows'; Application = 'Independent Modules'; Key = 'k-flows' }) }
+                return Wrap (Page $rows $a.limit)
+            }
+            'searchPublicElements' {
+                $hits = @($elements | Where-Object { (-not $a.text -or $_.Name -like "*$($a.text)*") -and (-not $a.kind -or $_.Kind -eq $a.kind) -and (-not $a.producer -or $_.Producer -eq $a.producer) })
+                return Wrap (Page $hits $a.limit)
+            }
+            'getApplicationDependencies' {
+                if (-not ($mods | Where-Object { $_.App -eq $a.application })) { Fail-Tool "No application named $($a.application)." }
+                # As the live server: the system application Users, which Oml222Theme references, is not in the list.
+                return Wrap @([ordered]@{ Name = 'OutSystems UI'; ApplicationKind = 'CrossDevice'; Key = 'app-oui' }, [ordered]@{ Name = 'OutSystems Charts'; ApplicationKind = 'CrossDevice'; Key = 'app-charts' })
+            }
+            'getApplicationApi' {
+                $app = @($mods | Where-Object { $_.App -eq $a.application } | ForEach-Object { $_.App }) | Select-Object -First 1
+                if (-not $app) { Fail-Tool "No application named $($a.application)." }
+                $details = [ordered]@{ Name = $app; Description = ''; ApplicationKind = 'CrossDevice'; Revision = 1; IsIsolated = $false; ApplicationUrl = ''
+                    FrontOfficeESpaceName = $(if ($app -eq 'Users') { 'Users' } else { $null }); BackOfficeESpaceName = $null; Modules = @() }
+                if ($app -eq 'Extensions Lib') {
+                    # An older add-on: its Consumes is who uses the application (the reversed answer), and it has no ConsumedBy or ConsumesSource.
+                    return Wrap ([ordered]@{ Application = $app; Key = "app-$app"; Url = 'https://mock-env.example.com/BinaryData/'; UrlSource = 'GetApplicationUrl'; Details = $details
+                        Exposes = [ordered]@{ Name = $app; ApplicationKind = 'Extension'; APIHash = 'h-ext'; Modules = @() }
+                        Consumes = @([ordered]@{ Name = 'Independent Modules'; Key = 'app-im'; ApplicationKind = 'CrossDevice'; APIHash = 'h-im'; Modules = @() }); Problems = @() })
+                }
+                if ($app -eq 'Users') {
+                    $notImplemented = 'The method or operation is not implemented.'
+                    # As the add-on on 11.55.99: GetApplicationUrl answers empty, so the address is the front-office module's.
+                    return Wrap ([ordered]@{ Application = $app; Key = "app-$app"; Url = 'https://mock-env.example.com/Users/'
+                        UrlSource = "the front-office module's address (https://mock-env.example.com/Users/): GetApplicationUrl answered no address of the application's own"
+                        Details = $details; Exposes = $null; ConsumedBy = $null; Consumes = $null
+                        Problems = @([ordered]@{ Part = 'Exposes'; Reason = $notImplemented }, [ordered]@{ Part = 'ConsumedBy'; Reason = $notImplemented }, [ordered]@{ Part = 'Consumes'; Reason = $notImplemented }) })
+                }
+                # As the add-on: no front-office module, so no address and a note that says what was observed. ConsumedBy is who
+                # uses OutSystems UI (its own modules, the elements used); Consumes what it uses (Users, a system application).
+                $usedBy = @([ordered]@{ Name = 'Independent Modules'; Consumer = 'Independent Modules'; Key = 'app-im'; ApplicationKind = 'CrossDevice'; APIHash = 'h-im'
+                    Modules = @([ordered]@{ Kind = 'eSpace'; Module = 'OutSystemsUI'; Key = '0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f'; PublicElements = @([ordered]@{ Name = 'Button'; Kind = 'WebBlock'; Description = 'A button.'; CompatibilitySignatureHash = 's1' }) }) })
+                $uses = @([ordered]@{ Name = 'Users'; Producer = 'Users'; Key = 'app-Users'; ApplicationKind = 'Reactive'
+                    Modules = @([ordered]@{ Kind = 'eSpace'; Module = 'Users'; Key = '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d'; PublicElements = @([ordered]@{ Name = 'User'; Kind = 'Entity' }) }) })
+                return Wrap ([ordered]@{ Application = $app; Key = "app-$app"; Url = $null; UrlNote = "No address: GetApplicationUrl answered none of the application's own, and Service Studio's details name no front-office module for it."
+                    Details = $details
+                    Exposes = [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; APIHash = 'h1'; HasLocalChanges = $false; Modules = @() }; ConsumedBy = $usedBy; Consumes = $uses
+                    ConsumesSource = "Each other application's GetApplicationConsumedAPI"
+                    Notes = @('1 of the 2 elements have no description: the environment''s public elements (GetPublicElements) are where a description comes from (the API answers never carry one), and they give none for it.')
+                    Problems = @() })
+            }
+            'listChanges' {
+                if ("$($a.since)" -match '2001') {
+                    # The add-on's module list could not be read: the rows have no application, ApplicationsNote says why (no problem
+                    # of the add-on's), and oml's own listModules call fails as well.
+                    $script:failModulesOnce = $true
+                    $at = (Get-Date).AddMinutes(-5).ToString('s')
+                    $rows = @([ordered]@{ Name = 'Oml222Theme'; Key = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9'; Version = 4; UploaderUsername = 'dev@example.com'; UploadDate = $at; CommitMessage = 'mock' })
+                    return Wrap ([ordered]@{ Since = $a.since; Source = 'ListCommits'; Changes = (Page $rows $null); DeveloperOperations = @()
+                        ApplicationsNote = "The module list couldn't be read to give each change its application (the server did not answer): the changes are whole, but ApplicationName is empty where ListCommits left it so."
+                        Problems = @() })
+                }
+                # As the provider's ListCommits answers on 11.55.99: the commits carry no ApplicationName (oml places each by its
+                # module in the module list). GoneModule is no longer in the module list (deleted since): its application is not known.
+                $at = (Get-Date).AddMinutes(-5).ToString('s')
+                $rows = @([ordered]@{ Name = 'Oml222Theme'; Version = 3; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; UploadDate = $at; CommitMessage = 'mock' },
+                          [ordered]@{ Name = 'OutSystemsUI'; Version = 9; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; UploadDate = $at; CommitMessage = 'mock' },
+                          [ordered]@{ Name = 'GoneModule'; Version = 2; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; UploadDate = $at; CommitMessage = 'mock' })
+                return Wrap ([ordered]@{ Since = $a.since; Source = 'ListCommits'; Changes = (Page $rows $null); DeveloperOperations = $null
+                    Problems = @([ordered]@{ Part = 'DeveloperOperations'; Reason = 'The method or operation is not implemented.' }) })
+            }
+            'getTrueChange' {
+                # Busy: a failure that is not the not-open refusal (its message is oml's answer, whatever the module list says).
+                if ($a.module -eq 'Busy') { Fail-Tool 'Service Studio is busy verifying another module: try again shortly.' }
+                # As the add-on's NotOpenOrMissing: a plain name no module has has nothing to open. A missing name starting
+                # with Old answers as an older add-on did (not open for both); a key or tabId is not open.
+                $g = [guid]::Empty
+                if ($a.module -notmatch '/' -and -not [guid]::TryParse($a.module, [ref]$g) -and -not (Find-Module $a.module) -and $a.module -notlike 'Old*') {
+                    # oml222thme: the add-on's own close matches, in its order (a name inside the word first: OML before Oml222Theme).
+                    if ($a.module -eq 'oml222thme') { Fail-Tool "No module named $($a.module) on $($envInfo.Host): there is nothing to open. Close matches: OML, Oml222Theme." }
+                    Fail-Tool "No module named $($a.module) on $($envInfo.Host): there is nothing to open. listModules lists the modules there."
+                }
+                if ($a.module -eq 'Oml222Flows') {
+                    # The add-on's answer for an open module: a key its copy lacks is in KeysMissing, with the add-on's own note.
+                    $asked = @(if ($a.keys) { $a.keys -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+                    $missing = @($asked | Where-Object { $_ -notin $flowsKeys })
+                    $messages = @([ordered]@{ Id = 'W1'; Type = 'Warning'; IsError = $false; Hidden = $false; Message = 'A mock warning.'; ElementKey = $flowsKeys[0]; Element = 'FlowA' })
+                    $answer = [ordered]@{ Module = 'Oml222Flows'; Source = 'verified'; Total = 1; Returned = 1; Errors = 0; Warnings = 1; Hidden = 0; KeysAsked = $null; KeysFound = $null; KeysMissing = $null; Note = $null; Messages = $messages }
+                    if ($asked.Count) { $answer.KeysAsked = $asked.Count; $answer.KeysFound = $asked.Count - $missing.Count }
+                    if ($missing.Count) {
+                        $answer.KeysMissing = $missing
+                        $answer.Note = "$($missing.Count) of the elements asked for are not in the copy open in Service Studio: it is not the version they were made in (open the changed module in Service Studio, then ask again)."
+                    }
+                    return Wrap $answer
+                }
+                Fail-Tool ("$($a.module) isn't open in Service Studio (signed in to $($envInfo.Host)). Open it first." + $(if ($a.module -match '/') { $tabIdText } else { '' }))
+            }
+            'getFlowLayout' {
+                # As the add-on on 11.55.99: --flows keeps the flows a name matches (path, path without '/', or the last part)
+                # and refuses only when none matches. The comment's text has line breaks (a blank line too).
+                if ($a.module -ne 'Oml222Flows') { Fail-Tool "$($a.module) isn't open in Service Studio (signed in to $($envInfo.Host)). Open it first." }
+                $only = @(if ($a.flows) { $a.flows -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+                $flowRows = @(foreach ($path in '/RouteKind', '/Other') {
+                    if ($only.Count -and -not ($only | Where-Object { $_ -eq $path -or $_.TrimStart('/') -eq $path.TrimStart('/') })) { continue }
+                    $nodes = @([ordered]@{ Index = 0; Kind = 'Start'; Name = 'Start'; X = 100; Y = 100; Width = $null; Height = $null; Targets = @(1) },
+                               [ordered]@{ Index = 1; Kind = 'End'; Name = 'End'; X = 100; Y = 900; Width = $null; Height = $null; Targets = @() })
+                    $comments = @([ordered]@{ Index = 2; X = 900; Y = 100; Width = $null; Height = $null; EstimatedWidth = 800; EstimatedHeight = 1020
+                        Text = "This action runs when ready.`n`nDo:`n- Initialize components;"; LinksTo = @(0) })
+                    [ordered]@{ Path = $path; Nodes = $nodes; Comments = $comments } })
+                if ($only.Count -and $flowRows.Count -eq 0) { Fail-Tool "Oml222Flows has no logic flow $($only -join ', '). Names are paths or action names, as getFlowLayout's Path gives them (`"/Customer_CreateOrUpdate`"); leave flows empty for every flow." }
+                return Wrap ([ordered]@{ Module = 'Oml222Flows'; FlowCount = $flowRows.Count; NodeCount = 2 * $flowRows.Count; CommentCount = $flowRows.Count; Units = 'mock'
+                    SizeNote = 'The model holds no width or height for a node or a note, so Width and Height are null.'; Flows = $flowRows })
+            }
+        }
+        throw [System.MissingMethodException]::new()
+    }
+
+    Set-Content -LiteralPath $ReadyFile -Value 'ready'
+    try {
+        while ($listener.IsListening) {
+            $pending = $listener.GetContextAsync()
+            while (!$pending.IsCompleted) { Start-Sleep -Milliseconds 10 }
+            $context = $pending.GetAwaiter().GetResult(); $request = $context.Request; $response = $context.Response
+            $code = 200; $body = $null
+            try {
+                if ($request.HttpMethod -ne 'POST' -or $request.Url.AbsolutePath -ne '/mcp') { $code = 404 }
+                elseif ($request.Headers['Authorization'] -cne 'Bearer mock-addin-token') { $code = 401 }
+                else {
+                    $reader = [IO.StreamReader]::new($request.InputStream); $text = $reader.ReadToEnd(); $reader.Dispose()
+                    $msg = $text | ConvertFrom-Json -AsHashtable
+                    if (-not $msg.ContainsKey('id')) { $code = 202 }
+                    elseif ($msg.method -eq 'initialize') {
+                        $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ protocolVersion = '2025-06-18'; capabilities = @{ tools = @{} }; serverInfo = @{ name = 'oml-studio'; version = '999.0.0' } } }
+                    }
+                    elseif ($msg.method -eq 'tools/list') {
+                        $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ tools = @($tools.Keys | ForEach-Object { $props = @{}; foreach ($p in $tools[$_]) { $props[$p] = @{ type = 'string' } }
+                            @{ name = $_; description = ''; inputSchema = @{ type = 'object'; properties = $props } } }) } }
+                    }
+                    elseif ($msg.method -eq 'tools/call') {
+                        $name = $msg.params.name
+                        try {
+                            if (-not $tools.Contains($name)) { throw [System.MissingMethodException]::new() }
+                            foreach ($arg in @($msg.params.arguments.Keys)) {
+                                if ($arg -notin $tools[$name]) { Add-Content -LiteralPath $ProblemFile -Value "$name does not take $arg"; throw "argument $arg" }
+                            }
+                            $result = Answer $name $msg.params.arguments
+                            $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ content = @(@{ type = 'text'; text = ($result | ConvertTo-Json -Depth 20 -Compress) }); isError = $false } }
+                        } catch [System.ArgumentException] {
+                            $body = @{ jsonrpc = '2.0'; id = $msg.id; result = @{ content = @(@{ type = 'text'; text = $_.Exception.Message }); isError = $true } }
+                        } catch [System.MissingMethodException] {
+                            $body = @{ jsonrpc = '2.0'; id = $msg.id; error = @{ code = -32602; message = "Unknown tool: $name" } }
+                        }
+                    }
+                    else { $body = @{ jsonrpc = '2.0'; id = $msg.id; error = @{ code = -32601; message = "Method not found: $($msg.method)" } } }
+                }
+            } catch {
+                Add-Content -LiteralPath $ProblemFile -Value "$($request.HttpMethod) $($request.Url): $_"
+                $code = 418
+            }
+            $response.StatusCode = $code
+            if ($body) {
+                $bytes = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 30 -Compress))
+                $response.ContentType = 'application/json'
+                $response.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
+            $response.Close()
+        }
+    } finally { $listener.Stop() }
+    return
+}
 $listener = [System.Net.HttpListener]::new()
 foreach ($p in 0..1) { $listener.Prefixes.Add("http://127.0.0.1:$($Port + $p)/") }
 $listener.Start()

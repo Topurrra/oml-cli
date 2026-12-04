@@ -43,5 +43,25 @@ static partial class SelfTest
         var snippets = JavaScriptSyntax.Collect(m);
         if (snippets.Count != 1 || !snippets[0].Body) failures.Add($"javascript: validate found {snippets.Count} snippets, expected the one node");
         if (JavaScriptSyntax.Check(snippets) is { errors.Length: > 0 } or { note: not null }) failures.Add("javascript: validate reports the valid node");
+
+        // An unclosed bracket takes the wrapper's } or ): node stops on the wrapper's closing line at a ) or } the user never
+        // wrote (live: "line 3, column 2: Unexpected token ')'" and an empty "line 3: "). Said in the user's terms, at the
+        // text's last line that is not blank, with the one closer that makes it compile; none: what it can be.
+        static string Said(OutSystems.Model.IValidationMessage[] list) => string.Join(" | ", list.Select(e => $"{e.Type}: {e.Message} ({e.Detail})"));
+        foreach (var (code2, expected, line) in new[]
+        {
+            ("function f() {\n  return 1;", "at line 2, column 12: Unexpected end of input: a { is not closed; with one more } at the end the text compiles", "line 2: return 1;"),
+            ("function f() {\n  return 1;\n\n", "at line 2, column 12: Unexpected end of input: a { is not closed; with one more } at the end the text compiles", "line 2: return 1;"),
+            ("var a = [1,\n  2", "at line 2, column 4: Unexpected end of input: a [ is not closed; with one more ] at the end the text compiles", "line 2: 2"),
+            ("foo();\n}", "at line 2, column 2: the text ends before a {, (, [, string, template or comment is closed, or a } or ) closes more than it opens (node.exe reports Unexpected token '}'", "line 2: }"),
+        })
+        {
+            var got = JavaScriptSyntax.Check([new JavaScriptSyntax.Snippet(m, "k", code2, true)]).errors;
+            if (got is not [{ } e] || !e.Message.Contains(expected, StringComparison.Ordinal) || !e.Detail.Contains(line, StringComparison.Ordinal))
+                failures.Add($"javascript: '{code2}' should be an error {expected}, quoting {line}: {Said(got)}");
+        }
+        // A plain script has no wrapper: node's own message, unchanged.
+        if (JavaScriptSyntax.Check([new JavaScriptSyntax.Snippet(m, "k", "function f() {\n  return 1;", false)]).errors is not [{ } plain] || !plain.Message.EndsWith(": Unexpected end of input", StringComparison.Ordinal))
+            failures.Add("javascript: an unclosed { in a Script should keep node's 'Unexpected end of input'");
     }
 }

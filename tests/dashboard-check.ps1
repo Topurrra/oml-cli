@@ -309,6 +309,22 @@ try {
     $web = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\Dashboard\web'))
     $allJs = @(Get-ChildItem $web -Recurse -Filter *.js | ForEach-Object { Get-Content $_ -Raw }) -join "`n"
     Require ($allJs -notmatch "'C:\\[A-Za-z]") 'web: a path in a JavaScript string needs \\ (one backslash disappears)'
+    # oml studio changes and api exit 1 when a part is under problems (shown as warnings): every call accepts [0, 1] (the change
+    # feed used to accept 0 only and showed an error instead of the changes).
+    $studioCalls = @([regex]::Matches($allJs, "need\(await api\('studio/(changes|api)'[^\r\n]*") | ForEach-Object Value)
+    Require ($studioCalls.Count -ge 2 -and @($studioCalls | Where-Object { $_ -notmatch '\}\), \[0, 1\]\)' }).Count -eq 0) "web: studio/changes and studio/api calls must accept exit 1: $($studioCalls -join ' | ')"
+    # The What changed page: a part oml studio api left out (not answered, under problems) is said so, never "uses no other
+    # application's elements" (it read a missing consumes as none); consumedBy (who uses it) and consumes (what it uses, by
+    # producer) are both shown; the last report shows a partial change feed (summary.feedPartial
+    # and feed.problems, which report.md shows), where the copies are (files.previous) and next.
+    $watchJs = Get-Content (Join-Path $web 'pages\watch.js') -Raw
+    Require ($watchJs -match "o\.consumes === undefined \? \[notAnswered\('Uses'\)\]" -and $watchJs -match "o\.consumedBy === undefined \? \[notAnswered\('Used by'\)\]" -and $watchJs -match 'c\.producer \|\|' -and $watchJs -match 'o\.urlNote \|\|' -and $watchJs -match "o\.exposes === undefined \? notAnswered\('Exposes'\)" -and $watchJs -match 'not answered \(see below\)') 'web: watch.js must show an api part that was not answered as not answered'
+    # The api map showed neither notes (descriptions none, kinds not known: the Description column was blank with no word)
+    # nor consumesSource (which applications Uses was read from); the JSON and terminal views did.
+    Require ($watchJs -match 'o\.consumesSource \? h\(''p'', \{ class: ''muted small'', text: `Uses: \$\{o\.consumesSource\}`' -and $watchJs -match '\(o\.notes \|\| \[\]\)\.map\(n => h\(''p''')'web: watch.js must show the api answer''s notes and consumesSource'
+    Require ($watchJs -match 's\.feedPartial\) badges\.push' -and $watchJs -match 'r\.feed\.problems \|\| \[\]\)\.map' -and $watchJs -match 'r\.files && r\.files\.previous' -and $watchJs -match 'if \(r\.next\)') 'web: watch.js must show a partial change feed, its problems, files.previous and next of the last report'
+    # The feed's changes with no known application (their module is no longer listed) and those another --app left out are said, never dropped in silence.
+    Require ($watchJs -match '\[r\.feed\.applicationNote, r\.feed\.applicationsNote\]\.filter\(Boolean\)' -and $watchJs -match 'o\.applicationNote \? h\(') 'web: watch.js must show the change feed''s applicationNote and applicationsNote'
     Require ($allJs -notmatch 'document\.add\(' -and ([regex]::Matches($allJs, 'document\.body\.append\(').Count -ge 2)) 'web: download() and the copy fallback must use document.body.append'
     Require ($allJs -match "window\.addEventListener\('dragover', e => \{ if \(hasFiles\(e\)\) e\.preventDefault\(\); \}\)" -and
         $allJs -match "window\.addEventListener\('drop', e => \{" -and $allJs -match '\.dropGuard\(\)') 'web: the page-wide drop guard is missing'
@@ -566,6 +582,12 @@ try {
     Require ($set.code -eq 0 -and $saved.checks.browser -eq $false) "config set: $($set | ConvertTo-Json -Depth 3 -Compress)"
     $ltHost = Api 'config/set' @{ dir = $cfgDir; key = 'outsystems.lifetimeHost'; value = 'https://lt.example.com/x' }
     Require ($ltHost.code -eq 0 -and $ltHost.output.value -eq 'lt.example.com') 'config set drops the scheme and path of a host'
+    # The impact report is English only: no reports.* setting to show or set, and map/list names no report language.
+    Require (@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }).Count -eq 0) "config show still lists a reports.* setting: $(@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }) | ConvertTo-Json -Compress)"
+    $noLang = Api 'config/set' @{ dir = $cfgDir; key = 'reports.language'; value = 'en' }
+    Require ($noLang.code -ne 0) "config set reports.language must be refused (no such setting): $($noLang | ConvertTo-Json -Depth 3 -Compress)"
+    $maps = Api 'map/list'
+    Require ($null -eq $maps.PSObject.Properties['reportsLanguage']) "map/list still names a report language: $($maps | ConvertTo-Json -Depth 3 -Compress)"
     $locked = Api 'config/set' @{ dir = $cfgDir; key = 'hooks.omlWrites'; value = 'off' }
     Require ($locked.code -ne 0) 'config set: a locked setting stays on'
     $badNumber = Api 'config/set' @{ dir = $cfgDir; key = 'performance.warmWorkers'; value = '99' }

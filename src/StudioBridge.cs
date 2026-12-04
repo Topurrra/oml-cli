@@ -20,9 +20,14 @@ namespace OmlCli;
 // forms (tabs, focus, open, close) talk to that server only. `start` and `setup` are in StudioStart.cs.
 static partial class StudioBridge
 {
-    internal static readonly string[] Verbs = ["start", "setup", "status", "apps", "modules", "versions", "consumers", "uses", "search", "deps", "layout", "api", "changes", "check", "pull"];
+    internal static readonly string[] Verbs = CliUsage.StudioVerbs;
+    // The verbs Core runs against Service Studio's own MCP server (CommandTable sends every other verb here, so an unknown
+    // one gets this command's error, as JSON under --json).
+    internal static readonly string[] CoreVerbs = CliUsage.StudioCoreVerbs;
     internal const string Usage = "oml studio | start | setup [--remove] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
-        + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; lists return every row (--limit N, 1 to 2000, keeps the first N) and take --refresh";
+        + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; "
+        + "apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; "
+        + "exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered";
     internal static string OmlVersion => typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     // In a folder that pull --app or --all filled: which module version each file is, and the folder of each application.
     internal const string ManifestName = "oml-studio.json";
@@ -66,7 +71,7 @@ static partial class StudioBridge
                 "consumers" when positional!.Contains(',') || One("--element") is { } e && e.Contains(',') => ConsumersMany(client, positional, One("--element"), One("--kind"), limit),
                 "consumers" => Consumers(client, positional!, One("--element"), One("--kind"), limit),
                 "search" => Search(client, positional, One("--producer"), One("--kind"), limit),
-                "deps" => Deps(client, positional!),
+                "deps" => Deps(client, positional!, limit),
                 "layout" => Layout(client, positional!, One("--flows")),
                 "check" => CheckModule(client, positional!, One("--keys"), flags.Contains("--cached")),
                 "api" => Api(client, positional!),
@@ -182,6 +187,7 @@ static partial class StudioBridge
             ("modules", Prop(x, "Modules") is JsonArray m ? m.DeepClone() : null))).ToArray();
         var o = page.Header(rows.Length);
         o["applications"] = new JsonArray(rows);
+        if (rows.Any(r => IsServiceCenter(Text(r, "name")))) o["serviceCenterNote"] = ServiceCenterNote;
         o["next"] = page.More(limit, "narrow with --filter <text>", "oml studio modules --app <Name>; oml studio deps <Name>; oml studio pull --app <Name> --out <folder>");
         return (o, 0);
     }
@@ -190,31 +196,58 @@ static partial class StudioBridge
     {
         var page = Page.Of(client.Call("modules", "listModules", Args(("application", app), ("filter", filter), ("limit", limit))));
         var rows = page.Items.Select(x => (JsonNode)ModuleRow(x)).ToArray();
-        if (rows.Length == 0 && app is not null) throw UnknownApp(client, app);
+        string? appName = null;
+        if (rows.Length == 0 && app is not null)
+        {
+            // Nothing listed: an application the environment does not have is an error (exit 2), and so is one with no
+            // module at all; one whose modules --filter left out is an empty answer that says so.
+            var (real, names) = FindApp(client, app);
+            if (real is null) throw UnknownApp(names, app);
+            if (filter is null || Page.Of(client.Call("modules", "listModules", Args(("application", real), ("limit", 1)))).Items.Length == 0)
+                throw new BridgeError($"Application '{real}' has no modules{(IsServiceCenter(real) ? " in Service Studio's module list. " + ServiceCenterNote : ".")}") { Next = "oml studio apps --filter " + Quote(real) };
+            appName = real;
+        }
         var o = page.Header(rows.Length);
+        if (appName is not null) o["application"] = appName;
         o["modules"] = new JsonArray(rows);
-        o["next"] = page.More(limit, "narrow with --app <Name> or --filter <text>", "oml studio versions <Module>; oml studio consumers <Module>; oml studio pull <Module> --out <file.oml>");
+        if (IsServiceCenter(app) || rows.Any(r => IsServiceCenter(Text(r, "application")))) o["serviceCenterNote"] = ServiceCenterNote;
+        o["next"] = appName is not null
+            ? $"No module of application '{appName}' matches '{filter}': oml studio modules --app {Quote(appName)} lists them all."
+            : page.More(limit, "narrow with --app <Name> or --filter <text>", "oml studio versions <Module>; oml studio consumers <Module>; oml studio pull <Module> --out <file.oml>");
         return (o, 0);
     }
 
+    // Service Studio's module list (GetModules, passed on unfiltered) comes from the server without Service Center's own
+    // ServiceCenter module, the platform's (System) producer: apps and modules say so where Service Center is in the answer.
+    const string ServiceCenterNote = "Service Studio's module list (GetModules) comes from the server without Service Center's own ServiceCenter module (the platform's (System) producer), "
+        + "so Service Center's modules here leave it out: oml studio api \"Service Center\" shows it.";
+
+    static bool IsServiceCenter(string? application) => string.Equals(application?.Trim(), "Service Center", StringComparison.OrdinalIgnoreCase);
+
+    // An extension's row has Kind "Extension" and a default ESpaceKind, so Kind decides for it.
+    static bool IsExtension(JsonNode? module) => Text(module, "Kind").Equals("Extension", StringComparison.OrdinalIgnoreCase);
+
     static JsonObject ModuleRow(JsonNode? x) => Row(
-        ("name", Text(x, "Name")), ("kind", Text(x, "ESpaceKind") is { Length: > 0 } k ? k : Text(x, "Kind")), ("application", Text(x, "ApplicationName")),
+        ("name", Text(x, "Name")), ("kind", IsExtension(x) ? "Extension" : Text(x, "ESpaceKind") is { Length: > 0 } k ? k : Text(x, "Kind")), ("application", Text(x, "ApplicationName")),
         ("version", Int(Prop(x, "Version"))), ("uploadedBy", Text(x, "UploaderUsername")), ("uploadedDate", Text(x, "UploadDate")),
         ("active", Prop(x, "IsActive") is JsonValue v && v.TryGetValue<bool>(out var b) && !b ? false : null));
 
     static (JsonObject, int) Versions(Client client, string module, int limit)
     {
-        var result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit)), next: "oml studio modules --filter " + Quote(module));
+        JsonNode? result;
+        try { result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit)), next: "oml studio modules"); }
+        catch (BridgeError e) when (IsNoSuchModule(e)) { throw UnknownModuleFor(client, module, e, close => $"oml studio versions {Quote(close)}"); }
         var page = Page.Of(result);
         var published = Int(Prop(Page.ResultOf(result), "PublishedVersion"));
         var rows = page.Items.Select(x => (JsonNode)Row(
             ("version", Int(Prop(x, "Version"))), ("published", Prop(x, "Published") is JsonValue v && v.TryGetValue<bool>(out var b) && b ? true : null),
             ("uploadedBy", Text(x, "UploaderUsername")), ("uploadedDate", Text(x, "UploadDate")), ("comment", Text(x, "CommitMessage")))).ToArray();
         var o = page.Header(rows.Length);
-        o["module"] = Text(Page.ResultOf(result), "Module") is { Length: > 0 } name ? name : module;
+        var name = Text(Page.ResultOf(result), "Module") is { Length: > 0 } real ? real : module;   // the environment's spelling
+        o["module"] = name;
         o["publishedVersion"] = published;
         o["versions"] = new JsonArray(rows);
-        o["next"] = page.More(limit, null, $"oml studio pull {Quote(module)} --version <version> --out <file.oml>");
+        o["next"] = page.More(limit, null, $"oml studio pull {Quote(name)} --version <version> --out <file.oml>");
         return (o, 0);
     }
 
@@ -222,18 +255,103 @@ static partial class StudioBridge
     // server has them from the consumers' published versions. Where in them the element is used is oml map uses.
     static (JsonObject, int) Consumers(Client client, string module, string? element, string? kind, int limit)
     {
-        var result = element is null
-            ? client.Call("consumers", "getConsumers", Args(("module", module), ("limit", limit)), next: "oml studio modules --filter " + Quote(module))
+        JsonNode? result;
+        try
+        {
+            result = element is null
+            ? client.Call("consumers", "getConsumers", Args(("module", module), ("limit", limit)), next: "oml studio modules")
             : client.Call("consumers", "getElementConsumers", Args(("element", element), ("producer", module), ("kind", kind), ("limit", limit)), next: $"oml studio search {Quote(element)} --producer {Quote(module)}");
+        }
+        catch (BridgeError e) when (element is null && IsNoSuchModule(e)) { throw UnknownModuleFor(client, module, e, close => $"oml studio consumers {Quote(close)}"); }
         var page = Page.Of(result);
         var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("application", Text(x, "Application")), ("key", Text(x, "Key")))).ToArray();
         var o = page.Header(rows.Length);
         o["module"] = module;
         if (element is not null) o["element"] = element;
         o["consumers"] = new JsonArray(rows);
+        // The server keeps no consumer list for an extension: its empty list does not mean nothing uses it (exit 1).
+        if (element is null && rows.Length == 0 && (page.Total ?? 0) == 0)
+        {
+            var (found, read) = FindModuleRow(client, module);
+            if (found is not null && IsExtension(found))
+            {
+                o["module"] = Text(found, "Name");
+                o["covered"] = false;
+                o["note"] = NotCovered(Text(found, "Name"));
+                o["next"] = NotCoveredNext;
+                return (o, 1);
+            }
+            if (!read)
+            {
+                o["extensionChecked"] = false;
+                o["note"] = ExtensionUnknown(module);
+                o["next"] = $"Run oml studio consumers {Quote(module)} again; oml studio modules --filter {Quote(module)} shows its kind.";
+                return (o, 1);
+            }
+        }
         o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
         o["next"] = page.More(limit, null, "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>");
         return (o, 0);
+    }
+
+    static string NotCovered(string module) =>
+        $"{module} is an extension: the server keeps no consumer list for extensions, so an empty list here does not mean that nothing references it; oml studio can't cover it.";
+    const string NotCoveredNext = "Find its consumers in the module files: oml studio pull --all --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>.";
+
+    // A module's row in the environment's module list (names match in any case), or null when there is none or the list
+    // could not be read.
+    static JsonNode? ModuleRowOf(Client client, string module) => FindModuleRow(client, module).Row;
+
+    // The same, and whether the list answered for it: Read is false when the list could not be read or was cut short
+    // without the module, so a missing row there says nothing.
+    // fresh: the list fetched from the server now, not the one oml studio keeps (up to minutes old), when oml studio takes refresh.
+    static (JsonNode? Row, bool Read) FindModuleRow(Client client, string module, bool fresh = false)
+    {
+        try
+        {
+            var page = Page.Of(client.Call("modules", "listModules", Args(("filter", module), ("limit", MaxLimit),
+                ("refresh", fresh && client.Takes("listModules", "refresh") ? true : null))));
+            var row = page.Items.FirstOrDefault(x => Text(x, "Name").Equals(module, StringComparison.OrdinalIgnoreCase));
+            return (row, row is not null || (page.Total ?? page.Items.Length) <= page.Items.Length);
+        }
+        catch (BridgeError e) when (!e.NotRunning) { return (null, false); }
+    }
+
+    static string ExtensionUnknown(string module) =>
+        $"No consumers, but whether {module} is an extension could not be checked (the module list could not be read): the server keeps no consumer list for an extension, so this empty list may not mean that nothing references it.";
+
+    // The add-on's refusal for a module that is not open ("X isn't open in Service Studio ... Open it first"), and a module
+    // given by name (not a tabId with '/', not a module key), as the add-on's own NotOpenOrMissing tells them apart.
+    static bool IsNotOpen(string message) =>
+        message.Contains("isn't open", StringComparison.OrdinalIgnoreCase) || message.Contains("is not open", StringComparison.OrdinalIgnoreCase);
+    static bool IsPlainName(string module) => module.Trim() is { Length: > 0 } name && !name.Contains('/') && !Guid.TryParse(name, out _);
+
+    // The add-on's refusal for a module name or key the environment has none of ("No module named X on host: there is
+    // nothing to open"), and its error with the step to find the name: never to open a module that does not exist.
+    static bool IsNoSuchModule(BridgeError e) => !e.NotRunning && e.MissingTool is null && e.Message.Contains("No module named", StringComparison.Ordinal);
+    // --filter matches names only: for a module key, the whole list (each row has its key with --details in pull's listing).
+    static BridgeError FindNameInstead(BridgeError e, string module) => new(e.Message)
+    { Next = Guid.TryParse(module.Trim(), out _) ? "oml studio modules lists the modules' names; use the name instead of the key." : $"oml studio modules --filter {Quote(module)} finds the module's name." };
+
+    // check of a module that is not open: when the environment has no module by that name either, the error says
+    // so with the closest names, and the next step is to find the name, not to open it. Null when the module exists (the
+    // add-on's own "isn't open" and its open step stand), or when the whole list could not be read (nothing to say for sure).
+    static BridgeError? NoSuchModule(Client client, string module)
+    {
+        Page page;
+        string[] names;
+        try
+        {
+            page = Page.Of(client.Call("modules", "listModules", Args(("limit", MaxLimit))));
+            if (!NamesOf(page).Contains(module, StringComparer.OrdinalIgnoreCase)) page = FetchedNow(client, "modules", "listModules", page);
+            names = NamesOf(page);
+        }
+        catch (BridgeError e) when (!e.NotRunning) { return null; }
+        if (names.Contains(module, StringComparer.OrdinalIgnoreCase) || (page.Total ?? names.Length) > page.Items.Length) return null;
+        var close = Closest(module, names);
+        return new BridgeError($"{module} isn't open in Service Studio, and {page.Host ?? "this environment"} has no module named {module}."
+            + (close.Length > 0 ? $" Closest: {string.Join(", ", close)}." : ""))
+        { Next = $"oml studio modules --filter {Quote(module)} finds the module's name. A module that is only a .oml file (never uploaded): open that file in Service Studio, then run this again." };
     }
 
     // consumers A,B,C (each module's consumers) or consumers <Producer> --element X,Y (each element's): one call to oml studio
@@ -277,15 +395,47 @@ static partial class StudioBridge
                 }
                 catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning) { rows.Add(ManyRow(byElement, name, byElement ? module : "", "", "failed", e.Message, null)); }
             }
-        var failed = rows.Count(r => Prop(r, "status") is not null);
+        // A module with no consumer that is an extension: the server keeps no consumer list for it (status notCovered).
+        JsonObject[] empty = byElement ? [] : rows.OfType<JsonObject>().Where(r => Prop(r, "status") is null && Int(Prop(r, "total")) == 0).ToArray();
+        if (empty.Length > 0)
+        {
+            var listed = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+            var whole = true;
+            try
+            {
+                var page = Page.Of(client.Call("consumers", "listModules", Args(("limit", MaxLimit))));
+                whole = (page.Total ?? page.Items.Length) <= page.Items.Length;
+                foreach (var m in page.Items)
+                    if (Text(m, "Name") is { Length: > 0 } n) listed.TryAdd(n, m!);
+            }
+            catch (BridgeError e) when (!e.NotRunning) { whole = false; }
+            // A module past a list cut at MaxLimit (or a list that could not be read) is looked up by its name.
+            foreach (var row in empty)
+            {
+                (JsonNode? m, bool read) = (listed.GetValueOrDefault(Text(row, "module")), true);
+                if (m is null && !whole) (m, read) = FindModuleRow(client, Text(row, "module"));
+                if (m is not null && IsExtension(m)) { row["status"] = "notCovered"; row["reason"] = NotCovered(Text(m, "Name")); }
+                else if (!read) { row["status"] = "extensionUnknown"; row["reason"] = ExtensionUnknown(Text(row, "module")); }
+            }
+        }
+        var notCovered = rows.Count(r => Text(r, "status") == "notCovered");
+        var extensionUnknown = rows.Count(r => Text(r, "status") == "extensionUnknown");
+        var failed = rows.Count(r => Prop(r, "status") is not null) - notCovered - extensionUnknown;
         var o = new JsonObject { ["total"] = names.Length, ["failed"] = failed };
+        if (notCovered > 0) o["notCovered"] = notCovered;
+        if (extensionUnknown > 0) o["extensionUnknown"] = extensionUnknown;
         if (age is { } ageSeconds) o["cacheAgeSeconds"] = ageSeconds;
         if (byElement) o["module"] = module;
         o[byElement ? "elements" : "modules"] = new JsonArray(rows.ToArray());
         o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
-        o["next"] = failed > 0 ? "A row with a status says why it has no consumers; fix the name (oml studio search, oml studio modules --filter) and ask again."
-            : "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>";
-        return (o, failed > 0 ? 1 : 0);
+        o["next"] = string.Join(" ", new[]
+        {
+            failed > 0 ? "A row with status failed or unreached says why it has no consumers; fix the name (oml studio search, oml studio modules --filter) and ask again." : null,
+            notCovered > 0 ? "A row with status notCovered is an extension, which the server keeps no consumer list for. " + NotCoveredNext : null,
+            extensionUnknown > 0 ? "A row with status extensionUnknown has no consumers, but the module list that says whether it is an extension could not be read: ask again." : null,
+            failed + notCovered + extensionUnknown == 0 ? "oml studio pull --app <Name> --out <folder>, then oml map build <project> --in <folder> and oml map uses <element>" : null,
+        }.Where(s => s is not null));
+        return (o, failed + notCovered + extensionUnknown > 0 ? 1 : 0);
     }
 
     // oml studio names an element of a bulk answer "Name (Kind) in Producer": the name alone (kind and producer have their own fields).
@@ -311,8 +461,38 @@ static partial class StudioBridge
             ("description", Text(x, "Description")))).ToArray();
         var o = page.Header(rows.Length);
         o["elements"] = new JsonArray(rows);
-        o["next"] = page.More(limit, "narrow with --producer <Module> or --kind <Kind>", "oml studio consumers <Producer> --element <Name>");
+        o["next"] = rows.Length == 0 && (kind is not null || producer is not null) ? EmptySearch(client, text, producer, kind)
+            : rows.Length == 0 ? $"No public element's name matches '{text}': try a shorter text, or narrow by --producer <Module> or --kind <Kind> alone."
+            : page.More(limit, "narrow with --producer <Module> or --kind <Kind>", "oml studio consumers <Producer> --element <Name>");
         return (o, 0);
+    }
+
+    // No element with --kind or --producer: a kind no public element has, or a module the environment does not have, is an
+    // error (exit 2) that names the right ones; valid filters that leave nothing together say which to drop.
+    static string EmptySearch(Client client, string? text, string? producer, string? kind)
+    {
+        static int Hits(Page p) => p.Total ?? p.Items.Length;
+        if (kind is not null && Hits(Page.Of(client.Call("search", "searchPublicElements", Args(("kind", kind), ("limit", 1))))) == 0)
+        {
+            var every = Page.Of(client.Call("search", "searchPublicElements", Args(("limit", MaxLimit))));
+            var kinds = every.Items.Select(x => Text(x, "Kind")).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var near = Closest(kind, kinds);
+            var of = Hits(every) > every.Items.Length ? $" (of the first {every.Items.Length} of {Hits(every)} public elements)" : "";
+            throw new BridgeError($"No public element in this environment has kind '{kind}'." + (near.Length > 0 ? $" Closest: {string.Join(", ", near)}." : "")
+                + (kinds.Length > 0 ? $" Kinds the public elements have{of}: {string.Join(", ", kinds)}." : ""))
+            { Next = text is null ? "oml studio search --kind <Kind>" : $"oml studio search {Quote(text)} --kind <Kind>" };
+        }
+        if (producer is not null && Hits(Page.Of(client.Call("search", "searchPublicElements", Args(("producer", producer), ("limit", 1))))) == 0)
+        {
+            if (ModuleRowOf(client, producer) is { } module)
+                return $"{Text(module, "Name")} exposes no public element: oml studio search {(text is null ? "" : Quote(text) + " ")}without --producer looks in every module.";
+            var listing = Page.Of(client.Call("search", "listModules", Args(("limit", MaxLimit))));
+            var near = Closest(producer, listing.Items.Select(x => Text(x, "Name")).Where(n => n.Length > 0));
+            throw new BridgeError($"No module named '{producer}' in this environment." + (near.Length > 0 ? $" Closest: {string.Join(", ", near)}." : ""))
+            { Next = "oml studio modules --filter " + Quote(producer) };
+        }
+        return "No public element matches " + string.Join(" and ", new[] { text is null ? null : $"'{text}'", kind is null ? null : $"--kind {kind}", producer is null ? null : $"--producer {producer}" }.Where(s => s is not null))
+            + " together: drop a filter or change the text.";
     }
 
     // check <Module>: Service Studio's own TrueChange messages of the module open in it (getTrueChange), every one, as
@@ -320,16 +500,39 @@ static partial class StudioBridge
     // report); --cached reads Studio's verify caches as they are instead of bringing them up to date. Exit 1 with errors or missing keys, 2 when Studio could not verify.
     static (JsonObject, int) CheckModule(Client client, string module, string? keys, bool cached)
     {
-        var result = client.Call("check", "getTrueChange", Args(("module", module), ("keys", keys), ("cachedOnly", cached ? true : null)),
-            next: $"Open {module} in Service Studio first (oml studio open {Quote(module)} asks the user), then run oml studio check {Quote(module)} again.");
+        JsonNode? result;
+        try
+        {
+            result = client.Call("check", "getTrueChange", Args(("module", module), ("keys", keys), ("cachedOnly", cached ? true : null)),
+                next: $"Open {module} in Service Studio first (oml studio open {Quote(module)} asks the user), then run oml studio check {Quote(module)} again.");
+        }
+        // Not open: when the environment has no module by that name either, the error says so, and the next step is to find
+        // the name, never to open a module that does not exist. Only for the add-on's not-open refusal of a plain name (no
+        // '/' of a tabId, not a key: the list matches names): any other failure, or a key or tabId, keeps the add-on's message.
+        catch (BridgeError e) when (IsNoSuchModule(e))
+        {
+            // The add-on's own NotOpenOrMissing found no such module: its message names the host and close matches.
+            throw FindNameInstead(e, module);
+        }
+        catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning && IsNotOpen(e.Message) && IsPlainName(module))
+        {
+            if (NoSuchModule(client, module) is { } missing) throw missing;
+            throw;
+        }
+        // A tabId or a module key that no open tab matches: never "oml studio open <tabId>" (open takes a name).
+        catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning && IsNotOpen(e.Message) && !IsPlainName(module))
+        {
+            throw NotOpenByTabOrKey(e, module, "check");
+        }
         var o = TrueChange.Shape(result);
         var errors = Int(Prop(o, "errors")) ?? 0;
         var unverified = TrueChange.CouldNotVerify(o);
         var keysMissing = Prop(o, "keysMissing") is JsonArray { Count: > 0 };
+        var keysNext = keysMissing ? SortMissingKeys(client, o, Page.ResultOf(result), Text(o, "module") is { Length: > 0 } open ? open : module, keys) : null;
         o["next"] = unverified
             ? $"Service Studio could not verify {Quote(module)} just now: the messages above come from its caches and may be empty or out of date, so this is not a clean result. Run oml studio check {Quote(module)} again shortly."
-            : keysMissing
-            ? $"Some keys are not in the copy open in Service Studio: it is another version. Open the changed module file in Service Studio, then run oml studio check {Quote(module)} again."
+            : keysNext is not null
+            ? keysNext
             : errors > 0
                 ? "Fix each error at its element (elementKey and path say where; oml describe <module.oml> <Element> shows it), apply, open the changed module in Service Studio again, then check again."
                 : "Service Studio reports no errors on this module.";
@@ -337,68 +540,478 @@ static partial class StudioBridge
         return (o, unverified ? 2 : errors > 0 || keysMissing ? 1 : 0);
     }
 
-    static (JsonObject, int) Deps(Client client, string app)
+    // The add-on's refusal of a tabId or module key that no open tab matches, with a step that works: a tabId is found again
+    // through the module's name (open takes a name, never a tabId), a key through the module list. The add-on's message stays,
+    // with the MCP tool it names (listOpenModules) said as the oml command that shows the open modules.
+    static BridgeError NotOpenByTabOrKey(BridgeError e, string module, string verb)
     {
-        var result = client.Call("deps", "getApplicationDependencies", Args(("application", app)), next: "oml studio apps --filter " + Quote(app));
+        // The add-on's words for its MCP tool listOpenModules are already the oml command (UserWords, in Client.Call).
+        return new BridgeError(UserWords(e.Message))
+        {
+            Next = module.Contains('/')
+                ? $"That tabId matches no open tab (a tabId stops matching once its tab closes or holds another module): run oml studio {verb} <Module> with the module's name; oml studio tabs lists the open modules. A name open in more than one tab gets an error that lists each tab's tabId."
+                : $"No open tab holds the module with that key: oml studio modules lists the modules' names; open it in Service Studio (oml studio open <Module> asks the user), then run oml studio {verb} <Module> by name.",
+        };
+    }
+
+    // check --keys: the keys the open copy lacks, sorted by why, so only a key of this module that the copy lacks says "open
+    // another version". keysMalformed: no "<moduleKey>*<elementKey>" shape. keysOtherModule: the part before '*' is another
+    // module's key (named when the module list has it). The rest stay as missing from this copy. keysMissing keeps every key
+    // not found (the exit code is 1 for each). The open module's key comes from the answer (ModuleKey, when the add-on gives it),
+    // else the keys that were found, else the module list. Returns the next step; rewrites note (the add-on's says "another
+    // version" for every key).
+    static string SortMissingKeys(Client client, JsonObject o, JsonNode? answer, string module, string? asked)
+    {
+        var missing = ((Prop(o, "keysMissing") as JsonArray) ?? []).Select(k => k?.GetValue<string>() ?? "").Where(k => k.Length > 0).ToList();
+        var askedKeys = (asked ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        static string? PartOf(string key) => key.IndexOf('*') is var star and > 0 && star < key.Length - 1 ? key[..star] : null;
+        var malformed = missing.Where(k => PartOf(k) is null).ToList();
+        // The open module's key: the add-on's, else the one part every found key shares.
+        var own = Text(answer, "ModuleKey") is { Length: > 0 } given ? given : null;
+        if (own is null && askedKeys.Where(k => !missing.Contains(k)).Select(PartOf).OfType<string>().Distinct().ToArray() is [var shared]) own = shared;
+        // The module list (by key) names the module a part belongs to; read only when a key has a part to look up.
+        var rows = new List<(string Name, string Key)>();
+        if (missing.Any(k => PartOf(k) is not null))
+            try
+            {
+                foreach (var m in Page.Of(client.Call("check", "listModules", Args(("details", true), ("limit", MaxLimit)))).Items)
+                    if (Text(m, "Name") is { Length: > 0 } n && Text(m, "Key") is { Length: > 0 } k) rows.Add((n, k));
+            }
+            catch (BridgeError e) when (!e.NotRunning) { }
+        if (own is null && rows.FirstOrDefault(r => r.Name.Equals(module, StringComparison.OrdinalIgnoreCase)) is { Key.Length: > 0 } self) own = self.Key;
+        var other = new List<(string Key, string? Owner)>();
+        var absent = new List<string>();
+        var unsure = new List<string>();
+        foreach (var key in missing.Where(k => PartOf(k) is not null))
+        {
+            var part = PartOf(key)!;
+            string? owner = rows.FirstOrDefault(r => SameModuleKey(part, r.Key)).Name;
+            if (own is not null && SameModuleKey(part, own)) absent.Add(key);
+            else if (owner is not null && !owner.Equals(module, StringComparison.OrdinalIgnoreCase)) other.Add((key, owner));
+            else if (owner is not null || own is null) (owner is not null ? absent : unsure).Add(key);
+            else other.Add((key, null));
+        }
+        if (malformed.Count > 0) o["keysMalformed"] = new JsonArray(malformed.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray());
+        if (other.Count > 0) o["keysOtherModule"] = new JsonArray(other.Select(x => (JsonNode)Row(("key", x.Key), ("module", x.Owner))).ToArray());
+        static string Them(List<string> keys) => string.Join(", ", keys);
+        static string Is(int n) => n == 1 ? "is" : "are";
+        var notes = new List<string>();
+        var steps = new List<string>();
+        if (malformed.Count > 0)
+        {
+            notes.Add($"{Them(malformed)} {Is(malformed.Count)} not {(malformed.Count == 1 ? "an element key" : "element keys")}: an element key is <moduleKey>*<elementKey>, as oml apply and oml describe print it.");
+            steps.Add($"Correct {Them(malformed)} (copy the key from oml apply's or oml describe's output).");
+        }
+        foreach (var group in other.GroupBy(x => x.Owner))
+        {
+            var list = group.Select(x => x.Key).ToList();
+            notes.Add(group.Key is { } owner
+                ? $"{Them(list)} {(list.Count == 1 ? "belongs" : "belong")} to {owner}, not {module}."
+                : $"{Them(list)} {(list.Count == 1 ? "belongs" : "belong")} to another module: the part before '*' is not {module}'s key.");
+            steps.Add(group.Key is { } o2 ? $"oml studio check {Quote(o2)} --keys {Quote(string.Join(",", list))}." : $"Check {Them(list)} on the module {(list.Count == 1 ? "it belongs" : "they belong")} to.");
+        }
+        if (absent.Count > 0)
+        {
+            notes.Add($"{Them(absent)} {Is(absent.Count)} {module}'s but not in the copy open in Service Studio: it is not the version {(absent.Count == 1 ? "it was" : "they were")} made in.");
+            steps.Add($"Open the changed module file in Service Studio, then run oml studio check {Quote(module)} again.");
+        }
+        if (unsure.Count > 0)
+        {
+            notes.Add($"{Them(unsure)} {Is(unsure.Count)} not in the copy of {module} open in Service Studio: either that copy is another version than the one {(unsure.Count == 1 ? "it was" : "they were")} made in, or {(unsure.Count == 1 ? "the key is" : "the keys are")} another module's (the part before '*' is the module's key; {module}'s could not be read).");
+            steps.Add($"If {(unsure.Count == 1 ? "the key is" : "the keys are")} {module}'s, open the changed module file in Service Studio and run oml studio check {Quote(module)} again; otherwise check the module {(unsure.Count == 1 ? "it belongs" : "they belong")} to.");
+        }
+        var askedCount = Math.Max(askedKeys.Length, missing.Count);
+        o["note"] = (askedCount == 1 ? "The key asked for was not found. " : $"{missing.Count} of the {askedCount} keys asked for {(missing.Count == 1 ? "was" : "were")} not found. ") + string.Join(" ", notes);
+        return string.Join(" ", steps);
+    }
+
+    // Whether the part of an element key before '*' is this module key: the same text, or the module list's key (a GUID) written as
+    // the element keys write it (its 16 bytes in base64, '/' as '_', no padding; both byte orders are tried).
+    static bool SameModuleKey(string part, string key)
+    {
+        static string Norm(string s) => s.Trim().TrimEnd('=').Replace('/', '_').Replace('-', '+');
+        if (Norm(part) == Norm(key)) return true;
+        if (!Guid.TryParse(key, out var guid)) return false;
+        if (Guid.TryParse(part, out var other)) return other == guid;
+        var bytes = guid.ToByteArray();
+        var bigEndian = (byte[])bytes.Clone();
+        Array.Reverse(bigEndian, 0, 4); Array.Reverse(bigEndian, 4, 2); Array.Reverse(bigEndian, 6, 2);
+        return Norm(Convert.ToBase64String(bytes)) == Norm(part) || Norm(Convert.ToBase64String(bigEndian)) == Norm(part);
+    }
+
+    // deps <App>: the applications it depends on, as the server lists them (getApplicationDependencies, which has no limit:
+    // --limit keeps the first N here and says how many more). The server leaves out system applications (Users, System
+    // Components): the note says so, and the list stays as the server gives it.
+    static (JsonObject, int) Deps(Client client, string app, int limit)
+    {
+        JsonNode? result;
+        try { result = client.Call("deps", "getApplicationDependencies", Args(("application", app)), next: "oml studio apps"); }
+        catch (BridgeError e) when (IsNoSuchApp(e)) { throw UnknownAppFor(client, app, e, close => $"oml studio deps {Quote(close)}"); }
         var page = Page.Of(result);
+        // The pull list in next names every dependency, also those --limit leaves out of dependsOn (the server gives them all).
+        var everyName = page.Items.Select(x => Text(x, "Name")).Where(n => n.Length > 0).ToArray();
+        page.Items = page.Items.Take(limit).ToArray();
+        var name = AppName(client, app) ?? app;   // the environment's spelling
         var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "ApplicationKind")), ("key", Text(x, "Key")))).ToArray();
         var o = page.Header(rows.Length);
-        o["application"] = app;
+        o["application"] = name;
         o["dependsOn"] = new JsonArray(rows);
-        o["next"] = "oml studio pull --app " + Quote(string.Join(",", new[] { app }.Concat(rows.Select(r => Text(r, "name"))))) + " --out <folder>";
+        o["note"] = "The applications the server lists for it, as it gives them: it leaves out system applications (such as Users and System Components) "
+            + "that its modules may reference, so the pull list in next misses those too. oml inspect <module.oml> lists every reference of a module; "
+            + "oml studio pull --app <Name> pulls such an application by its name.";
+        var pull = "oml studio pull --app " + Quote(string.Join(",", new[] { name }.Concat(everyName))) + " --out <folder>";
+        o["next"] = page.More(limit, null, rows.Length < everyName.Length ? $"{pull} (the application and all {everyName.Length} dependencies, also those --limit left out above)" : pull);
         return (o, 0);
     }
 
-    // api <App>: what the application exposes (the public elements of each module), what it consumes and its live address,
-    // as the server describes them (getApplicationApi). A part the server did not answer is named under problems.
+    // The add-on's refusal of an application name the environment does not have ("No application named X"), as deps and api get it.
+    static bool IsNoSuchApp(BridgeError e) => !e.NotRunning && e.MissingTool is null && e.Message.Contains("No application named", StringComparison.Ordinal);
+
+    // That refusal with what modules --app adds: the closest names, or every application when none is close; next runs the same
+    // verb on the closest name (an --filter of the misspelt name finds nothing). The add-on's message stays whole in front. When
+    // the application list cannot be read, or has the name after all, the add-on's error stands with the list as the step.
+    static BridgeError UnknownAppFor(Client client, string app, BridgeError e, Func<string, string> retry)
+    {
+        try
+        {
+            var (real, names) = FindApp(client, app);
+            if (real is null)
+            {
+                var close = Closest(app, names);
+                var message = e.Message.TrimEnd();
+                message += (message.EndsWith('.') ? " " : ". ") + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))}.");
+                return new BridgeError(message) { Next = close.Length > 0 ? retry(close[0]) : "oml studio apps" };
+            }
+        }
+        catch (BridgeError other) when (!other.NotRunning) { }
+        return new BridgeError(e.Message) { Next = "oml studio apps lists the applications' names." };
+    }
+
+    // The add-on's refusal of a module name the environment does not have ("No module named X."), as versions and consumers get
+    // it, with the closest names from the module list; next runs the same verb on the closest name, else lists the modules (a
+    // --filter of the misspelt name finds nothing). The add-on's message stays whole in front.
+    static BridgeError UnknownModuleFor(Client client, string module, BridgeError e, Func<string, string> retry)
+    {
+        string[] close = [];
+        try
+        {
+            var page = Page.Of(client.Call("modules", "listModules", Args(("limit", MaxLimit))));
+            var names = NamesOf(page);
+            if (!names.Contains(module, StringComparer.OrdinalIgnoreCase)) names = NamesOf(FetchedNow(client, "modules", "listModules", page));
+            close = Closest(module, names).Where(n => !n.Equals(module, StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+        catch (BridgeError other) when (!other.NotRunning) { }
+        var message = e.Message.TrimEnd();
+        // The add-on's own "Close matches" (names that contain the word) gives way to the ranked list, so the message and next agree.
+        if (close.Length > 0) message = CloseMatches().Replace(message, "").TrimEnd();
+        if (close.Length > 0 && !message.Contains("Closest", StringComparison.Ordinal)) message += (message.EndsWith('.') ? " " : ". ") + $"Closest: {string.Join(", ", close)}.";
+        return new BridgeError(message) { Next = close.Length > 0 ? retry(close[0]) : "oml studio modules lists every module's name (--filter <text> keeps the names that contain the text)." };
+    }
+
+    // The names close to a word, every one of them, closest first: a near spelling (at most a third of the word's letters
+    // changed, at least 2), by edit distance; then a name that contains the word; then a name the word contains, each by how
+    // many letters they differ in length. So a short name inside a misspelt one (OML in oml222thme) never comes before the near
+    // spelling (Oml222Theme), and a next that runs the first name asks about the right one. Ties: the longer shared start,
+    // then the name. A name equal to the word (in any case) is first; callers that look for another name leave it out.
+    internal static string[] Closest(string word, IEnumerable<string> names)
+    {
+        var w = word.Trim().ToLowerInvariant();
+        if (w.Length == 0) return [];
+        var near = Math.Max(2, w.Length / 3);
+        return names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(n =>
+            {
+                var l = n.Trim().ToLowerInvariant();
+                var d = EditDistance(w, l);
+                var tier = d <= near ? 0 : l.Contains(w, StringComparison.Ordinal) ? 1 : w.Contains(l, StringComparison.Ordinal) ? 2 : 3;
+                var shared = 0;
+                while (shared < w.Length && shared < l.Length && w[shared] == l[shared]) shared++;
+                return (Name: n, Tier: tier, Score: tier == 0 ? d : Math.Abs(l.Length - w.Length), Shared: shared);
+            })
+            .Where(x => x.Tier < 3)
+            .OrderBy(x => x.Tier).ThenBy(x => x.Score).ThenByDescending(x => x.Shared).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.Name).ToArray();
+    }
+
+    static int EditDistance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var previous = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var current = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), previous + (a[i - 1] == b[j - 1] ? 0 : 1));
+                previous = current;
+            }
+        }
+        return row[b.Length];
+    }
+
+    // The add-on's "Close matches: A, B." sentence (its own list of names that contain the word).
+    static readonly System.Text.RegularExpressions.Regex CloseMatchesSentence = new(@"\s*Close matches: ([^.]*)\.", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    static System.Text.RegularExpressions.Regex CloseMatches() => CloseMatchesSentence;
+
+    // The add-on's messages are written for its MCP clients and name its tools; a person or agent at oml's command line runs
+    // oml commands. Each sentence that names a tool is said as the oml command that does the same (the add-on's own words for
+    // MCP clients stay as they are), and the add-on's "Close matches" list is put in the closest-first order of Closest, so
+    // the first name is the likeliest one, as in oml's own messages.
+    static readonly (string Tool, string Oml)[] AddinWords =
+    [
+        ("Service Studio's listOpenModules gives the current ones.", "the module's name works instead (oml studio tabs lists the open modules by name)."),
+        ("Service Studio's listOpenModules lists it", "oml studio tabs lists it"),
+        (" listModules lists the modules there.", " oml studio modules lists the modules there."),
+        (" listModules lists them.", " oml studio modules lists them."),
+        ("check its application (listModules) and moveModule it there", "check its application (oml studio modules) and move it there in Service Studio"),
+        ("Call closeModule on ", "Run oml studio close "),
+    ];
+
+    internal static string UserWords(string message)
+    {
+        foreach (var (tool, oml) in AddinWords) message = message.Replace(tool, oml, StringComparison.Ordinal);
+        if (System.Text.RegularExpressions.Regex.Match(message, @"No module named (.+?)(?: on [^:]+)?[.:]") is { Success: true } named)
+            message = CloseMatches().Replace(message, m =>
+            {
+                var listed = m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                var ranked = Closest(named.Groups[1].Value, listed);
+                return $" Close matches: {string.Join(", ", ranked.Concat(listed.Except(ranked, StringComparer.OrdinalIgnoreCase)))}.";
+            });
+        return message;
+    }
+
+    // The application's name as the environment spells it (names match in any case), and every application's name.
+    static (string? Name, string[] All) FindApp(Client client, string app)
+    {
+        var page = Page.Of(client.Call("apps", "listApplications", Args(("limit", MaxLimit))));
+        var names = NamesOf(page);
+        if (!names.Contains(app, StringComparer.OrdinalIgnoreCase)) names = NamesOf(FetchedNow(client, "apps", "listApplications", page));
+        return (names.FirstOrDefault(n => n.Equals(app, StringComparison.OrdinalIgnoreCase)), names);
+    }
+
+    static string[] NamesOf(Page page) => page.Items.Select(x => Text(x, "Name")).Where(n => n.Length > 0).ToArray();
+
+    // A whole list (limit MaxLimit) that oml studio answered from what it keeps (CacheAge above 0) may predate a module or
+    // application created since: before a name is called missing, it is read again, fetched now. The same page when it
+    // was fetched just now, or when this oml studio takes no refresh.
+    static Page FetchedNow(Client client, string verb, string tool, Page kept) =>
+        kept.CacheAge is > 0 && client.Takes(tool, "refresh") ? Page.Of(client.Call(verb, tool, Args(("limit", MaxLimit), ("refresh", true)))) : kept;
+
+    // The same, or null when it cannot be read (an answer that only echoes the name).
+    static string? AppName(Client client, string app)
+    {
+        try { return FindApp(client, app).Name; }
+        catch (BridgeError e) when (!e.NotRunning) { return null; }
+    }
+
+    // api <App>: what the application exposes (the public elements of each module), who uses it (consumedBy), what it uses
+    // (consumes) and its live address, as the server describes them (getApplicationApi). A part the server did not answer
+    // is named under problems. notes says once what the elements lack (descriptions the environment has none of, kinds not
+    // known). An older oml studio's Consumes (no ConsumedBy, no ConsumesSource) lists who uses the application, not what it
+    // uses: it is left out with a Consumes problem, never shown as consumes.
     static (JsonObject, int) Api(Client client, string app)
     {
-        var result = client.Call("api", "getApplicationApi", Args(("application", app)), next: "oml studio apps --filter " + Quote(app));
+        JsonNode? result;
+        try { result = client.Call("api", "getApplicationApi", Args(("application", app)), next: "oml studio apps"); }
+        catch (BridgeError e) when (IsNoSuchApp(e)) { throw UnknownAppFor(client, app, e, close => $"oml studio api {Quote(close)}"); }
         var r = Page.ResultOf(result);
         static JsonArray Elements(JsonNode? elements) => new(((elements as JsonArray) ?? []).Select(e => (JsonNode)Row(
             ("name", Text(e, "Name")), ("kind", Text(e, "Kind")), ("description", Text(e, "Description")))).ToArray());
+        // consumingModules: how many of the server's rows (one per consuming module) were merged into this one; shownAs: the
+        // name the platform shows for it ((System) for ServiceCenter).
         static JsonArray Modules(JsonNode? api) => new(((Prop(api, "Modules") as JsonArray) ?? []).Select(m => (JsonNode)Row(
-            ("module", Text(m, "Module")), ("kind", Text(m, "Kind")), ("elements", Elements(Prop(m, "PublicElements"))))).ToArray());
+            ("module", Text(m, "Module")), ("key", Text(m, "Key")), ("kind", Text(m, "Kind")), ("shownAs", Text(m, "ShownAs")),
+            ("consumingModules", Int(Prop(m, "ConsumingModules"))), ("elements", Elements(Prop(m, "PublicElements"))))).ToArray());
+        static JsonNode? True(JsonNode? api, string field) => Prop(api, field) is JsonValue v && v.TryGetValue<bool>(out var b) && b ? true : null;
+        // A row only the dependency graph (fromDependencies) or Studio's module consumers (fromModuleConsumers, for a system
+        // application) name has no modules: elementDetail says why, and an empty list would read as "uses nothing". listed:
+        // false marks a consumer the environment's application list lacks.
+        static JsonNode? ModulesOf(JsonNode? api) => Prop(api, "Modules") is null && (True(api, "FromDependencies") ?? True(api, "FromModuleConsumers")) is not null ? null : Modules(api);
+        static JsonNode? Unlisted(JsonNode? api) => Prop(api, "Listed") is JsonValue v && v.TryGetValue<bool>(out var b) && !b ? false : null;
         static JsonNode Contract(JsonNode? api) => Row(("application", Text(api, "Name")), ("kind", Text(api, "ApplicationKind")), ("apiHash", Text(api, "APIHash")),
-            ("hasLocalChanges", Prop(api, "HasLocalChanges") is JsonValue v && v.TryGetValue<bool>(out var b) && b ? true : null), ("modules", Modules(api)));
+            ("hasLocalChanges", True(api, "HasLocalChanges")), ("modules", Modules(api)));
+        // consumedBy: each application that uses this one (its name, kind and API hash), with this application's modules and the elements it uses.
+        static JsonNode User(JsonNode? api) => Row(("consumer", Text(api, "Consumer") is { Length: > 0 } c ? c : Text(api, "Name")), ("kind", Text(api, "ApplicationKind")),
+            ("apiHash", Text(api, "APIHash")), ("inApplication", True(api, "InApplication")), ("listed", Unlisted(api)),
+            ("fromDependencies", True(api, "FromDependencies")), ("fromModuleConsumers", True(api, "FromModuleConsumers")), ("elementDetail", Text(api, "ElementDetail")), ("modules", ModulesOf(api)));
+        // consumes: each application this one uses, with its modules and the elements of them this one uses.
+        static JsonNode Used(JsonNode? api) => Row(("producer", Text(api, "Producer") is { Length: > 0 } p ? p : Text(api, "Name")), ("kind", Text(api, "ApplicationKind")),
+            ("fromDependencies", True(api, "FromDependencies")), ("elementDetail", Text(api, "ElementDetail")), ("modules", ModulesOf(api)));
         var details = Prop(r, "Details");
-        var o = new JsonObject { ["environment"] = Page.HostOf(result), ["application"] = Text(r, "Application") is { Length: > 0 } name ? name : app };
-        if (Text(r, "Url") is { Length: > 0 } url) o["url"] = url;
+        var name = Text(r, "Application") is { Length: > 0 } real ? real : app;   // the environment's spelling
+        var o = new JsonObject { ["environment"] = Page.HostOf(result), ["application"] = name };
+        var problems = new JsonArray(((Prop(r, "Problems") as JsonArray) ?? []).Select(p => (JsonNode)Row(("part", Text(p, "Part")), ("reason", Text(p, "Reason")))).ToArray());
+        // The live address as oml studio builds it (Service Studio's Open in Browser: the application's prefix, else its
+        // front-office module), with where it came from; else the note why there is none; else oml studio's Url problem.
+        var url = Text(r, "Url") is { Length: > 0 } u ? u : Text(details, "ApplicationUrl") is { Length: > 0 } du ? du : null;
+        if (url is not null)
+        {
+            o["url"] = url;
+            o["urlSource"] = Text(r, "UrlSource") is { Length: > 0 } source ? source : Text(r, "Url").Length > 0 ? null : "the details' ApplicationUrl";
+        }
+        else if (Text(r, "UrlNote") is { Length: > 0 } note) o["urlNote"] = note;
+        else if (!problems.Any(p => Text(p, "part").Equals("Url", StringComparison.OrdinalIgnoreCase)))
+            problems.Add(Row(("part", "Url"), ("reason", "The answer gives no address and no reason why: this oml studio is older than this oml (oml studio start runs the one this oml ships).")));
         if (details is not null)
             o["details"] = Row(("kind", Text(details, "ApplicationKind")), ("description", Text(details, "Description")), ("revision", Int(Prop(details, "Revision"))),
-                ("isolated", Prop(details, "IsIsolated") is JsonValue v && v.TryGetValue<bool>(out var iso) && iso ? true : null),
+                ("isolated", True(details, "IsIsolated")),
+                ("url", Text(details, "ApplicationUrl")), ("frontOfficeModule", Text(details, "FrontOfficeESpaceName")), ("backOfficeModule", Text(details, "BackOfficeESpaceName")),
                 ("modules", new JsonArray(((Prop(details, "Modules") as JsonArray) ?? []).Select(x => (JsonNode)ModuleRow(x)).ToArray())));
-        if (Prop(r, "Exposes") is { } exposes) o["exposes"] = Contract(exposes);
-        o["consumes"] = new JsonArray(((Prop(r, "Consumes") as JsonArray) ?? []).Select(Contract).ToArray());
-        var problems = new JsonArray(((Prop(r, "Problems") as JsonArray) ?? []).Select(p => (JsonNode)Row(("part", Text(p, "Part")), ("reason", Text(p, "Reason")))).ToArray());
+        // A part that was not answered is left out (it is under problems): an empty list would read as "none".
+        if (Prop(r, "Exposes") is JsonObject exposes) o["exposes"] = Contract(exposes);
+        if (Prop(r, "ConsumedBy") is JsonArray users)
+        {
+            o["consumedBy"] = new JsonArray(users.Select(User).ToArray());
+            if (Text(r, "ConsumedBySource") is { Length: > 0 } from) o["consumedBySource"] = from;
+        }
+        if (Prop(r, "Consumes") is JsonArray consumed && Prop(r, "ConsumedBy") is null && Text(r, "ConsumesSource").Length == 0)
+            problems.Add(Row(("part", "Consumes"), ("reason", "oml studio is older than this oml: restart Service Studio with oml studio start. Its Consumes lists the applications "
+                + $"that use {name}, not the ones it uses, so it is left out here.")));
+        else if (Prop(r, "Consumes") is JsonArray used)
+        {
+            o["consumes"] = new JsonArray(used.Select(Used).ToArray());
+            if (Text(r, "ConsumesSource") is { Length: > 0 } how) o["consumesSource"] = how;
+        }
+        var notes = ((Prop(r, "Notes") as JsonArray) ?? []).Select(n => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : "").Where(t => t.Length > 0).ToArray();
+        if (notes.Length > 0) o["notes"] = new JsonArray(notes.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray());
         if (problems.Count > 0) o["problems"] = problems;
-        o["next"] = problems.Count > 0 ? "A part under problems was not answered: the reason says why; the other parts are complete."
-            : $"oml studio deps {Quote(app)}; oml studio consumers <Module> --element <Name>; oml studio changes --app {Quote(app)}";
+        o["next"] = problems.Count > 0 ? ApiProblemsNext(o, problems) : $"oml studio deps {Quote(name)}; oml studio consumers <Module> --element <Name>; oml studio changes --app {Quote(name)}";
         return (o, problems.Count > 0 ? 1 : 0);
+    }
+
+    // What api's problems mean for the answer: a part not answered is left out (never an empty list); a part present under a
+    // problem (consumedBy whose graph asks failed, say) may lack what the reason names; names and descriptions say so too.
+    internal static string ApiProblemsNext(JsonObject answer, JsonArray problems)
+    {
+        string[] shown = ["url", "details", "exposes", "consumedBy", "consumes"];
+        var parts = problems.Select(p => Text(p, "part")).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        static string Key(string part) => char.ToLowerInvariant(part[0]) + part[1..];
+        var leftOut = parts.Where(p => shown.Contains(Key(p)) && answer[Key(p)] is null).Select(Key).ToList();
+        var partial = parts.Where(p => shown.Contains(Key(p)) && answer[Key(p)] is not null).Select(Key).ToList();
+        var other = parts.Where(p => !shown.Contains(Key(p))).ToList();
+        var said = new List<string>();
+        if (leftOut.Count > 0) said.Add($"{string.Join(", ", leftOut)} {(leftOut.Count == 1 ? "was" : "were")} not answered and {(leftOut.Count == 1 ? "is" : "are")} left out of this answer (never an empty list)");
+        if (partial.Count > 0) said.Add($"{string.Join(", ", partial)} {(partial.Count == 1 ? "is" : "are")} here but may lack what the reason names");
+        if (other.Count > 0) said.Add($"{string.Join(", ", other)}: the reason says which names or descriptions are missing");
+        return $"Under problems: {string.Join("; ", said)}. Each reason says why and how to ask again; every part no problem names is complete.";
     }
 
     // changes [--since <date>] [--app <Name>] [--limit N]: what was published since the date (default: the last 7 days), newest
     // first, as the server lists commits; --app keeps one application's modules. --limit keeps the newest N and says so.
-    static (JsonObject, int) Changes(Client client, string? since, string? app, int? limit)
+    // appChecked: the caller checked app already (watch, on the module list it just fetched), so the kept application list,
+    // which can predate an application created since, does not check it again.
+    // The server's commits (ListCommits) carry no application: each row's application comes from the module list (by module
+    // key, else name), the one the caller just fetched (moduleList, watch) or listModules (what oml studio keeps). A row that
+    // has an application of its own keeps it. A row whose module the list does not have (deleted since, or past a list cut
+    // short) has no application: --app cannot place it, and the answer says how many there are, never "in other applications".
+    // A module list that could not be read (listModules here; oml studio's own ApplicationsNote, or an older one's Applications
+    // problem, only says why it left rows without an application, which are placed here) leaves rows without an application:
+    // without --app that is applicationNote (the changes are whole, exit 0); with --app it is an Applications problem (exit 1),
+    // since --app may leave some of the application's changes out.
+    static (JsonObject, int) Changes(Client client, string? since, string? app, int? limit, bool appChecked = false, JsonNode[]? moduleList = null, bool moduleListWhole = true)
     {
         var date = since is null ? DateTime.Now.Date.AddDays(-7) : ParseSince(since);
         var text = date.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
+        // --app: an application the environment does not have is an error (exit 2, as modules --app), not an empty window.
+        string? appName = appChecked ? app : null;
+        if (app is not null && !appChecked)
+        {
+            var (real, names) = FindApp(client, app);
+            appName = real ?? throw UnknownApp(names, app);
+        }
         var result = client.Call("changes", "listChanges", Args(("since", text)), next: "oml studio modules");
         var r = Page.ResultOf(result);
-        var all = Page.Of(Prop(r, "Changes")).Items.OfType<JsonNode>().Where(x => app is null || Text(x, "ApplicationName").Equals(app, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var every = Page.Of(Prop(r, "Changes")).Items.OfType<JsonNode>().ToArray();
+        var ops = (Prop(r, "DeveloperOperations") as JsonArray)?.OfType<JsonNode>().ToArray() ?? [];
+        // The add-on's word that its module list could not be read (ApplicationsNote; an older one's Applications problem) is
+        // not passed on: each row it left without an application is placed here, from the caller's module list or listModules,
+        // and what that read could not place is said below.
+        var problems = new JsonArray(((Prop(r, "Problems") as JsonArray) ?? []).OfType<JsonNode>().Where(p => !Text(p, "Part").Equals("Applications", StringComparison.OrdinalIgnoreCase))
+            .Select(p => (JsonNode)Row(("part", Text(p, "Part")), ("reason", Text(p, "Reason")))).ToArray());
+        // The application of each module the rows name, when a row has none of its own (or --app filters the operations).
+        var asked = every.Where(x => Text(x, "ApplicationName").Length == 0).Select(x => (Key: Text(x, "Key"), Name: Text(x, "Name"))).ToList();
+        if (appName is not null) asked.AddRange(ops.Where(x => Text(x, "ApplicationName").Length == 0).Select(x => (Key: "", Name: Text(x, "ESpaceName"))));
+        var places = ModuleApplications(client, asked.ToArray(), moduleList, moduleListWhole, out var listProblem);
+        string ApplicationOf(JsonNode x, string keyField, string nameField) =>
+            Text(x, "ApplicationName") is { Length: > 0 } own ? own
+            : places.GetValueOrDefault("key:" + Text(x, keyField)) ?? places.GetValueOrDefault("name:" + Text(x, nameField)) ?? "";
+        var applications = every.ToDictionary<JsonNode, JsonNode, string>(x => x, x => ApplicationOf(x, "Key", "Name"), ReferenceEqualityComparer.Instance);
+        var all = every.Where(x => appName is null || applications[x].Equals(appName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var unplaced = every.Where(x => applications[x].Length == 0).ToArray();
+        var elsewhere = every.Length - all.Length - (appName is null ? 0 : unplaced.Length);
         var shown = limit is { } n ? all.Take(n).ToArray() : all;
-        var rows = shown.Select(x => (JsonNode)Row(("module", Text(x, "Name")), ("application", Text(x, "ApplicationName")), ("version", Int(Prop(x, "Version"))),
+        var rows = shown.Select(x => (JsonNode)Row(("module", Text(x, "Name")), ("application", applications[x]), ("version", Int(Prop(x, "Version"))),
             ("by", Text(x, "UploaderUsername")), ("byName", Text(x, "UploaderName")), ("at", Text(x, "UploadDate")), ("comment", Text(x, "CommitMessage")))).ToArray();
-        var o = new JsonObject { ["environment"] = Page.HostOf(result), ["since"] = text, ["source"] = Text(r, "Source"), ["total"] = all.Length, ["returned"] = rows.Length };
+        var o = new JsonObject { ["environment"] = Page.HostOf(result), ["since"] = text };
+        if (appName is not null) o["application"] = appName;
+        o["source"] = Text(r, "Source");
+        o["total"] = all.Length;
+        o["returned"] = rows.Length;
         if (rows.Length < all.Length) o["note"] = $"The newest {rows.Length} of {all.Length}: raise --limit, or leave it out for all.";
+        // Rows whose application is not known: listed (without --app) or left out (with it), named either way.
+        var unplacedNames = unplaced.Select(x => Text(x, "Name")).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        // The module list could not be read: a note without --app (the changes are whole), a problem with it (below).
+        var changesCount = $"{unplaced.Length} change{(unplaced.Length == 1 ? "" : "s")}";
+        var unreadList = listProblem is null ? null : $"{listProblem} so the application of {changesCount} is not known (the changes themselves are whole).";
+        if (unplaced.Length > 0 && unreadList is not null && appName is null)
+            o["applicationNote"] = unreadList;
+        else if (unplaced.Length > 0 && unreadList is null)
+            o["applicationNote"] = $"{unplaced.Length} change{(unplaced.Length == 1 ? " has" : "s have")} no application: {(unplacedNames.Length == 0 ? "the rows name no module" : $"the environment's module list has no module {string.Join(", ", unplacedNames)}")} "
+                + (moduleListWhole ? "(deleted or renamed since)" : "(deleted or renamed since, or past the module list, which was cut short)")
+                + (appName is null ? "." : $", so --app {Quote(appName)} cannot say whether {(unplaced.Length == 1 ? "it was" : "they were")} in it; {(unplaced.Length == 1 ? "it is" : "they are")} left out (oml studio changes without --app lists {(unplaced.Length == 1 ? "it" : "them")}).");
         o["changes"] = new JsonArray(rows);
-        if (Prop(r, "DeveloperOperations") is JsonArray ops && ops.Count > 0)
-            o["operations"] = new JsonArray(ops.Select(x => (JsonNode)Row(("developer", Text(x, "DeveloperUsername")), ("module", Text(x, "ESpaceName")))).ToArray());
-        var problems = new JsonArray(((Prop(r, "Problems") as JsonArray) ?? []).Select(p => (JsonNode)Row(("part", Text(p, "Part")), ("reason", Text(p, "Reason")))).ToArray());
+        // The operations of the application's modules only, with --app (the operation's own ApplicationName, else ESpaceName against the module list).
+        var shownOps = appName is null ? ops : ops.Where(x => (Text(x, "ApplicationName") is { Length: > 0 } own ? own : places.GetValueOrDefault("name:" + Text(x, "ESpaceName")) ?? "").Equals(appName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (shownOps.Length > 0)
+            o["operations"] = new JsonArray(shownOps.Select(x => (JsonNode)Row(("developer", Text(x, "DeveloperUsername")), ("module", Text(x, "ESpaceName")))).ToArray());
+        // The module list could not be read and --app filters by application: a part not answered (exit 1). Without --app it is applicationNote above.
+        if (unreadList is not null && unplaced.Length > 0 && appName is not null)
+            problems.Add(Row(("part", "Applications"), ("reason", $"{unreadList.TrimEnd()} --app {Quote(appName)} leaves out the {changesCount} without an application, and some of them may be its.")));
         if (problems.Count > 0) o["problems"] = problems;
-        o["next"] = all.Length == 0 ? "Nothing was published since then: try an earlier --since."
-            : "oml studio versions <Module>; oml studio pull <Module> --out <file.oml>; oml watch (download what changed, then check and review it)";
-        return (o, 0);
+        var counts = new List<string>();
+        if (elsewhere > 0) counts.Add($"{elsewhere} change{(elsewhere == 1 ? "" : "s")} in other applications");
+        if (unplaced.Length > 0) counts.Add($"{unplaced.Length} whose application is not known");
+        var then = all.Length > 0 ? "oml studio versions <Module>; oml studio pull <Module> --out <file.oml>; oml watch (download what changed, then check and review it)"
+            : appName is null ? "Nothing was published since then: try an earlier --since."
+            : $"Nothing in application '{appName}' was published since then" + (counts.Count > 0 ? $" ({string.Join("; ", counts)})" : "") + ": try an earlier --since"
+                + (unplaced.Length > 0 ? ", or oml studio changes without --app to see the changes whose application is not known." : ".");
+        // As api: a part under problems was not answered (exit 1), and next says so first.
+        o["next"] = problems.Count > 0 ? $"A part under problems was not answered: the reason says why, and source says where the list of changes comes from. Then: {then}" : then;
+        return (o, problems.Count > 0 ? 1 : 0);
+    }
+
+    // The application of each module asked about, by "key:<key>" and "name:<name>" (names in any case): from moduleList when the
+    // caller has one, else listModules (what oml studio keeps; fetched now when a name is missing from a kept list). Problem: why
+    // the list could not be read (null when it was, or nothing was asked).
+    static Dictionary<string, string> ModuleApplications(Client client, (string Key, string Name)[] wanted, JsonNode[]? moduleList, bool moduleListWhole, out string? problem)
+    {
+        problem = null;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Length == 0) return map;
+        void Add(IEnumerable<JsonNode?> list)
+        {
+            foreach (var m in list)
+            {
+                if (Text(m, "ApplicationName") is not { Length: > 0 } appName) continue;
+                if (Text(m, "Key") is { Length: > 0 } key) map.TryAdd("key:" + key, appName);
+                if (Text(m, "Name") is { Length: > 0 } name) map.TryAdd("name:" + name, appName);
+            }
+        }
+        bool Placed() => wanted.All(w => w.Key.Length > 0 && map.ContainsKey("key:" + w.Key) || w.Name.Length > 0 && map.ContainsKey("name:" + w.Name) || w.Key.Length == 0 && w.Name.Length == 0);
+        if (moduleList is not null)
+        {
+            Add(moduleList);
+            if (Placed() || moduleListWhole) return map;
+        }
+        try
+        {
+            var page = Page.Of(client.Call("changes", "listModules", Args(("limit", MaxLimit))));
+            Add(page.Items);
+            if (!Placed()) Add(FetchedNow(client, "changes", "listModules", page).Items);
+        }
+        catch (BridgeError e) when (!e.NotRunning) { if (moduleList is null) problem = $"The module list, which gives each change's application, could not be read ({e.Message}),"; }
+        return map;
     }
 
     internal static DateTime ParseSince(string since) =>
@@ -442,7 +1055,11 @@ static partial class StudioBridge
     // pull --app A[,B] | --all --out <folder>: every module into <folder>/<App>/<Module>.oml, the manifest and the
     // applications file. A module whose version and file did not change is not downloaded again; a module that moved to
     // another application moves to that folder; a file oml did not write (or that changed since) is never overwritten.
-    static (JsonObject, int) PullMany(Client client, string[]? apps, string version, string outArg, Action<string, string, string>? beforeReplace = null, List<string>? unchangedNames = null)
+    // What PullMany is about to put in place, told to beforeReplace before the file is moved there: OldRel and OldFull name
+    // the file it replaces (the module's last version, pulled by oml), null when there is none.
+    sealed record Replacing(string Name, string App, int? Version, string Rel, string? OldRel, string? OldFull);
+
+    static (JsonObject, int) PullMany(Client client, string[]? apps, string version, string outArg, Action<Replacing>? beforeReplace = null, List<string>? unchangedNames = null)
     {
         var folder = Path.GetFullPath(outArg);
         if (File.Exists(folder) || folder.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
@@ -459,8 +1076,10 @@ static partial class StudioBridge
         else
         {
             var names = all.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            // A list cut short (the warning above says so) may leave out an application's modules: the application list decides.
+            var cut = page.Total > all.Length;
             foreach (var app in apps)
-                if (!names.Contains(app, StringComparer.OrdinalIgnoreCase)) throw UnknownApp(names, app);
+                if (!names.Contains(app, StringComparer.OrdinalIgnoreCase) && !(cut && FindApp(client, app).Name is not null)) throw UnknownApp(names, app);
             selected = all.Where(m => apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).ToArray();
         }
         // OutSystems applications (PlatformApps): --all leaves them out; --app names them, so they are pulled (read only)
@@ -562,8 +1181,10 @@ static partial class StudioBridge
                         continue;
                     }
                     CreateFolder(Path.GetDirectoryName(w.Target)!);
-                    // oml watch keeps the file this one replaces (the module's last version), to review the change against.
-                    if (w.Ours && w.OldRel is not null && File.Exists(Path.Combine(folder, w.OldRel))) beforeReplace?.Invoke(w.Name, w.OldRel, Path.Combine(folder, w.OldRel));
+                    // oml watch keeps the file this one replaces (the module's last version), to review the change against, and
+                    // records the module as pending before anything is replaced.
+                    var replaces = w.Ours && w.OldRel is not null && File.Exists(Path.Combine(folder, w.OldRel));
+                    beforeReplace?.Invoke(new Replacing(w.Name, w.App, file.Version, w.Rel, replaces ? w.OldRel : null, replaces ? Path.Combine(folder, w.OldRel!) : null));
                     File.Move(file.Path, w.Target, overwrite: w.Ours && SamePath(w.OldRel!, w.Rel));
                     if (w.Ours && !SamePath(w.OldRel!, w.Rel))
                     {
@@ -766,16 +1387,10 @@ static partial class StudioBridge
             Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u : null, sha, Int(Prop(result, "VersionId")));
     }
 
-    static BridgeError UnknownApp(Client client, string app)
-    {
-        var names = Page.Of(client.Call("modules", "listApplications", Args(("limit", MaxLimit)))).Items.Select(x => Text(x, "Name")).ToArray();
-        return names.Contains(app, StringComparer.OrdinalIgnoreCase) ? new BridgeError($"Application '{app}' has no modules.") : UnknownApp(names, app);
-    }
-
     static BridgeError UnknownApp(string[] names, string app)
     {
-        var close = ServerApi.ClosestNames(app, names);
-        return new BridgeError($"No application '{app}' in this environment (by exact name). "
+        var close = Closest(app, names);
+        return new BridgeError($"No application '{app}' in this environment (names match in any case). "
             + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))}."))
         { Next = "oml studio apps" };
     }
@@ -881,7 +1496,10 @@ static partial class StudioBridge
 
     static (string verb, string? positional, Dictionary<string, string> options, HashSet<string> flags) Parse(string[] args)
     {
-        if (args.Length == 0 || !Verbs.Contains(args[0])) throw new BridgeError(Usage);
+        if (args.Length == 0) throw new BridgeError(Usage);
+        if (!Verbs.Contains(args[0]))
+            throw new BridgeError($"Unknown oml studio verb '{args[0]}'." + (CliUsage.ClosestIn([.. Verbs, .. CoreVerbs], args[0]) is { } verbNear ? $" Did you mean {verbNear}?" : "")
+                + " Service Studio's own server: oml studio tabs | focus | open <Module> | close <Module>. " + Usage) { Next = "oml studio --help" };
         var verb = args[0];
         // search takes no text when --producer or --kind narrows it (every public element of a producer).
         var takesName = verb is "versions" or "consumers" or "deps" or "uses" or "layout" or "check" or "api" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--");
@@ -892,7 +1510,8 @@ static partial class StudioBridge
             "versions" => ["--limit"],
             "consumers" => ["--element", "--kind", "--limit"],
             "search" => ["--producer", "--kind", "--limit"],
-            "deps" or "api" => [],
+            "deps" => ["--limit"],
+            "api" => [],
             "status" => [],
             "uses" => ["--producer", "--kind", "--project"],
             "layout" => ["--flows"],
@@ -902,24 +1521,37 @@ static partial class StudioBridge
         };
         var i = 1;
         string? positional = null;
+        // search "" (or only spaces) is search without text: the check below asks for text, --producer or --kind, never a module's name.
+        if (verb == "search" && takesName && string.IsNullOrWhiteSpace(args[i])) { takesName = false; i++; }
         if (takesName)
         {
             if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--"))
                 throw new BridgeError($"{verb} needs {(verb is "deps" or "api" ? "the application's name" : verb == "uses" ? "an element's name (several: comma-separated)" : "the module's name")}. " + Usage);
             positional = args[i++];
         }
+        // The flags (no value) this verb takes: --refresh (the lists fetched again now, not what oml studio keeps, up to 5
+        // minutes old) on every verb but pull (which always reads fresh), --no-count for uses (references only, the quick
+        // answer), --cached for check, --all for pull without a name.
+        var flagNames = new List<string>();
+        if (verb != "pull") flagNames.Add("--refresh");
+        if (verb == "uses") flagNames.Add("--no-count");
+        if (verb == "check") flagNames.Add("--cached");
+        if (verb == "pull" && !takesName) flagNames.Add("--all");
+        string[] every = [.. allowed, .. flagNames];
         var options = new Dictionary<string, string>();
         var flags = new HashSet<string>();
         while (i < args.Length)
         {
             var option = args[i++];
-            if (verb == "pull" && !takesName && option == "--all" && flags.Add(option)) continue;
-            // --refresh: the lists fetched again now, not what oml studio keeps (up to 5 minutes old).
-            if (verb != "pull" && option == "--refresh" && flags.Add(option)) continue;
-            // uses: references only, no usage count (the quick answer).
-            if (verb == "uses" && option == "--no-count" && flags.Add(option)) continue;
-            if (verb == "check" && option == "--cached" && flags.Add(option)) continue;
-            if (!allowed.Contains(option) || options.ContainsKey(option)) throw new BridgeError($"Unknown or repeated option {option}.{(allowed.Contains(option) ? "" : CliUsage.ClosestIn(allowed, option) is { } near ? $" Did you mean {near}?" : $" {verb} takes {(allowed.Length == 0 ? "no option" : string.Join(", ", allowed))}.")} " + Usage);
+            if (flagNames.Contains(option))
+            {
+                if (!flags.Add(option)) throw new BridgeError($"Repeated option {option}: give it once. " + Usage);
+                continue;
+            }
+            if (options.ContainsKey(option)) throw new BridgeError($"Repeated option {option}: give it once. " + Usage);
+            // The message names every option and flag the verb takes, and the closest of them.
+            if (!allowed.Contains(option))
+                throw new BridgeError($"Unknown option {option}.{(CliUsage.ClosestIn(every, option) is { } near ? $" Did you mean {near}?" : "")} {verb} takes {(every.Length == 0 ? "no option" : string.Join(", ", every))}. " + Usage);
             if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) throw new BridgeError($"{option} needs a value. " + Usage);
             options[option] = args[i++];
         }
@@ -1141,10 +1773,10 @@ static partial class StudioBridge
             {
                 throw new BridgeError($"oml studio in Service Studio has no tool {tool}, which oml studio {verb} needs: it is older than this oml. Close Service Studio and start it again with oml studio start.") { MissingTool = tool, Next = "oml studio start" };
             }
-            catch (RpcError e) { throw new BridgeError($"oml studio refused {tool}: {e.Message}") { Next = next }; }
+            catch (RpcError e) { throw new BridgeError($"oml studio refused {tool}: {UserWords(e.Message)}") { Next = next }; }
             var text = string.Join("\n", (Prop(result, "content") as JsonArray)?.Where(c => Text(c, "type") == "text").Select(c => Text(c, "text")) ?? []);
             if (Prop(result, "isError") is JsonValue v && v.TryGetValue<bool>(out var isError) && isError)
-                throw new BridgeError(text.Length > 0 ? text : $"oml studio's {tool} failed without a message.") { Next = next };
+                throw new BridgeError(text.Length > 0 ? UserWords(text) : $"oml studio's {tool} failed without a message.") { Next = next };
             if (Prop(result, "structuredContent") is JsonObject structured && text.Length == 0) return structured;
             try { return JsonNode.Parse(text); }
             catch (JsonException) { return JsonValue.Create(text); }

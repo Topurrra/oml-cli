@@ -33,7 +33,7 @@ try {
     Set-Location $Tmp
     $readyFile = Join-Path $Tmp 'mock-ready'
     $state = Join-Path $Tmp 'mock-state.json'
-    Set-Content -LiteralPath $state -Value '{"modules": [{"Name": "Shop", "Key": "k-shop", "App": "Shop", "Version": 1, "Published": 1, "Fixture": ""}]}'
+    Set-Content -LiteralPath $state -Value '{"modules": [{"Name": "Shop", "Key": "k-shop", "App": "Shop", "Version": 1, "Published": 1, "Fixture": ""}, {"Name": "Closed", "Key": "k-closed", "App": "Shop", "Version": 1, "Published": 1, "Fixture": ""}]}'
     $token = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
     $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
     $started = Start-OnFreePorts 'mock oml studio' -Count 3 -Start { param($port)
@@ -54,21 +54,27 @@ try {
     $r = Studio @('check', 'Shop') 1
     Assert ($r.module -eq 'Shop' -and $r.source -eq 'verified' -and $r.errors -eq 1 -and $r.warnings -eq 0 -and $r.hidden -eq 1 -and $r.total -eq 2 -and @($r.messages).Count -eq 2) "check: $($r | ConvertTo-Json -Depth 6 -Compress)"
     $m = $r.messages[0]
-    Assert ($m.id -eq 'ExpressionUnknownObject' -and $m.isError -and $m.elementKey -eq 'k-a' -and $m.path -eq '/A/Assign1' -and $m.helpRef -eq 30117 -and $m.detail -eq "Unknown object 'X'." -and $m.properties[0] -eq 'Value') "the error row: $($m | ConvertTo-Json -Compress)"
+    Assert ($m.id -eq 'ExpressionUnknownObject' -and $m.isError -and $m.elementKey -eq 'shop*k-a' -and $m.path -eq '/A/Assign1' -and $m.helpRef -eq 30117 -and $m.detail -eq "Unknown object 'X'." -and $m.properties[0] -eq 'Value') "the error row: $($m | ConvertTo-Json -Compress)"
     Assert ($r.messages[1].hidden -eq $true -and $null -eq $r.messages[1].detail -and $null -eq $r.messages[0].hidden) "hidden only when true, empty fields left out: $($r.messages | ConvertTo-Json -Compress)"
     Assert ($r.next -match '^Fix each error') "next after errors: $($r.next)"
     # --keys keeps the messages on those elements or inside them, and names the keys the open copy lacks.
-    $r = Studio @('check', 'Shop', '--keys', 'k-b,k-new') 1
-    Assert ($r.returned -eq 1 -and $r.messages[0].elementKey -eq 'k-b' -and $r.keysAsked -eq 2 -and $r.keysFound -eq 1 -and $r.keysMissing[0] -eq 'k-new' -and $r.next -match 'another version') "--keys: $($r | ConvertTo-Json -Depth 6 -Compress)"
-    $r = Studio @('check', 'Shop', '--keys', 'k-a1') 1
-    Assert ($r.returned -eq 1 -and $r.messages[0].elementKey -eq 'k-a') "a key inside the element: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    # A key of this module (the part before '*' is the found keys' part) that the open copy lacks: another version is open.
+    $r = Studio @('check', 'Shop', '--keys', 'shop*k-b,shop*k-new') 1
+    Assert ($r.returned -eq 1 -and $r.messages[0].elementKey -eq 'shop*k-b' -and $r.keysAsked -eq 2 -and $r.keysFound -eq 1 -and $r.keysMissing[0] -eq 'shop*k-new' -and $r.note -match 'not the version it was made in' -and $r.next -match '^Open the changed module file') "--keys: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    $r = Studio @('check', 'Shop', '--keys', 'shop*k-a1') 1
+    Assert ($r.returned -eq 1 -and $r.messages[0].elementKey -eq 'shop*k-a') "a key inside the element: $($r | ConvertTo-Json -Depth 6 -Compress)"
     $r = Studio @('check', 'Shop', '--cached') 1
     Assert ($r.source -eq 'cached') "--cached: $($r.source)"
+    # A module the environment has that is not open: open it first. One it does not have: no "open" step (nothing to open).
+    $r = Studio @('check', 'Closed') 2
+    Assert ($r.error -match "isn't open in Service Studio" -and $r.next -match 'oml studio open Closed') "a module not open: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('check', 'Other') 2
-    Assert ($r.error -match "isn't open in Service Studio" -and $r.next -match 'oml studio open Other') "a module not open: $($r | ConvertTo-Json -Compress)"
+    Assert ($r.error -match '^No module named Other on mock-env\.example\.com' -and $r.next -match 'oml studio modules --filter Other' -and $r.next -notmatch 'oml studio open') "a module that does not exist: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('check', 'OldOther') 2
+    Assert ($r.error -match 'has no module named OldOther' -and $r.next -match 'oml studio modules --filter OldOther' -and $r.next -notmatch 'oml studio open') "a module that does not exist, older add-on: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('check') 2
     Assert ($r.error -match 'check needs the module') "no module: $($r.error)"
-    Write-Host 'ok   studio-verdict: oml studio check (every message, hidden marked, --keys and keysMissing, --cached, a module not open)'
+    Write-Host 'ok   studio-verdict: oml studio check (every message, hidden marked, --keys and keysMissing, --cached, a module not open, a module that does not exist)'
 
     # 2. An older oml studio without getTrueChange: named, with the restart.
     Set-StudioHome ($port + 1)

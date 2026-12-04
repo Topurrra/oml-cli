@@ -6,7 +6,10 @@ namespace OmlCli;
 // Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, OML_OUTPUT=human,
 // the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
 // carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap; nothing is cut. Nested lists are
-// indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted.
+// indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted. A key
+// whose value is null shows as "null" (machine JSON drops empty values, so a null that is left is meant: layout's width and
+// height); a text's line breaks stay line breaks (a comment's lines), each line wrapped on its own and keeping its leading
+// indentation (code, indented comments), its wrapped lines two columns further right so a wrap never reads as a line break.
 internal static class TerminalRender
 {
     const int Indent = 2;
@@ -65,8 +68,9 @@ internal static class TerminalRender
 
         foreach (var (key, value) in obj)
         {
-            if (IsSpecial(key) || value is null || IsEmpty(value)) continue;
-            if (section) RenderField(sb, key, value, indent);
+            if (IsSpecial(key) || value is not null && IsEmpty(value)) continue;
+            if (value is null) Line(sb, indent, Bold(key) + ": " + Tone("null"), Width - indent, indent + KeyCap + 2);
+            else if (section) RenderField(sb, key, value, indent);
             else RenderBlockLine(sb, key, value, indent);
         }
     }
@@ -175,31 +179,28 @@ internal static class TerminalRender
             }
     }
 
-    // A table only when every cell fits its column in full and no cell holds a nested list or object (warning samples).
+    // A table only when every cell fits its column in full, no cell holds a nested list or object (warning samples) and no
+    // text has a line break (its lines would be joined).
     static bool TableFits(JsonObject[] rows, int indent)
     {
         if (rows.Any(r => r.Any(p => p.Value is JsonArray { Count: > 0 } or JsonObject { Count: > 0 }))) return false;
-        var columns = new List<string>();
-        foreach (var row in rows) foreach (var (k, _) in row) if (!columns.Contains(k)) columns.Add(k);
-        columns.RemoveAll(c => rows.All(r => r[c] is null || IsEmpty(r[c]!)));
+        var columns = Columns(rows);
         if (columns.Count == 0) return true;
-        var cells = rows.Select(r => columns.Select(c => Cell(r[c])).ToArray()).ToArray();
+        var cells = rows.Select(r => columns.Select(c => Cell(r, c)).ToArray()).ToArray();
+        if (cells.Any(row => row.Any(cell => cell.Contains('\n')))) return false;
         var widths = ColumnWidths(columns, cells, indent);
         return cells.All(row => row.Select((cell, c) => cell.Length <= widths[c]).All(ok => ok));
     }
 
-    // Columns come from the first row's keys, then any key later rows add. Columns whose value is null/empty in every
-    // row are hidden. A cell is never cut (a table that cannot fit is stacked blocks).
+    // Columns come from the first row's keys, then any key later rows add. A column no row has a value for (absent, or an
+    // empty list) is hidden; a key that is null shows "null", a row without the key "-". A cell is never cut (a table that
+    // cannot fit is stacked blocks).
     static void RenderTable(StringBuilder sb, JsonObject[] rows, int indent)
     {
-        var columns = new List<string>();
-        foreach (var row in rows)
-            foreach (var (key, _) in row)
-                if (!columns.Contains(key)) columns.Add(key);
-        columns.RemoveAll(c => rows.All(r => r[c] is null || IsEmpty(r[c]!)));
+        var columns = Columns(rows);
         if (columns.Count == 0) return;
 
-        var cells = rows.Select(r => columns.Select(c => Cell(r[c])).ToArray()).ToArray();
+        var cells = rows.Select(r => columns.Select(c => Cell(r, c)).ToArray()).ToArray();
         var widths = ColumnWidths(columns, cells, indent);
 
         var header = new StringBuilder();
@@ -274,9 +275,19 @@ internal static class TerminalRender
         return widths;
     }
 
-    static string Cell(JsonNode? node) => node switch
+    static List<string> Columns(JsonObject[] rows)
     {
-        null => "-",
+        var columns = new List<string>();
+        foreach (var row in rows)
+            foreach (var (key, _) in row)
+                if (!columns.Contains(key)) columns.Add(key);
+        columns.RemoveAll(c => rows.All(r => !r.TryGetPropertyValue(c, out var v) || v is not null && IsEmpty(v)));
+        return columns;
+    }
+
+    static string Cell(JsonObject row, string column) => !row.TryGetPropertyValue(column, out var node) ? "-" : node switch
+    {
+        null => "null",
         JsonValue v => Scalar(v),
         JsonArray a => $"{a.Count} item{(a.Count == 1 ? "" : "s")}",
         JsonObject => "{}",
@@ -290,7 +301,7 @@ internal static class TerminalRender
         if (node is null) return "-";
         if (node is JsonValue v)
         {
-            if (v.TryGetValue<string>(out var s)) return s.Length == 0 ? "-" : Flat(s);
+            if (v.TryGetValue<string>(out var s)) return s.Length == 0 ? "-" : Lines(s);
             if (v.TryGetValue<bool>(out var b)) return b ? "true" : "false";
             if (v.TryGetValue<long>(out var l)) return l.ToString();
             if (v.TryGetValue<double>(out var d)) return d.ToString("0.############");
@@ -302,12 +313,55 @@ internal static class TerminalRender
     // A scalar as one line: runs of whitespace become one space.
     static string Flat(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    // A text with its line breaks kept ('\n' between lines, a blank line kept blank). Each line keeps its leading indentation
+    // (a tab is four spaces), so code and indented comments keep their shape; runs of whitespace inside the line become one space.
+    static string Lines(string text) => text.Contains('\n') || text.Contains('\r')
+        ? string.Join("\n", text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(Indented)).Trim('\n')
+        : Flat(text);
+
+    static string Indented(string line)
+    {
+        var lead = 0;
+        var at = 0;
+        for (; at < line.Length && (line[at] == ' ' || line[at] == '\t'); at++) lead += line[at] == '\t' ? 4 : 1;
+        var rest = Flat(line[at..]);
+        return rest.Length == 0 ? "" : new string(' ', lead) + rest;
+    }
+
     // ---------------------------------------------------------------- text helpers
 
-    // Wrap a line at `width`, with continuation indent `next`. The text may contain ANSI codes: the visible length is
-    // used, and padding must not count escape bytes.
+    // Wrap a line at `width` (the columns from `indent` to the window's edge), with continuation indent `next`; a continuation
+    // line has the columns from `next` to the same edge. The text may contain ANSI codes: the visible length is used, and
+    // padding must not count escape bytes. A line break in the text starts a new line at `next` (a blank line stays blank);
+    // each part wraps on its own, and its wrapped lines continue Indent columns further right than the text's lines start
+    // (than the part's own indentation, for an indented line), so a wrap never looks like one of the text's own line breaks.
     static void Line(StringBuilder sb, int indent, string text, int width, int next)
     {
+        if (text.Contains('\n'))
+        {
+            var parts = text.Split('\n');
+            var hang = next + Indent;
+            // The first part (after a key, say) continues right of the text's other lines too: at their least indentation plus
+            // Indent (an indented first part adds its own indentation below, so only the rest of it here).
+            static int Lead(string p) => p.Length - p.TrimStart(' ').Length;
+            var least = parts.Skip(1).Select(StripAnsi).Where(p => p.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Min();
+            var firstHang = hang + Math.Max(0, Math.Min(least, Math.Max(0, width / 2)) - Lead(StripAnsi(parts[0])));
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (i > 0 && StripAnsi(parts[i]).Length == 0) { sb.AppendLine(); continue; }
+                var at = i == 0 ? indent : next;
+                Line(sb, at, parts[i], Math.Max(1, width + indent - at), i == 0 ? firstHang : hang);
+            }
+            return;
+        }
+        // A line of a multi-line text that starts indented keeps its indentation, on its continuation lines too.
+        if (text.Length > 0 && text[0] == ' ')
+        {
+            var lead = text.Length - text.TrimStart(' ').Length;
+            var shift = Math.Min(lead, Math.Max(0, width - 1));
+            Line(sb, indent + shift, text[lead..], Math.Max(1, width - shift), next + shift);
+            return;
+        }
         var plain = StripAnsi(text);
         if (plain.Length <= width)
         {
@@ -316,24 +370,26 @@ internal static class TerminalRender
         }
         sb.Append(' ', indent);
         var written = 0;
+        var room = width;
         foreach (var word in plain.Split(' '))
         {
             var w = word.Length;
-            if (written > 0 && written + 1 + w > width)
+            if (written > 0 && written + 1 + w > room)
             {
                 sb.AppendLine();
                 sb.Append(' ', next);
                 written = 0;
+                room = Math.Max(1, width + indent - next);   // a continuation line ends at the same edge as the first
             }
             else if (written > 0)
             {
                 sb.Append(' ');
                 written++;
             }
-            if (w > width)
+            if (w > room)
             {
                 sb.Append(word); // a path or command stays whole, so it can be copied; the console wraps it
-                written = width;
+                written = room;
             }
             else
             {
@@ -723,7 +779,61 @@ internal static class TerminalRender
             var text = Human(objectJson);
             return text.Contains("name: Reg") && text.Contains("kind: CrossDevice");
         });
-        Check("empty values dropped", () => !Human(objectJson).Contains("hidden"));
+        // A null that reaches the human view is meant (machine JSON drops empty values): it shows as null, in a block and in a table.
+        Check("a null value is shown as null", () => Human(objectJson).Contains("hidden: null"));
+        Check("an empty list is left out", () => !Human("""{"name":"x","items":[]}""").Contains("Items"));
+        Check("a null cell shows null, a missing one -", () =>
+        {
+            var text = Human("""{"nodes":[{"name":"a","width":null},{"name":"b"}]}""");
+            return text.Contains("Width") && text.Contains("null") && System.Text.RegularExpressions.Regex.IsMatch(text, @"(?m)^\s*b\s+-\s*$");
+        });
+        // A text's line breaks stay line breaks (they were joined into one line); a blank line stays blank.
+        Check("line breaks are kept", () =>
+        {
+            var text = Human("""{"text":"This runs when ready.\n\nDo:\n- Initialize components;"}""");
+            var lines = text.Split('\n').Select(l => l.TrimEnd()).ToArray();
+            return lines.Any(l => l.EndsWith("text: This runs when ready.", StringComparison.Ordinal)) && lines.Contains("") && lines.Any(l => l.Trim() == "Do:")
+                && lines.Any(l => l.Trim() == "- Initialize components;") && !text.Contains("ready. Do:");
+        });
+        // Each line kept its breaks but lost its leading indentation (code and indented comments were flattened to the left).
+        Check("a multi-line text keeps each line's indentation", () =>
+        {
+            var lines = Human("""{"code":"function f() {\n    if (x) {\n\ty();\n    }\n}"}""").Split('\n');
+            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
+            var open = lines.FirstOrDefault(l => l.Trim() == "if (x) {");
+            var call = lines.FirstOrDefault(l => l.Trim() == "y();");
+            var close = lines.LastOrDefault(l => l.Trim() == "}");
+            return open != null && call != null && close != null && Lead(call) - Lead(open) == 0 && Lead(open) - Lead(close) == 4;
+        });
+        // An indented line that wraps keeps its indentation, and its wrapped lines continue Indent further right, so a wrap
+        // never reads as one of the text's own lines (they started at the same column, and five lines read as three).
+        Check("an indented line that wraps keeps its indentation, its wraps two further", () =>
+        {
+            var words = string.Join(" ", Enumerable.Range(0, 60).Select(i => $"w{i}"));
+            var lines = Human("{\"code\":\"top\\n        " + words + "\"}").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains("w")).ToArray();
+            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
+            var lead = lines.Length > 0 ? Lead(lines[0]) : 0;
+            return lead >= 8 && lines.Length > 1 && lines.Skip(1).All(l => Lead(l) == lead + Indent) && string.Join(" ", lines.Select(l => l.Trim())) == words;
+        });
+        Check("a wrapped line of a multi-line text continues right of the text's lines, inside the width", () =>
+        {
+            var sb = new StringBuilder();
+            const string first = "javascript: var shown = callSomething(alpha, beta, gamma, delta, epsilon);";
+            const string second = "if (wait) { first(); } else { second(); third(); fourth(); fifth(); }";
+            Line(sb, 0, first + "\n    " + second + "\n    done();", 40, 4);
+            var lines = sb.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
+            var real = lines.Where(l => l.TrimStart().StartsWith("if (wait)", StringComparison.Ordinal) || l.Trim() == "done();").ToArray();
+            var wraps = lines.Skip(1).Except(real).ToArray();
+            var words = string.Join(" ", lines.Select(l => l.Trim()));
+            return real.Length == 2 && real.All(l => Lead(l) == 8) && wraps.Length >= 2 && wraps.All(l => Lead(l) == 10)
+                && lines.All(l => l.Length <= 40) && words == first + " " + second + " done();";
+        });
+        Check("a cell with a line break makes the rows blocks", () =>
+        {
+            var text = Human("""{"comments":[{"id":"c1","text":"one\ntwo"}]}""");
+            return text.Split('\n').Any(l => l.Trim() == "two") && !text.Contains("one two");
+        });
         Check("table header and rows", () =>
         {
             var text = Human(objectJson);

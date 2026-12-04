@@ -9,9 +9,10 @@ function Assert($ok, $what) { if (-not $ok) { throw $what } }
 $savedPort = $env:OML_STUDIO_PORT
 # The agent and CI variables (Prompt.AgentVariables) are cleared for the launch part: a console counts only without them.
 $launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO',
+  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES',
   'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
-$job = $null; $tokens = @(); $launchRecord = $null
+$job = $null; $addinJob = $null; $tokens = @(); $launchRecord = $null; $cwd = Get-Location
 try {
   $readyFile = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
   # The module names the batch publish's fake launcher "opens": the mock lists them as open modules.
@@ -378,10 +379,237 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Assert ($r.Out -notmatch '--ask' -and $r.Out -match "oml mcp's gated tool") "studio start refusal text: $($r.Out)"
   Write-Host 'ok   studio launch: oml studio start is refused for an agent'
 
+  # 5. oml studio's own answers (oml's part inside Service Studio: the mock's scenario addin), on what the live check of
+  #    Service Studio 11.55.99 found: every answer under --json is JSON, a name is echoed as the environment spells it, and
+  #    nothing left out or not answered reads as "none".
+  $addinReady = Join-Path $Tmp 'addin-ready.txt'; $addinProblems = Join-Path $Tmp 'addin-problems.txt'
+  $addin = Start-OnFreePorts 'oml studio mock' -Start { param($p)
+    Remove-Item $addinReady -ErrorAction SilentlyContinue
+    Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-mock.ps1') -ArgumentList $p, $addinReady, $addinProblems, $calls, 'addin'
+  } -Ready { Test-Path $addinReady }
+  $addinJob = $addin.Handle
+  $studioHome = Join-Path $Tmp 'studio-home'
+  New-Item -ItemType Directory -Force $studioHome | Out-Null
+  Set-Content -LiteralPath (Join-Path $studioHome 'token') -Value 'mock-addin-token' -NoNewline
+  Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $($addin.Port)}"
+  foreach ($n in $launchNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+  $env:OML_STUDIO_HOME = $studioHome; $env:OML_SERVER_USER_VARIABLES = '0'
+  $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'   # keep this mock out of the real record of Service Studio
+  Set-Location $Tmp   # no project profile above the test folder decides for these commands
+  function Addin([string[]]$a, [int]$exit) {
+    $out = & $Oml studio @a --json 2>$null
+    $code = $LASTEXITCODE
+    if (Test-Path $addinProblems) { throw "the oml studio mock saw a bad call: $(Get-Content -Raw $addinProblems)" }
+    $text = $out -join "`n"
+    Assert ($code -eq $exit) "studio $($a -join ' '): exit $code, expected $($exit): $text"
+    $text | ConvertFrom-Json
+  }
+  function Has($o, [string]$name) { $o.PSObject.Properties.Name -contains $name }
+
+  # modules --app: a filter that matches none of a known application's modules is an empty answer (exit 0), not "no modules".
+  $r = Addin @('modules', '--app', 'independent modules', '--filter', 'zzzNoMatch') 0
+  Assert ($r.total -eq 0 -and $r.application -eq 'Independent Modules' -and $r.next -match "No module of application 'Independent Modules' matches 'zzzNoMatch'") "modules --app --filter with no match: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('modules', '--app', 'No Such App', '--filter', 'x') 2
+  Assert ($r.error -match "No application 'No Such App'" -and $r.error -notmatch 'exact name') "modules of an unknown application: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('modules', '--filter', 'BinaryData') 0
+  Assert ($r.modules[0].kind -eq 'Extension') "an extension's kind: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  Write-Host 'ok   oml studio modules: --app with a filter that matches nothing answers empty; an extension is kind Extension'
+
+  # deps: --limit like the other lists; the real name; a note that the server leaves out system applications (Users).
+  $r = Addin @('deps', 'independent modules') 0
+  Assert ($r.application -eq 'Independent Modules' -and $r.total -eq 2 -and $r.next -eq 'oml studio pull --app "Independent Modules,OutSystems UI,OutSystems Charts" --out <folder>' -and $r.note -match 'Users' -and $r.note -match 'leaves out system applications') "deps: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  $r = Addin @('deps', 'Independent Modules', '--limit', '1') 0
+  Assert ($r.total -eq 2 -and $r.returned -eq 1 -and $r.dependsOn[0].name -eq 'OutSystems UI' -and $r.next -match '^1 more: ') "deps --limit: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  # --limit cuts dependsOn, never the pull list in next (it pulled without the dependencies left out).
+  Assert ($r.next -match [regex]::Escape('oml studio pull --app "Independent Modules,OutSystems UI,OutSystems Charts" --out <folder>') -and $r.next -match 'also those --limit left out') "deps --limit keeps every dependency in next: $($r.next)"
+  # An application or module the environment does not have: the closest names (or every application) and a next on the closest,
+  # as modules --app gives them (a --filter of the misspelt name, the old next, finds nothing).
+  $r = Addin @('deps', 'independent modulez') 2
+  Assert ($r.error -match '^No application named independent modulez\.' -and $r.error -match 'Closest: Independent Modules\.' -and $r.next -eq 'oml studio deps "Independent Modules"') "deps of a misspelt application: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('deps', 'No Such App') 2
+  Assert ($r.error -match 'Applications: Extensions Lib, Independent Modules, OutSystems UI, Users\.' -and $r.next -eq 'oml studio apps') "deps of an unknown application: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('api', 'outsystems uii') 2
+  Assert ($r.error -match 'No application named outsystems uii' -and $r.error -match 'Closest: OutSystems UI' -and $r.next -eq 'oml studio api "OutSystems UI"') "api of a misspelt application: $($r | ConvertTo-Json -Compress)"
+  # The environment also has OML, a name inside the misspelling: the near spelling Oml222Theme comes first, and next asks about it
+  # (OML was first, by "contains", and next ran oml studio versions OML).
+  $r = Addin @('versions', 'oml222thme') 2
+  Assert ($r.error -match '^No module named oml222thme\. Closest: Oml222Theme, OML\.' -and $r.next -eq 'oml studio versions Oml222Theme') "versions of a misspelt module: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('consumers', 'oml222thme') 2
+  Assert ($r.error -match 'Closest: Oml222Theme, OML\.' -and $r.next -eq 'oml studio consumers Oml222Theme') "consumers of a misspelt module: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('versions', 'Qqqqqqqqqqqq') 2
+  Assert ($r.error -eq 'No module named Qqqqqqqqqqqq.' -and $r.next -match '^oml studio modules lists every module') "versions of an unknown module: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('deps', 'Independent Modules', '--bogus', 'x') 2
+  Assert ($r.error -match 'deps takes --limit, --refresh\.') "deps names every option it takes: $($r.error)"
+  $r = Addin @('api', 'Users', '--bogus') 2
+  Assert ($r.error -match 'api takes --refresh\.' -and $r.error -notmatch 'no option') "api names --refresh: $($r.error)"
+  $r = Addin @('versions', 'oml222theme') 0
+  Assert ($r.module -eq 'Oml222Theme' -and $r.next -match '^oml studio pull Oml222Theme ') "versions echoes the real name: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  Write-Host 'ok   oml studio deps and versions: --limit, every option named, the real name, the system applications note'
+
+  # An unknown verb under --json: a JSON error (exit 2) with the closest verb, not plain usage on stderr.
+  $r = Addin @('frobnicate') 2
+  Assert ($r.error -match "Unknown oml studio verb 'frobnicate'" -and $r.error -match 'oml studio \|') "unknown verb: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('modles') 2
+  Assert ($r.error -match 'Did you mean modules\?') "a misspelt verb: $($r.error)"
+  # Service Studio's own verbs (close, tabs) with wrong arguments under --json: a JSON error with their usage, not plain text.
+  $r = Addin @('close') 2
+  Assert ($r.error -match '^oml studio close was given the wrong arguments\. Usage: oml studio tabs \| focus \| close <Module>' -and $r.next -eq 'oml studio --help') "studio close without a module: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('tabs', 'extra') 2
+  Assert ($r.error -match 'oml studio tabs was given the wrong arguments' -and $r.next -eq 'oml studio --help') "studio tabs with an extra word: $($r | ConvertTo-Json -Compress)"
+  # An option before the verb sends the line past the add-on's parser: an unknown verb is still named, with the closest one
+  # (it was "oml studio bogus was given the wrong arguments" and the whole usage).
+  $out = & $Oml studio --json bogus 2>$null
+  $code = $LASTEXITCODE
+  $r = ($out -join "`n") | ConvertFrom-Json
+  Assert ($code -eq 2 -and $r.error -match "Unknown oml studio verb 'bogus'" -and $r.error -notmatch 'wrong arguments' -and $r.next -eq 'oml studio --help') "an unknown verb after an option: $($out -join ' ')"
+  $out = & $Oml studio --json modles 2>$null
+  Assert ($LASTEXITCODE -eq 2 -and (($out -join "`n") | ConvertFrom-Json).error -match 'Did you mean modules\?') "a misspelt verb after an option: $($out -join ' ')"
+  Write-Host 'ok   oml studio: an unknown verb is a JSON error with the closest verb; so is a misused open, close, tabs or focus'
+
+  # check: the unknown-option message names the flags too; a repeated flag says so; a module the environment does not have
+  # is never sent to be opened, a module that exists but is not open is.
+  $r = Addin @('check', 'Oml222Flows', '--bogus') 2
+  Assert ($r.error -match 'check takes --keys, --refresh, --cached\.') "check names every option: $($r.error)"
+  $r = Addin @('check', 'Oml222Flows', '--cache') 2
+  Assert ($r.error -match 'Did you mean --cached\?') "a misspelt flag: $($r.error)"
+  $r = Addin @('check', 'Oml222Flows', '--cached', '--cached') 2
+  Assert ($r.error -match '^Repeated option --cached') "a repeated flag: $($r.error)"
+  $r = Addin @('check', 'NoSuchModuleXyz') 2
+  Assert ($r.error -match '^No module named NoSuchModuleXyz on mock-env\.example\.com: there is nothing to open' -and $r.next -match 'oml studio modules --filter NoSuchModuleXyz' -and $r.next -notmatch 'oml studio open') "check of a module that does not exist: $($r | ConvertTo-Json -Compress)"
+  # The add-on's words name its MCP tool listModules; oml's error says the oml command (user-facing words only).
+  Assert ($r.error -notmatch 'listModules' -and $r.error -match 'oml studio modules lists the modules there') "check of a module that does not exist names the oml command: $($r.error)"
+  # The add-on's own close matches put a name inside the word first (OML); oml lists the near spelling first.
+  $r = Addin @('check', 'oml222thme') 2
+  Assert ($r.error -match 'Close matches: Oml222Theme, OML\.' -and $r.next -notmatch 'oml studio open') "check of a misspelt module, close matches ranked: $($r | ConvertTo-Json -Compress)"
+  # An older add-on says "isn't open" for a missing module too: oml's own look-up in the module list tells them apart.
+  $r = Addin @('check', 'OldGoneXyz') 2
+  Assert ($r.error -match 'has no module named OldGoneXyz' -and $r.next -match 'oml studio modules --filter OldGoneXyz' -and $r.next -notmatch 'oml studio open') "check of a missing module, older add-on: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('check', 'Oml222Theme') 2
+  Assert ($r.error -match "isn't open" -and $r.next -match 'oml studio open Oml222Theme') "check of a module that is not open: $($r | ConvertTo-Json -Compress)"
+  # Only the not-open refusal of a plain name becomes "has no module named": a key or tabId, or another failure, keeps the add-on's message.
+  $key = '0b6f2c1e-4d7a-4c3b-9e8f-1a2b3c4d5e6f'
+  $r = Addin @('check', $key) 2
+  Assert ($r.error -match "^$key isn't open" -and $r.error -notmatch 'has no module named') "check by module key keeps the add-on's message: $($r | ConvertTo-Json -Compress)"
+  # open takes a module's name: never "oml studio open <key>" or "oml studio open <tabId>" (that open would fail).
+  Assert ($r.next -match 'oml studio modules' -and $r.next -notmatch [regex]::Escape("oml studio open $key")) "check by module key, next: $($r.next)"
+  $r = Addin @('check', 'Oml222Theme/2') 2
+  Assert ($r.error -match "isn't open" -and $r.error -notmatch 'has no module named') "check by tabId keeps the add-on's message: $($r | ConvertTo-Json -Compress)"
+  # A stale tabId: the add-on's message names its MCP tool listOpenModules; oml says the oml command and to use the name.
+  Assert ($r.error -notmatch 'listOpenModules' -and $r.error -match 'oml studio tabs' -and $r.next -match "with the module's name" -and $r.next -match 'oml studio tabs' -and $r.next -notmatch 'oml studio open') "check by a stale tabId: $($r | ConvertTo-Json -Compress)"
+  # --keys: a malformed key, another module's key and a key this module's copy lacks are told apart (all three used to say
+  # "another version: open the changed module"); keysMissing keeps every key not found (exit 1).
+  $own = 'Dh88a0otXEuOfwobLD1OXw'; $theme = 'TD0uH2pbeEmGlaSzwtHg+Q'
+  $r = Addin @('check', 'Oml222Flows', '--keys', "$own*FlowA,abc,$theme*X1,$own*Gone") 1
+  Assert ($r.keysFound -eq 1 -and @($r.keysMissing).Count -eq 3 -and ($r.keysMalformed -join ',') -eq 'abc' -and $r.keysOtherModule[0].key -eq "$theme*X1" -and $r.keysOtherModule[0].module -eq 'Oml222Theme' -and @($r.keysOtherModule).Count -eq 1) "check --keys sorted: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  Assert ($r.note -match '^3 of the 4 keys asked for were not found\.' -and $r.note -match 'abc is not an element key' -and $r.note -match 'belongs to Oml222Theme' -and $r.note -match [regex]::Escape("$own*Gone is Oml222Flows's but not in the copy open")) "check --keys note: $($r.note)"
+  Assert ($r.next -match '^Correct abc' -and $r.next -match 'oml studio check Oml222Theme --keys' -and $r.next -match 'Open the changed module file in Service Studio') "check --keys next: $($r.next)"
+  $r = Addin @('check', 'Oml222Flows', '--keys', 'abc') 1
+  Assert ($r.note -match '^The key asked for was not found\. abc is not an element key' -and $r.next -notmatch 'Open the changed module' -and $null -eq $r.keysOtherModule) "check --keys with a malformed key: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  # No key found to learn the module's key from: the module list gives it (Oml222Flows' GUID as the element keys write it).
+  $r = Addin @('check', 'Oml222Flows', '--keys', 'ZZZZzzzzZZZZzzzzZZZZzz*Gone') 1
+  Assert ($r.keysOtherModule[0].key -eq 'ZZZZzzzzZZZZzzzzZZZZzz*Gone' -and $null -eq $r.keysOtherModule[0].module -and $r.note -match 'belongs to another module' -and $r.next -notmatch 'Open the changed module') "check --keys with an unknown module's key: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  $r = Addin @('check', 'Oml222Flows', '--keys', "$own*FlowA") 0
+  Assert ($r.keysFound -eq 1 -and $null -eq $r.keysMissing -and $null -eq $r.note -and $r.next -match 'no errors') "check --keys all found: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  $r = Addin @('check', 'Busy') 2
+  Assert ($r.error -match 'is busy verifying another module' -and $r.error -notmatch 'has no module named') "another failure keeps its message: $($r | ConvertTo-Json -Compress)"
+  # The unknown-option message says "Unknown option" and names every option and flag of the verb (uses: --no-count, --refresh).
+  $r = Addin @('uses', 'GetName', '--limit', '5') 2
+  Assert ($r.error -match '^Unknown option --limit\.' -and $r.error -match 'uses takes --producer, --kind, --project, --refresh, --no-count\.') "uses --limit: $($r.error)"
+  Write-Host 'ok   oml studio check: every option named, a repeated flag, a module that does not exist is not sent to be opened, a key, tabId or other failure keeps its message'
+
+  # api: a part not answered is left out (only under problems), exit 1 with problems; the address is the front-office module's
+  # when GetApplicationUrl answers empty (urlSource says so; never a guess such as "may not be deployed"), or a note when the
+  # details name no front-office module. consumedBy is who uses the application, consumes what it uses (producer), each
+  # module with its name and key; changes the same, and an unknown --app is an error.
+  $r = Addin @('api', 'users') 1
+  $parts = @($r.problems | ForEach-Object { $_.part })
+  Assert (-not (Has $r 'consumes') -and -not (Has $r 'consumedBy') -and -not (Has $r 'exposes') -and $r.url -eq 'https://mock-env.example.com/Users/' -and $r.urlSource -match 'front-office module' `
+      -and ($parts -join ',') -eq 'Exposes,ConsumedBy,Consumes' -and $r.application -eq 'Users' -and $r.details.frontOfficeModule -eq 'Users' -and $r.next -match '^Under problems: exposes, consumedBy, consumes were not answered and are left out' `
+      -and ($r | ConvertTo-Json -Depth 8) -notmatch 'may not be deployed|older than this oml') "api with failed parts: $($r | ConvertTo-Json -Depth 6 -Compress)"
+  $r = Addin @('api', 'outsystems ui') 0
+  Assert (-not (Has $r 'url') -and $r.urlNote -match "details name no front-office module" -and -not (Has $r 'problems') -and $r.next -match 'oml studio deps "OutSystems UI"' `
+      -and @($r.consumedBy).Count -eq 1 -and $r.consumedBy[0].consumer -eq 'Independent Modules' -and $r.consumedBy[0].apiHash -eq 'h-im' -and $r.consumedBy[0].modules[0].module -eq 'OutSystemsUI' `
+      -and $r.consumedBy[0].modules[0].key -eq '0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f' -and $r.consumedBy[0].modules[0].elements[0].kind -eq 'WebBlock' `
+      -and @($r.consumes).Count -eq 1 -and $r.consumes[0].producer -eq 'Users' -and -not (Has $r.consumes[0] 'application') -and $r.consumes[0].modules[0].module -eq 'Users' `
+      -and $r.consumes[0].modules[0].elements[0].name -eq 'User' -and $r.consumesSource -match 'GetApplicationConsumedAPI') "api: consumedBy and consumes: $($r | ConvertTo-Json -Depth 8 -Compress)"
+  # description was never filled: the add-on gives it from the environment's public elements, and says once which have none (notes).
+  Assert ($r.consumedBy[0].modules[0].elements[0].description -eq 'A button.' -and @($r.notes).Count -eq 1 -and $r.notes[0] -match '^1 of the 2 elements have no description') "api: descriptions and the note: $($r | ConvertTo-Json -Depth 8 -Compress)"
+  # An add-on older than this oml (no ConsumedBy, no ConsumesSource): its Consumes is who uses the application, so it is left
+  # out with a problem saying to restart Service Studio, never printed as consumes (the original bug again, without a word).
+  $r = Addin @('api', 'extensions lib') 1
+  Assert (-not (Has $r 'consumes') -and -not (Has $r 'consumedBy') -and $r.problems[0].part -eq 'Consumes' -and $r.problems[0].reason -match '^oml studio is older than this oml: restart Service Studio with oml studio start' `
+      -and $r.next -match '^Under problems: consumes was not answered and is left out') "api from an older add-on: $($r | ConvertTo-Json -Depth 8 -Compress)"
+  $r = Addin @('changes', '--app', 'No Such App') 2
+  Assert ($r.error -match "No application 'No Such App'" -and $r.next -eq 'oml studio apps') "changes of an unknown application: $($r | ConvertTo-Json -Compress)"
+  # The commits carry no application (as ListCommits on 11.55.99): each row's comes from the module list, so --app keeps the
+  # application's modules (it kept none: every row was dropped and next said the changes were in other applications).
+  $r = Addin @('changes', '--app', 'independent modules') 1
+  Assert ($r.application -eq 'Independent Modules' -and $r.total -eq 1 -and $r.changes[0].module -eq 'Oml222Theme' -and $r.changes[0].application -eq 'Independent Modules' -and $r.problems[0].part -eq 'DeveloperOperations' -and $r.next -match '^A part under problems was not answered') "changes with a part not answered: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  Assert ($r.applicationNote -match '1 change has no application: the environment''s module list has no module GoneModule' -and $r.applicationNote -match 'they are left out|it was in it') "changes --app names the change it cannot place: $($r.applicationNote)"
+  $r = Addin @('changes', '--app', 'Users') 1
+  Assert ($r.total -eq 0 -and $r.next -match "Nothing in application 'Users' was published since then \(2 changes in other applications; 1 whose application is not known\)" -and $r.next -match 'oml studio changes without --app') "changes of an application with none: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  $r = Addin @('changes') 1
+  $apps = @($r.changes | ForEach-Object { "$($_.module)=$($_.application)" }) -join ','
+  Assert ($r.total -eq 3 -and $apps -eq 'Oml222Theme=Independent Modules,OutSystemsUI=OutSystems UI,GoneModule=' -and $r.applicationNote -match 'GoneModule' -and $r.applicationNote -notmatch '--app') "changes fills each row's application from the module list: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  # A module list that cannot be read (the add-on's and oml's own listModules): without --app a note, exit 0 (every change is
+  # there; it exited 1); with --app an Applications problem, exit 1 (--app may leave the application's changes out).
+  $r = Addin @('changes', '--since', '2001-01-01') 0
+  Assert ($r.total -eq 1 -and -not (Has $r 'problems') -and $r.applicationNote -match 'could not be read' -and $r.applicationNote -match 'the changes themselves are whole' -and $r.next -notmatch 'part under problems') "changes, module list unreadable, no --app: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  $r = Addin @('changes', '--since', '2001-01-01', '--app', 'Independent Modules') 1
+  Assert ($r.total -eq 0 -and $r.problems[0].part -eq 'Applications' -and $r.problems[0].reason -match 'could not be read' -and $r.problems[0].reason -match '--app "Independent Modules" leaves out the 1 change without an application') "changes, module list unreadable, --app: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  Write-Host 'ok   oml studio api and changes: parts not answered left out, the Url problem, exit 1 with problems, an unknown --app'
+
+  # search: an unknown --kind or --producer is an error that names the right ones; valid filters that leave nothing say so.
+  $r = Addin @('search', 'Customer', '--kind', 'Bogus') 2
+  Assert ($r.error -match "No public element in this environment has kind 'Bogus'" -and $r.error -match 'Action, Entity') "search with an unknown kind: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('search', 'Customer', '--producer', 'NoSuchModule') 2
+  Assert ($r.error -match "No module named 'NoSuchModule'" -and $r.next -match 'oml studio modules --filter NoSuchModule') "search with an unknown producer: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('search', 'Customer', '--producer', 'Oml222Theme') 0
+  Assert ($r.total -eq 0 -and $r.next -match 'drop a filter') "search with valid filters and no element: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('search', 'Get', '--producer', 'users') 0
+  Assert ($r.total -eq 0 -and $r.next -match '^Users exposes no public element') "search of a module with no public element: $($r | ConvertTo-Json -Compress)"
+  # Empty text is no text (it was refused with "search needs the module's name"): with --producer it lists the producer's elements.
+  $r = Addin @('search', '') 2
+  Assert ($r.error -match '^search needs the text to search for, --producer <Module> or --kind <Kind>' -and $r.error -notmatch "module's name") "search with empty text: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('search', ' ', '--producer', 'Oml222Flows') 0
+  Assert ($r.total -eq 1 -and $r.elements[0].name -eq 'Customer') "search with empty text and --producer: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  Write-Host 'ok   oml studio search: an unknown --kind or --producer is named, empty results say why, empty text is no text'
+
+  # layout --flows: a name that matches no flow is refused even when another matches (it was dropped in silence), with the
+  # closest flow; the human view shows width and height (null) and keeps a comment's line breaks (the JSON is unchanged).
+  $r = Addin @('layout', 'Oml222Flows', '--flows', 'RouteKind,NoSuchFlow') 2
+  Assert ($r.error -match '^Oml222Flows has no logic flow NoSuchFlow \(--flows matched /RouteKind\)' -and $r.next -match 'without --flows') "layout --flows with one unknown name: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('layout', 'Oml222Flows', '--flows', 'RouteKind,Othr') 2
+  Assert ($r.error -match 'has no logic flow Othr' -and $r.error -match 'Closest: /Other\.') "layout --flows with a misspelt name: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('layout', 'Oml222Flows', '--flows', 'RouteKind,/Other') 0
+  Assert ($r.flowCount -eq 2 -and $r.flows[0].comments[0].text -eq "This action runs when ready.`n`nDo:`n- Initialize components;" -and $null -eq $r.flows[0].nodes[0].width) "layout --flows, every name matched: $($r | ConvertTo-Json -Depth 8 -Compress)"
+  $human = (& $Oml studio layout Oml222Flows --flows RouteKind --human 2>$null) -join "`n"
+  Assert ($LASTEXITCODE -eq 0 -and $human -match '(?m)^\s*width: null\s*$' -and $human -match '(?m)^\s*height: null\s*$') "layout's human view shows width and height: $human"
+  Assert ($human -match '(?m)Do:\s*$' -and $human -match '(?m)- Initialize components;\s*$' -and $human -notmatch 'ready\. Do:') "layout's human view keeps the comment's lines: $human"
+  $r = Addin @('layout', 'Oml222Flows/7') 2
+  Assert ($r.error -match "isn't open" -and $r.next -match "with the module's name" -and $r.next -notmatch 'oml studio open') "layout by a stale tabId: $($r | ConvertTo-Json -Compress)"
+  Write-Host 'ok   oml studio layout: an unknown --flows name is refused next to a known one; the human view shows width, height and line breaks'
+
+  # consumers of an extension: not covered (exit 1), never "total 0" as if unused; one of several the same.
+  $r = Addin @('consumers', 'BinaryData') 1
+  Assert ($r.covered -eq $false -and $r.note -match 'BinaryData is an extension' -and $r.next -match 'oml map uses') "consumers of an extension: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('consumers', 'Oml222Theme') 0
+  Assert ($r.total -eq 1 -and -not (Has $r 'covered')) "consumers of a module: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  $r = Addin @('consumers', 'BinaryData,Oml222Theme') 1
+  $ext = @($r.modules | Where-Object { $_.module -eq 'BinaryData' })[0]
+  Assert ($r.notCovered -eq 1 -and $r.failed -eq 0 -and $ext.status -eq 'notCovered' -and $ext.reason -match 'extension' -and $r.next -match 'notCovered') "consumers of an extension and a module: $($r | ConvertTo-Json -Depth 5 -Compress)"
+  # No consumers and the module list cannot say whether it is an extension: not "unused" (exit 1), the note says why.
+  $r = Addin @('consumers', 'Unlisted') 1
+  Assert ($r.extensionChecked -eq $false -and $r.note -match 'whether Unlisted is an extension could not be checked' -and $r.next -match 'oml studio consumers Unlisted') "consumers when the extension check cannot run: $($r | ConvertTo-Json -Compress)"
+  Write-Host 'ok   oml studio consumers: an extension is not covered (exit 1), alone or among others; an extension check that cannot run is exit 1'
+  Set-Location $cwd
+
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
 } finally {
+  Set-Location $cwd
   $env:OML_STUDIO_PORT = $savedPort
   foreach ($n in $launchNames) { [Environment]::SetEnvironmentVariable($n, $launchSaved[$n]) }
+  if ($addinJob) { Stop-Job $addinJob -ErrorAction SilentlyContinue; Remove-Job $addinJob -Force -ErrorAction SilentlyContinue }
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
   Restore-LaunchRecord $launchRecord

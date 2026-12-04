@@ -142,6 +142,14 @@ static class JavaScriptSyntax
             var snippet = snippets[item!["i"]!.GetValue<int>()];
             int line = item["line"]!.GetValue<int>(), column = item["column"]!.GetValue<int>();
             var text = item["message"]!.GetValue<string>();
+            // An error on the wrapper's closing line (past the text's last line): said in the user's terms, at the text's
+            // last line that is not blank, never a ) or } on a line the user cannot see.
+            if (item["end"]?.GetValue<bool>() == true)
+            {
+                var reported = $"{text} at line {line}, column {column}";
+                (line, column) = LastLine(snippet);
+                text = EndText(item["close"]?.GetValue<string>(), reported);
+            }
             var source = snippet.Code.Replace("\r\n", "\n").Split('\n').ElementAtOrDefault(line - 1)?.Trim() ?? "";
             var what = snippet.Body ? "JavaScript node" : snippet.Owner is IESpace ? "module JavaScript" : ElementPaths.Kind(snippet.Owner) + " JavaScript";
             errors.Add(new SyntaxMessage(snippet.Owner, $"JavaScript syntax error at line {line}, column {column}: {text}",
@@ -150,24 +158,56 @@ static class JavaScriptSyntax
         return (errors.ToArray(), null);
     }
 
+    // The platform runs a JavaScript node's text inside a function (the wrapper in Program below). An unclosed {, ( or [
+    // takes that function's } or ), so node stops on its closing line, a line past the text's end, at a ) or } the user
+    // never wrote.
+    const string WrapperLine = "the closing line of the function the platform runs a JavaScript node in";
+
+    // The text's last line that is not blank, and the column after it.
+    static (int line, int column) LastLine(Snippet snippet)
+    {
+        var lines = snippet.Code.Replace("\r\n", "\n").Split('\n');
+        var last = Array.FindLastIndex(lines, l => l.Trim().Length > 0);
+        if (last < 0) last = lines.Length - 1;
+        return (last + 1, lines[last].TrimEnd().Length + 1);
+    }
+
+    // What an error on the wrapper's closing line means. close: the one } ) or ] that makes the text compile, when known.
+    static string EndText(string? close, string reported)
+    {
+        var said = $"(node.exe reports {reported} on {WrapperLine})";
+        if (close is null) return "the text ends before a {, (, [, string, template or comment is closed, or a } or ) closes more than it opens " + said;
+        var open = close switch { "}" => "{", ")" => "(", _ => "[" };
+        return $"Unexpected end of input: a {open} is not closed; with one more {close} at the end the text compiles " + said;
+    }
+
     static string First(string text) => text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) is { } l ? l : "no message";
 
     // Reads [{code, body}] on stdin, writes [{i, line, column, message}] for each snippet that does not compile.
     // vm.Script only compiles; nothing is run. The first stack line is "js:<line>"; the caret line marks the column.
+    // A JavaScript node whose error is past its last line (the wrapper's closing line) also gets end: true and close: the
+    // one } ) or ] that, added at the end of the text, makes it compile (none: no close).
     const string Program = """
         const vm = require('vm'); let s = ''; process.stdin.setEncoding('utf8');
         process.stdin.on('data', d => s += d);
         process.stdin.on('end', () => {
           const out = [];
           JSON.parse(s).forEach((x, i) => {
-            const src = x.body ? '(async function($parameters, $actions, $roles, $public, $resolve, $reject) {\n' + x.code + '\n})' : x.code;
+            const start = '(async function($parameters, $actions, $roles, $public, $resolve, $reject) {\n';
+            const src = x.body ? start + x.code + '\n})' : x.code;
             try { new vm.Script(src, { filename: 'js', lineOffset: x.body ? -1 : 0 }); }
             catch (e) {
               if (!e || e.name !== 'SyntaxError') return;
               const lines = String(e.stack || '').split('\n');
               const m = /^js:(\d+)/.exec(lines[0] || '');
               const caret = (lines[2] || '').indexOf('^');
-              out.push({ i, line: m ? Math.max(1, +m[1]) : 1, column: caret >= 0 ? caret + 1 : 1, message: e.message });
+              const item = { i, line: m ? Math.max(1, +m[1]) : 1, column: caret >= 0 ? caret + 1 : 1, message: e.message };
+              if (x.body && m && +m[1] > x.code.replace(/\r\n/g, '\n').split('\n').length) {
+                item.end = true;
+                const close = ['}', ')', ']'].find(c => { try { new vm.Script(start + x.code + '\n' + c + '\n})'); return true; } catch (_) { return false; } });
+                if (close) item.close = close;
+              }
+              out.push(item);
             }
           });
           process.stdout.write(JSON.stringify(out));

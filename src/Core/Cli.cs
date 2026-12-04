@@ -99,6 +99,26 @@ public static partial class Cli
             if (handler(args) is { } code) return code;
             // An unknown option: the closest real one and its usage line, so the next call is right.
             if (CliUsage.UnknownOptionIn(args.ToArray()) is { } unknown) { Emit(new { error = CliUsage.UnknownOption(args.ToArray(), unknown) }); return 2; }
+            // oml studio's own verbs (open, close, tabs, focus) under --json: a JSON error with the verb's usage, as the add-on's verbs answer.
+            // Any other word here (an option before the verb sends the line to Core: oml studio --json bogus) is no such verb: said
+            // so with the closest one, as the add-on's verbs answer; an add-on verb is told to come first.
+            if (command == "studio")
+            {
+                var verb = args.Count > 1 && args[1].Length > 0 && char.IsLetter(args[1][0]) ? args[1] : null;
+                if (verb is not null && !CliUsage.StudioCoreVerbs.Contains(verb))
+                {
+                    var error = CliUsage.StudioVerbs.Contains(verb)
+                        ? $"oml studio {verb} was not run: put the verb first (oml studio {verb} ... --json); an option before it sends the line to Service Studio's own verbs ({string.Join(", ", CliUsage.StudioCoreVerbs)})."
+                        : $"Unknown oml studio verb '{verb}'." + (CliUsage.ClosestIn([.. CliUsage.StudioVerbs, .. CliUsage.StudioCoreVerbs], verb) is { } near ? $" Did you mean {near}?" : "") + $" Usage: {CliUsage.For("studio")}";
+                    Emit(new { error, next = "oml studio --help" });
+                    return 2;
+                }
+                if (TerminalOutput.ForceJson)
+                {
+                    Emit(new { error = $"oml studio{(verb is null ? "" : " " + verb)} was given the wrong arguments. Usage: {CliUsage.For(verb is null ? "studio" : "studio " + verb)}", next = "oml studio --help" });
+                    return 2;
+                }
+            }
             // Missing arguments: that command's lines, not the whole usage.
             Console.Error.WriteLine(CliUsage.For(command));
             return 2;

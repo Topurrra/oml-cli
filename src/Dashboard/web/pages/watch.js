@@ -22,7 +22,7 @@ export default {
     const run = actionButton('run', 'Run watch now', () => runWatch(), { primary: true });
     add(main,
       h('div', { class: 'toolbar' }, h('label', { for: 'watch-dir', class: 'sr-only' }, 'Project folder'), h('div', { class: 'grow' }, dirInput), run),
-      h('p', { class: 'hint' }, 'Run watch downloads what changed since the last run, reviews each changed module and writes the report. Service Studio must be running with oml studio (oml studio start). Nothing is changed or published. The first run is the baseline.'),
+      h('p', { class: 'hint' }, 'Run watch downloads what changed since the last run, reviews each changed module and writes the report. The change feed in it starts at the last run. Service Studio must be running with oml studio (oml studio start). Nothing is changed or published. The first run is the baseline.'),
       out, reportBox, feedSection(), apiSection());
     const query = () => dirInput.value.trim() ? '?dir=' + encodeURIComponent(dirInput.value.trim()) : '';
     const load = async () => {
@@ -60,6 +60,7 @@ function lastReport(last) {
   }
   if (s.failedToDownload) badges.push(badge(`${s.failedToDownload} not downloaded`, 'fail'));
   if (s.analysisFailed) badges.push(badge(`${s.analysisFailed} not analysed`, 'fail'));
+  if (s.feedPartial) badges.push(badge('Change feed partial', 'warn'));
   add(sec.body, h('div', { class: 'row' }, badges), r.baseline ? h('p', {}, r.baseline) : null);
   const parts = [];
   if ((r.changed || []).length) parts.push(h('h3', {}, 'What changed'), dataTable({
@@ -79,11 +80,18 @@ function lastReport(last) {
   if ((r.brokenReferences || []).length) parts.push(h('h3', {}, 'Broken references'), dataTable({
     caption: 'Broken references', rows: r.brokenReferences, searchPlaceholder: 'Search references',
     columns: [{ key: 'module', label: 'Module', width: '25%' }, { key: 'application', label: 'Application', width: '20%' }, { key: 'missingProducer', label: 'References', width: '25%', render: b => code(b.missingProducer) },
-      { key: 'new', label: 'Since last run', width: '30%', render: b => b.new ? h('span', { class: 'badge warn' }, 'New') : 'Already there' }],
+      { key: 'new', label: 'Since last run', width: '30%', render: b => b.new ? h('span', { class: 'badge warn' }, 'New') : /not known/.test(b.note || '') ? 'Not known' : 'Already there' }],
   }).el);
-  if (r.feed) parts.push(h('h3', {}, 'Change feed since ' + day(r.feed.since)), feedTable(r.feed.changes || []));
+  // What the server did not answer for the feed: the feed may be partial (report.md says the same).
+  // The feed starts where --since says (else at the last run); what was downloaded is what changed since the last run. Its notes
+  // name the changes with no known application and those another --app left out.
+  if (r.feed) parts.push(h('h3', {}, 'Change feed since ' + day(r.feed.since)), feedTable(r.feed.changes || []),
+    ...[r.feed.applicationNote, r.feed.applicationsNote].filter(Boolean).map(text => h('p', { class: 'muted small', text })),
+    ...(r.feed.problems || []).map(p => h('p', { class: 'message warn', text: p.part ? `${p.part}: ${p.reason}` : (p.reason || JSON.stringify(p)) })));
   (r.warnings || []).forEach(w => parts.push(h('p', { class: 'message warn', text: w })));
-  add(sec.body, parts, h('p', { class: 'tiny muted' }, 'The whole report is in ', code(last.file || last.folder), '; the reviews of each changed module are next to it.'));
+  if (r.next) parts.push(h('p', { class: 'hint', text: r.next }));
+  add(sec.body, parts, h('p', { class: 'tiny muted' }, 'The whole report is in ', code(last.file || last.folder), '; the reviews of each changed module are next to it.'),
+    r.files && r.files.previous ? h('p', { class: 'tiny muted' }, 'The copies this run replaced are in ', code(r.files.previous), '.') : null);
   return sec.el;
 }
 
@@ -101,11 +109,11 @@ function feedSection() {
   const since = h('input', { type: 'date', id: 'watch-since', value: dateDaysAgo(7), 'aria-label': 'Since' });
   const result = h('div', { class: 'stack' });
   const read = actionButton('refresh', 'Read the feed', async () => {
-    const data = await task(read, result, 'Reading what was published…', async () => need(await api('studio/changes', { since: since.value })));
+    const data = await task(read, result, 'Reading what was published…', async () => need(await api('studio/changes', { since: since.value }), [0, 1]));   // exit 1: a part under problems, shown below as warnings
     if (!data) return;
     const o = data.output || {};
     sec.count(o.total);
-    add(result, feedTable(o.changes || []), o.note ? h('p', { class: 'hint' }, o.note) : null,
+    add(result, feedTable(o.changes || []), o.note ? h('p', { class: 'hint' }, o.note) : null, o.applicationNote ? h('p', { class: 'muted small', text: o.applicationNote }) : null,
       (o.problems || []).map(p => h('p', { class: 'message warn', text: `${p.part}: ${p.reason}` })), cli(data.cli));
   }, { primary: true });
   add(sec.body, h('p', { class: 'muted small' }, 'Every module published since a day, with who and the commit message, as the server lists them. It stays on this computer.'),
@@ -129,23 +137,36 @@ function apiSection() {
     const data = await task(show, result, 'Reading the API…', async () => need(await api('studio/api', { application: select.value }), [0, 1]));
     if (data) result.replaceChildren(apiView(data));
   }, { primary: true });
-  add(sec.body, h('p', { class: 'muted small' }, 'What an application exposes and consumes, and its live address, as the server describes them. No module is opened.'),
+  add(sec.body, h('p', { class: 'muted small' }, 'What an application exposes, who uses it and what it uses, and its live address, as the server describes them. No module is opened.'),
     h('div', { class: 'toolbar' }, loadApps, h('div', { class: 'grow' }, select), show), result);
   return sec.el;
 }
 
-// One application's contract: its address, then per module the public elements it exposes and the applications it consumes.
+// One application's contract: its address, then per module the public elements it exposes, the applications that use it
+// (consumedBy: which of its elements each uses) and the applications it uses (consumes: which of their elements).
 function apiView(data) {
   const o = data.output || {};
-  const contract = (c, title) => h('div', { class: 'stack' }, h('h3', {}, title),
-    ...((c.modules || []).map(m => h('details', {}, h('summary', {}, `${m.module || '(module)'} · ${(m.elements || []).length} elements`),
+  // A row only the dependency graph names has no modules: its elementDetail says why. listed false: not in the application list.
+  const contract = (c, title) => h('div', { class: 'stack' }, h('h3', {}, title + (c.listed === false ? ' (not in the application list)' : '')),
+    c.elementDetail ? h('p', { class: 'muted small', text: c.elementDetail }) : null,
+    ...((c.modules || []).map(m => h('details', {}, h('summary', {}, `${m.module || `(module ${m.key || 'with no key'})`}${m.shownAs ? ` (${m.shownAs})` : ''} ·${(m.elements || []).length} elements`),
       dataTable({ caption: `Public elements of ${m.module || 'the module'}`, rows: m.elements || [], searchPlaceholder: 'Search elements',
         columns: [{ key: 'name', label: 'Element', width: '34%' }, { key: 'kind', label: 'Kind', width: '16%' }, { key: 'description', label: 'Description', width: '50%' }] }).el))));
+  // A part oml studio api left out was not answered (it is under problems): never shown as "none".
+  const notAnswered = title => h('p', { class: 'message warn' }, `${title}: not answered (see below).`);
   return h('div', { class: 'stack' },
-    h('div', { class: 'row' }, o.url ? h('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', text: o.url }) : h('span', { class: 'muted' }, 'No live address'),
+    h('div', { class: 'row' }, o.url ? h('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', text: o.url }) : h('span', { class: 'muted' }, o.urlNote || 'No live address'),
       o.details && o.details.kind ? h('span', { class: 'badge' }, o.details.kind) : null),
     o.details && o.details.description ? h('p', { text: o.details.description }) : null,
-    o.exposes ? contract(o.exposes, 'Exposes') : null,
-    ...((o.consumes || []).length ? [h('h3', {}, 'Consumes'), ...o.consumes.map(c => contract(c, c.application || 'Application'))] : [h('p', { class: 'muted' }, 'It consumes no other application\'s API.')]),
+    o.exposes === undefined ? notAnswered('Exposes') : o.exposes ? contract(o.exposes, 'Exposes') : null,
+    o.urlSource ? h('p', { class: 'muted small', text: `Address: ${o.urlSource}` }) : null,
+    ...(o.consumedBy === undefined ? [notAnswered('Used by')]
+      : o.consumedBy.length ? [h('h3', {}, 'Used by'), ...o.consumedBy.map(c => contract(c, `${c.consumer || 'Application'}${c.inApplication ? ' (its own modules)' : ''}`))] : [h('p', { class: 'muted' }, 'No application uses its elements.')]),
+    ...(o.consumes === undefined ? [notAnswered('Uses')]
+      : o.consumes.length ? [h('h3', {}, 'Uses'), ...o.consumes.map(c => contract(c, c.producer || 'Application'))] : [h('p', { class: 'muted' }, 'It uses no other application\'s elements.')]),
+    o.consumedBySource ? h('p', { class: 'muted small', text: `Used by: ${o.consumedBySource}` }) : null,
+    // Which applications "Uses" was read from, and what the answer says once about its elements (descriptions none, kinds not known).
+    o.consumesSource ? h('p', { class: 'muted small', text: `Uses: ${o.consumesSource}` }) : null,
+    (o.notes || []).map(n => h('p', { class: 'muted small', text: n })),
     (o.problems || []).map(p => h('p', { class: 'message warn', text: `${p.part}: ${p.reason}` })), cli(data.cli));
 }

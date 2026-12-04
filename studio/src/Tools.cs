@@ -19,7 +19,7 @@ internal static class Tools
     private static readonly Parameter Module = new("module", "string", "The module's name.", Required: true);
 
     /// <summary>What a tool acting on an open module says of the module, as Service Studio's own server says of eSpaceName.</summary>
-    private const string OpenModuleForms = "its tabId, key or name, as Service Studio's listOpenModules gives them; when several open tabs match a name or key, pass the tabId.";
+    private const string OpenModuleForms = "its tabId, key or name, as Service Studio's listOpenModules gives them; when several open tabs match a name or key, pass the tabId. A name or key the environment has no module by is refused as \"No module named\", not as not open.";
 
     private static readonly Parameter Limit = new("limit", "integer", "How many items to return at most (1 to 2000). Without it a list returns every item; with it, the result says the total and how many were left out.");
 
@@ -32,7 +32,8 @@ internal static class Tools
     [
         new("status",
             "The versions of oml studio (OmlStudio, oml's own) and Service Studio, each Service Studio window (its module, the environment it's signed in to, host and name, and the user), " +
-            "Capabilities: whether openModule, closeModule, closeDialog, addDependency, layoutFlows, the application and module tools, setReferenceTenantIdentifier and the dialog watch work with this Service Studio build, " +
+            "Capabilities: whether openModule, closeModule, closeDialog, addDependency, layoutFlows, the application and module tools, setReferenceTenantIdentifier and the dialog watch work with this Service Studio build " +
+            "(each member checked where the tool calls it; one whose body only throws NotImplementedException counts as missing), " +
             "AnsweredPrompts: the reference checks oml studio cancelled and the check's messages it closed after openModule, and the dialogs closeDialog closed, each with what it said, " +
             "Tabs: each module tab, whether it's busy (its queue doesn't run anything within a second, which is what Service Studio's own server means by " +
             "\"Service Studio is busy\") and the dialogs listed for it; busy with none listed means Service Studio is holding a prompt for the tab until it's in front, " +
@@ -44,14 +45,18 @@ internal static class Tools
             "Lists the environment's applications and their modules. StudioFlags names the ownership predicates Service Studio itself applies to each: " +
             "IsSystemApplication (the system applications its Open from environment hides), IsReadonlyApplication (the OutSystems-owned ones it greys out), " +
             "IsHiddenCloudApplication, IsOutSystemsComponentsDistributedViaForge. An empty array is an application of the user's own; null means Studio's " +
-            "predicates couldn't be read (status, Capabilities.Ownership), which is not the same as none applying.",
+            "predicates couldn't be read (status, Capabilities.Ownership), which is not the same as none applying. " +
+            "The modules are those of Service Studio's own module list (GetModules, passed on unfiltered), which the server gives without Service Center's ServiceCenter module " +
+            "(the platform's (System) producer): getApplicationApi of Service Center shows it.",
             [Host, new("filter", "string", "Case-insensitive part of the application name."), Limit, Refresh],
             a => Studio.ListApplications(Text(a, "host"), Text(a, "filter"), Number(a, "limit"), Flag(a, "refresh"))),
         new("listModules",
             "Lists the environment's modules, as Open from environment does: name, kind, application, latest version number and last upload. " +
             "StudioFlags names the ownership predicates Service Studio itself applies to each module: IsSystemESpace, IsSystemComponent, IsProtectedESpace, " +
             "IsProtectedModule, IsProtectedExtension, IsReadonlyESpace, IsContentESpace, IsHiddenCloudModule, IsOutSystemsNowComponents, IsCloudComponent. " +
-            "An empty array is a module of the user's own; null means Studio's predicates couldn't be read (status, Capabilities.Ownership).",
+            "An empty array is a module of the user's own; null means Studio's predicates couldn't be read (status, Capabilities.Ownership). " +
+            "Service Studio's own list (GetModules, passed on unfiltered) comes from the server without Service Center's ServiceCenter module (the platform's (System) producer), " +
+            "so it isn't listed here: getApplicationApi of Service Center shows it.",
             [Host, new("filter", "string", "Case-insensitive part of the module name."), new("application", "string", "Only this application's modules (exact name)."), Details, Limit, Refresh],
             a => Studio.ListModules(Text(a, "host"), Text(a, "filter"), Text(a, "application"), Flag(a, "details"), Number(a, "limit"), Flag(a, "refresh"))),
         new("getModuleVersions",
@@ -121,17 +126,29 @@ internal static class Tools
             [Host, new("application", "string", "The application's name.", Required: true), Refresh],
             a => Studio.GetApplicationDependencies(Text(a, "host"), Required(a, "application"), Flag(a, "refresh"))),
         new("getApplicationApi",
-            "What an application exposes and consumes, with its live address, as the server describes them (the calls Service Studio's own application pages make): " +
-            "Url (the deployed application's address), Details (kind, description, forge base version, revision, its modules with version and last upload), " +
-            "Exposes (the public elements of each of its modules, whole, with kind, producer and signature hash, and the API and content hashes) and " +
-            "Consumes (the APIs of the other applications it uses, in the same shape). A part the server did not answer is named under Problems with its reason; " +
-            "the other parts are still returned. Read only.",
+            "What an application exposes, who uses it and what it uses, with its address, as the server describes them (the calls Service Studio's own application pages make): " +
+            "Url (the application's address, as Service Studio's Open in Browser builds it: its own address prefix when it has one, else /<front-office module>/; UrlSource says which; " +
+            "UrlNote says why there is none), Details (kind, description, forge base version, revision, its modules with version and last upload), " +
+            "Exposes (the public elements of each of its modules, whole: Module, Key, Kind, and per element its kind, producer, description and signature hash; the API and content hashes), " +
+            "ConsumedBy (each application that uses its elements: Consumer, that application's APIHash, and this application's modules with the elements it uses; " +
+            "InApplication marks its own modules using each other; Listed: false marks a consumer the environment's application list lacks) and Consumes (each other application whose elements it uses: Producer, and that application's modules " +
+            "with the elements this one uses; worked out from the GetApplicationConsumedAPI of each application it may use: its dependencies and the system applications, then those whose ownership Studio could not tell, " +
+            "asked until a deadline, and each one not asked is named under Problems). The server's GetApplicationConsumedAPI gives the element detail but leaves out some applications that reference one, " +
+            "so both lists are completed from the dependency graph (getApplicationDependencies, as deps reads it; it leaves out system applications): an application found only there has FromDependencies: true, " +
+            "Modules null and an ElementDetail saying why (ConsumedBySource and ConsumesSource say how each list was made). For a system application (IsSystemApplication), which no dependency lists, " +
+            "ConsumedBy is completed from Studio's module consumers (GetConsumers of each of its modules) instead: such a row has FromModuleConsumers: true. Consumes and ConsumedBy share one deadline. A module row merges the server's repeats of one module (one per consuming module, never named): " +
+            "ConsumingModules counts them. Modules are named by their own name in every direction: the platform's own is ServiceCenter, with ShownAs (System). " +
+            "Notes says once how many elements have no description, how many used elements' kinds are not known, and which applications or modules came from the graph, are not listed by the environment, or were merged. " +
+            "A part the server did not answer is left out and named under Problems with its reason; a part that may be incomplete (a graph call that failed, " +
+            "this application's own dependencies included) is returned and named there too. Read only.",
             [Host, new("application", "string", "The application's name.", Required: true), Refresh],
             a => Studio.GetApplicationApi(Text(a, "host"), Required(a, "application"), Flag(a, "refresh"))),
         new("listChanges",
             "What was published in the environment since a date, newest first: module, application, version, who uploaded it, when and the commit message, as the " +
-            "server lists commits (ListCommits). Where the server does not answer that, each module's latest upload from the module list stands in, and Source says so. " +
-            "DeveloperOperations lists the developer and module of the operations Service Studio reports since that date. Team data: it stays on this machine. Read only.",
+            "server lists commits (ListCommits; each commit's ApplicationName comes from the module list, since the server leaves it empty). Where the server does not " +
+            "answer that, each module's latest upload from the module list stands in, and Source says so. UnknownApplication names the modules whose application " +
+            "the module list doesn't know; ApplicationsNote says why rows have none when the module list could not be read (the changes are still whole). DeveloperOperations lists the developer, module and application of the operations Service Studio reports since that date. " +
+            "Team data: it stays on this machine. Read only.",
             [Host, new("since", "string", "Only changes from this date on, such as 2026-12-01 or 2026-12-01T08:00 (the environment's time).", Required: true), Limit, Refresh],
             a => Studio.ListChanges(Text(a, "host"), Required(a, "since"), Number(a, "limit"), Flag(a, "refresh"))),
         new("listReferenceable",
@@ -331,13 +348,15 @@ internal static class Tools
             a => Studio.LayoutFlows(Text(a, "host"), Required(a, "module"), Text(a, "flows"), Flag(a, "dryRun")),
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Flag(a, "dryRun") ? [] : [Text(a, "module")], [])),
         new("getFlowLayout",
-            "Where every node and comment note of a module's logic flows sits in Service Studio, as the open module holds it (read only, nothing is changed): " +
-            "per flow, each node with its Index, Kind, Name, X and Y (the top-left corner of its icon, in the model's units) and Targets (the Index of each node " +
+            "Where every node and comment note of a module's logic flows sits in Service Studio, as the open module holds it (read only, nothing is changed). " +
+            "Logic flows are actions (server, client, service), screen and block actions, and in Traditional Web screen and block preparations and actions " +
+            "(paths such as /MainFlow/Screen/Preparation and /MainFlow/Screen/Save). " +
+            "Per flow, each node with its Index, Kind, Name (its name, else its label as Service Studio shows it: Assign, If, Switch, For Each; none for Start and End), X and Y (the top-left corner of its icon, in the model's units) and Targets (the Index of each node " +
             "it leads to, in branch order, null for a branch that leads nowhere), and each comment with its X and Y (its top-left corner), Text and LinksTo. " +
             "The model holds no width or height, so Width and Height are null; a note's EstimatedWidth and EstimatedHeight come from its text, the way layoutFlows " +
             "places notes. It is what layoutFlows with dryRun compares against, whole: every flow and every node is returned.",
             [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
-                new("flows", "string", "Flows to read, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow.")],
+                new("flows", "string", "Flows to read, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow. A name that matches no flow is refused, with the module's flows listed.")],
             a => Studio.GetFlowLayout(Text(a, "host"), Required(a, "module"), Text(a, "flows"))),
         new("getTrueChange",
             "Service Studio's own TrueChange (Verify) messages of a module open in Service Studio, every one, as its TrueChange tab lists them: " +
@@ -353,7 +372,9 @@ internal static class Tools
             a => Studio.GetTrueChange(Text(a, "host"), Required(a, "module"), Text(a, "keys"), Flag(a, "cachedOnly"))),
         new("checkJavaScript",
             "Checks JavaScript (and JSON) texts with Service Studio's own checker, the one its JavaScript and JSON editors use (JavaScriptValidator, " +
-            "JsonValidator: Studio's node process). Each result: Index, Kind, Valid, and for an invalid text the Line, Column and Error the checker reports. " +
+            "JsonValidator: Studio's node process). EsVersion and EsEdition: the ECMAScript edition it parses JavaScript as (8, ES2017), so newer syntax it refuses " +
+            "may still be valid for node and the platform. Each result: Index, Kind, Valid, and for an invalid text the Line, Column and Error the checker reports " +
+            "(null where it gives none). " +
             "Nothing runs: the texts are only parsed. Read only.",
             [new("items", "array", "The texts, in order: each a JavaScript text, or {\"code\": \"...\", \"json\": true} for JSON.", Required: true)],
             a => Studio.CheckJavaScript(a["items"] as JsonArray ?? throw new ArgumentException("items must be an array of texts."))),

@@ -350,12 +350,21 @@ internal static partial class Studio
         return new
         {
             Checker = "Service Studio's own JavaScript checker (JavaScriptValidator / JsonValidator: its node process)",
+            // The ECMAScript edition the checker parses JavaScript as (NodeAPI.EsVersion: 8 is ES2017), so a text it refuses
+            // can be told apart from one a newer edition allows; null when this build does not say.
+            EsVersion = api.EsVersion,
+            EsEdition = EsEdition(api.EsVersion),
             Positions = send != null,
             Total = results.Count,
             Invalid = results.Count(r => !r.Valid),
             Results = results,
         };
     }
+
+    /// <summary>An ECMAScript version number as its edition's name: 6 to 2014 are numbers of a year (8 is ES2017), earlier ones
+    /// ES3, ES5, and a build that reports the year itself (2017) keeps it. The same rule as oml's (src/Core/JavaScriptSyntax.cs).</summary>
+    private static string? EsEdition(int? version) =>
+        version is not int v ? null : v >= 6 && v < 2015 ? $"ES{2009 + v}" : $"ES{v}";
 
     private static ScriptResult CheckOne(ScriptApi api, object node, MethodInfo? send, int index, string code, bool json)
     {
@@ -375,6 +384,16 @@ internal static partial class Studio
         }
 
         var reply = send.Invoke(node, [message]) as string ?? throw new BridgeException("Service Studio's node process gave no answer.");
+        return SyntaxReply(index, kind, reply);
+    }
+
+    /// <summary>
+    /// The node process's answer to a syntax check, read: {"Reply": {"isValid": ..., "syntaxError": {"lineNumber", "column",
+    /// "message"}}} (Service Studio's node bundle; its C# reply type calls the error ErrorDetails, read too). The bundle
+    /// sends -1 for a line or column the parser did not give, and "" for no message: those come back null.
+    /// </summary>
+    private static ScriptResult SyntaxReply(int index, string kind, string reply)
+    {
         JsonNode? parsed;
         try
         {
@@ -392,10 +411,10 @@ internal static partial class Studio
             return new ScriptResult(index, kind, true, null, null, null);
         }
 
-        var details = Member(report, "ErrorDetails");
-        int? Number(string name) => Member(details, name) is JsonValue n && n.TryGetValue<int>(out var x) ? x : null;
+        var details = Member(report, "SyntaxError") ?? Member(report, "ErrorDetails");
+        int? Number(string name) => Member(details, name) is JsonValue n && n.TryGetValue<int>(out var x) && x >= 0 ? x : null;
         return new ScriptResult(index, kind, false, Number("LineNumber"), Number("Column"),
-            Member(details, "Message") is JsonValue m && m.TryGetValue<string>(out var text) ? text : null);
+            Member(details, "Message") is JsonValue m && m.TryGetValue<string>(out var text) && text.Length > 0 ? text : null);
     }
 
     /// <summary>A member of a JSON object by name, ignoring case (Newtonsoft, which Studio reads it with, does).</summary>

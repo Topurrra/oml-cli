@@ -463,7 +463,9 @@ static partial class Migrate
         }
         if (dup.Count > 0) r.Notes.Add($"These names are used by more than one element of the old module: {string.Join(", ", dup.Order(StringComparer.Ordinal))}. Their copy paths carry the kind (Kind:Name); check them if apply says a path is ambiguous.");
 
-        // References of the old module: producers found in --in get added to the new module.
+        // References of the old module: producers found in --in get added to the new module. System Objects is in every module:
+        // oml inspect names it "(System)" (an older answer "System"); a plain "System" match left it unresolved, asking for a producer.
+        static bool IsSystemReference(string module) => module.Trim().Trim('(', ')').Trim().Equals("System", StringComparison.OrdinalIgnoreCase);
         var references = new JsonArray();
         var refSpecs = new List<JsonObject>();
         foreach (var rf in Rows(inspect, "references"))
@@ -474,7 +476,7 @@ static partial class Migrate
             var skipped = all2.Where(e => UiKind.IsMatch(e.kind)).Select(e => e.name).ToArray();
             producers.TryGetValue(module, out var file);
             string decision, why;
-            if (module.Equals("System", StringComparison.OrdinalIgnoreCase)) { decision = "builtin"; why = "System is part of every module"; }
+            if (IsSystemReference(module)) { decision = "builtin"; why = "System is part of every module"; }
             else if (keep.Length == 0 && skipped.Length > 0) { decision = "skip-ui"; why = "only web screens, blocks or themes are used: Traditional UI is rebuilt, not referenced"; }
             else if (keep.Length == 0) { decision = "unresolved"; why = "no element is listed (an extension or an unused reference): add it in Manage Dependencies if the new module needs it"; }
             else if (file is null) { decision = "unresolved"; why = "no producer file found: give its folder with --in, or add the reference in Manage Dependencies"; }

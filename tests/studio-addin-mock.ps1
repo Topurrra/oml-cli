@@ -8,8 +8,11 @@
 # Three servers on three ports: $Port the current one (status OmlStudio = $Version), $Port+1 an older one (0.18.0: no
 # getApplicationDependencies, no downloadModules, no refresh, modules or elements arguments), $Port+2 a Service Studio not
 # signed in. Every request needs "Authorization: Bearer $Token" (else 401). The environment is read from $StateFile on
-# every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture, and optionally AppKey, AppFlag
-# and Kind}; a module's file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line
+# every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture, and optionally AppKey, AppFlag,
+# Kind, FreshVersion (the version listModules gives with refresh: true only: one published after the kept list) and
+# NoVersion (listModules gives no version), Hidden (listModules leaves it out but counts it in Total: a list cut short)};
+# changesNoApp: listChanges rows and operations carry no ApplicationName (as ListCommits answers); elements may have KeptConsumers (the list getElementConsumers answers from what
+# it keeps, CacheAgeSeconds 42, unless refresh: true); a module's file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line
 # "<Name> <version>" in $DownloadLog. A list answers CacheAgeSeconds 42, or null when refresh: true was passed. listModules
 # answers as server-sent events (as an MCP server may); a write tool, an argument the tool does not take, or a request of
 # the wrong shape is written to $ProblemFile, so the check fails with the reason.
@@ -54,6 +57,16 @@ function Wrap($result) { [ordered]@{ Environment = $envInfo; Result = $result } 
 function AppKey($module) { if ($module.AppKey) { $module.AppKey } else { "app-$($module.App)" } }
 function Fail-Tool($text) { throw [System.ArgumentException]::new($text) }
 function Find-Module($mods, $name) { $mods | Where-Object { $_.Name -eq $name -or $_.Key -eq $name } | Select-Object -First 1 }
+# A module no open tab matches, as the add-on's NotOpenOrMissing refuses it: a plain name the state lacks has nothing to open;
+# a module it has, a key or a tabId is not open ($wording). A missing name starting with Old answers as an older add-on did
+# (not open for both), so oml's own look-up in the module list is tested too.
+function Not-Open($mods, $module, $wording) {
+    $g = [guid]::Empty
+    if ($module -notmatch '/' -and -not [guid]::TryParse($module, [ref]$g) -and -not (Find-Module $mods $module) -and $module -notlike 'Old*') {
+        Fail-Tool "No module named $module on $($envInfo.Host): there is nothing to open. listModules lists the modules there."
+    }
+    Fail-Tool $wording
+}
 function Consumers-Of($mods, $name, $limit, $a) { Page @($mods | Where-Object Name -ne $name | Sort-Object Name | ForEach-Object { [ordered]@{ Name = $_.Name; Key = $_.Key; Application = $_.App } }) $limit $a }
 # The version a download takes: published (none: $null) or latest.
 function Pick-Version($m, $choice) { if ($choice -eq 'latest') { $m.Version } elseif ($m.Published) { $m.Published } else { $null } }
@@ -77,7 +90,8 @@ function Invoke-Tool($name, $a, $mode, $state) {
             return $s
         }
         'listApplications' {
-            $apps = @($mods | ForEach-Object { $_.App } | Where-Object { $_ } | Sort-Object -Unique)
+            # A module with Fresh was created after the kept list: listed only when refresh: true is passed.
+            $apps = @($mods | Where-Object { -not $_.Fresh -or $a.refresh } | ForEach-Object { $_.App } | Where-Object { $_ } | Sort-Object -Unique)
             if ($a.filter) { $apps = @($apps | Where-Object { $_ -like "*$($a.filter)*" }) }
             $items = @($apps | ForEach-Object { $app = $_; $first = @($mods | Where-Object App -eq $app)[0]
                 $row = [ordered]@{ Name = $app; ApplicationKind = 'CrossDevice'; Key = (AppKey $first); Modules = @($mods | Where-Object App -eq $app | ForEach-Object Name | Sort-Object) }
@@ -89,15 +103,19 @@ function Invoke-Tool($name, $a, $mode, $state) {
             return Wrap (Page $items $a.limit $a)
         }
         'listModules' {
-            $list = @($mods | Sort-Object Name)
+            $list = @($mods | Where-Object { -not $_.Fresh -or $a.refresh } | Sort-Object Name)
             if ($a.application) { $list = @($list | Where-Object { $_.App -eq $a.application }) }
             if ($a.filter) { $list = @($list | Where-Object { $_.Name -like "*$($a.filter)*" }) }
+            $hiddenCount = @($list | Where-Object { $_.Hidden }).Count
+            $list = @($list | Where-Object { -not $_.Hidden })
             $items = @($list | ForEach-Object {
-                $row = [ordered]@{ Name = $_.Name; Kind = $(if ($_.Kind) { $_.Kind } else { 'Espace' }); ESpaceKind = 'CrossDevice'; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Version = $_.Version; IsActive = $true
+                $row = [ordered]@{ Name = $_.Name; Kind = $(if ($_.Kind) { $_.Kind } else { 'Espace' }); ESpaceKind = 'CrossDevice'; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Version = $(if ($_.NoVersion) { $null } elseif ($a.refresh -and $_.FreshVersion) { $_.FreshVersion } else { $_.Version }); IsActive = $true
                                    UploadDate = '2026-11-08T23:34:56.0230000+04:00'; UploaderUsername = 'dev@example.com'; NewField = 1; StudioFlags = @() }
                 if ($a.details) { $row.Description = ''; $row.Key = $_.Key; $row.ApplicationKey = (AppKey $_) }
                 $row })
-            return Wrap (Page $items $a.limit $a)
+            $page = Page $items $a.limit $a
+            $page.Total += $hiddenCount
+            return Wrap $page
         }
         'getModuleVersions' {
             $m = $mods | Where-Object Name -eq $a.module
@@ -117,7 +135,12 @@ function Invoke-Tool($name, $a, $mode, $state) {
             return Wrap (Consumers-Of $mods $a.module $a.limit $a)
         }
         'getFlowLayout' {
-            if ($a.module -ne 'Reg') { Fail-Tool "$($a.module) is not open in Service Studio." }
+            # Busy: a failure that is neither not open nor about --flows; Reg's flows are /Act only.
+            if ($a.module -eq 'Busy') { Fail-Tool 'Service Studio is busy verifying another module: try again shortly.' }
+            if ($a.module -ne 'Reg') { Not-Open $mods $a.module "$($a.module) is not open in Service Studio." }
+            $missingFlows = @(@(if ($a.flows) { $a.flows -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } }) | Where-Object { $_ -ne '/Act' -and $_ -ne 'Act' })
+            # As the add-on: every name must match a flow (one that matches does not let a typo through), and the refusal lists the flows.
+            if ($missingFlows.Count) { Fail-Tool "Reg has no logic flow $($missingFlows -join ', '). Names are paths or flow names, as getFlowLayout's Path gives them (`"/Customer_CreateOrUpdate`"); its 1 flow: /Act. Leave flows empty for every flow." }
             $nodes = @([ordered]@{ Index = 0; Kind = 'Start'; Name = 'Start'; X = 3196; Y = 800; Width = $null; Height = $null; Targets = @(1) },
                        [ordered]@{ Index = 1; Kind = 'End'; Name = 'End'; X = 3196; Y = 2600; Width = $null; Height = $null; Targets = @() })
             $comments = @([ordered]@{ Index = 2; X = 800; Y = 800; Width = $null; Height = $null; EstimatedWidth = 800; EstimatedHeight = 495; Text = 'Starts here'; LinksTo = @(0) })
@@ -137,8 +160,9 @@ function Invoke-Tool($name, $a, $mode, $state) {
                         return Wrap ([ordered]@{ Element = $described; ReadFrom = 'published'; Searched = $rows.Count; Using = @($rows | Where-Object { $_.Usages -gt 0 }).Count; Note = 'mock'
                                                  Consumers = (Page $rows $a.limit $null); Unchecked = $(if ($e.Unchecked) { ,@($e.Unchecked | ForEach-Object { [ordered]@{ Name = $_; Reason = 'not searched within 120 s' } }) } else { $null }) })
                     }
-                    $rows = @($e.Consumers | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App } })
-                    return Wrap ([ordered]@{ Element = $described; ReadFrom = 'published'; CacheAgeSeconds = 0; Note = 'mock'; Consumers = (Page $rows $a.limit $null) })
+                    $kept = -not $a.refresh -and $null -ne $e.PSObject.Properties['KeptConsumers']
+                    $rows = @($(if ($kept) { $e.KeptConsumers } else { $e.Consumers }) | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App } })
+                    return Wrap ([ordered]@{ Element = $described; ReadFrom = 'published'; CacheAgeSeconds = $(if ($kept) { 42 } elseif ($a.refresh) { $null } else { 0 }); Note = 'mock'; Consumers = (Page $rows $a.limit $null) })
                 }
             }
             if ($a.elements) {
@@ -167,18 +191,43 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'getApplicationApi' {
             $own = @($mods | Where-Object App -eq $a.application)
             if ($own.Count -eq 0) { Fail-Tool "No application named $($a.application)." }
+            # Service Center: a system application, whose consumers the add-on completes from Studio's module consumers
+            # (FromModuleConsumers), here with a ConsumedBy problem on a present consumedBy (one module's GetConsumers failed).
+            if ($a.application -eq 'Service Center') {
+                return Wrap ([ordered]@{ Application = $a.application; Key = 'app-sc'; Url = 'https://mock-env.example.com/ServiceCenter/'; UrlSource = 'GetApplicationUrl'
+                    ConsumedBy = @([ordered]@{ Name = 'Reports'; Consumer = 'Reports'; Key = 'app-reports'; ApplicationKind = 'Reactive'; Modules = $null; FromModuleConsumers = $true
+                        ElementDetail = "Not available: Studio's module consumers (GetConsumers) list RepCore of Reports as referencing SCLib of Service Center" })
+                    ConsumedBySource = 'mock system'; Consumes = @(); ConsumesSource = 'mock'; Notes = @()
+                    Problems = @([ordered]@{ Part = 'ConsumedBy'; Reason = 'GetConsumers failed for 1 of the 2 modules of Service Center asked who references them' }) })
+            }
             $elements = @([ordered]@{ Name = 'GetOrders'; Kind = 'Action'; ProducerName = $own[0].Name; ProducerKind = 'Espace'; ESpaceKind = 'CrossDevice'; Description = 'Lists orders.' })
+            # The add-on's shapes: modules named by their key (Key), ConsumedBy = who uses the application (GetApplicationConsumedAPI), with the
+            # application's own modules and the elements used (Kind the element's, never the module's), Consumes = what it uses (none here).
+            # Reports: a consumer only the dependency graph names (the server's answer leaves it out): no modules, FromDependencies and
+            # ElementDetail, and a note naming it (the add-on's shape since the third live check). CloudConnectAgent: a consumer the
+            # environment's application list lacks (Listed false).
+            $usedBy = @([ordered]@{ Name = 'Shop: Main*.'; Consumer = 'Shop: Main*.'; Key = 'app-shop'; ApplicationKind = 'CrossDevice'; APIHash = 'h-shop'
+                Modules = @([ordered]@{ Kind = 'eSpace'; Module = $own[0].Name; Key = 'u1'; ConsumingModules = 1; PublicElements = @([ordered]@{ Name = 'GetOrders'; Kind = 'Action'; CompatibilitySignatureHash = 's1' }) }) },
+                [ordered]@{ Name = 'Reports'; Consumer = 'Reports'; Key = 'app-reports'; ApplicationKind = 'Reactive'; Modules = $null; FromDependencies = $true
+                    ElementDetail = "Not available: getApplicationDependencies of Reports lists $($a.application), but the server's GetApplicationConsumedAPI answer for $($a.application) has no entry for Reports" },
+                [ordered]@{ Name = 'CloudConnectAgent'; Consumer = 'CloudConnectAgent'; Key = 'app-cca'; ApplicationKind = 'CrossDevice'; Listed = $false
+                    Modules = @([ordered]@{ Kind = 'eSpace'; Module = $own[0].Name; Key = 'u1'; ConsumingModules = 1; PublicElements = @([ordered]@{ Name = 'GetOrders'; Kind = 'Action' }) }) })
+            $apiNotes = @("consumedBy lists 1 application from the dependency graph that the server's GetApplicationConsumedAPI answer for $($a.application) leaves out: Reports.")
             $modules = @($own | ForEach-Object { [ordered]@{ Name = $_.Name; Kind = 'Espace'; ESpaceKind = 'CrossDevice'; ApplicationName = $a.application; Version = $_.Version; UploaderUsername = 'dev@example.com'; UploadDate = '2026-11-08T23:34:56' } })
-            return Wrap ([ordered]@{ Application = $a.application; Key = "app-$($a.application)"; Url = "https://mock-env.example.com/$($a.application)/"
+            return Wrap ([ordered]@{ Application = $a.application; Key = "app-$($a.application)"; Url = "https://mock-env.example.com/$($a.application)/"; UrlSource = 'GetApplicationUrl'
                 Details = [ordered]@{ Name = $a.application; Description = 'A mock application.'; ApplicationKind = 'CrossDevice'; Revision = 3; IsIsolated = $false; Modules = $modules }
-                Exposes = [ordered]@{ Name = $a.application; ApplicationKind = 'CrossDevice'; APIHash = 'h1'; HasLocalChanges = $false; Modules = @([ordered]@{ UID = 'u1'; Kind = 'Espace'; ESpaceType = 'CrossDevice'; Module = $own[0].Name; PublicElements = $elements }) }
-                Consumes = @(); Problems = @() })
+                Exposes = [ordered]@{ Name = $a.application; ApplicationKind = 'CrossDevice'; APIHash = 'h1'; HasLocalChanges = $false; Modules = @([ordered]@{ Kind = 'Espace'; ESpaceType = 'CrossDevice'; Module = $own[0].Name; Key = 'u1'; PublicElements = $elements }) }
+                ConsumedBy = $usedBy; ConsumedBySource = 'mock'; Consumes = @(); ConsumesSource = 'mock'; Notes = $apiNotes; Problems = @() })
         }
         'listChanges' {
             $since = [datetime]$a.since
-            $rows = @($mods | Sort-Object Name | ForEach-Object { [ordered]@{ Name = $_.Name; ApplicationName = $(if ($_.App) { $_.App } else { $null }); Kind = 'Espace'; Version = $_.Version; VersionId = 100 + $_.Version
+            $rows = @($mods | Sort-Object Name | ForEach-Object { [ordered]@{ Name = $_.Name; Key = $_.Key; ApplicationName = $(if ($_.App -and -not $state.changesNoApp) { $_.App } else { $null }); Kind = 'Espace'; Version = $_.Version; VersionId = 100 + $_.Version
                 UploadDate = (Get-Date).AddMinutes(-5).ToString('s'); UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; CommitMessage = "mock commit $($_.Name)" } } | Where-Object { [datetime]$_.UploadDate -ge $since })
-            return Wrap ([ordered]@{ Since = $a.since; Source = 'ListCommits'; Changes = (Page $rows $a.limit $null); DeveloperOperations = @([ordered]@{ DeveloperUsername = 'dev@example.com'; ESpaceName = 'Reg' }); Problems = @() })
+            # As the add-on: each commit's ApplicationName comes from the module list (the server leaves it empty), each operation's too;
+            # changesNoApp: none, as an add-on whose module list could not be read (oml places each row from the list it fetched).
+            $regApp = if ($state.changesNoApp) { $null } else { ($mods | Where-Object Name -eq 'Reg' | Select-Object -First 1).App }
+            return Wrap ([ordered]@{ Since = $a.since; Source = 'ListCommits'; Changes = (Page $rows $a.limit $null); UnknownApplication = $null
+                DeveloperOperations = @([ordered]@{ DeveloperUsername = 'dev@example.com'; ESpaceName = 'Reg'; ApplicationName = $regApp }); Problems = @() })
         }
         'downloadModule' {
             $m = $mods | Where-Object Name -eq $a.module
@@ -211,14 +260,15 @@ function Invoke-Tool($name, $a, $mode, $state) {
             return Wrap ([ordered]@{ Folder = $a.outputDir; Selected = $rows.Count; Reached = $rows.Count; Downloaded = @($rows | Where-Object Status -eq 'downloaded').Count; Modules = (Page $rows $null $null) })
         }
         'getTrueChange' {
-            # Service Studio's TrueChange of the module open in it: Shop is open (keys k-a and k-b), anything else is not.
-            if ($a.module -ne 'Shop') { Fail-Tool "$($a.module) isn't open in Service Studio (signed in to $($envInfo.Host)). Open it first." }
+            # Service Studio's TrueChange of the module open in it: Shop is open (element keys shop*k-a and shop*k-b, <moduleKey>*<elementKey>
+            # as the live ones), anything else is not.
+            if ($a.module -ne 'Shop') { Not-Open $mods $a.module "$($a.module) isn't open in Service Studio (signed in to $($envInfo.Host)). Open it first." }
             $all = @(
                 [ordered]@{ Id = 'ExpressionUnknownObject'; Type = 'Error'; IsError = $true; Hidden = $false; Message = 'Unknown object'; Detail = "Unknown object 'X'."; ExtraInfo = $null; HelpRef = 30117; HelpUrl = $null
-                            ElementKey = 'k-a'; Element = 'Assign1'; ElementKind = 'Assignment'; Path = '/A/Assign1'; Properties = @('Value'); Parameters = @('X'); Start = 0; Length = 1; ElKeys = @('k-a1', 'k-a') },
+                            ElementKey = 'shop*k-a'; Element = 'Assign1'; ElementKind = 'Assignment'; Path = '/A/Assign1'; Properties = @('Value'); Parameters = @('X'); Start = 0; Length = 1; ElKeys = @('shop*k-a1', 'shop*k-a') },
                 [ordered]@{ Id = 'UnusedElement'; Type = 'Warning'; IsError = $false; Hidden = $true; Message = 'Unused element'; Detail = ''; ExtraInfo = $null; HelpRef = $null; HelpUrl = $null
-                            ElementKey = 'k-b'; Element = 'B'; ElementKind = 'Action'; Path = '/B'; Properties = $null; Parameters = $null; Start = $null; Length = $null; ElKeys = @('k-b') })
-            $known = @('k-a', 'k-a1', 'k-b')
+                            ElementKey = 'shop*k-b'; Element = 'B'; ElementKind = 'Action'; Path = '/B'; Properties = $null; Parameters = $null; Start = $null; Length = $null; ElKeys = @('shop*k-b') })
+            $known = @('shop*k-a', 'shop*k-a1', 'shop*k-b')
             $wanted = @(if ($a['keys']) { $a['keys'] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
             $kept = @(if ($wanted.Count) { $all | Where-Object { @($_['ElKeys'] | Where-Object { $_ -in $wanted }).Count -gt 0 } } else { $all })
             $missing = @($wanted | Where-Object { $_ -notin $known })
@@ -239,7 +289,8 @@ function Invoke-Tool($name, $a, $mode, $state) {
                 [void]$results.Add([ordered]@{ Index = $i; Kind = 'javascript'; Valid = (-not $bad); Line = $(if ($bad) { $bad[0] } else { $null }); Column = $(if ($bad) { $bad[1] } else { $null }); Error = $(if ($bad) { 'Unexpected token (mock checker)' } else { $null }) })
                 $i++
             }
-            return [ordered]@{ Checker = 'mock'; Positions = $true; Total = $results.Count; Invalid = @($results | Where-Object { -not $_.Valid }).Count; Results = $results }
+            # EsVersion and EsEdition: the ECMAScript edition Studio's checker parses (NodeAPI.EsVersion, 8 in 11.55).
+            return [ordered]@{ Checker = 'mock'; EsVersion = 8; EsEdition = 'ES2017'; Positions = $true; Total = $results.Count; Invalid = @($results | Where-Object { -not $_.Valid }).Count; Results = $results }
         }
     }
     throw [System.MissingMethodException]::new()

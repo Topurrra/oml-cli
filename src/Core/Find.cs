@@ -79,7 +79,9 @@ static class Finder
                 .ThenBy(x => x.path, StringComparer.Ordinal).ThenBy(x => x.file, StringComparer.Ordinal)
                 .Select(x => x.row).ToList(),
             // No match at all says so in words: compact output drops the empty matches list, and a bare {"name"} read as a hit.
+            // Something could not be read: "No match in what could be read" (never "No match:", which says the name is free).
             hint = modules.Count > 1 ? $"Found in {modules.Count} modules: use the qualified Module.Name in the spec."
+                : near.Count > 0 && (problems.Count > 0 || unreadable.Items() is not null) ? $"No match in what could be read: no element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind}); {name} may be in what could not (problems, unreadable)."
                 : near.Count > 0 ? $"No match: no element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind})."
                 : matches.Count == 0 && (problems.Count > 0 || unreadable.Items() is not null) ? $"No match in what could be read: {name} may be in what could not (problems, unreadable)."
                 : matches.Count == 0 ? (exact ? $"No match: no element is named {name} in what was searched, so the name is free there." : $"No match: no element matches {name} in what was searched.")

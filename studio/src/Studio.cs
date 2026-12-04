@@ -495,8 +495,10 @@ internal static partial class Studio
             // getTrueChange reads Service Studio's own Verify messages; checkJavaScript asks its JavaScript checker.
             TrueChange = Check(() => VerifyMembers()),
             JavaScriptCheck = Check(() => ScriptMembers()),
-            // getApplicationApi and listChanges call the application and publish services' read members.
-            ApplicationApi = Check(FeedMembers),
+            // getApplicationApi and listChanges call the provider's read members (and the application service's details and
+            // URL): each checked where it is called, and a body that only throws NotImplementedException counts as missing.
+            // A member a tool does without at run time (it asks every application, gives no description...) is "ok, with less: ...".
+            ApplicationApi = FeedStatus(),
         };
     }
 
@@ -888,10 +890,81 @@ internal static partial class Studio
         new($"Several open modules match '{module}': pass the tabId of the one to work on as module. Candidates: "
             + string.Join(", ", tabs.Select(t => $"{Reflect.TryGet(Reflect.TryGet(t, "OwnerESpace"), "Name")} (tabId '{TabId(t)}', on {TabHost(t)})")) + ".");
 
-    /// <summary>The refusal for a module argument no open tab matches.</summary>
+    /// <summary>
+    /// The refusal for a module argument no open tab matches: "No module named X on host" when the environment has no module
+    /// by that name or key (there is nothing to open), else "X isn't open ... Open it first".
+    /// </summary>
     private static BridgeException NotOpen(string module, Connection connection) =>
-        new($"{module} isn't open in Service Studio (signed in to {connection.Host}). Open it first."
+        NotOpenOrMissing(module, connection.Host, refresh => ModulesCached(connection, refresh));
+
+    /// <summary>
+    /// NotOpen on the environment's module list (modules(refresh): the list and its age, null when just fetched): a name or
+    /// key it lacks is "No module named", the list read again first when it was a kept one (it may predate a module just
+    /// created). A tabId, a module the list has, or a list that can't be read says "isn't open".
+    /// </summary>
+    private static BridgeException NotOpenOrMissing(string module, string? host, Func<bool, (List<object> Data, int? Age)> modules)
+    {
+        // The names close to a word, as oml's own ServerApi.ClosestNames finds them (a name that contains it or is contained
+        // in it first, then the nearest spellings), every one of them.
+        static List<string> ClosestNames(string word, IEnumerable<string> names)
+        {
+            var w = word.ToLowerInvariant();
+            return names.Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(n => (n, d: n.ToLowerInvariant() is var l && (l.Contains(w) || w.Contains(l)) ? 0 : Distance(w, l)))
+                .Where(x => x.d <= Math.Max(2, w.Length / 3)).OrderBy(x => x.d).ThenBy(x => x.n, StringComparer.OrdinalIgnoreCase)
+                .Select(x => x.n).ToList();
+        }
+
+        static int Distance(string a, string b)
+        {
+            var row = Enumerable.Range(0, b.Length + 1).ToArray();
+            for (var i = 1; i <= a.Length; i++)
+            {
+                var previous = row[0];
+                row[0] = i;
+                for (var j = 1; j <= b.Length; j++)
+                {
+                    var current = row[j];
+                    row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), previous + (a[i - 1] == b[j - 1] ? 0 : 1));
+                    previous = current;
+                }
+            }
+
+            return row[b.Length];
+        }
+
+        var value = module.Trim();
+        if (!value.Contains('/') && value.Length > 0)
+        {
+            try
+            {
+                var (kept, age) = modules(false);
+                if (!HasModule(kept, value))
+                {
+                    var fresh = age == null ? kept : modules(true).Data;
+                    if (!HasModule(fresh, value))
+                    {
+                        // A key resembles no name: no close matches for one.
+                        var close = Guid.TryParse(value, out _) ? new List<string>() : ClosestNames(value, fresh.Select(m => Reflect.TryGet(m, "Name") as string).OfType<string>());
+                        return new BridgeException($"No module named {value} on {host}: there is nothing to open."
+                            + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listModules lists the modules there."));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"The module list couldn't be read to tell a module that doesn't exist from one not open: {Reflect.Unwrap(ex).Message}");
+            }
+        }
+
+        return new($"{module} isn't open in Service Studio (signed in to {host}). Open it first."
             + (module.Contains('/') ? " A tabId stops matching once its tab closes or holds another module: Service Studio's listOpenModules gives the current ones." : string.Empty));
+    }
+
+    /// <summary>Whether the module list has a module of that key (with or without dashes) or name (in any case).</summary>
+    private static bool HasModule(List<object> modules, string value) =>
+        (Guid.TryParse(value, out var key) && modules.Any(m => KeyGuid(Reflect.TryGet(m, "Key")) == key))
+        || modules.Any(m => string.Equals(Reflect.TryGet(m, "Name") as string, value, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The open module a tool acts on, from its tabId, key or name (see MatchTabs), with the

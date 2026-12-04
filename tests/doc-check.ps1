@@ -177,7 +177,8 @@ foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contain
 
 # 7e. the command reference (commands.md, about 47k tokens) is read by section only: oml doc commands lists the
 # sections, each one prints within its budget (the largest, check with its rule table, is about 5.6k tokens; the usage lines
-# went from 5600 to 6200 for the 2.4.0 lines (agents, upskill, afk, watch, studio verbs, map impact): measured 7113 tokens, 7113 / 1.15 rounded up to the next 50), and no
+# went from 5600 to 6200 for the 2.4.0 lines (agents, upskill, afk, watch, studio verbs, map impact): measured 7113 tokens, 7113 / 1.15 rounded up to the next 50; 6250 for the oml studio port: the api and watch usage
+# lines and the human view's null fields and indentation, measured 7159), and no
 # skill file sends an agent to the whole file. oml --help is the overview (budget 700 tokens, +15%); oml help --all is the whole usage.
 $r = Run 'doc', 'commands'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'Sections: ' -or $r.Text.Length -gt 2500) { Fail "oml doc commands: exit $($r.Exit), $($r.Text.Length) characters" }
@@ -188,7 +189,7 @@ foreach ($s in $sections) {
   $t = Run 'doc', "commands#$s"
   if ($t.Exit -ne 0) { Fail "oml doc commands#${s}: exit $($t.Exit), $($t.Text)" }
   $n = [math]::Ceiling($t.Text.Length / 4)
-  if ($n -gt 6200 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 6200 (+15%)" }
+  if ($n -gt 6250 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 6250 (+15%)" }
   $biggest = [math]::Max($biggest, $n)
 }
 $r = Run 'doc', 'commands#no-such-section'
@@ -212,8 +213,9 @@ $helpAll = [math]::Ceiling((Run 'help', '--all').Text.Length / 4)
 # 3350 for oml browser look, sweep and diff; 3450 for oml browser try and oml migrate check; 3500 for oml server; 3550 for oml browser raw and --attach;
 # 3600 for oml server pull --app, oml server check and oml review --server; 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0); 3800 for the oml doc read line and documents in doc --search --in; 3850 for oml config presets and preset; 4000 for the oml studio lines of oml studio inside Service Studio; 4050 for oml studio start and setup (2.2.2).
 # 4750 for 2.4.0: the agents, upskill, afk, watch, studio status/uses/layout/api/check and map impact lines, the find and flow callers hints
-# (measured 5455 tokens, 5455 / 1.15 rounded up to the next 50).
-if ($helpAll -gt 4750 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 4750 (+15%)" }
+# (measured 5455 tokens, 5455 / 1.15 rounded up to the next 50); 4800 for the oml studio port: api's consumedBy and consumes,
+# exit 1 on problems, and watch's --since (measured 5484).
+if ($helpAll -gt 4800 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 4800 (+15%)" }
 # every command word of the full usage is named in the overview (a word is whole: `test` is not `testing`)
 $fullUsage = (Run 'help', '--all').Text
 $overview = (Run '--help').Text
@@ -221,6 +223,9 @@ $commandWords = @([regex]::Matches($fullUsage, '(?m)^oml ([a-z][a-z-]*)') | ForE
 if ($commandWords.Count -lt 40) { Fail "oml help --all has only $($commandWords.Count) command words" }
 $unnamed = @($commandWords | Where-Object { $overview -notmatch "(?<![\w-])$([regex]::Escape($_))(?![\w-])" })
 if ($unnamed.Count -gt 0) { Fail "oml --help does not name: $($unnamed -join ', ')" }
+# The reference says what the code does: oml watch copies a replaced file to previous.next/ first (they said previous/).
+$cmdText = Get-Content -Raw (Join-Path $ref 'commands.md')
+if ($cmdText -notmatch 'first copied to `previous\.next/`') { Fail 'commands.md does not say oml watch copies a replaced file to previous.next/ first' }
 
 # 8. every relative link in skill/ resolves (examples in code fences and code spans, such as the image links of a gallery, are not links)
 foreach ($f in Get-ChildItem (Join-Path $repo 'skill') -Recurse -Filter *.md) {

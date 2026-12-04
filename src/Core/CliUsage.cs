@@ -88,10 +88,10 @@ static class CliUsage
         oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
         oml studio uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count]   (references and uses in one answer: modules that reference it with their usage counts, flows that call it from oml map, safeToDelete; without Service Studio the map half alone)
         oml studio layout <Module> [--flows <path>[,<path>...]]   (where every node and comment of the open module's logic flows sits, whole; no width or height in the model)
-        oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, consumes and its live URL; what was published lately, by whom: module, version, who, when, commit message)
+        oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, who uses it (consumedBy), what it uses (consumes), its live URL; what was published lately: module, version, who, when, commit message; exit 1 when a part has problems)
         oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all --out <folder>   (a folder: <App>/<Module>.oml and a manifest; a rerun downloads only what changed)
         oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)
-        oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed; report in .oml/watch; changes nothing)
+        oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed (--since moves only its start); report in .oml/watch; changes nothing)
         Server and LifeTime:
         oml server modules [--app <Name>] | versions <Module>   (platform server modules and versions, Studio closed; OML_SERVER_HOST, _USER, _PASSWORD)
         oml server pull <Module> [--version N] --out <file.oml> | --app <Name> --out <folder>   (one version, default published; or each module of an app)
@@ -365,6 +365,11 @@ static class CliUsage
         copy[at] = to!;
         return copy;
     }
+
+    // oml studio's verbs: those of oml's part inside Service Studio (run by StudioBridge) and those of Service Studio's own
+    // server (tabs, focus, open, close: run here in Core). One list for both, so the unknown-verb answers agree.
+    public static readonly string[] StudioVerbs = ["start", "setup", "status", "apps", "modules", "versions", "consumers", "uses", "search", "deps", "layout", "api", "changes", "check", "pull"];
+    public static readonly string[] StudioCoreVerbs = ["tabs", "focus", "open", "close"];
 
     // The real option closest to one a command does not have: a known synonym it has first, then the nearest spelling.
     public static string? ClosestOption(string[] args, string option) => ClosestIn(OptionsOf(args), option);

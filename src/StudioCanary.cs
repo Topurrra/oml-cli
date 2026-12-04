@@ -180,14 +180,22 @@ static partial class StudioBridge
         var lead = changed
             ? $"Service Studio is {running} now (oml last saw {before!.ServiceStudio}). "
             : before is null ? $"First check: Service Studio {running ?? "(version unknown)"}. " : $"Service Studio {running ?? "(version unknown)"}, as at the last check. ";
+        // A group that works with less (or through a fallback) is named in summary and next, not only under degraded: a reader of
+        // summary must not take "every tool resolves its members" for a build where one goes without a member.
+        var lessNames = degraded.Select(d => Text(d, "group")).ToArray();
+        var less = degraded.Count == 0 ? ""
+            : $"{degraded.Count} group{(degraded.Count == 1 ? " works" : "s work")} with less or through a fallback: {string.Join(", ", lessNames)} (degraded says what each does instead).";
         report["summary"] = lead + (ok
-            ? "Every oml studio tool resolves its members in this build."
-            : $"{offTools.Count + missing.Length} oml studio tool{(offTools.Count + missing.Length == 1 ? " is" : "s are")} off: {string.Join(", ", offTools.Concat(missing))}.");
+            ? degraded.Count == 0 ? "Every oml studio tool resolves its members in this build." : "Every oml studio tool works in this build, and none is off. " + less
+            : $"{offTools.Count + missing.Length} oml studio tool{(offTools.Count + missing.Length == 1 ? " is" : "s are")} off: {string.Join(", ", offTools.Concat(missing))}." + (less.Length > 0 ? " Also, " + char.ToLowerInvariant(less[0]) + less[1..] : ""));
+        var lessNext = degraded.Count == 0 ? ""
+            : $"The tools of {string.Join(", ", lessNames)} still work, without the member each names in degraded and by the route it says; report the build to the oml maintainer if what they leave out matters to you.";
         report["next"] = ok
-            ? "Nothing to do."
-            : missing.Length > 0 && off.Count == 0
+            ? degraded.Count == 0 ? "Nothing to do." : "Nothing blocks a tool. " + lessNext
+            : (missing.Length > 0 && off.Count == 0
                 ? "Close Service Studio and start it again with oml studio start: the oml studio inside it is older than this oml."
-                : "Do not call the tools listed in toolsOff on this build: each fails with a message naming the member Service Studio dropped. Report the build and this answer to the oml maintainer; oml update may already have the fix.";
+                : "Do not call the tools listed in toolsOff on this build: each fails with a message naming the member Service Studio dropped. Report the build and this answer to the oml maintainer; oml update may already have the fix.")
+                + (lessNext.Length > 0 ? " " + lessNext : "");
         return report;
     }
 

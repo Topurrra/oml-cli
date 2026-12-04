@@ -9,8 +9,9 @@
 # to another application moves with it; a file oml did not write is never overwritten), OutSystems applications (pull --all
 # skips them, a named one is pulled and marked protected, an apply in place on it is refused), commands.studio off, and the
 # applications file reaching oml map build (that last part loads modules, so it needs Service Studio's libraries); then
-# oml studio start (a fake ServiceStudio.exe that loads the real add-on through the startup hook) and oml studio setup
-# (a Start-menu shortcut in a temp folder).
+# oml studio start (a fake ServiceStudio.exe that loads the real add-on through the startup hook), the add-on's own code
+# on stand-ins of Service Studio's types in that fake (its self-test), and oml studio setup (a Start-menu shortcut in a
+# temp folder).
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -90,7 +91,7 @@ try {
     $r = Studio @('consumers', 'Reg', '--kind', 'Action') 2
     Assert ($r.error -match '--kind goes with --element') "--kind without --element: $($r.error)"
     $r = Studio @('pull', '--all', '--out', 'f', '--refresh') 2
-    Assert ($r.error -match 'Unknown or repeated option --refresh') "pull takes no --refresh (it always reads fresh): $($r.error)"
+    Assert ($r.error -match 'Unknown option --refresh\.') "pull takes no --refresh (it always reads fresh): $($r.error)"
     $r = Studio @('start', '--now') 2
     Assert ($r.error -match 'oml studio start takes no options') "start with an option: $($r.error)"
     $r = Studio @('setup', '--all') 2
@@ -152,7 +153,7 @@ try {
     Assert ($r.module -eq 'Reg' -and $r.publishedVersion -eq 2 -and $r.total -eq 3 -and ($r.versions.version -join ',') -eq '3,2,1' -and ($r.versions | Where-Object published).version -eq 2 -and $r.versions[0].comment -eq 'v3') "versions: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Assert ($r.next -eq 'oml studio pull Reg --version <version> --out <file.oml>') "versions next: $($r.next)"
     $r = Studio @('versions', 'Nope') 2
-    Assert ($r.error -eq 'No module named Nope.' -and $r.next -eq 'oml studio modules --filter Nope') "unknown module: $($r | ConvertTo-Json -Compress)"
+    Assert ($r.error -match '^No module named Nope\.' -and $r.next -match '^oml studio modules lists every module') "unknown module: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('consumers', 'Reg')
     Assert ($r.total -eq 4 -and $r.consumers[0].name -eq 'ConMod' -and $r.note -match 'not uses: oml map uses') "consumers: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('consumers', 'Reg', '--element', 'GetOrders', '--kind', 'Action')
@@ -177,7 +178,30 @@ try {
     # api and changes: the contract of an application and what was published lately.
     $r = Studio @('api', 'Orders')
     Assert ($r.application -eq 'Orders' -and $r.url -eq 'https://mock-env.example.com/Orders/' -and $r.details.kind -eq 'CrossDevice' -and $r.details.modules[0].name -eq 'Reg' `
-        -and $r.exposes.apiHash -eq 'h1' -and $r.exposes.modules[0].module -eq 'Reg' -and $r.exposes.modules[0].elements[0].name -eq 'GetOrders' -and @($r.consumes).Count -eq 0 -and $null -eq $r.problems) "api: $($r | ConvertTo-Json -Depth 8 -Compress)"
+        -and $r.exposes.apiHash -eq 'h1' -and $r.exposes.modules[0].module -eq 'Reg' -and $r.exposes.modules[0].elements[0].name -eq 'GetOrders' -and @($r.consumes).Count -eq 0 -and $null -eq $r.problems `
+        -and $r.exposes.modules[0].key -eq 'u1' -and $r.urlSource -eq 'GetApplicationUrl' -and $r.consumedBy[0].consumer -eq 'Shop: Main*.' -and $r.consumedBy[0].modules[0].module -eq 'Reg' -and $r.consumedBy[0].modules[0].elements[0].kind -eq 'Action') "api: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    # A consumer only the dependency graph names (the server's answer leaves it out) reaches the answer, with the note naming it.
+    # It has fromDependencies and elementDetail, no modules key (an empty list would read as "uses nothing"); consumedBySource,
+    # consumingModules and a consumer not in the application list (listed false) reach the CLI too.
+    Assert (@($r.consumedBy).Count -eq 3 -and $r.consumedBy[1].consumer -eq 'Reports' -and $r.consumedBy[1].fromDependencies -eq $true `
+        -and $r.consumedBy[1].elementDetail -match '^Not available: getApplicationDependencies of Reports' -and -not ($r.consumedBy[1].PSObject.Properties.Name -contains 'modules') `
+        -and $r.consumedBySource -eq 'mock' -and $r.consumedBy[0].modules[0].consumingModules -eq 1 -and $null -eq $r.consumedBy[0].listed -and $null -eq $r.consumedBy[0].fromDependencies `
+        -and $r.consumedBy[2].consumer -eq 'CloudConnectAgent' -and $r.consumedBy[2].listed -eq $false `
+        -and @($r.notes | Where-Object { $_ -match 'from the dependency graph' -and $_ -match 'Reports' }).Count -eq 1) "api: the graph-only consumer: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    # A system application (Service Center): a consumer from Studio's module consumers (fromModuleConsumers, no modules key); a
+    # problem on a part that is here (consumedBy) says it may lack something, never "not answered" or "the other parts are complete".
+    # apps and modules say Service Studio's module list has no ServiceCenter module.
+    Set-State ($mods + @([ordered]@{ Name = 'SCLib'; Key = 'k-sclib'; App = 'Service Center'; Version = 1; Published = 1; Fixture = ''; AppFlag = 'IsSystemApplication' }))
+    $r = Studio @('api', 'Service Center') 1
+    Assert ($r.consumedBy[0].consumer -eq 'Reports' -and $r.consumedBy[0].fromModuleConsumers -eq $true -and -not ($r.consumedBy[0].PSObject.Properties.Name -contains 'modules') `
+        -and $r.problems[0].part -eq 'ConsumedBy' -and $r.next -match 'consumedBy is here but may lack what the reason names' -and $r.next -notmatch 'not answered|the other parts are complete') "api of a system application: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    $r = Studio @('apps')
+    Assert ($r.serviceCenterNote -match 'without Service Center''s own ServiceCenter module' -and $r.serviceCenterNote -match 'oml studio api "Service Center"') "apps with Service Center: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('modules', '--app', 'Service Center')
+    Assert ($r.total -eq 1 -and $r.modules[0].name -eq 'SCLib' -and $r.serviceCenterNote -match 'ServiceCenter module') "modules of Service Center: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Set-State $mods
+    $r = Studio @('apps')
+    Assert ($null -eq $r.serviceCenterNote) "apps without Service Center have no note: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('api', 'Nope') 2
     Assert ($r.error -match 'No application named Nope') "api of an unknown application: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('api') 2
@@ -192,7 +216,27 @@ try {
     Assert ($r.total -eq 0 -and $r.next -match 'Nothing was published') "changes of an empty time: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('changes', '--since', 'last week') 2
     Assert ($r.error -match '--since takes a date') "changes with a bad date: $($r.error)"
-    Write-Host 'ok   studio-addin: apps, modules, versions, consumers (of one element, of several modules and elements), search, deps, api, changes; paging, next, --refresh; unknown names'
+    # A module and application created after oml studio's kept list (Fresh: listed only with refresh: true): the list is
+    # read again, fetched now, before either is called missing.
+    Set-State ($mods + @([ordered]@{ Name = 'OldNew'; Key = 'k-oldnew'; App = 'NewApp'; Version = 1; Published = 1; Fixture = ''; Fresh = $true }))
+    $r = Studio @('check', 'OldNew') 2
+    Assert ($r.error -match "isn't open" -and $r.error -notmatch 'no module named' -and $r.next -match 'oml studio open OldNew') "check of a module newer than the kept list: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('changes', '--since', '2026-11-01', '--app', 'NewApp')
+    Assert ($r.application -eq 'NewApp' -and $r.total -eq 1 -and $r.changes[0].module -eq 'OldNew') "changes of an application newer than the kept list: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    Set-State $mods
+    # check and layout of a module the environment does not have: said so, and the next step is not to open it (a person
+    # would approve an open that cannot succeed); a module that exists but is closed is not open, with the open step.
+    foreach ($verb in 'check', 'layout') {
+        # The add-on's own "No module named ... nothing to open", and an older add-on's "not open" (OldGoneXyz) that oml's
+        # look-up in the module list tells apart.
+        $r = Studio @($verb, 'NoSuchModuleXyz') 2
+        Assert ($r.error -cmatch '^No module named NoSuchModuleXyz on mock-env\.example\.com' -and $r.next -match 'oml studio modules --filter NoSuchModuleXyz' -and $r.next -notmatch 'oml studio open') "$verb of a module that does not exist: $($r | ConvertTo-Json -Compress)"
+        $r = Studio @($verb, 'OldGoneXyz') 2
+        Assert ($r.error -match 'has no module named OldGoneXyz' -and $r.next -match 'oml studio modules --filter OldGoneXyz' -and $r.next -notmatch 'oml studio open') "$verb of a module that does not exist, older add-on: $($r | ConvertTo-Json -Compress)"
+        $r = Studio @($verb, 'RegSvc') 2
+        Assert ($r.error -match "(n't|not) open" -and $r.error -notmatch 'no module named' -and $r.next -match 'oml studio open RegSvc') "$verb of a module that exists but is not open: $($r | ConvertTo-Json -Compress)"
+    }
+    Write-Host 'ok   studio-addin: apps, modules, versions, consumers (of one element, of several modules and elements), search, deps, api, changes; paging, next, --refresh; unknown names; check and layout of a module that does not exist'
 
     # 4. An older oml studio (0.18.0): a missing tool is named (exit 2) with oml studio start; every answer says to restart
     #    Service Studio with oml studio start; consumers of several and pull --app go one call per module; no --refresh sent.
@@ -470,6 +514,29 @@ try {
         Assert (@(Get-LaunchRecordLines).Count -eq 1) "start while it runs counted in the launch record: $(Get-LaunchRecordLines)"
     } finally { if ($fakePid) { Stop-Process -Id $fakePid -Force -ErrorAction SilentlyContinue } }
     Assert ([Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User') -eq $hooksBefore) 'start sets no user variable'
+
+    # 13b. The add-on's own code on stand-ins of Service Studio 11.55.99's types (studio/tests/fake-host/SelfTest.cs, run in
+    #      the fake ServiceStudio with the hook oml studio start installed; its own data folder and port): api and changes ask
+    #      the provider, not the ServiceCenter services whose members only throw NotImplementedException; the canary checks
+    #      the members called, in the class they reach only (the connection's provider, else by name), and reports a stub; an
+    #      unknown element's step suits uses (the entity) and getElementConsumers (part); the checker's syntaxError {lineNumber, column, message} is read (-1 is none)
+    #      and the answer names the ECMAScript edition; a module the environment lacks is "No module named", not "isn't open".
+    $selfHome = Join-Path $Tmp 'selftest-home'
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $selfPort = $probe.LocalEndpoint.Port; $probe.Stop()
+    New-Item -ItemType Directory -Force $selfHome | Out-Null
+    Set-Content -LiteralPath (Join-Path $selfHome 'config.json') -Value "{`"port`": $selfPort}"
+    $selfOut = Join-Path $Tmp 'selftest.txt'
+    $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $fake 'ServiceStudio.exe'))
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.Environment['DOTNET_STARTUP_HOOKS'] = (Join-Path $addin 'ServiceStudioBridge.Hook.dll')
+    $psi.Environment['OML_STUDIO_HOME'] = $selfHome
+    $psi.Environment['FAKE_HOST_SELFTEST'] = $selfOut
+    $self = [Diagnostics.Process]::Start($psi)
+    if (-not $self.WaitForExit(60000)) { Stop-Process -Id $self.Id -Force -ErrorAction SilentlyContinue; throw 'studio-addin: the add-on self-test did not finish within 60 s' }
+    $lines = @(if (Test-Path -LiteralPath $selfOut) { Get-Content -LiteralPath $selfOut })
+    $failedChecks = @($lines | Where-Object { $_ -like 'FAIL*' })
+    Assert ($self.ExitCode -eq 0 -and $lines.Count -ge 30 -and $failedChecks.Count -eq 0) "the add-on's self-test (exit $($self.ExitCode)):`n$($lines -join "`n")"
+    Write-Host "ok   studio-addin: the add-on's own code on stand-ins ($($lines.Count) checks: api and changes ask the provider, the canary reports stubs in the class the calls reach, an unknown element's step, the checker's position, a module that does not exist)"
     $menu = Join-Path $Tmp 'start-menu'
     $env:OML_STUDIO_START_MENU = $menu
     $r = Studio @('setup')
