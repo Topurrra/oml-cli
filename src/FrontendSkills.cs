@@ -1,3 +1,5 @@
+using OmlSearch.Index;
+using OmlSearch.Models;
 using System.Text.RegularExpressions;
 
 namespace OmlCli;
@@ -46,18 +48,19 @@ static class FrontendSkills
         return Regex.Replace(SpecDocs.Resource(resource), @"\A---\n.*?\n---\n", "", RegexOptions.Singleline).Trim();
     }
 
-    static SearchIndex? index;
+    static SegmentSearchIndex? index;
 
     // `oml doc --search`: the best matching frontend skill is added after the doc hits, never in their place, so the ranking
     // of the docs (tests/search-bench.json) does not change. Only a match that is not weak is added; a query that is a
     // skill's name puts that skill first.
     internal static List<SearchHit> WithBest(string query, List<SearchHit> hits)
     {
-        index ??= new SearchIndex(SearchDocs().ToList());
-        var found = index.Search(query, 1);
-        if (found.Count == 0 || hits.Any(h => h.Doc.Open == found[0].Doc.Open)) return hits;
-        if (SpecDocs.Norm(query) == SpecDocs.Norm(found[0].Doc.Title)) return [found[0], .. hits];
-        return index.Weak(found, query) ? hits : [.. hits, found[0]];
+        index ??= SegmentSearchIndex.Build(SearchDoc.All(SearchDocs()), SearchCache.Options);
+        var result = index.Ask(query, 1);
+        var found = result.Hits;
+        if (found.Count == 0 || hits.Any(h => h.Document.Open == found[0].Document.Open)) return hits;
+        if (SpecDocs.Norm(query) == SpecDocs.Norm(found[0].Document.Title)) return [found[0], .. hits];
+        return result.Weak ? hits : [.. hits, found[0]];
     }
 
     // One search entry per skill: the title is its name, the keys its description, the body its section headings.

@@ -198,8 +198,8 @@ static class DocCommand
             // Rank the rows with the search engine (ids, titles, causes and fixes; typos and synonyms). A row is close
             // only when it holds at least half of the query's own words (or their typo fixes); otherwise say so.
             var index = DocSearch.Index;
-            var close = index.Search(query, 5, d => d.Kind == "warning" && d.Names.Length > 0)
-                .Where(h => index.Coverage(h.Doc, query) >= 0.5).Select(h => h.Doc.Names[0]).ToList();
+            var close = index.Ask(query, 5, d => d.Kind == "warning" && d.Names.Length > 0).Hits
+                .Where(h => index.CoverageOf(h.Document, query) >= 0.5).Select(h => h.Document.Names[0]).ToList();
             return Fail(close.Count == 0
                 ? $"No validation message matches '{query}', and none is a close match. Full list: oml doc warnings."
                 : $"No validation message matches '{query}'. Closest: {string.Join(", ", close)}. Full list: oml doc warnings.");

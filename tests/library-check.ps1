@@ -59,7 +59,7 @@ try {
   Require ($r.Exit -eq 0 -and $r.Json.hits[0].title -eq 'Deployment zones' -and -not ($r.Json.hits | Where-Object { $_.title -match 'address\.md|summary' })) "front matter: $($r.Text)"
   # The saved index: written by the import and the first search, read by the next one (same hit), rebuilt when it is
   # damaged or when a source changes.
-  $index = Join-Path $env:OML_LIBRARY 'index.bin'
+  $index = Join-Path $env:OML_LIBRARY 'index.oml2'
   Require (Test-Path $index) 'no saved index after the import'
   $again = Call 'doc', '--search', 'zorblax zone address', '--library'
   Require ($again.Json.hits[0].open -eq $hit.open -and $again.Json.hits[0].score -eq $hit.score) "saved index gives another hit: $($again.Text)"
@@ -75,6 +75,29 @@ try {
   Require ($r.Exit -eq 2 -and $r.Text -match 'do not go together') "--in with --library: $($r.Text)"
   $r = Call 'doc', '--search', 'zorblax'
   Require ($r.Exit -eq 0 -and @($r.Json.hits | Where-Object kind -eq 'library').Count -eq 0) "plain search read the library: $($r.Text)"
+
+  # docs.library is a switch a setting turned off never overrides: off, the library search is refused with a message that
+  # names the setting (and nothing is searched), whatever the route; the fetch and the status are not affected; on, it runs.
+  $off = Join-Path $work 'proj-off'; $on = Join-Path $work 'proj-on'
+  foreach ($p in $off, $on) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null }
+  Set-Content (Join-Path $off '.oml\oml-config.json') '{ "docs": { "library": false } }' -Encoding utf8NoBOM
+  Set-Content (Join-Path $on '.oml\oml-config.json') '{ "docs": { "library": true } }' -Encoding utf8NoBOM
+  Push-Location $off
+  try {
+    $r = Call 'doc', '--search', 'gloopwerk', '--library'
+    Require ($r.Exit -eq 2 -and $r.Json.setting -eq 'docs.library' -and $r.Json.error -match 'docs\.library is off' -and -not $r.Json.hits) "docs.library off did not refuse the library search: $($r.Text)"
+    $r = Call 'doc', '--search', 'gloopwerk', '--library', '--no-profile'
+    Require ($r.Exit -eq 2 -and $r.Json.setting -eq 'docs.library') "docs.library off: --no-profile got past the gate: $($r.Text)"
+    $r = Call 'outsystems-docs'
+    Require ($r.Exit -eq 0 -and $r.Json.sources.Count -eq 1) "docs.library off must not touch the status: $($r.Text)"
+    $r = Call 'doc', '--search', 'zorblax'
+    Require ($r.Exit -eq 0) "docs.library off must not touch the search of oml's own docs: $($r.Text)"
+  } finally { Pop-Location }
+  Push-Location $on
+  try {
+    $r = Call 'doc', '--search', 'gloopwerk', '--library'
+    Require ($r.Exit -eq 0 -and $r.Json.hits[0].title -eq 'Gloopwerk') "docs.library on: $($r.Text)"
+  } finally { Pop-Location }
 
   # A fetch that cannot reach GitHub fails with the ZIP hint and keeps the last copy.
   $env:HTTPS_PROXY = 'http://127.0.0.1:9'; $env:HTTP_PROXY = 'http://127.0.0.1:9'; $env:NO_PROXY = ''

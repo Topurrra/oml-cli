@@ -288,14 +288,14 @@ static partial class MemoryCommand
         var pool = live.Where(r => r.Kind != "log").ToList();
         var found = new Dictionary<(int, int), Pair>();
         if (pool.Count < 2 || fresh.Count == 0) return [];
-        var index = new SearchIndex(Docs(pool));
+        using var index = OmlSearch.Index.SegmentSearchIndex.Build(SearchDoc.All(Docs(pool)), RecallOptions);
         var bySeq = pool.ToDictionary(r => "m" + r.Seq);
         foreach (var r in fresh.Where(r => r.Kind != "log"))
         {
             var mine = SearchText.Terms(r.Text).ToHashSet(StringComparer.Ordinal);
-            foreach (var hit in index.Search(r.Text, 8))
+            foreach (var hit in index.Ask(r.Text, 8).Hits)
             {
-                var other = bySeq[hit.Doc.Id];
+                var other = bySeq[hit.Document.Id];
                 if (other.Seq == r.Seq || !SameScope(r, other)) continue;
                 var (older, newer) = other.Seq < r.Seq ? (other, r) : (r, other);
                 if (found.ContainsKey((older.Seq, newer.Seq))) continue;

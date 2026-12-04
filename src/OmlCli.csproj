@@ -9,13 +9,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
     <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
     <ProjectReference Include="OmlDoc\OmlDoc.csproj" />
+    <!-- The search engine (the user's OmlSearch, vendored: OmlSearch\VENDORED.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
+    <ProjectReference Include="OmlSearch\OmlSearch.csproj" />
+    <ProjectReference Include="OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
     <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
          to studio\ next to oml.exe (StudioAddinFiles below), where `oml studio start` takes them from. -->
     <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />

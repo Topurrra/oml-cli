@@ -1,3 +1,6 @@
+using OmlSearch.Adapters.OutSystems;
+using OmlSearch.Index;
+using OmlSearch.Models;
 using OutSystems.Model;
 
 namespace OmlCli;
@@ -8,16 +11,16 @@ namespace OmlCli;
 static class ModuleSearch
 {
     // Code bodies can be long (JavaScript, SQL): a strong length normalization keeps them from outranking a matching name.
-    internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9 };
+    internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9, DomainPack = OutSystemsDomainPack.Instance };
     static readonly string[] FieldNames = ["name", "description or kind", "text"];
 
     // The top hits of one index, each with why it matched (the fields and a snippet).
-    static List<(SearchHit hit, string why)> Rank(List<SearchDoc> docs, string query, int top)
+    static List<(SearchHit hit, string why)> Rank(List<SearchDocument> docs, string query, int top)
     {
-        var index = new SearchIndex(docs, Options);
-        var terms = index.QueryTerms(query).Keys.ToHashSet(StringComparer.Ordinal);
-        return index.Search(query, top).Select(h => (h, string.Join("; ", index.MatchedFields(h.Doc, query).Select(f => f == 0 ? FieldNames[f]
-            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Doc.Keys : h.Doc.Body, terms, true)}")))).ToList();
+        using var index = SegmentSearchIndex.Build(docs, Options);
+        var terms = SearchText.QueryTerms(query, Options).Keys.ToHashSet(StringComparer.Ordinal);
+        return index.Ask(query, top).Hits.Select(h => (h, string.Join("; ", h.MatchedFields.Select(f => f == 0 ? FieldNames[f]
+            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Document.Keys : h.Document.Body, terms, true)}")))).ToList();
     }
 
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and
@@ -29,7 +32,7 @@ static class ModuleSearch
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var unreadable = new Unreadable();
-        var docs = new List<SearchDoc>();
+        var docs = new List<SearchDocument>();
         var where = new Dictionary<string, (string module, int file, string key)>(StringComparer.Ordinal);
         var errors = new List<object>();
         for (var i = 0; i < files.Count; i++)
@@ -39,11 +42,9 @@ static class ModuleSearch
                 var (m, owner) = open(files[i]);
                 using (owner)
                 {
-                    foreach (var doc in Read(m).docs)
+                    foreach (var doc in Read(m, i + ":").docs)
                     {
-                        var id = i + ":" + doc.Id;
-                        where[id] = (m.Name, i, doc.Id);
-                        doc.Id = id;
+                        where[doc.Id] = (m.Name, i, doc.Id[(i.ToString().Length + 1)..]);
                         docs.Add(doc);
                     }
                 }
@@ -54,17 +55,17 @@ static class ModuleSearch
         var ranked = Rank(docs, query, top);
         var paths = new Dictionary<string, string?>(StringComparer.Ordinal);
         var located = 0;
-        foreach (var group in ranked.GroupBy(r => where[r.hit.Doc.Id].file))
+        foreach (var group in ranked.GroupBy(r => where[r.hit.Document.Id].file))
         {
             try
             {
                 var (m, owner) = open(files[group.Key]);
                 using (owner)
                 {
-                    var found = Locate(m, group.Select(r => where[r.hit.Doc.Id].key).ToHashSet(StringComparer.Ordinal));
+                    var found = Locate(m, group.Select(r => where[r.hit.Document.Id].key).ToHashSet(StringComparer.Ordinal));
                     foreach (var (hit, _) in group)
-                        paths[hit.Doc.Id] = found.TryGetValue(where[hit.Doc.Id].key, out var element)
-                            ? Unreadable.Try(() => "path of " + hit.Doc.Title, () => { located++; return ElementPaths.PathTo(m, element); }, null) : null;
+                        paths[hit.Document.Id] = found.TryGetValue(where[hit.Document.Id].key, out var element)
+                            ? Unreadable.Try(() => "path of " + hit.Document.Title, () => { located++; return ElementPaths.PathTo(m, element); }, null) : null;
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -72,11 +73,11 @@ static class ModuleSearch
         }
         var hits = ranked.Select(r => new
         {
-            module = where[r.hit.Doc.Id].module,
-            kind = r.hit.Doc.Kind,
-            name = r.hit.Doc.Title.Length > 0 ? r.hit.Doc.Title : null,
-            path = paths.GetValueOrDefault(r.hit.Doc.Id),
-            file = files[where[r.hit.Doc.Id].file],
+            module = where[r.hit.Document.Id].module,
+            kind = r.hit.Document.Kind,
+            name = r.hit.Document.Title.Length > 0 ? r.hit.Document.Title : null,
+            path = paths.GetValueOrDefault(r.hit.Document.Id),
+            file = files[where[r.hit.Document.Id].file],
             r.why,
             score = r.hit.Score,
         }).ToList();
@@ -119,9 +120,9 @@ static class ModuleSearch
         var (docs, elements) = Read(m);
         var hits = Rank(docs, query, top).Select(r => new
         {
-            kind = r.hit.Doc.Kind,
-            name = r.hit.Doc.Title.Length > 0 ? r.hit.Doc.Title : null,
-            path = Unreadable.Try(() => "path of " + r.hit.Doc.Title, () => ElementPaths.PathTo(m, elements[r.hit.Doc.Id]), null),
+            kind = r.hit.Document.Kind,
+            name = r.hit.Document.Title.Length > 0 ? r.hit.Document.Title : null,
+            path = Unreadable.Try(() => "path of " + r.hit.Document.Title, () => ElementPaths.PathTo(m, elements[r.hit.Document.Id]), null),
             r.why,
             score = r.hit.Score,
         }).ToList();
@@ -140,9 +141,10 @@ static class ModuleSearch
     // One document per named element or widget of this module (not of its references). Expressions and other unnamed
     // parts (arguments, assignments, filters) give their text to the nearest element above them. Generated elements
     // (entity actions, derived types) are left out: their names only repeat their entity's.
-    internal static (List<SearchDoc> docs, Dictionary<string, IObjectSignature> elements) Read(IESpace m)
+    // The documents' ids are idPrefix plus the element's GlobalKey (several modules in one index); `elements` is keyed by the GlobalKey.
+    internal static (List<SearchDocument> docs, Dictionary<string, IObjectSignature> elements) Read(IESpace m, string idPrefix = "")
     {
-        var docs = new List<SearchDoc>();
+        var drafts = new List<SearchDoc>();
         var elements = new Dictionary<string, IObjectSignature>(StringComparer.Ordinal);
         var text = new Dictionary<SearchDoc, List<string>>();
         var seen = new HashSet<IObjectSignature>();
@@ -170,7 +172,7 @@ static class ModuleSearch
                     Keys = (Reflect.Get(c, "Description") as string ?? "") + "\n" + kind, Names = name is null ? [] : [name],
                 };
                 if (!elements.TryAdd(doc.Id, c)) continue;
-                docs.Add(doc);
+                drafts.Add(doc);
                 text[doc] = new List<string>();
                 // Text that is a property and not a child expression: a SQL statement, a script, a Text widget's text.
                 foreach (var property in TextProperties)
@@ -178,8 +180,8 @@ static class ModuleSearch
                 pending.Push((c, doc));
             }
         }
-        foreach (var doc in docs) doc.Body = string.Join("\n", text[doc].Distinct());
-        return (docs, elements);
+        foreach (var doc in drafts) doc.Body = string.Join("\n", text[doc].Distinct());
+        return (drafts.Select(d => d.ToDocument(idPrefix + d.Id)).ToList(), elements);
     }
 
     static readonly string[] TextProperties = ["Statement", "JavaScript", "Text", "Label"];
