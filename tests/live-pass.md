@@ -27,3 +27,14 @@ Write the date, the Service Studio build and the result after each line.
 
 Not live, by design: OML_STUDIO_OPEN_WAIT shortens rule 2's hold and OML_STUDIO_OPEN_WITH picks the folder rule 3 looks
 in; release builds read both (see "What is not caught" in src/StudioLaunch.cs).
+
+## Publish record and studio permit (2026-12-04, Service Studio 11.55.99.65464, o24-int 2deb63a, add-on with forgetKept)
+
+- An agent's publish under `oml studio permit` (test account) opened the file in the running Service Studio (one
+  process, pid 29100), counted 1 launch and wrote the permit log line. Passed.
+- A successful publish carries no version-0 warning (an unchanged file: "upload skipped", the true warning). Passed.
+- After publishing Oml222Trad v3, `oml studio versions Oml222Trad` without --refresh showed v3 (forgetKept dropped the
+  list kept from before the publish). Passed. A kept list now says its real age (31 s with cacheNote, was 0). Passed.
+- `oml studio tabs`, `focus` and `close` with Service Studio running and no tab open: exit 0 with windows 1; focus
+  brings the empty window forward; close of a module not open exits 2. Passed (two text bugs noted: no `"tabs": []`
+  key; the close message ends with "Close its tab").
