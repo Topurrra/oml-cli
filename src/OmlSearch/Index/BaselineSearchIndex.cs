@@ -208,9 +208,13 @@ public sealed class BaselineSearchIndex : ISearchEngine
         return own;
     }
 
-    public Dictionary<string, double> QueryTerms(string query)
+    public Dictionary<string, double> QueryTerms(string query) =>
+        QueryTermsWithConcepts(query).Weights;
+
+    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights, List<string> ConceptAdditions) QueryTermsWithConcepts(string query)
     {
         var weights = new Dictionary<string, double>(StringComparer.Ordinal);
+        var conceptAdditions = new List<string>();
 
         void Add(string t, double w)
         {
@@ -254,12 +258,16 @@ public sealed class BaselineSearchIndex : ISearchEngine
                     foreach (var t in add)
                     {
                         Add(t, _options.ConceptWeight);
+                        if (!conceptAdditions.Contains(t, StringComparer.Ordinal))
+                        {
+                            conceptAdditions.Add(t);
+                        }
                     }
                 }
             }
         }
 
-        return weights;
+        return (own, weights, conceptAdditions);
     }
 
     private double Idf(string term)
@@ -289,7 +297,7 @@ public sealed class BaselineSearchIndex : ISearchEngine
         var sw = Stopwatch.StartNew();
         top = Math.Max(1, top);
 
-        var terms = QueryTerms(query);
+        var (own, terms, conceptAdditions) = QueryTermsWithConcepts(query);
         var scores = new Dictionary<int, double>();
         var tier = new Dictionary<int, int>();
 
@@ -374,9 +382,22 @@ public sealed class BaselineSearchIndex : ISearchEngine
             hits.Add(new SearchHit(s.doc, Math.Round(s.score, 2), snippet, mf, tier.GetValueOrDefault(s.docIdx)));
         }
 
+        var rawTerms = TextAnalyzer.Tokens(query, _options.Normalize)
+            .Select(static t => t.Raw)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        var analyzed = new AnalyzedQuery(
+            query,
+            query.Trim(),
+            rawTerms,
+            own.Select(static o => o.Term).ToArray(),
+            terms,
+            conceptAdditions);
+
         var weak = IsWeak(hits, query);
         sw.Stop();
-        return new SearchResult(query, hits, weak, _docs.Count, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+        return new SearchResult(query, hits, weak, _docs.Count, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed);
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query) =>

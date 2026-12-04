@@ -365,7 +365,7 @@ static partial class MemoryCommand
     }
 
     // The search options of recall: those of `oml doc --search`, with the weak flag set for records.
-    internal static readonly SearchOptions RecallOptions = new() { DomainPack = OmlSearch.Adapters.OutSystems.OutSystemsDomainPack.Instance };
+    internal static readonly SearchOptions RecallOptions = new() { DomainPack = OmlSearch.Adapters.OutSystems.OutSystemsDomainPack.Instance, ParseOperators = false };
 
     // What the usage log says about the records: use per id, and the time of its first line. Empty without a log.
     static (Dictionary<int, Evidence.Use> Use, DateTime? LogStart) Usage()

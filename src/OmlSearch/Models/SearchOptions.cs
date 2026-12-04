@@ -15,6 +15,7 @@ public sealed record SearchOptions
     public bool Exact { get; init; } = true;
     public bool Substring { get; init; }
     public bool GlossaryDocs { get; init; } = true;
+    public bool ParseOperators { get; init; } = true;
 
     public double TitleWeight { get; init; } = 5.0;
     public double KeysWeight { get; init; } = 1.5;

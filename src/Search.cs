@@ -1,5 +1,4 @@
 using OmlSearch.Adapters.OutSystems;
-using OmlSearch.Domain;
 using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
@@ -34,11 +33,12 @@ sealed class SearchDoc
 
 static class SearchEngineExtensions
 {
-    // A search by words (SearchText.Plain): what every oml command that searches calls.
+    // A search by words: what every oml command that searches calls. The engines are built with SearchText.WordsOnly(options) (ParseOperators off),
+    // so the words of a query are words, never the engine's operators.
     public static SearchResult Ask(this ISearchEngine engine, string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
-        engine.Search(SearchText.Plain(query), top, filter);
+        engine.Search(query, top, filter);
 
-    public static double CoverageOf(this ISearchEngine engine, SearchDocument doc, string query) => engine.Coverage(doc, SearchText.Plain(query));
+    public static double CoverageOf(this ISearchEngine engine, SearchDocument doc, string query) => engine.Coverage(doc, query);
 }
 
 static class SearchText
@@ -57,64 +57,19 @@ static class SearchText
     public static int Distance(string a, string b, int max = int.MaxValue) => TextAnalyzer.Distance(a, b, max);
     public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue) => TextAnalyzer.Snippet(body, terms, normalize, max);
 
-    static readonly CompiledDomainPack Pack = new(OutSystemsDomainPack.Instance);
-
     // oml's searches take words, as they always did: the engine's own operators (a "phrase", -term to exclude, kind:x tag:x id:x
-    // filters, prefix*) are not part of any oml command. A leading '-' ("--change" in a title), a quote or a trailing '*' in a
-    // question would silently exclude, require or cut documents, so each is read as the plain word it was before the engine
-    // had them. A hyphen inside a word (z-index) is not touched.
-    public static string Plain(string query)
-    {
-        if (query.IndexOfAny(['"', '-', '*', ':']) < 0) return query;
-        var tokens = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(t =>
-        {
-            t = t.Replace("\"", "").TrimStart('-').TrimEnd('*');
-            var colon = t.IndexOf(':');
-            return colon > 0 && t[..colon].ToLowerInvariant() is "kind" or "tag" or "id" ? t.Replace(':', ' ') : t;
-        });
-        return string.Join(' ', tokens.Where(t => t.Length > 0));
-    }
-
-    // The other words of a word's synonym groups (both normalized), or none.
-    public static string[] SynonymsOf(string term) => Pack.SynonymsOf(term);
-
-    // The weighted terms a query searches: its own terms (1), typo fixes for the words the vocabulary lacks (when one is given),
-    // synonyms of both and concept links (lower weights). The engine does this inside a search and does not expose it; this
-    // is the same rule for the places that show or use the terms (`oml doc --search-terms`, the snippets of `oml find --text`).
-    public static Dictionary<string, double> QueryTerms(string query, SearchOptions options, SearchVocabulary? vocabulary = null)
-    {
-        var weights = new Dictionary<string, double>(StringComparer.Ordinal);
-        void Add(string t, double w) { if (w > weights.GetValueOrDefault(t)) weights[t] = w; }
-        var own = new List<string>();
-        foreach (var (raw, term) in Tokens(query, options.Normalize).DistinctBy(t => t.Term).Take(64))
-        {
-            own.Add(term);
-            Add(term, 1);
-            // A word of the synonym map is a known word (modal), not a typo, even when the vocabulary lacks it.
-            if (options.Typos && vocabulary is not null && !vocabulary.Terms.Contains(term) && raw.Length >= 4 && raw.All(char.IsLetter) && SynonymsOf(term).Length == 0)
-                foreach (var fix in vocabulary.Corrections(raw)) Add(fix, options.TypoWeight);
-        }
-        if (options.Synonyms)
-            foreach (var (t, w) in weights.ToList())
-                foreach (var syn in SynonymsOf(t)) Add(syn, w * options.SynonymWeight);
-        if (options.ConceptWeight > 0)
-        {
-            var have = own.ToHashSet(StringComparer.Ordinal);
-            foreach (var (when, add) in Pack.Concepts.Where(c => c.When.Length >= options.ConceptMinWords && c.When.All(have.Contains)))
-                foreach (var t in add) Add(t, options.ConceptWeight);
-        }
-        return weights;
-    }
+    // filters, prefix*) are not part of any oml command, so every options object oml searches with turns them off (a title such as
+    // "oml dashboard --change" used as a query would exclude itself). A hyphen inside a word (z-index) was never touched.
+    public static SearchOptions WordsOnly(SearchOptions options) => options with { ParseOperators = false };
 }
 
-// The words of a set of documents (as typed, lower case, with the term each stands for and how often it occurs): what the
-// engine keeps inside its segment for typo fixes, rebuilt here for the maintainer views (typo fixes in `--search-terms`,
-// the stemmer's merges in `--search-stems`).
+// The words of a set of documents (as typed, lower case, with the term each stands for and how often it occurs), for the stemmer's
+// merges in `oml doc --search-stems`. The engine's analyzed query (SearchResult.Analyzed, AnalyzeQuery) gives the terms of one query,
+// but not the merges across a whole corpus, so this stays.
 sealed class SearchVocabulary
 {
     readonly Dictionary<string, string> words = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> counts = new(StringComparer.Ordinal);
-    public HashSet<string> Terms { get; } = new(StringComparer.Ordinal);
 
     public SearchVocabulary(IEnumerable<SearchDocument> docs, bool normalize = true)
     {
@@ -124,19 +79,7 @@ sealed class SearchVocabulary
                 {
                     words.TryAdd(raw, term);
                     counts[raw] = counts.GetValueOrDefault(raw) + 1;
-                    Terms.Add(term);
                 }
-    }
-
-    // The terms of the words within one edit of the word as typed, compared before stemming (two edits for words of 8 letters
-    // or more); the closest, at most three.
-    public IEnumerable<string> Corrections(string raw)
-    {
-        var max = raw.Length >= 8 ? 2 : 1;
-        return words.Keys.Where(k => k.Length >= 3 && Math.Abs(k.Length - raw.Length) <= max && k.All(char.IsLetter))
-            .Select(k => (term: words[k], d: SearchText.Distance(k, raw, max), n: counts[k])).Where(x => x.d <= max)
-            .GroupBy(x => x.term).Select(g => (term: g.Key, d: g.Min(x => x.d), n: g.Sum(x => x.n)))
-            .OrderBy(x => x.d).ThenByDescending(x => x.n).ThenBy(x => x.term, StringComparer.Ordinal).Take(3).Select(x => x.term);
     }
 
     // Stems that several different words share, each word with its count: the stemmer's merges, for a person to review

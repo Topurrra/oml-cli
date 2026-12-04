@@ -13,14 +13,14 @@ static class ModuleSearch
     // Always the words only (no Embedder): the semantic model made find --text about 70% slower on 15 modules (12,097 elements: the
     // model embeds every element), over the 20% allowed, so search.semantic does not reach it.
     // Code bodies can be long (JavaScript, SQL): a strong length normalization keeps them from outranking a matching name.
-    internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9, DomainPack = OutSystemsDomainPack.Instance };
+    internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9, DomainPack = OutSystemsDomainPack.Instance, ParseOperators = false };
     static readonly string[] FieldNames = ["name", "description or kind", "text"];
 
     // The top hits of one index, each with why it matched (the fields and a snippet).
     static List<(SearchHit hit, string why)> Rank(List<SearchDocument> docs, string query, int top)
     {
         using var index = SegmentSearchIndex.Build(docs, Options);
-        var terms = SearchText.QueryTerms(query, Options).Keys.ToHashSet(StringComparer.Ordinal);
+        var terms = index.AnalyzeQuery(query).WeightedTerms.Keys.ToHashSet(StringComparer.Ordinal);
         return index.Ask(query, top).Hits.Select(h => (h, string.Join("; ", h.MatchedFields.Select(f => f == 0 ? FieldNames[f]
             : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Document.Keys : h.Document.Body, terms, true)}")))).ToList();
     }

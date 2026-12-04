@@ -1,11 +1,23 @@
 namespace OmlSearch.Models;
 
 /// <summary>
-/// Complete search response including hits, weak-confidence signal, and timing telemetry.
+/// Query analysis breakdown exposing normalized surface terms, stems, expanded term weights, and concept additions.
+/// </summary>
+public sealed record AnalyzedQuery(
+    string RawQuery,
+    string PositiveText,
+    IReadOnlyList<string> Terms,
+    IReadOnlyList<string> Stems,
+    IReadOnlyDictionary<string, double> WeightedTerms,
+    IReadOnlyList<string> ConceptAdditions);
+
+/// <summary>
+/// Complete search response including hits, weak-confidence signal, timing telemetry, and optional analyzed query breakdown.
 /// </summary>
 public sealed record SearchResult(
     string Query,
     IReadOnlyList<SearchHit> Hits,
     bool Weak,
     int TotalDocuments,
-    double ElapsedMs);
+    double ElapsedMs,
+    AnalyzedQuery? Analyzed = null);

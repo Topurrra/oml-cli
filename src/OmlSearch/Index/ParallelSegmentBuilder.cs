@@ -27,6 +27,15 @@ public static class ParallelSegmentBuilder
         int PosStart,
         int PosCount);
 
+    private readonly record struct SymPair(ulong Hash, int VocabId) : IComparable<SymPair>
+    {
+        public int CompareTo(SymPair other)
+        {
+            var cmp = Hash.CompareTo(other.Hash);
+            return cmp != 0 ? cmp : VocabId.CompareTo(other.VocabId);
+        }
+    }
+
     private sealed class TermPostingBuilder
     {
         public readonly List<ShardPosting> Postings = new(16);
@@ -415,11 +424,10 @@ public static class ParallelSegmentBuilder
         }
 
         // Encode Vocab + build SymSpell delete index deterministically
-        // (oml 2.4.0 port: the delete hashes are made per word in parallel and grouped by one sort, instead of a Dictionary of
-        // Lists and LINQ per bucket; the bytes written are identical. A 12,000-element module built in 2.7 s, 2.2 s of it here.)
         var vocabIndex = new byte[sortedVocab.Length * 16];
         using var vocabBytes = new MemoryStream(sortedVocab.Length * 12);
-        var symEligible = new bool[sortedVocab.Length];
+        var vocabCounts = new int[sortedVocab.Length];
+        var symEligible = new List<int>(sortedVocab.Length);
 
         for (var vid = 0; vid < sortedVocab.Length; vid++)
         {
@@ -429,6 +437,7 @@ public static class ParallelSegmentBuilder
             vocabBytes.Write(utf8);
 
             var (term, count) = mergedVocab[raw];
+            vocabCounts[vid] = count;
             var termId = termToId.GetValueOrDefault(term, -1);
 
             var entry = vocabIndex.AsSpan(vid * 16);
@@ -437,103 +446,103 @@ public static class ParallelSegmentBuilder
             BinaryPrimitives.WriteInt32LittleEndian(entry[8..], termId);
             BinaryPrimitives.WriteInt32LittleEndian(entry[12..], count);
 
-            // SymSpell delete keys for pure alphabetic words len 3..22 (1-edit deletes for len >= 4, 2-edit deletes for len >= 6)
-            symEligible[vid] = termId >= 0 && raw.Length >= 3 && raw.Length <= 22 && raw.All(char.IsLetter);
+            // Eligible for SymSpell delete keys: pure alphabetic words len 3..22
+            if (termId >= 0 && raw.Length >= 3 && raw.Length <= 22 && raw.All(char.IsLetter))
+            {
+                symEligible.Add(vid);
+            }
         }
 
-        var symHashesOfWord = new ulong[sortedVocab.Length][];
-        Parallel.For(0, sortedVocab.Length, new ParallelOptions { MaxDegreeOfParallelism = dop }, vid =>
+        // Parallel SymSpell delete generation + single flat sort (identical byte layout to dictionary build)
+        var symWorkers = maxDegreeOfParallelism is { } mSym && mSym > 0
+            ? mSym
+            : (symEligible.Count >= 512 ? Environment.ProcessorCount : 1);
+        symWorkers = symEligible.Count == 0 ? 1 : Math.Min(symWorkers, symEligible.Count);
+
+        SymPair[] allPairs;
+        if (symWorkers == 1)
         {
-            if (!symEligible[vid]) return;
-            var raw = sortedVocab[vid].AsSpan();
-            var n = raw.Length;
-            var hashes = new ulong[1 + (n >= 4 ? n + (n >= 6 ? n * (n - 1) / 2 : 0) : 0)];
-            var h = 0;
-            hashes[h++] = Varint.Fnv1a64(raw);
-            if (n >= 4)
+            var local = BuildSymPairChunk(sortedVocab, symEligible, 0, symEligible.Count);
+            allPairs = local.ToArray();
+        }
+        else
+        {
+            var partLists = new List<SymPair>[symWorkers];
+            var symChunk = (symEligible.Count + symWorkers - 1) / symWorkers;
+            Parallel.For(0, symWorkers, w =>
             {
-                for (var skip1 = 0; skip1 < n; skip1++)
+                var start = w * symChunk;
+                var cnt = Math.Min(symChunk, symEligible.Count - start);
+                partLists[w] = cnt > 0
+                    ? BuildSymPairChunk(sortedVocab, symEligible, start, cnt)
+                    : [];
+            });
+
+            var totalPairs = 0;
+            for (var w = 0; w < symWorkers; w++) totalPairs += partLists[w].Count;
+            allPairs = new SymPair[totalPairs];
+            var copyOff = 0;
+            for (var w = 0; w < symWorkers; w++)
+            {
+                var list = partLists[w];
+                if (list.Count > 0)
                 {
-                    hashes[h++] = Varint.Fnv1a64WithSkip(raw, skip1);
-                    if (n >= 6)
-                    {
-                        for (var skip2 = skip1 + 1; skip2 < n; skip2++)
-                        {
-                            hashes[h++] = Varint.Fnv1a64WithSkip(raw, skip1, skip2);
-                        }
-                    }
+                    list.CopyTo(allPairs, copyOff);
+                    copyOff += list.Count;
                 }
             }
-
-            symHashesOfWord[vid] = hashes;
-        });
-
-        long symTotal = 0;
-        for (var vid = 0; vid < symHashesOfWord.Length; vid++) symTotal += symHashesOfWord[vid]?.Length ?? 0;
-        var symKeys = new ulong[symTotal];
-        var symVids = new int[symTotal];
-        long symAt = 0;
-        for (var vid = 0; vid < symHashesOfWord.Length; vid++)
-        {
-            var hashes = symHashesOfWord[vid];
-            if (hashes is null) continue;
-            hashes.CopyTo(symKeys, symAt);
-            Array.Fill(symVids, vid, (int)symAt, hashes.Length);
-            symAt += hashes.Length;
         }
 
-        symHashesOfWord = null!;
-        Array.Sort(symKeys, symVids);
+        Array.Sort(allPairs);
 
-        var symBucketList = new List<(ulong Hash, int Start, int Count)>();
-        var symPoolWriter = new ArrayBufferWriter<byte>(256);
+        var symBucketsWriter = new ArrayBufferWriter<byte>(Math.Max(256, allPairs.Length / 2 * 16));
+        var symPoolWriter = new ArrayBufferWriter<byte>(Math.Max(256, allPairs.Length * 4));
         var symPoolIntCount = 0;
-        var symGroup = new List<int>();
-        for (long i = 0; i < symKeys.LongLength;)
-        {
-            var h = symKeys[i];
-            symGroup.Clear();
-            for (; i < symKeys.LongLength && symKeys[i] == h; i++) symGroup.Add(symVids[i]);
+        var symBucketCount = 0;
+        var bucketVids = new List<int>(32);
 
-            // Deduplicate and keep highest-frequency words first (deterministic tie-break by VocabId)
-            symGroup.Sort();
-            var write = 0;
-            for (var j = 0; j < symGroup.Count; j++)
+        var pairIdx = 0;
+        while (pairIdx < allPairs.Length)
+        {
+            var h = allPairs[pairIdx].Hash;
+            bucketVids.Clear();
+            var prevVid = -1;
+            while (pairIdx < allPairs.Length && allPairs[pairIdx].Hash == h)
             {
-                if (j == 0 || symGroup[j] != symGroup[j - 1]) symGroup[write++] = symGroup[j];
+                var vid = allPairs[pairIdx].VocabId;
+                if (vid != prevVid)
+                {
+                    bucketVids.Add(vid);
+                    prevVid = vid;
+                }
+                pairIdx++;
             }
 
-            symGroup.RemoveRange(write, symGroup.Count - write);
-            if (symGroup.Count > 1)
+            if (bucketVids.Count > 1)
             {
-                symGroup.Sort((a, b) =>
+                bucketVids.Sort((a, b) =>
                 {
-                    var byCount = mergedVocab[sortedVocab[b]].Count.CompareTo(mergedVocab[sortedVocab[a]].Count);
-                    return byCount != 0 ? byCount : a.CompareTo(b);
+                    var cmp = vocabCounts[b].CompareTo(vocabCounts[a]);
+                    return cmp != 0 ? cmp : a.CompareTo(b);
                 });
             }
 
-            var take = Math.Min(symGroup.Count, MaxSymEntriesPerBucket);
-            var span = symPoolWriter.GetSpan(take * 4);
-            for (var j = 0; j < take; j++)
+            var takeCount = Math.Min(bucketVids.Count, MaxSymEntriesPerBucket);
+            var poolSpan = symPoolWriter.GetSpan(takeCount * 4);
+            for (var j = 0; j < takeCount; j++)
             {
-                BinaryPrimitives.WriteInt32LittleEndian(span[(j * 4)..], symGroup[j]);
+                BinaryPrimitives.WriteInt32LittleEndian(poolSpan[(j * 4)..], bucketVids[j]);
             }
+            symPoolWriter.Advance(takeCount * 4);
 
-            symPoolWriter.Advance(take * 4);
-            symBucketList.Add((h, symPoolIntCount, take));
-            symPoolIntCount += take;
-        }
-
-        var sortedSymHashesCount = symBucketList.Count;
-        var symBuckets = new byte[sortedSymHashesCount * 16];
-        for (var i = 0; i < sortedSymHashesCount; i++)
-        {
-            var (h, start, take) = symBucketList[i];
-            var entry = symBuckets.AsSpan(i * 16);
+            var entry = symBucketsWriter.GetSpan(16);
             BinaryPrimitives.WriteUInt64LittleEndian(entry, h);
-            BinaryPrimitives.WriteInt32LittleEndian(entry[8..], start);
-            BinaryPrimitives.WriteInt32LittleEndian(entry[12..], take);
+            BinaryPrimitives.WriteInt32LittleEndian(entry[8..], symPoolIntCount);
+            BinaryPrimitives.WriteInt32LittleEndian(entry[12..], takeCount);
+            symBucketsWriter.Advance(16);
+
+            symPoolIntCount += takeCount;
+            symBucketCount++;
         }
 
         var sigBytes = string.IsNullOrEmpty(signatureKey) ? [] : Encoding.UTF8.GetBytes(signatureKey);
@@ -595,7 +604,7 @@ public static class ParallelSegmentBuilder
             exactPostingsWriter.WrittenMemory,
             vocabIndex,
             vocabBytes.GetBuffer().AsMemory(0, (int)vocabBytes.Length),
-            symBuckets,
+            symBucketsWriter.WrittenMemory,
             symPoolWriter.WrittenMemory,
             sigBytes,
         ];
@@ -629,7 +638,7 @@ public static class ParallelSegmentBuilder
             TermCount = sortedTerms.Length,
             VocabCount = sortedVocab.Length,
             ExactKeyCount = sortedExact.Length,
-            SymBucketCount = sortedSymHashesCount,
+            SymBucketCount = symBucketCount,
             AvgLenTitle = avgTitle,
             AvgLenKeys = avgKeys,
             AvgLenBody = avgBody,
@@ -938,14 +947,37 @@ public static class ParallelSegmentBuilder
         return tokenCount;
     }
 
-    private static void AddSymBucket(Dictionary<ulong, List<int>> map, ulong hash, int vocabId)
+    private static List<SymPair> BuildSymPairChunk(
+        string[] sortedVocab,
+        List<int> symEligible,
+        int start,
+        int count)
     {
-        if (!map.TryGetValue(hash, out var list))
+        var pairs = new List<SymPair>(count * 16);
+        var end = start + count;
+        for (var idx = start; idx < end; idx++)
         {
-            map[hash] = list = new List<int>(2);
+            var vid = symEligible[idx];
+            var raw = sortedVocab[vid];
+            var span = raw.AsSpan();
+            pairs.Add(new SymPair(Varint.Fnv1a64(span), vid));
+            if (span.Length >= 4)
+            {
+                for (var skip1 = 0; skip1 < span.Length; skip1++)
+                {
+                    pairs.Add(new SymPair(Varint.Fnv1a64WithSkip(span, skip1), vid));
+                    if (span.Length >= 6)
+                    {
+                        for (var skip2 = skip1 + 1; skip2 < span.Length; skip2++)
+                        {
+                            pairs.Add(new SymPair(Varint.Fnv1a64WithSkip(span, skip1, skip2), vid));
+                        }
+                    }
+                }
+            }
         }
 
-        list.Add(vocabId);
+        return pairs;
     }
 
     private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc)

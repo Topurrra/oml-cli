@@ -466,7 +466,10 @@ public sealed class IncrementalSearchStore : ISearchEngine
             if (liveCount == 0 || string.IsNullOrWhiteSpace(query))
             {
                 sw.Stop();
-                return new SearchResult(query ?? "", [], true, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+                var emptyAnalyzed = string.IsNullOrWhiteSpace(query)
+                    ? new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), [])
+                    : AnalyzeQueryLocked(query, _segments.ToArray(), EnsureBufferIndex(), globalStats: null);
+                return new SearchResult(query ?? "", [], true, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
             }
 
             var segments = _segments.ToArray();
@@ -474,19 +477,26 @@ public sealed class IncrementalSearchStore : ISearchEngine
             var bufferIndex = EnsureBufferIndex();
             var perSegTop = Math.Max(top * 2, 16);
 
+            var sourceCount = segments.Length + (bufferIndex is not null ? 1 : 0);
+            GlobalSearchStats? globalStats = null;
+            if (sourceCount > 1)
+            {
+                globalStats = BuildGlobalStats(segments, bufferIndex, query);
+            }
+
             var segmentHits = new List<SearchHit>[segments.Length];
             if (segments.Length >= 2)
             {
                 Parallel.For(0, segments.Length, i =>
                 {
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter);
+                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats);
                 });
             }
             else
             {
                 for (var i = 0; i < segments.Length; i++)
                 {
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter);
+                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats);
                 }
             }
 
@@ -498,7 +508,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
 
             if (bufferIndex is not null)
             {
-                all.AddRange(bufferIndex.Search(query, perSegTop, filter).Hits);
+                all.AddRange(bufferIndex.SearchWithGlobalStats(query, perSegTop, filter, globalStats).Hits);
             }
 
             all.Sort(static (a, b) =>
@@ -549,8 +559,9 @@ public sealed class IncrementalSearchStore : ISearchEngine
             var weak = shown.Count == 0 ||
                        (shown[0].Score < _options.WeakScore && CoverageOf(shown[0].Document, query) < _options.WeakCoverage);
 
+            var analyzed = AnalyzeQueryLocked(query, segments, bufferIndex, globalStats);
             sw.Stop();
-            return new SearchResult(query, shown, weak, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+            return new SearchResult(query, shown, weak, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed);
         }
         finally
         {
@@ -558,12 +569,138 @@ public sealed class IncrementalSearchStore : ISearchEngine
         }
     }
 
+    public AnalyzedQuery AnalyzeQuery(string query)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lock.EnterReadLock();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), []);
+            }
+
+            var segments = _segments.ToArray();
+            var bufferIndex = EnsureBufferIndex();
+            var globalStats = (segments.Length + (bufferIndex is not null ? 1 : 0)) > 1
+                ? BuildGlobalStats(segments, bufferIndex, query)
+                : null;
+            return AnalyzeQueryLocked(query, segments, bufferIndex, globalStats);
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
+
+    private GlobalSearchStats BuildGlobalStats(SegmentEntry[] segments, SegmentSearchIndex? bufferIndex, string query)
+    {
+        var totalDocs = 0;
+        double sumTitle = 0, sumKeys = 0, sumBody = 0;
+        var candidateTerms = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var seg in segments)
+        {
+            var c = seg.Index.Count;
+            totalDocs += c;
+            sumTitle += c * seg.Index.AvgLenTitle;
+            sumKeys += c * seg.Index.AvgLenKeys;
+            sumBody += c * seg.Index.AvgLenBody;
+            seg.Index.CollectQueryTerms(query, candidateTerms);
+        }
+
+        if (bufferIndex is not null)
+        {
+            var c = bufferIndex.Count;
+            totalDocs += c;
+            sumTitle += c * bufferIndex.AvgLenTitle;
+            sumKeys += c * bufferIndex.AvgLenKeys;
+            sumBody += c * bufferIndex.AvgLenBody;
+            bufferIndex.CollectQueryTerms(query, candidateTerms);
+        }
+
+        var denom = Math.Max(1, totalDocs);
+        var avgT = Math.Max(1.0, sumTitle / denom);
+        var avgK = Math.Max(1.0, sumKeys / denom);
+        var avgB = Math.Max(1.0, sumBody / denom);
+
+        var globalDf = new Dictionary<string, int>(candidateTerms.Count, StringComparer.Ordinal);
+        foreach (var term in candidateTerms)
+        {
+            var df = 0;
+            foreach (var seg in segments) df += seg.Index.GetTermDf(term);
+            if (bufferIndex is not null) df += bufferIndex.GetTermDf(term);
+            globalDf[term] = df;
+        }
+
+        return new GlobalSearchStats(totalDocs, avgT, avgK, avgB, globalDf);
+    }
+
+    private AnalyzedQuery AnalyzeQueryLocked(
+        string query,
+        SegmentEntry[] segments,
+        SegmentSearchIndex? bufferIndex,
+        GlobalSearchStats? globalStats)
+    {
+        var parsed = Query.QueryParser.Parse(query, _options.ParseOperators);
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Raw)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        var stems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Term)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+
+        if (segments.Length == 0 && bufferIndex is null)
+        {
+            var fallbackWeights = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var s in stems) fallbackWeights[s] = 1.0;
+            return new AnalyzedQuery(query, parsed.PositiveText, rawTerms, stems, fallbackWeights, []);
+        }
+
+        var mergedWeights = new Dictionary<string, double>(StringComparer.Ordinal);
+        var mergedConcepts = new List<string>();
+        var conceptSeen = new HashSet<string>(StringComparer.Ordinal);
+
+        void MergeFrom(AnalyzedQuery a)
+        {
+            foreach (var (k, v) in a.WeightedTerms)
+            {
+                if (v > mergedWeights.GetValueOrDefault(k))
+                {
+                    mergedWeights[k] = v;
+                }
+            }
+
+            foreach (var c in a.ConceptAdditions)
+            {
+                if (conceptSeen.Add(c)) mergedConcepts.Add(c);
+            }
+        }
+
+        foreach (var seg in segments)
+        {
+            MergeFrom(seg.Index.AnalyzeQueryInternal(query, globalStats));
+        }
+
+        if (bufferIndex is not null)
+        {
+            MergeFrom(bufferIndex.AnalyzeQueryInternal(query, globalStats));
+        }
+
+        return new AnalyzedQuery(query, parsed.PositiveText, rawTerms, stems, mergedWeights, mergedConcepts);
+    }
+
     private List<SearchHit> SearchSegment(
         SegmentEntry seg,
         string query,
         int perSegTop,
         Dictionary<string, int> tombstones,
-        Func<SearchDocument, bool>? filter)
+        Func<SearchDocument, bool>? filter,
+        GlobalSearchStats? globalStats)
     {
         var hasMasking = false;
         foreach (var t in tombstones.Values)
@@ -588,7 +725,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 (filter is null || filter(doc));
         }
 
-        return seg.Index.Search(query, perSegTop, segFilter).Hits.ToList();
+        return seg.Index.SearchWithGlobalStats(query, perSegTop, segFilter, globalStats).Hits.ToList();
     }
 
     private static bool IsDuplicate(List<SearchHit> shown, SearchDocument cand)

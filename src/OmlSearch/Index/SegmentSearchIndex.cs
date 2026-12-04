@@ -12,6 +12,20 @@ using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
+internal sealed class GlobalSearchStats(
+    int totalDocs,
+    double avgLenTitle,
+    double avgLenKeys,
+    double avgLenBody,
+    Dictionary<string, int> globalDf)
+{
+    public int TotalDocs { get; } = totalDocs;
+    public double AvgLenTitle { get; } = avgLenTitle;
+    public double AvgLenKeys { get; } = avgLenKeys;
+    public double AvgLenBody { get; } = avgLenBody;
+    public Dictionary<string, int> GlobalDf { get; } = globalDf;
+}
+
 /// <summary>
 /// Phase 1 zero-copy memory-mapped search engine using OML2 binary segments,
 /// delta-varint postings, Block-Max WAND early termination, positional phrases, and SymSpell fuzzy lookup.
@@ -92,6 +106,76 @@ public sealed class SegmentSearchIndex : ISearchEngine
 
     public int Count => _header.DocCount;
     public SearchOptions Options => _options;
+    internal double AvgLenTitle => _header.AvgLenTitle;
+    internal double AvgLenKeys => _header.AvgLenKeys;
+    internal double AvgLenBody => _header.AvgLenBody;
+
+    internal int GetTermDf(string term)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var span = _buffer.Span;
+        var tid = LookupTermId(span, term);
+        return tid >= 0 ? ReadTermMeta(span, tid).Df : 0;
+    }
+
+    internal void CollectQueryTerms(string query, HashSet<string> dest)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (string.IsNullOrWhiteSpace(query)) return;
+        var span = _buffer.Span;
+        var parsed = QueryParser.Parse(query, _options.ParseOperators);
+        var (own, weights, _, conceptAdditions) = ExpandQuery(span, parsed, globalStats: null);
+        foreach (var (term, matches) in own)
+        {
+            dest.Add(term);
+            foreach (var m in matches) dest.Add(m);
+            if (_options.Synonyms)
+            {
+                foreach (var s in _domain.SynonymsOf(term)) dest.Add(s);
+            }
+        }
+
+        foreach (var w in weights.Keys)
+        {
+            dest.Add(w);
+            if (_options.Synonyms)
+            {
+                foreach (var s in _domain.SynonymsOf(w)) dest.Add(s);
+            }
+        }
+
+        foreach (var c in conceptAdditions) dest.Add(c);
+    }
+
+    public AnalyzedQuery AnalyzeQuery(string query)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), []);
+        }
+
+        return AnalyzeQueryInternal(query, globalStats: null);
+    }
+
+    internal AnalyzedQuery AnalyzeQueryInternal(string query, GlobalSearchStats? globalStats)
+    {
+        var span = _buffer.Span;
+        var parsed = QueryParser.Parse(query, _options.ParseOperators);
+        var (own, weights, _, conceptAdditions) = ExpandQuery(span, parsed, globalStats);
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Raw)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        return new AnalyzedQuery(
+            query,
+            parsed.PositiveText,
+            rawTerms,
+            own.Select(static o => o.Term).ToArray(),
+            weights,
+            conceptAdditions);
+    }
 
     public SegmentSearchIndex WithQueryOptions(SearchOptions options)
     {
@@ -100,7 +184,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return this;
     }
 
-    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null)
+    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
+        SearchWithGlobalStats(query, top, filter, globalStats: null);
+
+    internal SearchResult SearchWithGlobalStats(string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var sw = Stopwatch.StartNew();
@@ -109,18 +196,34 @@ public sealed class SegmentSearchIndex : ISearchEngine
         if (_header.DocCount == 0 || string.IsNullOrWhiteSpace(query))
         {
             sw.Stop();
-            return new SearchResult(query ?? "", [], true, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+            var emptyAnalyzed = string.IsNullOrWhiteSpace(query)
+                ? new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), [])
+                : AnalyzeQueryInternal(query, globalStats);
+            return new SearchResult(query ?? "", [], true, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
         }
 
         var span = _buffer.Span;
-        var parsed = QueryParser.Parse(query);
+        var parsed = QueryParser.Parse(query, _options.ParseOperators);
 
         if (_options.Substring)
         {
             return SearchSubstring(span, parsed, query, top, filter, sw);
         }
 
-        var (own, weights, positivePrimaryTerms) = ExpandQuery(span, parsed);
+        var (own, weights, positivePrimaryTerms, conceptAdditions) = ExpandQuery(span, parsed, globalStats);
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Raw)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        var analyzed = new AnalyzedQuery(
+            query,
+            parsed.PositiveText,
+            rawTerms,
+            own.Select(static o => o.Term).ToArray(),
+            weights,
+            conceptAdditions);
+
         var excludedDocs = ComputeExcludedDocs(span, parsed);
         var phraseReqTerms = CollectRequiredPhraseTerms(span, parsed);
         var hasFilters = parsed.Filters.Count > 0 || filter is not null;
@@ -130,6 +233,11 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var exactMap = _options.Exact
             ? CollectExactMatches(span, parsed.PositiveText)
             : null;
+
+        var avgT = globalStats?.AvgLenTitle ?? _header.AvgLenTitle;
+        var avgK = globalStats?.AvgLenKeys ?? _header.AvgLenKeys;
+        var avgB = globalStats?.AvgLenBody ?? _header.AvgLenBody;
+        var docN = globalStats?.TotalDocs ?? _header.DocCount;
 
         // Gather active cursors for all weighted terms + required phrase terms
         var cursorList = new List<TermCursor>(weights.Count);
@@ -142,13 +250,15 @@ public sealed class SegmentSearchIndex : ISearchEngine
             var meta = ReadTermMeta(span, tid);
             if (meta.Df <= 0 || meta.BlockCount <= 0) continue;
 
-            var idf = Math.Log(1.0 + (_header.DocCount - meta.Df + 0.5) / (meta.Df + 0.5));
+            var df = globalStats is not null ? globalStats.GlobalDf.GetValueOrDefault(term, meta.Df) : meta.Df;
+            var idf = Math.Log(1.0 + Math.Max(0.0, docN - df + 0.5) / (df + 0.5));
             idfByTerm[tid] = idf;
             cursorList.Add(new TermCursor(span, _header, tid, wq, idf, meta));
         }
 
         var cursors = cursorList.ToArray();
-        var canUseWand = !hasFilters &&
+        var canUseWand = globalStats is null &&
+                         !hasFilters &&
                          !hasPosPhrases &&
                          (excludedDocs is null || excludedDocs.Count == 0) &&
                          ParametersMatchBuild();
@@ -192,7 +302,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
                         c.AdvanceTo(docId);
                         if (c.CurrentDocId == docId)
                         {
-                            score += c.ScoreCurrentDoc(_options, _header.AvgLenTitle, _header.AvgLenKeys, _header.AvgLenBody);
+                            score += c.ScoreCurrentDoc(_options, avgT, avgK, avgB);
                         }
                     }
 
@@ -221,6 +331,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
                 hasPosPhrases ? parsed.PositivePhrases : null,
                 hasFilters ? parsed.Filters : null,
                 filter,
+                avgT,
+                avgK,
+                avgB,
                 candidateDocs);
         }
 
@@ -229,8 +342,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
             c.Dispose();
         }
 
-        // 3. Apply soft multi-term proximity tie-breaker on top candidates
-        if (proxSlack > 0 && candidateDocs.Count > 1 && positivePrimaryTerms.Count >= 2)
+        // 3. Apply soft multi-term proximity tie-breaker on top candidates (and single-candidate segments under multi-segment global stats)
+        if (proxSlack > 0 &&
+            (candidateDocs.Count > 1 || (globalStats is not null && candidateDocs.Count > 0)) &&
+            positivePrimaryTerms.Count >= 2)
         {
             ApplyProximityBoost(span, candidateDocs, positivePrimaryTerms);
         }
@@ -426,7 +541,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         sw.Stop();
-        return new SearchResult(query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+        return new SearchResult(query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -456,6 +571,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
         List<string>? positivePhrases,
         List<FieldFilter>? filters,
         Func<SearchDocument, bool>? userFilter,
+        double avgT,
+        double avgK,
+        double avgB,
         List<CandidateDoc> results)
     {
         var active = cursors.Length;
@@ -580,7 +698,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
                         double score = 0;
                         for (var i = 0; i <= pivotIdx; i++)
                         {
-                            score += cursors[i].ScoreCurrentDoc(_options, _header.AvgLenTitle, _header.AvgLenKeys, _header.AvgLenBody);
+                            score += cursors[i].ScoreCurrentDoc(_options, avgT, avgK, avgB);
                         }
 
                         if (score > 0)
@@ -641,13 +759,15 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
     }
 
-    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights, List<string> PositivePrimaryTerms) ExpandQuery(
+    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights, List<string> PositivePrimaryTerms, List<string> ConceptAdditions) ExpandQuery(
         ReadOnlySpan<byte> span,
-        ParsedQuery parsed)
+        ParsedQuery parsed,
+        GlobalSearchStats? globalStats)
     {
         var weights = new Dictionary<string, double>(StringComparer.Ordinal);
         var own = new List<(string Term, string[] Matches)>();
         var positivePrimary = new List<string>();
+        var conceptAdditions = new List<string>();
 
         void AddWeight(string t, double w)
         {
@@ -659,7 +779,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
 
         foreach (var (raw, term) in TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize).DistinctBy(static t => t.Term).Take(64))
         {
-            var termExists = LookupTermId(span, term) >= 0;
+            var termExists = LookupTermId(span, term) >= 0 ||
+                             (globalStats is not null && globalStats.GlobalDf.GetValueOrDefault(term) > 0);
             var typo = _options.Typos
                        && !termExists
                        && raw.Length >= 4
@@ -692,8 +813,21 @@ public sealed class SegmentSearchIndex : ISearchEngine
         {
             foreach (var (t, w) in weights.ToList())
             {
-                var tid = LookupTermId(span, t);
-                var needSyn = tid < 0 || ComputeIdf(span, tid) >= _options.SynonymMinIdf;
+                bool needSyn;
+                if (globalStats is not null)
+                {
+                    var gdf = globalStats.GlobalDf.GetValueOrDefault(t);
+                    var gidf = gdf <= 0
+                        ? _options.SynonymMinIdf
+                        : Math.Log(1.0 + Math.Max(0.0, globalStats.TotalDocs - gdf + 0.5) / (gdf + 0.5));
+                    needSyn = gdf <= 0 || gidf >= _options.SynonymMinIdf;
+                }
+                else
+                {
+                    var tid = LookupTermId(span, t);
+                    needSyn = tid < 0 || ComputeIdf(span, tid) >= _options.SynonymMinIdf;
+                }
+
                 if (needSyn)
                 {
                     foreach (var s in _domain.SynonymsOf(t))
@@ -714,12 +848,16 @@ public sealed class SegmentSearchIndex : ISearchEngine
                     foreach (var t in add)
                     {
                         AddWeight(t, _options.ConceptWeight);
+                        if (!conceptAdditions.Contains(t, StringComparer.Ordinal))
+                        {
+                            conceptAdditions.Add(t);
+                        }
                     }
                 }
             }
         }
 
-        return (own, weights, positivePrimary);
+        return (own, weights, positivePrimary, conceptAdditions);
     }
 
     private IEnumerable<string> SymSpellCorrections(ReadOnlySpan<byte> span, string raw)
@@ -1288,7 +1426,18 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }).ToList();
 
         sw.Stop();
-        return new SearchResult(rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+        var subRawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Raw)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        var subStems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+            .Select(static t => t.Term)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
+        var subAnalyzed = new AnalyzedQuery(rawQuery, parsed.PositiveText, subRawTerms, subStems, new Dictionary<string, double>(), []);
+        return new SearchResult(rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed);
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query)
@@ -1309,8 +1458,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
     public double Coverage(SearchDocument doc, string query)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var parsed = QueryParser.Parse(query);
-        var (own, _, _) = ExpandQuery(_buffer.Span, parsed);
+        var parsed = QueryParser.Parse(query, _options.ParseOperators);
+        var (own, _, _, _) = ExpandQuery(_buffer.Span, parsed, globalStats: null);
         return CoverageWithOwn(doc, own);
     }
 

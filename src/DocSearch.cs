@@ -354,7 +354,7 @@ static class DocSearch
         OmlCli.LibraryIndex.Get(folders, notes, LibraryOptions, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))));
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder };
+    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, ParseOperators = false };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -527,7 +527,7 @@ static class DocSearch
         var result = new JsonObject
         {
             ["terms"] = new JsonArray(SearchText.Terms(text).Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
-            ["query"] = new JsonObject(SearchText.QueryTerms(text, SearchCache.Options, Vocabulary).OrderBy(p => p.Key, StringComparer.Ordinal)
+            ["query"] = new JsonObject(Index.AnalyzeQuery(text).WeightedTerms.OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(Math.Round(p.Value, 2))))),
         };
         TerminalOutput.PrintNode(result);
@@ -575,10 +575,10 @@ static class DocSearch
                 var mode = args[++i];
                 if (mode == "hybrid")
                 {
-                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder() };
+                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), ParseOperators = false };
                     if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
                 }
-                else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance);
+                else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance) with { ParseOperators = false };
             }
             else if (args[i] == "--set" && i + 1 < args.Length)
             {

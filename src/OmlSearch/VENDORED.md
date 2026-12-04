@@ -1,15 +1,24 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD f4b369c (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD f35a3bf (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
 Port guide: ForOmlCli\search\PORTING.md.
 
-Differences from the source (everything else is byte for byte the same):
+Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
 
 - `OmlSearch.csproj` and `OmlSearch.Adapters.OutSystems.csproj`: net10.0 only (the source multi-targets net10.0 and net11.0), the shared
   properties of the source's Directory.Build.props inlined, no `InternalsVisibleTo` for the test and bench projects (not vendored).
-- `Index\ParallelSegmentBuilder.cs`, the SymSpell block of `BuildBytes`: the delete hashes are made per word in parallel and grouped by
-  one sort, instead of a `Dictionary<ulong, List<int>>` and LINQ per bucket. The segment bytes are identical (SHA-256 of the output
-  equal on a 12,097-element module and on 3,000 of them); the build of that module went from 2.7 s (2.2 s in this block) to 0.7 s.
-  Without it `oml find --text` over 15 modules was slower than the engine it replaced. To take back into the source.
 
-Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search stays off (no Embedder: no model, no network).
+There is no local patch any more: oml's earlier SymSpell-build patch (parallel delete hashes, one sort) is upstream since f35a3bf (feedback
+item 23, byte-identical output).
+
+What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
+
+- `SearchOptions.ParseOperators = false`: every options object oml searches with (`SearchText.WordsOnly`, Search.cs and the options of
+  DocSearch, SearchCache, ModuleSearch, memory recall). Replaces oml's `SearchText.Plain` query rewriting.
+- `SegmentSearchIndex.AnalyzeQuery` (the same analyzed query `SearchResult.Analyzed` carries): `oml doc --search-terms` and the
+  snippet words of `oml find --text`. Replaces oml's rebuilt `SearchText.QueryTerms`, which ignored the engine's idf gate on synonyms
+  (a very common word such as "list" gets no synonyms) and so listed terms the engine does not search.
+- Global statistics across segments: for the memory store (the segments of an incremental store score as one).
+- Kept in oml: `SearchVocabulary.Merges` (`oml doc --search-stems`): the stemmer's merges across a whole corpus are not part of the analyzed query.
+
+Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search is on only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`).

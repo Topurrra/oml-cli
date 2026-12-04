@@ -8,7 +8,7 @@ namespace OmlSearch.Query;
 /// </summary>
 internal static class QueryParser
 {
-    public static ParsedQuery Parse(string raw)
+    public static ParsedQuery Parse(string raw, bool parseOperators = true)
     {
         var free = new List<string>();
         var posPhrases = new List<string>();
@@ -20,6 +20,17 @@ internal static class QueryParser
         if (string.IsNullOrWhiteSpace(raw))
         {
             return new ParsedQuery(raw ?? "", "", free, posPhrases, negPhrases, negTerms, prefixes, filters);
+        }
+
+        if (!parseOperators)
+        {
+            var plainTokens = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var tok in plainTokens)
+            {
+                free.Add(tok);
+            }
+
+            return new ParsedQuery(raw, string.Join(' ', plainTokens), free, posPhrases, negPhrases, negTerms, prefixes, filters);
         }
 
         var positiveBuilder = new StringBuilder(raw.Length);
