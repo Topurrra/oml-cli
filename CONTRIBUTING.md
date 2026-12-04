@@ -74,6 +74,8 @@ pwsh -NoProfile -File tests/regress.ps1 -Warm -Throttle 8          # every unit,
 pwsh -NoProfile -File tests/regress.ps1 -Smoke -Warm               # the quick tier, warm
 ```
 
+For a change, run `pwsh -NoProfile -File tests/affected.ps1 -Run` (add `-Base <rev>` to compare with a revision other than the upstream merge-base; `-Json` prints the plan): it picks the regress units that cover the changed files, uncommitted ones included, from `tests/affected-map.json` and runs them with `-Only`, and it says which file chose each unit. A changed file that no rule covers selects the full suite and is named. Run the full suite (`tests/regress.ps1` with no switch) before a release. The unit `affected-map-check` fails when a tracked file matches no rule or the map names a unit that does not exist, so a new file or unit needs its rule or unit name in the map.
+
 `-Warm` runs the units' oml commands through warm workers (a command takes about 0.1 s instead of 2.4 s) and uses the default pool of 2 workers; `-WarmWorkers 8` raises it with a temporary `.oml/oml-config.json` in the repository root (about 14% faster, but six units that assume no project config above them then fail, so it is off by default). Units that test a fresh process stay cold: they are listed in `$coldUnits` in `regress.ps1`, each with its reason. Add a unit to that list only when it fails warm and passes cold because it checks fresh-process behaviour (timing phases, the self-test record, process and file handling); when only the test's own assumption is wrong, fix the test. A run with `-Only`, `-Warm` or `-Smoke` never records a pass for `release.ps1`: only the default run (every unit, all cold) does.
 
 To run the build capability check alone:
