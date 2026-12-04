@@ -4,8 +4,8 @@ namespace OmlCli;
 
 // Service Studio's own TrueChange verdict as oml prints it: the answer of oml studio's getTrueChange tool (Studio's
 // Verify messages of a module open in Service Studio) in oml's JSON style, every message whole. `oml studio check`
-// (the launcher) and `oml apply --studio` (Core) both print it, so this file has no model types and the launcher
-// compiles it too.
+// (the launcher) prints it; Core holds ForApply for a later apply option (no command calls it in this version). So this
+// file has no model types and the launcher compiles it too.
 static class TrueChange
 {
     // The tool's fields, in the order a reader wants them; any field the tool adds later follows, renamed the same way.
@@ -50,8 +50,8 @@ static class TrueChange
     static JsonNode? Get(JsonNode? node, string name) =>
         node is JsonObject o ? o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value : null;
 
-    // `oml apply --studio`: Service Studio's messages on the elements this apply created or changed, when the module is
-    // open there; otherwise why not, plainly (oml's own check above ran either way).
+    // Service Studio's messages on the elements an apply created or changed, when the module is open there; otherwise why
+    // not, plainly (oml's own check runs either way). No command calls it in this version: oml apply has no --studio.
     internal static JsonObject ForApply(string module, IReadOnlyCollection<string> keys)
     {
         if (keys.Count == 0) return new JsonObject { ["checked"] = false, ["reason"] = "this apply created or changed no element to ask Service Studio about" };

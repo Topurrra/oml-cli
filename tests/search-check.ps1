@@ -359,6 +359,11 @@ $many = Join-Path $work 'many'; New-Item -ItemType Directory $many | Out-Null
 Copy-Item $mod (Join-Path $many 'Invoices.oml'); Copy-Item $Module (Join-Path $many 'Blank.oml')
 $f = (& $Oml find --in $many --text 'approve invoice' --top 3) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $f.modules -ne 2 -or $f.hits[0].name -ne 'Invoice_Approve' -or -not $f.hits[0].module -or $f.hits[0].file -notlike '*Invoices.oml') { Fail "find --text --in folder: $($f | ConvertTo-Json -Depth 5 -Compress)" }
+# Over a folder only the hits get a path, from their module read again (2.2.2 worked out a path for every element of
+# every module, minutes on a 5.5 MB module): each hit still has one, and it resolves in its file.
+$f = (& $Oml find --in $many --text 'pay before the due date' --top 5) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or @($f.hits).Count -eq 0 -or @($f.hits | Where-Object { -not $_.path }).Count -gt 0 -or -not ($f.hits | Where-Object path -eq 'InvoiceCard/Container[0]/Text[0]')) { Fail "find --text --in folder paths: $($f | ConvertTo-Json -Depth 5 -Compress)" }
+foreach ($h in $f.hits) { & $Oml describe $h.file $h.path | Out-Null; if ($LASTEXITCODE -ne 0) { Fail "find --text --in folder: path $($h.path) does not resolve in $($h.file)" } }
 $f = (& $Oml find (Join-Path $many 'Blank.oml') (Join-Path $many 'Invoices.oml') --text 'DueDate') | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $f.modules -ne 2 -or $f.hits[0].name -ne 'DueDate') { Fail "find --text over two modules: $($f | ConvertTo-Json -Depth 5 -Compress)" }
 $r = Run 'find', '--in', (Join-Path $work 'no-such-folder'), '--text', 'x'

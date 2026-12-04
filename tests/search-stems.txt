@@ -43,6 +43,7 @@ comment: comment, comments
 compar: compare, compared
 component: component, components
 compress: compress, compressed
+config: config, configs
 connect: connect, connected
 connector: connector, connectors
 consumer: consumer, consumers
@@ -93,6 +94,7 @@ function: function, functions
 giv: give, gives
 handl: handle, handling
 handler: handler, handlers
+harness: harness, harnesses
 hold: hold, holds
 http: http, https
 icon: icon, icons
@@ -231,6 +233,7 @@ test: test, testing, tests
 text: text, texts
 them: theme, themes
 timer: timer, timers
+tool: tool, tools
 total: total, totals
 translat: translate, translated
 translation: translation, translations

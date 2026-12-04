@@ -60,7 +60,21 @@ static class ElementPaths
         }
     }
     static bool Varies(IObjectSignature c) => Cached(varies, c, () => c is IFlowNodeSignature or OutSystems.Model.Logic.Nodes.ISwitchCondition
-        || c.GetType().GetInterfaces().Any(i => i.Name is "IArgumentSignature" or "IArgument" || i.Name.EndsWith("Connector", StringComparison.Ordinal)));
+        || c.GetType().GetInterfaces().Any(i => i.Name is "IArgumentSignature" or "IArgument" || i.Name.EndsWith("Connector", StringComparison.Ordinal))) || Sorted(c);
+
+    // Children the model keeps in unordered collections, with no list or parameter to follow: entity, role and process
+    // actions (CreateEntity, CheckRole, ...), an entity's static records and indexes, process callbacks (OnProcessStart,
+    // OnActivityClose, ...), an aggregate's operations (AddSource, CombineSources, GroupBy) and a join's sources, a block
+    // instance's event handlers, and a static record's values. They sort by kind, then attribute position (record
+    // values), then name, then GlobalKey, so that Kind[i] names the same element on every load.
+    static readonly Dictionary<Type, bool> sorted = new();
+    static bool Sorted(object c) => Cached(sorted, c, () => c.GetType().Name.EndsWith("EntityIndex", StringComparison.Ordinal)
+        || c.GetType().GetInterfaces().Any(i => i.Name is "ISystemAction" or "ICallback" or "IRecord" or "IOperation" or "IAliasedSource"
+            or "ICustomEventHandler" or "IRecordAttributeValue"));
+    // A static record has no name for paths but its identifier (Name); an event handler: the event it handles.
+    static string SortName(object c) => Model.NameOf(c) is { Length: > 0 } name ? name
+        : Reflect.Get(c, "Name") is string { Length: > 0 } identifier ? identifier
+        : Reflect.Get(c, "Event") is { } handled ? Model.NameOf(handled) ?? "" : "";
 
     // Switch conditions keep their evaluation order. Screen members sort by GlobalKey: their typed lists vary too.
     static readonly string[] TypedLists = ["Conditions"];
@@ -85,7 +99,11 @@ static class ElementPaths
                 && inputs.Cast<object>().ToList().IndexOf(parameter) is var position && position >= 0) return (lists.Count, position);
             return (int.MaxValue, 0);
         }
-        return items.OrderBy(Rank).ThenBy(c => c.GlobalKey.ToString(), StringComparer.Ordinal);
+        return items.OrderBy(Rank)
+            .ThenBy(c => Sorted(c) ? Kind(c) : "", StringComparer.Ordinal)
+            .ThenBy(c => Sorted(c) && Get(c, "AttributeIndex") is int position ? position : 0)
+            .ThenBy(c => Sorted(c) ? SortName(c) : "", StringComparer.Ordinal)
+            .ThenBy(c => c.GlobalKey.ToString(), StringComparer.Ordinal);
     }
 
     // A name that a path can carry: no '/', and no "[digits]" at the end (that reads as an index).

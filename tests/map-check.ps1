@@ -190,6 +190,41 @@ try {
   } finally { Pop-Location }
   Write-Host 'ok   map build: reuses unchanged files, rereads partial and old reads, reports stale ones, refreshes stamps, drops removed ones'
 
+  # 7b. The same input gives the same map on every build: an API's methods by name, a call's arguments in the method's
+  # input order (Days, City, ApiKey: neither name order nor the order the spec passed them), in the stored sources and
+  # in brief and api. Two builds into fresh map folders must write the same sources (but readAt) and answer the same.
+  $wx = Join-Path $Tmp 'weather'; New-Item -ItemType Directory $wx | Out-Null
+  $inputs = @(@{ name = 'Days'; location = 'query' }, @{ name = 'City'; location = 'query' }, @{ name = 'ApiKey'; location = 'query' })
+  $spec = @{ restClients = @(@{ name = 'Weather'; baseUrl = 'https://weather.example'; actions = @(
+        @{ name = 'PostForecast'; method = 'POST'; url = '/forecast'; inputs = $inputs }, @{ name = 'GetForecast'; method = 'GET'; url = '/forecast'; inputs = $inputs },
+        @{ name = 'DeleteForecast'; method = 'DELETE'; url = '/forecast'; inputs = $inputs }) })
+    serverActions = @(@{ name = 'Plan'; public = $true; flow = @(@{ kind = 'execute'; name = 'Ask'; action = 'Weather.GetForecast'; args = [ordered]@{ ApiKey = '"k"'; City = '"Lisbon"'; Days = '3' } }) })
+  } | ConvertTo-Json -Depth 10
+  Set-Content (Join-Path $Tmp 'weather.json') $spec
+  & $Oml new (Join-Path $Tmp 'weather-blank.oml') --name WeatherIS --kind CrossDevice | Out-Null
+  $r = Json apply (Join-Path $Tmp 'weather-blank.oml') (Join-Path $Tmp 'weather.json') (Join-Path $wx 'WeatherIS.oml')
+  Require $r.saved "fixture WeatherIS: $($r | ConvertTo-Json -Compress -Depth 5)"
+  $mapsBefore = $env:OML_MAPS
+  $answers = @(); $stored = @()
+  Push-Location $wx
+  try {
+    foreach ($k in 1..2) {
+      $env:OML_MAPS = Join-Path $Tmp "maps-same-$k"
+      $b = Json map build wx --in $wx
+      Require ($LASTEXITCODE -eq 0 -and $b.read -eq 1) "build $k of the weather map: $($b | ConvertTo-Json -Compress)"
+      $stored += , (@(Get-ChildItem (Join-Path $env:OML_MAPS 'wx\sources') -Filter *.json | Sort-Object Name | ForEach-Object { (Get-Content $_.FullName -Raw) -replace '"readAt":"[^"]*",?', '' }) -join "`n")
+      $answers += , ((@((& $Oml map brief), (& $Oml map api Weather.GetForecast)) | ForEach-Object { $_ -join "`n" }) -join "`n" -replace '"builtAt":\s*"[^"]*"', '')
+    }
+  } finally { Pop-Location; $env:OML_MAPS = $mapsBefore }
+  Require ($stored[0] -ceq $stored[1]) 'two builds of the same module wrote different map sources'
+  Require ($answers[0] -ceq $answers[1]) 'map brief or map api differ between two builds of the same module'
+  $doc = $stored[0] | ConvertFrom-Json -Depth 50
+  $api = $doc.facts[0].restConsumed | Where-Object name -eq 'Weather'
+  Require ((@($api.methods | ForEach-Object name) -join ',') -ceq 'DeleteForecast,GetForecast,PostForecast') "stored methods are not by name: $(@($api.methods | ForEach-Object name) -join ',')"
+  $call = @($doc.facts[0].flows | Where-Object path -eq 'Plan')[0].calls[0]
+  Require ((@($call.args.PSObject.Properties.Name) -join ',') -ceq 'Days,City,ApiKey') "stored args are not in input order: $(@($call.args.PSObject.Properties.Name) -join ',')"
+  Write-Host 'ok   map build: the same module gives the same sources, brief and api on every build (methods by name, args in input order)'
+
   # 8. map brief on a map written for it (no Service Studio): Shop (Core) exposes orders.Get, has a timer, writes Order,
   # reads Product that nothing writes, writes AuditLog that nothing reads, reads the static Country; Web (EndUser) calls
   # Shop.ListOrders from a screen, consumes Pay.Charge, and has its own Notify action like Shop.

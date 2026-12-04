@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-addin'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
+$names = @('OML_ASK', 'OML_STUDIO_LAUNCH_LOCK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 # The agent and CI variables (Prompt.AgentVariables): cleared only where a person is played (--ask counts only without them).
 $agentNames = @('OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
@@ -421,27 +421,49 @@ try {
     $env:OML_ASK = '1'; $env:CLAUDECODE = '1'   # --ask in an agent's session is no person
     $r = Studio @('start') 2
     Assert ($r.error -match 'does not start Service Studio without a person' -and $r.error -notmatch '--ask') "start with --ask and an agent variable: $($r.error)"
-    # a person: oml studio start launches only for one (StudioLaunch), --ask without an agent or CI variable
+    # --ask (OML_ASK) without an agent variable is no person either (StudioLaunch: an agent can add it): refused, nothing starts.
     foreach ($name in $agentNames) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     $r = Studio @('start') 2
-    Assert ($r.error -match 'no ServiceStudio.exe in') "start without Service Studio: $($r.error)"
+    Assert ($r.error -match 'does not start Service Studio without a person') "start with OML_ASK and no agent variable: $($r.error)"
+    # A person: oml studio start in a console of its own (a hidden window: stdin and stdout not redirected), no agent or CI
+    # variable. Its output stays in that window, so the exit code and the error come from its usage log line, and the start's
+    # effects are checked directly. The fake host's starts count in this test's own launch record (OML_STUDIO_LAUNCH_LOCK,
+    # under TEMP), never in the machine's: it is not OutSystems' ServiceStudio.exe (StudioLaunch.OutSystemsProgram).
+    $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
+    function Console-Studio([string[]]$a) {
+        $log = Join-Path $Tmp ('console-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        $previous = $env:OML_LOG, $env:OML_OUTPUT
+        $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'
+        try { $p = Start-Process -FilePath $Oml -ArgumentList (@('studio') + $a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory (Get-Location).Path }
+        finally { $env:OML_LOG = $previous[0]; $env:OML_OUTPUT = $previous[1] }
+        $null = $p.Handle
+        if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "studio-addin: a console oml studio $($a -join ' ') did not end in 90 s" }
+        $line = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Select-Object -Last 1 | ConvertFrom-Json } else { $null }
+        [pscustomobject]@{ Exit = $p.ExitCode; Error = "$($line.error)" }
+    }
+    function Fake-Studios { @(Get-Process -Name ServiceStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fake, [StringComparison]::OrdinalIgnoreCase) }) }
+    $r = Console-Studio @('start')
+    Assert ($r.Exit -eq 2 -and $r.Error -match 'no ServiceStudio.exe in') "start without Service Studio: exit $($r.Exit), $($r.Error)"
     & dotnet build (Join-Path $PSScriptRoot '..\studio\tests\fake-host\FakeHost.csproj') -c Release -f net10.0 --nologo -v q -o $fake 2>&1 | Out-Null
     Assert (Test-Path -LiteralPath (Join-Path $fake 'ServiceStudio.exe')) 'the fake Service Studio builds'
     $env:OML_SERVICE_STUDIO = $fake
     $startHome = Join-Path $Tmp 'start-home'
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $freePort = $probe.LocalEndpoint.Port; $probe.Stop()
     Set-StudioHome $startHome $null $freePort
-    $r = Studio @('start')
-    $fakePid = $r.pid
+    $r = Console-Studio @('start')
+    $fakePid = @(Fake-Studios | ForEach-Object { $_.Id })
     try {
-        Assert ($r.started -and $r.version -eq $omlVersion -and (Test-Path -LiteralPath (Join-Path $r.addin 'ServiceStudioBridge.Hook.dll')) -and $r.addin -like "$startHome*") "start: $($r | ConvertTo-Json -Compress)"
+        $addin = Join-Path $startHome "bin\$omlVersion"
+        Assert ($r.Exit -eq 0 -and $fakePid.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $addin 'ServiceStudioBridge.Hook.dll'))) "start: exit $($r.Exit), $($r.Error), fake Service Studio processes $($fakePid.Count)"
+        $testRecord = Join-Path ([IO.Path]::GetTempPath()) "oml-cli\oml-studio-launch-$($env:OML_STUDIO_LAUNCH_LOCK).txt"
+        Assert ((Test-Path -LiteralPath $testRecord) -and @(Get-Content -LiteralPath $testRecord | Where-Object { $_.Trim() }).Count -eq 1) "the fake host's start counts in the test's launch record ($testRecord)"
         $deadline = (Get-Date).AddSeconds(30)
         while (-not (Test-Path -LiteralPath (Join-Path $startHome 'token')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
         $r = Studio @('apps') 2
         Assert ($r.error -match 'runs with oml studio, but it is not signed in') "the add-on answers inside the fake Service Studio: $($r | ConvertTo-Json -Compress)"
         Assert ((Get-Content -LiteralPath (Join-Path $startHome 'studio.log') -Raw) -match "Starting $omlVersion") 'studio.log in the data folder names the version'
-        $r = Studio @('start')
-        Assert ($r.started -eq $false -and $r.running -and $r.version -eq $omlVersion) "start while it runs with oml studio: $($r | ConvertTo-Json -Compress)"
+        $r = Console-Studio @('start')
+        Assert ($r.Exit -eq 0 -and @(Fake-Studios).Count -eq 1) "start while it runs with oml studio: exit $($r.Exit), $($r.Error), fake Service Studio processes $(@(Fake-Studios).Count)"
     } finally { if ($fakePid) { Stop-Process -Id $fakePid -Force -ErrorAction SilentlyContinue } }
     Assert ([Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User') -eq $hooksBefore) 'start sets no user variable'
     $menu = Join-Path $Tmp 'start-menu'

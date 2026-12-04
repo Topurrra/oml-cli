@@ -487,7 +487,7 @@ static class ProjectConfig
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DEPLOY", c.AllOn("autoApprove.deploy") && c.AllOn("commands.lifetime") ? "1" : null);
-        // studio: Core asks oml studio inside Service Studio itself (apply --studio, the JavaScript check), so the switch reaches it here too.
+        // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply), so the switch reaches it here too.
         var off = new[] { "install", "publish", "references", "lifetime", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
         Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off.Count > 0 ? string.Join(",", off) : null);
         if (Environment.GetEnvironmentVariable("OML_STUDIO_URL") is { Length: > 0 } || Environment.GetEnvironmentVariable("OML_STUDIO_PORT") is { Length: > 0 }) return;

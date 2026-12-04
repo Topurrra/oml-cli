@@ -528,8 +528,8 @@ static class AfkEvidence
     {
         var evidence = (candidate["evidence"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         var sources = string.Join(", ", (candidate["sources"] as JsonArray ?? []).Select(s => S(s)));
-        var first = evidence.FirstOrDefault();
-        return $"{sources}: {S(candidate["title"])}" + (first is null ? "" : $"; {S(first["detail"])}".TrimEnd()) + (evidence.Count > 1 ? $" (+{evidence.Count - 1} more)" : "");
+        // Every detail, never "(+N more)": the idea's evidence is what a reader of ideas.json and the report has.
+        return $"{sources}: {S(candidate["title"])}" + string.Concat(evidence.Select(e => S(e["detail"]).Trim()).Where(d => d.Length > 0).Select(d => "; " + d));
     }
 
     static JsonArray Next(JsonObject doc, string date)

@@ -198,6 +198,11 @@ foreach ($f in Get-ChildItem (Join-Path $repo 'skill') -Recurse -Include *.md, *
     if ($line -match 'commands\.md' -and $line -notmatch 'never read `reference/commands\.md` whole') { Fail "$($f.Name) sends agents to the whole command reference: $line" }
   }
 }
+# 7f. oml check: findings are flat by default and --by-rule is opt-in (by-rule becomes the default only in 3.0.0); the
+# reference agents read must not describe by-rule as the default.
+$commandsText = Get-Content -Raw (Join-Path $ref 'commands.md')
+foreach ($m in [regex]::Matches($commandsText, '(?i)by[- ]rule[^.]{0,60}?\b(is|was|became|as) (now |still )?the default|before it was the default|default is by[- ]rule')) { Fail "commands.md calls --by-rule the default: '$($m.Value)'. Flat is the default; --by-rule is opt-in." }
+if (-not $commandsText.Contains('(`--by-rule`, opt-in)') -or -not $commandsText.Contains('The default is flat')) { Fail 'commands.md#check does not say that flat is the default and --by-rule is opt-in' }
 $help = [math]::Ceiling((Run '--help').Text.Length / 4)
 if ($help -gt 700 * 1.15) { Fail "oml --help is $help tokens; budget 700 (+15%)" }
 # oml help --all: every usage line. 2550: raised from 2400 for the three oml learn lines and the qa lines; 2700 for the oml map

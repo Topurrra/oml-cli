@@ -63,7 +63,8 @@ public static partial class Cli
                 if (stderr.Trim().Length > 0) result["stderr"] = stderr.Trim();
                 results.Add(result);
                 worst = Math.Max(worst, code);
-                if (code == 2 && !keepGoing && i < steps.Count - 1) { stoppedAfter = i + 1; break; }
+                // A usage or environment problem (2), or a crashed step (4): what follows may depend on it.
+                if ((code is 2 or CrashExit) && !keepGoing && i < steps.Count - 1) { stoppedAfter = i + 1; break; }
             }
         }
         finally { Model.EndSharing(); }
@@ -100,7 +101,19 @@ public static partial class Cli
         return steps;
     }
 
-    // One step with its own stdout and stderr writers. A step cannot take the run down: a crash becomes exit code 2.
+    // oml's crash exit code (CrashGuard.ExitCode in the launcher, which Core does not reference).
+    internal const int CrashExit = 4;
+
+    // oml crash-test --step (tests/crash-check.ps1): a step whose command throws, reported as oml batch reports it.
+    internal static (int Code, string Output) CrashedStep(Exception thrown)
+    {
+        var (code, stdout, _, _) = RunStep(["crash-test"], _ => throw thrown);
+        return (code, stdout.Trim());
+    }
+
+    // One step with its own stdout and stderr writers. A step cannot take the run down: an exception becomes the step's
+    // result with the launcher's rule (Program.Guard): 2 for a path or argument problem and for a system module Service
+    // Studio's model refuses, CrashExit (4) for anything else, so a crashed step never reads as findings or a usage error.
     static (int code, string stdout, string stderr, long ms) RunStep(string[] step, Func<string[], int>? command = null)
     {
         step = CliUsage.Normalize(step);
@@ -115,8 +128,18 @@ public static partial class Cli
         try { code = (command ?? RunStepCommand)(step); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Emit(new { error = $"{e.GetType().Name}: {e.Message}" });
-            code = 2;
+            while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+            if (e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase))
+            {
+                Emit(new { error = e.Message, hint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio." });
+                code = 2;
+            }
+            else
+            {
+                var path = e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+                Emit(new { error = $"{e.GetType().Name}: {e.Message}", hint = path ? "Check the path and the arguments of the step (oml <command> --help)." : "This is a bug in oml (the step crashed). Report the step and this message." });
+                code = path ? 2 : CrashExit;
+            }
         }
         finally
         {

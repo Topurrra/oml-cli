@@ -85,8 +85,17 @@ try {
             '{"schema":"4","file":"C:/x/a.oap"}' | Set-Content -LiteralPath (Join-Path $sources 'a.json')
             $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
             Assert ($null -eq (Get-Check $r 'map')) "a current map still warns: $($r.checks | ConvertTo-Json -Compress)"
+            # A file without a schema is not older, as for the map queries (MapCommand.OtherSchemaThan): map build always writes one.
+            '{"file":"C:/x/a.oap"}' | Set-Content -LiteralPath (Join-Path $sources 'a.json')
+            $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+            Assert ($null -eq (Get-Check $r 'map')) "a file without a schema is called older: $($r.checks | ConvertTo-Json -Compress)"
+            # doctor reads only "schema" and stops there (sources files can be several MB): what follows it is never parsed.
+            '{"schema":"3","file":"C:/x/a.oap","facts":[ this is never read' | Set-Content -LiteralPath (Join-Path $sources 'a.json')
+            $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
+            $m = Get-Check $r 'map'
+            Assert ($m.status -eq 'warn' -and $m.detail -match "'shop' has 1 of 2 input file\(s\) read with map schema 3;") "doctor parsed past the schema of a sources file: $($r.checks | ConvertTo-Json -Compress)"
         } finally { Pop-Location }
-        Write-Host 'ok   doctor map: an older map schema warns with oml map build <project>; absent when current'
+        Write-Host 'ok   doctor map: an older map schema warns with oml map build <project>; absent when current or without a schema; only the schema is read'
     } finally { Set-Env @{}; Remove-Item -LiteralPath $mapProject -Recurse -Force -ErrorAction SilentlyContinue }
 
     # 2. --text: one line per check, fix lines indented under them.

@@ -47,9 +47,11 @@ oml was updated. Do not change any module in this session.
   in their own terminal or through `oml mcp`'s gated tool.
 - Note: oml 2.4.0: `.oml/codemode.json` can only tighten approval while `code.requireTerminal` is on: its
   `approval.require_terminal false` is ignored, with a warning. Only the user turns that setting off.
-- Note: oml 2.4.0: an unhandled crash ends oml with one JSON line and never starts Service Studio's crash handler.
+- Note: oml 2.4.0: an unhandled crash ends oml with exit code 4 and one JSON line, and never starts Service Studio's
+  crash handler. Scripts that branch on exit codes 1 and 2: 4 is a bug in oml, not findings.
 - Note: oml 2.4.0: `oml check --by-rule` prints title, fix and category once per rule; without it findings are as before.
-  A script that reads `oml check` output passes `--flat` from now on: 3.0.0 makes by-rule the default.
+  Scripts that read `oml check` pass `--flat` from now on (3.0.0 makes by-rule the default); 2.2.2 refuses `--flat`:
+  upgrade CI with the team first.
 
 ## 2.2.2
 

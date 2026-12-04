@@ -208,13 +208,13 @@ internal static class WarmPool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or ObjectDisposedException) { }
         if (!wrote) return (Outcome.Lost, 0);
-        // The worker died in the middle of the command, after it printed part of the answer: the same report as a crash
-        // the launcher catches (Program.Guard), and the usage log notes it.
+        // The worker died in the middle of the command, after it printed part of the answer: the same report and exit code
+        // (CrashGuard.ExitCode, 4) as a crash the launcher catches (Program.Guard), and the usage log notes it.
         crash = "WarmWorkerLost";
         var lost = new { error = "The warm oml worker stopped in the middle of this command.", hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker." };
         if (ReferenceEquals(output, Console.Out)) TerminalOutput.PrintObject(lost);
         else output.WriteLine(JsonOutput.Serialize(lost));   // a parallel read of oml mcp: its own buffer, machine JSON
-        return (Outcome.Ran, 1);
+        return (Outcome.Ran, CrashGuard.ExitCode);
     }
 
     // This process's own stdout or stderr failing (its reader went away) is not a worker problem: it goes to the

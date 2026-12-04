@@ -141,8 +141,8 @@ static partial class MapCommand
             else if (new FileInfo(input) is var fi && (fi.Length != doc["size"]?.GetValue<long>() || fi.LastWriteTimeUtc.Ticks != doc["mtime"]?.GetValue<long>())) map.Stale.Add(input);
             // A file oml map build read with an older schema (MapBuild.Schema) lacks function or $actions calls (2) or the
             // paths of calls to screen and block actions (3): its facts are used, and every answer says to rebuild (map
-            // build reads such files again).
-            if (S(doc["schema"]) is { Length: > 0 } schema && schema != MapSchema) map.Old.Add(input);
+            // build reads such files again). The same rule as oml doctor's map line (OtherSchemaThan, Doctor.cs).
+            if (OtherSchemaThan(S(doc["schema"]))) map.Old.Add(input);
             foreach (var m in doc["modules"]!.AsArray().OfType<JsonObject>())
             {
                 var name = m["name"]!.GetValue<string>();
@@ -194,6 +194,8 @@ static partial class MapCommand
     static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     static IEnumerable<JsonObject> Each(JsonNode? array) => (array as JsonArray)?.OfType<JsonObject>() ?? [];
+    // An API's methods by name: maps built before 2.4.0 stored them in the model's changing order.
+    static IEnumerable<JsonObject> Methods(JsonNode? api) => Each(api?["methods"]).OrderBy(m => S(m["name"]), StringComparer.Ordinal).ThenBy(m => m.ToJsonString(), StringComparer.Ordinal);
     static IEnumerable<string> Strings(JsonNode? array) => (array as JsonArray)?.Select(S).Where(s => s.Length > 0) ?? [];
 
     // A name the person typed: Element or Module.Element.
@@ -305,7 +307,7 @@ static partial class MapCommand
         {
             var m = S(f["name"]);
             foreach (var api in Each(f["restExposed"]))
-                foreach (var meth in Each(api["methods"]))
+                foreach (var meth in Methods(api))
                 {
                     var path = S(api["name"]) + "/" + S(meth["name"]);
                     var flow = map.Flows.FirstOrDefault(x => Is(x.Module, m) && Is(x.Path, path));
@@ -412,7 +414,7 @@ static partial class MapCommand
         var consumed = new List<string>();
         foreach (var f in facts)
             foreach (var api in Each(f["restConsumed"]))
-                foreach (var meth in Each(api["methods"]))
+                foreach (var meth in Methods(api))
                 {
                     var m = S(f["name"]);
                     var callers = map.Flows.Where(x => Is(x.Module, m) && Each(x.Flow["calls"]).Any(c => S(c["type"]) == "rest" && Is(S(c["api"]), S(api["name"])) && Is(S(c["target"]), S(meth["name"])))).Select(x => x.Id).ToList();
@@ -795,13 +797,13 @@ static partial class MapCommand
     {
         var (apiName, method) = Split(text);
         var defs = map.Facts.SelectMany(f => Each(f["restConsumed"]).Where(a => apiName is null || Is(S(a["name"]), apiName))
-            .SelectMany(a => Each(a["methods"]).Where(m => Is(S(m["name"]), method)).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m)))).ToList();
+            .SelectMany(a => Methods(a).Where(m => Is(S(m["name"]), method)).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m)))).ToList();
         if (defs.Count == 0 && Exposed(map, text) is { } exposed) return exposed;
         if (defs.Count == 0)
         {
             // An API's name instead of one of its methods: name the methods to use.
             var methods = map.Facts.SelectMany(f => Each(f["restConsumed"])).Where(a => Is(S(a["name"]), text))
-                .SelectMany(a => Each(a["methods"]).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .SelectMany(a => Methods(a).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (methods.Count > 0) throw new MapException($"'{text}' is a consumed REST API, not a method. Its methods: {string.Join(", ", methods)}.", 1, $"oml map api {methods[0]}");
             throw new MapException($"No REST method named '{text}' in the map, consumed or exposed.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map brief");
         }
@@ -816,7 +818,7 @@ static partial class MapCommand
             ["api"] = d.api, ["method"] = S(d.method["name"]), ["module"] = d.module, ["verb"] = S(d.method["verb"]), ["url"] = S(d.method["url"]),
             ["inputs"] = d.method["inputs"]?.DeepClone(), ["outputs"] = d.method["outputs"]?.DeepClone(),
             ["hasSample"] = d.method["sampleResponse"] is not null,
-            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)new JsonObject { ["flow"] = c.flow.Id, ["args"] = c.call["args"]?.DeepClone() }).ToArray()),
+            ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)new JsonObject { ["flow"] = c.flow.Id, ["args"] = InInputOrder(c.call["args"], d.method["inputs"]) }).ToArray()),
             ["inputsFrom"] = new JsonArray(links.Where(l => l.To.StartsWith(key + ".in:", StringComparison.OrdinalIgnoreCase))
                 .Select(l => (JsonNode)new JsonObject { ["input"] = l.To[(key.Length + 4)..], ["from"] = l.From, ["via"] = l.Via }).ToArray()),
             ["outputsTo"] = new JsonArray(links.Where(l => l.From.StartsWith(key + ".out:", StringComparison.OrdinalIgnoreCase))
@@ -826,12 +828,22 @@ static partial class MapCommand
         return Print(map, body);
     }
 
+    // A call's arguments in the method's input order, then by name (maps built before 2.4.0 stored them in the model's changing order).
+    static JsonObject? InInputOrder(JsonNode? args, JsonNode? inputs)
+    {
+        if (args is not JsonObject given) return null;
+        var order = Each(inputs).Select(i => S(i["name"])).ToList();
+        int At(string name) => order.FindIndex(n => Is(n, name)) is var i and >= 0 ? i : int.MaxValue;
+        return new JsonObject(given.OrderBy(p => At(p.Key)).ThenBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone())));
+    }
+
     // An EXPOSED REST method (or API) by name: the module that exposes it, verb and url, the flow that implements it and
     // what that flow calls, and the consumed methods in the map with the same verb and url. Null when nothing matches.
     static int? Exposed(Map map, string text)
     {
         var (apiName, method) = Split(text);
-        var all = map.Facts.SelectMany(f => Each(f["restExposed"]).SelectMany(a => Each(a["methods"]).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m)))).ToList();
+        var all = map.Facts.SelectMany(f => Each(f["restExposed"]).SelectMany(a => Methods(a).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m)))).ToList();
         var hits = all.Where(x => apiName is null ? Is(S(x.method["name"]), method) : Is(x.api, apiName) && Is(S(x.method["name"]), method)).ToList();
         if (hits.Count == 0)
         {
@@ -847,7 +859,7 @@ static partial class MapCommand
         var flow = map.Flows.FirstOrDefault(x => Is(x.Module, d.module) && Is(x.Path, path));
         var verb = S(d.method["verb"]);
         var url = S(d.method["url"]);
-        var consumers = map.Facts.SelectMany(f => Each(f["restConsumed"]).SelectMany(a => Each(a["methods"])
+        var consumers = map.Facts.SelectMany(f => Each(f["restConsumed"]).SelectMany(a => Methods(a)
             .Where(m => Is(S(m["verb"]), verb) && url.Length > 0 && Is(S(m["url"]), url))
             .Select(m => $"{S(f["name"])}.{S(a["name"])}.{S(m["name"])} ({S(a["baseUrl"])}{S(m["url"])})"))).ToList();
         var next = new List<string>();

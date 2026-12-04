@@ -7,7 +7,8 @@
 #   3. PromptAfterUpdate: its newest section is not older than this oml, each note there starts "Note: oml <that version>:",
 #      step 1 holds no `oml 2.` literal, and the regex of step 1 matches the notes of every version (fixtures copied from real
 #      memory records, and the records of a memory store when one is at hand: read only); the 2.4.0 section tells what
-#      2.2.2 users lose (map rebuild, check --flat, oml.write for file output, the approval pin) and step 2b is gone;
+#      2.2.2 users lose (map rebuild, check --flat and that 2.2.2 refuses it, oml.write for file output, the approval pin),
+#      the crash note names exit code 4, every 2.4.0 note fits one memory record (300 bytes), and step 2b is gone;
 #   4. release.ps1 packs prompts/ and smoke-checks the two files and the agent sources in the zip.
 # Reads files only; starts nothing. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
@@ -110,6 +111,14 @@ Require ($after.Contains('oml skill refresh') -and $after -notmatch '(?m)^2b\.' 
 $s240 = [regex]::Match($after, '(?s)\n## 2\.4\.0\n(.*?)(\n## |$)').Groups[1].Value
 foreach ($must in 'oml map build', 'schema 4', 'team together', '--flat', '`oml.write`', 'architecture', 'openapi', 'approval.require_terminal false', 'code.requireTerminal') {
   Require ($s240.Contains($must)) "the 2.4.0 section of PromptAfterUpdate.md lacks: $must"
+}
+# The crash note names its exit code (scripts branch on 1 and 2), and the --flat note says 2.2.2 refuses --flat (a shared
+# script breaks on a 2.2.2 seat or CI). Each note is one oml memory record: 300 bytes at most once its lines are joined.
+Require ($s240 -match 'crash[^`]*?exit code 4') 'the 2.4.0 crash note does not name exit code 4'
+Require ($s240 -match '2\.2\.2 refuses `--flat`') 'the 2.4.0 --flat note does not say that 2.2.2 refuses --flat'
+foreach ($note in [regex]::Matches($s240, '(?s)- Note: (.*?)(?=\n- |\s*$)')) {
+  $text = ($note.Groups[1].Value -split '\r?\n' | ForEach-Object { $_.Trim() }) -join ' '
+  Require ([Text.Encoding]::UTF8.GetByteCount($text) -le 300) "a 2.4.0 note is over 300 bytes, too long for one memory record: $text"
 }
 Require ($after.Substring(0, $after.IndexOf("`n---`n")).Contains('oml map build')) 'PromptAfterUpdate.md does not tell the person to rebuild an older map once'
 Write-Host "ok   prompts update: newest section $($sections[0]) (oml $version), every note starts with its version, step 1 regex matches old and new notes ($real stored records read)"

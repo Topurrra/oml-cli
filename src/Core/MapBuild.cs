@@ -181,15 +181,16 @@ static class MapBuild
             // The structures the API brought with it (CrmApiCustomerDto): what its requests and responses hold.
             var dtos = new JsonArray(((Reflect.Get(integration, "Structures") as System.Collections.IEnumerable)?.Cast<object>() ?? []).OfType<IStructureSignature>()
                 .Select(d => (JsonNode)new JsonObject { ["name"] = Name(d), ["attributes"] = Attributes(m, (Reflect.Get(d, "Attributes") as System.Collections.IEnumerable)?.Cast<object>().OfType<IAttribute>() ?? [], null) }).ToArray());
-            consumed.Add(new JsonObject { ["name"] = Name(integration), ["baseUrl"] = Reflect.Get(integration, "BaseURL") as string, ["methods"] = methods, ["structures"] = dtos });
+            // The model gives an API's methods and structures in no fixed order: by name, as every fact list (see Sorted).
+            consumed.Add(new JsonObject { ["name"] = Name(integration), ["baseUrl"] = Reflect.Get(integration, "BaseURL") as string, ["methods"] = Sorted(methods, "name"), ["structures"] = Sorted(dtos, "name") });
         }
         var exposed = new JsonArray(RestModel.Integrations(m, true).Select(i => (JsonNode)new JsonObject
         {
             ["name"] = Name(i),
-            ["methods"] = new JsonArray(RestModel.Actions(i).Select(a => (JsonNode)new JsonObject
+            ["methods"] = Sorted(new JsonArray(RestModel.Actions(i).Select(a => (JsonNode)new JsonObject
             {
                 ["name"] = Name(a), ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(), ["url"] = Reflect.Get(a, "URLPath") as string,
-            }).ToArray()),
+            }).ToArray()), "name"),
         }).ToArray());
 
         var flows = new JsonArray();
@@ -206,12 +207,12 @@ static class MapBuild
                 ["name"] = Name(p),
                 ["launchOn"] = trigger?.Entity is { } e && trigger.Action != EntityActionKind.None ? new JsonObject { ["entity"] = Name(e), ["event"] = trigger.Action.ToString() } : null,
                 ["launchAction"] = Name(Reflect.Get(p, "LaunchProcessAction")),
-                ["activities"] = new JsonArray(p.Nodes.Select(n => (JsonNode)new JsonObject
+                ["activities"] = Sorted(new JsonArray(p.Nodes.Select(n => (JsonNode)new JsonObject
                 {
                     ["name"] = Name(n), ["kind"] = ElementPaths.Kind(n),
                     ["startsOn"] = Reflect.Get(n, "StartOn") is ITrigger t && t.Entity is { } te ? Name(te) + " " + t.Action : null,
                     ["process"] = n is OutSystems.Model.Processes.Nodes.IExecuteProcessNode x ? Name(x.Process) : null,
-                }).ToArray()),
+                }).ToArray()), "name"),
             });
         }
         var timers = new JsonArray(m.Timers.Select(t => (JsonNode)new JsonObject
@@ -386,7 +387,8 @@ static class MapBuild
                 }
                 if (Reflect.Property(node, "AsDatabaseAggregate") is not null && Reflect.Get(node, "AsDatabaseAggregate") is { } db)
                 {
-                    var sources = (Reflect.Get(db, "Sources") as System.Collections.IEnumerable)?.Cast<object>().Select(s => Name(Reflect.Get(s, "Source"))).Where(s => s.Length > 0).Distinct().ToArray() ?? [];
+                    // Sources: an unordered collection in the model, so by name.
+                    var sources = (Reflect.Get(db, "Sources") as System.Collections.IEnumerable)?.Cast<object>().Select(s => Name(Reflect.Get(s, "Source"))).Where(s => s.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray() ?? [];
                     reads.Add(new JsonObject { ["node"] = Name(node), ["entities"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()) });
                     continue;
                 }
@@ -404,7 +406,8 @@ static class MapBuild
                     else if (action is IObjectSignature { Parent: IProcessSignature process }) { call["type"] = "launch"; call["process"] = Name(process); }
                     else { call["type"] = "action"; Target(call, action); }
                     var args = new JsonObject();
-                    foreach (var arg in (Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.Cast<object>() ?? [])
+                    // In the called action's parameter order: the model gives a node's arguments in no fixed order.
+                    foreach (var arg in ElementPaths.Ordered((Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.OfType<IObjectSignature>() ?? [], node))
                     {
                         string parameter;
                         try { parameter = Name(Reflect.Get(arg, "Parameter")); }

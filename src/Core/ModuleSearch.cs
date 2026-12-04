@@ -22,12 +22,14 @@ static class ModuleSearch
 
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and
     // closed before the next (`open` gives it and its owner to dispose); a module that cannot be read is an error entry.
+    // Only the hits get a path, from their module opened again: a path for every element of every module (2.2.2) grew
+    // much faster than the module (a 5.5 MB module ran for minutes), and the hits are at most --top.
     public static object FindMany(List<string> files, Func<string, (IESpace module, IDisposable owner)> open, string query, int top)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var unreadable = new Unreadable();
         var docs = new List<SearchDoc>();
-        var where = new Dictionary<string, (string module, string file, string? path)>(StringComparer.Ordinal);
+        var where = new Dictionary<string, (string module, int file, string key)>(StringComparer.Ordinal);
         var errors = new List<object>();
         for (var i = 0; i < files.Count; i++)
         {
@@ -36,12 +38,10 @@ static class ModuleSearch
                 var (m, owner) = open(files[i]);
                 using (owner)
                 {
-                    var (found, elements) = Read(m);
-                    foreach (var doc in found)
+                    foreach (var doc in Read(m).docs)
                     {
-                        var element = elements[doc.Id];
                         var id = i + ":" + doc.Id;
-                        where[id] = (m.Name, files[i], Unreadable.Try(() => "path of " + doc.Title, () => ElementPaths.PathTo(m, element), null));
+                        where[id] = (m.Name, i, doc.Id);
                         doc.Id = id;
                         docs.Add(doc);
                     }
@@ -49,13 +49,32 @@ static class ModuleSearch
             }
             catch (Exception e) when (e is not OutOfMemoryException) { errors.Add(new { file = files[i], error = e.Message }); }
         }
-        var hits = Rank(docs, query, top).Select(r => new
+        var unread = errors.Count;
+        var ranked = Rank(docs, query, top);
+        var paths = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var group in ranked.GroupBy(r => where[r.hit.Doc.Id].file))
+        {
+            try
+            {
+                var (m, owner) = open(files[group.Key]);
+                using (owner)
+                {
+                    var found = Locate(m, group.Select(r => where[r.hit.Doc.Id].key).ToHashSet(StringComparer.Ordinal));
+                    foreach (var (hit, _) in group)
+                        paths[hit.Doc.Id] = found.TryGetValue(where[hit.Doc.Id].key, out var element)
+                            ? Unreadable.Try(() => "path of " + hit.Doc.Title, () => ElementPaths.PathTo(m, element), null) : null;
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            { errors.Add(new { file = files[group.Key], error = "Read, but not again for the paths of its hits (they have none): " + e.Message }); }
+        }
+        var hits = ranked.Select(r => new
         {
             module = where[r.hit.Doc.Id].module,
             kind = r.hit.Doc.Kind,
             name = r.hit.Doc.Title.Length > 0 ? r.hit.Doc.Title : null,
-            path = where[r.hit.Doc.Id].path,
-            file = where[r.hit.Doc.Id].file,
+            path = paths.GetValueOrDefault(r.hit.Doc.Id),
+            file = files[where[r.hit.Doc.Id].file],
             r.why,
             score = r.hit.Score,
         }).ToList();
@@ -63,7 +82,7 @@ static class ModuleSearch
         {
             query,
             hits,
-            modules = files.Count - errors.Count,
+            modules = files.Count - unread,
             searched = docs.Count,
             ms = watch.ElapsedMilliseconds,
             errors = errors.Count > 0 ? errors : null,
@@ -71,6 +90,23 @@ static class ModuleSearch
         })!.AsObject();
         if (unreadable.Items() is { } items) result["unreadable"] = System.Text.Json.JsonSerializer.SerializeToNode(items);
         return result;
+    }
+
+    // The elements with these GlobalKeys, found the way Read walks the module (the first of a key, as Read keeps).
+    static Dictionary<string, IObjectSignature> Locate(IESpace m, HashSet<string> keys)
+    {
+        var found = new Dictionary<string, IObjectSignature>(StringComparer.Ordinal);
+        var seen = new HashSet<IObjectSignature>();
+        var pending = new Stack<IObjectSignature>();
+        pending.Push((IObjectSignature)m);
+        while (found.Count < keys.Count && pending.TryPop(out var o))
+            foreach (var c in Unreadable.Try(() => "children of " + Unreadable.Where(o), () => ElementPaths.Children(o).ToArray(), []))
+            {
+                if (!seen.Add(c) || c is IReference || c is IExpression) continue;
+                if (c.GlobalKey.ToString() is { } key && keys.Contains(key)) found.TryAdd(key, c);
+                pending.Push(c);
+            }
+        return found;
     }
 
     public static object Find(IESpace m, string query, int top)

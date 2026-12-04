@@ -1,0 +1,1545 @@
+{
+  "CheckBad": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "CheckBad"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 1,
+        "Maintainability": 7,
+        "Performance": 9,
+        "Security": 7
+      },
+      "findings": 24,
+      "high": 10,
+      "ignored": 0,
+      "low": 6,
+      "medium": 8,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "",
+        "category": "Maintainability",
+        "detail": "'Error (Id 1 A A AllCustomers Customer Here Id Name Name) SELECT SQL Service Studio a aliases and another as at attribute attribute attributes attributes by column column columns columns columns compare count data differs do does executing fails fill from has is its matter name not not number number of of of of one or output output position query' query's return run selects swapped the the the the them time two type where with wrong wrong",
+        "element": "MainFlow/Orders/LoadSql/AllCustomers",
+        "fix": "Select the columns in the order of the output's attributes, or use {Entity}.* for an entity output.",
+        "module": "CheckBad",
+        "rule": "sql-column-order",
+        "severity": "high",
+        "title": "SQL columns do not match the output attributes"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Maintainability",
+        "detail": "(limit 4) 5 A Deep Nested and and branches deep deeper flow follow hard has is levels limit loops nested nesting nests test than the to to",
+        "element": "Nested",
+        "fix": "Move inner branches into separate actions, or check exit conditions early.",
+        "module": "CheckBad",
+        "rule": "deep-nesting",
+        "severity": "low",
+        "title": "Deeply nested flow"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Performance",
+        "detail": "'CountRenders' 'CountRenders' (its A ClientActionWithModelAssignmentOnLifecycleEvent) Counter's Each If OnRender Service Studio To a again again again also an avoid block block by can change change changes changes data data data don't end event flag guarded handler handler in infinite is it its loop loops of on one-time or or render rendering renders reported reports runs screen screen screen so that the the the the the triggers warning which which without",
+        "element": "MainFlow/Counter/CountRenders",
+        "fix": "Change the data in OnInitialize, in OnAfterFetch or in the action of a user event. Keep OnRender for work that changes no screen or block data.",
+        "module": "CheckBad",
+        "rule": "render-assign",
+        "severity": "medium",
+        "title": "OnRender changes screen data"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Performance",
+        "detail": "'Ping' (its Action Each Each Each For For IteratedServerInteraction) Iterating Server Service Studio To a a a a and another avoid client execute flow generates inside inside instead is issues it iteration iteration of performance reports request request requests separate server server server several the the the to to use warning",
+        "element": "ClientLoop/Ping",
+        "fix": "Send the whole list to one server action, or fetch all data in one aggregate, and loop on the server.",
+        "module": "CheckBad",
+        "rule": "server-call-in-client-loop",
+        "severity": "high",
+        "title": "Server request inside a client loop"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Security",
+        "detail": "(its A Condition Expand Inline SQL SQL SQL SQLInjection Search Service Studio Yes a a a allows becomes contains expands fixed gets injection inline input is not of parameter part set so text text that that that the the to user value value value warnings) warns with",
+        "element": "InlinePrivate/Search",
+        "fix": "Use a normal parameter. If you must build SQL text, use only fixed values chosen in logic, EncodeSql, or the BuildSafe_InClause functions.",
+        "module": "CheckBad",
+        "rule": "sql-expand-inline",
+        "severity": "medium",
+        "title": "SQL parameter with Expand Inline"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Security",
+        "detail": "A Client Text a and and apps are browser can change client connection has in kept key like name or password provider read same secret share string the the the them them token user user variable variables with",
+        "element": "AuthToken",
+        "fix": "Keep secrets on the server, in a secret site property or an entity, and use them only in server logic.",
+        "module": "CheckBad",
+        "rule": "client-variable-secret",
+        "severity": "medium",
+        "title": "Secret-looking client variable"
+      },
+      {
+        "aiMentorName": "Aggregate or SQL query inside a cycle",
+        "category": "Performance",
+        "detail": "A Each For GetOrders Inner The a calls database every for grows inside iteration list loop number of of once query runs runs the the with",
+        "element": "LoopQuery/GetOrders",
+        "fix": "Fetch the data once before the loop, with a join or a filter on all keys, and match the rows in memory.",
+        "module": "CheckBad",
+        "rule": "query-in-loop",
+        "severity": "high",
+        "title": "Aggregate or SQL query inside a loop"
+      },
+      {
+        "aiMentorName": "Automatically generated publicly exposed REST endpoint",
+        "category": "Security",
+        "detail": "A Anonymous Each GetPublic PublicHome a action actions aggregates allows and anonymous any anyone call calls calls can can data endpoint has input is one open or public screen server server server that that the users with",
+        "element": "MainFlow/PublicHome",
+        "fix": "Remove Anonymous access unless the screen must be public. On public screens, call only server logic that checks its inputs and returns no private data.",
+        "module": "CheckBad",
+        "rule": "anonymous-screen-server",
+        "severity": "high",
+        "title": "Anonymous screen calls the server"
+      },
+      {
+        "aiMentorName": "Avoid long-running Timers",
+        "category": "Performance",
+        "detail": "(limit 30) 60 A Long NightlyCleanup Wake<Timer> a a a a action after and and are call continue does failure few from front-end has hold in its limit longer may minutes new not of of of one restarted run run server slots start than the the the timeout timer timer timers to",
+        "element": "NightlyCleanup",
+        "fix": "Process the data in batches and stop before the timeout, then wake the timer again to continue.",
+        "module": "CheckBad",
+        "rule": "timer-long-timeout",
+        "severity": "medium",
+        "title": "Timer with a long timeout"
+      },
+      {
+        "aiMentorName": "Duplicated Code",
+        "category": "Maintainability",
+        "detail": "5 A CopyA CopyB Two and as connections copy easy expressions fix flows has have in in is miss more nodes nodes one or others same same the the the to",
+        "element": "CopyB",
+        "fix": "Keep one action and call it from the other places.",
+        "module": "CheckBad",
+        "rule": "duplicated-flow",
+        "severity": "low",
+        "title": "Duplicated flow"
+      },
+      {
+        "aiMentorName": "Exposed secrets in site properties",
+        "category": "Security",
+        "detail": "A Center Is Its No Secret Service Text a but clear connection has in in is is key like name or password property secret shown site string text token value",
+        "element": "ApiToken",
+        "fix": "Set Is Secret to Yes (needs Platform Server 11.25.0 or later), or keep the value in a secure store.",
+        "module": "CheckBad",
+        "rule": "site-property-secret",
+        "severity": "high",
+        "title": "Secret-looking site property not marked Secret"
+      },
+      {
+        "aiMentorName": "Insecure usage of GetUserId function on client context",
+        "category": "Security",
+        "detail": "(or A ForUser GetUserId() GetUserId()) The a a act an another argument as assigned call can change client client client flow for from gets identifier itself may of passes server server so that the the the user user value variable",
+        "element": "ClientUser/ForUser",
+        "fix": "Call GetUserId() inside the server action or aggregate filter instead of passing it from the client.",
+        "module": "CheckBad",
+        "rule": "getuserid-client",
+        "severity": "high",
+        "title": "GetUserId() from the client sent to the server"
+      },
+      {
+        "aiMentorName": "Insecure usage of GetUserId in client block parameters",
+        "category": "Security",
+        "detail": "A An Block GetUserId() GetUserId() UserCard a an are as block can change client gets gets input input inputs instance itself of that user values",
+        "element": "MainFlow/Team/WebBlockInstance[0]",
+        "fix": "Read the user inside the server logic that needs it, not from a block input.",
+        "module": "CheckBad",
+        "rule": "getuserid-block-argument",
+        "severity": "high",
+        "title": "GetUserId() passed to a block"
+      },
+      {
+        "aiMentorName": "Long undocumented flow",
+        "category": "Maintainability",
+        "detail": "(limit 40) 41 A Long LongFlow and and are change comment flow flows hard has has many no nodes nodes read test to",
+        "element": "LongFlow",
+        "fix": "Split the flow into smaller actions with clear names, or add comments that explain each part.",
+        "module": "CheckBad",
+        "rule": "long-flow",
+        "severity": "low",
+        "title": "Long flow without comments"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers OrderDto Structure The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "OrderDto",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "CheckBad",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Multiple server requests inside Client Actions",
+        "category": "Performance",
+        "detail": "'ClientTwice' (its Action Action Actions Client ConsecutiveServerInteractions) Each Server Server Service Studio The To a a a adds all and avoid call calls calls client flow group in instead issues it more network on once one path performance reports request round server several single than that the them trip warning",
+        "element": "ClientTwice",
+        "fix": "Move the calls into one server action that does all the work and returns what the screen needs.",
+        "module": "CheckBad",
+        "rule": "multiple-server-calls",
+        "severity": "medium",
+        "title": "Several server requests in one client action"
+      },
+      {
+        "aiMentorName": "Public Entities aren't read-only",
+        "category": "Architecture",
+        "detail": "A Consumer Expose No Only Read and can cannot change create delete entity has its its module modules owner protect public records rules set so the to",
+        "element": "Customer",
+        "fix": "Set Expose Read Only to Yes and offer public server or service actions for changes.",
+        "module": "CheckBad",
+        "rule": "public-entity-writable",
+        "severity": "medium",
+        "title": "Public entity is not read-only"
+      },
+      {
+        "aiMentorName": "Server requests in client events",
+        "category": "Performance",
+        "detail": "An LoadOnReady OnAfterFetch OnInitialize OnReady OnRender Ping The a and calls calls each event for handler handles it lifecycle on or or render repeats request screen server the the waits",
+        "element": "MainFlow/Dashboard/LoadOnReady",
+        "fix": "Fetch the data with screen aggregates or data actions, which run in parallel, and keep event handlers on the client.",
+        "module": "CheckBad",
+        "rule": "server-call-in-client-event",
+        "severity": "high",
+        "title": "Server request in a screen lifecycle event"
+      },
+      {
+        "aiMentorName": "Site property update",
+        "category": "Performance",
+        "detail": "An Assign Each a and cache change clears makes module next property requests site slower the the writes",
+        "element": "SetSite/Write",
+        "fix": "Keep values that change at runtime in an entity. Use site properties for settings that rarely change.",
+        "module": "CheckBad",
+        "rule": "site-property-update",
+        "severity": "medium",
+        "title": "Site property changed in logic"
+      },
+      {
+        "aiMentorName": "Unlimited records in Aggregate",
+        "category": "Performance",
+        "detail": "AllOrders An It Max Orders Records a aggregate and as block can data every fetch for for grows has no of or page row runs runs screen slow tables that the the the",
+        "element": "MainFlow/Orders/LoadSql/AllOrders",
+        "fix": "Set Max. Records to the number of rows the screen shows (or one page), and use paging for more.",
+        "module": "CheckBad",
+        "rule": "aggregate-unlimited",
+        "severity": "high",
+        "title": "Screen aggregate without Max. Records"
+      },
+      {
+        "aiMentorName": "Unlimited records in SQL query",
+        "category": "Performance",
+        "detail": "(TOP A AllCustomers FETCH FIRST It LIMIT Max Orders ROWNUM) Records SQL a and as block can data every for for grows has in its limit no no or or query return row row runs runs screen statement that the",
+        "element": "MainFlow/Orders/LoadSql/AllCustomers",
+        "fix": "Set Max. Records to the rows the screen shows. Better, also limit the rows in the statement itself (for example SELECT TOP (50)), so the database does not prepare rows that the screen never uses.",
+        "module": "CheckBad",
+        "rule": "sql-unlimited",
+        "severity": "medium",
+        "title": "Screen SQL query without a row limit"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'NeverCalled' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "NeverCalled",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "CheckBad",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Aggregate or SQL Query",
+        "category": "Maintainability",
+        "detail": "'GetIgnored' Consider It SQL Service Studio UnusedQuery aggregate aggregate an and database deleting in is is it never never or query reads reports result runs still the used used whose",
+        "element": "UnusedQuery/GetIgnored",
+        "fix": "Delete the query, or use its result.",
+        "module": "CheckBad",
+        "rule": "unused-query",
+        "severity": "low",
+        "title": "Unused aggregate or SQL query"
+      },
+      {
+        "aiMentorName": "Vulnerable SQL injection",
+        "category": "Security",
+        "detail": "A BuildSafe_ Condition EncodeSql Filter Parameter REST SQL Search Service Studio The a a action action an and and and and caller can change expanded exposed from functions gets inject inline input input is its method names of of or or or outside public same screen service that the value value value variable warning",
+        "element": "InlineSearch/Search",
+        "fix": "Use a normal parameter, or map the input to a fixed list of allowed SQL texts in logic before the query.",
+        "module": "CheckBad",
+        "rule": "sql-expand-inline-input",
+        "severity": "high",
+        "title": "Expand Inline SQL parameter fed by input"
+      }
+    ],
+    "warnings": []
+  },
+  "CheckClean": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "CheckClean"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 0,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 0,
+      "high": 0,
+      "ignored": 0,
+      "low": 0,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [],
+    "warnings": []
+  },
+  "CheckWebBad": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "CheckWebBad"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 0,
+        "Performance": 1,
+        "Security": 2
+      },
+      "findings": 3,
+      "high": 2,
+      "ignored": 0,
+      "low": 0,
+      "medium": 1,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "JavaScript or HTML injection",
+        "category": "Security",
+        "detail": "(its = Content Content Encode Escape Escape Expression HTML HTML HTMLInjection) Message No No RawMessage Service Studio Traditional Web an and and as fixed functions injection inside into is is is it not not of on one only page reports shows text the the the value warning whose with written",
+        "element": "MainFlow/Notice/RawMessage",
+        "fix": "Set Escape Content to Yes. If the value must be HTML, pass it through SanitizeHtml (Sanitization extension) or EncodeHtml.",
+        "module": "CheckWebBad",
+        "rule": "escape-content-off",
+        "severity": "high",
+        "title": "Expression shows unescaped input"
+      },
+      {
+        "aiMentorName": "Large Session Variable",
+        "category": "Performance",
+        "detail": "A Cart CartDto The a a and database every every holds in is is large list on or page read record request session session slow so stored the values variable",
+        "element": "Cart",
+        "fix": "Keep only identifiers or small basic values in session variables and fetch the rest when needed.",
+        "module": "CheckWebBad",
+        "rule": "large-session-variable",
+        "severity": "medium",
+        "title": "Session variable with a record or list type"
+      },
+      {
+        "aiMentorName": "SQL injection",
+        "category": "Security",
+        "detail": "A BuildSafe_ Condition EncodeSql Filter Parameter REST SQL Search Service Studio The a a action action an and and and and caller can change expanded exposed from functions gets inject inline input input is its method names of of or or or outside public same screen service that the value value value variable warning",
+        "element": "WebSearch/Search",
+        "fix": "Use a normal parameter, or map the input to a fixed list of allowed SQL texts in logic before the query.",
+        "module": "CheckWebBad",
+        "rule": "sql-expand-inline-input",
+        "severity": "high",
+        "title": "Expand Inline SQL parameter fed by input"
+      }
+    ],
+    "warnings": []
+  },
+  "CheckWebClean": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "CheckWebClean"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 0,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 0,
+      "high": 0,
+      "ignored": 0,
+      "low": 0,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [],
+    "warnings": []
+  },
+  "GoldLogic": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldLogic"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 3,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 3,
+      "high": 0,
+      "ignored": 0,
+      "low": 3,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldLogic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'FormatTotal' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "FormatTotal",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SumCustomerOrders' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SumCustomerOrders",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldRest": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldRest"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 2,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 2,
+      "high": 0,
+      "ignored": 0,
+      "low": 2,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldRest Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldRest",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'FetchForecast' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "FetchForecast",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldRest",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldSql": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldSql"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 3,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 3,
+      "high": 0,
+      "ignored": 0,
+      "low": 3,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldSql Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldSql",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SearchCustomers' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SearchCustomers",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldSql",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SummarizeCustomers' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SummarizeCustomers",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldSql",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldStatic": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldStatic"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 2,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 2,
+      "high": 0,
+      "ignored": 0,
+      "low": 2,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldStatic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldStatic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'DefaultStatus' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "DefaultStatus",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldStatic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldUi": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldUi"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 1,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 1,
+      "high": 0,
+      "ignored": 0,
+      "low": 1,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldUi Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldUi",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldPlatform": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldPlatform"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 5,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 5,
+      "high": 0,
+      "ignored": 0,
+      "low": 5,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "(site Consumers MaxItems SiteProperty The a a a action description description do does element flag) has has have it know module no no no not of or or parameter pass properties public public public to what what",
+        "element": "MaxItems",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldPlatform",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldPlatform Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldPlatform",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'CheckAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "CheckAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'GrantAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "GrantAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'RevokeAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "RevokeAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldService": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldService"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 2,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 2,
+      "high": 0,
+      "ignored": 0,
+      "low": 2,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "AddItem Consumers ServiceAction The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "AddItem",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldService",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldService Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldService",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldWeb": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldWeb"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 1,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 1,
+      "high": 0,
+      "ignored": 0,
+      "low": 1,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldWeb Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWeb",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      }
+    ],
+    "warnings": []
+  },
+  "GoldWebLogic": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "GoldWebLogic"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 0,
+        "Maintainability": 3,
+        "Performance": 0,
+        "Security": 0
+      },
+      "findings": 3,
+      "high": 0,
+      "ignored": 0,
+      "low": 3,
+      "medium": 0,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "(session Consumers RequestCount SessionVariable The a a a action description description do does element flag) has has have it know module no no no not of or or parameter pass public public public to variables what what",
+        "element": "RequestCount",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWebLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldWebLogic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWebLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'GetFile' Consider ExportFile Service Studio action action an deleting in in is is it module never never reports that this used used",
+        "element": "MainFlow/ExportFile/GetFile",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldWebLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      }
+    ],
+    "warnings": []
+  },
+  "--in": {
+    "schema": 1,
+    "modules": [
+      {
+        "application": "(no application)",
+        "name": "CheckBad"
+      },
+      {
+        "application": "(no application)",
+        "name": "CheckClean"
+      },
+      {
+        "application": "(no application)",
+        "name": "CheckWebBad"
+      },
+      {
+        "application": "(no application)",
+        "name": "CheckWebClean"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldLogic"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldPlatform"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldRest"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldService"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldSql"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldStatic"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldUi"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldWeb"
+      },
+      {
+        "application": "(no application)",
+        "name": "GoldWebLogic"
+      }
+    ],
+    "summary": {
+      "byCategory": {
+        "Architecture": 5,
+        "Maintainability": 30,
+        "Performance": 10,
+        "Security": 9
+      },
+      "findings": 54,
+      "high": 12,
+      "ignored": 0,
+      "low": 33,
+      "medium": 9,
+      "skipped": []
+    },
+    "findings": [
+      {
+        "aiMentorName": "",
+        "category": "Architecture",
+        "detail": "AddItem Consumers No elements imports input input may module other outside still the them these use",
+        "element": "",
+        "fix": "Check other applications before you make unused elements private.",
+        "module": "GoldService",
+        "rule": "unused-public",
+        "severity": "low",
+        "title": "Public elements have no consumer in the input"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Architecture",
+        "detail": "BreakLoop Classify Cleanup ClientFine Consumers CountCustomers CountOrders Customer DoLogin Guards InlineSort JoinedTotals Nested4 No SafeEncoded SafeSearch SaveCustomer ServerUser SimilarA SimilarB Visit elements imports input input may module other outside still the them these use",
+        "element": "",
+        "fix": "Check other applications before you make unused elements private.",
+        "module": "CheckClean",
+        "rule": "unused-public",
+        "severity": "low",
+        "title": "Public elements have no consumer in the input"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Architecture",
+        "detail": "CallPrivate Cleanup ClientLoop ClientTwice ClientUser Consumers CopyA CopyB Customer InlineSearch LongFlow LoopQuery Nested No SetSite UnusedQuery elements imports input input may module other outside still the them these use",
+        "element": "",
+        "fix": "Check other applications before you make unused elements private.",
+        "module": "CheckBad",
+        "rule": "unused-public",
+        "severity": "low",
+        "title": "Public elements have no consumer in the input"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Architecture",
+        "detail": "Consumers No WebSearch elements imports input input may module other outside still the them these use",
+        "element": "",
+        "fix": "Check other applications before you make unused elements private.",
+        "module": "CheckWebBad",
+        "rule": "unused-public",
+        "severity": "low",
+        "title": "Public elements have no consumer in the input"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Maintainability",
+        "detail": "'Error (Id 1 A A AllCustomers Customer Here Id Name Name) SELECT SQL Service Studio a aliases and another as at attribute attribute attributes attributes by column column columns columns columns compare count data differs do does executing fails fill from has is its matter name not not number number of of of of one or output output position query' query's return run selects swapped the the the the them time two type where with wrong wrong",
+        "element": "MainFlow/Orders/LoadSql/AllCustomers",
+        "fix": "Select the columns in the order of the output's attributes, or use {Entity}.* for an entity output.",
+        "module": "CheckBad",
+        "rule": "sql-column-order",
+        "severity": "high",
+        "title": "SQL columns do not match the output attributes"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Maintainability",
+        "detail": "(limit 4) 5 A Deep Nested and and branches deep deeper flow follow hard has is levels limit loops nested nesting nests test than the to to",
+        "element": "Nested",
+        "fix": "Move inner branches into separate actions, or check exit conditions early.",
+        "module": "CheckBad",
+        "rule": "deep-nesting",
+        "severity": "low",
+        "title": "Deeply nested flow"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Performance",
+        "detail": "'CountRenders' 'CountRenders' (its A ClientActionWithModelAssignmentOnLifecycleEvent) Counter's Each If OnRender Service Studio To a again again again also an avoid block block by can change change changes changes data data data don't end event flag guarded handler handler in infinite is it its loop loops of on one-time or or render rendering renders reported reports runs screen screen screen so that the the the the the triggers warning which which without",
+        "element": "MainFlow/Counter/CountRenders",
+        "fix": "Change the data in OnInitialize, in OnAfterFetch or in the action of a user event. Keep OnRender for work that changes no screen or block data.",
+        "module": "CheckBad",
+        "rule": "render-assign",
+        "severity": "medium",
+        "title": "OnRender changes screen data"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Performance",
+        "detail": "'Ping' (its Action Each Each Each For For IteratedServerInteraction) Iterating Server Service Studio To a a a a and another avoid client execute flow generates inside inside instead is issues it iteration iteration of performance reports request request requests separate server server server several the the the to to use warning",
+        "element": "ClientLoop/Ping",
+        "fix": "Send the whole list to one server action, or fetch all data in one aggregate, and loop on the server.",
+        "module": "CheckBad",
+        "rule": "server-call-in-client-loop",
+        "severity": "high",
+        "title": "Server request inside a client loop"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Security",
+        "detail": "(its A Condition Expand Inline SQL SQL SQL SQLInjection Search Service Studio Yes a a a allows becomes contains expands fixed gets injection inline input is not of parameter part set so text text that that that the the to user value value value warnings) warns with",
+        "element": "InlinePrivate/Search",
+        "fix": "Use a normal parameter. If you must build SQL text, use only fixed values chosen in logic, EncodeSql, or the BuildSafe_InClause functions.",
+        "module": "CheckBad",
+        "rule": "sql-expand-inline",
+        "severity": "medium",
+        "title": "SQL parameter with Expand Inline"
+      },
+      {
+        "aiMentorName": "",
+        "category": "Security",
+        "detail": "A Client Text a and and apps are browser can change client connection has in kept key like name or password provider read same secret share string the the the them them token user user variable variables with",
+        "element": "AuthToken",
+        "fix": "Keep secrets on the server, in a secret site property or an entity, and use them only in server logic.",
+        "module": "CheckBad",
+        "rule": "client-variable-secret",
+        "severity": "medium",
+        "title": "Secret-looking client variable"
+      },
+      {
+        "aiMentorName": "Aggregate or SQL query inside a cycle",
+        "category": "Performance",
+        "detail": "A Each For GetOrders Inner The a calls database every for grows inside iteration list loop number of of once query runs runs the the with",
+        "element": "LoopQuery/GetOrders",
+        "fix": "Fetch the data once before the loop, with a join or a filter on all keys, and match the rows in memory.",
+        "module": "CheckBad",
+        "rule": "query-in-loop",
+        "severity": "high",
+        "title": "Aggregate or SQL query inside a loop"
+      },
+      {
+        "aiMentorName": "Automatically generated publicly exposed REST endpoint",
+        "category": "Security",
+        "detail": "A Anonymous Each GetPublic PublicHome a action actions aggregates allows and anonymous any anyone call calls calls can can data endpoint has input is one open or public screen server server server that that the users with",
+        "element": "MainFlow/PublicHome",
+        "fix": "Remove Anonymous access unless the screen must be public. On public screens, call only server logic that checks its inputs and returns no private data.",
+        "module": "CheckBad",
+        "rule": "anonymous-screen-server",
+        "severity": "high",
+        "title": "Anonymous screen calls the server"
+      },
+      {
+        "aiMentorName": "Avoid long-running Timers",
+        "category": "Performance",
+        "detail": "(limit 30) 60 A Long NightlyCleanup Wake<Timer> a a a a action after and and are call continue does failure few from front-end has hold in its limit longer may minutes new not of of of one restarted run run server slots start than the the the timeout timer timer timers to",
+        "element": "NightlyCleanup",
+        "fix": "Process the data in batches and stop before the timeout, then wake the timer again to continue.",
+        "module": "CheckBad",
+        "rule": "timer-long-timeout",
+        "severity": "medium",
+        "title": "Timer with a long timeout"
+      },
+      {
+        "aiMentorName": "Duplicated Code",
+        "category": "Maintainability",
+        "detail": "5 A CheckBad.CopyA SimilarA Two and as connections copy easy expressions fix flows has have in in is miss more nodes nodes one or others same same the the the to",
+        "element": "SimilarA",
+        "fix": "Keep one action and call it from the other places.",
+        "module": "CheckClean",
+        "rule": "duplicated-flow",
+        "severity": "low",
+        "title": "Duplicated flow"
+      },
+      {
+        "aiMentorName": "Duplicated Code",
+        "category": "Maintainability",
+        "detail": "5 A CopyA CopyB Two and as connections copy easy expressions fix flows has have in in is miss more nodes nodes one or others same same the the the to",
+        "element": "CopyB",
+        "fix": "Keep one action and call it from the other places.",
+        "module": "CheckBad",
+        "rule": "duplicated-flow",
+        "severity": "low",
+        "title": "Duplicated flow"
+      },
+      {
+        "aiMentorName": "Exposed secrets in site properties",
+        "category": "Security",
+        "detail": "A Center Is Its No Secret Service Text a but clear connection has in in is is key like name or password property secret shown site string text token value",
+        "element": "ApiToken",
+        "fix": "Set Is Secret to Yes (needs Platform Server 11.25.0 or later), or keep the value in a secure store.",
+        "module": "CheckBad",
+        "rule": "site-property-secret",
+        "severity": "high",
+        "title": "Secret-looking site property not marked Secret"
+      },
+      {
+        "aiMentorName": "Insecure usage of GetUserId function on client context",
+        "category": "Security",
+        "detail": "(or A ForUser GetUserId() GetUserId()) The a a act an another argument as assigned call can change client client client flow for from gets identifier itself may of passes server server so that the the the user user value variable",
+        "element": "ClientUser/ForUser",
+        "fix": "Call GetUserId() inside the server action or aggregate filter instead of passing it from the client.",
+        "module": "CheckBad",
+        "rule": "getuserid-client",
+        "severity": "high",
+        "title": "GetUserId() from the client sent to the server"
+      },
+      {
+        "aiMentorName": "Insecure usage of GetUserId in client block parameters",
+        "category": "Security",
+        "detail": "A An Block GetUserId() GetUserId() UserCard a an are as block can change client gets gets input input inputs instance itself of that user values",
+        "element": "MainFlow/Team/WebBlockInstance[0]",
+        "fix": "Read the user inside the server logic that needs it, not from a block input.",
+        "module": "CheckBad",
+        "rule": "getuserid-block-argument",
+        "severity": "high",
+        "title": "GetUserId() passed to a block"
+      },
+      {
+        "aiMentorName": "JavaScript or HTML injection",
+        "category": "Security",
+        "detail": "(its = Content Content Encode Escape Escape Expression HTML HTML HTMLInjection) Message No No RawMessage Service Studio Traditional Web an and and as fixed functions injection inside into is is is it not not of on one only page reports shows text the the the value warning whose with written",
+        "element": "MainFlow/Notice/RawMessage",
+        "fix": "Set Escape Content to Yes. If the value must be HTML, pass it through SanitizeHtml (Sanitization extension) or EncodeHtml.",
+        "module": "CheckWebBad",
+        "rule": "escape-content-off",
+        "severity": "high",
+        "title": "Expression shows unescaped input"
+      },
+      {
+        "aiMentorName": "Large Session Variable",
+        "category": "Performance",
+        "detail": "A Cart CartDto The a a and database every every holds in is is large list on or page read record request session session slow so stored the values variable",
+        "element": "Cart",
+        "fix": "Keep only identifiers or small basic values in session variables and fetch the rest when needed.",
+        "module": "CheckWebBad",
+        "rule": "large-session-variable",
+        "severity": "medium",
+        "title": "Session variable with a record or list type"
+      },
+      {
+        "aiMentorName": "Long undocumented flow",
+        "category": "Maintainability",
+        "detail": "(limit 40) 41 A Long LongFlow and and are change comment flow flows hard has has many no nodes nodes read test to",
+        "element": "LongFlow",
+        "fix": "Split the flow into smaller actions with clear names, or add comments that explain each part.",
+        "module": "CheckBad",
+        "rule": "long-flow",
+        "severity": "low",
+        "title": "Long flow without comments"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "(session Consumers RequestCount SessionVariable The a a a action description description do does element flag) has has have it know module no no no not of or or parameter pass public public public to variables what what",
+        "element": "RequestCount",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWebLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "(site Consumers MaxItems SiteProperty The a a a action description description do does element flag) has has have it know module no no no not of or or parameter pass properties public public public to what what",
+        "element": "MaxItems",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldPlatform",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "AddItem Consumers ServiceAction The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "AddItem",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldService",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldLogic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldPlatform Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldPlatform",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldRest Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldRest",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldService Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldService",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldSql Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldSql",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldStatic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldStatic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldUi Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldUi",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldWeb Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWeb",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers GoldWebLogic Module The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "GoldWebLogic",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Missing descriptions on public element or parameter",
+        "category": "Maintainability",
+        "detail": "Consumers OrderDto Structure The a a a action description description do does element has has it know module no no not of or or parameter pass public public to what what",
+        "element": "OrderDto",
+        "fix": "Write a short description: what it does, and what each parameter means.",
+        "module": "CheckBad",
+        "rule": "missing-description",
+        "severity": "low",
+        "title": "Public element without description"
+      },
+      {
+        "aiMentorName": "Multiple server requests inside Client Actions",
+        "category": "Performance",
+        "detail": "'ClientTwice' (its Action Action Actions Client ConsecutiveServerInteractions) Each Server Server Service Studio The To a a a adds all and avoid call calls calls client flow group in instead issues it more network on once one path performance reports request round server several single than that the them trip warning",
+        "element": "ClientTwice",
+        "fix": "Move the calls into one server action that does all the work and returns what the screen needs.",
+        "module": "CheckBad",
+        "rule": "multiple-server-calls",
+        "severity": "medium",
+        "title": "Several server requests in one client action"
+      },
+      {
+        "aiMentorName": "Public Entities aren't read-only",
+        "category": "Architecture",
+        "detail": "A Consumer Expose No Only Read and can cannot change create delete entity has its its module modules owner protect public records rules set so the to",
+        "element": "Customer",
+        "fix": "Set Expose Read Only to Yes and offer public server or service actions for changes.",
+        "module": "CheckBad",
+        "rule": "public-entity-writable",
+        "severity": "medium",
+        "title": "Public entity is not read-only"
+      },
+      {
+        "aiMentorName": "Server requests in client events",
+        "category": "Performance",
+        "detail": "An LoadOnReady OnAfterFetch OnInitialize OnReady OnRender Ping The a and calls calls each event for handler handles it lifecycle on or or render repeats request screen server the the waits",
+        "element": "MainFlow/Dashboard/LoadOnReady",
+        "fix": "Fetch the data with screen aggregates or data actions, which run in parallel, and keep event handlers on the client.",
+        "module": "CheckBad",
+        "rule": "server-call-in-client-event",
+        "severity": "high",
+        "title": "Server request in a screen lifecycle event"
+      },
+      {
+        "aiMentorName": "Site property update",
+        "category": "Performance",
+        "detail": "An Assign Each a and cache change clears makes module next property requests site slower the the writes",
+        "element": "SetSite/Write",
+        "fix": "Keep values that change at runtime in an entity. Use site properties for settings that rarely change.",
+        "module": "CheckBad",
+        "rule": "site-property-update",
+        "severity": "medium",
+        "title": "Site property changed in logic"
+      },
+      {
+        "aiMentorName": "SQL injection",
+        "category": "Security",
+        "detail": "A BuildSafe_ Condition EncodeSql Filter Parameter REST SQL Search Service Studio The a a action action an and and and and caller can change expanded exposed from functions gets inject inline input input is its method names of of or or or outside public same screen service that the value value value variable warning",
+        "element": "WebSearch/Search",
+        "fix": "Use a normal parameter, or map the input to a fixed list of allowed SQL texts in logic before the query.",
+        "module": "CheckWebBad",
+        "rule": "sql-expand-inline-input",
+        "severity": "high",
+        "title": "Expand Inline SQL parameter fed by input"
+      },
+      {
+        "aiMentorName": "Unlimited records in Aggregate",
+        "category": "Performance",
+        "detail": "AllOrders An It Max Orders Records a aggregate and as block can data every fetch for for grows has no of or page row runs runs screen slow tables that the the the",
+        "element": "MainFlow/Orders/LoadSql/AllOrders",
+        "fix": "Set Max. Records to the number of rows the screen shows (or one page), and use paging for more.",
+        "module": "CheckBad",
+        "rule": "aggregate-unlimited",
+        "severity": "high",
+        "title": "Screen aggregate without Max. Records"
+      },
+      {
+        "aiMentorName": "Unlimited records in SQL query",
+        "category": "Performance",
+        "detail": "(TOP A AllCustomers FETCH FIRST It LIMIT Max Orders ROWNUM) Records SQL a and as block can data every for for grows has in its limit no no or or query return row row runs runs screen statement that the",
+        "element": "MainFlow/Orders/LoadSql/AllCustomers",
+        "fix": "Set Max. Records to the rows the screen shows. Better, also limit the rows in the statement itself (for example SELECT TOP (50)), so the database does not prepare rows that the screen never uses.",
+        "module": "CheckBad",
+        "rule": "sql-unlimited",
+        "severity": "medium",
+        "title": "Screen SQL query without a row limit"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'CheckAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "CheckAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'DefaultStatus' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "DefaultStatus",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldStatic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'FetchForecast' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "FetchForecast",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldRest",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'FormatTotal' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "FormatTotal",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'GetFile' Consider ExportFile Service Studio action action an deleting in in is is it module never never reports that this used used",
+        "element": "MainFlow/ExportFile/GetFile",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldWebLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'GrantAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "GrantAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'NeverCalled' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "NeverCalled",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "CheckBad",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'RevokeAccess' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "RevokeAccess",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldPlatform",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SearchCustomers' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SearchCustomers",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldSql",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SumCustomerOrders' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SumCustomerOrders",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldLogic",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Actions in Module",
+        "category": "Maintainability",
+        "detail": "'SummarizeCustomers' Consider Service Studio action action an deleting in in is is it module module never never reports that this this used used",
+        "element": "SummarizeCustomers",
+        "fix": "Delete it, or make it public (ask the user: rule 7).",
+        "module": "GoldSql",
+        "rule": "unused-action",
+        "severity": "low",
+        "title": "Unused action"
+      },
+      {
+        "aiMentorName": "Unused Aggregate or SQL Query",
+        "category": "Maintainability",
+        "detail": "'GetIgnored' Consider It SQL Service Studio UnusedQuery aggregate aggregate an and database deleting in is is it never never or query reads reports result runs still the used used whose",
+        "element": "UnusedQuery/GetIgnored",
+        "fix": "Delete the query, or use its result.",
+        "module": "CheckBad",
+        "rule": "unused-query",
+        "severity": "low",
+        "title": "Unused aggregate or SQL query"
+      },
+      {
+        "aiMentorName": "Vulnerable SQL injection",
+        "category": "Security",
+        "detail": "A BuildSafe_ Condition EncodeSql Filter Parameter REST SQL Search Service Studio The a a action action an and and and and caller can change expanded exposed from functions gets inject inline input input is its method names of of or or or outside public same screen service that the value value value variable warning",
+        "element": "InlineSearch/Search",
+        "fix": "Use a normal parameter, or map the input to a fixed list of allowed SQL texts in logic before the query.",
+        "module": "CheckBad",
+        "rule": "sql-expand-inline-input",
+        "severity": "high",
+        "title": "Expand Inline SQL parameter fed by input"
+      }
+    ],
+    "warnings": []
+  }
+}

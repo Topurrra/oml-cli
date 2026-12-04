@@ -64,19 +64,32 @@ public static class Program
     internal static int Dispatch(string[] args, string[] filtered) => Guard(() => DispatchCommand(args, filtered));
 
     // The guard itself; a warm worker runs each command inside it too, so a crash there is reported as it is here.
+    // Exit codes: 2 for a path or argument problem and for a system module Service Studio's model refuses to load (not
+    // a bug, the person picks another file), CrashGuard.ExitCode (4) for anything else: a crash never reads as findings (1).
     internal static int Guard(Func<int> run)
     {
         try { return run(); }
         catch (Exception e)
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-            UsageLog.CrashType = e.GetType().Name; // the usage log still sees a crash, though the exit code is an ordinary one
             if (Environment.GetEnvironmentVariable("OML_STACK") == "1") Console.Error.WriteLine(e);   // for oml's own debugging
+            if (IsSystemModuleRefusal(e))
+            {
+                TerminalOutput.PrintObject(new { error = e.Message, hint = SystemModuleHint });
+                return 2;
+            }
+            UsageLog.CrashType = e.GetType().Name; // the usage log still sees a crash, also when the exit code is 2
             var path = e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
             TerminalOutput.PrintObject(new { error = e.Message, hint = path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message; the usage log notes it as a crash." });
-            return path ? 2 : 1;
+            return path ? 2 : CrashGuard.ExitCode;
         }
     }
+
+    // Service Studio's model refuses an OutSystems system module (Templates.dat, a platform module such as System or
+    // Users) with this message: a known limit, not a bug in oml.
+    internal static bool IsSystemModuleRefusal(Exception e) => e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase);
+    internal const string SystemModuleHint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). " +
+        "Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio.";
 
     static int DispatchCommand(string[] args, string[] filtered)
     {

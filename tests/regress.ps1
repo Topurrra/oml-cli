@@ -276,6 +276,11 @@ Unit 'inspect-check' {
   try { & (Join-Path $tests "inspect-check.ps1") -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL inspect checks: $_" }
 }
+# inspect --only equals those keys of a full inspect (two oml batch calls, about 20 s).
+Unit 'inspect-only-check' {
+  try { & (Join-Path $tests "inspect-only-check.ps1") -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL inspect --only checks: $_" }
+}
 Unit 'describe-check' {
   try { & (Join-Path $tests "describe-check.ps1") -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL describe checks: $_" }
@@ -586,6 +591,10 @@ Unit 'architecture-check' {
 Unit 'check-check' {
   try { & (Join-Path $tests 'check-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL check checks: $_" }
 }
+# check's flat output equals 2.2.2's (tests/check-golden.json) on the fixtures; one oml batch, about 15 s.
+Unit 'check-golden-check' {
+  try { & (Join-Path $tests 'check-golden-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL check golden checks: $_" }
+}
 Unit 'review-check' {
   try { & (Join-Path $tests 'review-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL review checks: $_" }
 }
@@ -631,7 +640,7 @@ $coldUnits = @(
 # --- Smoke tier: -Smoke keeps only the quick units. The fixtures (tmp\base) are built once above, as for the full run. ---
 # Chosen for speed and breadth: text and parser checks, the spec and doc tooling, hooks, the usage log, encoding, and a few apply fixtures.
 $smokeUnits = 'improvements-check', 'corpus-check', 'map-check', 'scenarios-check', 'logic.json', 'service.json', 'web.json', 'datamodel.json', 'edits.json', 'edits-check', 'names-check', 'validate-check', 'parsers-check', 'encoding-check',
-  'hooks-check', 'agents-check', 'prompts-check', 'migrate-check', 'spec-check', 'doc-check', 'evolve-check', 'upskill-check', 'inspect-check', 'turns-check', 'log-check', 'aliases-check'
+  'hooks-check', 'agents-check', 'prompts-check', 'migrate-check', 'spec-check', 'doc-check', 'evolve-check', 'upskill-check', 'inspect-check', 'inspect-only-check', 'check-golden-check', 'turns-check', 'log-check', 'aliases-check'
 if ($Smoke) {
   $unknown = @($smokeUnits | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
   if ($unknown) { throw "-Smoke names units that do not exist: $($unknown -join ', ')" }

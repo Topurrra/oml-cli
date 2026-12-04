@@ -33,8 +33,11 @@ Require $r.saved 'producer'
 $m = Join-Path $Tmp 'paths.oml'
 $spec = @{
   references = @(@{ producer = $prod; elements = @('Region', 'GetThing', 'Thing') })
-  entities = @(@{ name = 'Sector'; attributes = @(@{ name = 'Label' }) })
-  serverActions = @(@{ name = 'Menu' }, @{ name = 'Classify'; inputs = @(@{ name = 'N'; type = 'Integer' }); outputs = @(@{ name = 'R'; type = 'Integer' })
+  entities = @(@{ name = 'Sector'; attributes = @(@{ name = 'Label' }) }, @{ name = 'Ledger'; attributes = @(@{ name = 'SectorId'; type = 'Sector Identifier' }) })
+  staticEntities = @(@{ name = 'Tier'; attributes = @(@{ name = 'Code' }, @{ name = 'Weight'; type = 'Integer' })
+    records = @(@{ identifier = 'Gold'; label = 'Gold'; order = 1; values = [ordered]@{ Code = '"g"'; Weight = '3' } }, @{ identifier = 'Silver'; label = 'Silver'; order = 2; values = [ordered]@{ Weight = '2'; Code = '"s"' } }) })
+  serverActions = @(@{ name = 'Menu' }, @{ name = 'Report'; flow = @(@{ kind = 'aggregate'; name = 'Rows'; sources = @('Sector', 'Ledger')
+      joins = @(@{ type = 'only with'; left = 'Ledger'; right = 'Sector'; condition = 'Ledger.SectorId = Sector.Id' }) }) }, @{ name = 'Classify'; inputs = @(@{ name = 'N'; type = 'Integer' }); outputs = @(@{ name = 'R'; type = 'Integer' })
     flow = @(@{ kind = 'switch'; name = 'S'; cases = @(@{ condition = 'N = 1'; next = 'A1' }, @{ condition = 'N = 2'; next = 'A2' }, @{ condition = 'N = 3'; next = 'A3' }, @{ condition = 'N > 0'; next = 'A4' }); otherwise = 'A0' },
       @{ kind = 'assign'; name = 'A1'; assign = @{ R = '1' }; next = 'End' }, @{ kind = 'assign'; name = 'A2'; assign = @{ R = '2' }; next = 'End' },
       @{ kind = 'assign'; name = 'A3'; assign = @{ R = '3' }; next = 'End' }, @{ kind = 'assign'; name = 'A4'; assign = @{ R = '4' }; next = 'End' },
@@ -167,6 +170,21 @@ foreach ($d in Run @($paths | ForEach-Object { , @('describe', $m, $_) })) {
   Require ($d.exitCode -eq 0 -and $d.output.element -like 'PathsTest.*') "path $($d.args[2]) did not resolve: $($d.output | ConvertTo-Json -Depth 8 -Compress)"
 }
 
+# find lists its matches in one order on every run: this module's, then referenced, then other files' (source), each
+# by module, name, then kind (the model's own lists change order between loads).
+$first = $null
+foreach ($run in 1..3) {
+  $f = Oml @('find', '*', $m, '--in', $prod)
+  Require ($f.Code -eq 0) "find '*' failed: $($f.Text)"
+  if ($null -eq $first) { $first = $f.Text } else { Require ($f.Text -ceq $first) "find matches changed order between runs ($run)" }
+}
+$rows = @(($first | ConvertFrom-Json).matches)
+$rank = @{ 'this module' = 0; 'referenced' = 1; 'producer file' = 2 }
+$sep = [string][char]1
+$keys = [string[]]@($rows | ForEach-Object { "$($rank[$_.source])$sep$($_.module.ToUpperInvariant())$sep$($_.name.ToUpperInvariant())$sep$($_.kind)" })
+$sortedKeys = [string[]]$keys.Clone(); [Array]::Sort($sortedKeys, [StringComparer]::Ordinal)
+Require ($rows.Count -gt 10 -and @($rows.source | Select-Object -Unique).Count -eq 3 -and ($keys -join '|') -ceq ($sortedKeys -join '|')) "find matches are not in the documented order: $(@($rows | ForEach-Object { "$($_.source):$($_.qualified)" }) -join ', ')"
+
 # Index paths name the same element on every load: switch conditions in evaluation order, arguments in parameter order.
 $s = Oml @('tree', $m, 'Classify/S')
 $conditions = @($s.Json.children | Where-Object kind -match 'Condition')
@@ -184,6 +202,20 @@ foreach ($load in 1..4) {
   # Parameter order (Zed, Alpha, Mid), not name order and not the order the spec passed them.
   foreach ($k in 0..2) { Require ($got[4 + $k] -match ('\\"' + @('z', 'a', 'm')[$k] + '\\"')) "$($arguments[$k].path) is not argument $k on load $load" }
 }
+# Children the model keeps in unordered collections (entity actions, an aggregate's sources and join, static record
+# values) come in one order on every load: by kind, then attribute position, then name.
+$first = $null
+foreach ($load in 1..3) {
+  $text = (Oml @('tree', $m, 'Entity:Sector')).Text + (Oml @('tree', $m, 'Report/Rows')).Text + (Oml @('tree', $m, 'Tier')).Text
+  if ($null -eq $first) { $first = $text } else { Require ($text -ceq $first) "tree of entity actions, aggregate sources or static record values changed between loads ($load)" }
+}
+$entityKinds = [string[]]@((Oml @('tree', $m, 'Entity:Sector')).Json.children | ForEach-Object kind | Where-Object { $_ -like '*Entity' })
+$sortedKinds = [string[]]$entityKinds.Clone(); [Array]::Sort($sortedKinds, [StringComparer]::Ordinal)
+Require ($entityKinds.Count -ge 5 -and ($entityKinds -join '|') -ceq ($sortedKinds -join '|')) "entity actions are not sorted by kind: $($entityKinds -join ', ')"
+$rows = (Oml @('tree', $m, 'Report/Rows')).Json.children | Where-Object kind -in 'AddSource', 'CombineSources'
+# A source has no name in tree: its ref is the entity it reads (the source's own name, which it sorts by).
+$order = @($rows | ForEach-Object { "$($_.kind):$(if ($_.kind -eq 'AddSource') { $_.ref } else { $_.name })" }) -join '|'
+Require ($order -match '^AddSource:Ledger\|AddSource:Sector\|CombineSources') "aggregate sources are not sorted by kind and name: $order"
 # inspect lists every section by name, the same on every load (the model's own lists change order between loads).
 $first = & $Oml inspect $m; $second = & $Oml inspect $m
 Require (($first -join "`n") -eq ($second -join "`n")) 'inspect of the same module differs between two loads'

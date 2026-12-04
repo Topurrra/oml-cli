@@ -146,6 +146,20 @@ try {
   $show = Invoke-Afk @('afk', 'show', '--date', $date) $p
   Assert ($show.Json.safety.clean -eq $false -and @($show.Json.safety.gatedCommands).Count -ge 1 -and (@($show.Json.problems) -join ' ') -match 'gated') "gated command not named: $($show.Out)"
   Write-Host 'ok   afk safety: a gated command since the run began is named'
+
+  # 6. idea --from keeps every evidence detail of its candidate, never "(+N more)" (a run of its own: the counts above stay).
+  $date2 = '2030-01-20'
+  $run2 = Join-Path $p ".afk\$date2"
+  New-Item -ItemType Directory -Force (Join-Path $run2 'browser') | Out-Null
+  @{ url = 'https://dev.example.com/Orders/Pay'; screen = 'Pay'; errors = @('TypeError: first is undefined', 'ReferenceError: second is not defined', 'RangeError: third is too long') } |
+    ConvertTo-Json -Depth 4 | Set-Content (Join-Path $run2 'browser\page.json')
+  $r = Invoke-Afk @('afk', 'plan', '--date', $date2, '--hours', '1', '--no-check') $p
+  $three = @($r.Json.candidates | Where-Object { $_.kind -eq 'error' -and @($_.evidence).Count -eq 3 })
+  Assert ($r.Exit -eq 0 -and $three.Count -eq 1) "plan with three errors on one screen: $($r.Out)"
+  $r = Invoke-Afk @('afk', 'idea', 'i1', '--title', 'Pay without errors', '--from', $three[0].id, '--date', $date2) $p
+  $evidence = "$($r.Json.idea.evidence)"
+  Assert ($r.Exit -eq 0 -and $evidence.Contains('TypeError: first is undefined') -and $evidence.Contains('ReferenceError: second is not defined') -and $evidence.Contains('RangeError: third is too long') -and $evidence -notmatch '\(\+\d+ more\)') "idea --from cut its evidence: $($r.Out)"
+  Write-Host 'ok   afk idea --from: every evidence detail of the candidate'
 } finally {
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestWorkFolder $work

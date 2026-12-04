@@ -10,7 +10,8 @@ static class Finder
     public static object Find(string name, string? modulePath, List<string> searchIn)
     {
         var pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
-        var matches = new List<object>();
+        // Sorted at the end: the model lists a module's elements in an order that changes between loads.
+        var matches = new List<(int source, string module, string name, string kind, object row)>();
         var problems = new List<object>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var modules = new HashSet<string>();
@@ -24,9 +25,9 @@ static class Finder
             close.Add((owner, n, Kind(element), at == 0));
         }
         using var unreadable = new Unreadable();
-        void Add(Func<object> row, string owner, object element)
+        void Add(Func<object> row, string owner, object element, string source)
         {
-            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () => matches.Add(row()))) return;
+            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () => matches.Add((Array.IndexOf(Sources, source), owner, Model.NameOf(element) ?? "", Kind(element), row())))) return;
             modules.Add(owner);
         }
 
@@ -38,7 +39,7 @@ static class Finder
             var own = ((OutSystems.Model.Applications.IModule)m).Name;
             foreach (var (owner, element) in Unreadable.Try("elements of " + own, () => Refs.All(m).ToArray(), []))
                 if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
-                    Add(() => Row(m, owner, element, owner == own ? "this module" : "referenced", path), owner, element);
+                    Add(() => Row(m, owner, element, owner == own ? "this module" : "referenced", path), owner, element, owner == own ? "this module" : "referenced");
                 else if (Model.NameOf(element) is { } other) Near(owner, element, other);
         }
 
@@ -51,7 +52,7 @@ static class Finder
                 var own = ((OutSystems.Model.Applications.IModule)m).Name;
                 foreach (var (owner, element) in Unreadable.Try("elements of " + own, () => Refs.All(m).Where(c => c.owner == own).ToArray(), []))
                     if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
-                        Add(() => Row(m, owner, element, "producer file", file), owner, element);
+                        Add(() => Row(m, owner, element, "producer file", file), owner, element, "producer file");
                     else if (Model.NameOf(element) is { } other) Near(owner, element, other);
             }
             catch (Exception e) when (e is CliError or ModelError or InvalidOperationException or IOException or NotSupportedException)
@@ -67,7 +68,10 @@ static class Finder
         var result = System.Text.Json.JsonSerializer.SerializeToNode(new
         {
             name,
-            matches,
+            // A fixed order (commands.md, find): this module's, then referenced, then other files'; each by module, name, kind.
+            matches = matches.OrderBy(x => x.source).ThenBy(x => x.module, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.module, StringComparer.Ordinal)
+                .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.kind, StringComparer.Ordinal)
+                .Select(x => x.row).ToList(),
             hint = modules.Count > 1 ? $"Found in {modules.Count} modules: use the qualified Module.Name in the spec."
                 : near.Count > 0 ? $"No element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind})." : null,
             close = near.Count > 0 ? near.Select(c => new { module = c.module, qualified = $"{c.module}.{c.name}", kind = c.kind }).ToArray() : null,
@@ -129,11 +133,13 @@ static class Finder
         return name.Length > 0 ? name : "project";
     }
 
+    static readonly string[] Sources = ["this module", "referenced", "producer file"];
+
     static IEnumerable<string> Files(string path)
     {
         var full = Path.GetFullPath(path);
         if (File.Exists(full)) return new[] { full };
-        if (Directory.Exists(full)) return Directory.EnumerateFiles(full, "*.oml", SearchOption.AllDirectories);
+        if (Directory.Exists(full)) return Directory.EnumerateFiles(full, "*.oml", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase);
         throw new CliError($"Not found: {full}", 2);
     }
 

@@ -436,8 +436,23 @@ sealed class SearchIndex
     }
 
     // The query terms with their weights: the query's own terms (1), typo fixes for words the index does not have, and
-    // synonyms of both (lower weights). A term keeps its highest weight.
+    // synonyms of both (lower weights). A term keeps its highest weight. Kept per query: a search asks for them once,
+    // and again for each hit's matched fields, and a typo fix compares the word with every word of the index.
+    readonly Dictionary<string, Dictionary<string, double>> queryTerms = new(StringComparer.Ordinal);
     public Dictionary<string, double> QueryTerms(string query)
+    {
+        lock (queryTerms)
+        {
+            if (!queryTerms.TryGetValue(query, out var known))
+            {
+                if (queryTerms.Count >= 256) queryTerms.Clear(); // an index that lives on (the dashboard) keeps a few
+                queryTerms[query] = known = ComputeQueryTerms(query);
+            }
+            return new Dictionary<string, double>(known, StringComparer.Ordinal); // a copy: callers may change theirs
+        }
+    }
+
+    Dictionary<string, double> ComputeQueryTerms(string query)
     {
         var weights = new Dictionary<string, double>(StringComparer.Ordinal);
         void Add(string t, double w) { if (w > weights.GetValueOrDefault(t)) weights[t] = w; }
@@ -582,9 +597,19 @@ sealed class SearchIndex
         for (var f = 0; f < 3; f++) if (terms.Any(tf[d][f].ContainsKey)) yield return f;
     }
 
+    // By reference, built once: a scan of every document per hit was linear in the index for each of them.
+    Dictionary<SearchDoc, int>? positions;
+    readonly object positionsLock = new();
     int IndexOf(SearchDoc doc)
     {
-        for (var i = 0; i < docs.Count; i++) if (ReferenceEquals(docs[i], doc)) return i;
-        throw new ArgumentException("not a document of this index");
+        lock (positionsLock)
+        {
+            if (positions is null)
+            {
+                positions = new Dictionary<SearchDoc, int>(docs.Count, ReferenceEqualityComparer.Instance);
+                for (var i = 0; i < docs.Count; i++) positions.TryAdd(docs[i], i);
+            }
+            return positions.TryGetValue(doc, out var i2) ? i2 : throw new ArgumentException("not a document of this index");
+        }
     }
 }
