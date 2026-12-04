@@ -158,7 +158,7 @@ public sealed class ExecutionLog : IDisposable
     }
 
     private static bool IsCheckpointKind(string kind) =>
-        kind is "start" or "pause" or "approve" or "standing_approve" or "reject" or "error" or "finish";
+        kind is "start" or "pause" or "approve" or "pass" or "standing_approve" or "reject" or "error" or "finish";
 
     public static List<LogEntry> Load(string filePath, out List<string> problems)
     {

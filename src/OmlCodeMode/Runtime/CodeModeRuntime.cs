@@ -21,10 +21,9 @@ public sealed class CodeModeRuntime
     private readonly string _dataDir;
     private readonly PolicyEngine _policy;
     private readonly ISandboxExecutor _sandbox;
-    private readonly Func<string, string?>? _envLookup;
     private readonly IGatewayRedactor _redactor;
     private readonly string[] _knownSecrets;
-    private readonly Dictionary<string, IConnector> _connectors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IConnector> _connectors = new(StringComparer.Ordinal);
 
     public CodeModeRuntime(
         string dataDir,
@@ -35,10 +34,10 @@ public sealed class CodeModeRuntime
         IGatewayRedactor? redactor = null,
         IEnumerable<string>? knownSecrets = null)
     {
+        _ = envLookup;
         _dataDir = Path.GetFullPath(dataDir);
         _policy = policy ?? PolicyEngine.CreateDemoDefault();
         _sandbox = sandbox ?? new DeterministicDslExecutor();
-        _envLookup = envLookup;
         _redactor = redactor ?? GatewaySecretFirewall.Default;
         _knownSecrets = knownSecrets?.Where(static s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray() ?? [];
 
@@ -139,6 +138,9 @@ public sealed class CodeModeRuntime
         var approvedSeqs = entries.Where(static e => e.Kind == "approve" && e.Seq.HasValue).Select(static e => e.Seq!.Value).ToHashSet();
         var standings = ParseStandingApprovals(entries);
 
+        var replayBySeq = BuildReplayMap(entries);
+        var passNumber = 2 + CountApprovalPasses(entries);
+
         foreach (var p in state.Pending)
         {
             approvedSeqs.Add(p.Seq);
@@ -156,7 +158,7 @@ public sealed class CodeModeRuntime
         {
             var tools = options.AllRemaining
                 ? ["*"]
-                : state.Pending.Select(static p => p.Tool).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                : state.Pending.Select(static p => p.Tool).Distinct(StringComparer.Ordinal).ToArray();
             var exp = options.StandingTtl is { } ttl
                 ? DateTimeOffset.UtcNow.Add(ttl).ToString("O", CultureInfo.InvariantCulture)
                 : null;
@@ -172,8 +174,12 @@ public sealed class CodeModeRuntime
             standings.Add(new StandingApproval(tools, options.By, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), exp, 0));
         }
 
-        var replayBySeq = BuildReplayMap(entries);
-        var passNumber = 2 + entries.Count(static e => e.Kind == "approve");
+        log.Append(new LogEntry
+        {
+            Kind = "pass",
+            Actor = options.By,
+        });
+
         return await RunPassAsync(
             log,
             startEntry.Code ?? "",
@@ -708,13 +714,42 @@ public sealed class CodeModeRuntime
         var map = new Dictionary<int, LogEntry>();
         foreach (var e in entries)
         {
-            if (e.Kind is "call" or "call_denied" && e.Seq is { } seq)
+            if (e.Kind is "call" or "call_denied" or "call_failed" && e.Seq is { } seq)
             {
                 map[seq] = e;
             }
         }
 
         return map;
+    }
+
+    private static int CountApprovalPasses(List<LogEntry> entries)
+    {
+        var passCount = entries.Count(static e => e.Kind == "pass");
+        if (passCount > 0)
+        {
+            return passCount;
+        }
+
+        var runs = 0;
+        var inApproveRun = false;
+        foreach (var e in entries)
+        {
+            if (e.Kind == "approve")
+            {
+                if (!inApproveRun)
+                {
+                    runs++;
+                    inApproveRun = true;
+                }
+            }
+            else if (e.Kind is not "standing_approve")
+            {
+                inApproveRun = false;
+            }
+        }
+
+        return runs;
     }
 
     private static List<StandingApproval> ParseStandingApprovals(List<LogEntry> entries)
@@ -781,7 +816,7 @@ public sealed class CodeModeRuntime
         var lastBoundaryIdx = -1;
         for (var i = entries.Count - 1; i >= 0; i--)
         {
-            if (entries[i].Kind is "start" or "approve")
+            if (entries[i].Kind is "start" or "approve" or "pass")
             {
                 lastBoundaryIdx = entries[i].Index;
                 break;
@@ -967,9 +1002,11 @@ public sealed class CodeModeRuntime
                 }
 
                 Replayed++;
-                if (recorded.Kind == "call_denied")
+                if (recorded.Kind is "call_denied" or "call_failed")
                 {
-                    throw new ToolFailureException(recorded.ErrorType ?? "PolicyDenied", recorded.ErrorMessage ?? "Denied during original run.");
+                    var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
+                    var defaultMsg = recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
+                    throw new ToolFailureException(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg);
                 }
 
                 var repRes = recorded.ResultJson ?? "null";
@@ -1029,7 +1066,19 @@ public sealed class CodeModeRuntime
                     var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
-                        throw new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                        var tf = new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                        _reuseDiverged = true;
+                        _log?.Append(new LogEntry
+                        {
+                            Kind = "call_failed",
+                            Seq = seq,
+                            Tool = toolPath,
+                            ArgsJson = canonArgs,
+                            ErrorType = tf.Kind,
+                            ErrorMessage = tf.Message,
+                            Rule = decision.RuleName,
+                        });
+                        throw tf;
                     }
 
                     Reused++;
@@ -1052,16 +1101,49 @@ public sealed class CodeModeRuntime
             var dot = toolPath.IndexOf('.');
             if (dot <= 0 || dot >= toolPath.Length - 1 || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
             {
-                throw new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
+                var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
+                _reuseDiverged = true;
+                ToolCalls++;
+                _log?.Append(new LogEntry
+                {
+                    Kind = "call_failed",
+                    Seq = seq,
+                    Tool = toolPath,
+                    ArgsJson = canonArgs,
+                    ErrorType = tf.Kind,
+                    ErrorMessage = tf.Message,
+                    Rule = decision.RuleName,
+                });
+                throw tf;
             }
 
             // Guest arguments are passed verbatim — host ${ENV} substitution NEVER applies to guest arguments.
-            var rawResult = await CallWithTimeoutAsync(connector, toolPath, toolPath[(dot + 1)..], canonArgs, ct);
-            var safeResult = _rt.ScrubOutput(rawResult, this, toolPath, _opts.EnableSecretFirewall);
-
-            if (safeResult.Length > _opts.MaxValueBytes)
+            string safeResult;
+            try
             {
-                throw new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                var rawResult = await CallWithTimeoutAsync(connector, toolPath, toolPath[(dot + 1)..], canonArgs, ct);
+                safeResult = _rt.ScrubOutput(rawResult, this, toolPath, _opts.EnableSecretFirewall);
+
+                if (safeResult.Length > _opts.MaxValueBytes)
+                {
+                    throw new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                }
+            }
+            catch (ToolFailureException tf)
+            {
+                _reuseDiverged = true;
+                ToolCalls++;
+                _log?.Append(new LogEntry
+                {
+                    Kind = "call_failed",
+                    Seq = seq,
+                    Tool = toolPath,
+                    ArgsJson = canonArgs,
+                    ErrorType = tf.Kind,
+                    ErrorMessage = tf.Message,
+                    Rule = decision.RuleName,
+                });
+                throw;
             }
 
             ToolCalls++;
@@ -1105,11 +1187,14 @@ public sealed class CodeModeRuntime
                             $"Program diverged at seq {seq}: recorded {recorded.Tool}({recorded.ArgsJson}), got {toolPath}({canonArgs}).");
                     }
 
+                    var isFailure = recorded.Kind is "call_denied" or "call_failed";
+                    var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
+                    var defaultMsg = recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
                     slots[i] = new BatchSlot(
                         seq, toolPath, canonArgs, "replay", BatchKind.Replay,
-                        Result: recorded.Kind == "call_denied" ? null : (recorded.ResultJson ?? "null"),
-                        Failure: recorded.Kind == "call_denied"
-                            ? new ToolFailureException(recorded.ErrorType ?? "PolicyDenied", recorded.ErrorMessage ?? "Denied during original run.")
+                        Result: isFailure ? null : (recorded.ResultJson ?? "null"),
+                        Failure: isFailure
+                            ? new ToolFailureException(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg)
                             : null);
                     continue;
                 }
@@ -1160,9 +1245,20 @@ public sealed class CodeModeRuntime
                     var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
+                        var tf = new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                         slots[i] = new BatchSlot(
                             seq, toolPath, canonArgs, decision.RuleName, BatchKind.Reused,
-                            Failure: new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes})."));
+                            Failure: tf,
+                            LogEntryToWrite: new LogEntry
+                            {
+                                Kind = "call_failed",
+                                Seq = seq,
+                                Tool = toolPath,
+                                ArgsJson = canonArgs,
+                                ErrorType = tf.Kind,
+                                ErrorMessage = tf.Message,
+                                Rule = decision.RuleName,
+                            });
                     }
                     else
                     {
@@ -1186,9 +1282,20 @@ public sealed class CodeModeRuntime
                 var dot = toolPath.IndexOf('.');
                 if (dot <= 0 || dot >= toolPath.Length - 1 || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
                 {
+                    var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
                     slots[i] = new BatchSlot(
                         seq, toolPath, canonArgs, decision.RuleName, BatchKind.Live,
-                        Failure: new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'."));
+                        Failure: tf,
+                        LogEntryToWrite: new LogEntry
+                        {
+                            Kind = "call_failed",
+                            Seq = seq,
+                            Tool = toolPath,
+                            ArgsJson = canonArgs,
+                            ErrorType = tf.Kind,
+                            ErrorMessage = tf.Message,
+                            Rule = decision.RuleName,
+                        });
                 }
                 else
                 {
@@ -1235,9 +1342,20 @@ public sealed class CodeModeRuntime
 
                         if (safeResult.Length > _opts.MaxValueBytes)
                         {
+                            var tf = new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                             slots[idx] = slot with
                             {
-                                Failure = new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes})."),
+                                Failure = tf,
+                                LogEntryToWrite = new LogEntry
+                                {
+                                    Kind = "call_failed",
+                                    Seq = slot.Seq,
+                                    Tool = slot.ToolPath,
+                                    ArgsJson = slot.ArgsJson,
+                                    ErrorType = tf.Kind,
+                                    ErrorMessage = tf.Message,
+                                    Rule = slot.Rule,
+                                },
                             };
                             return;
                         }
@@ -1258,7 +1376,21 @@ public sealed class CodeModeRuntime
                     }
                     catch (ToolFailureException tf)
                     {
-                        slots[idx] = slots[idx] with { Failure = tf };
+                        var slot = slots[idx];
+                        slots[idx] = slot with
+                        {
+                            Failure = tf,
+                            LogEntryToWrite = new LogEntry
+                            {
+                                Kind = "call_failed",
+                                Seq = slot.Seq,
+                                Tool = slot.ToolPath,
+                                ArgsJson = slot.ArgsJson,
+                                ErrorType = tf.Kind,
+                                ErrorMessage = tf.Message,
+                                Rule = slot.Rule,
+                            },
+                        };
                     }
                     finally
                     {
@@ -1287,8 +1419,11 @@ public sealed class CodeModeRuntime
                     case BatchKind.Reused:
                         if (slot.LogEntryToWrite is not null)
                         {
-                            Reused++;
-                            ToolResultBytes += slot.Result!.Length;
+                            if (slot.Failure is null)
+                            {
+                                Reused++;
+                                if (slot.Result is not null) ToolResultBytes += slot.Result.Length;
+                            }
                             _log?.Append(slot.LogEntryToWrite);
                         }
                         break;
@@ -1299,7 +1434,7 @@ public sealed class CodeModeRuntime
                         if (slot.LogEntryToWrite is not null)
                         {
                             ToolCalls++;
-                            ToolResultBytes += slot.Result!.Length;
+                            if (slot.Result is not null) ToolResultBytes += slot.Result.Length;
                             _log?.Append(slot.LogEntryToWrite);
                         }
                         break;
@@ -1327,9 +1462,7 @@ public sealed class CodeModeRuntime
             string argsJson,
             CancellationToken ct)
         {
-            var timeoutMs = _opts.ToolTimeoutsMs is { } map && map.TryGetValue(toolPath, out var perTool)
-                ? perTool
-                : _opts.CallTimeoutMs;
+            var timeoutMs = ResolveTimeoutMs(_opts.ToolTimeoutsMs, toolPath, _opts.CallTimeoutMs);
 
             if (timeoutMs <= 0)
             {
@@ -1346,6 +1479,31 @@ public sealed class CodeModeRuntime
             {
                 throw new ToolFailureException("ToolTimeout", $"Tool '{toolPath}' exceeded {timeoutMs} ms per-call timeout.");
             }
+        }
+
+        private static int ResolveTimeoutMs(IReadOnlyDictionary<string, int>? map, string toolPath, int defaultMs)
+        {
+            if (map is null || map.Count == 0)
+                return defaultMs;
+
+            if (map.TryGetValue(toolPath, out var exact))
+                return exact;
+
+            string? bestPattern = null;
+            var bestMs = defaultMs;
+            foreach (var (pattern, ms) in map)
+            {
+                if (PolicyRule.GlobMatch(toolPath, pattern) &&
+                    (bestPattern is null ||
+                     pattern.Length > bestPattern.Length ||
+                     (pattern.Length == bestPattern.Length && string.CompareOrdinal(pattern, bestPattern) < 0)))
+                {
+                    bestPattern = pattern;
+                    bestMs = ms;
+                }
+            }
+
+            return bestMs;
         }
 
         private enum BatchKind { Live, Replay, Reused, Denied }

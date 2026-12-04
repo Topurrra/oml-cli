@@ -16,11 +16,11 @@ namespace OmlCli.CodeHost;
 // step / step_set / state_get requests (one reply each, same id), log frames, and one done frame.
 //
 // Every tool call goes through the runtime's gateway (CallBatchAsync), in order, so OmlCodeMode decides replay, pauses
-// for approval, writes its hash-chained log and runs a batch side by side, one outcome per call. What the runtime does
-// not decide as Python does (argument rules on a path such as args.0, fnmatch classes, observe mode: PyPolicy.cs; steps,
-// state, the catalog) is decided here, before the call reaches it, and the decision travels in the tool path the runtime
-// sees: "oml.gated!ask". The runtime's engine has exactly three rules for that suffix (Host.Engine), so its pause is
-// oml's decision, never its own guess.
+// for approval, writes its hash-chained log, times each call out and runs a batch side by side, one outcome per call.
+// The policy (OmlPolicy: OmlCodeMode's PolicyEngine on the config's rules, with observe mode, the tool's second name and
+// oml's own record of approvals and standing grants), steps, state and the catalog are decided here, before the call
+// reaches the runtime, and the decision travels in the tool path the runtime sees: "oml.gated!ask". The runtime's
+// engine has exactly three rules for that suffix (Host.Engine), so its pause is oml's decision, never its own guess.
 internal sealed class Gateway : ISandboxExecutor
 {
     const int LazyStateThreshold = 8192;
@@ -429,20 +429,16 @@ internal sealed class Gateway : ISandboxExecutor
                 if (i.Rec is null)
                 {
                     JsonObject extra;
-                    // A failure the runtime itself reports (its own limits, a connector it could not reach) is this
-                    // call's error, not the batch's. A connector's own failures come as a value (McpConnector.ErrorKey):
-                    // the runtime records only calls that succeed, and a failure must replay as the same failure.
-                    var value = outcome.Ok ? PyJson.Parse(outcome.ResultJson ?? "null")
-                        : new JsonObject { [McpConnector.ErrorKey] = Failure(outcome.Error) };
-                    if (value is JsonObject o && o.Count == 1 && o[McpConnector.ErrorKey] is JsonObject err)
+                    // A failure (the connector's, or the runtime's per-call time limit) is this call's error, not the
+                    // batch's. The runtime records it as call_failed and replays it on a resumed pass without calling.
+                    if (!outcome.Ok)
                     {
-                        var error = (JsonObject)err.DeepClone();
-                        error.Remove(McpConnector.ErrorKey);
                         extra = Extra(i.Info, ("state", "error"), ("runtime", i.RuntimePath), ("duration_ms", duration));
-                        extra["error"] = WithCallHint(error, i.Path);
+                        extra["error"] = WithCallHint(Failure(outcome.Error, i.RuntimePath!), i.Path);
                     }
                     else
                     {
+                        var value = PyJson.Parse(outcome.ResultJson ?? "null");
                         try
                         {
                             var size = Size(value, $"the result of {i.Path}");
@@ -474,9 +470,25 @@ internal sealed class Gateway : ISandboxExecutor
         return new JsonObject { ["ok"] = true, ["results"] = output };
     }
 
-    static JsonObject Failure(ExecutionError? error)
+    JsonObject Failure(ExecutionError? error, string runtimePath)
     {
-        var e = new JsonObject { ["type"] = error?.Type ?? "ToolError", ["message"] = error?.Message ?? "the call failed" };
+        var type = error?.Type ?? "ToolError";
+        var message = error?.Message ?? "the call failed";
+        // ToolFailureException.Message is "Type: message"; the runtime passes that on as the message.
+        if (message.StartsWith(type + ": ", StringComparison.Ordinal)) message = message[(type.Length + 2)..];
+        if (type == "ToolTimeout")
+        {
+            // The runtime's per-call limit (Host.RunOptions) in the Python host's words (engine.py _timeout_error).
+            var path = runtimePath.Split('!')[0];
+            var ns = path[..Math.Max(0, path.IndexOf('.'))];
+            var timeout = _host.CallTimeout(ns, path);
+            return new JsonObject
+            {
+                ["type"] = type, ["message"] = $"{path} did not answer within {timeout:0.###}s; it may still be running",
+                ["hint"] = $"Give this tool more time: \"call_timeouts\": {{\"{path}\": {Math.Max(60, (int)(timeout * 4))}}} under limits, or call_timeout_s on the {ns} connector. Check the target before you retry: the call may have completed.",
+            };
+        }
+        var e = new JsonObject { ["type"] = type, ["message"] = message };
         if (!string.IsNullOrEmpty(error?.Hint)) e["hint"] = error.Hint;
         return e;
     }

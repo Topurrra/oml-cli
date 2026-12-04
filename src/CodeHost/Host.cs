@@ -17,16 +17,17 @@ namespace OmlCli.CodeHost;
 // codemode/codemode_runtime/sandbox_runner.py and codemode/oml_helpers, unchanged, and Gateway speaks the runner's
 // protocol (OmlCodeMode's own executors speak its NDJSON v1, not 0.5.0's).
 //
-// Kept here, not taken from OmlCodeMode 0add4d1 (each measured or read against it; see feedback.md):
-//   - PyPolicy decides, not PolicyEngine: the engine matches argument rules on top-level keys only (oml's rules name
-//     args.0 and the whole args list), its * stops at a line end, it compares a non-string value as raw text, it has no
-//     [seq] class and no observe mode. On the rules oml writes for commands that are off, it asks where Python denies.
-//   - McpConnector, not McpStdioConnector: that one passes the whole host environment to the server (Python passes a
-//     short list plus the config's), does not answer the server's own requests (ping) and takes them for replies when
-//     the ids meet, returns the raw MCP result, and starts the server when built, not on the first call.
-//   - Timeouts in McpConnector, not CallTimeoutMs/ToolTimeoutsMs, and connector failures as a value (McpConnector.
-//     ErrorKey): the runtime does not record a call that fails, so a resumed execution would make it again.
-//   - The pass number from oml's record: the runtime's PassNumber counts approved calls, not approvals.
+// Taken from OmlCodeMode 42fdf75 (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
+//   - PolicyEngine decides every call (OmlPolicy builds it from the config; PyPolicy is gone).
+//   - The runtime times each call out (ToolTimeoutsMs, resolved per tool by TimeoutLimits) and records a timed-out or
+//     failed call as call_failed, which a resumed pass replays as the same failure without calling again. A
+//     connector's failure is a ToolFailureException; McpConnector's own timer and its failure-as-a-value are gone.
+//
+// Kept here, not taken from it:
+//   - McpConnector, not McpStdioConnector: no input or output schemas from its ListTools (the catalog needs them), no
+//     notifications/cancelled for a timed-out call, it starts the server when built and kills it at once on dispose.
+//   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it now
+//     (one "pass" entry per resume), but a pass killed between the runtime's entry and oml's would leave a gap.
 //
 // Everything else stays on the Python host (oml_code.py): serve, daemon, doctor, config, prompt, instructions, search,
 // describe, init, demo, snippet, agent, bench, prune; run with --interactive, --detach, --check, --reuse or --daemon;
@@ -36,7 +37,7 @@ namespace OmlCli.CodeHost;
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
 internal sealed class Host : IDisposable
 {
-    public const string Version = "OmlCodeMode 0add4d1";
+    public const string Version = "OmlCodeMode 42fdf75";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {
@@ -49,7 +50,7 @@ internal sealed class Host : IDisposable
     public string Codemode { get; }
     public JsonObject Config { get; }
     public JsonObject Limits { get; } = (JsonObject)DefaultLimits.DeepClone();
-    public PyPolicy Policy { get; }
+    public OmlPolicy Policy { get; }
     public Dictionary<string, McpConnector> Connectors { get; } = new(StringComparer.Ordinal);
     public Catalog Catalog { get; }
     public double ApprovalTtl { get; } = 86400;
@@ -80,7 +81,7 @@ internal sealed class Host : IDisposable
                 if (!DefaultLimits.ContainsKey(k) || v is not JsonValue n || !n.TryGetValue<double>(out _)) throw Unsupported();
                 Limits[k] = v.DeepClone();
             }
-        Policy = PyPolicy.From(config["policy"] as JsonObject);
+        Policy = OmlPolicy.From(config["policy"] as JsonObject);
         if (config["approval"] is JsonObject approval)
             foreach (var (k, v) in approval)
                 switch (k)
@@ -107,7 +108,6 @@ internal sealed class Host : IDisposable
         {
             if (spec is not JsonObject s || PyJson.Str(s["type"]) != "mcp-stdio") throw Unsupported();
             var connector = new McpConnector(name, s, Limit("startup_timeout_s"));
-            connector.TimeoutFor = tool => CallTimeout(name, name + "." + tool);
             Connectors[name] = connector;
         }
         if (PyJson.Str(config["agent"]) is { Length: > 0 } agent) Agent = agent;
@@ -123,9 +123,9 @@ internal sealed class Host : IDisposable
     static double? Number(JsonNode? node) => node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
 
-    double CallTimeout(string connector, string path)
+    public double CallTimeout(string connector, string path)
     {
-        foreach (var (pattern, seconds) in _callTimeouts) if (PyPolicy.Glob(path, pattern)) return seconds;
+        foreach (var (pattern, seconds) in _callTimeouts) if (OmlPolicy.Glob(path, pattern)) return seconds;
         var spec = Config["connectors"]?[connector] as JsonObject;
         return spec?["call_timeout_s"] is JsonValue v && v.TryGetValue<double>(out var s) && s > 0 ? s : Limit("call_timeout_s");
     }
@@ -382,8 +382,8 @@ internal sealed class Host : IDisposable
         });
     }
 
-    // No envLookup: 0add4d1 never puts host values into a call's arguments, and oml builds no connector from the runtime's
-    // config. No knownSecrets: McpConnector masks the connectors' secrets as the Python host does ("[redacted]").
+    // No envLookup: the runtime never puts host values into a call's arguments, and oml builds no connector from the
+    // runtime's config. No knownSecrets: McpConnector masks the connectors' secrets as the Python host does ("[redacted]").
     CodeModeRuntime Runtime(Gateway gateway) => new(EngineHome, Engine(), gateway, connectors: Connectors.Values);
 
     // The runtime's own engine sees only the decision oml already made (Gateway.Classify): "!allow" runs, "!ask" pauses
@@ -397,11 +397,36 @@ internal sealed class Host : IDisposable
 
     // Never cut and never rewritten: no result, log or value cap in the runtime (oml's own limits apply in Gateway), no
     // pattern firewall (it would rewrite module data that looks like a card number or a key; oml masks the connectors'
-    // own secrets itself). No CallTimeoutMs or ToolTimeoutsMs: a call the runtime times out is a failure it does not
-    // record, so a resumed execution would start it again; McpConnector times a call out as a recorded ToolTimeout, by
-    // the glob patterns of limits.call_timeouts and the connector's call_timeout_s, and tells the server to stop.
+    // own secrets itself). Each call's time limit is the runtime's, in the Python host's order (TimeoutLimits). The
+    // batch runs at most as many calls at once as the smallest max_concurrency, so no call waits behind the connector's
+    // own gate while its time runs (Python starts a call's clock when the call starts).
     ExecuteOptions RunOptions() => new(AgentName: Agent, MaxCalls: int.MaxValue, MaxResultChars: 0, MaxLogChars: 0,
-        MaxValueBytes: int.MaxValue, MaxParallelCalls: 16, TimeoutMs: 0, EnableSecretFirewall: false);
+        MaxValueBytes: int.MaxValue, MaxParallelCalls: Connectors.Count == 0 ? 16 : Connectors.Values.Min(c => c.MaxConcurrency), TimeoutMs: 0,
+        EnableSecretFirewall: false, ToolTimeoutsMs: new TimeoutLimits(this));
+
+    // ToolTimeoutsMs for the runtime: the runtime asks for the exact tool path first ("kanzo.list_tasks!allow"), and
+    // this answers every path with config.call_timeout: the first matching limits.call_timeouts pattern, else the
+    // connector's call_timeout_s, else limits.call_timeout_s. The runtime's own glob keys take the longest match and have
+    // no connector level, which is not the order Python's config documents.
+    sealed class TimeoutLimits(Host host) : IReadOnlyDictionary<string, int>
+    {
+        public bool TryGetValue(string key, out int value)
+        {
+            var path = key.Split('!')[0];
+            var dot = path.IndexOf('.');
+            var seconds = host.CallTimeout(dot > 0 ? path[..dot] : path, path);
+            value = (int)Math.Clamp(Math.Round(Math.Max(0.1, seconds) * 1000), 1, int.MaxValue);
+            return true;
+        }
+
+        public int this[string key] => TryGetValue(key, out var v) ? v : 0;
+        public int Count => 1; // never empty: the runtime looks up only a map with entries
+        public bool ContainsKey(string key) => true;
+        public IEnumerable<string> Keys => [];
+        public IEnumerable<int> Values => [];
+        public IEnumerator<KeyValuePair<string, int>> GetEnumerator() => Enumerable.Empty<KeyValuePair<string, int>>().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 
     string ReadCode(Options o)
     {

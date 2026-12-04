@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlCodeMode.Connectors;
+using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 
 namespace OmlCli.CodeHost;
@@ -13,17 +14,17 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode 0add4d1's McpStdioConnector multiplexes and drains stderr too, but passes the whole
-// host environment to the server, leaves the server's own requests (ping) unanswered, returns the raw MCP result and
-// starts the server when it is built, so oml keeps this one (Host.cs says more).
+// when marked isError). OmlCodeMode 42fdf75's McpStdioConnector answers the server's own requests and takes a short
+// variable list now, but oml keeps this one: its ListTools has no input or output schemas (describe, search and the
+// call hints need them, and it gives no other way to read tools/list), it does not tell the server a timed-out call is
+// cancelled, it starts the server when built (a program that never calls kanzo would start kanzo) and kills the tree at
+// once on dispose, and it negotiates protocol 2024-11-05.
 //
-// A call never throws for a tool failure: the failure comes back as {"\u0000omlToolError": {type, message, hint}}, a
-// value the runtime records and replays like any other, and the gateway turns it into the ToolError the program sees.
-// The runtime gives each call of a batch its own outcome now, but it records only the calls that succeed: a failure it
-// saw itself would be made again when an approved execution resumes.
+// A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
+// same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when it
+// cancels a call this side tells the server (notifications/cancelled), as Python does.
 internal sealed class McpConnector : IConnector, IDisposable
 {
-    public const string ErrorKey = "\u0000omlToolError";
     public const string Redacted = "[redacted]";
 
     static readonly string[] BaseEnv = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
@@ -56,8 +57,11 @@ internal sealed class McpConnector : IConnector, IDisposable
         _spec = spec;
         _startupS = spec["startup_timeout_s"] is JsonValue s && s.TryGetValue<double>(out var t) ? t : startupS;
         var max = spec["max_concurrency"] is JsonValue m && m.TryGetValue<int>(out var n) && n > 0 ? n : 8;
+        MaxConcurrency = max;
         _gate = new SemaphoreSlim(max, max);
     }
+
+    public int MaxConcurrency { get; }
 
     public IReadOnlyList<string> Secrets => _secrets;
 
@@ -97,8 +101,8 @@ internal sealed class McpConnector : IConnector, IDisposable
             var key = (string)e.Key;
             var upper = key.ToUpperInvariant();
             var wanted = inherit is JsonValue all && all.TryGetValue<bool>(out var everything) && everything
-                || inherit is JsonArray list && list.Any(x => PyJson.Str(x) is { } g && !g.StartsWith('!') && PyPolicy.Glob(upper, g.ToUpperInvariant()));
-            var leftOut = inherit is JsonArray l2 && l2.Any(x => PyJson.Str(x) is { } g && g.StartsWith('!') && PyPolicy.Glob(upper, g[1..].ToUpperInvariant()));
+                || inherit is JsonArray list && list.Any(x => PyJson.Str(x) is { } g && !g.StartsWith('!') && OmlPolicy.Glob(upper, g.ToUpperInvariant()));
+            var leftOut = inherit is JsonArray l2 && l2.Any(x => PyJson.Str(x) is { } g && g.StartsWith('!') && OmlPolicy.Glob(upper, g[1..].ToUpperInvariant()));
             if (leftOut) continue;
             if (BaseEnv.Contains(upper)) start.Environment[key] = (string?)e.Value;
             else if (wanted)
@@ -250,37 +254,29 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     sealed class McpError(string message) : Exception(message);
 
-    // One call's own limit in seconds, by tool name (limits.call_timeouts, the connector's call_timeout_s,
-    // limits.call_timeout_s), never past the program's own deadline.
-    public Func<string, double> TimeoutFor { get; set; } = _ => 300;
-
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
         var tool = toolName.Split('!')[0]; // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
         var original = Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
-        if (await EnsureStartedAsync(ct) is { } why) return Failure("ConnectorUnavailable", $"the {Namespace} server is not available: {why}", "Check the connector's command in the config, or run: oml code doctor.");
-        var timeout = TimeoutFor(tool);
+        if (await EnsureStartedAsync(ct) is { } why) throw Failure("ConnectorUnavailable", $"the {Namespace} server is not available: {why}", "Check the connector's command in the config, or run: oml code doctor.");
         await _gate.WaitAsync(ct);
-        var watch = Stopwatch.StartNew();
         long sentId = 0;
         try
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.1, timeout)));
             JsonObject result;
             try
             {
-                result = await RequestAsync("tools/call", new JsonObject { ["name"] = original, ["arguments"] = PyJson.Parse(argsJson) ?? new JsonObject() }, limit.Token, id => sentId = id);
+                result = await RequestAsync("tools/call", new JsonObject { ["name"] = original, ["arguments"] = PyJson.Parse(argsJson) ?? new JsonObject() }, ct, id => sentId = id);
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (sentId != 0)
             {
+                // The runtime's per-call limit (or the program's end): the server may stop the work.
                 try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/cancelled", ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" } }); }
                 catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
-                return Failure("ToolTimeout", $"{Namespace}.{tool} did not answer within {timeout:0.###}s; it may still be running",
-                    $"Give this tool more time: \"call_timeouts\": {{\"{Namespace}.{tool}\": {Math.Max(60, (int)(timeout * 4))}}} under limits, or call_timeout_s on the {Namespace} connector. Check the target before you retry: the call may have completed.");
+                throw;
             }
-            catch (McpError e) { return Failure("ToolError", Redact(e.Message)); }
-            catch (IOException e) { return Failure("ToolCrashed", Redact(e.Message)); }
+            catch (McpError e) { throw Failure("ToolError", Redact(e.Message)); }
+            catch (IOException e) { throw Failure("ToolCrashed", Redact(e.Message)); }
             return Unwrap(result);
         }
         finally { _gate.Release(); }
@@ -297,7 +293,7 @@ internal sealed class McpConnector : IConnector, IDisposable
         {
             if (texts.Count == 1 && TryJson(texts[0], out var envelope) && envelope is JsonObject e && e.ContainsKey("exit") && e.ContainsKey("output"))
                 return Value(e);
-            return Failure("ToolError", Redact(texts.Count > 0 ? string.Join("\n", texts) : "the tool reported an error"));
+            throw Failure("ToolError", Redact(texts.Count > 0 ? string.Join("\n", texts) : "the tool reported an error"));
         }
         if (result["structuredContent"] is { } structured) return Value(structured);
         var others = content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) != "text").Select(b => (JsonNode?)new JsonObject
@@ -317,12 +313,7 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     string Value(JsonNode? value) => PyJson.Dumps(RedactNode(value?.DeepClone()), compact: true);
 
-    string Failure(string type, string message, string? hint = null)
-    {
-        var error = new JsonObject { ["type"] = type, ["message"] = Redact(message) };
-        if (hint is not null) error["hint"] = hint;
-        return PyJson.Dumps(new JsonObject { [ErrorKey] = error }, compact: true);
-    }
+    ToolFailureException Failure(string type, string message, string? hint = null) => new(type, Redact(message), hint);
 
     public string Redact(string text)
     {

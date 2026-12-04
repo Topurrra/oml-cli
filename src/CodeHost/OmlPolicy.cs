@@ -1,28 +1,21 @@
-using System.Text;
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using OmlCodeMode.Policy;
 
 namespace OmlCli.CodeHost;
 
-// The policy as the Python runtime decides it (codemode_runtime/policy.py): deny, then ask, then allow, then the
-// default; a rule is a glob over "connector.tool" (fnmatchcase: case matters, * crosses dots), or an object that also
-// constrains arguments ({"tool": "oml.gated", "args": {"args.0": "lifetime"}}). OmlCodeMode 0add4d1's PolicyEngine has
-// Python's order and case now, and decides as Python on plain rules, but its argument rules see top-level keys only (not
-// args.0), its * stops at a line end, a non-string value is matched as raw text, and it has no [seq] or observe mode: on
-// oml's rules for commands that are off it asks where Python denies. So oml decides here and hands the runtime the
-// decision itself (see Gateway.Classify): the runtime's own engine then only maps that decision to allow, pause or deny.
-internal sealed class PyPolicy
+// The policy of the config (codemode_runtime/policy.py's format: mode, default, allow, ask, deny; a rule is a glob over
+// "connector.tool" or {"tool": glob, "args": {"args.0": glob}}), decided by OmlCodeMode's PolicyEngine. Since 42fdf75 the
+// engine matches as policy.py does (fnmatchcase with [seq] and [!seq], * across line ends, dotted argument paths with
+// list indices, a non-string value as compact sorted ASCII JSON); tests/CodeHostTests runs policy.py's own decisions
+// against it on every rule shape oml writes. What stays here is what the engine has no notion of: the config's format
+// and its errors, observe mode (the decision is kept, the call runs), the tool's second name (alias), the policy hash
+// the records carry, and which rule of the same action Python names when two match (its first in the list: the engine
+// looks at exact names before globs, so a later exact rule would otherwise be named).
+internal sealed class OmlPolicy
 {
     internal sealed record Rule(string Tool, (string Path, string Glob)[] Args)
     {
-        public bool Matches(IEnumerable<string> names, JsonNode? args)
-        {
-            if (!names.Any(n => Glob(n, Tool))) return false;
-            foreach (var (path, pattern) in Args)
-                if (!PyJson.Lookup(args, path, out var value) || !Glob(ArgText(value), pattern)) return false;
-            return true;
-        }
-
         public string Label => Args.Length == 0 ? Tool : Tool + " " + PyJson.Dumps(ArgsObject(), sortKeys: true);
 
         public JsonObject ArgsObject()
@@ -40,15 +33,42 @@ internal sealed class PyPolicy
         public string Effective => Enforced ? Action : "allow";
     }
 
+    static readonly (string Name, PolicyAction Action)[] Order = [("deny", PolicyAction.Deny), ("ask", PolicyAction.Ask), ("allow", PolicyAction.Allow)];
+
     public string Mode { get; }
     public string Default { get; }
     public Rule[] Allow { get; }
     public Rule[] Ask { get; }
     public Rule[] Deny { get; }
+    readonly PolicyEngine _engine;
+    // Rule "deny#3" is the fourth deny rule: the engine names the rule it matched by this key, never "default".
+    readonly Dictionary<string, (int Action, int Index)> _byKey = new(StringComparer.Ordinal);
+    readonly PolicyEngine[][] _single;
 
-    PyPolicy(string mode, string @default, Rule[] allow, Rule[] ask, Rule[] deny) { Mode = mode; Default = @default; Allow = allow; Ask = ask; Deny = deny; }
+    OmlPolicy(string mode, string @default, Rule[] allow, Rule[] ask, Rule[] deny)
+    {
+        Mode = mode; Default = @default; Allow = allow; Ask = ask; Deny = deny;
+        var lists = new[] { deny, ask, allow };
+        var rules = new List<PolicyRule>();
+        _single = new PolicyEngine[3][];
+        for (var a = 0; a < 3; a++)
+        {
+            _single[a] = new PolicyEngine[lists[a].Length];
+            for (var i = 0; i < lists[a].Length; i++)
+            {
+                var key = Order[a].Name + "#" + i;
+                var r = lists[a][i];
+                var rule = new PolicyRule(r.Tool, Order[a].Action, key, r.Args.Length == 0 ? null : r.Args.ToDictionary(x => x.Path, x => x.Glob, StringComparer.Ordinal));
+                rules.Add(rule);
+                _byKey[key] = (a, i);
+                // One rule alone, for "is an earlier rule of the same action a match too?"; its default is never its action.
+                _single[a][i] = new PolicyEngine([rule], Order[a].Action == PolicyAction.Allow ? PolicyAction.Deny : PolicyAction.Allow);
+            }
+        }
+        _engine = new PolicyEngine(rules, @default switch { "allow" => PolicyAction.Allow, "deny" => PolicyAction.Deny, _ => PolicyAction.Ask });
+    }
 
-    public static PyPolicy From(JsonObject? raw)
+    public static OmlPolicy From(JsonObject? raw)
     {
         raw ??= new JsonObject();
         var unknown = raw.Select(p => p.Key).Where(k => k is not ("mode" or "default" or "allow" or "ask" or "deny")).ToList();
@@ -63,7 +83,7 @@ internal sealed class PyPolicy
             if (raw[key] is not JsonArray arr) throw new HostError("ConfigError", $"policy.{key} must be a list of rules", null, 2);
             return arr.Select(r => ParseRule(r, "policy." + key)).ToArray();
         }
-        return new PyPolicy(mode, def, List("allow"), List("ask"), List("deny"));
+        return new OmlPolicy(mode, def, List("allow"), List("ask"), List("deny"));
     }
 
     static Rule ParseRule(JsonNode? raw, string where)
@@ -89,10 +109,21 @@ internal sealed class PyPolicy
     {
         var enforced = Mode == "enforce";
         var names = alias is null || alias == path ? new[] { path } : new[] { path, alias };
-        foreach (var (action, rules) in new[] { ("deny", Deny), ("ask", Ask), ("allow", Allow) })
-            foreach (var rule in rules)
-                if (rule.Matches(names, args)) return new Decision(action, rule.Label, enforced);
-        return new Decision(Default, "default", enforced);
+        var argsJson = PyJson.Dumps(args, compact: true);
+        (int Action, int Index)? best = null;
+        foreach (var name in names)
+        {
+            var d = _engine.Evaluate(name, null, null, 0, argsJson: argsJson);
+            if (!_byKey.TryGetValue(d.RuleName, out var hit)) continue; // the default
+            if (best is null || hit.Action < best.Value.Action || (hit.Action == best.Value.Action && hit.Index < best.Value.Index)) best = hit;
+        }
+        if (best is not { } found) return new Decision(Default, "default", enforced);
+        var (action, index) = found;
+        // Python names the first rule of that action in the list that matches: look at the ones before the engine's.
+        for (var i = 0; i < index; i++)
+            if (names.Any(n => _single[action][i].Evaluate(n, null, null, 0, argsJson: argsJson).Action == Order[action].Action)) { index = i; break; }
+        var list = action switch { 0 => Deny, 1 => Ask, _ => Allow };
+        return new Decision(Order[action].Name, list[index].Label, enforced);
     }
 
     public bool DependsOnArgs(string path)
@@ -114,49 +145,10 @@ internal sealed class PyPolicy
 
     public string Hash() => PyJson.Sha256Hex(PyJson.Canonical(ToDict()));
 
-    // arg_text(): a string as it is, anything else as compact sorted JSON.
-    static string ArgText(JsonNode? value) => PyJson.IsString(value, out var s) ? s : PyJson.Dumps(value, compact: true, sortKeys: true);
+    static readonly ConcurrentDictionary<string, PolicyRule> Globs = new(StringComparer.Ordinal);
 
-    static readonly Dictionary<string, Regex> Globs = new();
-
-    // fnmatchcase: * any run, ? one character, [seq] and [!seq]; case-sensitive.
-    public static bool Glob(string name, string pattern)
-    {
-        Regex? regex;
-        lock (Globs)
-            if (!Globs.TryGetValue(pattern, out regex))
-                Globs[pattern] = regex = new Regex(Translate(pattern), RegexOptions.CultureInvariant | RegexOptions.Singleline);
-        return regex.IsMatch(name);
-    }
-
-    static string Translate(string pattern)
-    {
-        var sb = new StringBuilder("\\A(?:");
-        for (var i = 0; i < pattern.Length; i++)
-        {
-            var c = pattern[i];
-            if (c == '*') sb.Append(".*");
-            else if (c == '?') sb.Append('.');
-            else if (c == '[')
-            {
-                var j = i + 1;
-                if (j < pattern.Length && pattern[j] == '!') j++;
-                if (j < pattern.Length && pattern[j] == ']') j++;
-                while (j < pattern.Length && pattern[j] != ']') j++;
-                if (j >= pattern.Length) sb.Append("\\[");
-                else
-                {
-                    var stuff = pattern[(i + 1)..j].Replace("\\", "\\\\");
-                    i = j;
-                    if (stuff.StartsWith('!')) stuff = "^" + stuff[1..];
-                    else if (stuff.StartsWith('^')) stuff = "\\" + stuff;
-                    sb.Append('[').Append(stuff).Append(']');
-                }
-            }
-            else sb.Append(Regex.Escape(c.ToString()));
-        }
-        return sb.Append(")\\z").ToString();
-    }
+    // fnmatchcase as the engine matches it (* any run, ? one character, [seq] and [!seq]; case matters).
+    public static bool Glob(string name, string pattern) => Globs.GetOrAdd(pattern, p => new PolicyRule(p, PolicyAction.Allow)).Matches(name);
 }
 
 // An error the host reports as {"status": "error", "error": {type, message, hint}} with an exit code.

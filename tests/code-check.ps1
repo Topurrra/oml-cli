@@ -193,6 +193,41 @@ before
   $r = Invoke-Code @('reject', $r.Json.executionId, '--json')
   Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'rejected') "reject on the C# host: $($r.Out)"
 
+  # 6a2. A call the runtime times out (limits.call_timeouts) and a call that fails are recorded (the runtime's
+  #      call_failed): approved, the resumed pass replays both as the same failures and never calls them again. A slow
+  #      MCP server (tests/code/slow_mcp.py) writes a line per call it gets. code.requireTerminal is off in this
+  #      folder's profile for the approval only (on again after).
+  $slowLog = Join-Path $work 'slow-calls.log'
+  @{ connectors = @{ slow = @{ type = 'mcp-stdio'; command = @($python, (Join-Path $PSScriptRoot 'code\slow_mcp.py'), $slowLog) } }
+     policy = @{ allow = @('slow.sleep', 'slow.fail'); ask = @('slow.mark') }; limits = @{ call_timeouts = @{ 'slow.sleep' = 0.5 } }
+     approval = @{ require_terminal = $false } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
+  Push-Location $work
+  try { & $Oml config set code.requireTerminal off *> $null } finally { Pop-Location }
+  try {
+    $r = Invoke-Code @('run', '--json', '-') "r = call('slow.sleep', {'s': 3}, on_error='return')`nf = call('slow.fail', {}, on_error='return')`nm = call('slow.mark', {})`nreturn {'sleep': str(r), 'fail': str(f), 'mark': m}"
+    Assert ($r.Exit -eq 3 -and $r.Json.pending[0].tool -eq 'slow.mark' -and ((Get-Content -LiteralPath $slowLog) -join ',') -eq 'sleep,fail') "timeout then pause: exit $($r.Exit) $($r.Out)"
+    $id = $r.Json.executionId
+    $a = Invoke-Code @('approve', $id, '--json')
+    $kinds = @(Get-Content (Join-Path $work ".oml/codemode/host/executions/$id.jsonl") | ForEach-Object { ($_ | ConvertFrom-Json).kind })
+    Assert ($a.Exit -eq 0 -and $a.Json.result.sleep -eq 'ToolTimeout: slow.sleep did not answer within 0.5s; it may still be running' -and $a.Json.result.fail -eq 'ToolError: it failed' -and $a.Json.result.mark -eq 'marked' -and $a.Json.stats.replayed -eq 2) "approve after a timeout: exit $($a.Exit) $($a.Out) $($a.Err)"
+    Assert (((Get-Content -LiteralPath $slowLog) -join ',') -eq 'sleep,fail,mark' -and @($kinds | Where-Object { $_ -eq 'call_failed' }).Count -eq 2) "a timed-out or failed call ran again on resume: $((Get-Content -LiteralPath $slowLog) -join ',') log $($kinds -join ',')"
+  } finally {
+    Push-Location $work
+    try { & $Oml config set code.requireTerminal on *> $null } finally { Pop-Location }
+    Set-Content -LiteralPath $own -Value '{}' -Encoding utf8NoBOM
+  }
+
+  # 6a3. The policy table: oml code's policy (OmlPolicy on the vendored PolicyEngine) decides every case of
+  #      tests/code/policy-cases.py as the Python runtime's policy.py does: action, rule and observe mode.
+  $cases = Join-Path $work 'policy-cases.json'
+  & $python (Join-Path $PSScriptRoot 'code\policy-cases.py') (Join-Path $repo 'codemode') $cases | Out-Null
+  Assert ($LASTEXITCODE -eq 0) 'policy-cases.py failed'
+  & 'C:\Program Files\dotnet\dotnet.exe' build -c Release -v q -nologo (Join-Path $PSScriptRoot 'CodeHostTests\CodeHostTests.csproj') | Out-Null
+  Assert ($LASTEXITCODE -eq 0) 'CodeHostTests build failed'
+  $table = & (Join-Path $PSScriptRoot 'CodeHostTests\bin\Release\net10.0\CodeHostTests.exe') $cases | Out-String
+  Assert ($LASTEXITCODE -eq 0) "policy table: $table"
+  Write-Host ('ok   code: ' + ($table -split "`n")[0].Trim())
+
   # 6b. code.daemon is off by default (2.4.0): the runs above started no daemon. Turned on, oml code run goes through
   #     the project's daemon in .oml/codemode, and the next run is answered by it (its pass runs in the daemon's process).
   #     (oml config set writes a project profile here; it stays with code.daemon on for the config-change check below.)
@@ -217,6 +252,9 @@ before
   Assert ($setExit -eq 0) "config set code.daemon off: $set"
   $r = Invoke-Code @('run', '--json', '--daemon', '3')
   Assert ($r.Exit -eq 0 -and $r.Json.result -eq 3 -and $r.Err -match 'code\.daemon is off') "run --daemon with code.daemon off: exit $($r.Exit) $($r.Out) $($r.Err)"
+  # The daemon is told to stop; its process may take a moment to end (a run once saw it still there right after).
+  $until = (Get-Date).AddSeconds(5)
+  while ((Get-Process -Id $daemonPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
   Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) -and -not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) 'code.daemon off left the daemon running'
   $r = Invoke-Code @('daemon', 'start', '--json')
   Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'UsageError' -and $r.Json.error.message -match 'code\.daemon is off') "daemon start with code.daemon off: exit $($r.Exit) $($r.Out)"
@@ -392,7 +430,7 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments, a timed-out and a failed call replayed on approve, never run again), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython

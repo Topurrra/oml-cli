@@ -55,6 +55,11 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         _stderrTask = Task.Run(DrainStderrLoopAsync);
     }
 
+    public static readonly string[] DefaultSafeInheritEnv =
+    [
+        "PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL"
+    ];
+
     public static async Task<McpStdioConnector> StartAsync(
         string ns,
         string executable,
@@ -63,7 +68,8 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         IReadOnlyDictionary<string, string>? env = null,
         Func<string, string?>? envLookup = null,
         bool throwOnIsError = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IEnumerable<string>? inheritEnv = null)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -85,6 +91,25 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         if (!string.IsNullOrWhiteSpace(workingDir))
         {
             psi.WorkingDirectory = workingDir;
+        }
+
+        if (inheritEnv is not null)
+        {
+            var allowNames = new HashSet<string>(inheritEnv, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var preserved = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var entry in psi.Environment)
+            {
+                if (entry.Value is string val && allowNames.Contains(entry.Key))
+                {
+                    preserved[entry.Key] = val;
+                }
+            }
+
+            psi.Environment.Clear();
+            foreach (var (k, v) in preserved)
+            {
+                psi.Environment[k] = v;
+            }
         }
 
         if (env is not null)
@@ -224,7 +249,25 @@ public sealed class McpStdioConnector : IConnector, IDisposable
                 try
                 {
                     using var doc = JsonDocument.Parse(line);
-                    if (doc.RootElement.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.Number)
+                    var root = doc.RootElement;
+
+                    if (root.TryGetProperty("method", out var methodProp) && methodProp.ValueKind == JsonValueKind.String)
+                    {
+                        var method = methodProp.GetString();
+                        if (root.TryGetProperty("id", out var reqIdProp) &&
+                            reqIdProp.ValueKind is JsonValueKind.Number or JsonValueKind.String)
+                        {
+                            var rawId = reqIdProp.GetRawText();
+                            var replyPayload = method == "ping"
+                                ? $"{{\"jsonrpc\":\"2.0\",\"id\":{rawId},\"result\":{{}}}}"
+                                : $"{{\"jsonrpc\":\"2.0\",\"id\":{rawId},\"error\":{{\"code\":-32601,\"message\":\"Method not supported\"}}}}";
+                            _ = SendServerReplyAsync(replyPayload);
+                        }
+
+                        continue;
+                    }
+
+                    if (root.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.Number)
                     {
                         var id = idProp.GetInt32();
                         if (_pending.TryRemove(id, out var tcs))
@@ -250,6 +293,18 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
 
         FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio server '{Namespace}' closed stdout unexpectedly."));
+    }
+
+    private async Task SendServerReplyAsync(string payload)
+    {
+        try
+        {
+            await SendNotificationAsync(payload, _disposeCts.Token);
+        }
+        catch
+        {
+            // Ignore shutdown / pipe write errors on unsolicited server request replies
+        }
     }
 
     private async Task DrainStderrLoopAsync()

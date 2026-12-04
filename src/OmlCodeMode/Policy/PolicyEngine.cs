@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using OmlCodeMode.Models;
 
@@ -16,17 +19,84 @@ public sealed record PolicyRule(
     string Name = "",
     Dictionary<string, string>? ArgPatterns = null)
 {
-    private readonly Regex _glob = CompileGlob(Pattern);
+    private readonly Regex _glob = CompileFnmatch(Pattern);
 
     public bool Matches(string toolPath) => _glob.IsMatch(toolPath);
 
     internal static bool GlobMatch(string input, string pattern) =>
-        CompileGlob(pattern).IsMatch(input);
+        CompileFnmatch(pattern).IsMatch(input);
 
-    private static Regex CompileGlob(string pattern)
+    internal static Regex CompileFnmatch(string pattern)
     {
-        var escaped = "^" + Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-        return new Regex(escaped, RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        var sb = new StringBuilder(pattern.Length * 2 + 4);
+        sb.Append(@"\A");
+        var i = 0;
+        var n = pattern.Length;
+        while (i < n)
+        {
+            var c = pattern[i++];
+            if (c == '*')
+            {
+                sb.Append(".*");
+            }
+            else if (c == '?')
+            {
+                sb.Append('.');
+            }
+            else if (c == '[')
+            {
+                var j = i;
+                if (j < n && pattern[j] == '!') j++;
+                if (j < n && pattern[j] == ']') j++;
+                while (j < n && pattern[j] != ']') j++;
+                if (j >= n)
+                {
+                    sb.Append(@"\[");
+                }
+                else
+                {
+                    var stuff = pattern[i..j];
+                    i = j + 1;
+                    sb.Append('[');
+                    var idx = 0;
+                    if (stuff.Length > 0 && stuff[0] == '!')
+                    {
+                        sb.Append('^');
+                        idx = 1;
+                    }
+                    else if (stuff.Length > 0 && stuff[0] == '^')
+                    {
+                        sb.Append(@"\^");
+                        idx = 1;
+                    }
+
+                    if (idx < stuff.Length && stuff[idx] == ']')
+                    {
+                        sb.Append(@"\]");
+                        idx++;
+                    }
+
+                    for (; idx < stuff.Length; idx++)
+                    {
+                        var sc = stuff[idx];
+                        if (sc is '\\' or '[' or ']')
+                        {
+                            sb.Append('\\');
+                        }
+                        sb.Append(sc);
+                    }
+
+                    sb.Append(']');
+                }
+            }
+            else
+            {
+                sb.Append(Regex.Escape(c.ToString()));
+            }
+        }
+
+        sb.Append(@"\z");
+        return new Regex(sb.ToString(), RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     }
 }
 
@@ -164,8 +234,7 @@ public sealed class PolicyEngine
                 var map = new Dictionary<string, Regex>(rule.ArgPatterns.Count, StringComparer.Ordinal);
                 foreach (var (k, v) in rule.ArgPatterns)
                 {
-                    var escaped = "^" + Regex.Escape(v).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-                    map[k] = new Regex(escaped, RegexOptions.CultureInvariant | RegexOptions.Compiled);
+                    map[k] = PolicyRule.CompileFnmatch(v);
                 }
                 _argRules.Add((rule, map));
                 return;
@@ -174,15 +243,16 @@ public sealed class PolicyEngine
             var pat = rule.Pattern;
             var star = pat.IndexOf('*');
             var q = pat.IndexOf('?');
+            var bracket = pat.IndexOf('[');
 
-            if (star < 0 && q < 0)
+            if (star < 0 && q < 0 && bracket < 0)
             {
                 _exact.TryAdd(pat, name);
                 return;
             }
 
             // Fast trailing wildcard prefix (e.g. "demo.drop_*", "ns.*", "*")
-            if (q < 0 && star == pat.Length - 1)
+            if (q < 0 && bracket < 0 && star == pat.Length - 1)
             {
                 var prefix = pat[..star];
                 var dot = prefix.IndexOf('.');
@@ -266,18 +336,14 @@ public sealed class PolicyEngine
         {
             try
             {
-                using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
                 var root = doc.RootElement;
-                if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
-                    return false;
 
-                foreach (var (key, rx) in argRegexes)
+                foreach (var (path, rx) in argRegexes)
                 {
-                    if (!root.TryGetProperty(key, out var val))
+                    if (!TryLookupDotted(root, path, out var val))
                         return false;
-                    var str = val.ValueKind == System.Text.Json.JsonValueKind.String
-                        ? val.GetString() ?? ""
-                        : val.GetRawText();
+                    var str = FormatArgText(val);
                     if (!rx.IsMatch(str))
                         return false;
                 }
@@ -288,6 +354,134 @@ public sealed class PolicyEngine
             {
                 return false;
             }
+        }
+
+        private static bool TryLookupDotted(JsonElement root, string dotted, out JsonElement value)
+        {
+            var node = root;
+            foreach (var part in dotted.Split('.'))
+            {
+                if (node.ValueKind == JsonValueKind.Object)
+                {
+                    if (!node.TryGetProperty(part, out node))
+                    {
+                        value = default;
+                        return false;
+                    }
+                }
+                else if (node.ValueKind == JsonValueKind.Array)
+                {
+                    if (!int.TryParse(part, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var idx))
+                    {
+                        value = default;
+                        return false;
+                    }
+
+                    var len = node.GetArrayLength();
+                    if (idx < 0) idx += len;
+                    if (idx < 0 || idx >= len)
+                    {
+                        value = default;
+                        return false;
+                    }
+
+                    node = node[idx];
+                }
+                else
+                {
+                    value = default;
+                    return false;
+                }
+            }
+
+            value = node;
+            return true;
+        }
+
+        private static string FormatArgText(JsonElement val)
+        {
+            if (val.ValueKind == JsonValueKind.String)
+                return val.GetString() ?? "";
+
+            var sb = new StringBuilder();
+            WriteCanonicalElement(sb, val);
+            return sb.ToString();
+        }
+
+        private static void WriteCanonicalElement(StringBuilder sb, JsonElement el)
+        {
+            switch (el.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    sb.Append('{');
+                    var props = el.EnumerateObject()
+                        .OrderBy(static p => p.Name, StringComparer.Ordinal)
+                        .ToList();
+                    for (var i = 0; i < props.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        WriteAsciiEscapedString(sb, props[i].Name);
+                        sb.Append(':');
+                        WriteCanonicalElement(sb, props[i].Value);
+                    }
+                    sb.Append('}');
+                    break;
+                case JsonValueKind.Array:
+                    sb.Append('[');
+                    var first = true;
+                    foreach (var item in el.EnumerateArray())
+                    {
+                        if (!first) sb.Append(',');
+                        first = false;
+                        WriteCanonicalElement(sb, item);
+                    }
+                    sb.Append(']');
+                    break;
+                case JsonValueKind.String:
+                    WriteAsciiEscapedString(sb, el.GetString() ?? "");
+                    break;
+                case JsonValueKind.True:
+                    sb.Append("true");
+                    break;
+                case JsonValueKind.False:
+                    sb.Append("false");
+                    break;
+                case JsonValueKind.Null:
+                    sb.Append("null");
+                    break;
+                default:
+                    sb.Append(el.GetRawText());
+                    break;
+            }
+        }
+
+        private static void WriteAsciiEscapedString(StringBuilder sb, string s)
+        {
+            sb.Append('"');
+            foreach (var ch in s)
+            {
+                switch (ch)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append(@"\\"); break;
+                    case '\b': sb.Append(@"\b"); break;
+                    case '\f': sb.Append(@"\f"); break;
+                    case '\n': sb.Append(@"\n"); break;
+                    case '\r': sb.Append(@"\r"); break;
+                    case '\t': sb.Append(@"\t"); break;
+                    default:
+                        if (ch < 0x20 || ch >= 0x80)
+                        {
+                            sb.Append(@"\u").Append(((int)ch).ToString("x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            sb.Append(ch);
+                        }
+                        break;
+                }
+            }
+            sb.Append('"');
         }
     }
 }

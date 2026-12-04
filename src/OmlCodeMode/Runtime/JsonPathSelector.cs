@@ -241,7 +241,7 @@ public static class JsonPathSelector
         writer.WriteStartArray();
         foreach (var e in entries)
         {
-            if (e.Kind is not ("call" or "call_denied"))
+            if (e.Kind is not ("call" or "call_denied" or "call_failed"))
                 continue;
             writer.WriteStartObject();
             if (e.Seq is { } s)
