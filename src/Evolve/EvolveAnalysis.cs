@@ -40,7 +40,7 @@ sealed class EvolveAnalysis
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.First().Query!, g.ToList())).ToList();
         if (MemStore.Open(folder) is { } store)
         {
-            a.Store = store.LogPath;
+            a.Store = store.WalPath;
             a.Live = store.Load(useIndex: false).LiveNow();
             // A trap record that agents keep hitting after it was written: recall shows it, yet it does not stop them.
             foreach (var trap in a.Live.Where(r => r.Kind == "trap"))

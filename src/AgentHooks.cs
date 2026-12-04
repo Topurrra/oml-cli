@@ -169,7 +169,7 @@ static class AgentHooks
     // and only when it is likely worth it, so it never costs a turn on a session that only read or answered. It speaks
     // only when all of these hold:
     //   - OML_MEMORY_REMINDER is not 0, and the agent is not already continuing because of a stop hook (stop_hook_active);
-    //   - the project folder (cwd) has a memory store (.oml/memory/memory.log);
+    //   - the project folder (cwd) has a memory store (.oml/memory/memory.wal, or memory.log of 2.2.2 and earlier);
     //   - since the session started (its transcript file's creation time; else the last 2 hours) the usage log shows a
     //     command that changed something or tested the app (ChangeCommands) and no memory add or retract.
     // The reason says that finishing without a record is fine when nothing is worth keeping, so it never forces filler.
@@ -227,7 +227,7 @@ static class AgentHooks
         var cwd = Str(o, "cwd") ?? Environment.CurrentDirectory;
         var config = ProjectConfig.ConcernOf([], cwd);
         if (!config.AllOn("memory.reminder") || !config.AllOn("memory.write")) return null;
-        if (!File.Exists(MemStore.LogPathOf(cwd))) return null;
+        if (!MemStore.Exists(cwd)) return null;
         var log = UsageLog.FilePath;
         if (log is null || !File.Exists(log)) return null;
         var start = now.AddHours(-2);

@@ -233,6 +233,7 @@ test: test, testing, tests
 text: text, texts
 them: theme, themes
 timer: timer, timers
+token: token, tokens
 tool: tool, tools
 total: total, totals
 translat: translate, translated

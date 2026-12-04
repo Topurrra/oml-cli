@@ -213,7 +213,7 @@ The default load (`SKILL.md` and `rules.md`) is about 3.3k tokens. Optional: a s
 
 | Command | What it does |
 |---|---|
-| `memory` | Project memory: decisions, answers, traps, one fact per record in `.oml/memory/memory.log`, with a hash chain. Agents recall the best 3 records in their first read. Secrets are refused. `memory handoff` briefs the next agent; `memory dream` tidies at the end of the day. |
+| `memory` | Project memory: decisions, answers, traps, one fact per record in `.oml/memory/memory.wal` (a `memory.log` of 2.2.2 is read in once), with a hash chain. Agents recall the best 3 records in their first read. Secrets are refused. `memory handoff` briefs the next agent; `memory pack` packs the best records into a token budget (lossy, and it says what it leaves out); `memory dream` tidies at the end of the day. |
 | `learn` | Where agents fail and retry, from the local usage log. `learn propose` turns it into trap records and draft company skills; a person accepts each, and can undo it. |
 | `learn usage` | Per command: count, failures, median time. The log stays on your machine; `OML_LOG=0` turns it off. |
 

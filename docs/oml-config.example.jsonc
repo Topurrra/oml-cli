@@ -175,9 +175,9 @@
   },
 
   "memory": {
-    // Agents recall project memory at the start of a task.
+    // Agents recall project memory at the start of a task. Off: oml memory recall, pack, graph, handoff and traps are refused, however they are called (oml mcp, oml code, oml batch, hooks); list, show, history and doctor still work for people.
     "recall": true,
-    // Agents save what they learned at the end of a task.
+    // Agents save what they learned at the end of a task. Off: oml memory add, retract and dream --import are refused, however they are called (oml mcp, oml code, oml learn accept); the end-of-turn reminder stays quiet.
     "write": true,
     // The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn).
     "reminder": true

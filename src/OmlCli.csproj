@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
@@ -22,6 +22,9 @@
     <!-- The search engine (the user's OmlSearch, vendored: OmlSearch\VENDORED.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
     <ProjectReference Include="OmlSearch\OmlSearch.csproj" />
     <ProjectReference Include="OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
+    <!-- The memory engine (the user's OmlMemory, vendored: OmlMemory\VENDORED.md): WAL store, persistent search index, entity graph, pack. The launcher only; Core keeps MemorySecrets.cs. -->
+    <ProjectReference Include="OmlMemory\OmlMemory.csproj" />
+    <ProjectReference Include="OmlMemory.Adapters.OutSystems\OmlMemory.Adapters.OutSystems.csproj" />
     <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
          to studio\ next to oml.exe (StudioAddinFiles below), where `oml studio start` takes them from. -->
     <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />

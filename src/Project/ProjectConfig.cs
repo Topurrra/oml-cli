@@ -84,8 +84,8 @@ static class ProjectConfig
         new("code.maxValueBytes", "number", "67108864", null, "oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it.", Max: 1_073_741_824, Min: 1_048_576),
         new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten)."),
         new("code.daemon", "bool", "false", null, "On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps the oml server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses."),
-        new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task."),
-        new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
+        new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task. Off: oml memory recall, pack, graph, handoff and traps are refused, however they are called (oml mcp, oml code, oml batch, hooks); list, show, history and doctor still work for people."),
+        new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task. Off: oml memory add, retract and dream --import are refused, however they are called (oml mcp, oml code, oml learn accept); the end-of-turn reminder stays quiet."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
         new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected."),
         new("search.semantic", "choice", "gated", ["off", "gated", "on"], "Search also by meaning (hybrid search) with the Model2Vec model that ships next to oml.exe (models/potion-base-8M.omlv, 8 MB, offline, no network): oml doc --search (also --in and --library) and oml spec --search; oml find --text always ranks by words (the model made it about 70% slower). off: the model is never loaded by any route and searches rank by words only. on: every search ranks by words and meaning. gated: a search ranks by words and only a weak result is searched again by words and meaning, which is then the answer (the model is opened on the first weak result). A missing or broken model file also means words only, with one note."),
@@ -521,6 +521,15 @@ static class ProjectConfig
         if (name == "watch") return ("commands.studio", "oml watch");   // downloads through oml studio, as studio pull does
         // docs.library is not a command but a switch with the same rule (a setting turned off never runs, by any route): the library search.
         if (name == "doc" && args.Contains("--library") && args.Contains("--search")) return ("docs.library", "oml doc --search --library");
+        // memory.recall and memory.write: the same. Recall is every command that gives records back to an agent as context (recall,
+        // pack, graph, handoff, traps); write is every one that saves what was learned (add, retract, dream --import). list, show,
+        // history and doctor are for people to look at the store, and init, dream --prepare and --status write no record: not guarded.
+        if (name == "memory" && args.Length > 1)
+        {
+            var sub = args[1];
+            if (sub is "recall" or "pack" or "graph" or "handoff" or "traps") return ("memory.recall", "oml memory " + sub);
+            if (sub is "add" or "retract" || sub == "dream" && args.Contains("--import")) return ("memory.write", sub == "dream" ? "oml memory dream --import" : "oml memory " + sub);
+        }
         var command = Commands.FirstOrDefault(c => c.Command == "oml " + name);
         return command.Key is null ? null : command;
     }
@@ -546,6 +555,10 @@ static class ProjectConfig
         if (gate.Key == "docs.library")
             return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run: the downloaded OutSystems docs are not searched.", gate.Key,
                 "Search oml's own docs without --library (oml doc --search \"<words>\"), or ask the user. Only the user turns it on (oml config set docs.library on); an agent must not change this setting.");
+        if (gate.Key is "memory.recall" or "memory.write")
+            return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run: " + (gate.Key == "memory.recall" ? "project memory is not recalled." : "nothing is saved to project memory."), gate.Key,
+                (gate.Key == "memory.recall" ? "Work without the project memory, or ask the user. " : "Do not save records; tell the user what you would have kept. ")
+                + $"Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting."); 
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
             (instead is null ? "" : $"The same through oml studio inside Service Studio (Service Studio's own sign-in, no server login): {instead}. ")
             + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");

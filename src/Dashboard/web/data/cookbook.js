@@ -195,6 +195,8 @@ export const cookbook = [
     ['oml memory retract 12 --why "The timer was removed"', 'Mark a record as no longer true. The record stays in the file.'],
     ['oml memory doctor --module C:\\Work\\Orders.oml', 'Check the hash chain (finds edits made outside oml) and that the named elements still exist in the module.'],
     ['oml memory handoff --module Orders', 'Print a short brief for the next agent: the task, staged files and open questions.'],
+    ['oml memory pack "why is Orders_CS not public" --module Orders --budget 200', 'The best records packed into a token budget for a small context. Lossy: filler words, near-duplicates, reasons and records that do not fit are left out, and the output says so. Read only.'],
+    ['oml memory graph Orders_CS', 'The elements, modules and records that share records with an entity, 2 hops by default (--depth 1-3). Read only.'],
     ['oml memory traps --command "oml describe Orders.oml OrderDetail"', 'List the trap records this command may run into, by element names and words. Read only; it never blocks.'],
     ['oml memory dream --prepare', 'End of the day: write a packet (new records, missing elements, repeated failures, duplicates and contradictions) and instructions for the agent to tidy the memory.'],
     ['oml memory dream --import C:\\Work\\.oml\\dream\\ops.json', 'Apply the add and retract operations of the agent after checks; rejected ones are listed with the reason. Records the dream.'],

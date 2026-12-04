@@ -39,6 +39,7 @@
     { "id": "src-crash", "paths": ["src/CrashGuard.cs", "src/Core/CrashTest.cs"], "units": ["crash-check", "selftest"] },
     { "id": "src-doc", "paths": ["src/DocCommand.cs", "src/DocRead.cs", "src/DocSearch.cs", "src/Search*.cs", "src/SemanticModel.cs", "src/WarningTable.cs"], "sets": ["docs"], "units": ["library-check", "evolve-check"] },
     { "id": "src-omlsearch", "paths": ["src/OmlSearch/**", "src/OmlSearch.Adapters.OutSystems/**"], "units": ["search-check", "library-check", "doc-read-check", "memory-check", "evolve-check", "selftest"], "why": "the vendored search engine (index, query, semantic, storage) and its OutSystems domain pack" },
+    { "id": "src-omlmemory", "paths": ["src/OmlMemory/**", "src/OmlMemory.Adapters.OutSystems/**"], "units": ["memory-check", "evolve-check", "hooks-check", "code-check", "prompts-check", "selftest"], "why": "the vendored memory engine (WAL store, snapshot, search sync, graph, import) and its OutSystems adapter" },
     { "id": "src-omldoc", "paths": ["src/OmlDoc/**"], "units": ["doc-read-check", "parsers-check", "search-check", "library-check", "selftest"] },
     { "id": "src-doctor", "paths": ["src/Doctor.cs"], "units": ["doctor-check", "selftest"] },
     { "id": "src-library", "paths": ["src/Library.cs", "src/LibraryIndex.cs"], "units": ["library-check", "search-check"] },

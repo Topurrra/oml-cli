@@ -2,12 +2,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlMemory.Models;
+using OmlMemory.Storage;
 
 namespace OmlCli;
 
 // `oml memory bench <new folder> --records N [--runs R]`: a maintainer tool, not part of the user commands. It writes a
 // synthetic store of N records (a fixed seed, so the same file every time) into a folder that has no store yet, then times
-// recall in three ways: without the index cache, with a rebuild of it, and with it. tests/memory-check.ps1 runs it at
+// recall in two ways: with the engine's search index rebuilt from the file (its folder deleted first), and with it kept. tests/memory-check.ps1 runs it at
 // 1k, 10k and 100k records. It never touches a real project: the folder must be new, and it is the caller's.
 static class MemoryBench
 {
@@ -48,14 +50,14 @@ static class MemoryBench
         // "all" asks the whole store (the worst case); "module" asks for one module of 30 (the usual case: agents pass --module).
         var modes = new Dictionary<string, object>();
         foreach (var scope in new[] { "all", "module" })
-            foreach (var mode in new[] { "noIndex", "rebuild", "cached" })
+            foreach (var mode in new[] { "rebuild", "cached" })
             {
-                if (mode == "cached") store.Load(useIndex: true); // make sure an index exists to hit
+                if (mode == "cached") Time(folder, null);   // make sure the index is there to hit
                 var samples = new List<double[]>();
                 for (var run = 0; run < runs; run++)
                 {
-                    if (mode == "rebuild") File.Delete(store.IndexPath);
-                    samples.Add(Time(store, useIndex: mode != "noIndex", scope == "all" ? null : Modules[run % 3]));
+                    if (mode == "rebuild" && Directory.Exists(store.IndexPath)) Directory.Delete(store.IndexPath, recursive: true);
+                    samples.Add(Time(folder, scope == "all" ? null : Modules[run % 3]));
                 }
                 double Median(int k) { var v = samples.Select(s => s[k]).Order().ToArray(); return Math.Round(v[v.Length / 2], 1); }
                 modes[scope + "." + mode] = new { loadMs = Median(0), indexMs = Median(1), searchMs = Median(2), totalMs = Median(3) };
@@ -63,24 +65,26 @@ static class MemoryBench
         var state = store.Load(useIndex: true);
         TerminalOutput.PrintObject(new
         {
-            records, live = state.LiveNow().Count, logBytes = store.Length, indexBytes = File.Exists(store.IndexPath) ? new FileInfo(store.IndexPath).Length : 0L,
+            records, live = state.LiveNow().Count, logBytes = store.Length,
+            indexBytes = Directory.Exists(store.IndexPath) ? new DirectoryInfo(store.IndexPath).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0L,
             runs, queries = Queries.Length, modes,
         });
         return 0;
     }
 
-    // One recall of every query: load the live set, build the search index, search. Times in ms: load, index, search, total.
-    static double[] Time(MemStore store, bool useIndex, string? module)
+    // One recall of every query, as one process does it: read the file (the live set), open the engine (its index is brought up to
+    // date, or built when its folder is gone), search. Times in ms: load, index, search, total.
+    static double[] Time(string folder, string? module)
     {
+        using var store = MemStore.Open(folder)!;
         var watch = Stopwatch.StartNew();
-        var state = store.Load(useIndex);
+        var state = store.Load(useIndex: true);
         var load = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
-        var pool = MemoryCommand.Filtered(state.LiveNow(), module, null);
-        using var index = OmlSearch.Index.SegmentSearchIndex.Build(SearchDoc.All(MemoryCommand.Docs(pool)), MemoryCommand.RecallOptions);
+        _ = store.Use(e => e.LiveCount);
         var build = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
-        foreach (var q in Queries) index.Ask(q, 3);
+        foreach (var q in Queries) store.Use(e => e.Recall(q, module, null, 3));
         var search = watch.Elapsed.TotalMilliseconds;
         return [load, build, search, load + build + search];
     }
@@ -89,26 +93,26 @@ static class MemoryBench
     {
         var rnd = new Random(42);
         var replaced = new HashSet<int>();
-        var previous = MemoryFormat.NoHash;
         var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        using var f = new FileStream(store.LogPath, FileMode.Open, FileAccess.Write, FileShare.None, 1 << 20);
+        var batch = new List<MemoryRecord>(count);
         for (var i = 0; i < count; i++)
         {
             var module = Modules[rnd.Next(Modules.Length)];
-            var r = new MemRecord
+            var r = new MemoryRecord
             {
-                Seq = i, Ts = MemoryFormat.Iso(start.AddMinutes(i)), Conf = 60 + rnd.Next(40), Src = "bench", Method = "add", Module = module,
+                Seq = i, TimestampUtc = MemoryFormat.Iso(start.AddMinutes(i)), Confidence = 60 + rnd.Next(40), Source = "bench", Method = "add", Scope = module,
                 Kind = MemoryFormat.Kinds[rnd.Next(MemoryFormat.Kinds.Length)],
-                Tags = [Tags[rnd.Next(Tags.Length)]], Elements = [module + "_" + Subjects[rnd.Next(Subjects.Length)].Split(' ')[^1]],
+                Tags = [Tags[rnd.Next(Tags.Length)]], Entities = [module + "_" + Subjects[rnd.Next(Subjects.Length)].Split(' ')[^1]],
             };
             r.Text = $"{Cap(Subjects[rnd.Next(Subjects.Length)])} {Verbs[rnd.Next(Verbs.Length)]} {Objects[rnd.Next(Objects.Length)]} in {module} (note {i}).";
             if (rnd.Next(3) == 0) r.Why = $"{Cap(Objects[rnd.Next(Objects.Length)])} {Verbs[rnd.Next(Verbs.Length)]} {Subjects[rnd.Next(Subjects.Length)]}.";
-            if (i >= 40 && i % 40 == 0 && replaced.Add(i - 20)) { r.Sup = i - 20; r.Method = "supersede"; }
-            else if (i >= 70 && i % 70 == 0 && replaced.Add(i - 30)) { r.Sup = i - 30; r.Kind = MemoryFormat.Retract; r.Method = "retract"; r.Why = ""; }
-            var bytes = MemoryFormat.Pack(r, previous);
-            previous = MemoryFormat.RawHash(bytes, 0)!;
-            f.Write(bytes);
+            if (i >= 40 && i % 40 == 0 && replaced.Add(i - 20)) { r.Supersedes = i - 20; r.Method = "supersede"; }
+            else if (i >= 70 && i % 70 == 0 && replaced.Add(i - 30)) { r.Supersedes = i - 30; r.Kind = MemoryFormat.Retract; r.Method = "retract"; r.Text = "retracted " + (i - 30); r.Why = "bench"; }
+            batch.Add(r);
         }
+        // One write of every frame (the chain runs through them), the way an import writes: the engine indexes them on its first open.
+        var prev = new byte[16];
+        MemoryWalStore.Open(store.Folder)!.AppendBatch(batch, ref prev);
     }
 
     static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
@@ -151,7 +155,19 @@ static class MemoryBench
                 if (MemorySecrets.Find(value) is { } secret) throw new MemoryException($"Fixture record {records.Count + 1} holds what looks like a secret ({secret}). A fixture must hold none.", 2);
             records.Add(r);
         }
-        var state = new MemState { Candidates = records, Total = records.Count };
+        // The records go into a store of their own in a temporary folder (one write, as an import does), so the engine ranks them
+        // as it ranks a project's. The folder is deleted at the end.
+        var temp = Path.Combine(Path.GetTempPath(), "oml-memory-quality-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+        using var qstore = MemStore.Create(temp);
+        var prev = new byte[16];
+        MemoryWalStore.Open(temp)!.AppendBatch(records.Select(r => new MemoryRecord
+        {
+            Seq = r.Seq, TimestampUtc = r.Ts, Kind = r.Kind, Confidence = r.Conf, Source = r.Src, Method = r.Method, Scope = r.Module, Entities = r.Elements, Tags = r.Tags, Text = r.Text, Why = r.Why,
+        }).ToList(), ref prev);
+        var state = qstore.Load(useIndex: true);
 
         var sets = new SortedDictionary<string, Score>(StringComparer.Ordinal);
         var rows = new List<object>();
@@ -165,7 +181,7 @@ static class MemoryBench
                 JsonValue v => [v.GetValue<int>() - 1],
                 _ => Array.Empty<int>(),
             };
-            var (hits, weak, _, coverage) = MemoryCommand.RecallScored(state, null, null, text, 10);
+            var (hits, weak, _, coverage, _) = MemoryCommand.RecallScored(qstore, state, null, null, text, 10);
             var rank = hits.FindIndex(h => expect.Contains(h.Record.Seq)) + 1; // 0 = not in the top 10
             if (!sets.TryGetValue(set, out var s)) sets[set] = s = new Score();
             if (expect.Length == 0) { s.Unanswerable++; if (weak || hits.Count == 0) s.WeakUnanswerable++; }
@@ -193,6 +209,8 @@ static class MemoryBench
             details = details ? rows : null,
         });
         return 0;
+        }
+        finally { MemStore.CloseAll(); try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     sealed class Score

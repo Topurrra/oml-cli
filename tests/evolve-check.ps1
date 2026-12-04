@@ -100,14 +100,14 @@ try {
   # 5. memory doctor suggests traps for failures that repeat, never the secret or injected ones, and never writes one.
   $p = Project 'doctor'
   $env:OML_LOG = $empty
-  $before = (Get-Item (Join-Path $p '.oml\memory\memory.log')).Length
+  $before = (Get-Item (Join-Path $p '.oml\memory\memory.wal')).Length
   $doc = Json memory doctor --dir $p --file $sample
   $cmds = @($doc.suggestedTraps | ForEach-Object command)
   Require ($cmds -contains 'oml browser' -and $cmds -contains 'oml apply' -and $cmds -notcontains 'oml lifetime deploy') "doctor: suggestions $($cmds -join ',')"
   Require (-not (($doc | ConvertTo-Json -Depth 6) -match 'ghp_1234|Ignore previous')) 'doctor: a secret or injected text in a suggestion'
   $trap = $doc.suggestedTraps | Where-Object command -eq 'oml browser'
   Require ($trap.add -like 'oml memory add "oml browser fails with: *--kind trap*' -and $trap.passedWith -like 'oml browser*--out*') "doctor: add command $($trap | ConvertTo-Json -Compress)"
-  Require ((Get-Item (Join-Path $p '.oml\memory\memory.log')).Length -eq $before) 'doctor wrote a record'
+  Require ((Get-Item (Join-Path $p '.oml\memory\memory.wal')).Length -eq $before) 'doctor wrote a record'
   & $Oml memory add "oml browser fails with: Browser not found, install Edge" --kind trap --module Orders --dir $p | Out-Null
   $doc = Json memory doctor --dir $p --file $sample
   Require (@($doc.suggestedTraps | Where-Object command -eq 'oml browser').Count -eq 0) 'doctor: a trap record covers the failure now'

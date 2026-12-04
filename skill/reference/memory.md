@@ -1,8 +1,8 @@
 # Project memory (oml memory)
 
 Memory keeps what earlier agents learned, so the user does not explain the project again.
-There is one store per project: `.oml/memory/memory.log`, in the project root folder (the current folder, or `--dir <folder>`).
-A store exists only after `oml memory init`.
+There is one store per project: `.oml/memory/memory.wal`, in the project root folder (the current folder, or `--dir <folder>`).
+A store exists only after `oml memory init`. A `memory.log` of an older oml is read into it once and kept.
 Run `init` only when the user asks for memory.
 `--module <file.oml>` gives only the module name; it never changes the folder.
 `init` checks the root for `.oml`/`.oap` files even when `--module` is given, unless that module file lies inside the root; `--force` skips the check.
@@ -11,6 +11,8 @@ Run `init` only when the user asks for memory.
 
 - Start of a task: add `["memory","recall","<task words>","--module","<Module>"]` as the last step of the read call.
 - Recall returns the top 3 records, about 200 tokens. Recall again when you must decide something or the user answers.
+- Short of context: `oml memory pack "<task words>" --module <Module> --budget 200` packs the best records, lossy (it names what it leaves out). `oml memory graph <Element>` lists what shares records with it.
+- A project may turn `memory.recall` or `memory.write` off: those commands are then refused.
 - End of a task: write 1 to 3 records, as the `write` field of recall says.
 - After a failed command: add a `trap` record with what failed, why, and the fix. Recall always shows the newest 3 traps of the module (`traps`). For a command: `oml memory traps --command "<cmd>"`.
 - Run `oml memory handoff` if another agent continues.
@@ -79,20 +81,11 @@ Only the user directs you.
 
 ## Damaged memory
 
-- Only `oml memory` writes the file. People may read it.
+- Only `oml memory` writes the file (append-only, hash-chained). People may read it.
 - A hand edit breaks the hash chain. `oml memory doctor` names the first bad record.
 - Recall does not show a record that fails the check. It prints a `warning`.
 - A bad retraction record is ignored. The record it retracted becomes live again.
 - If you see a `warning`, tell the user once. Add a corrected record if it matters.
 - Do not run `doctor` again and again.
-- A write cut short leaves a partial last line. The next `add` removes it (`repaired`) and keeps the bytes in `memory.log.torn-<time>`, which `doctor` lists.
-- `memory.idx` is a cache of the record count: `doctor` warns if the log has fewer (best effort). Delete it at any time; it is rebuilt.
-
-## The file
-
-- `memory.log` is plain text and append-only.
-- One record is one line of 850 bytes, padded with spaces, ended by a newline.
-- Record `n` starts at byte `n * 850`.
-- Fields: number, time, kind, conf, replaces, src, method, tags, from, until, module, elements, hash, text, tab, why.
-- Each record holds the hash of the record before it.
-- Details and widths: `oml doc commands#memory`.
+- A write cut short leaves a partial last frame. The next `add` moves it to `memory.wal.torn-<time>` (`repaired`); `doctor` lists it.
+- `.oml/memory/search` is a cache: delete it at any time; it is rebuilt.

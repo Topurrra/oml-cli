@@ -259,7 +259,7 @@ try {
   $mem = Join-Path $work 'memproject'; New-Item -ItemType Directory -Force $mem | Out-Null
   $env:OML_LOG = '0'
   Push-Location $mem; try { & $Oml memory init --force | Out-Null } finally { Pop-Location }
-  Require (Test-Path (Join-Path $mem '.oml\memory\memory.log')) 'memory init for the reminder test'
+  Require (Test-Path (Join-Path $mem '.oml\memory\memory.wal')) 'memory init for the reminder test'
   $log = Join-Path $work 'usage.jsonl'; $env:OML_LOG = $log; $env:OML_MEMORY_REMINDER = $null
   function Line($minutesAgo, $cmd, $exit = 0) { '{"ts":"' + [DateTime]::UtcNow.AddMinutes(-$minutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + '","cmd":"' + $cmd + '","exit":' + $exit + ',"ms":10,"bytes":1}' }
   function Stop-Hook($payload) {

@@ -386,11 +386,12 @@ static partial class MemoryCommand
         var accepted = new List<object>();
         var rejected = new List<object>();
         var notChecked = false;
-        var now = MemoryFormat.Now();
         var dreamTime = MemoryFormat.Iso(Evidence.Now); // OML_TEST_NOW fixes it for tests
-        var result = store.WithLock(() =>
+        // Each accepted operation is one write of the engine (it holds the file lock for that write); a cut-short last frame is
+        // kept in a .torn file by the first of them and reported once.
+        (long Bytes, string SavedTo)? Apply()
         {
-            var repaired = store.RepairTail();
+            (long Bytes, string SavedTo)? repaired = null;
             var state = store.Load(useIndex: true);
             var live = state.LiveNow();
             var replaced = new HashSet<int>(state.Replaced.Keys);
@@ -418,8 +419,8 @@ static partial class MemoryCommand
                         if (why.Length == 0) { Reject("no why: say why the record is no longer true"); continue; }
                         CheckFields(why, "", null, [], [], "dream");
                         var target = Target(id);
-                        var record = new MemRecord { Seq = store.Count, Ts = now, Kind = MemoryFormat.Retract, Conf = 100, Sup = id, Src = "dream", Method = "retract", Module = target.Module, Text = why };
-                        store.Append(record);
+                        var record = store.Retract(id, why, "dream", out var cut);
+                        repaired ??= cut;
                         replaced.Add(id);
                         live.RemoveAll(r => r.Seq == id);
                         accepted.Add(new { index = i, op, id = record.Seq, retracted = id });
@@ -440,12 +441,10 @@ static partial class MemoryCommand
                         if (same is not null) { Reject($"the same text is live in record {same.Seq}"); continue; }
                         var gone = modules.Missing(module, elements);
                         if (gone is { Count: > 0 }) { Reject($"element {string.Join(", ", gone.Select(M))} is not in {modules.FileName(module) ?? "the --module files"}"); continue; }
-                        var record = new MemRecord
-                        {
-                            Seq = store.Count, Ts = now, Kind = kind, Conf = 80, Sup = supersedes, Src = "dream", Method = target is null ? "add" : "supersede",
-                            Tags = tags, Module = module, Elements = elements, Text = text, Why = why,
-                        };
-                        store.Append(record);
+                        var written = store.Add(text, kind, module, elements, tags, why, supersedes, 80, "dream", null, null);
+                        if (written.Duplicate) { Reject($"the same text is live in record {written.Record.Seq}"); continue; }
+                        if (repaired is null && written.RepairedFile is { } torn) repaired = (written.RepairedBytes, torn);
+                        var record = MemStore.Of(written.Record);
                         if (supersedes >= 0) { replaced.Add(supersedes); live.RemoveAll(r => r.Seq == supersedes); }
                         live.Add(record);
                         var unverified = elements.Length > 0 && gone is null;
@@ -459,7 +458,8 @@ static partial class MemoryCommand
             var mark = ReadMark(store);
             WriteMark(store, mark with { Last = dreamTime, Records = store.Count });
             return repaired;
-        });
+        }
+        var result = Apply();
         var output = new Dictionary<string, object?>
         {
             ["dream"] = dreamTime, ["records"] = store.Count,
