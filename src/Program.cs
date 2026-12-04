@@ -207,6 +207,7 @@ public static class Program
         // The commands.* gate inside Core: every Core command (a CLI call, an oml batch step, the dashboard, oml mcp, a
         // warm worker) asks it, whoever loaded Core.
         core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Gate")!.SetValue(null, (Func<string[], string?>)(a => ProjectConfig.GateJson(a)));
+        core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Isolate")!.SetValue(null, (Action<bool>)(on => ProjectConfig.DefaultsOnly = on));
         return core;
     }
 

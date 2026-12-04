@@ -105,10 +105,15 @@ static class ProjectConfig
     internal static Setting? Find(string key) =>
         Settings.FirstOrDefault(s => s.Key.Equals(OldKeys.TryGetValue(key, out var renamed) ? renamed : key, StringComparison.OrdinalIgnoreCase));
 
+    // On while the self-test runs (Cli.Isolate): no project has a profile, so every reader (Load, the commands.* gate, the
+    // concern of a line) sees the defaults. The self-test checks oml's engine, never a project's settings.
+    internal static volatile bool DefaultsOnly;
+
     // The project root: the nearest folder, from `start` upwards, that has .oml/oml-config.json (or the older
     // .oml/config.json); null when none has.
     internal static string? RootOf(string? start)
     {
+        if (DefaultsOnly) return null;
         try
         {
             for (var dir = new DirectoryInfo(Path.GetFullPath(string.IsNullOrWhiteSpace(start) ? Environment.CurrentDirectory : start)); dir is not null; dir = dir.Parent)
