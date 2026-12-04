@@ -23,6 +23,8 @@ internal static partial class PdfLayout
         public double MinX;
         public double MaxX;
         public double FontSize;
+        public double BaseY;
+        public double BaseFontSize;
         public int Column;
         public readonly List<PdfTextRun> Runs = [];
         public readonly List<LineSegment> Segments = [];
@@ -30,6 +32,8 @@ internal static partial class PdfLayout
         public string PlainText = "";
         public bool AllBold;
     }
+
+    private sealed record ListLevelState(double BaseX, MarkerKind Kind, char? BulletGlyph);
 
     public static Document Assemble(PdfPageExtract[] pages)
     {
@@ -39,8 +43,22 @@ internal static partial class PdfLayout
 
         double bodySize = ComputeBodyFontSize(pageLines);
 
+        // Pre-scan superscript note references + matching footnote/endnote definition lines
+        var validNoteIds = DiscoverValidNoteIds(pageLines, bodySize);
+        for (int p = 0; p < pageLines.Length; p++)
+        {
+            for (int i = 0; i < pageLines[p].Count; i++)
+                FinalizeLine(pageLines[p][i], pages[p].Links, validNoteIds);
+        }
+
+        // Recompute bodySize from finalized base font sizes
+        bodySize = ComputeBodyFontSize(pageLines);
+
         var blocks = new List<Block>();
+        var notes = new List<Note>();
+        var addedNoteIds = new HashSet<string>(StringComparer.Ordinal);
         var listRun = new List<ListEntry>();
+        var listStack = new List<ListLevelState>();
         var paraInlines = new List<Inline>();
         double? lastParaBaseline = null;
         double lastParaFont = bodySize;
@@ -57,12 +75,17 @@ internal static partial class PdfLayout
             lastParaBaseline = null;
         }
 
+        void FlushListAll()
+        {
+            ListAssembler.FlushList(blocks, listRun);
+            listStack.Clear();
+        }
+
         for (int p = 0; p < pageLines.Length; p++)
         {
-            // Flush across page breaks only on vertical reset when blank gap exists;
-            // keep paragraphs separated per page cleanly unless we know it flows.
+            // Flush across page breaks so separate pages stay distinct unless stitched cleanly.
             FlushParagraph();
-            ListAssembler.FlushList(blocks, listRun);
+            FlushListAll();
             lastParaBaseline = null;
             lastColumn = null;
 
@@ -74,7 +97,7 @@ internal static partial class PdfLayout
                 if (TryConsumeTable(lines, ref idx, bodySize, out var tblBlock))
                 {
                     FlushParagraph();
-                    ListAssembler.FlushList(blocks, listRun);
+                    FlushListAll();
                     blocks.Add(tblBlock);
                     lastParaBaseline = null;
                     continue;
@@ -84,12 +107,32 @@ internal static partial class PdfLayout
                 string trimmed = line.PlainText.Trim();
                 if (trimmed.Length == 0) continue;
 
+                // 1b. Check footnote / endnote body line matching a superscript NoteRef
+                if (line.BaseFontSize <= bodySize * 0.92 &&
+                    TryMatchNoteDefinition(trimmed, validNoteIds, out string noteId, out int noteStripLen) &&
+                    addedNoteIds.Add(noteId))
+                {
+                    FlushParagraph();
+                    FlushListAll();
+                    var noteInlines = StripLeadingChars(MergeAdjacentSameStyle(line.Inlines), noteStripLen);
+                    TrimEdgeSpaces(noteInlines);
+                    var noteKind = char.IsAsciiDigit(noteId[0]) ? NoteKind.Footnote : NoteKind.Endnote;
+                    notes.Add(new Note
+                    {
+                        Id = $"pdf:{noteId}",
+                        Kind = noteKind,
+                        Blocks = [new Block.Paragraph(noteInlines)],
+                    });
+                    lastParaBaseline = null;
+                    continue;
+                }
+
                 // 2. Check heading by font size ratio
-                byte? headingLevel = ClassifyHeading(line.FontSize, bodySize, line.AllBold, trimmed);
+                byte? headingLevel = ClassifyHeading(line.BaseFontSize, bodySize, line.AllBold, trimmed);
                 if (headingLevel is { } hLevel)
                 {
                     FlushParagraph();
-                    ListAssembler.FlushList(blocks, listRun);
+                    FlushListAll();
                     var content = MergeAdjacentSameStyle(line.Inlines);
                     TrimEdgeSpaces(content);
                     if (line.AllBold)
@@ -102,38 +145,37 @@ internal static partial class PdfLayout
                 }
 
                 // 3. Check bullet or ordered list item
-                if (TryMatchListMarker(trimmed, out var markerKind, out int markerLen))
+                if (TryMatchListMarker(trimmed, listStack, out var markerKind, out ulong itemNumber, out var bulletGlyph, out int markerLen))
                 {
                     FlushParagraph();
                     var itemInlines = StripLeadingChars(MergeAdjacentSameStyle(line.Inlines), markerLen);
                     TrimEdgeSpaces(itemInlines);
-                    int depth = 0;
-                    if (lastLeftX is { } baseLeft && line.MinX - baseLeft > bodySize * 0.9)
-                        depth = 1;
+                    int depth = ResolveListDepth(listStack, line.MinX, bodySize, markerKind, itemNumber, bulletGlyph);
                     listRun.Add(new ListEntry
                     {
                         Level = depth,
                         Key = new ListKey((ulong)p + 1, markerKind),
-                        Number = 0,
+                        Number = itemNumber,
                         Label = null,
                         Blocks = [new Block.Paragraph(itemInlines)],
                     });
-                    lastParaBaseline = line.Y;
-                    lastParaFont = line.FontSize;
+                    lastParaBaseline = line.BaseY;
+                    lastParaFont = line.BaseFontSize;
                     continue;
                 }
 
                 // 4. Paragraph flow merging
                 bool startNewPara = paraInlines.Count == 0 ||
+                    listRun.Count > 0 ||
                     lastColumn != line.Column ||
                     (lastParaBaseline is { } prevY &&
-                        (prevY - line.Y > Math.Max(lastParaFont, line.FontSize) * 1.55 ||
-                         line.Y > prevY + line.FontSize * 0.5));
+                        (prevY - line.BaseY > Math.Max(lastParaFont, line.BaseFontSize) * 1.55 ||
+                         line.BaseY > prevY + line.BaseFontSize * 0.5));
 
                 if (startNewPara)
                 {
                     FlushParagraph();
-                    ListAssembler.FlushList(blocks, listRun);
+                    FlushListAll();
                     paraInlines.AddRange(line.Inlines);
                 }
                 else
@@ -153,17 +195,17 @@ internal static partial class PdfLayout
                     paraInlines.AddRange(line.Inlines);
                 }
 
-                lastParaBaseline = line.Y;
-                lastParaFont = line.FontSize;
+                lastParaBaseline = line.BaseY;
+                lastParaFont = line.BaseFontSize;
                 lastColumn = line.Column;
                 lastLeftX ??= line.MinX;
             }
         }
 
         FlushParagraph();
-        ListAssembler.FlushList(blocks, listRun);
+        FlushListAll();
 
-        return new Document { Blocks = blocks, Notes = [], Assets = [] };
+        return new Document { Blocks = blocks, Notes = notes, Assets = [] };
     }
 
     private static List<VisualLine> BuildPageLines(PdfPageExtract page)
@@ -232,11 +274,57 @@ internal static partial class PdfLayout
         // Check for 2-column reading order split if page clearly has left & right prose columns
         lines = ReorderTwoColumnIfPresent(lines);
 
-        // Finalize segments & inlines per line
+        // Compute dominant baseline Y and BaseFontSize for each line (ignoring raised superscripts)
         for (int i = 0; i < lines.Count; i++)
-            FinalizeLine(lines[i], page.Links);
+            ComputeLineBaselineMetrics(lines[i]);
 
         return lines;
+    }
+
+    private static void ComputeLineBaselineMetrics(VisualLine line)
+    {
+        if (line.Runs.Count == 0)
+        {
+            line.BaseY = line.Y;
+            line.BaseFontSize = line.FontSize;
+            return;
+        }
+
+        var sizeWeights = new Dictionary<double, int>();
+        foreach (var r in line.Runs)
+        {
+            int w = Text.CleanText(r.Text).Trim().Length;
+            if (w == 0) continue;
+            double key = Math.Round(r.FontSize * 2.0) * 0.5;
+            sizeWeights[key] = sizeWeights.GetValueOrDefault(key) + w;
+        }
+
+        double domSize = line.FontSize;
+        int bestSzW = -1;
+        foreach (var (sz, w) in sizeWeights)
+        {
+            if (w > bestSzW) { bestSzW = w; domSize = sz; }
+        }
+
+        var yWeights = new Dictionary<double, int>();
+        foreach (var r in line.Runs)
+        {
+            if (Math.Abs(r.FontSize - domSize) > Math.Max(0.8, domSize * 0.15)) continue;
+            int w = Text.CleanText(r.Text).Trim().Length;
+            if (w == 0) continue;
+            double yKey = Math.Round(r.Y * 4.0) * 0.25;
+            yWeights[yKey] = yWeights.GetValueOrDefault(yKey) + w;
+        }
+
+        double domY = line.Y;
+        int bestYW = -1;
+        foreach (var (y, w) in yWeights)
+        {
+            if (w > bestYW) { bestYW = w; domY = y; }
+        }
+
+        line.BaseFontSize = domSize;
+        line.BaseY = domY;
     }
 
     private static List<VisualLine> ReorderTwoColumnIfPresent(List<VisualLine> lines)
@@ -334,9 +422,10 @@ internal static partial class PdfLayout
         return vl;
     }
 
-    private static void FinalizeLine(VisualLine line, List<PdfLinkBox> links)
+    private static void FinalizeLine(VisualLine line, List<PdfLinkBox> links, HashSet<string> validNoteIds)
     {
         line.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
+        SplitRunsByLinks(line.Runs, links);
 
         bool allBold = true;
         bool hasChars = false;
@@ -344,7 +433,7 @@ internal static partial class PdfLayout
 
         // Split line into horizontal segments wherever gap exceeds wide column-cell threshold,
         // while still emitting complete Inlines for normal prose.
-        double cellGapThresh = Math.Max(14.0, line.FontSize * 1.15);
+        double cellGapThresh = Math.Max(14.0, line.BaseFontSize * 1.15);
         int segStartIdx = 0;
 
         for (int i = 0; i < line.Runs.Count; i++)
@@ -356,12 +445,12 @@ internal static partial class PdfLayout
                 double gap = r.X - prev.EndX;
                 if (gap > cellGapThresh)
                 {
-                    FlushSegment(line, segStartIdx, i, links);
+                    FlushSegment(line, segStartIdx, i, links, validNoteIds);
                     segStartIdx = i;
                 }
             }
         }
-        FlushSegment(line, segStartIdx, line.Runs.Count, links);
+        FlushSegment(line, segStartIdx, line.Runs.Count, links, validNoteIds);
 
         // Build unified Inlines for non-table interpretation
         for (int s = 0; s < line.Segments.Count; s++)
@@ -385,7 +474,7 @@ internal static partial class PdfLayout
         line.PlainText = Inline.ToPlainText(line.Inlines);
     }
 
-    private static void FlushSegment(VisualLine line, int startIdx, int endIdx, List<PdfLinkBox> links)
+    private static void FlushSegment(VisualLine line, int startIdx, int endIdx, List<PdfLinkBox> links, HashSet<string> validNoteIds)
     {
         if (startIdx >= endIdx) return;
         var segInlines = new List<Inline>();
@@ -424,6 +513,14 @@ internal static partial class PdfLayout
                 }
             }
 
+            if (IsSuperscriptNoteCandidate(r, line.BaseY, line.BaseFontSize, out string noteId) &&
+                validNoteIds.Contains(noteId))
+            {
+                FlushOpenLink();
+                segInlines.Add(new Inline.NoteRef($"pdf:{noteId}"));
+                continue;
+            }
+
             string? hitUrl = FindLinkUrl(r, links);
             if (hitUrl != openUrl)
                 FlushOpenLink();
@@ -450,15 +547,73 @@ internal static partial class PdfLayout
         }
     }
 
+    private static void SplitRunsByLinks(List<PdfTextRun> runs, List<PdfLinkBox> links)
+    {
+        if (links.Count == 0 || runs.Count == 0) return;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var r = runs[i];
+            if (r.CharXs is not { } cxs || cxs.Length != r.Text.Length + 1 || r.Text.Length <= 1)
+                continue;
+
+            string?[] urls = new string?[r.Text.Length];
+            bool anyDiff = false;
+            double my = r.Y + r.FontSize * 0.3;
+            for (int ci = 0; ci < r.Text.Length; ci++)
+            {
+                double mid = (cxs[ci] + cxs[ci + 1]) * 0.5;
+                urls[ci] = char.IsWhiteSpace(r.Text[ci]) ? (ci > 0 ? urls[ci - 1] : null) : FindLinkUrlAt(mid, my, links);
+                if (ci > 0 && urls[ci] != urls[ci - 1]) anyDiff = true;
+            }
+
+            if (!anyDiff) continue;
+
+            // Keep surrogate pairs inseparable
+            for (int ci = 0; ci + 1 < r.Text.Length; ci++)
+            {
+                if (char.IsHighSurrogate(r.Text[ci]))
+                {
+                    urls[ci + 1] = urls[ci];
+                    ci++;
+                }
+            }
+
+            runs.RemoveAt(i);
+            int start = 0;
+            int ins = i;
+            while (start < r.Text.Length)
+            {
+                string? curUrl = urls[start];
+                int end = start + 1;
+                while (end < r.Text.Length && urls[end] == curUrl) end++;
+                var subXs = cxs[start..(end + 1)];
+                runs.Insert(ins++, r with
+                {
+                    X = subXs[0],
+                    EndX = subXs[^1],
+                    Text = r.Text[start..end],
+                    CharXs = subXs,
+                });
+                start = end;
+            }
+            i = ins - 1;
+        }
+    }
+
     private static string? FindLinkUrl(PdfTextRun run, List<PdfLinkBox> links)
     {
         if (links.Count == 0 || string.IsNullOrWhiteSpace(run.Text)) return null;
         double mx = (run.X + run.EndX) * 0.5;
         double my = run.Y + run.FontSize * 0.3;
+        return FindLinkUrlAt(mx, my, links);
+    }
+
+    private static string? FindLinkUrlAt(double mx, double my, List<PdfLinkBox> links)
+    {
         for (int i = 0; i < links.Count; i++)
         {
             var b = links[i];
-            if (mx >= b.X0 - 2.0 && mx <= b.X1 + 2.0 && my >= b.Y0 - 2.0 && my <= b.Y1 + 2.0)
+            if (mx >= b.X0 - 0.1 && mx <= b.X1 + 0.1 && my >= b.Y0 - 1.5 && my <= b.Y1 + 1.5)
                 return b.Url;
         }
         return null;
@@ -480,9 +635,11 @@ internal static partial class PdfLayout
         {
             foreach (var l in lines)
             {
-                double rounded = Math.Round(l.FontSize * 2.0) * 0.5;
+                double sz = l.BaseFontSize > 0 ? l.BaseFontSize : l.FontSize;
+                double rounded = Math.Round(sz * 2.0) * 0.5;
                 if (rounded <= 0) continue;
-                counts[rounded] = counts.GetValueOrDefault(rounded) + l.PlainText.Trim().Length;
+                int weight = l.PlainText.Length > 0 ? l.PlainText.Trim().Length : l.Runs.Sum(r => Text.CleanText(r.Text).Trim().Length);
+                counts[rounded] = counts.GetValueOrDefault(rounded) + weight;
             }
         }
         double bestSize = 12.0;
@@ -492,6 +649,82 @@ internal static partial class PdfLayout
             if (c > bestCount) { bestCount = c; bestSize = sz; }
         }
         return bestSize;
+    }
+
+    private static HashSet<string> DiscoverValidNoteIds(List<VisualLine>[] pageLines, double bodySize)
+    {
+        var superIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var lines in pageLines)
+        {
+            foreach (var l in lines)
+            {
+                foreach (var r in l.Runs)
+                {
+                    if (IsSuperscriptNoteCandidate(r, l.BaseY, l.BaseFontSize, out string id))
+                        superIds.Add(id);
+                }
+            }
+        }
+
+        if (superIds.Count == 0) return superIds;
+
+        var valid = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var lines in pageLines)
+        {
+            foreach (var l in lines)
+            {
+                if (l.BaseFontSize > bodySize * 0.92 || l.Runs.Count == 0) continue;
+                var sorted = l.Runs.OrderBy(static r => r.X).ToList();
+                string firstRun = Text.CleanText(sorted[0].Text).Trim();
+                if (superIds.Contains(firstRun) && sorted.Count >= 2)
+                {
+                    valid.Add(firstRun);
+                    continue;
+                }
+
+                string raw = string.Concat(sorted.Select(r => Text.CleanText(r.Text))).Trim();
+                int sp = raw.IndexOf(' ');
+                if (sp > 0 && superIds.Contains(raw[..sp].Trim()))
+                    valid.Add(raw[..sp].Trim());
+            }
+        }
+        return valid;
+    }
+
+    private static bool IsSuperscriptNoteCandidate(PdfTextRun r, double baseY, double baseSize, out string noteId)
+    {
+        noteId = "";
+        if (baseSize <= 0 || r.FontSize > baseSize * 0.82 || r.Y < baseY + baseSize * 0.14)
+            return false;
+
+        string t = Text.CleanText(r.Text).Trim();
+        if (t.Length == 0 || t.Length > 6) return false;
+
+        bool allDigits = true;
+        bool allLowerRoman = true;
+        foreach (char c in t)
+        {
+            if (!char.IsAsciiDigit(c)) allDigits = false;
+            if (c is not ('i' or 'v' or 'x' or 'l' or 'c' or 'd' or 'm')) allLowerRoman = false;
+        }
+
+        if (allDigits && t.Length <= 3) { noteId = t; return true; }
+        if (allLowerRoman && TryParseRoman(t, upper: false, out _)) { noteId = t; return true; }
+        return false;
+    }
+
+    private static bool TryMatchNoteDefinition(string trimmed, HashSet<string> validNoteIds, out string noteId, out int stripLen)
+    {
+        noteId = "";
+        stripLen = 0;
+        if (validNoteIds.Count == 0) return false;
+        int sp = trimmed.IndexOf(' ');
+        if (sp <= 0 || sp >= trimmed.Length - 1) return false;
+        string prefix = trimmed[..sp];
+        if (!validNoteIds.Contains(prefix)) return false;
+        noteId = prefix;
+        stripLen = sp + 1;
+        return true;
     }
 
     private static byte? ClassifyHeading(double fontSize, double bodySize, bool allBold, string trimmed)
@@ -605,20 +838,211 @@ internal static partial class PdfLayout
         return true;
     }
 
-    private static bool TryMatchListMarker(string trimmed, out MarkerKind kind, out int stripLen)
+    private static bool TryMatchListMarker(
+        string trimmed,
+        List<ListLevelState> activeStack,
+        out MarkerKind kind,
+        out ulong number,
+        out char? bulletGlyph,
+        out int stripLen)
     {
         kind = MarkerKind.Bullet;
+        number = 0;
+        bulletGlyph = null;
         stripLen = 0;
-        if (trimmed.StartsWith("• ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("◦ ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("▪ ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("- ", StringComparison.Ordinal))
+        if (trimmed.Length < 2) return false;
+
+        char first = trimmed[0];
+        if (first is '•' or '◦' or '▪' or '●' or '○')
         {
+            bulletGlyph = first;
+            stripLen = char.IsWhiteSpace(trimmed[1]) ? 2 : 1;
+            return true;
+        }
+
+        if (first == '-' && char.IsWhiteSpace(trimmed[1]))
+        {
+            bulletGlyph = '-';
             stripLen = 2;
             return true;
         }
+
+        // Find '.' or ')' delimiter within first 8 chars
+        int delim = -1;
+        for (int i = 1; i < Math.Min(trimmed.Length, 8); i++)
+        {
+            char c = trimmed[i];
+            if (c is '.' or ')')
+            {
+                delim = i;
+                break;
+            }
+            if (!char.IsAsciiLetterOrDigit(c))
+                return false;
+        }
+
+        if (delim <= 0 || delim + 1 >= trimmed.Length) return false;
+
+        char delimCh = trimmed[delim];
+        char after = trimmed[delim + 1];
+        // Avoid matching decimal numbers ("0.0000004") or abbreviations ("i.e.")
+        if (char.IsAsciiDigit(after)) return false;
+        if (delimCh == '.' && delim + 2 < trimmed.Length && trimmed[delim + 2] == '.') return false;
+
+        string token = trimmed[..delim];
+        int skipWs = char.IsWhiteSpace(after) ? 2 : 1;
+        stripLen = delim + skipWs;
+
+        if (ulong.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong decVal) && decVal > 0)
+        {
+            kind = MarkerKind.Decimal;
+            number = decVal;
+            return true;
+        }
+
+        bool activeLowerRoman = activeStack.Count > 0 && activeStack[^1].Kind == MarkerKind.LowerRoman;
+        bool insideAlphaOrDecimal = activeStack.Count > 0 && activeStack[^1].Kind is MarkerKind.LowerAlpha or MarkerKind.Decimal;
+
+        if (TryParseRoman(token, upper: true, out ulong upRom))
+        {
+            if (token.Length > 1 || char.IsWhiteSpace(after) || (activeStack.Count > 0 && activeStack[^1].Kind == MarkerKind.UpperRoman))
+            {
+                kind = MarkerKind.UpperRoman;
+                number = upRom;
+                return true;
+            }
+        }
+
+        if (TryParseRoman(token, upper: false, out ulong loRom) &&
+            (token.Length > 1 || activeLowerRoman || (insideAlphaOrDecimal && token is "i") || (token is "i" && delimCh == '.')))
+        {
+            kind = MarkerKind.LowerRoman;
+            number = loRom;
+            return true;
+        }
+
+        if (token.Length == 1 && token[0] is >= 'a' and <= 'z' &&
+            (delimCh == ')' || activeStack.Count > 0))
+        {
+            kind = MarkerKind.LowerAlpha;
+            number = (ulong)(token[0] - 'a' + 1);
+            return true;
+        }
+
+        if (token.Length == 1 && token[0] is >= 'A' and <= 'Z' && delimCh == ')')
+        {
+            kind = MarkerKind.UpperAlpha;
+            number = (ulong)(token[0] - 'A' + 1);
+            return true;
+        }
+
         return false;
     }
+
+    private static int ResolveListDepth(
+        List<ListLevelState> stack,
+        double minX,
+        double bodySize,
+        MarkerKind kind,
+        ulong number,
+        char? bulletGlyph)
+    {
+        if (stack.Count == 0)
+        {
+            stack.Add(new ListLevelState(minX, kind, bulletGlyph));
+            return 0;
+        }
+
+        double indentThresh = Math.Max(6.0, bodySize * 0.75);
+
+        // 1. Deeper geometric X indent
+        if (minX > stack[^1].BaseX + indentThresh)
+        {
+            stack.Add(new ListLevelState(minX, kind, bulletGlyph));
+            return stack.Count - 1;
+        }
+
+        // 2. Match existing stack level by X + compatible marker identity (unwind sub-levels)
+        for (int k = stack.Count - 1; k >= 0; k--)
+        {
+            bool xMatches = Math.Abs(minX - stack[k].BaseX) <= Math.Max(6.0, bodySize * 0.6);
+            if (!xMatches) continue;
+            if (stack[k].Kind == kind && stack[k].BulletGlyph == bulletGlyph)
+            {
+                if (k + 1 < stack.Count)
+                    stack.RemoveRange(k + 1, stack.Count - (k + 1));
+                return k;
+            }
+        }
+
+        // 3. Same-X hierarchical sub-list transition (e.g., 1.,2. -> a); a),b) -> i.; • -> ◦)
+        var top = stack[^1];
+        if (Math.Abs(minX - top.BaseX) <= Math.Max(6.0, bodySize * 0.6))
+        {
+            bool isSubBullet = top.Kind == MarkerKind.Bullet && kind == MarkerKind.Bullet &&
+                               top.BulletGlyph is '•' or '●' or null && bulletGlyph is '◦' or '○' or '▪';
+            bool isSubOrdered = number == 1 &&
+                                ((top.Kind == MarkerKind.Decimal && kind is MarkerKind.LowerAlpha or MarkerKind.LowerRoman or MarkerKind.Bullet) ||
+                                 (top.Kind == MarkerKind.LowerAlpha && kind is MarkerKind.LowerRoman or MarkerKind.Bullet) ||
+                                 (top.Kind == MarkerKind.UpperRoman && kind is MarkerKind.LowerAlpha or MarkerKind.Decimal));
+
+            if (isSubBullet || isSubOrdered)
+            {
+                stack.Add(new ListLevelState(minX, kind, bulletGlyph));
+                return stack.Count - 1;
+            }
+
+            // Sibling list change at top level (e.g. 4. -> IV. -> •)
+            stack[0] = new ListLevelState(minX, kind, bulletGlyph);
+            if (stack.Count > 1) stack.RemoveRange(1, stack.Count - 1);
+            return 0;
+        }
+
+        // Fallback for outdent above stack[0]
+        stack.Clear();
+        stack.Add(new ListLevelState(minX, kind, bulletGlyph));
+        return 0;
+    }
+
+    private static bool TryParseRoman(string token, bool upper, out ulong value)
+    {
+        value = 0;
+        if (string.IsNullOrEmpty(token) || token.Length > 7) return false;
+
+        int prev = int.MaxValue;
+        int total = 0;
+        int i = 0;
+        while (i < token.Length)
+        {
+            int cur = RomanDigit(token[i], upper);
+            if (cur <= 0) return false;
+            int next = i + 1 < token.Length ? RomanDigit(token[i + 1], upper) : 0;
+            if (next < 0) return false;
+
+            int sym;
+            if (next > cur)
+            {
+                sym = next - cur;
+                i += 2;
+            }
+            else
+            {
+                sym = cur;
+                i++;
+            }
+
+            if (sym > prev && prev != int.MaxValue) return false;
+            total += sym;
+            prev = cur;
+        }
+
+        value = (ulong)total;
+        return value > 0;
+    }
+
+    private static int RomanDigit(char c, bool upper) => upper
+        ? c switch { 'I' => 1, 'V' => 5, 'X' => 10, 'L' => 50, 'C' => 100, 'D' => 500, 'M' => 1000, _ => -1 }
+        : c switch { 'i' => 1, 'v' => 5, 'x' => 10, 'l' => 50, 'c' => 100, 'd' => 500, 'm' => 1000, _ => -1 };
 
     private static List<Inline> StripLeadingChars(List<Inline> inlines, int count)
     {

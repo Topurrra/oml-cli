@@ -11,7 +11,8 @@ internal readonly record struct PdfTextRun(
     bool Italic,
     bool Struck,
     string Text,
-    double SpaceEm);
+    double SpaceEm,
+    double[]? CharXs = null);
 
 internal readonly record struct PdfLinkBox(
     double X0,
@@ -340,23 +341,36 @@ internal sealed class PdfContentInterpreter
     {
         double charEm = _gs.FontSize != 0 ? _gs.CharSpace / _gs.FontSize : 0;
         double wordEm = _gs.FontSize != 0 ? _gs.WordSpace / _gs.FontSize : 0;
-        var (text, widthEm) = _gs.Font.DecodeAndMeasure(bytes, charEm, wordEm);
+        var (text, widthEm, charEndsEm) = _gs.Font.DecodeAndMeasureWithCharEnds(bytes, charEm, wordEm, trackChars: true);
 
         var combined = _tm.Multiply(_gs.Ctm);
         double effFontSize = Math.Abs(_gs.FontSize) * Math.Sqrt(combined.A * combined.A + combined.B * combined.B);
         if (effFontSize <= 0.1) effFontSize = Math.Abs(_gs.FontSize);
 
         var (x0, y0) = combined.Transform(0, _gs.Rise);
-        double dxText = widthEm * _gs.FontSize * _gs.HorizScale;
+        double dxScale = _gs.FontSize * _gs.HorizScale;
+        double dxText = widthEm * dxScale;
         var (x1, _) = combined.Transform(dxText, _gs.Rise);
 
         _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
         if (text.Length > 0)
         {
+            double[]? charXs = null;
+            if (charEndsEm is { Length: > 0 } && charEndsEm.Length == text.Length)
+            {
+                charXs = new double[text.Length + 1];
+                charXs[0] = x0;
+                for (int ci = 0; ci < charEndsEm.Length; ci++)
+                {
+                    var (cx, _) = combined.Transform(charEndsEm[ci] * dxScale, _gs.Rise);
+                    charXs[ci + 1] = cx;
+                }
+            }
+
             _output.Runs.Add(new PdfTextRun(
                 x0, y0, Math.Max(x0, x1), effFontSize,
-                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm));
+                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, charXs));
         }
     }
 
@@ -369,6 +383,7 @@ internal sealed class PdfContentInterpreter
         if (effFontSize <= 0.1) effFontSize = Math.Abs(_gs.FontSize);
 
         var runSb = new StringBuilder();
+        var charBoundaries = new List<double>();
         double? runX0 = null;
         double runY0 = 0;
         double runLastX = 0;
@@ -377,10 +392,12 @@ internal sealed class PdfContentInterpreter
         {
             if (runSb.Length > 0 && runX0 is { } rx0)
             {
+                double[]? charXs = charBoundaries.Count == runSb.Length + 1 ? charBoundaries.ToArray() : null;
                 _output.Runs.Add(new PdfTextRun(
                     rx0, runY0, Math.Max(rx0, runLastX), effFontSize,
-                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm));
+                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm, charXs));
                 runSb.Clear();
+                charBoundaries.Clear();
                 runX0 = null;
             }
         }
@@ -390,16 +407,36 @@ internal sealed class PdfContentInterpreter
             var item = arr[i];
             if (item.Kind == ContentTokKind.Bytes)
             {
-                var (text, widthEm) = _gs.Font.DecodeAndMeasure(item.BytesVal, charEm, wordEm);
+                var (text, widthEm, charEndsEm) = _gs.Font.DecodeAndMeasureWithCharEnds(item.BytesVal, charEm, wordEm, trackChars: true);
                 var c = _tm.Multiply(_gs.Ctm);
                 var (x0, y0) = c.Transform(0, _gs.Rise);
-                double dxText = widthEm * _gs.FontSize * _gs.HorizScale;
+                double dxScale = _gs.FontSize * _gs.HorizScale;
+                double dxText = widthEm * dxScale;
                 var (x1, _) = c.Transform(dxText, _gs.Rise);
                 _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
                 if (text.Length > 0)
                 {
-                    if (runX0 is null) { runX0 = x0; runY0 = y0; }
+                    if (runX0 is null)
+                    {
+                        runX0 = x0;
+                        runY0 = y0;
+                        charBoundaries.Add(x0);
+                    }
+                    else if (charBoundaries.Count == runSb.Length + 1)
+                    {
+                        // Small kerning gap belongs before first glyph of next chunk
+                    }
+
+                    if (charEndsEm is { Length: > 0 } && charEndsEm.Length == text.Length)
+                    {
+                        for (int ci = 0; ci < charEndsEm.Length; ci++)
+                        {
+                            var (cx, _) = c.Transform(charEndsEm[ci] * dxScale, _gs.Rise);
+                            charBoundaries.Add(cx);
+                        }
+                    }
+
                     runSb.Append(text);
                     runLastX = x1;
                 }
@@ -420,21 +457,96 @@ internal sealed class PdfContentInterpreter
 
     private void ApplyStrikeLines()
     {
+        var updated = new List<PdfTextRun>(_output.Runs.Count + 8);
         for (int i = 0; i < _output.Runs.Count; i++)
         {
             var r = _output.Runs[i];
-            if (r.Struck || string.IsNullOrWhiteSpace(r.Text)) continue;
+            if (r.Struck || string.IsNullOrWhiteSpace(r.Text))
+            {
+                updated.Add(r);
+                continue;
+            }
+
             double loY = r.Y;
             double hiY = r.Y + r.FontSize * 0.75;
+
+            if (r.CharXs is { } cxs && cxs.Length == r.Text.Length + 1)
+            {
+                bool[] mask = new bool[r.Text.Length];
+                bool any = false;
+                for (int ci = 0; ci < r.Text.Length; ci++)
+                {
+                    double c0 = cxs[ci];
+                    double c1 = cxs[ci + 1];
+                    double mid = (c0 + c1) * 0.5;
+                    foreach (var s in _strikes)
+                    {
+                        if (s.Y >= loY && s.Y <= hiY && mid >= s.X0 - 0.1 && mid <= s.X1 + 0.1)
+                        {
+                            mask[ci] = true;
+                            any = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!any)
+                {
+                    updated.Add(r);
+                    continue;
+                }
+
+                // Keep surrogate pairs inseparable
+                for (int ci = 0; ci + 1 < r.Text.Length; ci++)
+                {
+                    if (char.IsHighSurrogate(r.Text[ci]))
+                    {
+                        bool combinedFlag = mask[ci] || mask[ci + 1];
+                        mask[ci] = combinedFlag;
+                        mask[ci + 1] = combinedFlag;
+                        ci++;
+                    }
+                }
+
+                int start = 0;
+                while (start < r.Text.Length)
+                {
+                    bool st = mask[start];
+                    int end = start + 1;
+                    while (end < r.Text.Length && mask[end] == st) end++;
+                    var subXs = cxs[start..(end + 1)];
+                    updated.Add(r with
+                    {
+                        X = subXs[0],
+                        EndX = subXs[^1],
+                        Struck = st,
+                        Text = r.Text[start..end],
+                        CharXs = subXs,
+                    });
+                    start = end;
+                }
+                continue;
+            }
+
+            bool hit = false;
             foreach (var s in _strikes)
             {
-                if (s.Y >= loY && s.Y <= hiY && s.X0 <= r.EndX + 1.0 && s.X1 >= r.X - 1.0)
+                if (s.Y >= loY && s.Y <= hiY)
                 {
-                    _output.Runs[i] = r with { Struck = true };
-                    break;
+                    double overlap = Math.Min(s.X1, r.EndX) - Math.Max(s.X0, r.X);
+                    double minNeed = Math.Min((r.EndX - r.X) * 0.4, 2.0);
+                    if (overlap > Math.Max(0.25, minNeed))
+                    {
+                        hit = true;
+                        break;
+                    }
                 }
             }
+            updated.Add(hit ? r with { Struck = true } : r);
         }
+
+        _output.Runs.Clear();
+        _output.Runs.AddRange(updated);
     }
 
     private void InvokeXObject(List<PdfObj> resChain, string name, int formDepth)

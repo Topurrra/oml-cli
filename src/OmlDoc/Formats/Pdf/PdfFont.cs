@@ -244,10 +244,35 @@ internal sealed class PdfFont
 
     public (string Text, double WidthEm) DecodeAndMeasure(byte[] raw, double charSpacingEm, double wordSpacingEm)
     {
-        if (raw.Length == 0) return ("", 0);
+        var (text, width, _) = DecodeAndMeasureWithCharEnds(raw, charSpacingEm, wordSpacingEm, trackChars: false);
+        return (text, width);
+    }
+
+    public (string Text, double WidthEm, double[]? CharEndEm) DecodeAndMeasureWithCharEnds(
+        byte[] raw, double charSpacingEm, double wordSpacingEm, bool trackChars = true)
+    {
+        if (raw.Length == 0) return ("", 0, trackChars ? [] : null);
 
         var sb = new StringBuilder(raw.Length);
+        var charEnds = trackChars ? new List<double>(raw.Length) : null;
         double width = 0;
+
+        void AppendPiece(string piece, double adv)
+        {
+            if (piece.Length == 0)
+            {
+                width += adv;
+                return;
+            }
+            sb.Append(piece);
+            if (charEnds is not null)
+            {
+                double step = adv / piece.Length;
+                for (int k = 1; k <= piece.Length; k++)
+                    charEnds.Add(width + step * k);
+            }
+            width += adv;
+        }
 
         if (CMap is { } cmap)
         {
@@ -264,9 +289,9 @@ internal sealed class PdfFont
                     for (int k = 0; k < blen; k++) code = (code << 8) | raw[pos + k];
                     if (cmap.TryMap(code, blen, out var unicode))
                     {
-                        sb.Append(unicode);
-                        width += GlyphWidthEm((int)code) + charSpacingEm;
-                        if (unicode == " " || (blen == 1 && code == 32)) width += wordSpacingEm;
+                        double adv = GlyphWidthEm((int)code) + charSpacingEm;
+                        if (unicode == " " || (blen == 1 && code == 32)) adv += wordSpacingEm;
+                        AppendPiece(unicode, adv);
                         pos += blen;
                         matched = true;
                         break;
@@ -277,17 +302,14 @@ internal sealed class PdfFont
                     int step = lens.Length > 0 && IsCid && lens[^1] == 2 && pos + 2 <= raw.Length ? 2 : 1;
                     ulong code = 0;
                     for (int k = 0; k < step; k++) code = (code << 8) | raw[pos + k];
-                    if (step == 1 && SingleByteTable is not null)
-                    {
-                        string s = SingleByteTable[raw[pos]];
-                        if (s.Length > 0) sb.Append(s);
-                    }
-                    width += GlyphWidthEm((int)code) + charSpacingEm;
-                    if (code == 32) width += wordSpacingEm;
+                    string piece = step == 1 && SingleByteTable is not null ? SingleByteTable[raw[pos]] : "";
+                    double adv = GlyphWidthEm((int)code) + charSpacingEm;
+                    if (code == 32) adv += wordSpacingEm;
+                    AppendPiece(piece, adv);
                     pos += step;
                 }
             }
-            return (sb.ToString(), width);
+            return (sb.ToString(), width, charEnds?.ToArray());
         }
 
         if (IsCid)
@@ -295,11 +317,12 @@ internal sealed class PdfFont
             for (int pos = 0; pos + 1 < raw.Length; pos += 2)
             {
                 int code = (raw[pos] << 8) | raw[pos + 1];
-                if (code is >= 0x20 and <= 0x7E) sb.Append((char)code);
-                width += GlyphWidthEm(code) + charSpacingEm;
-                if (code == 32) width += wordSpacingEm;
+                string piece = code is >= 0x20 and <= 0x7E ? ((char)code).ToString() : "";
+                double adv = GlyphWidthEm(code) + charSpacingEm;
+                if (code == 32) adv += wordSpacingEm;
+                AppendPiece(piece, adv);
             }
-            return (sb.ToString(), width);
+            return (sb.ToString(), width, charEnds?.ToArray());
         }
 
         var table = SingleByteTable ?? PdfEncodings.WinAnsi;
@@ -307,19 +330,20 @@ internal sealed class PdfFont
         {
             byte b = raw[i];
             double w = GlyphWidthEm(b);
+            string piece = "";
             if (!HasExplicitEncoding && b < 0x20)
             {
-                if (w >= 0.15) sb.Append(' ');
+                if (w >= 0.15) piece = " ";
             }
             else
             {
-                string ch = table[b];
-                if (ch.Length > 0) sb.Append(ch);
+                piece = table[b];
             }
-            width += w + charSpacingEm;
-            if (b == 32) width += wordSpacingEm;
+            double adv = w + charSpacingEm;
+            if (b == 32) adv += wordSpacingEm;
+            AppendPiece(piece, adv);
         }
-        return (sb.ToString(), width);
+        return (sb.ToString(), width, charEnds?.ToArray());
     }
 
     private double GlyphWidthEm(int code)
