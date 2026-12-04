@@ -17,15 +17,16 @@ namespace OmlCli.CodeHost;
 // codemode/codemode_runtime/sandbox_runner.py and codemode/oml_helpers, unchanged, and Gateway speaks the runner's
 // protocol (OmlCodeMode's own executors speak its NDJSON v1, not 0.5.0's).
 //
-// Taken from OmlCodeMode 42fdf75 (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
+// Taken from OmlCodeMode 81a7e53 (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
 //   - PolicyEngine decides every call (OmlPolicy builds it from the config; PyPolicy is gone).
 //   - The runtime times each call out (ToolTimeoutsMs, resolved per tool by TimeoutLimits) and records a timed-out or
 //     failed call as call_failed, which a resumed pass replays as the same failure without calling again. A
 //     connector's failure is a ToolFailureException; McpConnector's own timer and its failure-as-a-value are gone.
 //
 // Kept here, not taken from it:
-//   - McpConnector, not McpStdioConnector: no input or output schemas from its ListTools (the catalog needs them), no
-//     notifications/cancelled for a timed-out call, it starts the server when built and kills it at once on dispose.
+//   - McpConnector, not McpStdioConnector (81a7e53 has schemas, a lazy start, notifications/cancelled, a grace period and
+//     protocol negotiation now; see the header of McpConnector.cs for what is still missing: deep replies, inherit_env
+//     globs, secret masking, unwrapping, startup and concurrency limits).
 //   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it now
 //     (one "pass" entry per resume), but a pass killed between the runtime's entry and oml's would leave a gap.
 //
@@ -37,7 +38,7 @@ namespace OmlCli.CodeHost;
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
 internal sealed class Host : IDisposable
 {
-    public const string Version = "OmlCodeMode 42fdf75";
+    public const string Version = "OmlCodeMode 81a7e53";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {

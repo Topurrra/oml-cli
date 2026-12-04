@@ -14,11 +14,15 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode 42fdf75's McpStdioConnector answers the server's own requests and takes a short
-// variable list now, but oml keeps this one: its ListTools has no input or output schemas (describe, search and the
-// call hints need them, and it gives no other way to read tools/list), it does not tell the server a timed-out call is
-// cancelled, it starts the server when built (a program that never calls kanzo would start kanzo) and kills the tree at
-// once on dispose, and it negotiates protocol 2024-11-05.
+// when marked isError). OmlCodeMode 81a7e53's McpStdioConnector now has tool schemas (ListToolInfos), a lazy start (Create),
+// notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. Still missing there (checked
+// against 81a7e53, tests in the o24-r5 commit message): a reply nested deeper than 64 levels (JsonDocument's default) is dropped
+// as stray output, so the call hangs until its time limit (this connector parses with PyJson.Deep); inherit_env with glob
+// patterns, "!" exclusions and true (the connector takes exact names); the secrets of env and inherited variables masked as
+// "[redacted]" in results and failures; the result unwrapping (structured content, one JSON text parsed, an oml {exit, output}
+// envelope kept as data when isError); startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not set" error;
+// the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would re-do all of it
+// around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
 //
 // A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
 // same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when it

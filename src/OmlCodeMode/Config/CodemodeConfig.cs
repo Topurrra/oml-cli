@@ -33,6 +33,14 @@ public sealed class CommandToolConfig
     public string? WorkingDir { get; set; }
     public int TimeoutMs { get; set; } = 30_000;
     public string PolicyHint { get; set; } = "ask";
+    /// <summary>Keep only the last N lines of stdout and stderr (0 = all). Adds stdoutLines/stdoutOmitted/stderrLines/stderrOmitted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int TailLines { get; set; }
+    /// <summary>name -> regex; adds "counts" (distinct matching lines over the full output, before tailing).</summary>
+    public Dictionary<string, string>? CountPatterns { get; set; }
+    /// <summary>Turn \r\n into \n in stdout/stderr.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NormalizeNewlines { get; set; }
 }
 
 public sealed class ConnectorConfig
@@ -169,6 +177,13 @@ public sealed class CodemodeConfig
                         {
                             if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.Executable))
                                 throw CodemodeException.ConfigError($"Command tool in '{c.Namespace}' requires 'name' and 'executable'.");
+                            if (t.TailLines < 0)
+                                throw CodemodeException.ConfigError($"Command tool '{c.Namespace}.{t.Name}': 'tailLines' must be >= 0 (got {t.TailLines}).");
+                            if (t.CountPatterns is not null)
+                            {
+                                foreach (var (pname, pattern) in t.CountPatterns)
+                                    CommandConnector.CompileCountPattern($"{c.Namespace}.{t.Name}", pname, pattern);
+                            }
                         }
                     }
                     break;
@@ -269,7 +284,10 @@ public sealed class CodemodeConfig
                         t.ArgTemplates,
                         t.WorkingDir,
                         t.TimeoutMs,
-                        t.PolicyHint));
+                        t.PolicyHint,
+                        t.TailLines,
+                        t.CountPatterns,
+                        t.NormalizeNewlines));
                     builtConnectors.Add(new CommandConnector(c.Namespace, cmdSpecs));
                     break;
                 case "openapi":
@@ -316,4 +334,5 @@ public sealed class CodemodeConfig
 [JsonSerializable(typeof(SandboxConfig))]
 [JsonSerializable(typeof(LimitsConfig))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class ConfigJsonContext : JsonSerializerContext;

@@ -17,42 +17,54 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     private const int MaxListPages = 50;
     private const int MaxStderrTailLines = 64;
 
-    private readonly Process _proc;
-    private readonly StreamWriter _stdin;
-    private readonly StreamReader _stdout;
-    private readonly StreamReader _stderr;
+    /// <summary>The protocol version offered in initialize (newest supported).</summary>
+    public const string OfferedProtocolVersion = "2025-06-18";
+
+    /// <summary>Protocol versions this client accepts as the server's choice.</summary>
+    public static readonly string[] SupportedProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+    /// <summary>Default time the server gets to exit after stdin is closed, before the process tree is killed.</summary>
+    public static readonly TimeSpan DefaultShutdownGrace = TimeSpan.FromSeconds(2);
+
+    private readonly ProcessStartInfo _psi;
+    private readonly string _executable;
+    private readonly TimeSpan _shutdownGrace;
     private readonly bool _throwOnIsError;
+    private readonly SemaphoreSlim _startLock = new(1, 1);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _pending = new();
     private readonly Queue<string> _stderrTail = new(MaxStderrTailLines);
     private readonly Lock _stderrLock = new();
     private readonly CancellationTokenSource _disposeCts = new();
-    private readonly Task _readerTask;
-    private readonly Task _stderrTask;
 
+    private Process? _proc;
+    private StreamWriter? _stdin;
+    private volatile bool _started;
     private int _nextId;
+    private McpToolInfo[] _toolInfos = [];
     private ToolDescriptor[] _tools = [];
     private bool _disposed;
 
     public string Namespace { get; }
 
+    /// <summary>True once the server process has been started and initialized.</summary>
+    public bool IsStarted => _started;
+
+    /// <summary>The protocol version the server chose in initialize; null until started.</summary>
+    public string? NegotiatedProtocolVersion { get; private set; }
+
     private McpStdioConnector(
         string ns,
-        Process proc,
-        StreamWriter stdin,
-        StreamReader stdout,
-        StreamReader stderr,
-        bool throwOnIsError)
+        string executable,
+        ProcessStartInfo psi,
+        bool throwOnIsError,
+        TimeSpan shutdownGrace)
     {
         Namespace = ns;
-        _proc = proc;
-        _stdin = stdin;
-        _stdout = stdout;
-        _stderr = stderr;
+        _executable = executable;
+        _psi = psi;
         _throwOnIsError = throwOnIsError;
-
-        _readerTask = Task.Run(ReadStdoutLoopAsync);
-        _stderrTask = Task.Run(DrainStderrLoopAsync);
+        _shutdownGrace = shutdownGrace;
     }
 
     public static readonly string[] DefaultSafeInheritEnv =
@@ -60,6 +72,10 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         "PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL"
     ];
 
+    /// <summary>
+    /// Starts the server now and loads its tools (old behaviour). Prefer <see cref="Create"/> when the
+    /// program might never call the server.
+    /// </summary>
     public static async Task<McpStdioConnector> StartAsync(
         string ns,
         string executable,
@@ -69,7 +85,37 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         Func<string, string?>? envLookup = null,
         bool throwOnIsError = false,
         CancellationToken ct = default,
-        IEnumerable<string>? inheritEnv = null)
+        IEnumerable<string>? inheritEnv = null,
+        TimeSpan? shutdownGrace = null)
+    {
+        var conn = Create(ns, executable, arguments, workingDir, env, envLookup, throwOnIsError, inheritEnv, shutdownGrace);
+        try
+        {
+            await conn.EnsureStartedAsync(ct);
+            return conn;
+        }
+        catch
+        {
+            conn.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Builds the connector without starting the server: the process starts on the first
+    /// <see cref="CallAsync"/>, <see cref="EnsureStartedAsync"/> or <see cref="ListToolInfosAsync"/>.
+    /// Until then <see cref="ListTools"/> is empty.
+    /// </summary>
+    public static McpStdioConnector Create(
+        string ns,
+        string executable,
+        string[]? arguments = null,
+        string? workingDir = null,
+        IReadOnlyDictionary<string, string>? env = null,
+        Func<string, string?>? envLookup = null,
+        bool throwOnIsError = false,
+        IEnumerable<string>? inheritEnv = null,
+        TimeSpan? shutdownGrace = null)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -120,27 +166,54 @@ public sealed class McpStdioConnector : IConnector, IDisposable
             }
         }
 
-        Process proc;
-        try
-        {
-            proc = Process.Start(psi)
-                   ?? throw new ToolFailureException("ConnectorUnavailable", $"Failed to start MCP server '{executable}'.");
-        }
-        catch (Exception ex) when (ex is not ToolFailureException)
-        {
-            throw new ToolFailureException("ConnectorUnavailable", $"Cannot start MCP server '{executable}': {ex.Message}");
-        }
+        return new McpStdioConnector(ns, executable, psi, throwOnIsError, shutdownGrace ?? DefaultShutdownGrace);
+    }
 
-        var conn = new McpStdioConnector(ns, proc, proc.StandardInput, proc.StandardOutput, proc.StandardError, throwOnIsError);
+    /// <summary>Starts the server and loads tools if that has not happened yet (idempotent, thread-safe).</summary>
+    public async Task EnsureStartedAsync(CancellationToken ct = default)
+    {
+        if (_started) return;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _startLock.WaitAsync(ct);
         try
         {
-            await conn.InitializeAndFetchToolsAsync(ct);
-            return conn;
+            if (_started) return;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            Process proc;
+            try
+            {
+                proc = Process.Start(_psi)
+                       ?? throw new ToolFailureException("ConnectorUnavailable", $"Failed to start MCP server '{_executable}'.");
+            }
+            catch (Exception ex) when (ex is not ToolFailureException)
+            {
+                throw new ToolFailureException("ConnectorUnavailable", $"Cannot start MCP server '{_executable}': {ex.Message}");
+            }
+
+            _proc = proc;
+            _stdin = proc.StandardInput;
+            var stdout = proc.StandardOutput;
+            var stderr = proc.StandardError;
+            _ = Task.Run(() => ReadStdoutLoopAsync(proc, stdout));
+            _ = Task.Run(() => DrainStderrLoopAsync(stderr));
+
+            try
+            {
+                await InitializeAndFetchToolsAsync(ct);
+            }
+            catch
+            {
+                StopProcess();
+                throw;
+            }
+
+            _started = true;
         }
-        catch
+        finally
         {
-            conn.Dispose();
-            throw;
+            _startLock.Release();
         }
     }
 
@@ -152,15 +225,37 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
     }
 
+    /// <summary>Tools loaded so far; empty until the server has been started.</summary>
     public IReadOnlyList<ToolDescriptor> ListTools() => _tools;
+
+    /// <summary>Starts the server if needed and returns every tool with its input and output schema.</summary>
+    public async Task<IReadOnlyList<McpToolInfo>> ListToolInfosAsync(CancellationToken ct = default)
+    {
+        await EnsureStartedAsync(ct);
+        return _toolInfos;
+    }
+
+    /// <summary>Tool infos (with schemas) loaded so far; empty until the server has been started.</summary>
+    public IReadOnlyList<McpToolInfo> ListToolInfos() => _toolInfos;
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        await EnsureStartedAsync(ct);
 
         var id = Interlocked.Increment(ref _nextId);
         var payload = BuildCallPayload(id, toolName, argsJson);
-        var respLine = await SendRequestAsync(id, payload, ct);
+        var sent = new System.Runtime.CompilerServices.StrongBox<bool>(false);
+        string respLine;
+        try
+        {
+            respLine = await SendRequestAsync(id, payload, ct, sent);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (sent.Value) await TrySendCancelledAsync(id);
+            throw;
+        }
 
         using var doc = JsonDocument.Parse(respLine);
         var root = doc.RootElement;
@@ -184,7 +279,23 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         return "{}";
     }
 
-    private async Task<string> SendRequestAsync(int id, string payload, CancellationToken ct)
+    private async Task TrySendCancelledAsync(int requestId)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await SendNotificationAsync(
+                $"{{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{{\"requestId\":{requestId},\"reason\":\"Client cancelled the request or it timed out.\"}}}}",
+                cts.Token);
+        }
+        catch
+        {
+            // Best effort: the server may be gone or the pipe closed.
+        }
+    }
+
+    private async Task<string> SendRequestAsync(int id, string payload, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<bool>? sent = null)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
@@ -200,11 +311,13 @@ public sealed class McpStdioConnector : IConnector, IDisposable
 
         try
         {
+            var stdin = _stdin ?? throw new ObjectDisposedException(nameof(McpStdioConnector));
             await _writeLock.WaitAsync(ct);
             try
             {
-                await _stdin.WriteLineAsync(payload.AsMemory(), ct);
-                await _stdin.FlushAsync(ct);
+                await stdin.WriteLineAsync(payload.AsMemory(), ct);
+                await stdin.FlushAsync(ct);
+                if (sent is not null) sent.Value = true;
             }
             finally
             {
@@ -221,11 +334,12 @@ public sealed class McpStdioConnector : IConnector, IDisposable
 
     private async Task SendNotificationAsync(string payload, CancellationToken ct)
     {
+        var stdin = _stdin ?? throw new ObjectDisposedException(nameof(McpStdioConnector));
         await _writeLock.WaitAsync(ct);
         try
         {
-            await _stdin.WriteLineAsync(payload.AsMemory(), ct);
-            await _stdin.FlushAsync(ct);
+            await stdin.WriteLineAsync(payload.AsMemory(), ct);
+            await stdin.FlushAsync(ct);
         }
         finally
         {
@@ -233,13 +347,13 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
     }
 
-    private async Task ReadStdoutLoopAsync()
+    private async Task ReadStdoutLoopAsync(Process owner, StreamReader stdout)
     {
         try
         {
             while (!_disposeCts.IsCancellationRequested)
             {
-                var line = await _stdout.ReadLineAsync(_disposeCts.Token);
+                var line = await stdout.ReadLineAsync(_disposeCts.Token);
                 if (line is null)
                     break;
 
@@ -288,11 +402,13 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
         catch (Exception ex)
         {
-            FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio reader failed for '{Namespace}': {ex.Message}"));
+            if (ReferenceEquals(_proc, owner))
+                FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio reader failed for '{Namespace}': {ex.Message}"));
             return;
         }
 
-        FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio server '{Namespace}' closed stdout unexpectedly."));
+        if (ReferenceEquals(_proc, owner))
+            FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio server '{Namespace}' closed stdout unexpectedly."));
     }
 
     private async Task SendServerReplyAsync(string payload)
@@ -307,13 +423,13 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
     }
 
-    private async Task DrainStderrLoopAsync()
+    private async Task DrainStderrLoopAsync(StreamReader stderr)
     {
         try
         {
             while (!_disposeCts.IsCancellationRequested)
             {
-                var line = await _stderr.ReadLineAsync(_disposeCts.Token);
+                var line = await stderr.ReadLineAsync(_disposeCts.Token);
                 if (line is null)
                     break;
 
@@ -345,12 +461,14 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     private async Task InitializeAndFetchToolsAsync(CancellationToken ct)
     {
         var initId = Interlocked.Increment(ref _nextId);
-        var initReq = $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
-        _ = await SendRequestAsync(initId, initReq, ct);
+        var initReq = $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{OfferedProtocolVersion}\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
+        var initResp = await SendRequestAsync(initId, initReq, ct);
+        NegotiatedProtocolVersion = ReadNegotiatedVersion(initResp);
 
         await SendNotificationAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", ct);
 
         var list = new List<ToolDescriptor>();
+        var infos = new List<McpToolInfo>();
         string? cursor = null;
 
         for (var page = 0; page < MaxListPages; page++)
@@ -373,6 +491,11 @@ public sealed class McpStdioConnector : IConnector, IDisposable
                     if (name.Length == 0) continue;
                     var desc = t.TryGetProperty("description", out var dp) ? dp.GetString() ?? "" : "";
                     list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask"));
+                    infos.Add(new McpToolInfo(
+                        name,
+                        desc,
+                        t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null,
+                        t.TryGetProperty("outputSchema", out var outs) && outs.ValueKind == JsonValueKind.Object ? outs.GetRawText() : null));
                 }
             }
 
@@ -389,6 +512,34 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
 
         _tools = list.ToArray();
+        _toolInfos = infos.ToArray();
+    }
+
+    private string ReadNegotiatedVersion(string initResponse)
+    {
+        using var doc = JsonDocument.Parse(initResponse);
+        string? version = null;
+        if (doc.RootElement.TryGetProperty("error", out var err))
+        {
+            var msg = err.TryGetProperty("message", out var m) ? m.GetString() : null;
+            throw new ToolFailureException("ConnectorUnavailable",
+                $"MCP server '{Namespace}' rejected initialize: {msg ?? "unknown error"}");
+        }
+
+        if (doc.RootElement.TryGetProperty("result", out var res) &&
+            res.TryGetProperty("protocolVersion", out var pv) && pv.ValueKind == JsonValueKind.String)
+        {
+            version = pv.GetString();
+        }
+
+        if (version is null || Array.IndexOf(SupportedProtocolVersions, version) < 0)
+        {
+            throw new ToolFailureException("ConnectorUnavailable",
+                $"MCP server '{Namespace}' chose protocol version '{version ?? "(none)"}', which this client does not support " +
+                $"(supported: {string.Join(", ", SupportedProtocolVersions)}).");
+        }
+
+        return version;
     }
 
     private static string BuildPagedListPayload(int id, string cursor)
@@ -450,12 +601,33 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _disposeCts.Cancel();
         FailAllPending(new ObjectDisposedException(nameof(McpStdioConnector)));
-        try { _stdin.Close(); } catch { /* ignore */ }
-        try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-        _proc.Dispose();
+        StopProcess();
+        _disposeCts.Cancel();
         _writeLock.Dispose();
+        _startLock.Dispose();
         _disposeCts.Dispose();
     }
+
+    /// <summary>Closes stdin, gives the server the grace period to exit, then kills the process tree.</summary>
+    private void StopProcess()
+    {
+        var proc = _proc;
+        var stdin = _stdin;
+        _proc = null;
+        _stdin = null;
+        if (proc is null) return;
+
+        try { stdin?.Close(); } catch { /* ignore */ }
+        try
+        {
+            if (!proc.WaitForExit(_shutdownGrace))
+                proc.Kill(entireProcessTree: true);
+        }
+        catch { /* ignore */ }
+        try { proc.Dispose(); } catch { /* ignore */ }
+    }
 }
+
+/// <summary>A tool from tools/list with its raw JSON schemas (null when the server gave none).</summary>
+public sealed record McpToolInfo(string Name, string Description, string? InputSchemaJson, string? OutputSchemaJson);

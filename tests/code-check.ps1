@@ -211,6 +211,18 @@ before
     $kinds = @(Get-Content (Join-Path $work ".oml/codemode/host/executions/$id.jsonl") | ForEach-Object { ($_ | ConvertFrom-Json).kind })
     Assert ($a.Exit -eq 0 -and $a.Json.result.sleep -eq 'ToolTimeout: slow.sleep did not answer within 0.5s; it may still be running' -and $a.Json.result.fail -eq 'ToolError: it failed' -and $a.Json.result.mark -eq 'marked' -and $a.Json.stats.replayed -eq 2) "approve after a timeout: exit $($a.Exit) $($a.Out) $($a.Err)"
     Assert (((Get-Content -LiteralPath $slowLog) -join ',') -eq 'sleep,fail,mark' -and @($kinds | Where-Object { $_ -eq 'call_failed' }).Count -eq 2) "a timed-out or failed call ran again on resume: $((Get-Content -LiteralPath $slowLog) -join ',') log $($kinds -join ',')"
+    # Item 36 (OmlCodeMode 3c88a60): the log records the bare message, so a failure replayed on two resumed passes
+    # (two approvals) still reads one "ToolError: " prefix, never "ToolError: ToolError: it failed".
+    Remove-Item -LiteralPath $slowLog -ErrorAction SilentlyContinue
+    $r = Invoke-Code @('run', '--json', '-') "f = call('slow.fail', {}, on_error='return')`nm1 = call('slow.mark', {'n': 1})`nm2 = call('slow.mark', {'n': 2})`nreturn {'fail': str(f), 'm': [m1, m2]}"
+    Assert ($r.Exit -eq 3) "two approvals, first pause: exit $($r.Exit) $($r.Out)"
+    $id2 = $r.Json.executionId
+    $a = Invoke-Code @('approve', $id2, '--json')
+    Assert ($a.Exit -eq 3) "two approvals, second pause: exit $($a.Exit) $($a.Out)"
+    $a = Invoke-Code @('approve', $id2, '--json')
+    Assert ($a.Exit -eq 0 -and $a.Json.result.fail -eq 'ToolError: it failed') "a failure replayed twice must read one prefix: exit $($a.Exit) $($a.Out)"
+    $failedLines = @(Get-Content (Join-Path $work ".oml/codemode/host/executions/$id2.jsonl") | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.kind -eq 'call_failed' })
+    Assert ($failedLines.Count -eq 1 -and ((Get-Content -LiteralPath $slowLog) -join ',') -eq 'fail,mark,mark') "call_failed recorded once, fail called once: $((Get-Content -LiteralPath $slowLog) -join ',')"
   } finally {
     Push-Location $work
     try { & $Oml config set code.requireTerminal on *> $null } finally { Pop-Location }

@@ -1006,7 +1006,8 @@ public sealed class CodeModeRuntime
                 {
                     var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
                     var defaultMsg = recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
-                    throw new ToolFailureException(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg);
+                    var replayKind = recorded.ErrorType ?? defaultKind;
+                    throw new ToolFailureException(replayKind, ToolFailureException.StripKindPrefix(replayKind, recorded.ErrorMessage ?? defaultMsg));
                 }
 
                 var repRes = recorded.ResultJson ?? "null";
@@ -1075,7 +1076,7 @@ public sealed class CodeModeRuntime
                             Tool = toolPath,
                             ArgsJson = canonArgs,
                             ErrorType = tf.Kind,
-                            ErrorMessage = tf.Message,
+                            ErrorMessage = tf.Detail,
                             Rule = decision.RuleName,
                         });
                         throw tf;
@@ -1111,7 +1112,7 @@ public sealed class CodeModeRuntime
                     Tool = toolPath,
                     ArgsJson = canonArgs,
                     ErrorType = tf.Kind,
-                    ErrorMessage = tf.Message,
+                    ErrorMessage = tf.Detail,
                     Rule = decision.RuleName,
                 });
                 throw tf;
@@ -1140,7 +1141,7 @@ public sealed class CodeModeRuntime
                     Tool = toolPath,
                     ArgsJson = canonArgs,
                     ErrorType = tf.Kind,
-                    ErrorMessage = tf.Message,
+                    ErrorMessage = tf.Detail,
                     Rule = decision.RuleName,
                 });
                 throw;
@@ -1194,7 +1195,7 @@ public sealed class CodeModeRuntime
                         seq, toolPath, canonArgs, "replay", BatchKind.Replay,
                         Result: isFailure ? null : (recorded.ResultJson ?? "null"),
                         Failure: isFailure
-                            ? new ToolFailureException(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg)
+                            ? new ToolFailureException(recorded.ErrorType ?? defaultKind, ToolFailureException.StripKindPrefix(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg))
                             : null);
                     continue;
                 }
@@ -1256,7 +1257,7 @@ public sealed class CodeModeRuntime
                                 Tool = toolPath,
                                 ArgsJson = canonArgs,
                                 ErrorType = tf.Kind,
-                                ErrorMessage = tf.Message,
+                                ErrorMessage = tf.Detail,
                                 Rule = decision.RuleName,
                             });
                     }
@@ -1293,7 +1294,7 @@ public sealed class CodeModeRuntime
                             Tool = toolPath,
                             ArgsJson = canonArgs,
                             ErrorType = tf.Kind,
-                            ErrorMessage = tf.Message,
+                            ErrorMessage = tf.Detail,
                             Rule = decision.RuleName,
                         });
                 }
@@ -1353,7 +1354,7 @@ public sealed class CodeModeRuntime
                                     Tool = slot.ToolPath,
                                     ArgsJson = slot.ArgsJson,
                                     ErrorType = tf.Kind,
-                                    ErrorMessage = tf.Message,
+                                    ErrorMessage = tf.Detail,
                                     Rule = slot.Rule,
                                 },
                             };
@@ -1387,7 +1388,7 @@ public sealed class CodeModeRuntime
                                 Tool = slot.ToolPath,
                                 ArgsJson = slot.ArgsJson,
                                 ErrorType = tf.Kind,
-                                ErrorMessage = tf.Message,
+                                ErrorMessage = tf.Detail,
                                 Rule = slot.Rule,
                             },
                         };

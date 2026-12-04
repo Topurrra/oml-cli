@@ -58,6 +58,21 @@ public sealed class ToolFailureException(string kind, string message, string? hi
 {
     public string Kind { get; } = kind;
     public string? Hint { get; } = hint;
+
+    /// <summary>The bare message without the "Kind: " prefix. Record this in logs; Message adds the prefix.</summary>
+    public string Detail { get; } = message;
+
+    /// <summary>Removes one leading "kind: " written by older logs that recorded the prefixed Message.</summary>
+    public static string StripKindPrefix(string? kind, string message)
+    {
+        if (!string.IsNullOrEmpty(kind))
+        {
+            var prefix = kind + ": ";
+            if (message.StartsWith(prefix, StringComparison.Ordinal))
+                return message[prefix.Length..];
+        }
+        return message;
+    }
 }
 
 public sealed class PauseExecutionException : Exception
