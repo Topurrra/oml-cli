@@ -22,6 +22,7 @@ public static partial class Cli
         ["test"] = CmdTest,
         // Hidden maintainer check (tests/platform-guard-check.ps1): Service Studio's own ownership predicates, read here.
         ["platform-predicates-test"] = _ => { var result = PlatformApps.PredicatesSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; },
+        ["review-count-test"] = _ => { var result = Review.UnreadableCountSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; },
         // Commands.Change.cs
         ["new"] = CmdNew, ["apply"] = CmdApply, ["tidy"] = CmdTidy, ["install"] = CmdInstall,
         // Commands.Run.cs

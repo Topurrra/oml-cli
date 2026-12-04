@@ -39,6 +39,7 @@ static partial class StudioBridge
         // profile of every project the line names (each --dir, the one watch writes into) and the current folder's: any off refuses (ProjectConfig.GateFolders).
         if (ProjectConfig.Refuse(["watch", .. args]) is { } refused) return refused;
         var clock = Stopwatch.StartNew();
+        string? runFolderMade = null;   // the run's report folder once made: removed again when the run stops before writing in it
         try
         {
             string? dir = null, appList = null, since = null;
@@ -86,7 +87,7 @@ static partial class StudioBridge
             if (stateWarning is not null) warnings.Add(stateWarning);
 
             // 1. The environment's modules: who uploaded the latest version of each, and the names a reference may point at.
-            var environmentPage = Page.Of(client.Call("watch", "listModules", Args(("details", true), ("limit", MaxLimit))));
+            var environmentPage = Page.Of(client.Call("watch", "listModules", Args(("details", true))));
             var environment = environmentPage.Items.OfType<JsonNode>().ToArray();
             var listIncomplete = environmentPage.Total is { } listed && listed > environment.Length;
             if (listIncomplete)
@@ -99,7 +100,7 @@ static partial class StudioBridge
                 var appNames = environment.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 // A list cut short may leave out an application's modules: then the application list decides.
                 foreach (var app in apps)
-                    if (!appNames.Contains(app, StringComparer.OrdinalIgnoreCase) && !(listIncomplete && FindApp(client, app).Name is not null)) throw UnknownApp(appNames, app);
+                    if (!appNames.Contains(app, StringComparer.OrdinalIgnoreCase) && !(listIncomplete && FindApp(client, app).Name is not null)) throw UnknownApp(appNames, app, c => $"oml watch --app {AppListWith(apps, app, c)}" + (dir is not null ? $" --dir {Quote(dir)}" : "") + (since is not null ? $" --since {Quote(since)}" : ""));
             }
             // The list was fetched from the server once, just now: the rest of the run reads it from what oml studio keeps (pull's own
             // listing, its application rows, the change feed's fallback) instead of fetching it again. The downloads keep refresh when
@@ -174,6 +175,7 @@ static partial class StudioBridge
             if (!first)
             {
                 CreateFolder(runFolder);
+                runFolderMade = runFolder;
                 var step = 0;
                 foreach (var d in downloaded)
                 {
@@ -191,7 +193,10 @@ static partial class StudioBridge
                         entry["at"] = Text(row, "UploadDate");
                     }
                     ReviewModule(entry, hasBefore ? beforeFile! : null, after, runFolder, name, newFindings, ref failures);
-                    if (!listIncomplete) ReferencesOf(entry, hasBefore ? beforeFile : null, after, name, known, broken, ref failures, copyMissing);
+                    // A module oml cannot read (one OutSystems protects): neither its review nor its references can be read. The
+                    // download is kept; the report says so for this module, and the run goes on.
+                    if (Text(entry, "notRead").Length == 0 && !listIncomplete) ReferencesOf(entry, hasBefore ? beforeFile : null, after, name, known, broken, ref failures, copyMissing);
+                    TakeCoverage(entry, hasBefore, warnings);
                     changed.Add(entry);
                 }
                 client.Refresh = true;   // who uses a changed module: the server's consumer lists now, not ones oml studio kept
@@ -254,10 +259,12 @@ static partial class StudioBridge
 
             // 4. The report.
             var failed = (Prop(pull, "failed") as JsonArray)?.Count ?? 0;
+            var (notCovered, notReadModules, partsNotRead, coverageLine) = Coverage(changed);
             var summary = Row(("changed", first ? null : changed.Count(c => Text(c, "change") == "changed")), ("new", first ? null : changed.Count(c => Text(c, "change") == "new")),
                 ("unchanged", Math.Max(0, (Int(Prop(pull, "unchanged")) ?? 0) - resumedUnchanged)), ("downloaded", pulled), ("resumedFromLastRun", resumed > 0 ? resumed : null), ("failedToDownload", failed > 0 ? failed : null),
                 ("risks", first ? null : changed.Sum(c => Int(Prop(Prop(c, "summary"), "risks")) ?? 0)),
                 ("newFindings", first ? null : newFindings.Count), ("brokenReferences", first ? null : broken.Count), ("analysisFailed", failures > 0 ? failures : null),
+                ("notRead", notReadModules > 0 ? notReadModules : null), ("partsNotRead", partsNotRead > 0 ? partsNotRead : null),
                 ("feedEntries", Int(Prop(feed, "total"))), ("feedPartial", feedPartial ? true : null));
             var report = new JsonObject
             {
@@ -347,9 +354,12 @@ static partial class StudioBridge
                     + "the downloads are the modules whose latest version changed since the last run, so a publish the last run downloaded already is not downloaded or reviewed again."
                 : $" The change feed from {feedStart} (the last run minus 12 hours, for clock differences) lists {feedEntries} publish{(feedEntries == 1 ? "" : "es")} (see feed): "
                     + "a publish the last run downloaded already is not downloaded or reviewed again.";
+            // Not everything compared (a module oml cannot read, parts a review could not read, rules that failed): never "Nothing new
+            // to fix" alone, since what was not compared may hold something.
             report["next"] = (first ? "Run oml watch again whenever you want to see what changed since now."
                 : changed.Count == 0 ? "No module changed since the last run, so nothing was downloaded or reviewed." + feedLine
-                : newFindings.Count + broken.Count > 0 ? $"Read {Path.Combine(runFolder, "report.md")}; a module's own review is in {runFolder}; oml review <previous copy> <new copy> shows it whole, oml describe and oml inspect read the new copy under {modules}."
+                : newFindings.Count + broken.Count > 0 ? $"Read {Path.Combine(runFolder, "report.md")}; a module's own review is in {runFolder}; oml review <previous copy> <new copy> shows it whole, oml describe and oml inspect read the new copy under {modules}." + coverageLine
+                : notCovered > 0 ? $"Nothing new found in what was compared, but not everything was.{coverageLine} The full reports are in {runFolder}."
                 : $"Nothing new to fix. The full reports are in {runFolder}.")
                 + (!first && changed.Count > 0 ? feedLine : "")
                 + (feedPartial ? " The change feed is partial or was not read (see feed.problems or warnings): oml studio changes --since <date> reads it again." : "");
@@ -373,6 +383,7 @@ static partial class StudioBridge
             TerminalOutput.PrintNode(report);
             return pullCode != 0 || failures > 0 ? 1 : 0;
         }
+        catch (Exception) when (RemoveIfEmpty(runFolderMade)) { throw; }   // never true: only removes a run folder left empty
         catch (BridgeError e)
         {
             var o = new JsonObject { ["error"] = e.Message };
@@ -386,6 +397,42 @@ static partial class StudioBridge
             TerminalOutput.PrintNode(new JsonObject { ["error"] = $"The answer on the oml studio port is not MCP JSON oml can read. Check the port in config.json in {Client.HomeFolder()}: oml studio." });
             return 2;
         }
+    }
+
+    // What a module's review or check did not cover, as report warnings: a module oml cannot read at all (one OutSystems protects:
+    // neither its review nor its references were read; the download is kept), and what the review or check itself said it left
+    // out (parts it could not read, rules that failed). Whole, one line each.
+    internal static void TakeCoverage(JsonObject entry, bool reviewed, JsonArray warnings)
+    {
+        var (name, app) = (Text(entry, "module"), Text(entry, "application"));
+        var label = app.Length > 0 ? $"{name} ({app})" : name;
+        if (Text(entry, "notRead") is { Length: > 0 } notRead)
+            warnings.Add($"{label} was not {(reviewed ? "reviewed" : "checked")} and its references were not read: {notRead}");
+        foreach (var w in ((Prop(entry, "warnings") as JsonArray) ?? []).Select(w => w?.GetValue<string>()).OfType<string>())
+            warnings.Add($"{label}, {(reviewed ? "oml review" : "oml check")}: {w}");
+    }
+
+    // How much of the changed modules was not compared, and the sentence next adds for it (empty when everything was).
+    internal static (int Modules, int NotRead, int Parts, string Line) Coverage(JsonArray changed)
+    {
+        var notRead = changed.Count(c => Text(c, "notRead").Length > 0);
+        var parts = changed.Sum(c => (Prop(c, "unreadable") as JsonArray)?.Count ?? 0);
+        var modules = changed.Count(c => Text(c, "notRead").Length > 0 || Prop(c, "warnings") is JsonArray { Count: > 0 } || Prop(c, "unreadable") is JsonArray { Count: > 0 });
+        var line = modules == 0 ? ""
+            : $" Not everything was compared: {modules} module{(modules == 1 ? "" : "s")} {(modules == 1 ? "has" : "have")} parts oml did not review or check"
+                + (notRead > 0 ? $" ({notRead} oml cannot read at all: review {(notRead == 1 ? "it" : "them")} in Service Studio)" : "")
+                + (parts > 0 ? $" ({parts} part{(parts == 1 ? "" : "s")} not read, listed under unreadable in changed)" : "")
+                + "; see warnings.";
+        return (modules, notRead, parts, line);
+    }
+
+    // A run that stops between making its report folder and writing the report leaves no empty folder behind (the dashboard and a
+    // reader take the newest folder as a run). Returns false, so the exception filter that calls it lets the exception go on.
+    static bool RemoveIfEmpty(string? folder)
+    {
+        try { if (folder is not null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return false;
     }
 
     // The exclusive lock of one run (released when the run ends, or the process dies).
@@ -566,7 +613,9 @@ static partial class StudioBridge
         Console.SetOut(output);
         Console.SetError(error);
         TerminalOutput.InRun = true;   // captured output is machine JSON, never the human view
-        try { return (CoreRunner(args), output.ToString(), error.ToString()); }
+        // Inside the launcher's guard: a module that makes Core throw is that module's error (exit 2 or 4, one JSON error), never
+        // the end of the run (an exception used to end it with exit 4, the run folder empty and pending.json left for ever).
+        try { return (Program.Guard(() => CoreRunner(args)), output.ToString(), error.ToString()); }
         finally { TerminalOutput.InRun = previousRun; Console.SetOut(previousOut); Console.SetError(previousError); }
     }
 
@@ -578,13 +627,22 @@ static partial class StudioBridge
 
     // A module that changed is reviewed against the copy it replaced (what changed, rule risks, the findings it introduced); a
     // new one is checked (all its findings are new). The whole answer goes to a file of the run's folder.
-    static void ReviewModule(JsonObject entry, string? beforeFile, string afterFile, string runFolder, string name, JsonArray newFindings, ref int failures)
+    internal static void ReviewModule(JsonObject entry, string? beforeFile, string afterFile, string runFolder, string name, JsonArray newFindings, ref int failures)
     {
         var (code, output, error) = beforeFile is null ? CaptureCore(["check", afterFile]) : CaptureCore(["review", beforeFile, afterFile]);
         var answer = ParseJson(output) as JsonObject;
         if (answer is null || Prop(answer, "error") is not null || code >= 2)
         {
-            entry["error"] = Text(answer, "error") is { Length: > 0 } e ? e : (error.Trim().Length > 0 ? error.Trim() : $"{(beforeFile is null ? "oml check" : "oml review")} answered nothing oml can read (exit {code}).");
+            var message = Text(answer, "error") is { Length: > 0 } e ? e : (error.Trim().Length > 0 ? error.Trim() : $"{(beforeFile is null ? "oml check" : "oml review")} answered nothing oml can read (exit {code}).");
+            // A module OutSystems protects (OutSystems Sample Data and others): Service Studio's model does not open it outside
+            // Service Studio. Not a failure of the run: skipped with a note, its download kept.
+            if (message.Contains("Load is not allowed for this module", StringComparison.OrdinalIgnoreCase))
+            {
+                entry["notRead"] = $"Service Studio's model does not open this module outside Service Studio (OutSystems protects some of its own modules, such as those of OutSystems Sample Data), so oml cannot review it. "
+                    + $"The download is kept: {afterFile}. Review the change in Service Studio.";
+                return;
+            }
+            entry["error"] = message;
             failures++;
             return;
         }
@@ -610,6 +668,15 @@ static partial class StudioBridge
         }
         if (beforeFile is not null && Prop(answer, "risks") is JsonArray { Count: > 0 } risks) entry["risks"] = risks.DeepClone();
         entry["newFindings"] = findings.Count;
+        // What the review or check did not cover, whole: its warnings (parts it could not read, inputs it skipped) and the rules that
+        // failed on the module. The parts themselves too: what a "nothing new" does not speak for.
+        var notes = new JsonArray();
+        foreach (var list in new[] { Prop(answer, "warnings"), Prop(answer, "skipped"), Prop(Prop(answer, "summary"), "skipped") })
+            foreach (var w in ((list as JsonArray) ?? []))
+                if (w is JsonValue v && v.TryGetValue<string>(out var text) && text.Length > 0) notes.Add(text);
+                else if (w is JsonObject o && Text(o, "reason") is { Length: > 0 } reason && !notes.Any(n => n?.GetValue<string>() == reason)) notes.Add(reason);
+        if (notes.Count > 0) entry["warnings"] = notes;
+        if (Prop(answer, "unreadable") is JsonArray { Count: > 0 } unreadable) entry["unreadable"] = unreadable.DeepClone();
     }
 
     // System Objects, which every environment has and the module list never shows: oml inspect names it "(System)" (as
@@ -650,7 +717,7 @@ static partial class StudioBridge
             if (!client.Takes("getConsumers", "modules")) { warnings.Add("The oml studio inside Service Studio is older than this oml: usedBy is left out. Close Service Studio and start it again with oml studio start."); return; }
             var names = changed.OfType<JsonObject>().Select(c => Text(c, "module")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             TerminalProgress.Message($"Reading who uses {names.Length} changed module{(names.Length == 1 ? "" : "s")}...");
-            var result = Page.ResultOf(client.CallUntilDone("watch", "getConsumers", Args(("modules", string.Join(",", names)), ("limit", MaxLimit)), "Reading consumers"));
+            var result = Page.ResultOf(client.CallUntilDone("watch", "getConsumers", Args(("modules", string.Join(",", names))), "Reading consumers"));
             var byModule = Page.Of(Prop(result, "Modules")).Items.OfType<JsonNode>().ToDictionary(x => Text(x, "Name"), x => x, StringComparer.OrdinalIgnoreCase);
             foreach (var c in changed.OfType<JsonObject>())
                 if (byModule.GetValueOrDefault(Text(c, "module")) is { } x && Prop(x, "Consumers") is not null)
@@ -661,7 +728,7 @@ static partial class StudioBridge
     }
 
     // The report as Markdown, for people and for an agent that reads a file: every part of report.json, whole, as lists.
-    static string WatchMarkdown(JsonObject report)
+    internal static string WatchMarkdown(JsonObject report)
     {
         var sb = new StringBuilder();
         var run = Prop(report, "run");
@@ -683,7 +750,7 @@ static partial class StudioBridge
         {
             sb.AppendLine("## What changed").AppendLine().AppendLine("| Module | Application | Version | Change | By | At | New findings | Used by |").AppendLine("|---|---|---|---|---|---|---|---|");
             foreach (var c in changed.OfType<JsonObject>())
-                sb.AppendLine($"| {Cell(Text(c, "module"))} | {Cell(Text(c, "application"))} | {Text(c, "version")} | {Text(c, "change")} | {Cell(Text(c, "by"))} | {Cell(Text(c, "at"))} | {Text(c, "newFindings")} | "
+                sb.AppendLine($"| {Cell(Text(c, "module"))} | {Cell(Text(c, "application"))} | {Text(c, "version")} | {Text(c, "change")} | {Cell(Text(c, "by"))} | {Cell(Text(c, "at"))} | {(Text(c, "notRead").Length > 0 ? "not read" : Text(c, "newFindings"))} | "
                     + $"{Cell(string.Join(", ", ((Prop(c, "usedBy") as JsonArray) ?? []).Select(u => Text(u, "name") + (Text(u, "application") is { Length: > 0 } a ? $" ({a})" : ""))))} |");
             sb.AppendLine();
             foreach (var c in changed.OfType<JsonObject>())
@@ -695,6 +762,9 @@ static partial class StudioBridge
                     sb.AppendLine(noCopy.Contains(Text(c, "module")) ? $"- Check (pulled before, but the copy from then is missing, so nothing to compare with): {check}" : $"- Check (a new module): {check}");
                 if (Prop(c, "summary") is { } s) sb.AppendLine($"- Summary: {s.ToJsonString()}");
                 if (Text(c, "error") is { Length: > 0 } error) sb.AppendLine($"- Not analysed: {error}");
+                if (Text(c, "notRead") is { Length: > 0 } unreadModule) sb.AppendLine($"- Not read: {unreadModule}");
+                foreach (var w in ((Prop(c, "warnings") as JsonArray) ?? [])) sb.AppendLine($"- Not covered: {Fields(w)}");
+                foreach (var u in ((Prop(c, "unreadable") as JsonArray) ?? [])) sb.AppendLine($"- Part not read (not compared): {Fields(u)}");
                 if (Text(c, "referencesNotRead") is { Length: > 0 } notRead) sb.AppendLine($"- References not checked: {notRead}");
                 foreach (var r in ((Prop(c, "risks") as JsonArray) ?? []).OfType<JsonObject>())
                 {

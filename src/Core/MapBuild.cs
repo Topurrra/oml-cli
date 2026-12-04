@@ -101,7 +101,8 @@ static class MapBuild
             }
             var facts = new JsonArray();
             var result = Architecture.Read([file], apps, null, new Dictionary<string, string>(), visit: (m, app) => facts.Add(Module(m, app)));
-            warnings.AddRange(result.warnings);
+            // A file that could not be read is in failed, with its reason: not said a second time as a "Skipped" warning.
+            warnings.AddRange(result.warnings.Where(w => !result.skipped.Any(x => w == $"Skipped {x.input}: {x.reason}")));
             // A file no module could be read from stays out of the map (and out of keep), so the next build tries it again.
             if (facts.Count == 0 && result.skipped.Count > 0) { keep.Remove(key + ".json"); failed.Add((file, result.skipped[0].reason)); continue; }
             // Some modules read, some not: the map keeps what was read, the file is marked partial and read again next time.
@@ -125,6 +126,9 @@ static class MapBuild
             ["project"] = project, ["inputs"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             ["apps"] = new JsonArray(apps.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
             ["builtAt"] = DateTime.UtcNow.ToString("O"), ["files"] = files.Count,
+            // The inputs that could not be read and why (a module OutSystems protects, say): oml studio uses tells "not in the map"
+            // from "its file could not be read", which a pull and a rebuild do not fix.
+            ["failed"] = new JsonArray(failed.Select(f => (JsonNode)new JsonObject { ["file"] = f.file, ["module"] = Path.GetFileNameWithoutExtension(f.file.Split('!')[^1]), ["reason"] = f.reason }).ToArray()),
         };
         File.WriteAllText(projectFile, info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         // The current folder remembers its project, so later map commands here need no --project.

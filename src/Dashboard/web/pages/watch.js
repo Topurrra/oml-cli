@@ -17,12 +17,18 @@ export default {
   description: 'What the team published in the environment since the last run: who, new findings, broken references. Plus the change feed and an application\'s API. Read only.',
   async render(main) {
     const dirInput = h('input', { type: 'text', id: 'watch-dir', class: 'code', placeholder: 'Project folder (empty: where the dashboard started)', spellcheck: 'false', value: store.get('watch-dir', '') });
+    // Which applications a run downloads (--app, comma-separated; empty: every application that is not an OutSystems one) and
+    // where its change feed starts (--since; empty: the last run). Without them a run pulled every application of the environment.
+    const appInput = h('input', { type: 'text', id: 'watch-run-app', placeholder: 'Applications, comma-separated (empty: every application that is not an OutSystems one)', spellcheck: 'false', value: store.get('watch-run-app', '') });
+    const sinceInput = h('input', { type: 'date', id: 'watch-run-since', 'aria-label': 'Change feed since (empty: the last run)', title: 'Change feed since (empty: the last run)' });
     const out = h('div', { class: 'stack' });
     const reportBox = h('div', { class: 'stack' });
     const run = actionButton('run', 'Run watch now', () => runWatch(), { primary: true });
     add(main,
       h('div', { class: 'toolbar' }, h('label', { for: 'watch-dir', class: 'sr-only' }, 'Project folder'), h('div', { class: 'grow' }, dirInput), run),
-      h('p', { class: 'hint' }, 'Run watch downloads what changed since the last run, reviews each changed module and writes the report. The change feed in it starts at the last run. Service Studio must be running with oml studio (oml studio start). Nothing is changed or published. The first run is the baseline.'),
+      h('div', { class: 'toolbar' }, h('label', { for: 'watch-run-app', class: 'sr-only' }, 'Applications'), h('div', { class: 'grow' }, appInput),
+        h('label', { for: 'watch-run-since' }, 'Feed since'), sinceInput),
+      h('p', { class: 'hint' }, 'Run watch downloads what changed since the last run in the applications you name (empty: every application that is not an OutSystems one; OutSystems applications are left out), reviews each changed module and writes the report. The change feed in it starts at the date you pick, else at the last run; the date never changes what is downloaded. Service Studio must be running with oml studio (oml studio start). Nothing is changed or published. The first run is the baseline.'),
       out, reportBox, feedSection(), apiSection());
     const query = () => dirInput.value.trim() ? '?dir=' + encodeURIComponent(dirInput.value.trim()) : '';
     const load = async () => {
@@ -32,7 +38,11 @@ export default {
     };
     const runWatch = async () => {
       store.set('watch-dir', dirInput.value.trim());
-      const body = dirInput.value.trim() ? { dir: dirInput.value.trim() } : {};
+      store.set('watch-run-app', appInput.value.trim());
+      const body = {};
+      if (dirInput.value.trim()) body.dir = dirInput.value.trim();
+      if (appInput.value.trim()) body.app = appInput.value.trim();
+      if (sinceInput.value) body.since = sinceInput.value;
       const done = await task(run, out, 'Running oml watch… it downloads what changed and reviews it, so it can take a minute.', async () => need(await api('watch/run', body), [0, 1]));
       if (!done) return;
       add(out, cli(done.cli));
@@ -60,6 +70,9 @@ function lastReport(last) {
   }
   if (s.failedToDownload) badges.push(badge(`${s.failedToDownload} not downloaded`, 'fail'));
   if (s.analysisFailed) badges.push(badge(`${s.analysisFailed} not analysed`, 'fail'));
+  // What a run did not compare (a module oml cannot read, parts a review could not read): never a quiet "nothing new".
+  if (s.notRead) badges.push(badge(`${s.notRead} not read`, 'warn'));
+  if (s.partsNotRead) badges.push(badge(`${s.partsNotRead} parts not compared`, 'warn'));
   if (s.feedPartial) badges.push(badge('Change feed partial', 'warn'));
   add(sec.body, h('div', { class: 'row' }, badges), r.baseline ? h('p', {}, r.baseline) : null);
   const parts = [];
@@ -68,7 +81,7 @@ function lastReport(last) {
     columns: [{ key: 'module', label: 'Module', width: '20%', render: c => h('strong', {}, c.module) }, { key: 'application', label: 'Application', width: '16%' },
       { key: 'version', label: 'Version', width: '8%', num: true }, { key: 'change', label: 'Change', width: '9%' }, { key: 'by', label: 'By', width: '12%' },
       { key: 'at', label: 'When', width: '13%', render: c => day(c.at) }, { key: 'findings', label: 'New findings', width: '8%', num: true },
-      { key: 'users', label: 'Used by', width: '14%', render: c => c.error ? h('span', { class: 'badge fail', title: c.error }, 'not analysed') : c.users }],
+      { key: 'users', label: 'Used by', width: '14%', render: c => c.error ? h('span', { class: 'badge fail', title: c.error }, 'not analysed') : c.notRead ? h('span', { class: 'badge warn', title: c.notRead }, 'not read') : c.users }],
     filters: [{ key: 'application', label: 'Applications' }],
   }).el);
   if ((r.newFindings || []).length) parts.push(h('h3', {}, 'New findings'), dataTable({

@@ -158,6 +158,8 @@ public sealed class FakeModuleInfo
     public object? Key;
     public string ApplicationName = "";
     public string ModuleKind = "eSpace";
+    /// <summary>The real ModuleInfo's Kind (ModuleKind.Extension for an extension); null for the eSpaces here.</summary>
+    public string? Kind;
     public int Version;
     public DateTime UploadDate;
     public string UploaderUsername = "dev@example.com";
@@ -196,6 +198,9 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
 {
     public bool ModulesFail { get; init; }
 
+    /// <summary>More modules: in GetModules and in their application's GetApplicationDetails (an extension of Users, say).</summary>
+    public List<FakeModuleInfo> ExtraModules { get; init; } = [];
+
     /// <summary>GetPublicElements throws, as public elements that can't be read.</summary>
     public bool PublicElementsFail { get; init; }
 
@@ -214,7 +219,12 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
     /// <summary>Each module key GetConsumers was asked for, in order.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<Guid> ConsumersAsked { get; } = new();
 
-    public FakeApplicationDetails GetApplicationDetails(FakeKey appKey) => FakeEnvironment.Details(appKey);
+    public FakeApplicationDetails GetApplicationDetails(FakeKey appKey)
+    {
+        var details = FakeEnvironment.Details(appKey);
+        details.Modules.AddRange(ExtraModules.Where(m => m.ApplicationName == details.Name));
+        return details;
+    }
 
     public string GetApplicationUrl(FakeKey appKey, CancellationToken cancellationToken) => "https://mock-env.example.com/Orders/";
 
@@ -232,7 +242,7 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
         return ConsumersFail ? throw new InvalidOperationException("the server did not answer GetConsumers") : FakeEnvironment.ModuleConsumers(moduleKey.AsGuid);
     }
 
-    public IEnumerable<FakeModuleInfo> GetModules() => ModulesFail ? throw new InvalidOperationException("the server did not answer GetModules") : FakeEnvironment.Modules().Cast<FakeModuleInfo>();
+    public IEnumerable<FakeModuleInfo> GetModules() => ModulesFail ? throw new InvalidOperationException("the server did not answer GetModules") : FakeEnvironment.Modules().Cast<FakeModuleInfo>().Concat(ExtraModules);
 
     public IEnumerable<FakePublicElementInfo> GetPublicElements(string? textFilter = null, string? kindFilter = null, FakeReferenceElementKind? producerApplicationType = null) =>
         PublicElementsFail ? throw new InvalidOperationException("the server did not answer GetPublicElements") : FakeEnvironment.PublicElements().Cast<FakePublicElementInfo>();

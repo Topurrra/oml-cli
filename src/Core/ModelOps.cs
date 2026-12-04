@@ -104,7 +104,9 @@ static class ModelTypes
             JsonValueKind.True or JsonValueKind.False => t == typeof(bool),
             JsonValueKind.Number => t == typeof(int) || t == typeof(long) || t == typeof(decimal) || t == typeof(double) || t == typeof(float),
             JsonValueKind.String => t == typeof(string) || t == typeof(DateTime) || t.IsEnum || t.IsInterface,
-            JsonValueKind.Object => t.IsInterface && v.TryGetProperty("element", out _),
+            // {"find": "...", "replace": "..."} changes one part of a text or expression (set checks at apply that it matches once).
+            JsonValueKind.Object => t.IsInterface && v.TryGetProperty("element", out _)
+                || (t == typeof(string) || t.IsInterface) && v.TryGetProperty("find", out var f) && f.ValueKind == JsonValueKind.String && v.TryGetProperty("replace", out var r) && r.ValueKind == JsonValueKind.String,
             _ => false,
         };
         if (!ok) return $"'{key}' takes {ValueKind(t)}, not {Describe(v)}";
@@ -221,6 +223,12 @@ partial class Builder
         var path = Text(edit, "element") ?? throw new ModelError("'element' is required");
         var target = ElementPaths.Resolve(m, path, write: true);
         if (ElementPaths.Referenced(target)) throw ProductionRules.Consumed(target);
+        // A widget to a place among its siblings (0 is first).
+        if (edit.TryGetProperty("index", out var index) && index.ValueKind == JsonValueKind.Number && target is OutSystems.Model.UI.IWidgetSignature)
+        {
+            Reflect.Call(target, "MoveToIndex", index.GetInt32());
+            return;
+        }
         if (!Position(target, edit)) throw new ModelError("move needs \"before\" or \"after\" (a sibling's name), or \"first\": true or \"last\": true");
     }
 

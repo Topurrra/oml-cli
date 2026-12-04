@@ -35,7 +35,8 @@ static partial class StudioBridge
     // (Architecture.ApplicationHint), so a loose .oml gets its application.
     internal const string ApplicationsName = "oml-applications.json";
     internal const string NoApplication = "(no application)";
-    // A list asks for every row (the most oml studio answers in one call); --limit N asks for fewer.
+    // A list asks for every row: no limit is sent, and oml studio answers the whole list. --limit N (1 to MaxLimit, the most
+    // oml studio takes as a limit) asks for the first N, and the answer says how many more there are.
     const int MaxLimit = 2000;
 
     public static int Run(string[] args)
@@ -58,7 +59,7 @@ static partial class StudioBridge
                 TerminalOutput.PrintNode(early);
                 return earlyCode;
             }
-            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : MaxLimit;
+            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : (int?)null;
             using var client = Client.Find();
             // pull always reads the module list fresh: a module's latest upload decides whether its file is up to date.
             client.Refresh = flags.Contains("--refresh") || verb == "pull";
@@ -75,7 +76,7 @@ static partial class StudioBridge
                 "layout" => Layout(client, positional!, One("--flows")),
                 "check" => CheckModule(client, positional!, One("--keys"), flags.Contains("--cached")),
                 "api" => Api(client, positional!),
-                "changes" => Changes(client, One("--since"), One("--app"), One("--limit") is null ? null : limit),
+                "changes" => Changes(client, One("--since"), One("--app"), limit),
                 "pull" when positional is not null => PullOne(client, positional, One("--version"), One("--out")!),
                 _ => PullMany(client, flags.Contains("--all") ? null : One("--app")!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), One("--version") ?? "published", One("--out")!),
             };
@@ -178,7 +179,7 @@ static partial class StudioBridge
         return $"Service Studio runs oml studio {(running is { Length: > 0 } ? running : "of an unknown version")}, older than this oml ({OmlVersion}): close Service Studio and start it again with oml studio start.";
     }
 
-    static (JsonObject, int) Apps(Client client, string? filter, int limit)
+    static (JsonObject, int) Apps(Client client, string? filter, int? limit)
     {
         var a = Args(("filter", filter), ("limit", limit));
         var page = Page.Of(client.Call("apps", "listApplications", a));
@@ -192,7 +193,7 @@ static partial class StudioBridge
         return (o, 0);
     }
 
-    static (JsonObject, int) Modules(Client client, string? app, string? filter, int limit)
+    static (JsonObject, int) Modules(Client client, string? app, string? filter, int? limit)
     {
         var page = Page.Of(client.Call("modules", "listModules", Args(("application", app), ("filter", filter), ("limit", limit))));
         var rows = page.Items.Select(x => (JsonNode)ModuleRow(x)).ToArray();
@@ -202,7 +203,7 @@ static partial class StudioBridge
             // Nothing listed: an application the environment does not have is an error (exit 2), and so is one with no
             // module at all; one whose modules --filter left out is an empty answer that says so.
             var (real, names) = FindApp(client, app);
-            if (real is null) throw UnknownApp(names, app);
+            if (real is null) throw UnknownApp(names, app, c => $"oml studio modules --app {Quote(c)}" + (filter is not null ? $" --filter {Quote(filter)}" : ""));
             if (filter is null || Page.Of(client.Call("modules", "listModules", Args(("application", real), ("limit", 1)))).Items.Length == 0)
                 throw new BridgeError($"Application '{real}' has no modules{(IsServiceCenter(real) ? " in Service Studio's module list. " + ServiceCenterNote : ".")}") { Next = "oml studio apps --filter " + Quote(real) };
             appName = real;
@@ -210,7 +211,7 @@ static partial class StudioBridge
         var o = page.Header(rows.Length);
         if (appName is not null) o["application"] = appName;
         o["modules"] = new JsonArray(rows);
-        if (IsServiceCenter(app) || rows.Any(r => IsServiceCenter(Text(r, "application")))) o["serviceCenterNote"] = ServiceCenterNote;
+        if (IsServiceCenter(app) || rows.Any(r => IsServiceCenter(Text(r, "application"))) || (app is null && FilterMatchesServiceCenter(filter))) o["serviceCenterNote"] = ServiceCenterNote;
         o["next"] = appName is not null
             ? $"No module of application '{appName}' matches '{filter}': oml studio modules --app {Quote(appName)} lists them all."
             : page.More(limit, "narrow with --app <Name> or --filter <text>", "oml studio versions <Module>; oml studio consumers <Module>; oml studio pull <Module> --out <file.oml>");
@@ -223,6 +224,11 @@ static partial class StudioBridge
         + "so Service Center's modules here leave it out: oml studio api \"Service Center\" shows it.";
 
     static bool IsServiceCenter(string? application) => string.Equals(application?.Trim(), "Service Center", StringComparison.OrdinalIgnoreCase);
+    // Service Center's own module by name, or as oml inspect names the platform's producer.
+    static bool IsServiceCenterModule(string? module) => module?.Trim() is { } m && (m.Equals("ServiceCenter", StringComparison.OrdinalIgnoreCase) || m.Equals("(System)", StringComparison.OrdinalIgnoreCase));
+    // A --filter that ServiceCenter would match (or that names it): the list cannot have it, so the answer says why.
+    static bool FilterMatchesServiceCenter(string? filter) => filter?.Trim() is { Length: > 0 } f
+        && ("ServiceCenter".Contains(f, StringComparison.OrdinalIgnoreCase) || f.Contains("ServiceCenter", StringComparison.OrdinalIgnoreCase) || IsServiceCenterModule(f));
 
     // An extension's row has Kind "Extension" and a default ESpaceKind, so Kind decides for it.
     static bool IsExtension(JsonNode? module) => Text(module, "Kind").Equals("Extension", StringComparison.OrdinalIgnoreCase);
@@ -232,7 +238,7 @@ static partial class StudioBridge
         ("version", Int(Prop(x, "Version"))), ("uploadedBy", Text(x, "UploaderUsername")), ("uploadedDate", Text(x, "UploadDate")),
         ("active", Prop(x, "IsActive") is JsonValue v && v.TryGetValue<bool>(out var b) && !b ? false : null));
 
-    static (JsonObject, int) Versions(Client client, string module, int limit)
+    static (JsonObject, int) Versions(Client client, string module, int? limit)
     {
         JsonNode? result;
         try { result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit)), next: "oml studio modules"); }
@@ -253,7 +259,7 @@ static partial class StudioBridge
 
     // consumers = the modules that reference the module (or one public element of it): Service Studio's references, as the
     // server has them from the consumers' published versions. Where in them the element is used is oml map uses.
-    static (JsonObject, int) Consumers(Client client, string module, string? element, string? kind, int limit)
+    static (JsonObject, int) Consumers(Client client, string module, string? element, string? kind, int? limit)
     {
         JsonNode? result;
         try
@@ -309,7 +315,7 @@ static partial class StudioBridge
     {
         try
         {
-            var page = Page.Of(client.Call("modules", "listModules", Args(("filter", module), ("limit", MaxLimit),
+            var page = Page.Of(client.Call("modules", "listModules", Args(("filter", module),
                 ("refresh", fresh && client.Takes("listModules", "refresh") ? true : null))));
             var row = page.Items.FirstOrDefault(x => Text(x, "Name").Equals(module, StringComparison.OrdinalIgnoreCase));
             return (row, row is not null || (page.Total ?? page.Items.Length) <= page.Items.Length);
@@ -342,7 +348,7 @@ static partial class StudioBridge
         string[] names;
         try
         {
-            page = Page.Of(client.Call("modules", "listModules", Args(("limit", MaxLimit))));
+            page = Page.Of(client.Call("modules", "listModules", Args()));
             if (!NamesOf(page).Contains(module, StringComparer.OrdinalIgnoreCase)) page = FetchedNow(client, "modules", "listModules", page);
             names = NamesOf(page);
         }
@@ -357,7 +363,7 @@ static partial class StudioBridge
     // consumers A,B,C (each module's consumers) or consumers <Producer> --element X,Y (each element's): one call to oml studio
     // (getConsumers modules / getElementConsumers elements, a few at a time inside Studio); an older one without those
     // arguments gets one call per name. A name that fails is a row with its reason (exit 1), the rest still answer.
-    static (JsonObject, int) ConsumersMany(Client client, string module, string? element, string? kind, int limit)
+    static (JsonObject, int) ConsumersMany(Client client, string module, string? element, string? kind, int? limit)
     {
         static string[] Split(string list) => list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var byElement = element is not null;
@@ -378,7 +384,7 @@ static partial class StudioBridge
                 var consumers = Page.Of(Prop(x, "Consumers"));
                 if (consumers.CacheAge is { } c) age = Math.Max(age ?? 0, c);
                 rows.Add(ManyRow(byElement, ElementName(Text(x, byElement ? "Element" : "Name")), Text(x, byElement ? "Producer" : "Application"), Text(x, "Kind"),
-                    Text(x, "Status"), Text(x, "Reason"), Prop(x, "Consumers") is null ? null : consumers));
+                    Text(x, "Status"), UserWords(Text(x, "Reason")), Prop(x, "Consumers") is null ? null : consumers));
             }
             if (Int(Prop(result, "Unreached")) is { } unreached and > 0)
                 rows.Add(Row(("status", "unreached"), ("reason", $"{unreached} of {names.Length} were not reached in time: ask again for those.")));
@@ -403,7 +409,7 @@ static partial class StudioBridge
             var whole = true;
             try
             {
-                var page = Page.Of(client.Call("consumers", "listModules", Args(("limit", MaxLimit))));
+                var page = Page.Of(client.Call("consumers", "listModules", Args()));
                 whole = (page.Total ?? page.Items.Length) <= page.Items.Length;
                 foreach (var m in page.Items)
                     if (Text(m, "Name") is { Length: > 0 } n) listed.TryAdd(n, m!);
@@ -454,7 +460,7 @@ static partial class StudioBridge
         return row;
     }
 
-    static (JsonObject, int) Search(Client client, string? text, string? producer, string? kind, int limit)
+    static (JsonObject, int) Search(Client client, string? text, string? producer, string? kind, int? limit)
     {
         var page = Page.Of(client.Call("search", "searchPublicElements", Args(("text", text), ("producer", producer), ("kind", kind), ("limit", limit))));
         var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "Kind")), ("producer", Text(x, "Producer")),
@@ -463,9 +469,18 @@ static partial class StudioBridge
         o["elements"] = new JsonArray(rows);
         o["next"] = rows.Length == 0 && (kind is not null || producer is not null) ? EmptySearch(client, text, producer, kind)
             : rows.Length == 0 ? $"No public element's name matches '{text}': try a shorter text, or narrow by --producer <Module> or --kind <Kind> alone."
-            : page.More(limit, "narrow with --producer <Module> or --kind <Kind>", "oml studio consumers <Producer> --element <Name>");
+            : page.More(limit, SearchNarrow(producer, kind), "oml studio consumers <Producer> --element <Name>");
         return (o, 0);
     }
+
+    // How to narrow a search: by the filters it does not have yet (it used to offer --kind <Kind> to a search that had --kind).
+    static string? SearchNarrow(string? producer, string? kind) => (producer, kind) switch
+    {
+        (null, null) => "narrow with --producer <Module> or --kind <Kind>",
+        (null, _) => "narrow with --producer <Module> or a text",
+        (_, null) => "narrow with --kind <Kind> or a text",
+        _ => "narrow with a text",
+    };
 
     // No element with --kind or --producer: a kind no public element has, or a module the environment does not have, is an
     // error (exit 2) that names the right ones; valid filters that leave nothing together say which to drop.
@@ -474,10 +489,11 @@ static partial class StudioBridge
         static int Hits(Page p) => p.Total ?? p.Items.Length;
         if (kind is not null && Hits(Page.Of(client.Call("search", "searchPublicElements", Args(("kind", kind), ("limit", 1))))) == 0)
         {
-            var every = Page.Of(client.Call("search", "searchPublicElements", Args(("limit", MaxLimit))));
+            var every = Page.Of(client.Call("search", "searchPublicElements", Args()));
             var kinds = every.Items.Select(x => Text(x, "Kind")).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             var near = Closest(kind, kinds);
-            var of = Hits(every) > every.Items.Length ? $" (of the first {every.Items.Length} of {Hits(every)} public elements)" : "";
+            // The kinds of every public element (the whole list is asked for); an older oml studio that still cut it is said.
+            var of = Hits(every) > every.Items.Length ? $" (of the {every.Items.Length} of {Hits(every)} public elements an older oml studio answered: close Service Studio and start it again with oml studio start for all)" : "";
             throw new BridgeError($"No public element in this environment has kind '{kind}'." + (near.Length > 0 ? $" Closest: {string.Join(", ", near)}." : "")
                 + (kinds.Length > 0 ? $" Kinds the public elements have{of}: {string.Join(", ", kinds)}." : ""))
             { Next = text is null ? "oml studio search --kind <Kind>" : $"oml studio search {Quote(text)} --kind <Kind>" };
@@ -486,7 +502,7 @@ static partial class StudioBridge
         {
             if (ModuleRowOf(client, producer) is { } module)
                 return $"{Text(module, "Name")} exposes no public element: oml studio search {(text is null ? "" : Quote(text) + " ")}without --producer looks in every module.";
-            var listing = Page.Of(client.Call("search", "listModules", Args(("limit", MaxLimit))));
+            var listing = Page.Of(client.Call("search", "listModules", Args()));
             var near = Closest(producer, listing.Items.Select(x => Text(x, "Name")).Where(n => n.Length > 0));
             throw new BridgeError($"No module named '{producer}' in this environment." + (near.Length > 0 ? $" Closest: {string.Join(", ", near)}." : ""))
             { Next = "oml studio modules --filter " + Quote(producer) };
@@ -574,7 +590,7 @@ static partial class StudioBridge
         if (missing.Any(k => PartOf(k) is not null))
             try
             {
-                foreach (var m in Page.Of(client.Call("check", "listModules", Args(("details", true), ("limit", MaxLimit)))).Items)
+                foreach (var m in Page.Of(client.Call("check", "listModules", Args(("details", true)))).Items)
                     if (Text(m, "Name") is { Length: > 0 } n && Text(m, "Key") is { Length: > 0 } k) rows.Add((n, k));
             }
             catch (BridgeError e) when (!e.NotRunning) { }
@@ -642,7 +658,7 @@ static partial class StudioBridge
     // deps <App>: the applications it depends on, as the server lists them (getApplicationDependencies, which has no limit:
     // --limit keeps the first N here and says how many more). The server leaves out system applications (Users, System
     // Components): the note says so, and the list stays as the server gives it.
-    static (JsonObject, int) Deps(Client client, string app, int limit)
+    static (JsonObject, int) Deps(Client client, string app, int? limit)
     {
         JsonNode? result;
         try { result = client.Call("deps", "getApplicationDependencies", Args(("application", app)), next: "oml studio apps"); }
@@ -650,7 +666,7 @@ static partial class StudioBridge
         var page = Page.Of(result);
         // The pull list in next names every dependency, also those --limit leaves out of dependsOn (the server gives them all).
         var everyName = page.Items.Select(x => Text(x, "Name")).Where(n => n.Length > 0).ToArray();
-        page.Items = page.Items.Take(limit).ToArray();
+        if (limit is { } n) page.Items = page.Items.Take(n).ToArray();
         var name = AppName(client, app) ?? app;   // the environment's spelling
         var rows = page.Items.Select(x => (JsonNode)Row(("name", Text(x, "Name")), ("kind", Text(x, "ApplicationKind")), ("key", Text(x, "Key")))).ToArray();
         var o = page.Header(rows.Length);
@@ -692,10 +708,13 @@ static partial class StudioBridge
     // --filter of the misspelt name finds nothing). The add-on's message stays whole in front.
     static BridgeError UnknownModuleFor(Client client, string module, BridgeError e, Func<string, string> retry)
     {
+        // Service Center's own module: the server's module list never has it (versions and consumers cannot find it), oml knows why.
+        if (IsServiceCenterModule(module))
+            return new BridgeError(e.Message.TrimEnd() + (e.Message.TrimEnd().EndsWith('.') ? " " : ". ") + ServiceCenterNote) { Next = "oml studio api \"Service Center\"" };
         string[] close = [];
         try
         {
-            var page = Page.Of(client.Call("modules", "listModules", Args(("limit", MaxLimit))));
+            var page = Page.Of(client.Call("modules", "listModules", Args()));
             var names = NamesOf(page);
             if (!names.Contains(module, StringComparer.OrdinalIgnoreCase)) names = NamesOf(FetchedNow(client, "modules", "listModules", page));
             close = Closest(module, names).Where(n => !n.Equals(module, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -766,6 +785,15 @@ static partial class StudioBridge
         (" listModules lists them.", " oml studio modules lists them."),
         ("check its application (listModules) and moveModule it there", "check its application (oml studio modules) and move it there in Service Studio"),
         ("Call closeModule on ", "Run oml studio close "),
+        // An element no module exposes (the add-on words it for each caller, its MCP tools by name): oml's commands instead. oml
+        // has no way to ask about a part, so that clause goes.
+        ("searchPublicElements (oml studio search) finds names that are close.", "oml studio search finds names that are close."),
+        ("searchPublicElements finds names that are close.", "oml studio search finds names that are close."),
+        ("; getElementConsumers takes the entity as element and the record, attribute or action as part).", ")."),
+        ("the server's module-level consumer list (getConsumers) has none", "the server's module-level consumer list (oml studio consumers <Module>) has none"),
+        ("Call getElementConsumers with element (and part) to search again.", "Run the same oml studio command again to search again."),
+        ("as getElementConsumers gives them for one element", "as oml studio consumers <Producer> --element <Name> gives them for one element"),
+        ("as getConsumers gives them for one module", "as oml studio consumers <Module> gives them for one module"),
     ];
 
     internal static string UserWords(string message)
@@ -784,7 +812,7 @@ static partial class StudioBridge
     // The application's name as the environment spells it (names match in any case), and every application's name.
     static (string? Name, string[] All) FindApp(Client client, string app)
     {
-        var page = Page.Of(client.Call("apps", "listApplications", Args(("limit", MaxLimit))));
+        var page = Page.Of(client.Call("apps", "listApplications", Args()));
         var names = NamesOf(page);
         if (!names.Contains(app, StringComparer.OrdinalIgnoreCase)) names = NamesOf(FetchedNow(client, "apps", "listApplications", page));
         return (names.FirstOrDefault(n => n.Equals(app, StringComparison.OrdinalIgnoreCase)), names);
@@ -796,7 +824,7 @@ static partial class StudioBridge
     // application created since: before a name is called missing, it is read again, fetched now. The same page when it
     // was fetched just now, or when this oml studio takes no refresh.
     static Page FetchedNow(Client client, string verb, string tool, Page kept) =>
-        kept.CacheAge is > 0 && client.Takes(tool, "refresh") ? Page.Of(client.Call(verb, tool, Args(("limit", MaxLimit), ("refresh", true)))) : kept;
+        kept.CacheAge is > 0 && client.Takes(tool, "refresh") ? Page.Of(client.Call(verb, tool, Args(("refresh", true)))) : kept;
 
     // The same, or null when it cannot be read (an answer that only echoes the name).
     static string? AppName(Client client, string app)
@@ -918,7 +946,7 @@ static partial class StudioBridge
         if (app is not null && !appChecked)
         {
             var (real, names) = FindApp(client, app);
-            appName = real ?? throw UnknownApp(names, app);
+            appName = real ?? throw UnknownApp(names, app, c => $"oml studio changes --app {Quote(c)}" + (since is not null ? $" --since {Quote(since)}" : "") + (limit is not null ? $" --limit {limit}" : ""));
         }
         var result = client.Call("changes", "listChanges", Args(("since", text)), next: "oml studio modules");
         var r = Page.ResultOf(result);
@@ -1006,7 +1034,7 @@ static partial class StudioBridge
         }
         try
         {
-            var page = Page.Of(client.Call("changes", "listModules", Args(("limit", MaxLimit))));
+            var page = Page.Of(client.Call("changes", "listModules", Args()));
             Add(page.Items);
             if (!Placed()) Add(FetchedNow(client, "changes", "listModules", page).Items);
         }
@@ -1066,7 +1094,7 @@ static partial class StudioBridge
             throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
         var wanted = VersionArg(version, allowNumber: false);
         if (apps is { Length: 0 }) throw new BridgeError("--app needs at least one application name. " + Usage);
-        var listing = client.Call("pull", "listModules", Args(("details", true), ("limit", MaxLimit)));
+        var listing = client.Call("pull", "listModules", Args(("details", true)));
         var page = Page.Of(listing);
         var all = page.Items.OfType<JsonNode>().ToArray();
         var warnings = new JsonArray();
@@ -1079,7 +1107,8 @@ static partial class StudioBridge
             // A list cut short (the warning above says so) may leave out an application's modules: the application list decides.
             var cut = page.Total > all.Length;
             foreach (var app in apps)
-                if (!names.Contains(app, StringComparer.OrdinalIgnoreCase) && !(cut && FindApp(client, app).Name is not null)) throw UnknownApp(names, app);
+                if (!names.Contains(app, StringComparer.OrdinalIgnoreCase) && !(cut && FindApp(client, app).Name is not null))
+                    throw UnknownApp(names, app, c => $"oml studio pull --app {AppListWith(apps, app, c)}{(version != "published" ? $" --version {Quote(version)}" : "")} --out {Quote(outArg)}");
             selected = all.Where(m => apps.Contains(AppOf(m), StringComparer.OrdinalIgnoreCase)).ToArray();
         }
         // OutSystems applications (PlatformApps): --all leaves them out; --app names them, so they are pulled (read only)
@@ -1258,7 +1287,7 @@ static partial class StudioBridge
         var rows = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var x in Page.Of(client.Call("pull", "listApplications", Args(("limit", MaxLimit)))).Items.OfType<JsonNode>())
+            foreach (var x in Page.Of(client.Call("pull", "listApplications", Args())).Items.OfType<JsonNode>())
             {
                 if (Text(x, "Key") is { Length: > 0 } key) rows.TryAdd("key:" + key, x);
                 if (Text(x, "Name") is { Length: > 0 } name) rows.TryAdd("name:" + name, x);
@@ -1350,7 +1379,7 @@ static partial class StudioBridge
         var got = new Dictionary<Wanted, (Downloaded?, string?, string?)>();
         TerminalProgress.Message($"Downloading {needs.Count} module{(needs.Count == 1 ? "" : "s")} (four at a time)...");
         var result = Page.ResultOf(client.CallUntilDone("pull", "downloadModules", Args(("modules", string.Join(",", needs.Select(w => w.Name))), ("version", version),
-            ("outputDir", staging.Replace('\\', '/')), ("changedOnly", false), ("workers", 4), ("limit", MaxLimit)), "Downloading"));
+            ("outputDir", staging.Replace('\\', '/')), ("changedOnly", false), ("workers", 4)), "Downloading"));
         var rows = Page.Of(Prop(result, "Modules")).Items.Where(r => r is not null).GroupBy(r => Text(r, "Name"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var root = Path.GetFullPath(staging).TrimEnd('\\') + "\\";
         foreach (var w in needs)
@@ -1387,13 +1416,17 @@ static partial class StudioBridge
             Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u : null, sha, Int(Prop(result, "VersionId")));
     }
 
-    static BridgeError UnknownApp(string[] names, string app)
+    // retry: the same command on the closest name, as next (deps and api give it too); none, or nothing close: the application list.
+    static BridgeError UnknownApp(string[] names, string app, Func<string, string>? retry = null)
     {
         var close = Closest(app, names);
         return new BridgeError($"No application '{app}' in this environment (names match in any case). "
             + (close.Length > 0 ? $"Closest: {string.Join(", ", close)}." : $"Applications: {string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))}."))
-        { Next = "oml studio apps" };
+        { Next = close.Length > 0 && retry is not null ? retry(close[0]) : "oml studio apps" };
     }
+
+    // An --app list with one name replaced by the closest one, for a next that runs the command again.
+    static string AppListWith(string[] apps, string wrong, string right) => Quote(string.Join(",", apps.Select(a => a.Equals(wrong, StringComparison.Ordinal) ? right : a)));
 
     // A name as a folder or file name, the same every run: characters Windows refuses become _, a trailing dot or space
     // becomes _, a reserved device name (CON, NUL, COM1, ...) gets a _ after it, and an empty name is _.
@@ -1658,13 +1691,16 @@ static partial class StudioBridge
         }
 
         // The next command: more to see (raise --limit, or narrow), else what to do with the list.
-        public string More(int limit, string? narrow, string then)
+        // No --limit asks for every row: a list that still came back shorter was cut by an older oml studio, said so.
+        public string More(int? limit, string? narrow, string then)
         {
             if (Total is not { } t || t <= Items.Length) return then;
-            var how = new List<string>();
-            if (limit < MaxLimit) how.Add($"raise --limit (up to {MaxLimit})");
+            if (limit is null)
+                return $"{t - Items.Length} more: every row was asked for, but oml studio answered {Items.Length} of {t} (an older oml studio inside Service Studio cuts lists: "
+                    + "close Service Studio and start it again with oml studio start)" + (narrow is not null ? $"; meanwhile {narrow}" : "") + ". Then: " + then;
+            var how = new List<string> { "leave out --limit for every row" };
             if (narrow is not null) how.Add(narrow);
-            return $"{t - Items.Length} more: " + (how.Count > 0 ? string.Join(", or ", how) : "oml studio answers at most " + MaxLimit + " rows") + ". Then: " + then;
+            return $"{t - Items.Length} more: " + string.Join(", or ", how) + ". Then: " + then;
         }
     }
 

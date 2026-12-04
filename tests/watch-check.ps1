@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'watch'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $proxyJob = $null
@@ -385,6 +385,50 @@ try {
         -and $r.feed.applicationNote -match 'past the module list, which was cut short' -and $r.feed.applicationNote -match 'left out' -and @($r.warnings | Where-Object { $_ -match 'oml studio listed' }).Count -eq 1) "an incomplete module list: $($r | ConvertTo-Json -Depth 6 -Compress)"
     Set-State @($reg3, $svc5, $web)
     Write-Host 'ok   watch: feed rows without an application are placed from the module list (one --app, two --app, a list cut short)'
+
+    # 5e. How a run takes a review or check, with a fake Core (oml watch-test): a review that could not read a part or had a rule
+    #     fail keeps them in the module's row, the report warnings, report.md and next (it said "Nothing new to fix."); a module
+    #     the model refuses is skipped with a note; a Core that throws is that module's error, never the end of the run.
+    $t = & $Oml watch-test 2>&1
+    Assert ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "watch-test: $($t -join "`n")"
+    # oml review counts unreadable parts as it lists them (a part that fails in both copies said "2 parts" over a list of 1).
+    $t = & $Oml review-count-test 2>&1
+    Assert ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "review-count-test: $($t -join "`n")"
+    # A module Service Studio's model refuses outside Service Studio (one OutSystems protects, such as OutSystems Sample Data;
+    # OML_TEST_LOAD_REFUSED stands in for it): oml review and oml inspect say so (exit 2, no "bug in oml"); watch skips it, new
+    # and then changed, with a note in its row, warnings, report.md and latest.json, and keeps the download. The run finishes:
+    # it crashed with exit 4, left pending.json and an empty report folder, and every later run crashed the same way.
+    $env:OML_TEST_LOAD_REFUSED = 'Sample_'
+    $refusedCopy = Join-Path $Tmp 'Sample_Refused.oml'
+    Copy-Item -LiteralPath (Join-Path $Fixtures 'r0.oml') $refusedCopy -Force
+    foreach ($line in @(@('review', $refusedCopy, $refusedCopy), @('inspect', $refusedCopy, '--only', 'references'))) {
+        $o = (& $Oml @line 2>&1) -join "`n"
+        Assert ($LASTEXITCODE -eq 2 -and $o -match 'Load is not allowed for this module: Service Studio''s model does not open this module' -and $o -notmatch 'This is a bug in oml') "$($line[0]) of a refused module: $o"
+    }
+    $sample = [ordered]@{ Name = 'Sample_Customer_CS'; Key = 'k-sample'; App = 'Sample Data'; Version = 1; Published = 1; Fixture = 'r0.oml' }
+    Set-State @($reg3, $svc5, $web, $sample)
+    $reportsDir = Join-Path $watchHome 'reports'
+    foreach ($round in 1, 2) {
+        if ($round -eq 2) { $sample.Version = 2; $sample.Published = 2; Set-State @($reg3, $svc5, $web, $sample) }
+        $verb = @('checked', 'reviewed')[$round - 1]
+        $r = Watch @('--dir', $project, '--app', 'Sample Data')
+        $row = @($r.changed | Where-Object module -eq 'Sample_Customer_CS')[0]
+        Assert ($row.change -eq @('new', 'changed')[$round - 1] -and $row.notRead -match 'does not open this module outside Service Studio' -and $row.notRead -match 'Sample_Customer_CS\.oml' -and -not $row.error -and $null -eq $row.newFindings) "round ${round}: the refused module's row: $($r | ConvertTo-Json -Depth 6 -Compress)"
+        Assert ($r.summary.notRead -eq 1 -and $null -eq $r.summary.analysisFailed -and @($r.warnings | Where-Object { $_ -match "^Sample_Customer_CS \(Sample Data\) was not $verb and its references were not read" }).Count -eq 1) "round ${round}: summary and warnings: $($r | ConvertTo-Json -Depth 6 -Compress)"
+        Assert ($r.next -match 'Not everything was compared' -and $r.next -match 'cannot read at all' -and $r.next -notmatch 'Nothing new to fix') "round ${round}: next: $($r.next)"
+        Assert (Test-Path -LiteralPath (Join-Path $watchHome 'modules/Sample Data/Sample_Customer_CS.oml')) "round ${round}: the download is kept"
+        $saved = Get-Content -LiteralPath (Join-Path $project '.oml/watch/latest.json') -Raw | ConvertFrom-Json
+        $md = Get-Content -LiteralPath $r.files.markdown -Raw
+        Assert (@($saved.warnings | Where-Object { $_ -match 'Sample_Customer_CS' }).Count -eq 1 -and $saved.summary.notRead -eq 1 -and $md -match '- Not read: ' -and $md -match '\| not read \|') "round ${round}: latest.json and report.md: $md"
+        Assert (-not (Test-Path -LiteralPath (Join-Path $watchHome 'pending.json'))) "round ${round}: pending.json is settled"
+        $empty = @(Get-ChildItem -LiteralPath $reportsDir -Directory | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) })
+        Assert ($empty.Count -eq 0) "round ${round}: an empty report folder: $($empty.Name -join ', ')"
+    }
+    $r = Watch @('--dir', $project, '--app', 'Sample Data')
+    Assert ($r.summary.downloaded -eq 0 -and $null -eq $r.changed) "the run after: nothing pending: $($r | ConvertTo-Json -Depth 6 -Compress)"
+    Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
+    Set-State @($reg3, $svc5, $web)
+    Write-Host 'ok   watch: review warnings and unreadable parts reach the report; a module the model refuses is skipped with a note, the run finishes'
 
     # 5b. The gate fails closed (ProjectConfig.GateFolders), in the launcher too: run from a folder whose profile has
     # commands.studio off, for a --dir project that has it on (the default), it is refused, nothing downloaded: the current

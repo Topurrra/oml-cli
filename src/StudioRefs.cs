@@ -51,6 +51,8 @@ static partial class StudioBridge
 
         var o = new JsonObject();
         if (host is not null) o["environment"] = host;
+        // The map the flows' half came from, once for the answer when every row has the same (each row names its own too).
+        if (rows.Select(r => Text(r, "mapProject")).Distinct().ToList() is [{ Length: > 0 } mapProject]) o["mapProject"] = mapProject;
         o["elements"] = new JsonArray(rows.ToArray());
         var unknown = rows.Count(r => Text(r, "verdict") == "unknown");
         o["total"] = rows.Count;
@@ -59,10 +61,12 @@ static partial class StudioBridge
             + "that call or read it (oml map), the producer's own included. Both are needed to call an element unused: safeToDelete is true only then; "
             + "false when something uses it; null when a half is missing, out of date or not covered, or the name matches several producers. "
             + "studio: private when Service Studio finds no public element of that name and the map's copy of the producer defines it as an entity or action not marked public (an action's definedIn public is null): no other module can reference it, so the map half decides. "
-            + "The map doesn't record public for other kinds (a structure, say): studio stays notFound, the verdict unknown, and the step is Find Usages. "
+            + "The map doesn't record public for other kinds (a process, or a structure in a map an older oml built): studio stays notFound, the verdict unknown, and the step is Find Usages. "
             + "--kind is checked against the kinds the map defines the element with: another kind is unknown, and the reason names the kind it has. "
             + "map: answered (the map holds the producer and tracks every use of this kind), notCovered (the map does not track this kind's uses), "
-            + "notMapped (the map does not hold the producer or the element, or its copy of the producer is older than the environment's latest or of unknown version), ambiguous (no producer named and several hold the name), none (no map).";
+            + "notMapped (the map does not hold the producer or the element, its copy of the producer could not be read, or is older than the environment's latest or of unknown version), "
+            + "ambiguous (no producer named and several hold the name, or no --project and several maps hold the producer), none (no map). "
+            + "mapProject: the map that gave usedIn (--project, else the folder's .oml/map.json, else the only map).";
         o["next"] = unknown > 0
             ? $"For the row(s) with verdict unknown: {string.Join("; ", steps)}."
             : "Move or delete the element only in Service Studio or with oml apply; every module in referencedBy and usedIn changes with it, and a publish is a person's.";
@@ -125,25 +129,45 @@ static partial class StudioBridge
         var unchecked_ = new List<JsonObject>();
         var counted = false;
         int? consumersKept = null;   // seconds old: an empty consumer list oml studio kept and could not fetch again
+        string? kindNote = null;     // --kind Action asked again without the kind: why
         if (client is null)
         {
             (studio, studioReason) = ("needsStudio", needsStudio + " The consumers of an element come from Service Studio; the map half below is what the flows say.");
         }
         else
         {
-            try
+            JsonNode? Ask(string? askKind)
             {
-                var a = Args(("element", element), ("producer", owner), ("kind", kind));
+                var a = Args(("element", element), ("producer", owner), ("kind", askKind));
                 if (canCount) a["countUsages"] = true;
-                var result = Page.ResultOf(client.CallUntilDone("uses", "getElementConsumers", a, "Counting usages"));
+                var answer = Page.ResultOf(client.CallUntilDone("uses", "getElementConsumers", a, "Counting usages"));
                 // An empty list oml studio kept (CacheAgeSeconds above 0) may predate a consumer published since, and an empty
                 // list is what can make the element safe to delete: asked again, fetched now. A list with consumers is not
                 // safe either way, so it is not fetched again.
-                if (Int(Prop(result, "CacheAgeSeconds")) is > 0 && Page.Of(result).Items.Length == 0 && !a.ContainsKey("refresh") && client.Takes("getElementConsumers", "refresh"))
+                if (Int(Prop(answer, "CacheAgeSeconds")) is > 0 && Page.Of(answer).Items.Length == 0 && !a.ContainsKey("refresh") && client.Takes("getElementConsumers", "refresh"))
                 {
-                    var again = Args(("element", element), ("producer", owner), ("kind", kind), ("refresh", true));
+                    var again = Args(("element", element), ("producer", owner), ("kind", askKind), ("refresh", true));
                     if (canCount) again["countUsages"] = true;
-                    result = Page.ResultOf(client.CallUntilDone("uses", "getElementConsumers", again, "Counting usages"));
+                    answer = Page.ResultOf(client.CallUntilDone("uses", "getElementConsumers", again, "Counting usages"));
+                }
+                return answer;
+            }
+            try
+            {
+                // --kind in Service Studio's words: its kind Action is a server action (oml's ServerAction). oml takes --kind Action for
+                // any action, as the map half does: a ClientAction or ServiceAction Service Studio does not find as Action is asked
+                // for again without the kind, and the row says so (Studio's notFound and the map's inUse used to sit side by side).
+                var studioKind = kind is not null && NormalKind(kind).Equals("ServerAction", StringComparison.OrdinalIgnoreCase) ? "Action" : kind;
+                JsonNode? result;
+                try { result = Ask(studioKind); }
+                catch (BridgeError e) when (kind is not null && NormalKind(kind).Equals("Action", StringComparison.OrdinalIgnoreCase)
+                    && e.Message.StartsWith("No module exposes a public element named", StringComparison.Ordinal))
+                {
+                    var any = Ask(null);
+                    var foundKind = Text(any, "Element") is { Length: > 0 } said && System.Text.RegularExpressions.Regex.Match(said, @"\(([^()]+)\) in .+$") is { Success: true } km ? km.Groups[1].Value : "";
+                    if (foundKind.Length == 0 || !KindMatches("Action", foundKind)) throw;
+                    result = any;
+                    kindNote = $"Service Studio's kind Action means a server action, and {element} is {An(foundKind)} there, so it was asked without --kind (oml takes --kind Action for any action, as the map half does).";
                 }
                 if (Int(Prop(result, "CacheAgeSeconds")) is > 0 && Page.Of(result).Items.Length == 0) consumersKept = Int(Prop(result, "CacheAgeSeconds"));
                 studio = "answered";
@@ -155,6 +179,7 @@ static partial class StudioBridge
                     unchecked_.Add(Row(("module", Text(u, "Name")), ("reason", Text(u, "Reason"))));
                 if (!wantCount) studioReason = "Not counted (--no-count): these are references from published versions, not uses.";
                 else if (!canCount) studioReason = "Not counted: the running oml studio is older than this oml and cannot count usages; these are references, not uses.";
+                if (kindNote is not null) studioReason = studioReason is null ? kindNote : kindNote + " " + studioReason;
             }
             catch (BridgeError e)
             {
@@ -191,6 +216,15 @@ static partial class StudioBridge
             (mapAnswer, mapProblem) = MapCommand.UsesFor(project, only + "." + element, exact: true);
         }
         var holdsProducer = Prop(mapAnswer, "producerMapped") is JsonValue privateMapped && privateMapped.TryGetValue<bool>(out var mapped) && mapped;
+        // No --project, and more than one map holds the producer: which map answers is not the person's choice but the folder's
+        // last build, so the map half is ambiguous until --project names one (the same command gave safeToDelete true from one map
+        // and unknown from another).
+        var mapsHolding = project is null && resolved is not null && mapAnswer is not null ? MapCommand.MapsHolding(resolved) : [];
+        var acrossMaps = mapsHolding.Count > 1 ? mapsHolding : null;
+        // The producer's file is an input of the map that could not be read (a module OutSystems protects, say): no pull fixes that.
+        var unreadableCopy = Prop(mapAnswer, "producerUnreadable");
+        // --project names a map that does not exist: fixing the name comes first (the maps are in mapNote).
+        var unknownProject = project is not null && mapAnswer is null && mapProblem is not null && mapProblem.StartsWith("No map named", StringComparison.Ordinal);
         List<JsonObject> ownRows = resolved is null ? [] : (Prop(mapAnswer, "definedIn") as JsonArray)?.OfType<JsonObject>().Where(x => Text(x, "module").Equals(resolved, StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
         // --kind against the kinds the map's copy of the producer defines the element with: none of them is that kind, so the
         // map's calls and reads are another element's (an action named like the entity asked about), and Service Studio, which
@@ -205,8 +239,9 @@ static partial class StudioBridge
         }
         // Service Studio found no public element of that name, and the map's copy of the producer defines it without marking it
         // public: it is private to the producer, so no other module can reference it and the consumer half is complete with none.
-        // Only for the kinds the map writes public for (an entity; an action, whose public is true or null): a structure's or a
-        // process's is never written, so a public one Service Studio did not find would be called private. The map half decides
+        // Only for the kinds the map writes public for (an entity, a structure; an action, whose public is true or null): a process's
+        // is never written (nor a structure's in a map an older oml built), so a public one Service Studio did not find would be
+        // called private. The map half decides
         // (its own uses; for a kind the map does not track, they stay unknown), and the step is never to search for the name,
         // which finds public elements only.
         static bool PublicTrue(JsonObject x) => Prop(x, "public") is JsonValue pv && pv.TryGetValue<bool>(out var isPublic) && isPublic;
@@ -295,7 +330,10 @@ static partial class StudioBridge
 
             var producerMapped = Prop(mapAnswer, "producerMapped") is JsonValue pm && pm.TryGetValue<bool>(out var isMapped) && isMapped;
             var uncovered = kinds.Where(k => !MapCoveredKinds.Contains(k)).ToList();
-            if (resolved is null)
+            if (acrossMaps is not null)
+                (map, mapReason) = ("ambiguous", $"No --project, and the maps {string.Join(", ", acrossMaps)} each hold {resolved}: this folder's map ({Text(mapAnswer, "project")}) gave usedIn below, "
+                    + "but another map may say otherwise. Pass --project <name> to say which map answers.");
+            else if (resolved is null)
             {
                 var holders = DefinedModules(mapAnswer);
                 (map, mapReason) = studio == "ambiguous" || holders.Count > 1
@@ -305,6 +343,9 @@ static partial class StudioBridge
                         + (holders.Count == 1 ? $" (the map holds one in {holders[0]}, which may be another element)" : "") + $"; the flows below are those of every element named {element}.")
                     : ("notMapped", $"The map holds no element named {element} (" + (Text(mapAnswer, "hint") is { Length: > 0 } hint ? hint : "nothing defines it") + "), so it cannot say whose it is or which uses it has.");
             }
+            else if (!producerMapped && unreadableCopy is not null)
+                (map, mapReason) = ("notMapped", $"The map's copy of {resolved} ({Text(unreadableCopy, "file")}) could not be read when the map was built ({Text(unreadableCopy, "reason")}), "
+                    + $"so {element}'s uses inside {resolved} cannot be mapped; the calls and reads below are from the modules the map holds. Find Usages in Service Studio shows the rest.");
             else if (!producerMapped)
                 (map, mapReason) = ("notMapped", $"The map has no module {resolved}, so {element}'s uses inside {resolved} are unknown; the calls and reads below are from the modules the map holds.");
             else if (kindMismatch is not null)
@@ -374,10 +415,23 @@ static partial class StudioBridge
                 missing.Add(owner is null ? $"the name matches several producers, so whose {element} is meant is unknown: pass --producer <Module>" : $"{owner} has several public elements named {element}: pass --kind <Kind>");
                 Step(steps, owner is null ? "pass --producer <Module> for a name several producers have" : "pass --kind <Kind> when one producer has several elements of that name");
             }
+            else if (map == "ambiguous" && acrossMaps is not null)
+            {
+                missing.Add($"no --project, and the maps {string.Join(", ", acrossMaps)} each hold {resolved}, so which map's flows count is not known: pass --project <name>");
+                Step(steps, $"pass --project <name> to say which map answers (maps that hold {resolved}: {string.Join(", ", acrossMaps)})");
+            }
             else if (map == "ambiguous")
             {
                 missing.Add($"the map holds {element} in several modules and Service Studio did not say which is meant: pass --producer <Module>");
                 Step(steps, "pass --producer <Module> for a name several producers have");
+            }
+            if (unknownProject)
+            {
+                // Before any other step: with the right map, a private element is answered (a search finds public elements only).
+                var maps = MapCommand.MapNames();
+                missing.Add($"there is no map named {project}");
+                var fix = $"fix --project: {(maps.Count > 0 ? $"the maps are {string.Join(", ", maps)}" : "there is no map yet (oml map build <project> --in <folder>)")}";
+                if (!steps.Contains(fix)) steps.Insert(0, fix);
             }
             if (studio == "needsStudio")
             {
@@ -421,7 +475,7 @@ static partial class StudioBridge
                 missing.Add($"{unchecked_.Count} consumer(s) could not be searched (see unchecked)");
                 Step(steps, "run the same oml studio uses again for the consumers that could not be searched (see unchecked)");
             }
-            if (map == "none")
+            if (map == "none" && !unknownProject)
             {
                 missing.Add("no map for the flows (oml map build)");
                 Step(steps, "oml map build <project> --in <folder of the .oml files> for the flows");
@@ -459,6 +513,11 @@ static partial class StudioBridge
             {
                 missing.Add($"the map's copy of {who} has no {element} (it is older), so its own uses of {element} are unknown");
                 Step(steps, $"put the current {who}'s .oml in the map's input folder (oml studio pull {Quote(who!)}) and run oml map build {Text(mapAnswer, "project")} again");
+            }
+            else if (map == "notMapped" && who is not null && unreadableCopy is not null)
+            {
+                missing.Add($"the map's copy of {who} could not be read (see mapNote), so its own uses of {element} are unknown");
+                Step(steps, $"check {element}'s uses inside {who} in Service Studio (Find Usages): oml cannot read {who}'s .oml ({Text(unreadableCopy, "file")}), so pulling it again and rebuilding the map does not help");
             }
             else if (map == "notMapped" && who is not null)
             {
@@ -504,6 +563,7 @@ static partial class StudioBridge
         row["referencedBy"] = new JsonArray(consumers.Select(c => (JsonNode)c).ToArray());
         if (unchecked_.Count > 0) row["unchecked"] = new JsonArray(unchecked_.Select(u => (JsonNode)u).ToArray());
         row["map"] = map;
+        if (mapAnswer is not null) row["mapProject"] = Text(mapAnswer, "project");
         if (mapProblem is not null) row["mapNote"] = mapProblem.TrimEnd('.') + ". The flows' half needs an application map.";
         else if (mapReason is not null) row["mapNote"] = mapReason;
         if (mapAnswer is not null && Prop(mapAnswer, "stale") is { } stale) row["mapStale"] = stale.DeepClone();

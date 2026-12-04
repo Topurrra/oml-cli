@@ -1008,7 +1008,15 @@ internal static partial class Studio
                 }
 
                 var moduleAsked = found.Modules - found.NotAsked.Count;
-                if (found.Modules == 0)
+                var extensionCount = found.Extensions.Count;
+                if (extensionCount > 0)
+                {
+                    notes.Add($"The extension{(extensionCount == 1 ? "" : "s")} of {appName} ({string.Join(", ", found.Extensions)}) {(extensionCount == 1 ? "has" : "have")} no consumer list on the server "
+                        + "(oml studio consumers says notCovered for an extension), so an application that uses only "
+                        + $"{(extensionCount == 1 ? "it" : "them")} and that the server's GetApplicationConsumedAPI answer leaves out is not in consumedBy.");
+                }
+
+                if (found.Modules == 0 && extensionCount == 0)
                 {
                     Problem("ConsumedBy", $"{appName} is a system application, which getApplicationDependencies leaves out (no other application's dependencies list it), and none of its modules "
                         + "could be read (its details and the module list name none; see the Details and ModuleNames problems), so Studio's module consumers couldn't be asked either: ConsumedBy is the "
@@ -1029,7 +1037,8 @@ internal static partial class Studio
 
                 consumedBySource = $"The server's GetApplicationConsumedAPI answer for {appName} (element detail), completed from Studio's module consumers: {appName} is a system application, which "
                     + "getApplicationDependencies leaves out (no other application's dependencies list it), so the dependency graph can't complete it and wasn't asked. GetConsumers of each of its modules "
-                    + $"({moduleAsked} of the {found.Modules} asked) names the modules that reference it, and each application of theirs that answer doesn't name is a consumer (FromModuleConsumers).";
+                    + $"({moduleAsked} of the {found.Modules} asked) names the modules that reference it, and each application of theirs that answer doesn't name is a consumer (FromModuleConsumers)."
+                    + (extensionCount > 0 ? $" Its {extensionCount} extension{(extensionCount == 1 ? " is" : "s are")} not asked and not covered: the server keeps no consumer list for extensions ({string.Join(", ", found.Extensions)}; see notes)." : "");
             }
             else if (appId == null)
             {
@@ -1165,20 +1174,30 @@ internal static partial class Studio
     /// it (by key, each once). Consumers: each application whose modules reference them, in the order found, with its modules and
     /// the application's own modules they reference (Application null when the module list names an application the
     /// application list lacks); NoApplication: referencing modules the module list lacks, as "Name (key)"; Failed: each module
-    /// that failed, with the reason; NotAsked: those not started before the deadline; Modules: how many there are.
+    /// that failed, with the reason; NotAsked: those not started before the deadline; Modules: how many there are to ask;
+    /// Extensions: its extensions, never asked (the server keeps no consumer list for extensions, as oml studio consumers says).
     /// </summary>
     private static (List<(object? Application, string Label, List<string> ConsumerModules, List<string> UsedModules)> Consumers, List<string> NoApplication,
-        List<string> Failed, List<string> NotAsked, int Modules) ConsumersByModules(Connection connection, string appName, object? rawDetails, List<object>? moduleRows,
+        List<string> Failed, List<string> NotAsked, int Modules, List<string> Extensions) ConsumersByModules(Connection connection, string appName, object? rawDetails, List<object>? moduleRows,
         TimeSpan deadline, bool refresh)
     {
         var own = new List<(object Key, string Id, string Name)>();
+        var extensions = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in Reflect.Enumerate(Reflect.TryGet(rawDetails, "Modules"))
             .Concat((moduleRows ?? []).Where(m => string.Equals(Reflect.TryGet(m, "ApplicationName") as string, appName, StringComparison.OrdinalIgnoreCase))))
         {
             if (Reflect.TryGet(module, "Key") is { } moduleKey && KeyId(moduleKey) is { } id && seen.Add(id))
             {
-                own.Add((moduleKey, id, Reflect.TryGet(module, "Name") as string ?? id));
+                var name = Reflect.TryGet(module, "Name") as string ?? id;
+                if (string.Equals(Reflect.TryGet(module, "Kind")?.ToString(), "Extension", StringComparison.OrdinalIgnoreCase))
+                {
+                    extensions.Add(name);
+                }
+                else
+                {
+                    own.Add((moduleKey, id, name));
+                }
             }
         }
 
@@ -1264,7 +1283,7 @@ internal static partial class Studio
             Label: name, byApplication[name].ConsumerModules, byApplication[name].UsedModules)).ToList();
         var failed = own.Select((m, i) => errors[i] == null ? null : $"{m.Name}: {errors[i]}").OfType<string>().ToList();
         var notAsked = own.Where((_, i) => answers[i] == null).Select(m => m.Name).ToList();
-        return (consumersFound, noApplication, failed, notAsked, own.Count);
+        return (consumersFound, noApplication, failed, notAsked, own.Count, extensions);
     }
 
     /// <summary>

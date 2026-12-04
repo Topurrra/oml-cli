@@ -437,8 +437,22 @@ partial class Builder
                 CheckSetType(target, edit, Required("element"));
                 foreach (var prop in edit.GetProperty("properties").EnumerateObject())
                     if (WrongPlace(target, prop.Name) is { } elsewhere) throw new ModelError(elsewhere);
-                foreach (var p in edit.GetProperty("properties").EnumerateObject())
+                foreach (var prop in edit.GetProperty("properties").EnumerateObject())
                 {
+                    var p = prop;
+                    // {"find": "...", "replace": "..."}: one exact part of the property's text changed (a long expression);
+                    // the find must match once, else the edit is refused with the count.
+                    if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("find", out var find) && p.Value.TryGetProperty("replace", out var replaceWith))
+                    {
+                        var current = Reflect.Get(target, p.Name) switch { IExpression x => x.Text, string t => t, var other => other?.ToString() } ?? "";
+                        var wanted = find.GetString() ?? "";
+                        var count = wanted.Length == 0 ? 0 : (current.Length - current.Replace(wanted, "").Length) / wanted.Length;
+                        if (count != 1)
+                            throw new ModelError($"{p.Name}: find matches {count} times in its text (it must match once); give a longer find, or set the whole value");
+                        var replaced = current.Replace(wanted, replaceWith.GetString() ?? "");
+                        var root = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [p.Name] = replaced })).RootElement.Clone();
+                        p = root.EnumerateObject().First();
+                    }
                     rules.Set(target, p.Name, p.Value);
                     if (p.Name.Equals("name", StringComparison.OrdinalIgnoreCase)) throw new ModelError("use rename to change names");
                     // At once, not with the expressions: a later edit (replaceWidgets) must see the new target.

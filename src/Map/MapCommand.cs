@@ -64,6 +64,31 @@ static partial class MapCommand
         ? Path.GetFullPath(root)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "maps");
 
+    // The names of the maps under Root (each folder with a project.json), in order.
+    internal static List<string> MapNames() => Directory.Exists(Root)
+        ? Directory.EnumerateDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json"))).Select(d => Path.GetFileName(d)).Order(StringComparer.OrdinalIgnoreCase).ToList()
+        : [];
+
+    // The maps whose facts hold a module (oml studio uses with no --project: a producer several maps hold is ambiguous).
+    internal static List<string> MapsHolding(string module)
+    {
+        var holding = new List<string>();
+        foreach (var name in MapNames())
+        {
+            var sources = Path.Combine(Root, name, "sources");
+            if (!Directory.Exists(sources)) continue;
+            foreach (var file in Directory.EnumerateFiles(sources, "*.json"))
+            {
+                try
+                {
+                    if (JsonNode.Parse(File.ReadAllText(file))?["facts"] is JsonArray facts && facts.OfType<JsonObject>().Any(f => Is(S(f["name"]), module))) { holding.Add(name); break; }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+        }
+        return holding;
+    }
+
     static int List()
     {
         var maps = Directory.Exists(Root) ? Directory.EnumerateDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json"))).Order(StringComparer.OrdinalIgnoreCase)
@@ -112,7 +137,16 @@ static partial class MapCommand
         if (project is null) throw new MapException("Which project? This folder has no .oml/map.json.", 2, "Give --project <name>, or list the maps: oml map list");
         var folder = Path.Combine(Root, project);
         var projectFile = Path.Combine(folder, "project.json");
-        if (!File.Exists(projectFile)) throw new MapException($"No map named '{project}'.", 1, $"Build it: oml map build {project} --in <folder of the project's .oap files>");
+        if (!File.Exists(projectFile))
+        {
+            // The maps there are: the closest names, else every one, so a misspelt --project gets the right name (oml map list too).
+            var names = MapNames();
+            var close = StudioBridge.Closest(project, names).Where(n => !n.Equals(project, StringComparison.OrdinalIgnoreCase)).ToArray();
+            throw new MapException($"No map named '{project}'." + (close.Length > 0 ? $" Closest: {string.Join(", ", close)}." : names.Count > 0 ? $" Maps: {string.Join(", ", names)}." : " There is no map yet."), 1,
+                close.Length > 0 ? $"Give --project {close[0]} (oml map list lists the maps), or build it: oml map build {project} --in <folder of the project's .oap files>"
+                : names.Count > 0 ? $"Give --project with one of them (oml map list), or build it: oml map build {project} --in <folder of the project's .oap files>"
+                : $"Build it: oml map build {project} --in <folder of the project's .oap files>");
+        }
         var map = new Map { Project = project, Info = JsonNode.Parse(File.ReadAllText(projectFile))!.AsObject() };
         var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json").Order(StringComparer.Ordinal)
@@ -472,7 +506,13 @@ static partial class MapCommand
         {
             var m = S(f["name"]);
             foreach (var e in Each(f["entities"]).Where(e => Is(S(e["name"]), name))) found.Add(new JsonObject { ["kind"] = "Entity", ["module"] = m, ["public"] = e["public"]?.DeepClone() });
-            foreach (var s in Each(f["structures"]).Where(s => Is(S(s["name"]), name))) found.Add(new JsonObject { ["kind"] = "Structure", ["module"] = m });
+            // A structure's public as the facts give it (map build writes it); a map built without it keeps the key out (not known).
+            foreach (var s in Each(f["structures"]).Where(s => Is(S(s["name"]), name)))
+            {
+                var row = new JsonObject { ["kind"] = "Structure", ["module"] = m };
+                if (s is JsonObject so && so.ContainsKey("public")) row["public"] = so["public"]?.DeepClone();
+                found.Add(row);
+            }
             foreach (var p in Each(f["processes"]).Where(p => Is(S(p["name"]), name))) found.Add(new JsonObject { ["kind"] = "Process", ["module"] = m });
             foreach (var t in Each(f["timers"]).Where(t => Is(S(t["name"]), name))) found.Add(new JsonObject { ["kind"] = "Timer", ["module"] = m, ["action"] = S(t["action"]) });
             foreach (var a in Each(f["restConsumed"]))
@@ -498,6 +538,11 @@ static partial class MapCommand
             // flow has no flow in the map, so an empty definedIn alone does not say it), and the timers that run it.
             var (module, name) = Split(text);
             if (module is not null) answer["producerMapped"] = map.Facts.Any(f => Is(S(f["name"]), module));
+            // A producer the map does not hold because its file could not be read (map build keeps each failed file and why, a
+            // module OutSystems protects say): pulling it again and rebuilding would fail the same way.
+            if (module is not null && !map.Facts.Any(f => Is(S(f["name"]), module))
+                && Each(map.Info["failed"]).FirstOrDefault(x => Is(S(x["module"]), module) || Is(Path.GetFileNameWithoutExtension(S(x["file"])), module)) is { } failedInput)
+                answer["producerUnreadable"] = new JsonObject { ["file"] = S(failedInput["file"]), ["reason"] = S(failedInput["reason"]) };
             // Whether the map's copy of the producer has the action (a copy older than the action lacks it). Left out when
             // the facts list no actions (a map an older oml built): then it is not known.
             if (module is not null && map.Facts.Where(f => Is(S(f["name"]), module)).Select(f => f["actions"]).OfType<JsonArray>().ToList() is { Count: > 0 } lists)

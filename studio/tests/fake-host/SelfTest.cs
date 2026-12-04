@@ -621,6 +621,16 @@ internal static class SelfTest
                 && systemNotes.Any(n => n.StartsWith("consumedBy lists 1 application from Studio's module consumers", StringComparison.Ordinal) && n.Contains(": Shop.", StringComparison.Ordinal))
                 && systemNotes.Any(n => n.Contains($"Ghost ({Call(studio, "KeyId", new FakeKey(FakeEnvironment.GhostModule))})", StringComparison.Ordinal))
                 && Parts(users2).Count == 0, $"{Text(users2?["ConsumedBySource"])} {Json(systemNotes)} {Json(Parts(users2))}");
+            // An extension of a system application: not asked (the server keeps no consumer list for extensions), and the source and a
+            // note say it is not covered (it counted as asked, "2 of the 2", while oml studio consumers calls it notCovered).
+            var withExtension = new FakeServiceCenterService { ExtraModules = [new FakeModuleInfo { Name = "UsersAuth", Key = new FakeKey(Guid.Parse("0b000000-0000-0000-0000-000000000019")), ApplicationName = "Users", Kind = "Extension" }] };
+            var usersExt = Answer(Call(studio, "ApplicationApi", Connection(studio, new FakeWebServicesProvider { ApplicationManagementService = withExtension }, "api-system-ext.example.com"), "Users", false));
+            var extSource = Text(usersExt?["ConsumedBySource"]);
+            Check("api: a system application's extension is not counted as asked; its source and a note say it is not covered",
+                extSource.Contains("(1 of the 1 asked)", StringComparison.Ordinal) && extSource.Contains("Its 1 extension is not asked and not covered", StringComparison.Ordinal) && extSource.Contains("(UsersAuth;", StringComparison.Ordinal)
+                && NotesOf(usersExt).Any(n => n.StartsWith("The extension of Users (UsersAuth) has no consumer list on the server", StringComparison.Ordinal))
+                && withExtension.ConsumersAsked.SequenceEqual([FakeEnvironment.UsersModule]) && Parts(usersExt).Count == 0,
+                $"{extSource} {Json(NotesOf(usersExt))} {Json(withExtension.ConsumersAsked)} {Json(Parts(usersExt))}");
             var consumersFail = Answer(Call(studio, "ApplicationApi", Connection(studio, new FakeWebServicesProvider { ApplicationManagementService = new FakeServiceCenterService { ConsumersFail = true } }, "api-system-fail.example.com"), "Users", false));
             var consumersProblem = Reason(consumersFail, "ConsumedBy", "GetConsumers failed");
             Check("api: a system application's module consumers that fail are a ConsumedBy problem", consumersProblem.Contains("for 1 of the 1 module of Users", StringComparison.Ordinal)

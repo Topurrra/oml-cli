@@ -935,7 +935,7 @@ The production rules (rules.md) hold for every edit, found by key when the build
 | `addParts` | screen, inputs, locals, aggregates, dataActions, actions, lifecycle keys; other supported screen parts | Adds through the shared screen builder. Names must be free. Block `events` follow the existing-block rule in Block events. |
 | `addVariables` | action, inputs, outputs, locals | Adds variables; names must be free. |
 | `setAccess` | screen, anonymous, registered, roles | Replaces access memberships. Omitted flags false, roles empty. |
-| `set` | element, properties | Property map uses interface-first reflection, expression setters, and reference lookup. On an aggregate or data action: `maxRecords`, `startIndex` (number or expression), `fetch`, `onAfterFetch` (a screen action name). |
+| `set` | element, properties | Property map uses interface-first reflection, expression setters, and reference lookup. On an aggregate or data action: `maxRecords`, `startIndex` (number or expression), `fetch`, `onAfterFetch` (a screen action name). A text property takes `{"find": "...", "replace": "..."}` to change one exact part of a long expression; the find must match once (else refused with the count). |
 | `rename` | element, to | Renames any element except an existing attribute (rule 2). Refuses occupied names and model renaming. Use instead of setting Name. |
 | `delete` | element | See deletion rules below. |
 | `addToAggregate` | aggregate, sources, joins, filters, sorts, groupBy, aggregates, calculated, group keys | Adds parts to an existing aggregate with the query keys. |
@@ -1015,7 +1015,7 @@ Prefer a named key when one exists (`entities`, `screens`, `addVariables`, ...):
 | `add` | `parent` (path; default the module), `type`, `name`, `properties`, `args`, `factory`, `first`/`last`/`before`/`after` | Makes a `type` with the parent's `Create*` method, names it, sets `properties`, places it. `args`: the method's other parameters by name. |
 | `set` | `element`, `type`, `properties` | As in Edits; with `type`, the element must be that type and `oml spec check` checks every key and value. |
 | `remove` | `element` | Removes an element, as `delete` does: an existing entity or attribute is refused, any other existing element needs the user's yes. |
-| `move` | `element`, `first`/`last`/`before`/`after` | Changes the order of attributes, parameters, widgets or records. Existing elements may move. |
+| `move` | `element`, `first`/`last`/`before`/`after`, or `index` (a widget) | Changes the order of attributes, parameters, widgets or records. Existing elements may move. |
 
 Values: `true`/`false`, numbers, text, an enum value by name (`"Ignore"`), a type (`"Text"`, `"Order Identifier"`),
 an element by name, or `{ "element": "<path>" }` for an element without a name of its own.

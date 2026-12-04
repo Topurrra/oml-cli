@@ -73,9 +73,9 @@ public static class Program
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
             if (Environment.GetEnvironmentVariable("OML_STACK") == "1") Console.Error.WriteLine(e);   // for oml's own debugging
-            if (IsSystemModuleRefusal(e))
+            if (IsSystemModuleRefusal(e) || IsProtectedModuleRefusal(e))
             {
-                TerminalOutput.PrintObject(new { error = e.Message, hint = SystemModuleHint });
+                TerminalOutput.PrintObject(new { error = e.Message, hint = RefusalHint(e) });
                 return 2;
             }
             UsageLog.CrashType = e.GetType().Name; // the usage log still sees a crash, also when the exit code is 2
@@ -88,6 +88,12 @@ public static class Program
     // Service Studio's model refuses an OutSystems system module (Templates.dat, a platform module such as System or
     // Users) with this message: a known limit, not a bug in oml.
     internal static bool IsSystemModuleRefusal(Exception e) => e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase);
+    // A module OutSystems protects (OutSystems Sample Data and others of its own): Core says so itself (Model.Load); this
+    // catches the model's own words where a path reaches the guard without Core's message.
+    internal static bool IsProtectedModuleRefusal(Exception e) => e.Message.Contains("Load is not allowed for this module", StringComparison.OrdinalIgnoreCase);
+    internal static string RefusalHint(Exception e) => IsProtectedModuleRefusal(e) ? ProtectedModuleHint : SystemModuleHint;
+    internal const string ProtectedModuleHint = "OutSystems protects this module: Service Studio's model does not open it outside Service Studio, so oml cannot read it (not a bug in oml). " +
+        "Open it in Service Studio, or read what your own module uses from it: oml inspect <your module.oml> --only references.";
     internal const string SystemModuleHint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). " +
         "Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio.";
 

@@ -85,7 +85,7 @@ static class SpecShapes
         ["set"] = new(new[] { "element", "properties" }, new[] { "type" }),
         ["add"] = new(new string[0], new[] { "parent", "type", "factory", "name", "args", "properties", "before", "after", "first", "last" }),
         ["remove"] = new(new[] { "element" }, new string[0]),
-        ["move"] = new(new[] { "element" }, new[] { "before", "after", "first", "last" }),
+        ["move"] = new(new[] { "element" }, new[] { "before", "after", "first", "last", "index" }),
         ["rename"] = new(new[] { "element", "to" }, new string[0]),
         ["delete"] = new(new[] { "element" }, new[] { "allowDataLoss" }),
         ["addToAggregate"] = new(new[] { "aggregate" }, new[] { "sources", "joins", "filters", "sorts", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated" }),

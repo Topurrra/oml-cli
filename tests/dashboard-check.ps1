@@ -323,6 +323,10 @@ try {
     # nor consumesSource (which applications Uses was read from); the JSON and terminal views did.
     Require ($watchJs -match 'o\.consumesSource \? h\(''p'', \{ class: ''muted small'', text: `Uses: \$\{o\.consumesSource\}`' -and $watchJs -match '\(o\.notes \|\| \[\]\)\.map\(n => h\(''p''')'web: watch.js must show the api answer''s notes and consumesSource'
     Require ($watchJs -match 's\.feedPartial\) badges\.push' -and $watchJs -match 'r\.feed\.problems \|\| \[\]\)\.map' -and $watchJs -match 'r\.files && r\.files\.previous' -and $watchJs -match 'if \(r\.next\)') 'web: watch.js must show a partial change feed, its problems, files.previous and next of the last report'
+    # Run watch now takes the applications (--app) and where the change feed starts (--since): it sent only the folder, so a run
+    # pulled every application of the environment. And the last report shows what a run did not compare (notRead, partsNotRead).
+    Require ($watchJs -match "if \(appInput\.value\.trim\(\)\) body\.app = appInput\.value\.trim\(\)" -and $watchJs -match "if \(sinceInput\.value\) body\.since = sinceInput\.value" -and $watchJs -match "id: 'watch-run-app'" -and $watchJs -match "type: 'date', id: 'watch-run-since'") 'web: Run watch now must offer the applications and the feed start'
+    Require ($watchJs -match 's\.notRead\) badges\.push' -and $watchJs -match 's\.partsNotRead\) badges\.push' -and $watchJs -match "c\.notRead \? h\('span'") 'web: watch.js must show modules not read and parts not compared'
     # The feed's changes with no known application (their module is no longer listed) and those another --app left out are said, never dropped in silence.
     Require ($watchJs -match '\[r\.feed\.applicationNote, r\.feed\.applicationsNote\]\.filter\(Boolean\)' -and $watchJs -match 'o\.applicationNote \? h\(') 'web: watch.js must show the change feed''s applicationNote and applicationsNote'
     Require ($allJs -notmatch 'document\.add\(' -and ([regex]::Matches($allJs, 'document\.body\.append\(').Count -ge 2)) 'web: download() and the copy fallback must use document.body.append'

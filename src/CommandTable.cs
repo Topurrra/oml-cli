@@ -85,7 +85,9 @@ internal static class CommandTable
         new("crash-test", null, NoTimings: true, Hidden: true),
         new("menu-test", (_, _) => { var result = MenuTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
         new("platform-predicates-test", null, NoTimings: true, Hidden: true),
+        new("review-count-test", null, NoTimings: true, Hidden: true),
         new("platform-flags-test", (_, _) => { var result = PlatformApps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
+        new("watch-test", (_, _) => { var result = StudioBridge.WatchSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
         new("profile-steps-test", (_, _) => { var result = ProfileSteps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
         // oml warm status | stop: the warm workers (WarmPool). Hidden from the overview; commands.md documents it.
         new("warm", (_, f) => WarmPool.Command(Rest(f)), NoTimings: true, Hidden: true),

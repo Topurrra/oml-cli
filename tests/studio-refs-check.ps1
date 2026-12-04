@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-refs'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_SERVER_USER_VARIABLES')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
@@ -96,11 +96,11 @@ try {
         [ordered]@{ Name = 'GetCredits'; Producer = 'OtherLib'; Consumers = @() },
         # ClientInfo is a structure in the map (CrmIS); Banner is asked about as a WebBlock: kinds whose uses the map does not record.
         [ordered]@{ Name = 'ClientInfo'; Producer = 'CrmIS'; Consumers = @() },
-        [ordered]@{ Name = 'Banner'; Producer = 'CrmIS'; Consumers = @() },
+        [ordered]@{ Name = 'Banner'; Producer = 'CrmIS'; Kind = 'WebBlock'; Consumers = @() },
         # SetActive's producer is not in the map at all.
         [ordered]@{ Name = 'SetActive'; Producer = 'SampleCS'; Consumers = @() },
         # Badge: a public client function CrmCore uses only in a screen's Expression widget, outside every flow.
-        [ordered]@{ Name = 'Badge'; Producer = 'CrmCore'; Consumers = @() },
+        [ordered]@{ Name = 'Badge'; Producer = 'CrmCore'; Kind = 'ClientAction'; Consumers = @() },
         # AddedLater: an action of CrmIS that the map's (older) copy of CrmIS does not have.
         [ordered]@{ Name = 'AddedLater'; Producer = 'CrmIS'; Consumers = @() })
     # A module that exists but is not open (layout asks for it to be opened; a module that does not exist is not).
@@ -228,6 +228,9 @@ try {
     $e = $r.elements[0]
     Assert ($e.studio -eq 'notFound' -and $e.verdict -eq 'unknown' -and $e.reason -match 'no module exposes a public element named NoSuchThing in CrmIS' -and $e.reason -notmatch 'No use found|search failed') "an unknown name: $($e | ConvertTo-Json -Depth 8 -Compress)"
     Assert ($r.next -match 'oml studio search NoSuchThing' -and $r.next -notmatch 'oml studio start') "an unknown name's next: $($r.next)"
+    # The add-on's message names its MCP tools (searchPublicElements, getElementConsumers): the CLI gives oml's commands, and no
+    # clause about a part, which oml has no way to ask about.
+    Assert ($e.studioNote -match 'oml studio search finds names that are close' -and "$($e.studioNote) $($e.reason) $($r.next)" -notmatch 'searchPublicElements|getElementConsumers|listModules|getConsumers') "no add-on tool names: $($e.studioNote)"
     # A private action Service Studio cannot find, which the map's copy of the producer defines as not public: no other module
     # can reference it, so the map half decides (it said "ask about its entity" and "check the name with oml studio search").
     $r = Studio @('uses', 'PrivateIdle', '--producer', 'CrmIS')
@@ -237,14 +240,25 @@ try {
     $r = Studio @('uses', 'PrivateUsed', '--producer', 'CrmIS')
     $e = $r.elements[0]
     Assert ($e.studio -eq 'private' -and $e.verdict -eq 'inUse' -and $e.safeToDelete -eq $false -and @(($e.usedIn | Where-Object module -eq 'CrmIS').flows) -match '^CrmIS/CallsPrivate' -and $e.studioNote -notmatch 'entity') "a private action in use: $($e | ConvertTo-Json -Depth 8 -Compress)"
-    # A structure Service Studio does not find: the map never writes public for a structure, so it can't tell a private one from a
-    # public one Service Studio missed. Never "private" (it said "not public, so referenced by no module" of any structure), unknown;
-    # the step is Find Usages in the producer, never a search for the name (it said "ask about its entity" and "oml studio search").
+    # A structure Service Studio does not find, which the map's facts record as not public (map build writes public for each
+    # structure; definedIn dropped it, and uses said the map doesn't record it): private, so no consumers; its uses inside CrmIS
+    # are not in the map, so the verdict stays unknown with Find Usages as the step, never a search for the name.
     $r = Studio @('uses', 'PrivateRow', '--producer', 'CrmIS') 1
     $e = $r.elements[0]
-    Assert ($e.studio -eq 'notFound' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.map -eq 'notCovered' -and $e.studioNote -match "a Structure, a kind whose public setting the map doesn't record" -and $e.studioNote -match 'Find Usages' `
-        -and $e.reason -match "the map doesn't record whether a Structure is public" -and "$($e.reason) $($e.studioNote)" -notmatch 'ask about its entity|no module exposes|is not public in|no other module can reference') "a structure Service Studio does not find: $($e | ConvertTo-Json -Depth 8 -Compress)"
+    Assert ($e.studio -eq 'private' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.map -eq 'notCovered' -and @($e.definedIn | Where-Object { $_.kind -eq 'Structure' -and $_.public -eq $false }).Count -eq 1 `
+        -and $e.studioNote -match 'PrivateRow is not public in CrmIS' -and $e.studioNote -match 'Find Usages' -and $e.reason -match '^No use found, but the map does not record uses of a Structure' `
+        -and "$($e.reason) $($e.studioNote)" -notmatch "ask about its entity|no module exposes|doesn't record whether") "a private structure: $($e | ConvertTo-Json -Depth 8 -Compress)"
     Assert ($r.next -match 'Find Usages' -and $r.next -notmatch 'oml studio search') "a private structure, next: $($r.next)"
+    # A map an older oml built, whose facts have no public for the structure: not known, so notFound and Find Usages, never private.
+    $cachedStruct = Get-ChildItem (Join-Path $env:OML_MAPS 'crm\sources') -Filter *.json | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).file -match 'CrmIS\.oml$' } | Select-Object -First 1
+    $structText = Get-Content -LiteralPath $cachedStruct.FullName -Raw
+    $structDoc = $structText | ConvertFrom-Json
+    foreach ($fact in @($structDoc.facts)) { foreach ($st in @($fact.structures)) { if ($st) { $st.PSObject.Properties.Remove('public') } } }
+    $structDoc | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $cachedStruct.FullName
+    $r = Studio @('uses', 'PrivateRow', '--producer', 'CrmIS') 1
+    $e = $r.elements[0]
+    Assert ($e.studio -eq 'notFound' -and $e.verdict -eq 'unknown' -and $e.studioNote -match "a Structure, a kind whose public setting the map doesn't record" -and $e.reason -match "the map doesn't record whether a Structure is public") "a structure in a map without public: $($e | ConvertTo-Json -Depth 8 -Compress)"
+    Set-Content -LiteralPath $cachedStruct.FullName -Value $structText -NoNewline
     # --kind that the map's copy of the producer does not define the element with: unknown, and the reason names its kind (it
     # answered noUsesFound and safeToDelete true for a ClientAction that does not exist, and "a Entity" for an Entity).
     $r = Studio @('uses', 'PrivateIdle', '--producer', 'CrmIS', '--kind', 'ClientAction') 1
@@ -271,6 +285,15 @@ try {
     $r = Studio @('uses', 'Badge', '--producer', 'CrmCore')
     $e = $r.elements[0]
     Assert ($e.verdict -eq 'inUse' -and $e.safeToDelete -eq $false -and $e.map -eq 'answered' -and @(($e.usedIn | Where-Object module -eq 'CrmCore').flows) -match '^CrmCore/MainFlow/CustomerSync( \(|$)' -and $e.reason -match '1 outside the flows') "a function used in a screen expression: $($e | ConvertTo-Json -Depth 8 -Compress)"
+    # --kind Action on a public ClientAction: Service Studio's Action is a server action (it answered notFound while the map half
+    # took Action for any action and answered inUse): asked again without the kind, said in studioNote, both halves agree.
+    $r = Studio @('uses', 'Badge', '--producer', 'CrmCore', '--kind', 'Action')
+    $e = $r.elements[0]
+    Assert ($e.studio -eq 'answered' -and $e.studioNote -match "Service Studio's kind Action means a server action, and Badge is a ClientAction there" -and $e.verdict -eq 'inUse' -and $e.map -eq 'answered') "--kind Action on a ClientAction: $($e | ConvertTo-Json -Depth 8 -Compress)"
+    # --kind ServerAction on it: Service Studio is asked for its Action (none), and the map says it is a ClientAction.
+    $r = Studio @('uses', 'Badge', '--producer', 'CrmCore', '--kind', 'ServerAction') 1
+    $e = $r.elements[0]
+    Assert ($e.studio -eq 'notFound' -and $e.verdict -eq 'unknown' -and $e.reason -match 'Badge in CrmCore is a ClientAction, not a ServerAction') "--kind ServerAction on a ClientAction: $($e | ConvertTo-Json -Depth 8 -Compress)"
     # Service Studio answers without naming the producer (the mock's GetOrders): the map's only GetOrders (a CrmCore client
     # action) is not taken for it, since it may be another element; the map half is notMapped and the step asks for --producer.
     $r = Studio @('uses', 'GetOrders') 1
@@ -373,6 +396,39 @@ try {
     $env:OML_MAPS = Join-Path $Tmp 'maps'
     Set-Location $work
     Write-Host 'ok   studio-refs: the map half alone says the consumers need Service Studio; the consumer half alone says to build a map; neither calls an unknown element safe'
+
+    # 4b. Which map answered (mapProject, per row and for the answer); with no --project, a producer that several maps hold is
+    #     ambiguous (the same command flipped between safeToDelete true and unknown with the folder's last build); an unknown
+    #     --project lists the maps and leads the steps; a producer whose file the map could not read (a module the model refuses,
+    #     OML_TEST_LOAD_REFUSED standing in for OutSystems Sample Data) gets Find Usages, never "pull it and rebuild".
+    $env:OML_MAPS = Join-Path $Tmp 'maps2'
+    $two = Join-Path $Tmp 'two-maps'; New-Item -ItemType Directory $two | Out-Null
+    $sampleIn = Join-Path $Tmp 'sample-in'; New-Item -ItemType Directory $sampleIn | Out-Null
+    Copy-Item -LiteralPath (Join-Path $in 'CrmIS.oml') (Join-Path $sampleIn 'SampleCS.oml')
+    Set-Location $two
+    $b = Json map build first --in $in
+    Assert ($LASTEXITCODE -eq 0 -and $b.read -eq 2) "map build first: $($b | ConvertTo-Json -Compress)"
+    $env:OML_TEST_LOAD_REFUSED = 'SampleCS'
+    $b = Json map build second --in $in --in $sampleIn
+    Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
+    Assert ($b.read -eq 2 -and @($b.failed).Count -eq 1 -and $b.failed[0].reason -match '^Load is not allowed for this module: ' -and @($b.warnings | Where-Object { $_ -match 'SampleCS' }).Count -eq 0) "map build with a file the model refuses (once in failed, not again in warnings): $($b | ConvertTo-Json -Depth 4 -Compress)"
+    $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS', '--project', 'first')
+    Assert ($r.mapProject -eq 'first' -and $r.elements[0].mapProject -eq 'first' -and $r.elements[0].map -eq 'answered' -and $r.elements[0].verdict -eq 'inUse') "--project first: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    $r = Studio @('uses', 'OldHelper', '--producer', 'CrmIS') 1
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'ambiguous' -and $e.mapProject -eq 'second' -and $e.mapNote -match 'the maps first, second each hold CrmIS' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $r.next -match 'pass --project <name>') "two maps hold the producer, no --project: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
+    $r = Studio @('uses', 'OldHelper', '--producer', 'CrmIS', '--project', 'secnd') 1
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'none' -and $e.mapNote -match "No map named 'secnd'\. Closest: second\." -and $r.next -match '^For the row\(s\) with verdict unknown: fix --project: the maps are first, second' -and $null -eq $r.mapProject) "an unknown --project: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
+    $m = (& $Oml map uses OldHelper --project secnd) -join "`n" | ConvertFrom-Json
+    Assert ($m.error -match 'Closest: second' -and $m.hint -match 'Give --project second') "oml map uses with an unknown --project: $($m | ConvertTo-Json -Compress)"
+    $r = Studio @('uses', 'SetActive', '--producer', 'SampleCS', '--project', 'second') 1
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'notMapped' -and $e.mapNote -match "The map's copy of SampleCS .* could not be read when the map was built \(Load is not allowed" -and $e.reason -match 'could not be read' `
+        -and $r.next -match 'Find Usages' -and $r.next -notmatch 'oml studio pull SampleCS|oml map build second') "a producer whose file the map could not read: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
+    $env:OML_MAPS = Join-Path $Tmp 'maps'
+    Set-Location $work
+    Write-Host 'ok   studio-refs: uses names its map; several maps without --project are ambiguous; an unknown --project lists the maps; a producer the map could not read gets Find Usages'
 
     # 5. layout: every node and comment, whole; no width or height; a module that is not open is refused.
     $r = Studio @('layout', 'Reg')

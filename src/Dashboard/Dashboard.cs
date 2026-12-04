@@ -373,12 +373,12 @@ static partial class Dashboard
                 // Studio refuses, each with its next step; anything else is an oml bug, 4 (CrashGuard.ExitCode) with the bug hint.
                 var e = thrown;
                 while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-                var system = Program.IsSystemModuleRefusal(e);
+                var system = Program.IsSystemModuleRefusal(e) || Program.IsProtectedModuleRefusal(e);
                 var path = !system && CliUsage.PathProblem(e);
                 var failure = new JsonObject
                 {
                     ["error"] = system || path ? e.Message : $"{e.GetType().Name}: {e.Message}",
-                    ["hint"] = system ? Program.SystemModuleHint : path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message.",
+                    ["hint"] = system ? Program.RefusalHint(e) : path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message.",
                 };
                 done.SetResult(new Result(system || path ? 2 : CrashGuard.ExitCode, failure, "", CliText(args)));
             }

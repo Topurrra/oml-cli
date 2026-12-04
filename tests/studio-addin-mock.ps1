@@ -150,10 +150,11 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'getElementConsumers' {
             # Elements the check defines in its state (Name, Producer, Extension, Consumers {Name, App, Usages}): the add-on's own shapes.
             if ($a.element -and $state.elements) {
-                $found = @($state.elements | Where-Object { $_.Name -eq $a.element -and (-not $a.producer -or $_.Producer -eq $a.producer) })
+                # Kind: Service Studio's (Action is a server action; ClientAction, WebBlock, ...), Action when the state gives none; kind filters by it.
+                $found = @($state.elements | Where-Object { $_.Name -eq $a.element -and (-not $a.producer -or $_.Producer -eq $a.producer) -and (-not $a.kind -or $(if ($_.Kind) { $_.Kind } else { 'Action' }) -eq $a.kind) })
                 if ($found.Count -gt 1) { Fail-Tool "$($found.Count) public elements match: $(($found | ForEach-Object { "$($_.Name) in $($_.Producer)" }) -join '; '). Pass the producer (and kind, if one producer has several) of the one you mean." }
                 if ($found.Count -eq 1) {
-                    $e = $found[0]; $described = "$($e.Name) (Action) in $($e.Producer)"
+                    $e = $found[0]; $described = "$($e.Name) ($(if ($e.Kind) { $e.Kind } else { 'Action' })) in $($e.Producer)"
                     if ($e.Extension) { Fail-Tool "$described comes from an extension, which oml studio can't cover." }
                     if ($a.countUsages) {
                         $rows = @($e.Consumers | ForEach-Object { [ordered]@{ Name = $_.Name; Key = "k-$($_.Name)"; Application = $_.App; Usages = [int]$_.Usages; ReadFrom = 'published' } })
@@ -168,12 +169,14 @@ function Invoke-Tool($name, $a, $mode, $state) {
             if ($a.elements) {
                 $rows = @(($a.elements -split ',') | ForEach-Object {
                     $e = $_.Trim()
-                    if ($e -ne 'GetOrders') { [ordered]@{ Element = $e; Status = 'failed'; Reason = "No module exposes a public element named $e." } }
+                    if ($e -ne 'GetOrders') { [ordered]@{ Element = $e; Status = 'failed'; Reason = "No module exposes a public element named $e. searchPublicElements finds names that are close." } }
                     else { [ordered]@{ Element = 'GetOrders (Action) in Reg'; Producer = 'Reg'; Kind = 'Action'; ReadFrom = 'published'; Consumers = (Page @([ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; Application = 'Shop: Main*.' }) $a.limit $null) } } })
                 return Wrap ([ordered]@{ Selected = $rows.Count; Reached = $rows.Count; Failed = @($rows | Where-Object { $_.Status }).Count; Seconds = 0; Note = 'mock'; Unreached = $null; Elements = (Page $rows $null $null) })
             }
-            if ($a.element -ne 'GetOrders') { Fail-Tool "No module exposes a public element named $($a.element)." }
-            if ($a.producer -and $a.producer -ne 'Reg') { Fail-Tool "No module exposes a public element named $($a.element) in $($a.producer)." }
+            # The add-on's own words (Studio.ElementConsumers.cs NoPublicElement), MCP tool names included: oml's CLI gives its commands instead.
+            $nameTail = '. searchPublicElements (oml studio search) finds names that are close. A static record, an attribute or an entity action is not a public element of its own: ask about its entity (oml studio uses and consumers take the entity''s name; getElementConsumers takes the entity as element and the record, attribute or action as part).'
+            if ($a.element -ne 'GetOrders') { Fail-Tool "No module exposes a public element named $($a.element)$nameTail" }
+            if ($a.producer -and $a.producer -ne 'Reg') { Fail-Tool "No module exposes a public element named $($a.element) in $($a.producer)$nameTail" }
             return Wrap (Page @([ordered]@{ Name = 'RegSvc'; Key = 'k-regsvc'; Application = 'Shop: Main*.' }) $a.limit $a)
         }
         'searchPublicElements' {
@@ -181,6 +184,10 @@ function Invoke-Tool($name, $a, $mode, $state) {
                 [ordered]@{ Name = 'GetOrders'; Kind = 'Action'; Producer = 'Reg'; Description = 'Lists orders.'; Key = 'e1' },
                 [ordered]@{ Name = 'Order'; Kind = 'Entity'; Producer = 'Reg'; Description = ''; Key = 'e2' },
                 [ordered]@{ Name = 'GetShop'; Kind = 'Action'; Producer = 'RegSvc'; Description = ''; Key = 'e3' })
+            # manyElements N: N more public elements, Gen0..; the ones past row 2000 have kind Timer, which none before has (the add-on
+            # answers every row without a limit and refuses a limit above 2000, as Studio.Page does).
+            if ($state.manyElements) { $all += @(0..([int]$state.manyElements - 1) | ForEach-Object { [ordered]@{ Name = "Gen$_"; Kind = $(if ($_ -ge 2000) { 'Timer' } else { 'Action' }); Producer = 'RegSvc'; Description = ''; Key = "g$_" } }) }
+            if ($a.limit -and [int]$a.limit -gt 2000) { Fail-Tool "limit is at most 2000." }
             $hits = @($all | Where-Object { (-not $a.text -or $_.Name -like "*$($a.text)*") -and (-not $a.producer -or $_.Producer -eq $a.producer) -and (-not $a.kind -or $_.Kind -eq $a.kind) })
             return Wrap (Page $hits $a.limit $a)
         }

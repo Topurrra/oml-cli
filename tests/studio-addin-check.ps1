@@ -130,14 +130,14 @@ try {
     Set-StudioHome $studioHome $token $port
     Write-Host 'ok   studio-addin: wrong token, not signed in, bare oml studio (version, environment, user, tools; not signed in; none running)'
 
-    # 3. The lists: compact rows, total and returned, and next (more to see: raise --limit or narrow).
+    # 3. The lists: compact rows, total and returned, and next (more to see: leave out --limit or narrow).
     $r = Studio @('apps')
     Assert ($r.environment -eq 'mock-env.example.com' -and $r.total -eq 4 -and $r.returned -eq 4 -and (($r.applications.name | Sort-Object) -join ',') -eq (@('CON', 'Orders', 'Shop: Main*.', 'Shop_ Main__') | Sort-Object) -join ',' -and (($r.applications | Where-Object name -eq 'Orders').modules -join ',') -eq 'Reg') "apps: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Assert ($r.next -match '^oml studio modules --app' -and $null -ne $r.seconds -and $null -eq $r.studioVersion -and $r.cacheAgeSeconds -eq 42) "apps next: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('apps', '--refresh')
     Assert ($r.cacheAgeSeconds -eq 0) "apps --refresh: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('apps', '--filter', 'Shop', '--limit', '1')
-    Assert ($r.total -eq 2 -and $r.returned -eq 1 -and $r.next -match '^1 more: raise --limit \(up to 2000\), or narrow with --filter') "apps paging: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert ($r.total -eq 2 -and $r.returned -eq 1 -and $r.next -match '^1 more: leave out --limit for every row, or narrow with --filter') "apps paging: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('modules')
     Assert ($r.total -eq 5 -and ($r.modules.name -join ',') -eq 'ConMod,Reg,RegSvc,RegWeb,Twin') "modules (the mock answers this one as server-sent events): $($r | ConvertTo-Json -Depth 5 -Compress)"
     $reg = $r.modules | Where-Object name -eq 'Reg'
@@ -146,9 +146,24 @@ try {
     $r = Studio @('modules', '--app', 'Orders')
     Assert ($r.total -eq 1 -and $r.modules[0].name -eq 'Reg') "modules --app: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('modules', '--limit', '2')
-    Assert ($r.returned -eq 2 -and $r.next -match '^3 more: raise --limit' -and $r.next -match 'narrow with --app <Name> or --filter') "modules paging: $($r.next)"
+    Assert ($r.returned -eq 2 -and $r.next -match '^3 more: leave out --limit for every row' -and $r.next -match 'narrow with --app <Name> or --filter') "modules paging: $($r.next)"
     $r = Studio @('modules', '--app', 'Ordrs') 2
-    Assert ($r.error -match "No application 'Ordrs'" -and $r.error -match 'Closest: Orders\.' -and $r.next -eq 'oml studio apps') "unknown application: $($r.error)"
+    # next is the corrected command, as deps and api give it (it was oml studio apps): modules, changes and pull --app.
+    Assert ($r.error -match "No application 'Ordrs'" -and $r.error -match 'Closest: Orders\.' -and $r.next -eq 'oml studio modules --app Orders') "unknown application: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('modules', '--app', 'Ordrs', '--filter', 'Re') 2
+    Assert ($r.next -eq 'oml studio modules --app Orders --filter Re') "modules --app typo keeps --filter: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('changes', '--app', 'Ordrs', '--since', '2026-11-01') 2
+    Assert ($r.error -match 'Closest: Orders\.' -and $r.next -eq 'oml studio changes --app Orders --since 2026-11-01') "changes --app typo: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('pull', '--app', 'CON,Ordrs', '--out', (Join-Path $Tmp 'typo-pull')) 2
+    Assert ($r.error -match 'Closest: Orders\.' -and $r.next -match '^oml studio pull --app CON,Orders --out ') "pull --app typo: $($r | ConvertTo-Json -Compress)"
+    # Service Center's own module, which the server's module list never has: versions and consumers say why and point to api
+    # (they said "No module named ServiceCenter" and sent to the module list), and modules --filter ServiceCenter has the note.
+    foreach ($verb in 'versions', 'consumers') {
+        $r = Studio @($verb, 'ServiceCenter') 2
+        Assert ($r.error -match 'without Service Center''s own ServiceCenter module' -and $r.next -eq 'oml studio api "Service Center"') "$verb ServiceCenter: $($r | ConvertTo-Json -Compress)"
+    }
+    $r = Studio @('modules', '--filter', 'servicecenter')
+    Assert ($r.total -eq 0 -and $r.serviceCenterNote -match 'ServiceCenter module') "modules --filter ServiceCenter: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('versions', 'Reg')
     Assert ($r.module -eq 'Reg' -and $r.publishedVersion -eq 2 -and $r.total -eq 3 -and ($r.versions.version -join ',') -eq '3,2,1' -and ($r.versions | Where-Object published).version -eq 2 -and $r.versions[0].comment -eq 'v3') "versions: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Assert ($r.next -eq 'oml studio pull Reg --version <version> --out <file.oml>') "versions next: $($r.next)"
@@ -173,6 +188,17 @@ try {
     Assert ($r.total -eq 2 -and ($r.elements.name -join ',') -eq 'GetOrders,GetShop' -and $r.elements[0].producer -eq 'Reg' -and $r.elements[0].description -eq 'Lists orders.') "search: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('search', '--producer', 'Reg', '--kind', 'Entity')
     Assert ($r.total -eq 1 -and $r.elements[0].name -eq 'Order') "search by producer and kind, no text: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # search returns every row without --limit (it sent limit 2000, and an environment with more public elements was cut there);
+    # the unknown-kind error lists the kinds of every row (Timer is only past row 2000); --limit N says how many more and how
+    # to narrow, never by a filter the search already has.
+    Set-Content -LiteralPath $state -Value (@{ modules = @($mods); manyElements = 2500 } | ConvertTo-Json -Depth 5)
+    $r = Studio @('search', '--kind', 'Action')
+    Assert ($r.total -eq 2002 -and $r.returned -eq 2002 -and @($r.elements).Count -eq 2002 -and $r.next -notmatch 'more') "search returns every row: total $($r.total), returned $($r.returned), next $($r.next)"
+    $r = Studio @('search', 'Gen', '--kind', 'Bogus') 2
+    Assert ($r.error -match 'Kinds the public elements have: Action, Entity, Timer\.' -and $r.error -notmatch 'first') "the unknown-kind error lists every row's kinds: $($r.error)"
+    $r = Studio @('search', '--kind', 'Action', '--limit', '5')
+    Assert ($r.returned -eq 5 -and $r.next -match '^1997 more: leave out --limit for every row, or narrow with --producer <Module> or a text\.' -and $r.next -notmatch '--kind') "search --limit: $($r.next)"
+    Set-State $mods
     $r = Studio @('deps', 'Orders')
     Assert ($r.application -eq 'Orders' -and $r.total -eq 1 -and $r.dependsOn[0].name -eq 'OutSystems UI' -and $r.next -eq 'oml studio pull --app "Orders,OutSystems UI" --out <folder>') "deps: $($r | ConvertTo-Json -Depth 5 -Compress)"
     # api and changes: the contract of an application and what was published lately.
