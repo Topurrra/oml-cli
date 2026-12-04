@@ -7,3 +7,4 @@ tests/terminal-golden/*.json text eol=lf
 
 # Golden outputs of tests/agents-check.ps1 (the agent files without their marker line): the same bytes in every checkout.
 tests/agents-golden/* text eol=lf
+*.omlv binary

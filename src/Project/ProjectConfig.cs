@@ -88,6 +88,7 @@ static class ProjectConfig
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
         new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected."),
+        new("search.semantic", "bool", "false", null, "Search also by meaning (hybrid search) with the Model2Vec model that ships next to oml.exe (models/potion-base-8M.omlv, 8 MB, offline, no network): oml doc --search (also --in and --library); oml find --text always ranks by words (the model made it about 70% slower). Off: the model is never loaded by any route and searches rank by words only. A missing or broken model file also means words only, with one note."),
         new("map.use", "bool", "true", null, "Agents use the application map (oml map ...) for questions across modules."),
         new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole."),
         new("hooks.testDataApi", "bool", "true", null, "The hook refuses calls to the test-data API that do not go through oml test data."),
@@ -608,6 +609,8 @@ static class ProjectConfig
         // read; null when every concerned project has it on.
         internal Values? Off(string key) => all.FirstOrDefault(v => v.Error is not null || !OnIn(v, key));
         internal bool AllOn(string key) => Off(key) is null;
+        // What the profiles say about a setting that is off by default: false when any concerned profile turned it off (or cannot be read), true when every one turned it on, null when none says (SemanticModel).
+        internal bool? Said(string key) => all.Any(v => v.Error is not null || v.IsSet(key) && !v.On(key)) ? false : all.Count > 0 && all.All(v => v.IsSet(key) && v.On(key)) ? true : null;
         // A guard: on when any concerned project has it on, or a profile that cannot be read.
         internal bool AnyOn(string key) => all.Any(v => v.Error is not null || OnIn(v, key));
         // The hook's external browser guard: a project that has the agent's browser and the guard on (or cannot be read).

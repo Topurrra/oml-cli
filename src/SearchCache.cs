@@ -17,8 +17,9 @@ static class SearchCache
     const int Format = 2; // 2: OML2 segment (1: oml's own binary index, search-index.bin, no longer read)
 
     // The options of oml's docs: the OutSystems domain pack (synonyms, concept links, glossary entries as documents, kind ranks).
-    // Hybrid search stays off: no Embedder, so no model and no network.
-    internal static SearchOptions Options => new() { DomainPack = OutSystemsDomainPack.Instance };
+    // Hybrid search: the bundled Model2Vec model is the Embedder when search.semantic allows it and the file loads (SemanticModel),
+    // else none: the old lexical search, exactly. No network either way.
+    internal static SearchOptions Options => new() { DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder };
 
     static string? File
     {
@@ -40,7 +41,7 @@ static class SearchCache
     {
         var file = File;
         if (file is null) return SegmentSearchIndex.Build(build(), options);
-        var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}";
+        var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}|{SemanticModel.KeyPart}";
         try { return SegmentSearchIndex.OpenFile(file, options, key); }
         catch (Exception) { } // missing, locked, truncated, damaged or of another build: build it again
         var docs = build();

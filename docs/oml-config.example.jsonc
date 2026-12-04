@@ -188,6 +188,11 @@
     "library": true
   },
 
+  "search": {
+    // Search also by meaning (hybrid search) with the Model2Vec model that ships next to oml.exe (models/potion-base-8M.omlv, 8 MB, offline, no network): oml doc --search (also --in and --library); oml find --text always ranks by words (the model made it about 70% slower). Off: the model is never loaded by any route and searches rank by words only. A missing or broken model file also means words only, with one note.
+    "semantic": false
+  },
+
   "map": {
     // Agents use the application map (oml map ...) for questions across modules.
     "use": true
