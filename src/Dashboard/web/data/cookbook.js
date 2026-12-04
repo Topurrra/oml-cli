@@ -112,6 +112,7 @@ export const cookbook = [
     ['oml studio close Orders', 'Close a saved module tab in Service Studio.'],
     ['oml studio', 'Check that Service Studio answers, with oml studio inside it, and which environment and user Service Studio is signed in to.'],
     ['oml studio start', 'Start Service Studio with oml studio inside it (close Service Studio first); oml studio setup adds a Start-menu shortcut that does the same.'],
+    ['oml studio permit --until 06:30 --environment myenv.outsystemscloud.com', 'You, in your own terminal: let your agent start Service Studio and open files in it on that one environment until the time (at most 24 hours). oml studio permit shows it, --revoke ends it.'],
     ['oml studio apps', 'List the environment\'s applications and their modules through oml studio: Service Studio\'s own sign-in, no server login.'],
     ['oml studio modules --app Orders', 'List the modules of an application with their latest version and last upload.'],
     ['oml studio versions OrdersCore', 'List a module\'s versions, newest first, with the published one marked.'],

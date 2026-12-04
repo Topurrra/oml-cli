@@ -126,6 +126,7 @@ Publish stays in Service Studio. The usual flow is `server pull` → `apply` →
 | `references` | Refresh All through Service Studio. Asks first. |
 | `studio` | Is Service Studio reachable, which modules are open, and is oml running inside it; focus or close a tab. |
 | `studio start`, `studio setup` | Start Service Studio with oml inside it (for that one process; no user or machine setting changes), or add a "Service Studio (oml)" Start-menu shortcut that does it. |
+| `studio permit` | The person lets their own agent start Service Studio and open files in it on one environment until a time (at most 24 hours; logged; revocable). Only a person at a terminal makes or revokes it; anyone reads it. |
 | `studio apps`, `studio modules`, `studio versions`, `studio consumers`, `studio search`, `studio deps` | The whole environment through Service Studio's own sign-in: applications, modules, versions, who references a module or element (several in one call), public elements, application dependencies. Cached for 5 minutes; `--refresh` reads again. |
 | `studio pull` | One module, or `--app A,B` / `--all` into `<folder>\<App>\<Module>.oml`, four at a time, with a manifest so the next run downloads only what changed. OutSystems' own applications are left out of `--all` unless you name them. |
 | `lifetime` | LifeTime API v2: environments, teams, applications, download an `.oap`, tag, deploy, status, abort, continue. The token stays in environment variables. |

@@ -314,8 +314,8 @@ static class Studio
         try { return run(); }
         catch (CliError e) when (e.ExitCode == 2)
         {
-            // A message that already says what the person does (it names Open from Environment) needs no second hint.
-            throw new CliError($"{what} failed: {e.Message}" + (e.Message.Contains(manualStep, StringComparison.Ordinal) || e.Message.Contains("Open from Environment", StringComparison.Ordinal) ? "" : " " + manualStep), 2);
+            // A message that already says what the person does (it names Open from Environment, or ends with how the person allows a launch) needs no second hint.
+            throw new CliError($"{what} failed: {e.Message}" + (e.Message.Contains(manualStep, StringComparison.Ordinal) || e.Message.Contains("Open from Environment", StringComparison.Ordinal) || e.Message.EndsWith(StudioLaunch.PermitHint, StringComparison.Ordinal) ? "" : " " + manualStep), 2);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException
                                        or HttpRequestException or TaskCanceledException)

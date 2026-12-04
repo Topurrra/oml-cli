@@ -329,6 +329,8 @@ internal static class McpServer
         useTool = null;
         if (CliUsage.IsHelp(args)) return tool == "read" ? null : Wrong("help", useTool = "read", tool);
         var tools = CommandTable.McpTools(args);
+        if (tools.Length == 0 && args.Length > 2 && args[0] == "studio" && args[1] == "permit")
+            return $"oml studio permit {args[2]} is the person's own act: no tool of oml mcp runs it, the gated tool included. The person runs `{StudioLaunch.PermitUsage}` (or oml studio permit --revoke) in their own terminal. oml studio permit alone shows the permit.";
         if (tools.Length == 0)
             return $"'{args[0]}' is not a command of oml mcp. Read commands: {string.Join(", ", CommandTable.McpCommands("read"))}; ['help', '--all'] lists every usage line.";
         if (tools.Contains(tool)) return null;

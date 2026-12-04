@@ -61,6 +61,7 @@ $tokensBefore = Token-State
 $studioPort = $env:OML_STUDIO_PORT; $env:OML_STUDIO_PORT = '9'
 # oml studio's record of the last Service Studio it checked: none, so the doctor line for it stays out and the page says so.
 $canarySaved = $env:OML_STUDIO_CANARY; $env:OML_STUDIO_CANARY = Join-Path $Tmp "dash-$id-no-canary.json"
+$permitSaved = $env:OML_STUDIO_PERMIT; $env:OML_STUDIO_PERMIT = Join-Path $Tmp "dash-$id-permit.json"
 # oml studio's home (token, port): an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
 $studioHomeSaved = $env:OML_STUDIO_HOME; $env:OML_STUDIO_HOME = Join-Path $Tmp "dash-$id-studio-home"
 New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
@@ -173,6 +174,16 @@ try {
     $check = Api 'studio/canary' @{}
     Require ($check.code -eq 2 -and $check.output.ready -eq $false -and $check.output.error -match 'oml studio is not running' -and $check.output.lastCheck.checked -eq $false -and $check.cli -eq 'oml studio status') "studio/canary check now: $($check | ConvertTo-Json -Compress -Depth 5)"
     Require (-not (Test-Path $env:OML_STUDIO_CANARY)) 'studio/canary check now wrote a record without oml studio'
+    # The home page's agent permit card reads oml studio permit (read only): none here, then one the file holds; it cannot be changed through the dashboard.
+    $permit = Api 'studio/permit'
+    Require ($permit.code -eq 0 -and $permit.output.permit -eq $false -and $permit.cli -eq 'oml studio permit' -and $permit.output.next -match 'oml studio permit --until') 'studio/permit endpoint with no permit'
+    $later = [datetime]::UtcNow.AddHours(2)
+    @{ environment = 'dash.example.com'; untilUtc = $later.ToString('o'); createdUtc = [datetime]::UtcNow.AddMinutes(-5).ToString('o'); user = 'u'; machine = 'm' } | ConvertTo-Json | Set-Content -LiteralPath $env:OML_STUDIO_PERMIT -Encoding utf8NoBOM
+    $permit = Api 'studio/permit'
+    Require ($permit.output.permit -eq $true -and $permit.output.environment -eq 'dash.example.com' -and $permit.output.minutesLeft -ge 118 -and $permit.output.launches -eq 0) "studio/permit endpoint with a permit: $($permit | ConvertTo-Json -Compress -Depth 4)"
+    $changed = $false; try { $null = Api 'studio/permit' @{ environment = 'other.example.com'; until = '23:59' } } catch { $changed = $true }
+    Require ($changed -and (Get-Content -LiteralPath $env:OML_STUDIO_PERMIT -Raw) -match 'dash.example.com') 'the dashboard must not make or change a permit'
+    Remove-Item -LiteralPath $env:OML_STUDIO_PERMIT -Force
     $queue = Api 'queue'
     Require ($null -ne $queue.waiting -and $queue.PSObject.Properties.Name -contains 'running') "queue endpoint: $($queue | ConvertTo-Json -Compress)"
     $inspect = Api 'inspect' @{ path = $module }
@@ -748,7 +759,7 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_HOME = $studioHomeSaved
+    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {

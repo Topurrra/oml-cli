@@ -126,5 +126,22 @@ static class PublishOrderSelfTest
         var uncheckedText = StudioLaunch.LimitText(3, free, fileOpen: true, opener: null);
         Expect(uncheckedText.Contains("oml could not check which Service Studio runs") && !uncheckedText.Contains("none of the install") && !uncheckedText.Contains("unknown"), "launch: the limit's text for a file open with no install found: " + uncheckedText);
         Expect(startText.Contains("oml starts it again after 21:05") && startText.Contains("Start-menu shortcut") && !startText.Contains("open the file") && !startText.Contains("module name"), "launch: the limit's text for studio start: " + startText);
+
+        // The person's permit (StudioPermit): every agent refusal ends with how the person allows it; a permit lasts at most 24
+        // hours; HH:mm is the next time the clock shows it; a time in the past, a bad time and a far one are refused.
+        var ending = StudioLaunch.PermitHint;
+        Expect(ending.Contains("oml studio permit --until <HH:mm | date-time> --environment <host>") && ending.Contains("in their own terminal"), "permit: the hint: " + ending);
+        foreach (var (what, text) in new[] { ("file", StudioLaunch.FileRefusalText("A.oml", null, null)), ("file after a shell", shellText), ("file with a doubt", StudioLaunch.FileRefusalText("A.oml", null, doubt)),
+                     ("start", StudioLaunch.StartRefusalText(null, null)), ("start after a doubt", StudioLaunch.StartRefusalText(null, caught)), ("start with a note", StudioLaunch.StartRefusalText(null, null, "A permit for a.example.com does not cover this launch.")) })
+            Expect(text.EndsWith(ending), $"permit: a {what} refusal ends with the hint: {text}");
+        Expect(StudioLaunch.StartRefusalText(null, null, "NOTE-X").Contains(" NOTE-X " + ending), "permit: the note stands before the hint");
+        var nowUtc = new DateTime(2026, 12, 4, 20, 0, 0, DateTimeKind.Utc);
+        Expect(StudioLaunch.TryParseUntil("06:30", nowUtc, out var at, out _) && at > nowUtc && at <= nowUtc + StudioLaunch.PermitMaximum && at.ToLocalTime().ToString("HH:mm") == "06:30", "permit: HH:mm is the next 06:30");
+        Expect(StudioLaunch.TryParseUntil(nowUtc.AddHours(23).ToString("o"), nowUtc, out _, out _), "permit: 23 hours ahead is allowed");
+        Expect(!StudioLaunch.TryParseUntil(nowUtc.AddHours(25).ToString("o"), nowUtc, out _, out var far) && far.Contains("at most 24 hours") && far.Contains("latest --until"), "permit: 25 hours ahead is refused with the limit: " + far);
+        Expect(!StudioLaunch.TryParseUntil(nowUtc.AddMinutes(-5).ToString("o"), nowUtc, out _, out var past) && past.Contains("in the past"), "permit: a past time is refused: " + past);
+        foreach (var bad in new[] { "tomorrow", "25:00", "7", "12:5", "" })
+            Expect(!StudioLaunch.TryParseUntil(bad, nowUtc, out _, out var why) && why.Contains("HH:mm"), $"permit: '{bad}' is refused: {why}");
+        Expect(StudioLaunch.NormalizeHost(" HTTPS://Env.Example.com/path ") == "env.example.com" && StudioLaunch.NormalizeHost("a.b.c") == "a.b.c", "permit: hosts are compared without scheme, path and case");
     }
 }

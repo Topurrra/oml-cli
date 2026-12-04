@@ -24,7 +24,7 @@ static partial class StudioBridge
     // The verbs Core runs against Service Studio's own MCP server (CommandTable sends every other verb here, so an unknown
     // one gets this command's error, as JSON under --json).
     internal static readonly string[] CoreVerbs = CliUsage.StudioCoreVerbs;
-    internal const string Usage = "oml studio | start | setup [--remove] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
+    internal const string Usage = "oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
         + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; "
         + "apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; "
         + "exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered";
@@ -46,6 +46,7 @@ static partial class StudioBridge
         if (args.Length == 0) return Overview();
         if (args[0] == "start") return Start(args[1..]);
         if (args[0] == "setup") return Setup(args[1..]);
+        if (args[0] == "permit") return Permit(args[1..]);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -1815,6 +1816,7 @@ static partial class StudioBridge
                 throw new BridgeError("Service Studio runs with oml studio, but it is not signed in to an environment (or still signing in). Sign in in Service Studio, then run oml studio.") { Next = "oml studio", NotRunning = true };
             // OmlStudio: its version (oml's); Bridge: the field an older one (0.20.0 and before) named it.
             var version = Text(s, "OmlStudio") is { Length: > 0 } v1 ? v1 : Text(s, "Bridge");
+            StudioLaunch.RememberEnvironment(Text(ready, "Host"));   // what a permit's start is checked against (StudioPermit.cs)
             return new Status(version, Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
         }
 
