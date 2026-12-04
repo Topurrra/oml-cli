@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using OmlDoc.Shared;
 
@@ -46,10 +47,12 @@ internal struct Delims
         if (slot >= 0) _bits |= 1 << slot;
     }
 
+    private static readonly SearchValues<char> PartnerDelimChars = SearchValues.Create("*_~`]$");
+
     /// Record the partners text contributes when emitted as document text.
-    public void InsertClosers(string text)
+    public void InsertClosers(ReadOnlySpan<char> chars)
     {
-        char[] chars = text.ToCharArray();
+        if (chars.IndexOfAny(PartnerDelimChars) < 0) return;
         int j = 0;
         while (j < chars.Length)
         {
@@ -68,8 +71,29 @@ internal struct Delims
 /// Context-sensitive minimal escaping (port of render/markdown/escape.rs).
 internal static class Escaper
 {
+    private static readonly SearchValues<char> SpecialChars = SearchValues.Create("\\$]`*_~[<!|#-+>=&\n");
+    private static readonly SearchValues<char> PartnerDelimChars = SearchValues.Create("*_~`]$");
+
+    private static bool StartsWithWsThenDigit(ReadOnlySpan<char> text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is >= '0' and <= '9') return true;
+            if (!char.IsWhiteSpace(c)) return false;
+        }
+        return false;
+    }
+
+    internal static bool CanPassVerbatim(ReadOnlySpan<char> text, InlineContext ctx, in EscapeOpts opts)
+    {
+        if (text.IndexOfAny(SpecialChars) >= 0) return false;
+        if (opts.AtLineStart && ctx == InlineContext.Block && StartsWithWsThenDigit(text)) return false;
+        return true;
+    }
+
     /// End of the run of identical characters starting at j.
-    internal static int RunEnd(char[] chars, int j)
+    internal static int RunEnd(ReadOnlySpan<char> chars, int j)
     {
         int end = j + 1;
         while (end < chars.Length && chars[end] == chars[j]) end++;
@@ -79,7 +103,7 @@ internal static class Escaper
     /// Slot for the delimiter run j..end when it can act as a pairing partner,
     /// or -1. Backticks and ] always can; * _ ~ pair by flanking; $ closes math
     /// only after a non-space and before a non-digit.
-    internal static int PartnerSlot(char[] chars, int j, int end)
+    internal static int PartnerSlot(ReadOnlySpan<char> chars, int j, int end)
     {
         int slot = Delims.Slot(chars[j]);
         if (slot < 0) return -1;
@@ -92,7 +116,7 @@ internal static class Escaper
         return closes ? slot : -1;
     }
 
-    private static bool CanCloseMath(char[] chars, int j, int end)
+    private static bool CanCloseMath(ReadOnlySpan<char> chars, int j, int end)
     {
         char? prev = j > 0 ? chars[j - 1] : null;
         char? next = end < chars.Length ? chars[end] : null;
@@ -100,7 +124,7 @@ internal static class Escaper
             && !(next.HasValue && Str.IsAsciiDigit(next.Value));
     }
 
-    private static bool CanClose(char[] chars, int j, int end)
+    private static bool CanClose(ReadOnlySpan<char> chars, int j, int end)
     {
         char? prev = j > 0 ? chars[j - 1] : null;
         char? next = end < chars.Length ? chars[end] : null;
@@ -111,21 +135,41 @@ internal static class Escaper
             || !(prev.HasValue && Str.IsAlphanumeric(prev.Value) && next.HasValue && Str.IsAlphanumeric(next.Value));
     }
 
-    /// Escape Markdown syntax in document text.
+    /// Escape Markdown syntax in document text, returning text directly when unchanged.
     public static string EscapeText(string text, InlineContext ctx, EscapeOpts opts)
     {
-        char[] chars = text.ToCharArray();
-        int[] last = [-1, -1, -1, -1, -1, -1]; // * _ ~ ` ] $
-        int j = 0;
-        while (j < chars.Length)
-        {
-            int end = RunEnd(chars, j);
-            int slot = PartnerSlot(chars, j, end);
-            if (slot >= 0) last[slot] = end - 1;
-            j = end;
-        }
+        ReadOnlySpan<char> span = text.AsSpan();
+        if (span.IsEmpty || CanPassVerbatim(span, ctx, opts)) return text;
 
         var sb = new StringBuilder(text.Length + 8);
+        AppendEscapedText(span, ctx, opts, sb);
+        return sb.ToString();
+    }
+
+    /// Append Markdown-escaped document text directly to sb.
+    public static void AppendEscapedText(ReadOnlySpan<char> chars, InlineContext ctx, EscapeOpts opts, StringBuilder sb)
+    {
+        if (chars.IsEmpty) return;
+        if (CanPassVerbatim(chars, ctx, opts))
+        {
+            sb.Append(chars);
+            return;
+        }
+
+        Span<int> last = stackalloc int[6]; // * _ ~ ` ] $
+        last.Fill(-1);
+        if (chars.IndexOfAny(PartnerDelimChars) >= 0)
+        {
+            int j = 0;
+            while (j < chars.Length)
+            {
+                int end = RunEnd(chars, j);
+                int slot = PartnerSlot(chars, j, end);
+                if (slot >= 0) last[slot] = end - 1;
+                j = end;
+            }
+        }
+
         bool lineHasContent = !(opts.AtLineStart && ctx == InlineContext.Block);
         int i = 0;
         while (i < chars.Length)
@@ -143,9 +187,6 @@ internal static class Escaper
             char? next = i + 1 < chars.Length ? chars[i + 1] : null;
             bool nextNonspace = next.HasValue ? !char.IsWhiteSpace(next.Value) : opts.TrailingActive || opts.TrailingNonspace;
 
-            bool Paired(int slot) =>
-                opts.TrailingActive || opts.TrailingDelims.Contains(slot) || last[slot] > i;
-
             if (c == '&' && EntityAhead(chars, i))
             {
                 sb.Append("&amp;");
@@ -159,7 +200,7 @@ internal static class Escaper
                 if (k < chars.Length && (chars[k] == '.' || chars[k] == ')')
                     && (k + 1 >= chars.Length || char.IsWhiteSpace(chars[k + 1])))
                 {
-                    sb.Append(chars, i, k - i);
+                    sb.Append(chars.Slice(i, k - i));
                     sb.Append('\\');
                     sb.Append(chars[k]);
                     i = k + 1;
@@ -167,18 +208,25 @@ internal static class Escaper
                 }
             }
 
+            bool paired5 = opts.TrailingActive || opts.TrailingDelims.Contains(5) || last[5] > i;
+            bool paired3 = opts.TrailingActive || opts.TrailingDelims.Contains(3) || last[3] > i;
+            bool paired0 = opts.TrailingActive || opts.TrailingDelims.Contains(0) || last[0] > i;
+            bool paired1 = opts.TrailingActive || opts.TrailingDelims.Contains(1) || last[1] > i;
+            bool paired2 = opts.TrailingActive || opts.TrailingDelims.Contains(2) || last[2] > i;
+            bool paired4 = opts.TrailingActive || opts.TrailingDelims.Contains(4) || last[4] > i;
+
             bool escape = c switch
             {
                 '\\' => true,
-                '$' => nextNonspace && Paired(5),
+                '$' => nextNonspace && paired5,
                 ']' when opts.InLabel => true,
-                '`' => opts.Styled || Paired(3),
-                '*' => opts.Styled || startOfLine || (nextNonspace && Paired(0)),
+                '`' => opts.Styled || paired3,
+                '*' => opts.Styled || startOfLine || (nextNonspace && paired0),
                 '_' => opts.Styled || (nextNonspace
                     && !(i > 0 && Str.IsAlphanumeric(chars[i - 1]) && next.HasValue && Str.IsAlphanumeric(next.Value))
-                    && Paired(1)),
-                '~' => opts.Styled || (nextNonspace && Paired(2)),
-                '[' => opts.InLabel || Paired(4),
+                    && paired1),
+                '~' => opts.Styled || (nextNonspace && paired2),
+                '[' => opts.InLabel || paired4,
                 '<' => next.HasValue && (Str.IsAsciiAlphabetic(next.Value) || next.Value is '/' or '!' or '?'),
                 '!' => !next.HasValue && opts.TrailingActive,
                 '|' when ctx == InlineContext.TableCell => true,
@@ -193,10 +241,9 @@ internal static class Escaper
             sb.Append(c);
             i++;
         }
-        return sb.ToString();
     }
 
-    private static bool HashEscapes(char[] chars, int i)
+    private static bool HashEscapes(ReadOnlySpan<char> chars, int i)
     {
         int k = i;
         while (k < chars.Length && chars[k] == '#') k++;
@@ -204,7 +251,7 @@ internal static class Escaper
     }
 
     /// True when the rest of the current line is just c, spaces, and tabs.
-    private static bool LineIsOnly(char[] chars, int start, char c)
+    private static bool LineIsOnly(ReadOnlySpan<char> chars, int start, char c)
     {
         for (int k = start; k < chars.Length && chars[k] != '\n'; k++)
         {
@@ -213,7 +260,7 @@ internal static class Escaper
         return true;
     }
 
-    private static bool EntityAhead(char[] chars, int start)
+    private static bool EntityAhead(ReadOnlySpan<char> chars, int start)
     {
         int i = start + 1;
         if (i < chars.Length && chars[i] == '#') return true;
@@ -227,6 +274,15 @@ internal static class Escaper
     /// Format a link destination, angle-bracketing when needed.
     public static string FormatUrl(string url)
     {
+        bool needsEscape = false;
+        bool needsAngle = false;
+        foreach (char c in url.AsSpan())
+        {
+            if (c is '<' or '>' or '|' || char.IsControl(c)) { needsEscape = true; break; }
+            if (char.IsWhiteSpace(c) || c == '(' || c == ')') needsAngle = true;
+        }
+        if (!needsEscape) return needsAngle ? $"<{url}>" : url;
+
         var sb = new StringBuilder(url.Length);
         foreach (char c in url)
         {

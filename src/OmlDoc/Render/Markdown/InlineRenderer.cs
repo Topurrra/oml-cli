@@ -102,11 +102,40 @@ internal static class InlineRenderer
     public static string RenderInlines(IReadOnlyList<Inline> inlines, InlineContext ctx, Ctx rc) =>
         RenderInlinesMode(inlines, ctx, false, rc);
 
+    public static void AppendInlines(IReadOnlyList<Inline> inlines, InlineContext ctx, Ctx rc, StringBuilder sb) =>
+        AppendInlinesMode(inlines, ctx, false, rc, sb);
+
     private static string RenderInlinesMode(IReadOnlyList<Inline> inlines, InlineContext ctx, bool inLabel, Ctx rc)
     {
+        if (inlines.Count == 0) return "";
+        if (inlines.Count == 1 && inlines[0] is Inline.Text t)
+        {
+            if (t.Value.Length == 0) return "";
+            if (t.Style == Style.Plain || t.Value.AsSpan().Trim().IsEmpty)
+            {
+                return Escaper.EscapeText(t.Value, ctx, new EscapeOpts { AtLineStart = false, InLabel = inLabel });
+            }
+        }
+        var sb = new StringBuilder();
+        AppendInlinesMode(inlines, ctx, inLabel, rc, sb);
+        return sb.ToString();
+    }
+
+    private static void AppendInlinesMode(IReadOnlyList<Inline> inlines, InlineContext ctx, bool inLabel, Ctx rc, StringBuilder sb)
+    {
+        if (inlines.Count == 0) return;
+        if (inlines.Count == 1 && inlines[0] is Inline.Text single)
+        {
+            if (single.Value.Length == 0) return;
+            if (single.Style == Style.Plain || single.Value.AsSpan().Trim().IsEmpty)
+            {
+                bool atLineStart = sb.Length == 0 || sb[^1] == '\n';
+                Escaper.AppendEscapedText(single.Value.AsSpan(), ctx, new EscapeOpts { AtLineStart = atLineStart, InLabel = inLabel }, sb);
+                return;
+            }
+        }
         var runs = Normalize(inlines, rc);
         var suffix = DelimsAhead(runs, rc);
-        var sb = new StringBuilder();
         for (int idx = 0; idx < runs.Count; idx++)
         {
             var run = runs[idx];
@@ -159,7 +188,6 @@ internal static class InlineRenderer
                     break;
             }
         }
-        return sb.ToString();
     }
 
     private static void RenderLink(IReadOnlyList<Inline> content, LinkTarget target, InlineContext ctx, Ctx rc, StringBuilder sb)
@@ -247,7 +275,7 @@ internal static class InlineRenderer
                 if (t.Style.Strike) d.Insert('~');
                 if (t.Value.Contains('`')) d.Insert('`');
                 if (t.Value.Contains(']')) d.Insert(']');
-                d.InsertClosers(ReplaceNonDollarNonSpace(t.Value));
+                if (t.Value.Contains('$')) d.InsertClosers(ReplaceNonDollarNonSpace(t.Value));
                 break;
             case Norm.Link l:
                 if (l.Target is LinkTarget.Anchor a && rc.Anchors.Fragment(a.Id) is null)
@@ -322,36 +350,35 @@ internal static class InlineRenderer
         if (style == Style.Plain)
         {
             bool atLineStart = sb.Length == 0 || sb[^1] == '\n';
-            sb.Append(Escaper.EscapeText(text, ctx, opts with { AtLineStart = atLineStart }));
+            Escaper.AppendEscapedText(text.AsSpan(), ctx, opts with { AtLineStart = atLineStart }, sb);
             return;
         }
-        int coreStart = text.Length - text.TrimStart().Length;
-        int coreEnd = text.TrimEnd().Length;
-        string lead = text[..coreStart];
-        string core = text[coreStart..coreEnd];
-        string trail = text[coreEnd..];
-        if (lead.Length != 0) sb.Append(lead);
-        if (core.Length != 0)
+        ReadOnlySpan<char> span = text.AsSpan();
+        int coreStart = span.Length - span.TrimStart().Length;
+        int coreEnd = span.TrimEnd().Length;
+        ReadOnlySpan<char> lead = span[..coreStart];
+        ReadOnlySpan<char> core = span[coreStart..coreEnd];
+        ReadOnlySpan<char> trail = span[coreEnd..];
+        if (!lead.IsEmpty) sb.Append(lead);
+        if (!core.IsEmpty)
         {
             if (style.Code)
             {
-                PushCodeSpan(core, ctx, sb);
+                PushCodeSpan(core.ToString(), ctx, sb);
             }
             else
             {
-                var open = new StringBuilder();
-                if (style.Strike) open.Append("~~");
-                if (style.Bold) open.Append("**");
-                if (style.Italic) open.Append('*');
-                string openStr = open.ToString();
-                char[] closeChars = openStr.ToCharArray();
-                Array.Reverse(closeChars);
-                sb.Append(openStr);
-                sb.Append(Escaper.EscapeText(core, ctx, new EscapeOpts { Styled = true, InLabel = opts.InLabel }));
-                sb.Append(new string(closeChars));
+                Span<char> open = stackalloc char[5];
+                int openLen = 0;
+                if (style.Strike) { open[openLen++] = '~'; open[openLen++] = '~'; }
+                if (style.Bold) { open[openLen++] = '*'; open[openLen++] = '*'; }
+                if (style.Italic) { open[openLen++] = '*'; }
+                sb.Append(open[..openLen]);
+                Escaper.AppendEscapedText(core, ctx, new EscapeOpts { Styled = true, InLabel = opts.InLabel }, sb);
+                for (int k = openLen - 1; k >= 0; k--) sb.Append(open[k]);
             }
         }
-        if (trail.Length != 0) sb.Append(trail);
+        if (!trail.IsEmpty) sb.Append(trail);
     }
 
     /// GFM inline math: $ hugging both ends of the source.

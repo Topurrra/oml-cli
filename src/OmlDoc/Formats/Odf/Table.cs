@@ -22,8 +22,14 @@ internal static class OdfTable
     public static List<Block> ParseTable(XmlElement elem, OdfCtx ctx)
     {
         var state = new TableState { Checkboxes = ReadCheckboxes(elem) };
+        CollectHiddenCols(elem, state);
         WalkRows(elem, ctx, state, true);
         var table = state.Builder.Finish(TableKind.Data);
+        if (state.HiddenRowsOmitted > 0 || state.HiddenColsOmitted.Count > 0)
+        {
+            ctx.Notices.AddRange(Sheet.Xlsx.BuildHiddenNotices(
+                [], state.HiddenRowsOmitted, state.HiddenColsOmitted.Count, ctx.Options));
+        }
         if (table.Grid.Count == 0) return [];
         table.HeaderRows = Header.ResolveHeaderRows(table, state.HeaderRows);
         return [new Block.TableBlock(table)];
@@ -32,16 +38,38 @@ internal static class OdfTable
     /// One sheet of a spreadsheet body.
     public static List<Block> ParseSpreadsheet(XmlElement sheet, OdfCtx ctx)
     {
-        var tables = sheet.ChildElems().Where(e => e.Is(Ns.Table, "table")).ToList();
-        bool multiSheet = tables.Count > 1;
-        var blocks = new List<Block>();
-        foreach (var table in tables)
+        var allTables = sheet.ChildElems().Where(e => e.Is(Ns.Table, "table")).ToList();
+        bool checkHiddenSheet = ctx.Options.IncludeHidden || ctx.Options.EmitHiddenNotice;
+        var selected = new List<(XmlElement Elem, string Name, bool IsHidden)>(allTables.Count);
+        var hiddenNames = new List<string>();
+        foreach (var t in allTables)
         {
-            string name = table.Attr(Ns.Table, "name") ?? "";
+            string name = t.Attr(Ns.Table, "name") ?? "";
+            bool isHidden = checkHiddenSheet && ctx.Styles.IsTableHidden(t.Attr(Ns.Table, "style-name"));
+            if (isHidden && !ctx.Options.IncludeHidden)
+            {
+                hiddenNames.Add(name);
+                continue;
+            }
+            selected.Add((t, name, isHidden));
+        }
+
+        bool multiSheet = selected.Count > 1;
+        var blocks = new List<Block>();
+        foreach (var (table, name, isHidden) in selected)
+        {
             var content = ParseTable(table, ctx);
             if (content.Count == 0) continue;
-            if (multiSheet) blocks.Add(Block.HeadingBlock(2, [Inline.Plain(name)]));
+            if (multiSheet || isHidden)
+            {
+                string heading = isHidden ? $"{name} (hidden)" : name;
+                blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
+            }
             blocks.AddRange(content);
+        }
+        if (hiddenNames.Count > 0 && !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice)
+        {
+            ctx.Notices.AddRange(Sheet.Xlsx.BuildHiddenNotices(hiddenNames, 0, 0, ctx.Options));
         }
         return blocks;
     }
@@ -58,6 +86,16 @@ internal static class OdfTable
         public ulong PendingRows;
         public int HeaderRows;
         public int RowsEmitted;
+        public int HiddenRowsOmitted;
+        public List<(int Start, int EndExclusive)> HiddenColRanges { get; } = [];
+        public HashSet<int> HiddenColsOmitted { get; } = [];
+
+        public bool IsHiddenCol(int col)
+        {
+            foreach (var (s, e) in HiddenColRanges)
+                if (col >= s && col < e) return true;
+            return false;
+        }
 
         /// The sheet's form checkboxes by control id, as the inlines a
         /// `draw:control` in a cell expands to.
@@ -229,9 +267,43 @@ internal static class OdfTable
                 case "table-row":
                 {
                     ulong repeat = Math.Max(ParseU64(child.Attr(Ns.Table, "number-rows-repeated")) ?? 1ul, 1ul);
+                    if (!ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice &&
+                        child.Attr(Ns.Table, "visibility") is "collapse" or "filter")
+                    {
+                        if (!RowIsEmpty(child))
+                        {
+                            state.HiddenRowsOmitted += (int)Math.Min(repeat, int.MaxValue);
+                        }
+                        break;
+                    }
                     EmitRow(child, ctx, state, repeat);
                     break;
                 }
+            }
+        }
+    }
+
+    private static void CollectHiddenCols(XmlElement table, TableState state)
+    {
+        int col = 0;
+        foreach (var child in table.ChildElems())
+        {
+            if (child.Is(Ns.Table, "table-columns") || child.Is(Ns.Table, "table-header-columns") || child.Is(Ns.Table, "table-column-group"))
+            {
+                foreach (var sub in child.Descendants(Ns.Table, "table-column"))
+                {
+                    int rep = (int)Math.Min(Math.Max(ParseU64(sub.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
+                    if (sub.Attr(Ns.Table, "visibility") is "collapse" or "filter")
+                        state.HiddenColRanges.Add((col, col + rep));
+                    col += rep;
+                }
+            }
+            else if (child.Is(Ns.Table, "table-column"))
+            {
+                int rep = (int)Math.Min(Math.Max(ParseU64(child.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
+                if (child.Attr(Ns.Table, "visibility") is "collapse" or "filter")
+                    state.HiddenColRanges.Add((col, col + rep));
+                col += rep;
             }
         }
     }
@@ -259,7 +331,7 @@ internal static class OdfTable
         // Parse the row template exactly once: repeated rows clone the parsed
         // cells instead of reparsing, so per-parse side effects (notes, assets)
         // happen once and the duplicated text bytes are charged up front.
-        var cells = ParseRowCells(row, ctx, state.Checkboxes);
+        var cells = ParseRowCells(row, ctx, state);
         state.Charge(repeat == 0 ? 0 : repeat - 1);
         foreach (var cell in cells)
         {
@@ -279,22 +351,57 @@ internal static class OdfTable
 
     /// Parse one row's cells into the reusable template.
     private static List<RowCell> ParseRowCells(
-        XmlElement row, OdfCtx ctx, Dictionary<string, List<Inline>> checkboxes)
+        XmlElement row, OdfCtx ctx, TableState state)
     {
         var output = new List<RowCell>();
+        bool omitHiddenCols = !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice && state.HiddenColRanges.Count > 0;
+        int colCursor = 0;
         foreach (var cell in row.ChildElems())
         {
             ulong repeat = Math.Max(ParseU64(cell.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul);
             if (cell.Is(Ns.Table, "covered-table-cell"))
             {
-                output.Add(new RowCell.Covered(repeat));
+                if (omitHiddenCols)
+                {
+                    ulong visibleRep = 0;
+                    for (ulong i = 0; i < repeat; i++)
+                    {
+                        if (state.IsHiddenCol(colCursor)) state.HiddenColsOmitted.Add(colCursor);
+                        else visibleRep++;
+                        colCursor++;
+                    }
+                    if (visibleRep > 0) output.Add(new RowCell.Covered(visibleRep));
+                }
+                else
+                {
+                    output.Add(new RowCell.Covered(repeat));
+                    colCursor += (int)Math.Min(repeat, 100_000ul);
+                }
                 continue;
             }
             if (!cell.Is(Ns.Table, "table-cell")) continue;
+            if (omitHiddenCols)
+            {
+                ulong visibleRep = 0;
+                ulong checkedRep = Math.Min(repeat, 100_000ul);
+                for (ulong i = 0; i < checkedRep; i++)
+                {
+                    if (state.IsHiddenCol(colCursor)) state.HiddenColsOmitted.Add(colCursor);
+                    else visibleRep++;
+                    colCursor++;
+                }
+                if (repeat > checkedRep) visibleRep += repeat - checkedRep;
+                if (visibleRep == 0) continue;
+                repeat = visibleRep;
+            }
+            else
+            {
+                colCursor += (int)Math.Min(repeat, 100_000ul);
+            }
             uint colSpan = Math.Max(ParseU32(cell.Attr(Ns.Table, "number-columns-spanned")) ?? 1u, 1u);
             uint rowSpan = Math.Max(ParseU32(cell.Attr(Ns.Table, "number-rows-spanned")) ?? 1u, 1u);
             var blocks = CellBlocks(cell, ctx);
-            AppendCellCheckboxes(cell, checkboxes, blocks);
+            AppendCellCheckboxes(cell, state.Checkboxes, blocks);
             output.Add(new RowCell.Cell(repeat, colSpan, rowSpan, blocks, BlockBytes(blocks)));
         }
         return output;
@@ -362,10 +469,51 @@ internal static class OdfTable
             Block.Paragraph p => !Inline.AreEmpty(p.Inlines),
             _ => true,
         });
-        if (hasContent) return blocks;
-        return ValueText(cell) is { } text
-            ? [new Block.Paragraph([Inline.Plain(text)])]
-            : [];
+        if (!hasContent && ValueText(cell) is { } text)
+        {
+            blocks = [new Block.Paragraph([Inline.Plain(text)])];
+            hasContent = true;
+        }
+        if (ctx.Options.IncludeFormulas && cell.Attr(Ns.Table, "formula") is { } rawFormula)
+        {
+            string f = rawFormula.Trim();
+            if (f.StartsWith("of:", StringComparison.Ordinal)) f = f[3..];
+            else if (f.StartsWith("oooc:", StringComparison.Ordinal)) f = f[5..];
+            if (f.Length > 0)
+            {
+                string expr = f.StartsWith('=') ? f : "=" + f;
+                if (hasContent && blocks[^1] is Block.Paragraph pLast)
+                {
+                    var updated = new List<Inline>(pLast.Inlines) { Inline.Plain($" (formula: {expr})") };
+                    blocks[^1] = new Block.Paragraph(updated);
+                }
+                else
+                {
+                    blocks = [new Block.Paragraph([Inline.Plain(expr)])];
+                    hasContent = true;
+                }
+            }
+        }
+        if (ctx.Options.IncludeComments)
+        {
+            foreach (var child in cell.ChildElems())
+            {
+                if (!child.Is(Ns.Office, "annotation")) continue;
+                if (OdfText.TryReadAnnotation(child, ctx) is { } noteId)
+                {
+                    if (blocks.Count > 0 && blocks[^1] is Block.Paragraph pLast)
+                    {
+                        var updated = new List<Inline>(pLast.Inlines) { new Inline.NoteRef(noteId) };
+                        blocks[^1] = new Block.Paragraph(updated);
+                    }
+                    else
+                    {
+                        blocks.Add(new Block.Paragraph([new Inline.NoteRef(noteId)]));
+                    }
+                }
+            }
+        }
+        return blocks;
     }
 
     private static string? ValueText(XmlElement cell)

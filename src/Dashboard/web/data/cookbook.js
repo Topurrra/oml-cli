@@ -62,7 +62,7 @@ export const cookbook = [
     ['oml doc best-practices', 'Read the best practices to follow for new elements.'],
     ['oml doc ui-reactive#forms', 'Read one section of a topic.'],
     ['oml doc --search "confirm popup before delete"', 'Find the most likely sections, spec keys, recipes, warnings or commands.'],
-    ['oml doc read C:\\Work\\Requirements.docx', 'Read a Word, Excel, OpenDocument, RTF, EPUB, CSV or PowerPoint file as Markdown (not PDF or .ppt).'],
+    ['oml doc read C:\\Work\\Requirements.docx', 'Read a Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF (text), HTML, email, CSV or text file as Markdown.'],
     ['oml spec --search "block event"', 'Search the spec keys and sections.'],
     ['oml doc warning NoErrorHandlingInFlow', 'Read the cause and fix of a validation message.'],
   ] },

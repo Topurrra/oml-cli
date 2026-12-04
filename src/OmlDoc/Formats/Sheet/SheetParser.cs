@@ -13,34 +13,81 @@ internal static class SheetParser
 {
     private static readonly byte[] OleMagic = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
-    public static Document Parse(byte[] bytes)
+    public static string ToMarkdown(byte[] bytes, Package.Package? existingZip = null, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
         if (bytes.AsSpan().StartsWith(OleMagic))
         {
-            // An encrypted OOXML package is an OLE container carrying no BIFF
-            // workbook stream, so it has to be named before the reader looks
-            // for one.
+            existingZip?.Dispose();
             if (Package.Package.ProbeOle(bytes) is { Code: "encrypted" } e) throw e;
-            return Xls.Parse(bytes);
+            return Render.Markdown.MarkdownRenderer.Render(Xls.Parse(bytes, opts), opts);
         }
-        // Failing to open as a ZIP means not a workbook; a resource limit
-        // tripped by a valid archive still propagates.
+
         Package.Package pkg;
-        try
+        if (existingZip is not null)
         {
-            pkg = Package.Package.Open(bytes);
+            pkg = existingZip;
         }
-        catch (ConvertException e) when (e.Code == "malformed")
+        else
         {
-            throw NotAWorkbook();
+            try
+            {
+                pkg = Package.Package.Open(bytes);
+            }
+            catch (ConvertException e) when (e.Code == "malformed")
+            {
+                throw NotAWorkbook();
+            }
         }
         using (pkg)
         {
             if (MainPart(pkg) is not { } wbPart) throw NotAWorkbook();
             return Classify(pkg, wbPart) switch
             {
-                Container.Xml => Xlsx.Parse(pkg, wbPart),
-                Container.Bin => Xlsb.Parse(pkg, wbPart),
+                Container.Xml => Xlsx.ToMarkdown(pkg, wbPart, opts),
+                Container.Bin => Render.Markdown.MarkdownRenderer.Render(Xlsb.Parse(pkg, wbPart, opts), opts),
+                _ => throw NotAWorkbook(),
+            };
+        }
+    }
+
+    public static Document Parse(byte[] bytes, Package.Package? existingZip = null, ConvertOptions? options = null)
+    {
+        var opts = options ?? ConvertOptions.Default;
+        if (bytes.AsSpan().StartsWith(OleMagic))
+        {
+            existingZip?.Dispose();
+            // An encrypted OOXML package is an OLE container carrying no BIFF
+            // workbook stream, so it has to be named before the reader looks
+            // for one.
+            if (Package.Package.ProbeOle(bytes) is { Code: "encrypted" } e) throw e;
+            return Xls.Parse(bytes, opts);
+        }
+        // Failing to open as a ZIP means not a workbook; a resource limit
+        // tripped by a valid archive still propagates.
+        Package.Package pkg;
+        if (existingZip is not null)
+        {
+            pkg = existingZip;
+        }
+        else
+        {
+            try
+            {
+                pkg = Package.Package.Open(bytes);
+            }
+            catch (ConvertException e) when (e.Code == "malformed")
+            {
+                throw NotAWorkbook();
+            }
+        }
+        using (pkg)
+        {
+            if (MainPart(pkg) is not { } wbPart) throw NotAWorkbook();
+            return Classify(pkg, wbPart) switch
+            {
+                Container.Xml => Xlsx.Parse(pkg, wbPart, opts),
+                Container.Bin => Xlsb.Parse(pkg, wbPart, opts),
                 _ => throw NotAWorkbook(),
             };
         }
@@ -129,8 +176,9 @@ internal static class SheetParser
         if (double.IsNaN(f)) return "NaN";
         if (double.IsPositiveInfinity(f)) return "inf";
         if (double.IsNegativeInfinity(f)) return "-inf";
-        double rounded = double.TryParse(f.ToString("E14", CultureInfo.InvariantCulture),
-            NumberStyles.Float, CultureInfo.InvariantCulture, out double r)
+        Span<char> buf = stackalloc char[32];
+        double rounded = f.TryFormat(buf, out int written, "E14", CultureInfo.InvariantCulture) &&
+            double.TryParse(buf[..written], NumberStyles.Float, CultureInfo.InvariantCulture, out double r)
             ? r
             : f;
         return Floats.Display(rounded);

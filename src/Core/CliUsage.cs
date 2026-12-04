@@ -139,7 +139,7 @@ static class CliUsage
         Look things up:
         oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them. Runs without Service Studio)
         oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings and commands; --in: .md files and documents too; --library: the OutSystems 11 docs; compact JSON)
-        oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--full]   (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB or CSV as Markdown; not PDF or .ppt)
+        oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter] [--full]   (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF text, HTML, email, CSV or text as Markdown; --anydoc-compat: the 2.2.2 output)
         oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml doc library [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)

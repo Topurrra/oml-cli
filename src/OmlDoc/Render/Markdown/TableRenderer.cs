@@ -8,77 +8,287 @@ namespace OmlDoc.Render.Markdown;
 /// cells (GFM has no span syntax). Port of render/markdown/table.rs.
 internal static class TableRenderer
 {
-    private readonly record struct RenderedCell(string Text, bool CoveredSpan);
+    private const int ParallelRowThreshold = 4000;
+    private const int ChunkSize = 2048;
 
     public static string? RenderTable(Table table, Ctx rc)
     {
-        if (table.Grid.Count == 0) return null;
-        int width = table.Grid.Max(r => r.Count);
-        var rendered = new List<List<RenderedCell>>();
-        foreach (var row in table.Grid)
+        var sb = new StringBuilder();
+        return AppendTable(table, rc, sb) ? sb.ToString() : null;
+    }
+
+    public static bool AppendTable(Table table, Ctx rc, StringBuilder outSb)
+    {
+        var grid = table.Grid;
+        int rowCount = grid.Count;
+        if (rowCount == 0) return false;
+
+        if (rowCount >= ParallelRowThreshold && ParallelContext.Depth == 0)
         {
-            var cells = new List<RenderedCell>();
-            foreach (var slot in row)
-            {
-                cells.Add(slot switch
-                {
-                    CellSlot.Origin o => new RenderedCell(RenderCell(o.Cell, rc), false),
-                    CellSlot.Covered => new RenderedCell("", true),
-                    _ => new RenderedCell("", false),
-                });
-            }
-            while (cells.Count < width) cells.Add(new RenderedCell("", false));
-            rendered.Add(cells);
-        }
-        while (rendered.Count > 1 && rendered[^1].All(c => c.Text.Length == 0 && !c.CoveredSpan))
-        {
-            rendered.RemoveAt(rendered.Count - 1);
-        }
-        width = rendered.Max(r =>
-        {
-            int last = -1;
-            for (int i = 0; i < r.Count; i++)
-            {
-                if (r[i].Text.Length != 0 || r[i].CoveredSpan) last = i;
-            }
-            return last + 1;
-        });
-        if (width == 0) return null;
-        foreach (var row in rendered)
-        {
-            if (row.Count > width) row.RemoveRange(width, row.Count - width);
+            return AppendTableParallel(grid, table.HeaderRows, rc, outSb);
         }
 
-        var outSb = new StringBuilder();
-        List<string> header;
-        if (table.HeaderRows >= 1 && rendered.Count != 0)
+        Dictionary<(int r, int c), string>? complex = null;
+        int lastNonEmptyRow = -1;
+        int width = 0;
+
+        for (int r = 0; r < rowCount; r++)
         {
-            header = rendered[0].Select(c => c.Text).ToList();
-            rendered.RemoveAt(0);
+            var row = grid[r];
+            int rowLast = -1;
+            for (int c = 0; c < row.Count; c++)
+            {
+                var slot = row[c];
+                if (slot is CellSlot.Covered)
+                {
+                    rowLast = c;
+                }
+                else if (slot is CellSlot.Origin o && TryMeasureCell(o.Cell, rc, out string? fallback))
+                {
+                    rowLast = c;
+                    if (fallback is not null)
+                    {
+                        complex ??= new Dictionary<(int r, int c), string>();
+                        complex[(r, c)] = fallback;
+                    }
+                }
+            }
+            if (rowLast >= 0)
+            {
+                lastNonEmptyRow = r;
+                if (rowLast + 1 > width) width = rowLast + 1;
+            }
+        }
+
+        if (width == 0) return false;
+        int effectiveRows = Math.Max(1, lastNonEmptyRow + 1);
+
+        int estCap = effectiveRows * Math.Max(1, width) * 10;
+        outSb.EnsureCapacity(outSb.Length + Math.Min(estCap, 32 * 1024 * 1024));
+
+        int bodyStart;
+        if (table.HeaderRows >= 1)
+        {
+            AppendRow(outSb, grid[0], 0, width, complex);
+            bodyStart = 1;
         }
         else
         {
-            header = Enumerable.Repeat("", width).ToList();
+            AppendEmptyHeaderRow(outSb, width);
+            bodyStart = 0;
         }
-        outSb.Append(FormatRow(header));
-        outSb.Append('\n');
-        outSb.Append(FormatRow(Enumerable.Repeat("---", width)));
-        foreach (var row in rendered)
+        AppendSeparatorRow(outSb, width);
+
+        for (int r = bodyStart; r < effectiveRows; r++)
         {
             outSb.Append('\n');
-            outSb.Append(FormatRow(row.Select(c => c.Text)));
+            AppendRow(outSb, grid[r], r, width, complex);
         }
-        return outSb.ToString();
+        return true;
     }
 
-    private static string FormatRow(IEnumerable<string> cells)
+    private static bool AppendTableParallel(List<List<CellSlot>> grid, int headerRows, Ctx rc, StringBuilder outSb)
     {
-        var s = new StringBuilder("|");
-        foreach (var cell in cells)
+        int rowCount = grid.Count;
+        int numChunks = (rowCount + ChunkSize - 1) / ChunkSize;
+        var chunkLastRow = new int[numChunks];
+        var chunkWidth = new int[numChunks];
+        var chunkComplex = new Dictionary<(int r, int c), string>?[numChunks];
+
+        Parallel.For(0, numChunks, chunkIdx =>
         {
-            s.Append(' ').Append(cell).Append(" |");
+            ParallelContext.Depth++;
+            try
+            {
+                int start = chunkIdx * ChunkSize;
+                int end = Math.Min(start + ChunkSize, rowCount);
+                int lastRow = -1;
+                int maxW = 0;
+                Dictionary<(int r, int c), string>? complex = null;
+
+                for (int r = start; r < end; r++)
+                {
+                    var row = grid[r];
+                    int rowLast = -1;
+                    for (int c = 0; c < row.Count; c++)
+                    {
+                        var slot = row[c];
+                        if (slot is CellSlot.Covered)
+                        {
+                            rowLast = c;
+                        }
+                        else if (slot is CellSlot.Origin o && TryMeasureCell(o.Cell, rc, out string? fallback))
+                        {
+                            rowLast = c;
+                            if (fallback is not null)
+                            {
+                                complex ??= new Dictionary<(int r, int c), string>();
+                                complex[(r, c)] = fallback;
+                            }
+                        }
+                    }
+                    if (rowLast >= 0)
+                    {
+                        lastRow = r;
+                        if (rowLast + 1 > maxW) maxW = rowLast + 1;
+                    }
+                }
+
+                chunkLastRow[chunkIdx] = lastRow;
+                chunkWidth[chunkIdx] = maxW;
+                chunkComplex[chunkIdx] = complex;
+            }
+            finally
+            {
+                ParallelContext.Depth--;
+            }
+        });
+
+        int lastNonEmptyRow = -1;
+        int width = 0;
+        for (int c = 0; c < numChunks; c++)
+        {
+            if (chunkLastRow[c] > lastNonEmptyRow) lastNonEmptyRow = chunkLastRow[c];
+            if (chunkWidth[c] > width) width = chunkWidth[c];
         }
-        return s.ToString();
+
+        if (width == 0) return false;
+        int effectiveRows = Math.Max(1, lastNonEmptyRow + 1);
+        int bodyStart = headerRows >= 1 ? 1 : 0;
+
+        if (bodyStart < effectiveRows)
+        {
+            int bodyCount = effectiveRows - bodyStart;
+            int bodyChunks = (bodyCount + ChunkSize - 1) / ChunkSize;
+            var chunkBuilders = new StringBuilder[bodyChunks];
+
+            Parallel.For(0, bodyChunks, bIdx =>
+            {
+                int start = bodyStart + bIdx * ChunkSize;
+                int end = Math.Min(start + ChunkSize, effectiveRows);
+                var localSb = new StringBuilder((end - start) * Math.Max(1, width) * 10);
+                for (int r = start; r < end; r++)
+                {
+                    localSb.Append('\n');
+                    var complex = chunkComplex[r / ChunkSize];
+                    AppendRow(localSb, grid[r], r, width, complex);
+                }
+                chunkBuilders[bIdx] = localSb;
+            });
+
+            int totalBodyChars = 0;
+            foreach (var cb in chunkBuilders) totalBodyChars += cb.Length;
+            outSb.EnsureCapacity(outSb.Length + totalBodyChars + width * 16 + 16);
+
+            if (headerRows >= 1)
+                AppendRow(outSb, grid[0], 0, width, chunkComplex[0]);
+            else
+                AppendEmptyHeaderRow(outSb, width);
+
+            AppendSeparatorRow(outSb, width);
+            for (int bIdx = 0; bIdx < bodyChunks; bIdx++)
+            {
+                outSb.Append(chunkBuilders[bIdx]);
+            }
+        }
+        else
+        {
+            if (headerRows >= 1)
+                AppendRow(outSb, grid[0], 0, width, chunkComplex[0]);
+            else
+                AppendEmptyHeaderRow(outSb, width);
+
+            AppendSeparatorRow(outSb, width);
+        }
+
+        return true;
+    }
+
+    /// Returns true if the cell renders to non-empty text. When it is a simple
+    /// single-line plain text cell with no Markdown special characters, sets
+    /// fallback = null so AppendRow reads directly from the cell's string without allocating.
+    private static bool TryMeasureCell(Cell cell, Ctx rc, out string? fallback)
+    {
+        bool hasSpan = rc.Options.EmitSpanMarkers && (cell.ColSpan > 1 || cell.RowSpan > 1);
+        if (!hasSpan
+            && cell.Blocks.Count == 1
+            && cell.Blocks[0] is Block.Paragraph p
+            && p.Inlines.Count == 1
+            && p.Inlines[0] is Inline.Text t
+            && t.Style == Style.Plain)
+        {
+            ReadOnlySpan<char> span = t.Value.AsSpan();
+            if (span.IndexOfAny('\r', '\n') < 0 && Escaper.CanPassVerbatim(span, InlineContext.TableCell, default))
+            {
+                ReadOnlySpan<char> trimmed = span.Trim();
+                fallback = null;
+                return !trimmed.IsEmpty;
+            }
+        }
+
+        string rendered = RenderCell(cell, rc);
+        if (hasSpan)
+        {
+            string markers = FormatSpanMarkers(cell.ColSpan, cell.RowSpan);
+            rendered = rendered.Length > 0 ? $"{rendered} {markers}" : markers;
+        }
+        fallback = rendered;
+        return rendered.Length != 0;
+    }
+
+    private static string FormatSpanMarkers(uint colSpan, uint rowSpan)
+    {
+        if (colSpan > 1 && rowSpan > 1) return $"[colspan={colSpan}] [rowspan={rowSpan}]";
+        if (colSpan > 1) return $"[colspan={colSpan}]";
+        return $"[rowspan={rowSpan}]";
+    }
+
+    private static void AppendRow(
+        StringBuilder sb,
+        List<CellSlot> row,
+        int rowIdx,
+        int width,
+        Dictionary<(int r, int c), string>? complex)
+    {
+        sb.Append('|');
+        int limit = Math.Min(width, row.Count);
+        for (int c = 0; c < limit; c++)
+        {
+            sb.Append(' ');
+            var slot = row[c];
+            if (slot is CellSlot.Origin o)
+            {
+                if (complex is not null && complex.TryGetValue((rowIdx, c), out string? cached))
+                {
+                    sb.Append(cached);
+                }
+                else if (o.Cell.Blocks.Count == 1
+                    && o.Cell.Blocks[0] is Block.Paragraph p
+                    && p.Inlines.Count == 1
+                    && p.Inlines[0] is Inline.Text t
+                    && t.Style == Style.Plain)
+                {
+                    sb.Append(t.Value.AsSpan().Trim());
+                }
+            }
+            sb.Append(" |");
+        }
+        for (int c = limit; c < width; c++)
+        {
+            sb.Append("  |");
+        }
+    }
+
+    private static void AppendEmptyHeaderRow(StringBuilder sb, int width)
+    {
+        sb.Append('|');
+        for (int c = 0; c < width; c++) sb.Append("  |");
+    }
+
+    private static void AppendSeparatorRow(StringBuilder sb, int width)
+    {
+        sb.Append("\n|");
+        for (int c = 0; c < width; c++) sb.Append(" --- |");
     }
 
     /// Flatten arbitrary block content into a single table-cell line.

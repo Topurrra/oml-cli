@@ -60,6 +60,7 @@ public sealed class Table
     public List<List<CellSlot>> Grid { get; set; } = [];
     public int HeaderRows { get; set; }
     public TableKind Kind { get; set; }
+    internal bool IsPlainTextOnly { get; set; }
 
     /// Build a plain span-less table from rows of cells (spreadsheets, CSV).
     public static Table FromRows(List<List<Cell>> rows, int headerRows, TableKind kind)
@@ -135,7 +136,10 @@ public sealed class GridBuilder
                 if (_pending.ContainsKey((row + dr, col + dc))) { rowSpan = dr; broken = true; break; }
             }
         }
-        _grid[row].Add(new CellSlot.Origin(new Cell(cell.Blocks, (uint)colSpan, (uint)rowSpan)));
+        Cell stored = (colSpan == (int)cell.ColSpan && rowSpan == (int)cell.RowSpan)
+            ? cell
+            : new Cell(cell.Blocks, (uint)colSpan, (uint)rowSpan);
+        _grid[row].Add(new CellSlot.Origin(stored));
         for (int dr = 0; dr < rowSpan; dr++)
         {
             for (int dc = 0; dc < colSpan; dc++)

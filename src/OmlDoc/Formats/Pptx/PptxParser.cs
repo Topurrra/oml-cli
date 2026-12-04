@@ -22,6 +22,8 @@ internal static class PptxParser
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
     private const string SlideRel =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
+    private const string CommentsRel =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 
     /// Namespaces whose markup this frontend understands; mc:Choice branches
     /// requiring anything else fall back to mc:Fallback.
@@ -113,20 +115,29 @@ internal static class PptxParser
             Relationships.RelTargetBytes(Pkg, Rels, BasePart, relId);
     }
 
-    public static Document Parse(byte[] bytes)
+    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
         Package pkg;
-        try
+        if (existingZip is not null)
         {
-            pkg = Package.Open(bytes);
+            pkg = existingZip;
         }
-        catch (ConvertException e)
+        else
         {
-            throw Package.ProbeOle(bytes) ?? e;
+            try
+            {
+                pkg = Package.Open(bytes);
+            }
+            catch (ConvertException e)
+            {
+                throw Package.ProbeOle(bytes) ?? e;
+            }
         }
 
         using (pkg)
         {
+            var meta = Metadata.ReadOoxmlCore(pkg);
             // OPC part discovery: the presentation part comes from the
             // package-level officeDocument relationship, with the conventional
             // path as fallback.
@@ -162,7 +173,10 @@ internal static class PptxParser
             var layouts = new Dictionary<string, LayoutInfo>(StringComparer.Ordinal);
             var masters = new Dictionary<string, MasterInfo>(StringComparer.Ordinal);
             var blocks = new List<Block>();
+            var docNotes = new List<Note>();
+            var commentAuthors = opts.IncludeComments ? ReadCommentAuthors(pkg) : [];
             int failed = 0;
+            int hiddenSlides = 0;
             var instanceCounter = new Counter();
 
             // Every slide has a start anchor id so internal slide-to-slide
@@ -187,6 +201,7 @@ internal static class PptxParser
                 }
             }
 
+            bool checkHidden = opts.IncludeHidden || opts.EmitHiddenNotice;
             for (int slideIndex = 0; slideIndex < slidePaths.Count; slideIndex++)
             {
                 string slidePath = slidePaths[slideIndex];
@@ -197,13 +212,21 @@ internal static class PptxParser
                     failed++;
                     continue;
                 }
-                var spTree = tree.Find(Ns.P, "sld")?.Find(Ns.P, "cSld")?.Find(Ns.P, "spTree");
+                var sldElem = tree.Find(Ns.P, "sld");
+                var spTree = sldElem?.Find(Ns.P, "cSld")?.Find(Ns.P, "spTree");
                 if (spTree is null)
                 {
                     Log.Warn($"skipping slide {slidePath}: no shape tree");
                     failed++;
                     continue;
                 }
+                bool isHidden = checkHidden && sldElem?.AttrUnqualified("show") is "0" or "false";
+                if (isHidden && !opts.IncludeHidden)
+                {
+                    hiddenSlides++;
+                    continue;
+                }
+
                 var slideRels = allRels[slideIndex];
 
                 var layoutPath = RelTargetOfType(slideRels, slidePath, LayoutRel);
@@ -231,6 +254,8 @@ internal static class PptxParser
                 };
                 if (targeted.Contains(slidePath) && slideAnchors.TryGetValue(slidePath, out var anchor))
                     blocks.Add(new Block.Paragraph([new Inline.Anchor(anchor)]));
+                if (isHidden)
+                    blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
                 ParseShapes(spTree, ctx, blocks);
 
                 // Speaker notes, set off as a quote (fixed policy: included).
@@ -264,11 +289,73 @@ internal static class PptxParser
                     if (notesBlocks.Count != 0)
                         blocks.Add(new Block.BlockQuote(notesBlocks));
                 }
+
+                if (opts.IncludeComments &&
+                    RelTargetOfType(slideRels, slidePath, CommentsRel) is { } cmPath &&
+                    pkg.OptionalXmlPart(cmPath) is { } cmTree)
+                {
+                    AppendSlideComments(cmTree, slideIndex + 1, commentAuthors, blocks, docNotes);
+                }
             }
             if (failed == slidePaths.Count)
                 throw ConvertException.Malformed("no slide in the presentation could be read");
 
-            return new Document { Blocks = blocks, Assets = assets.Assets };
+            var doc = new Document { Metadata = meta, Blocks = blocks, Notes = docNotes, Assets = assets.Assets };
+            if (hiddenSlides > 0 && !opts.IncludeHidden && opts.EmitHiddenNotice)
+            {
+                doc.Notices.Add($"{hiddenSlides} hidden slide(s) omitted; pass --hidden to include.");
+            }
+            return doc;
+        }
+    }
+
+    private static Dictionary<string, string> ReadCommentAuthors(Package pkg)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!pkg.HasPart("ppt/commentAuthors.xml")) return map;
+        var root = pkg.OptionalXmlPart("ppt/commentAuthors.xml");
+        if (root is null) return map;
+        foreach (var author in root.Descendants(Ns.P, "cmAuthor"))
+        {
+            if (author.AttrUnqualified("id") is { } id && author.AttrUnqualified("name") is { } name)
+            {
+                string cleaned = Text.CleanText(name).Trim();
+                if (cleaned.Length > 0) map[id] = cleaned;
+            }
+        }
+        return map;
+    }
+
+    private static void AppendSlideComments(
+        XmlElement cmTree,
+        int slideNumber,
+        Dictionary<string, string> authors,
+        List<Block> blocks,
+        List<Note> docNotes)
+    {
+        var refs = new List<Inline>();
+        int idx = 0;
+        foreach (var cm in cmTree.Descendants(Ns.P, "cm"))
+        {
+            string? text = cm.Find(Ns.P, "text")?.Text();
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            string cleaned = Text.CleanText(text).Trim();
+            if (cleaned.Length == 0) continue;
+            string? authorId = cm.AttrUnqualified("authorId");
+            string author = authorId is not null && authors.TryGetValue(authorId, out var a) ? a : "";
+            string label = author.Length > 0 ? $"Slide {slideNumber} ({author}): {cleaned}" : $"Slide {slideNumber}: {cleaned}";
+            string noteId = $"comment:pptx:{slideNumber}:{idx++}";
+            docNotes.Add(new Note
+            {
+                Id = noteId,
+                Kind = NoteKind.Comment,
+                Blocks = [new Block.Paragraph([Inline.Plain(label)])],
+            });
+            refs.Add(new Inline.NoteRef(noteId));
+        }
+        if (refs.Count > 0)
+        {
+            blocks.Add(new Block.Paragraph(refs));
         }
     }
 
