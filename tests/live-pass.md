@@ -11,6 +11,10 @@ Write the date, the Service Studio build and the result after each line.
    Service Studio, note its process id (`Get-Process ServiceStudio`), run `oml publish <module>.oml` from your own terminal,
    and confirm that the module opens as a tab of the same window and that no second ServiceStudio.exe appears. Repeat with
    a batch publish (`oml publish --in <folder> --order <order.json>`) of 3 or more modules.
+   - 2026-12-04, Service Studio 11.55.99.65464, 2.4.0 (b7cf207): single file passed. `oml references JsLab-copy.oml`
+     (same open path as publish: Studio.cs OpenFile) from the user's terminal with Studio running (pid 9340, 1 window,
+     3 tabs) opened JsLab as a 4th tab of that window; still one ServiceStudio.exe (pid 9340), 1 window. A file whose
+     module name was already open was refused before any open. Batch publish: not yet run.
 2. The same while Service Studio is busy (a publish running) or shows a dialog: the file still goes to the running
    instance, or oml waits and times out; a second instance never starts.
 3. A first open with no Service Studio running starts one and counts one start in the launch record
