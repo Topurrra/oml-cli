@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-refs'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
@@ -409,8 +409,10 @@ try {
     $b = Json map build first --in $in
     Assert ($LASTEXITCODE -eq 0 -and $b.read -eq 2) "map build first: $($b | ConvertTo-Json -Compress)"
     $env:OML_TEST_LOAD_REFUSED = 'SampleCS'
+    $env:OML_TEST = '1'
     $b = Json map build second --in $in --in $sampleIn
     Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
+    Remove-Item -LiteralPath Env:OML_TEST
     Assert ($b.read -eq 2 -and @($b.failed).Count -eq 1 -and $b.failed[0].reason -match '^Load is not allowed for this module: ' -and @($b.warnings | Where-Object { $_ -match 'SampleCS' }).Count -eq 0) "map build with a file the model refuses (once in failed, not again in warnings): $($b | ConvertTo-Json -Depth 4 -Compress)"
     $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS', '--project', 'first')
     Assert ($r.mapProject -eq 'first' -and $r.elements[0].mapProject -eq 'first' -and $r.elements[0].map -eq 'answered' -and $r.elements[0].verdict -eq 'inUse') "--project first: $($r | ConvertTo-Json -Depth 8 -Compress)"
@@ -422,13 +424,43 @@ try {
     Assert ($e.map -eq 'none' -and $e.mapNote -match "No map named 'secnd'\. Closest: second\." -and $r.next -match '^For the row\(s\) with verdict unknown: fix --project: the maps are first, second' -and $null -eq $r.mapProject) "an unknown --project: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
     $m = (& $Oml map uses OldHelper --project secnd) -join "`n" | ConvertFrom-Json
     Assert ($m.error -match 'Closest: second' -and $m.hint -match 'Give --project second') "oml map uses with an unknown --project: $($m | ConvertTo-Json -Compress)"
+    # Several maps hold the producer, no --project, and the element has uses: the uses stand (inUse, safeToDelete false, exit 0);
+    # the doubt only keeps an unused element from safeToDelete true (every row was unknown, even one with calls).
+    $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS')
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'ambiguous' -and $e.verdict -eq 'inUse' -and $e.safeToDelete -eq $false -and $r.unknown -eq 0 -and $e.places.flows -ge 1 -and $e.places.flowsPartial -eq $true -and $e.mapNote -match 'uses it shows count') "two maps, an element with uses: $($e | ConvertTo-Json -Depth 8 -Compress)"
+    # A map whose files could not be read may hold the producer too: named whole in mapNote (it was skipped silently), and an
+    # unused element is never safe to delete; read once for all the rows of one call.
+    $broken = Join-Path $env:OML_MAPS 'broken'
+    New-Item -ItemType Directory (Join-Path $broken 'sources') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $broken 'project.json') -Value '{ "project": "broken" }'
+    Set-Content -LiteralPath (Join-Path $broken 'sources/bad.json') -Value '{ "facts": ['
+    $r = Studio @('uses', 'OldHelper,GetClientInfo', '--producer', 'CrmIS') 1
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'ambiguous' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.mapNote -match 'the map broken could not be read whole \(.*bad\.json' -and $e.mapNote -match 'the maps first, second each hold CrmIS' `
+        -and $r.next -match 'maps that could not be read whole: broken' -and $r.elements[1].verdict -eq 'inUse') "a map that could not be read: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    # ...but it hides no other status: a producer only one map holds, whose copy could not be read, stays notMapped with its own
+    # step (Find Usages), the unreadable map added to mapNote (it was "ambiguous" with only a --project step).
+    $r = Studio @('uses', 'SetActive', '--producer', 'SampleCS') 1
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'notMapped' -and $e.mapNote -match 'could not be read when the map was built' -and $e.mapNote -match 'Also, with no --project: the map broken could not be read whole' `
+        -and $r.next -match 'Find Usages' -and $r.next -notmatch 'pass --project') "a map that could not be read, next to a producer whose copy could not be read: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
+    # It still turns an answer into ambiguous: with the map first set aside, second alone holds CrmIS and answers for OldHelper.
+    $aside = Join-Path $Tmp 'first-aside'
+    Move-Item -LiteralPath (Join-Path $env:OML_MAPS 'first') $aside
+    $r = Studio @('uses', 'OldHelper', '--producer', 'CrmIS') 1
+    Move-Item -LiteralPath $aside (Join-Path $env:OML_MAPS 'first')
+    $e = $r.elements[0]
+    Assert ($e.map -eq 'ambiguous' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.mapNote -match '^No --project, and the map broken could not be read whole' -and $e.mapNote -notmatch 'each hold' `
+        -and $r.next -match 'maps that could not be read whole: broken') "a map that could not be read, the only holder answering: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
+    Remove-Item -LiteralPath $broken -Recurse -Force
     $r = Studio @('uses', 'SetActive', '--producer', 'SampleCS', '--project', 'second') 1
     $e = $r.elements[0]
     Assert ($e.map -eq 'notMapped' -and $e.mapNote -match "The map's copy of SampleCS .* could not be read when the map was built \(Load is not allowed" -and $e.reason -match 'could not be read' `
         -and $r.next -match 'Find Usages' -and $r.next -notmatch 'oml studio pull SampleCS|oml map build second') "a producer whose file the map could not read: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
     $env:OML_MAPS = Join-Path $Tmp 'maps'
     Set-Location $work
-    Write-Host 'ok   studio-refs: uses names its map; several maps without --project are ambiguous; an unknown --project lists the maps; a producer the map could not read gets Find Usages'
+    Write-Host 'ok   studio-refs: uses names its map; several maps without --project are ambiguous (uses found stand; a map that could not be read is named); an unknown --project lists the maps; a producer the map could not read gets Find Usages'
 
     # 5. layout: every node and comment, whole; no width or height; a module that is not open is refused.
     $r = Studio @('layout', 'Reg')

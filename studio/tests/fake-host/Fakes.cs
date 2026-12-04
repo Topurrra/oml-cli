@@ -204,6 +204,15 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
     /// <summary>GetPublicElements throws, as public elements that can't be read.</summary>
     public bool PublicElementsFail { get; init; }
 
+    /// <summary>Every module of this application (by name) is an extension, in its details and in GetModules.</summary>
+    public string? ExtensionsOnly { get; init; }
+
+    FakeModuleInfo Kinded(FakeModuleInfo m)
+    {
+        if (ExtensionsOnly is not null && m.ApplicationName == ExtensionsOnly) m.Kind = "Extension";
+        return m;
+    }
+
     /// <summary>GetApplicationDependenciesDetails answers these for an application (by key) instead of FakeEnvironment's.</summary>
     public Dictionary<Guid, List<FakeApplicationDependency>> ExtraDependencies { get; init; } = new();
 
@@ -223,6 +232,7 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
     {
         var details = FakeEnvironment.Details(appKey);
         details.Modules.AddRange(ExtraModules.Where(m => m.ApplicationName == details.Name));
+        details.Modules.ForEach(m => Kinded(m));
         return details;
     }
 
@@ -242,7 +252,7 @@ public sealed class FakeServiceCenterService : IFakeApplicationService
         return ConsumersFail ? throw new InvalidOperationException("the server did not answer GetConsumers") : FakeEnvironment.ModuleConsumers(moduleKey.AsGuid);
     }
 
-    public IEnumerable<FakeModuleInfo> GetModules() => ModulesFail ? throw new InvalidOperationException("the server did not answer GetModules") : FakeEnvironment.Modules().Cast<FakeModuleInfo>().Concat(ExtraModules);
+    public IEnumerable<FakeModuleInfo> GetModules() => ModulesFail ? throw new InvalidOperationException("the server did not answer GetModules") : FakeEnvironment.Modules().Cast<FakeModuleInfo>().Concat(ExtraModules).Select(Kinded);
 
     public IEnumerable<FakePublicElementInfo> GetPublicElements(string? textFilter = null, string? kindFilter = null, FakeReferenceElementKind? producerApplicationType = null) =>
         PublicElementsFail ? throw new InvalidOperationException("the server did not answer GetPublicElements") : FakeEnvironment.PublicElements().Cast<FakePublicElementInfo>();

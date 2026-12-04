@@ -388,15 +388,21 @@ static partial class ServerApi
         catch (CheckInputError e) { throw new ServerError(e.Message); }
     }
 
+    // How server check and review --server run Core: in this process (a test swaps it for a Core that throws).
+    internal static Func<string[], int> CoreRunner = Program.RunCore;
+
     // A Core command with its stdout collected as machine JSON; stderr (progress, Service Studio problems) passes through.
-    static (int Code, string Output) CaptureCore(string[] args)
+    // Inside the launcher's guard, as oml watch runs it: a module that makes Core throw (a bug, or a refusal of Service Studio's
+    // model in a form Core does not turn into its own error) is one JSON error in the output (exit 2 or 4), which the caller
+    // reports, never an exception that skips the restore below.
+    internal static (int Code, string Output) CaptureCore(string[] args)
     {
         var previous = Console.Out;
         var output = new StringWriter();
         var inRun = TerminalOutput.InRun;
         TerminalOutput.InRun = true;
         Console.SetOut(output);
-        try { return (Program.RunCore(args), output.ToString()); }
+        try { return (Program.Guard(() => CoreRunner(args)), output.ToString()); }
         finally
         {
             Console.SetOut(previous);

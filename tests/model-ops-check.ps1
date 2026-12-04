@@ -92,6 +92,14 @@ foreach ($case in @(@{ find = 'sells'; count = 0 }, @{ find = 'e'; count = 2 }))
   $a = Apply $described.Out (& $specFile "find-$($case.count)" "{ `"edits`": [{ `"op`": `"set`", `"element`": `"Customer`", `"properties`": { `"Description`": { `"find`": `"$($case.find)`", `"replace`": `"x`" } } }] }") "find-$($case.count)"
   Require (-not $a.Report.saved -and $a.Text.Contains("Description: find matches $($case.count) times in its text (it must match once)")) "find that matches $($case.count) times: $($a.Text)"
 }
+# Overlapping matches count: "aa" is in "aaa" twice (it counted 1 and was accepted).
+$a = Apply $shop (& $specFile 'find-overlap' '{ "edits": [{ "op": "set", "element": "Customer", "properties": { "Description": "aaa" } }, { "op": "set", "element": "Customer", "properties": { "Description": { "find": "aa", "replace": "b" } } }] }') 'find-overlap'
+Require (-not $a.Report.saved -and $a.Text.Contains('Description: find matches 2 times in its text (it must match once)')) "an overlapping find: $($a.Text)"
+# find and replace is for text and expressions: a typed set on an element reference is refused by spec check (it passed, and
+# apply then said "find matches 0 times" against the reference's ToString).
+$refFind = & $specFile 'find-reference' '{ "edits": [{ "op": "set", "element": "Customer", "type": "IEntity", "properties": { "OrderByAttribute": { "find": "Name", "replace": "Email" } } }] }'
+$c = (& $Oml spec check $refFind) -join "`n"
+Require (-not ($c | ConvertFrom-Json).ok -and $c -match "'OrderByAttribute' takes .+, not an object") "spec check of find and replace on an element reference (the find-and-replace refusal, not another): $c"
 
 if ($WriteTable) {
   $lines = @('# The official skill''s examples as specs', '',

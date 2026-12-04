@@ -226,9 +226,13 @@ static partial class StudioBridge
     static bool IsServiceCenter(string? application) => string.Equals(application?.Trim(), "Service Center", StringComparison.OrdinalIgnoreCase);
     // Service Center's own module by name, or as oml inspect names the platform's producer.
     static bool IsServiceCenterModule(string? module) => module?.Trim() is { } m && (m.Equals("ServiceCenter", StringComparison.OrdinalIgnoreCase) || m.Equals("(System)", StringComparison.OrdinalIgnoreCase));
-    // A --filter that ServiceCenter would match (or that names it): the list cannot have it, so the answer says why.
-    static bool FilterMatchesServiceCenter(string? filter) => filter?.Trim() is { Length: > 0 } f
-        && ("ServiceCenter".Contains(f, StringComparison.OrdinalIgnoreCase) || f.Contains("ServiceCenter", StringComparison.OrdinalIgnoreCase) || IsServiceCenterModule(f));
+    // A --filter that is after ServiceCenter (or names it): the list cannot have it, so the answer says why. A real match: the
+    // name itself ("ServiceCenter", "(System)", "Service Center"), a filter that holds it, or a piece of it that crosses from
+    // Service into Center ("viceCen", "ServiceC"); never a short or one-word filter ("e", "er", "Service", "Center") that many
+    // other module names match too.
+    internal static bool FilterMatchesServiceCenter(string? filter) => filter?.Trim() is { Length: > 0 } f
+        && (IsServiceCenterModule(f) || IsServiceCenter(f) || f.Contains("ServiceCenter", StringComparison.OrdinalIgnoreCase) || f.Contains("Service Center", StringComparison.OrdinalIgnoreCase)
+            || (f.Length >= 4 && "ServiceCenter".Contains(f, StringComparison.OrdinalIgnoreCase) && f.Contains("eC", StringComparison.OrdinalIgnoreCase)));
 
     // An extension's row has Kind "Extension" and a default ESpaceKind, so Kind decides for it.
     static bool IsExtension(JsonNode? module) => Text(module, "Kind").Equals("Extension", StringComparison.OrdinalIgnoreCase);

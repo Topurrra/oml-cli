@@ -164,6 +164,13 @@ try {
     }
     $r = Studio @('modules', '--filter', 'servicecenter')
     Assert ($r.total -eq 0 -and $r.serviceCenterNote -match 'ServiceCenter module') "modules --filter ServiceCenter: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('modules', '--filter', 'viceCen')
+    Assert ($r.serviceCenterNote -match 'ServiceCenter module') "modules --filter viceCen (a piece of ServiceCenter): $($r | ConvertTo-Json -Compress)"
+    # A short or one-word filter matches many names: no Service Center note on a list that has nothing to do with it.
+    foreach ($f in 'e', 'er', 'C', 'Service', 'Center') {
+        $r = Studio @('modules', '--filter', $f)
+        Assert ($null -eq $r.serviceCenterNote) "modules --filter ${f}: no Service Center note: $($r | ConvertTo-Json -Compress)"
+    }
     $r = Studio @('versions', 'Reg')
     Assert ($r.module -eq 'Reg' -and $r.publishedVersion -eq 2 -and $r.total -eq 3 -and ($r.versions.version -join ',') -eq '3,2,1' -and ($r.versions | Where-Object published).version -eq 2 -and $r.versions[0].comment -eq 'v3') "versions: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Assert ($r.next -eq 'oml studio pull Reg --version <version> --out <file.oml>') "versions next: $($r.next)"

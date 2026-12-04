@@ -1022,6 +1022,13 @@ internal static partial class Studio
                         + "could be read (its details and the module list name none; see the Details and ModuleNames problems), so Studio's module consumers couldn't be asked either: ConsumedBy is the "
                         + $"server's GetApplicationConsumedAPI answer alone and may lack applications it leaves out. oml studio consumers <Module> lists the modules that reference one of {appName}'s.");
                 }
+                else if (found.Modules == 0)
+                {
+                    // Every module of it is an extension: none could be asked, so nothing completed the server's answer (it read as complete, exit 0).
+                    Problem("ConsumedBy", $"{appName} is a system application, which getApplicationDependencies leaves out (no other application's dependencies list it), and all its modules are extensions "
+                        + $"({string.Join(", ", found.Extensions)}), which have no consumer list on the server, so Studio's module consumers couldn't be asked either: ConsumedBy is the "
+                        + "server's GetApplicationConsumedAPI answer alone and may lack applications it leaves out. In Service Studio, Find Usages on an extension's element lists who uses it.");
+                }
 
                 if (found.Failed.Count > 0)
                 {
@@ -1035,7 +1042,11 @@ internal static partial class Studio
                         + $"them, so ConsumedBy may lack applications that use them: {string.Join(", ", found.NotAsked)}. Ask again without refresh: the answers read so far are kept, so the next call gets further.");
                 }
 
-                consumedBySource = $"The server's GetApplicationConsumedAPI answer for {appName} (element detail), completed from Studio's module consumers: {appName} is a system application, which "
+                consumedBySource = found.Modules == 0
+                    ? $"The server's GetApplicationConsumedAPI answer for {appName} (element detail) alone: {appName} is a system application, which getApplicationDependencies leaves out, and "
+                        + (extensionCount > 0 ? $"its only modules are extensions ({string.Join(", ", found.Extensions)}), which the server keeps no consumer list for" : "none of its modules could be read")
+                        + ", so nothing completed it (see the ConsumedBy problem)."
+                    : $"The server's GetApplicationConsumedAPI answer for {appName} (element detail), completed from Studio's module consumers: {appName} is a system application, which "
                     + "getApplicationDependencies leaves out (no other application's dependencies list it), so the dependency graph can't complete it and wasn't asked. GetConsumers of each of its modules "
                     + $"({moduleAsked} of the {found.Modules} asked) names the modules that reference it, and each application of theirs that answer doesn't name is a consumer (FromModuleConsumers)."
                     + (extensionCount > 0 ? $" Its {extensionCount} extension{(extensionCount == 1 ? " is" : "s are")} not asked and not covered: the server keeps no consumer list for extensions ({string.Join(", ", found.Extensions)}; see notes)." : "");

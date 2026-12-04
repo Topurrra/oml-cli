@@ -6,7 +6,8 @@ namespace OmlCli;
 // instead of Service Studio's model. A review that could not read a part or had a rule fail keeps that in the module's row, the
 // report warnings, report.md and next (it used to say "Nothing new to fix."); a module Service Studio's model refuses (one
 // OutSystems protects) is skipped with a note, not counted as a failure; a Core that throws is that module's error, never the
-// end of the run (it ended the run with exit 4).
+// end of the run (it ended the run with exit 4), and neither it nor references not read leave next at "Nothing new to fix".
+// Also server check's Core capture, which runs inside the same guard.
 static partial class StudioBridge
 {
     internal static string WatchSelfTest()
@@ -59,14 +60,55 @@ static partial class StudioBridge
             (modules, notRead, _, line) = Coverage(new JsonArray(entry.DeepClone()));
             Expect(modules == 1 && notRead == 1 && line.Contains("cannot read at all"), $"refused: coverage: {line}");
 
-            // 3. A Core that crashes on a module: that module's error (counted), the run goes on.
+            // 3. A Core that crashes on a module: that module's error (counted), the run goes on, the usage log does not call the
+            //    run a crash, and next never says "Nothing new to fix" (it did: Coverage counted only notRead, warnings, unreadable).
             CoreRunner = _ => throw new NullReferenceException("a bug");
             fails = 0;
+            UsageLog.CrashType = null;
             entry = new JsonObject { ["module"] = "X", ["change"] = "changed" };
             try { ReviewModule(entry, Path.Combine(folder, "a.oml"), Path.Combine(folder, "b.oml"), folder, "X", found, ref fails); }
             catch (Exception e) { failures.Add($"crash: the exception left ReviewModule: {e.Message}"); }
             Expect(fails == 1 && entry["error"]?.GetValue<string>() == "a bug" && entry["notRead"] is null, $"crash: the module's error: {entry.ToJsonString()}");
-            UsageLog.CrashType = null;   // the crash above was this test's own
+            Expect(UsageLog.CrashType is null, $"crash: a module's crash marks the watch run as a crash in the usage log ({UsageLog.CrashType})");
+            (modules, _, _, line) = Coverage(new JsonArray(entry.DeepClone()));
+            var next = NothingNewLine(line, folder);
+            Expect(modules == 1 && line.Contains("review or check failed") && !next.Contains("Nothing new to fix"), $"crash: coverage and next: {modules} {next}");
+
+            // 4. References oml inspect could not read, and a module list cut short (no reference checked): not everything compared.
+            var refs = new JsonObject { ["module"] = "Y", ["change"] = "changed", ["referencesNotRead"] = "oml inspect could not read the references of this module." };
+            (modules, _, _, line) = Coverage(new JsonArray(refs));
+            Expect(modules == 1 && line.Contains("references oml inspect could not read") && !NothingNewLine(line, folder).Contains("Nothing new to fix"), $"references not read: {modules} {line}");
+            var clean = new JsonObject { ["module"] = "Z", ["change"] = "changed", ["newFindings"] = 0 };
+            (modules, _, _, line) = Coverage(new JsonArray(clean.DeepClone()));
+            Expect(modules == 0 && line.Length == 0 && NothingNewLine(line, folder).StartsWith("Nothing new to fix"), $"all compared: {modules} {line}");
+            (modules, _, _, line) = Coverage(new JsonArray(clean.DeepClone()), referencesSkipped: true);
+            Expect(line.Contains("broken references were not checked") && !NothingNewLine(line, folder).Contains("Nothing new to fix"), $"module list incomplete: {line}");
+
+            // 4b. A module that changed but failed to download is not reviewed: next never says "Nothing new to fix" next to a clean
+            //     one, nor "No module changed" when it is the only one (both did; pull.failed only reached the exit code).
+            (_, _, _, line) = Coverage(new JsonArray(clean.DeepClone()), failedToDownload: 1);
+            next = WatchNext(false, 1, 0, 1, line, "", folder, folder);
+            Expect(line.Contains("1 module that changed could not be downloaded, so it was not reviewed (see pull.failed") && !next.Contains("Nothing new to fix")
+                && next.StartsWith("Nothing new found in what was compared, but not everything was."), $"failed download next to a clean module: {next}");
+            (_, _, _, line) = Coverage(new JsonArray(), failedToDownload: 2);
+            next = WatchNext(false, 0, 0, 2, line, "", folder, folder);
+            Expect(next.StartsWith("No module was reviewed: 2 modules that changed could not be downloaded, so they were not reviewed") && !next.Contains("No module changed"), $"only failed downloads: {next}");
+            (_, _, _, line) = Coverage(new JsonArray(refs.DeepClone()), failedToDownload: 1);
+            Expect(line.Contains("references oml inspect could not read") && line.Contains("see warnings; 1 module that changed could not be downloaded"), $"failed download with another gap: {line}");
+            Expect(WatchNext(false, 0, 0, 0, "", "", folder, folder).StartsWith("No module changed since the last run")
+                && WatchNext(false, 1, 0, 0, Coverage(new JsonArray(clean.DeepClone())).Line, "", folder, folder).StartsWith("Nothing new to fix"), "nothing failed: next as before");
+
+            // 5. server check and review --server run Core inside the same guard: a Core that throws is one JSON error, not an
+            //    exception through their capture (it had no guard).
+            var savedServer = ServerApi.CoreRunner;
+            ServerApi.CoreRunner = _ => throw new NullReferenceException("a server bug");
+            try
+            {
+                var (code, text) = ServerApi.CaptureCore(["check", "x.oml"]);
+                Expect(code == CrashGuard.ExitCode && text.Contains("a server bug"), $"server capture: {code} {text}");
+            }
+            catch (Exception e) { failures.Add($"server capture: the exception left CaptureCore: {e.Message}"); }
+            finally { ServerApi.CoreRunner = savedServer; UsageLog.CrashType = null; }   // the crash above was this test's own
         }
         finally
         {

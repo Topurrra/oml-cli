@@ -444,9 +444,14 @@ partial class Builder
                     // the find must match once, else the edit is refused with the count.
                     if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("find", out var find) && p.Value.TryGetProperty("replace", out var replaceWith))
                     {
-                        var current = Reflect.Get(target, p.Name) switch { IExpression x => x.Text, string t => t, var other => other?.ToString() } ?? "";
+                        // Text and expressions only: another value's ToString (an element reference, a number) is no text to edit.
+                        var currentValue = Reflect.Get(target, p.Name);
+                        var declared = Reflect.Property(target, p.Name)?.PropertyType;
+                        if (currentValue is not (null or string or IExpression) && !ModelTypes.IsTextLike(currentValue.GetType()) || declared is not null && !ModelTypes.IsTextLike(declared))
+                            throw new ModelError($"{p.Name}: find and replace change a text or an expression, and {p.Name} is {ModelTypes.Short(declared ?? currentValue!.GetType())}: set its whole value");
+                        var current = currentValue switch { IExpression x => x.Text, string t => t, var other => other?.ToString() } ?? "";
                         var wanted = find.GetString() ?? "";
-                        var count = wanted.Length == 0 ? 0 : (current.Length - current.Replace(wanted, "").Length) / wanted.Length;
+                        var count = ModelTypes.Occurrences(current, wanted);
                         if (count != 1)
                             throw new ModelError($"{p.Name}: find matches {count} times in its text (it must match once); give a longer find, or set the whole value");
                         var replaced = current.Replace(wanted, replaceWith.GetString() ?? "");

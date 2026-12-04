@@ -69,24 +69,37 @@ static partial class MapCommand
         ? Directory.EnumerateDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json"))).Select(d => Path.GetFileName(d)).Order(StringComparer.OrdinalIgnoreCase).ToList()
         : [];
 
-    // The maps whose facts hold a module (oml studio uses with no --project: a producer several maps hold is ambiguous).
-    internal static List<string> MapsHolding(string module)
+    // Every map's modules, read once for a whole oml studio uses (with no --project, a producer several maps hold is ambiguous):
+    // the modules each map's facts hold, and the files under a map's sources/ that could not be read (that map may hold a
+    // producer too, so the answer names them instead of leaving them out).
+    internal sealed class Holdings
     {
-        var holding = new List<string>();
+        public readonly Dictionary<string, HashSet<string>> Modules = new(StringComparer.OrdinalIgnoreCase);
+        public readonly List<(string Map, string Problem)> Unreadable = [];
+        public List<string> Holding(string module) => Modules.Where(m => m.Value.Contains(module)).Select(m => m.Key).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        public List<string> UnreadMaps(string? except) => Unreadable.Select(u => u.Map).Where(m => except is null || !Is(m, except)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal static Holdings ReadHoldings()
+    {
+        var holdings = new Holdings();
         foreach (var name in MapNames())
         {
+            var modules = holdings.Modules[name] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var sources = Path.Combine(Root, name, "sources");
             if (!Directory.Exists(sources)) continue;
             foreach (var file in Directory.EnumerateFiles(sources, "*.json"))
             {
                 try
                 {
-                    if (JsonNode.Parse(File.ReadAllText(file))?["facts"] is JsonArray facts && facts.OfType<JsonObject>().Any(f => Is(S(f["name"]), module))) { holding.Add(name); break; }
+                    if (JsonNode.Parse(File.ReadAllText(file))?["facts"] is JsonArray facts)
+                        foreach (var f in facts.OfType<JsonObject>()) if (S(f["name"]) is { Length: > 0 } module) modules.Add(module);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+                { holdings.Unreadable.Add((name, $"{file}: {e.Message}")); }
             }
         }
-        return holding;
+        return holdings;
     }
 
     static int List()

@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'watch'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $proxyJob = $null
@@ -401,6 +401,10 @@ try {
     $env:OML_TEST_LOAD_REFUSED = 'Sample_'
     $refusedCopy = Join-Path $Tmp 'Sample_Refused.oml'
     Copy-Item -LiteralPath (Join-Path $Fixtures 'r0.oml') $refusedCopy -Force
+    # The hook is a test's only: set by itself (no OML_TEST=1), a real load of a matching file goes on as usual.
+    $o = (& $Oml inspect $refusedCopy --only references 2>&1) -join "`n"
+    Assert ($LASTEXITCODE -eq 0 -and $o -notmatch 'Load is not allowed') "OML_TEST_LOAD_REFUSED without OML_TEST refuses nothing: $o"
+    $env:OML_TEST = '1'
     foreach ($line in @(@('review', $refusedCopy, $refusedCopy), @('inspect', $refusedCopy, '--only', 'references'))) {
         $o = (& $Oml @line 2>&1) -join "`n"
         Assert ($LASTEXITCODE -eq 2 -and $o -match 'Load is not allowed for this module: Service Studio''s model does not open this module' -and $o -notmatch 'This is a bug in oml') "$($line[0]) of a refused module: $o"
@@ -427,6 +431,7 @@ try {
     $r = Watch @('--dir', $project, '--app', 'Sample Data')
     Assert ($r.summary.downloaded -eq 0 -and $null -eq $r.changed) "the run after: nothing pending: $($r | ConvertTo-Json -Depth 6 -Compress)"
     Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
+    Remove-Item -LiteralPath Env:OML_TEST
     Set-State @($reg3, $svc5, $web)
     Write-Host 'ok   watch: review warnings and unreadable parts reach the report; a module the model refuses is skipped with a note, the run finishes'
 

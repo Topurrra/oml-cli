@@ -631,6 +631,16 @@ internal static class SelfTest
                 && NotesOf(usersExt).Any(n => n.StartsWith("The extension of Users (UsersAuth) has no consumer list on the server", StringComparison.Ordinal))
                 && withExtension.ConsumersAsked.SequenceEqual([FakeEnvironment.UsersModule]) && Parts(usersExt).Count == 0,
                 $"{extSource} {Json(NotesOf(usersExt))} {Json(withExtension.ConsumersAsked)} {Json(Parts(usersExt))}");
+            // A system application whose modules are all extensions: none could be asked, so ConsumedBy is a problem (exit 1 in oml),
+            // and the source says the server's answer is alone (it was a note only, "0 of the 0 asked", no problem).
+            var allExtensions = new FakeServiceCenterService { ExtensionsOnly = "Users" };
+            var usersAllExt = Answer(Call(studio, "ApplicationApi", Connection(studio, new FakeWebServicesProvider { ApplicationManagementService = allExtensions }, "api-system-allext.example.com"), "Users", false));
+            var allExtProblem = Reason(usersAllExt, "ConsumedBy", "all its modules are extensions");
+            var allExtSource = Text(usersAllExt?["ConsumedBySource"]);
+            Check("api: a system application of extensions only is a ConsumedBy problem, and its source says the server's answer is alone",
+                allExtProblem.Contains("all its modules are extensions (Users)", StringComparison.Ordinal) && allExtensions.ConsumersAsked.IsEmpty
+                && !allExtSource.Contains("0 of the 0", StringComparison.Ordinal) && allExtSource.Contains("alone", StringComparison.Ordinal),
+                $"{allExtProblem} | {allExtSource} | {Json(Parts(usersAllExt))}");
             var consumersFail = Answer(Call(studio, "ApplicationApi", Connection(studio, new FakeWebServicesProvider { ApplicationManagementService = new FakeServiceCenterService { ConsumersFail = true } }, "api-system-fail.example.com"), "Users", false));
             var consumersProblem = Reason(consumersFail, "ConsumedBy", "GetConsumers failed");
             Check("api: a system application's module consumers that fail are a ConsumedBy problem", consumersProblem.Contains("for 1 of the 1 module of Users", StringComparison.Ordinal)

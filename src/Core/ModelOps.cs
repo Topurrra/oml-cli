@@ -94,6 +94,24 @@ static class ModelTypes
         _ => v.ValueKind.ToString().ToLowerInvariant(),
     };
 
+    /// A text or an expression: the properties {"find", "replace"} can change one part of.
+    internal static bool IsTextLike(Type type)
+    {
+        var t = Nullable.GetUnderlyingType(type) ?? type;
+        if (t == typeof(string) || t.GetInterfaces().Append(t).Any(i => i.Name == "IExpression")) return true;
+        for (var b = t; b is not null; b = b.BaseType) if (b.Name == "AbstractExpression") return true;
+        return false;
+    }
+
+    /// How many times `find` occurs in `text`, overlapping ones counted ("aa" is in "aaa" twice), ordinal.
+    internal static int Occurrences(string text, string find)
+    {
+        if (find.Length == 0) return 0;
+        var count = 0;
+        for (var at = text.IndexOf(find, StringComparison.Ordinal); at >= 0; at = text.IndexOf(find, at + 1, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
     /// Whether a value of this JSON kind can be converted at all, without a module; null when it can.
     internal static string? StaticValueProblem(Type type, JsonElement v, string key)
     {
@@ -104,9 +122,10 @@ static class ModelTypes
             JsonValueKind.True or JsonValueKind.False => t == typeof(bool),
             JsonValueKind.Number => t == typeof(int) || t == typeof(long) || t == typeof(decimal) || t == typeof(double) || t == typeof(float),
             JsonValueKind.String => t == typeof(string) || t == typeof(DateTime) || t.IsEnum || t.IsInterface,
-            // {"find": "...", "replace": "..."} changes one part of a text or expression (set checks at apply that it matches once).
+            // {"find": "...", "replace": "..."} changes one part of a text or expression (set checks at apply that it matches once);
+            // not of an element reference or any other interface, whose text is no value to edit.
             JsonValueKind.Object => t.IsInterface && v.TryGetProperty("element", out _)
-                || (t == typeof(string) || t.IsInterface) && v.TryGetProperty("find", out var f) && f.ValueKind == JsonValueKind.String && v.TryGetProperty("replace", out var r) && r.ValueKind == JsonValueKind.String,
+                || IsTextLike(t) && v.TryGetProperty("find", out var f) && f.ValueKind == JsonValueKind.String && v.TryGetProperty("replace", out var r) && r.ValueKind == JsonValueKind.String,
             _ => false,
         };
         if (!ok) return $"'{key}' takes {ValueKind(t)}, not {Describe(v)}";

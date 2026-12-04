@@ -259,7 +259,7 @@ static partial class StudioBridge
 
             // 4. The report.
             var failed = (Prop(pull, "failed") as JsonArray)?.Count ?? 0;
-            var (notCovered, notReadModules, partsNotRead, coverageLine) = Coverage(changed);
+            var (_, notReadModules, partsNotRead, coverageLine) = Coverage(changed, listIncomplete, first ? 0 : failed);
             var summary = Row(("changed", first ? null : changed.Count(c => Text(c, "change") == "changed")), ("new", first ? null : changed.Count(c => Text(c, "change") == "new")),
                 ("unchanged", Math.Max(0, (Int(Prop(pull, "unchanged")) ?? 0) - resumedUnchanged)), ("downloaded", pulled), ("resumedFromLastRun", resumed > 0 ? resumed : null), ("failedToDownload", failed > 0 ? failed : null),
                 ("risks", first ? null : changed.Sum(c => Int(Prop(Prop(c, "summary"), "risks")) ?? 0)),
@@ -354,14 +354,9 @@ static partial class StudioBridge
                     + "the downloads are the modules whose latest version changed since the last run, so a publish the last run downloaded already is not downloaded or reviewed again."
                 : $" The change feed from {feedStart} (the last run minus 12 hours, for clock differences) lists {feedEntries} publish{(feedEntries == 1 ? "" : "es")} (see feed): "
                     + "a publish the last run downloaded already is not downloaded or reviewed again.";
-            // Not everything compared (a module oml cannot read, parts a review could not read, rules that failed): never "Nothing new
-            // to fix" alone, since what was not compared may hold something.
-            report["next"] = (first ? "Run oml watch again whenever you want to see what changed since now."
-                : changed.Count == 0 ? "No module changed since the last run, so nothing was downloaded or reviewed." + feedLine
-                : newFindings.Count + broken.Count > 0 ? $"Read {Path.Combine(runFolder, "report.md")}; a module's own review is in {runFolder}; oml review <previous copy> <new copy> shows it whole, oml describe and oml inspect read the new copy under {modules}." + coverageLine
-                : notCovered > 0 ? $"Nothing new found in what was compared, but not everything was.{coverageLine} The full reports are in {runFolder}."
-                : $"Nothing new to fix. The full reports are in {runFolder}.")
-                + (!first && changed.Count > 0 ? feedLine : "")
+            // Not everything compared (a module oml cannot read, parts a review could not read, rules that failed, a module that
+            // failed to download): never "Nothing new to fix" alone, since what was not compared may hold something.
+            report["next"] = WatchNext(first, changed.Count, newFindings.Count + broken.Count, failed, coverageLine, feedLine, runFolder, modules)
                 + (feedPartial ? " The change feed is partial or was not read (see feed.problems or warnings): oml studio changes --since <date> reads it again." : "");
             report["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
             // The saved report gets what the steps after state.json added (their warnings, files with where the copies are, next):
@@ -412,19 +407,50 @@ static partial class StudioBridge
             warnings.Add($"{label}, {(reviewed ? "oml review" : "oml check")}: {w}");
     }
 
-    // How much of the changed modules was not compared, and the sentence next adds for it (empty when everything was).
-    internal static (int Modules, int NotRead, int Parts, string Line) Coverage(JsonArray changed)
+    // How much of the changed modules was not compared, and the sentence next adds for it (empty when everything was): a module
+    // oml cannot read, a review or check with warnings or unreadable parts, one whose review or check failed (error) or whose
+    // references oml inspect could not read (referencesNotRead), and broken references not checked at all (referencesSkipped:
+    // the module list was incomplete). Any of these keeps next from saying "Nothing new to fix".
+    // A module that changed but failed to download (pull.failed) was not reviewed at all: said too.
+    internal static (int Modules, int NotRead, int Parts, string Line) Coverage(JsonArray changed, bool referencesSkipped = false, int failedToDownload = 0)
     {
         var notRead = changed.Count(c => Text(c, "notRead").Length > 0);
         var parts = changed.Sum(c => (Prop(c, "unreadable") as JsonArray)?.Count ?? 0);
-        var modules = changed.Count(c => Text(c, "notRead").Length > 0 || Prop(c, "warnings") is JsonArray { Count: > 0 } || Prop(c, "unreadable") is JsonArray { Count: > 0 });
-        var line = modules == 0 ? ""
-            : $" Not everything was compared: {modules} module{(modules == 1 ? "" : "s")} {(modules == 1 ? "has" : "have")} parts oml did not review or check"
+        var failed = changed.Count(c => Text(c, "error").Length > 0);
+        var referencesFailed = changed.Count(c => Text(c, "error").Length == 0 && Text(c, "referencesNotRead").Length > 0);
+        var modules = changed.Count(c => Text(c, "notRead").Length > 0 || Text(c, "error").Length > 0 || Text(c, "referencesNotRead").Length > 0
+            || Prop(c, "warnings") is JsonArray { Count: > 0 } || Prop(c, "unreadable") is JsonArray { Count: > 0 });
+        var skipped = referencesSkipped && changed.Count > 0;
+        var what = new List<string>();
+        if (modules > 0)
+            what.Add($"{modules} module{(modules == 1 ? "" : "s")} {(modules == 1 ? "has" : "have")} parts oml did not review or check"
                 + (notRead > 0 ? $" ({notRead} oml cannot read at all: review {(notRead == 1 ? "it" : "them")} in Service Studio)" : "")
-                + (parts > 0 ? $" ({parts} part{(parts == 1 ? "" : "s")} not read, listed under unreadable in changed)" : "")
-                + "; see warnings.";
+                + (failed > 0 ? $" ({failed} whose {(failed == 1 ? "review or check" : "reviews or checks")} failed: see error in changed)" : "")
+                + (referencesFailed > 0 ? $" ({referencesFailed} whose references oml inspect could not read: see referencesNotRead in changed)" : "")
+                + (parts > 0 ? $" ({parts} part{(parts == 1 ? "" : "s")} not read, listed under unreadable in changed)" : ""));
+        if (skipped) what.Add("broken references were not checked for any module (the module list is incomplete)");
+        if (what.Count > 0) what[^1] += "; see warnings";
+        if (failedToDownload > 0) what.Add(FailedToDownload(failedToDownload));
+        var line = what.Count == 0 ? "" : " Not everything was compared: " + string.Join("; ", what) + ".";
         return (modules, notRead, parts, line);
     }
+
+    static string FailedToDownload(int count) => $"{count} module{(count == 1 ? "" : "s")} that changed could not be downloaded, so "
+        + $"{(count == 1 ? "it was" : "they were")} not reviewed (see pull.failed; the next oml watch run tries {(count == 1 ? "it" : "them")} again)";
+
+    // next, all but the change feed's partial note: the first run; nothing changed, or only modules that failed to download; findings
+    // to read; or nothing new, "Nothing new to fix" only when everything was compared.
+    internal static string WatchNext(bool first, int changed, int found, int failedToDownload, string coverageLine, string feedLine, string runFolder, string modules) =>
+        first ? "Run oml watch again whenever you want to see what changed since now."
+        : changed == 0 && failedToDownload > 0 ? $"No module was reviewed: {FailedToDownload(failedToDownload)}." + feedLine
+        : changed == 0 ? "No module changed since the last run, so nothing was downloaded or reviewed." + feedLine
+        : (found > 0 ? $"Read {Path.Combine(runFolder, "report.md")}; a module's own review is in {runFolder}; oml review <previous copy> <new copy> shows it whole, oml describe and oml inspect read the new copy under {modules}." + coverageLine
+            : NothingNewLine(coverageLine, runFolder)) + feedLine;
+
+    // next when nothing new was found: "Nothing new to fix" only when everything was compared (Coverage's line is empty).
+    internal static string NothingNewLine(string coverageLine, string runFolder) => coverageLine.Length > 0
+        ? $"Nothing new found in what was compared, but not everything was.{coverageLine} The full reports are in {runFolder}."
+        : $"Nothing new to fix. The full reports are in {runFolder}.";
 
     // A run that stops between making its report folder and writing the report leaves no empty folder behind (the dashboard and a
     // reader take the newest folder as a run). Returns false, so the exception filter that calls it lets the exception go on.
@@ -614,9 +640,11 @@ static partial class StudioBridge
         Console.SetError(error);
         TerminalOutput.InRun = true;   // captured output is machine JSON, never the human view
         // Inside the launcher's guard: a module that makes Core throw is that module's error (exit 2 or 4, one JSON error), never
-        // the end of the run (an exception used to end it with exit 4, the run folder empty and pending.json left for ever).
+        // the end of the run (an exception used to end it with exit 4, the run folder empty and pending.json left for ever). The
+        // guard notes a crash for the usage log; this one is the module's error, so the run that finished is not logged as a crash.
+        var crashBefore = UsageLog.CrashType;
         try { return (Program.Guard(() => CoreRunner(args)), output.ToString(), error.ToString()); }
-        finally { TerminalOutput.InRun = previousRun; Console.SetOut(previousOut); Console.SetError(previousError); }
+        finally { UsageLog.CrashType = crashBefore; TerminalOutput.InRun = previousRun; Console.SetOut(previousOut); Console.SetError(previousError); }
     }
 
     static JsonNode? ParseJson(string text)

@@ -37,6 +37,9 @@ static partial class StudioBridge
         var rows = new List<JsonNode>();
         // What would turn the unknown rows into answers, in the order first met, each once.
         var steps = new List<string>();
+        // Every map's modules, read once for all the rows (only when a row has no --project and needs them).
+        MapCommand.Holdings? holdings = null;
+        MapCommand.Holdings Holdings() => holdings ??= MapCommand.ReadHoldings();
         try
         {
             foreach (var entry in entries)
@@ -44,7 +47,7 @@ static partial class StudioBridge
                 // "Producer.Element" or "Producer:Element" names the producing module; --producer names it for the rest.
                 var split = entry.IndexOfAny(['.', ':']);
                 var (owner, element) = split > 0 ? (entry[..split], entry[(split + 1)..]) : (producer, entry);
-                rows.Add(UsesRow(client, needsStudio, owner, element, kind, project, count, canCount, steps));
+                rows.Add(UsesRow(client, needsStudio, owner, element, kind, project, count, canCount, steps, Holdings));
             }
         }
         finally { client?.Dispose(); }
@@ -60,12 +63,12 @@ static partial class StudioBridge
         o["note"] = "referencedBy: modules whose published version references the element (oml studio), with usages: the places in each that use it. usedIn: flows "
             + "that call or read it (oml map), the producer's own included. Both are needed to call an element unused: safeToDelete is true only then; "
             + "false when something uses it; null when a half is missing, out of date or not covered, or the name matches several producers. "
-            + "studio: private when Service Studio finds no public element of that name and the map's copy of the producer defines it as an entity or action not marked public (an action's definedIn public is null): no other module can reference it, so the map half decides. "
+            + "studio: private when Service Studio finds no public element of that name and the map's copy of the producer defines it as an entity, structure or action not marked public (an action's definedIn public is null): no other module can reference it, so the map half decides. "
             + "The map doesn't record public for other kinds (a process, or a structure in a map an older oml built): studio stays notFound, the verdict unknown, and the step is Find Usages. "
             + "--kind is checked against the kinds the map defines the element with: another kind is unknown, and the reason names the kind it has. "
             + "map: answered (the map holds the producer and tracks every use of this kind), notCovered (the map does not track this kind's uses), "
             + "notMapped (the map does not hold the producer or the element, its copy of the producer could not be read, or is older than the environment's latest or of unknown version), "
-            + "ambiguous (no producer named and several hold the name, or no --project and several maps hold the producer), none (no map). "
+            + "ambiguous (no producer named and several hold the name; or no --project and several maps hold the producer, or a map could not be read whole: then uses found still make it inUse, but it is never safeToDelete), none (no map). "
             + "mapProject: the map that gave usedIn (--project, else the folder's .oml/map.json, else the only map).";
         o["next"] = unknown > 0
             ? $"For the row(s) with verdict unknown: {string.Join("; ", steps)}."
@@ -116,7 +119,7 @@ static partial class StudioBridge
             || d.EndsWith(a, StringComparison.OrdinalIgnoreCase) || a.EndsWith(d, StringComparison.OrdinalIgnoreCase);
     }
 
-    static JsonNode UsesRow(Client? client, string? needsStudio, string? owner, string element, string? kind, string? project, bool wantCount, bool canCount, List<string> steps)
+    static JsonNode UsesRow(Client? client, string? needsStudio, string? owner, string element, string? kind, string? project, bool wantCount, bool canCount, List<string> steps, Func<MapCommand.Holdings> readMaps)
     {
         var row = new JsonObject { ["element"] = element };
         if (owner is not null) row["producer"] = owner;
@@ -218,9 +221,19 @@ static partial class StudioBridge
         var holdsProducer = Prop(mapAnswer, "producerMapped") is JsonValue privateMapped && privateMapped.TryGetValue<bool>(out var mapped) && mapped;
         // No --project, and more than one map holds the producer: which map answers is not the person's choice but the folder's
         // last build, so the map half is ambiguous until --project names one (the same command gave safeToDelete true from one map
-        // and unknown from another).
-        var mapsHolding = project is null && resolved is not null && mapAnswer is not null ? MapCommand.MapsHolding(resolved) : [];
+        // and unknown from another). A map whose files could not be read may hold it too, so it counts the same. The doubt is
+        // only about calling the element unused: uses the answering map shows are real uses (inUse stands).
+        var holdings = project is null && resolved is not null && mapAnswer is not null ? readMaps() : null;
+        var mapsHolding = holdings?.Holding(resolved!) ?? [];
         var acrossMaps = mapsHolding.Count > 1 ? mapsHolding : null;
+        var unreadMaps = holdings?.UnreadMaps(Text(mapAnswer, "project")) ?? [];
+        var mapsInDoubt = acrossMaps is not null || unreadMaps.Count > 0;
+        var unreadWhy = unreadMaps.Count == 0 ? null
+            : $"{(unreadMaps.Count == 1 ? "the map" : "the maps")} {string.Join(", ", unreadMaps)} could not be read whole ("
+                + string.Join("; ", holdings!.Unreadable.Where(u => unreadMaps.Contains(u.Map, StringComparer.OrdinalIgnoreCase)).Select(u => u.Problem))
+                + $"), so whether {(unreadMaps.Count == 1 ? "it holds" : "they hold")} {resolved} too is not known";
+        var anotherMapMay = $"this folder's map ({Text(mapAnswer, "project")}) gave usedIn below, "
+            + "but another map may say otherwise (uses it shows count; no use found is not proof). Pass --project <name> to say which map answers.";
         // The producer's file is an input of the map that could not be read (a module OutSystems protects, say): no pull fixes that.
         var unreadableCopy = Prop(mapAnswer, "producerUnreadable");
         // --project names a map that does not exist: fixing the name comes first (the maps are in mapNote).
@@ -331,8 +344,11 @@ static partial class StudioBridge
             var producerMapped = Prop(mapAnswer, "producerMapped") is JsonValue pm && pm.TryGetValue<bool>(out var isMapped) && isMapped;
             var uncovered = kinds.Where(k => !MapCoveredKinds.Contains(k)).ToList();
             if (acrossMaps is not null)
-                (map, mapReason) = ("ambiguous", $"No --project, and the maps {string.Join(", ", acrossMaps)} each hold {resolved}: this folder's map ({Text(mapAnswer, "project")}) gave usedIn below, "
-                    + "but another map may say otherwise. Pass --project <name> to say which map answers.");
+            {
+                var why = new List<string> { $"the maps {string.Join(", ", acrossMaps)} each hold {resolved}" };
+                if (unreadWhy is not null) why.Add(unreadWhy);
+                (map, mapReason) = ("ambiguous", $"No --project, and {string.Join(", and ", why)}: {anotherMapMay}");
+            }
             else if (resolved is null)
             {
                 var holders = DefinedModules(mapAnswer);
@@ -374,13 +390,22 @@ static partial class StudioBridge
             else if (studio is "answered" or "private" && client is not null && OutOfDateCopy(client, resolved, element, mapAnswer) is { } old)
                 (map, mapReason, copyStep) = ("notMapped", old.Reason, old.Step);
             else map = "answered";
+            // A map that could not be read whole may hold the producer too: it turns only an answer into "ambiguous" (no use found
+            // is not proof then). Any other status keeps its own reason and step, which come first; the unreadable maps are added to
+            // mapNote (they turned every row ambiguous, hiding steps such as --kind, a pull or Find Usages behind --project).
+            if (unreadWhy is not null && acrossMaps is null)
+            {
+                if (map == "answered") (map, mapReason) = ("ambiguous", $"No --project, and {unreadWhy}: {anotherMapMay}");
+                else mapReason = (mapReason is null ? "" : mapReason.TrimEnd() + " ") + $"Also, with no --project: {unreadWhy}.";
+            }
         }
 
         // ---- the verdict ----
         var studioUses = consumers.Sum(c => Int(Prop(c, "usages")) ?? 0);
         var staleMap = mapAnswer is not null && Prop(mapAnswer, "stale") is not null;
-        // An ambiguous name: neither half is about one element, so no verdict but unknown.
-        var unresolvedName = studio == "ambiguous" || map == "ambiguous";
+        // An ambiguous name: neither half is about one element, so no verdict but unknown. Several maps (no --project) are no
+        // ambiguous name: the element is one, so the uses the answering map shows stand; only "unused" (complete) needs one map.
+        var unresolvedName = studio == "ambiguous" || (map == "ambiguous" && !mapsInDoubt);
         var inUse = !unresolvedName && (studioUses > 0 || calls + reads > 0);
         // References that were not counted may be uses; with no reference there is nothing to count.
         var uncountedRefs = studio == "answered" && !counted && consumers.Count > 0;
@@ -415,10 +440,18 @@ static partial class StudioBridge
                 missing.Add(owner is null ? $"the name matches several producers, so whose {element} is meant is unknown: pass --producer <Module>" : $"{owner} has several public elements named {element}: pass --kind <Kind>");
                 Step(steps, owner is null ? "pass --producer <Module> for a name several producers have" : "pass --kind <Kind> when one producer has several elements of that name");
             }
-            else if (map == "ambiguous" && acrossMaps is not null)
+            else if (map == "ambiguous" && mapsInDoubt)
             {
-                missing.Add($"no --project, and the maps {string.Join(", ", acrossMaps)} each hold {resolved}, so which map's flows count is not known: pass --project <name>");
-                Step(steps, $"pass --project <name> to say which map answers (maps that hold {resolved}: {string.Join(", ", acrossMaps)})");
+                if (acrossMaps is not null)
+                {
+                    missing.Add($"no --project, and the maps {string.Join(", ", acrossMaps)} each hold {resolved}, so which map's flows count is not known: pass --project <name>");
+                    Step(steps, $"pass --project <name> to say which map answers (maps that hold {resolved}: {string.Join(", ", acrossMaps)})");
+                }
+                if (unreadMaps.Count > 0)
+                {
+                    missing.Add($"no --project, and {string.Join(", ", unreadMaps)} could not be read whole, so whether another map holds {resolved} is not known: pass --project <name> (see mapNote)");
+                    Step(steps, $"pass --project <name> to say which map answers (maps that could not be read whole: {string.Join(", ", unreadMaps)})");
+                }
             }
             else if (map == "ambiguous")
             {
@@ -570,7 +603,7 @@ static partial class StudioBridge
         row["usedIn"] = new JsonArray(usedIn.Select(u => (JsonNode)u).ToArray());
         // places.flows is a whole count only when the map half answered; otherwise it is the uses found (flowsPartial: there
         // may be more), and null when none was found, never a 0 that reads as "no flow uses it".
-        var flowPlaces = map == "answered" || (mapAnswer is not null && map != "ambiguous" && calls + reads > 0) ? calls + reads : (int?)null;
+        var flowPlaces = map == "answered" || (mapAnswer is not null && (map != "ambiguous" || mapsInDoubt) && calls + reads > 0) ? calls + reads : (int?)null;
         var places = new JsonObject { ["studio"] = counted ? studioUses : null, ["flows"] = flowPlaces };
         if (flowPlaces is not null && map != "answered") places["flowsPartial"] = true;
         row["places"] = places;

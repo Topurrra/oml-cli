@@ -126,7 +126,9 @@ static class Model
         }
         // A module OutSystems protects (OutSystems Sample Data and other modules of its own): Service Studio's model refuses
         // it outside Service Studio. A known limit, not a bug: a plain error (exit 2), and check, map build and oml watch skip it.
-        catch (InvalidOperationException e) when (IsProtectedRefusal(e.Message))
+        // The model throws InvalidOperationException (ServiceStudio.Presenter's CheckOpenPermissions, read in Service Studio
+        // 11.55's assemblies: a header that does not allow ModuleOperations.Load); one wrapped by reflection is taken too.
+        catch (Exception e) when (e is not CliError && RefusalOf(e) is not null)
         { throw new CliError(ProtectedModuleMessage, 2); }
         catch (InvalidDataException e)
         {
@@ -137,16 +139,26 @@ static class Model
     }
 
     // Service Studio's words when it refuses a protected module, and what oml says instead (it starts with them, so a caller that
-    // matches them, such as oml watch or the launcher's guard, still does). OML_TEST_LOAD_REFUSED (tests only): a file whose name
+    // matches them, such as oml watch or the launcher's guard, still does). OML_TEST_LOAD_REFUSED with OML_TEST=1 (tests only): a file whose name
     // contains that text is refused the same way, so the paths that meet such a module can be tested without OutSystems' own files.
     internal const string ProtectedRefusal = "Load is not allowed for this module";
     internal static bool IsProtectedRefusal(string message) => message.Contains(ProtectedRefusal, StringComparison.OrdinalIgnoreCase);
     internal const string ProtectedModuleMessage = ProtectedRefusal + ": Service Studio's model does not open this module outside Service Studio "
         + "(OutSystems protects some of its own modules, such as those of OutSystems Sample Data), so oml cannot read it. This is not a bug in oml. "
         + "Open it in Service Studio, or read what your own module uses from it: oml inspect <your module.oml> --only references.";
+    // The model's refusal in the exception or one it wraps (TargetInvocationException, an inner exception), else null.
+    static Exception? RefusalOf(Exception? e)
+    {
+        for (var depth = 0; e is not null && depth < 8; e = e.InnerException, depth++)
+            if (e is InvalidOperationException && IsProtectedRefusal(e.Message)) return e;
+        return null;
+    }
+    // A test hook only: honoured when OML_TEST is 1 as well (the test scripts set both), so a variable left set by itself never
+    // makes oml refuse a person's real module.
     static void RefuseForTest(string? path)
     {
-        if (path is not null && Environment.GetEnvironmentVariable("OML_TEST_LOAD_REFUSED") is { Length: > 0 } refused
+        if (path is not null && Environment.GetEnvironmentVariable("OML_TEST") == "1"
+            && Environment.GetEnvironmentVariable("OML_TEST_LOAD_REFUSED") is { Length: > 0 } refused
             && Path.GetFileName(path).Contains(refused, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(ProtectedRefusal + ".");
     }
