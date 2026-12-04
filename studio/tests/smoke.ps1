@@ -85,9 +85,22 @@ try {
     } else { Write-Host 'skip .NET 8 checks: no .NET 8 runtime installed' }
 
     # The real thing: a process named ServiceStudio.
-    $p = Start-Host (Join-Path $Work 'host/ServiceStudio.exe')
-    $deadline = (Get-Date).AddSeconds(15)
-    while (-not (Listening) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    # A port that was free when it was picked can be taken before the host binds it (other suites run at once on this machine, and
+    # the person's own Service Studio too): when the add-on's log says so, stop the host and start it again on another free port.
+    for ($try = 1; $try -le 5; $try++) {
+        $p = Start-Host (Join-Path $Work 'host/ServiceStudio.exe')
+        $deadline = (Get-Date).AddSeconds(15)
+        while (-not (Listening) -and (Get-Date) -lt $deadline) {
+            if ((Get-Content -LiteralPath (Join-Path $studioHome 'studio.log') -Raw -ErrorAction SilentlyContinue) -match 'is already taken') { break }
+            Start-Sleep -Milliseconds 200
+        }
+        if (Listening -or $try -eq 5 -or -not ((Get-Content -LiteralPath (Join-Path $studioHome 'studio.log') -Raw -ErrorAction SilentlyContinue) -match 'is already taken')) { break }
+        Stop-Host $p
+        Remove-Item -LiteralPath (Join-Path $studioHome 'studio.log') -Force -ErrorAction SilentlyContinue
+        $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
+        Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{ `"port`": $port }"
+        $url = "http://127.0.0.1:$port/mcp"
+    }
     if (-not (Listening)) { throw "oml studio never listened: $(Get-Content -LiteralPath (Join-Path $studioHome 'studio.log') -Raw -ErrorAction SilentlyContinue)" }
     Check 'host process still running' $false $p.HasExited
     Check 'the add-on loaded by the hook' $true ((Host-Line) -match 'add-on loaded: True')

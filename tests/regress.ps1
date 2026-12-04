@@ -15,8 +15,9 @@
 #        selftest  (1)  selftest records the build as checked in %LOCALAPPDATA%; doctor-check reads that record
 #        hkcu      (1)  setup-check writes a throwaway HKCU key and compares the real HKCU\Software\Classes keys; commands-check reads them
 #        lifetime  (1)  lifetime-check starts a mock LifeTime server
-#        launch    (1)  studio-check and studio-addin-check clear, count in and put back the machine's Service Studio launch
-#                       record and take its launch lock (StudioLaunch)
+#        launch    (1)  studio-check, studio-addin-check, studio-permit-check and studio-detach-check start fake Service Studios and
+#                       launchers: their launches count in the record and take the lock of the unit's own TEMP, never the machine's
+#                       (StudioLaunch.IsFakeHost); the run compares the machine's own record, permit and permit log before and after
 # Output is printed per unit in the order of the list below, not in finish order.
 # A full run that passes on a clean tree records its commit in %LOCALAPPDATA%\oml-cli\regress-passed.json; release.ps1
 # releases only a commit with that record. Most of the time is Service Studio's start-up (about 1.5 s per model command).
@@ -67,6 +68,11 @@ $env:OML_RECENT_PROJECTS = Join-Path $tmp 'recent-projects.json'
 # (A hidden variable, not the project config: the units run in the repository and in tmp, where no config may change a
 # person's own use of oml.)
 $env:OML_WARM = '0'
+# The person's Service Studio permit and its log (%LOCALAPPDATA%\oml-cli\studio-permit*) are never read or written by the suite: a unit that
+# launches a stand-in gets no permit but its own. Together with the unit's own TEMP (a stand-in launch has its record and lock there)
+# this keeps every launch of the run away from the machine's launch record, lock, permit and log; the end of the run checks it.
+$env:OML_STUDIO_PERMIT = Join-Path $tmp 'studio-permit.json'
+$realLaunchBefore = @(Get-RealLaunchState)
 # -Warm -WarmWorkers N: the pool size is a project setting read from the folder the oml command runs in (src/Warm/WarmPool.cs reads
 # performance.warmWorkers through ProjectConfig.Load(null), nearest .oml/oml-config.json upwards from the current folder).
 # Every unit runs from the repository root or from tmp\<unit> below it, so a config in the repository root sets the pool for
@@ -440,6 +446,10 @@ Unit 'studio-addin-check' -Group launch {
 Unit 'studio-permit-check' -Group launch {
   try { & (Join-Path $tests 'studio-permit-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio permit checks: $_ $($_.InvocationInfo.PositionMessage)" }
 }
+# studio-detach-check: Service Studio started by oml studio start (a fake host) outlives a terminal whose kill-on-close job is closed.
+Unit 'studio-detach-check' -Group launch {
+  try { & (Join-Path $tests 'studio-detach-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio detach checks: $_ $($_.InvocationInfo.PositionMessage)" }
+}
 # studio-refs-check: oml studio status (the update canary), uses (references and uses in one answer) and layout, against the same mock; the uses
 # part builds a map (Service Studio's libraries).
 Unit 'studio-refs-check' {
@@ -755,6 +765,8 @@ foreach ($u in @($units | Where-Object { -not $_.Started })) {
   $fail++
   $done[$u.Name] = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): never started, waiting for $($u.After -join ', ')"; Seconds = 0 }
 }
+# No launch of the run may have reached the machine's own launch record, permit or permit log (a run that launches nothing passes too).
+try { Assert-RealLaunchUnchanged $realLaunchBefore 'the regress run' } catch { $fail++; Write-Host "FAIL launch isolation: $_" }
 if (-not $Smoke -and -not $Only -and -not $Warm -and $fail -eq 0) {
   $endState = TreeState
   $record = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-passed.json'

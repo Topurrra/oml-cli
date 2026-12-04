@@ -35,7 +35,7 @@ try {
     $state = Join-Path $Tmp 'mock-state.json'
     Set-Content -LiteralPath $state -Value '{"modules": [{"Name": "Shop", "Key": "k-shop", "App": "Shop", "Version": 1, "Published": 1, "Fixture": ""}, {"Name": "Closed", "Key": "k-closed", "App": "Shop", "Version": 1, "Published": 1, "Fixture": ""}]}'
     $token = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
     $started = Start-OnFreePorts 'mock oml studio' -Count 3 -Start { param($port)
         Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
         Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-addin-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, (Join-Path $Tmp 'downloads.txt'), $omlVersion

@@ -114,7 +114,7 @@ try {
         Set-Content -LiteralPath $state -Value ($o | ConvertTo-Json -Depth 6)
     }
     Set-State '11.55.98.65437' ([ordered]@{ OpenModule = 'ok'; LayoutFlows = 'ok'; AddDependency = 'ok, through the fallback routine (the public route changed in this build: mock)'; Upload = 'ok' })
-    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
     $started = Start-OnFreePorts 'mock oml studio' -Count 3 -Start { param($port)
         Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
         Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-addin-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, $downloads, $omlVersion

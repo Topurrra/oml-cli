@@ -220,6 +220,8 @@ static partial class StudioLaunch
     internal static void LogPermitLaunch(string command, int? processId)
     {
         if (permitLaunchHost is not { } host) return;
+        // A stand-in host never writes the person's own permit log: only a test's own permit file (OML_STUDIO_PERMIT) takes its line.
+        if (lastLaunchFake && Environment.GetEnvironmentVariable("OML_STUDIO_PERMIT") is not { Length: > 0 }) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PermitLog)!);

@@ -14,7 +14,7 @@
     "check": ["check-check", "check-golden-check", "check-page-check", "recipes-check", "architect-check", "corpus-check", "lifetime-check", "selftest"],
     "review": ["review-check", "review-page-check", "server-check", "architect-check", "selftest"],
     "architecture": ["architecture-check", "architecture-page-check", "lifetime-check", "corpus-check", "selftest"],
-    "studio": ["studio-check", "studio-addin-check", "studio-addin-smoke", "studio-refs-check", "studio-verdict-check", "studio-traps-check", "watch-check", "doctor-check"],
+    "studio": ["studio-check", "studio-addin-check", "studio-detach-check", "studio-permit-check", "studio-addin-smoke", "studio-refs-check", "studio-verdict-check", "studio-traps-check", "watch-check", "doctor-check"],
     "lifetime": ["lifetime-check", "pull-check", "server-check"],
     "qa": ["qa-check", "qa-replay-check", "qa-attach-check", "accounts-check"],
     "docs": ["doc-check", "doc-read-check", "search-check"],
