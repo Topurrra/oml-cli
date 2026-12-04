@@ -99,7 +99,7 @@ try {
     Write-Host 'ok   studio-addin: no token, no answer (with the oml server command), bad input before any call'
 
     # The mock: three servers on three ports (this oml's version; an older one; not signed in).
-    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
     $started = Start-OnFreePorts 'mock oml studio' -Count 3 -Start { param($port)
         Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue
         Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-addin-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, $downloads, $omlVersion
@@ -555,11 +555,12 @@ try {
     Assert ($r.error -match 'does not start Service Studio without a person') "start with OML_ASK and no agent variable: $($r.error)"
     # A person: oml studio start in a console of its own (a hidden window: stdin and stdout not redirected), no agent or CI
     # variable. Its output stays in that window, so the exit code and the error come from its usage log line, and the start's
-    # effects are checked directly. The fake host's start counts in the machine's launch record like any launch (no
-    # variable moves it; OML_STUDIO_LAUNCH_LOCK is set to show that): the record is saved and cleared here and put back at
-    # the end (lib.ps1; regress runs this unit and studio-check one at a time, group launch).
+    # effects are checked directly. The fake host's start counts in the launch record of this test's own temp folder (a stand-in host
+    # never counts in the machine's record: StudioLaunch.IsFakeHost; OML_STUDIO_LAUNCH_LOCK is set to show that no variable moves it):
+    # the record is saved and cleared here and put back at the end (lib.ps1; regress runs this unit and studio-check one at a time, group launch).
     $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
     $launchRecord = Save-LaunchRecord
+    $realLaunchBefore = @(Get-RealLaunchState)   # the machine's own record, permit and permit log: the fake host's start must not reach them
     function Console-Studio([string[]]$a) {
         $log = Join-Path $Tmp ('console-' + [guid]::NewGuid().ToString('N') + '.jsonl')
         $previous = $env:OML_LOG, $env:OML_OUTPUT
@@ -586,7 +587,8 @@ try {
         $addin = Join-Path $startHome "bin\$omlVersion"
         Assert ($r.Exit -eq 0 -and $fakePid.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $addin 'ServiceStudioBridge.Hook.dll'))) "start: exit $($r.Exit), $($r.Error), fake Service Studio processes $($fakePid.Count)"
         $movedRecord = Join-Path ([IO.Path]::GetTempPath()) "oml-cli\oml-studio-launch-$($env:OML_STUDIO_LAUNCH_LOCK).txt"
-        Assert (@(Get-LaunchRecordLines).Count -eq 1 -and -not (Test-Path -LiteralPath $movedRecord)) "the fake host's start counts once in the machine's launch record, not in $movedRecord`: $(Get-LaunchRecordLines)"
+        Assert (@(Get-LaunchRecordLines).Count -eq 1 -and -not (Test-Path -LiteralPath $movedRecord)) "the fake host's start counts once in the record of this test's own temp folder, not in $movedRecord`: $(Get-LaunchRecordLines)"
+        Assert-RealLaunchUnchanged $realLaunchBefore 'the fake host start'
         $deadline = (Get-Date).AddSeconds(30)
         while (-not (Test-Path -LiteralPath (Join-Path $startHome 'token')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
         $r = Studio @('apps') 2

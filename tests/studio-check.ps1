@@ -82,11 +82,12 @@ try {
   #    a person is likely present (a console with no agent or CI variable; --ask and OML_ASK never count; or the approved
   #    gated call of an oml mcp that an MCP client started, not a shell, also through a wrapper), one launch at a time on
   #    this machine, and at most 3 starts of a new Service Studio in 10 minutes (a file opened in a running one is no start). The launcher is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was given): no
-  #    real Service Studio is ever started. Every launch counts in the machine's launch record (%ProgramData%\oml-cli, else
-  #    %LOCALAPPDATA%\oml-cli), a fake one too, and no variable moves the record or the lock (OML_STUDIO_LAUNCH_LOCK is set
-  #    here to show it has no effect): the record is saved and cleared now and put back at the end (regress runs this unit
+  #    real Service Studio is ever started. A real launch counts in the machine's launch record (%ProgramData%\oml-cli), a stand-in's (this fake
+  #    launcher) in the record of this test's own temp folder (StudioLaunch.IsFakeHost), and no variable moves either record or the
+  #    lock (OML_STUDIO_LAUNCH_LOCK is set here to show it has no effect): the record is saved and cleared now and put back at the end (regress runs this unit
   #    and studio-addin-check one at a time, group launch).
   $launchRecord = Save-LaunchRecord
+  $realLaunchBefore = @(Get-RealLaunchState)   # the machine's own record, permit and permit log: this part must leave them as they are
   $omlFile = Join-Path $Fixtures 'r0.oml'
   Require-TestFile $omlFile
   $launcher = Join-Path $Tmp 'fake-open.cmd'; $launched = Join-Path $Tmp 'launched.txt'
@@ -289,7 +290,7 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Assert (@(Launches).Count -eq $before + 1 -and @(Launches)[-1] -eq $omlFile) "a person at a console: the launcher got [$((Launches) -join '|')], expected one more [$omlFile]"
   Write-Host 'ok   studio launch: a person at a console (no agent variable) launches, once per call'
   # One launch at a time: while A waits for its module to open, B (a person too) is refused and launches nothing.
-  $env:OML_STUDIO_OPEN_WAIT = '30'
+  $env:OML_STUDIO_OPEN_WAIT = '60'   # a slow machine (several suites at once) may start B late: A holds the launch slot for 60 s, not 30
   $before = @(Launches).Count
   $a = Console-Run @('publish', $omlFile)
   try {
@@ -304,8 +305,8 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
     }
     $env:OML_STUDIO_LAUNCH_LOCK = $launchLock
     Assert (@(Launches).Count -eq $before + 1) "a second launch while one was starting started Service Studio too: $(Launches)"
-  } finally { $ra = Console-Result $a 90 }
-  Assert ($ra.Exit -eq 2 -and $ra.Error -match "did not open 'Reg' within 30 seconds") "the first launch ends with its own timeout: exit $($ra.Exit), $($ra.Error)"
+  } finally { $ra = Console-Result $a 150 }
+  Assert ($ra.Exit -eq 2 -and $ra.Error -match "did not open 'Reg' within 60 seconds") "the first launch ends with its own timeout: exit $($ra.Exit), $($ra.Error)"
   Write-Host 'ok   studio launch: a second concurrent launch is refused and starts nothing, also with another OML_STUDIO_LAUNCH_LOCK'
   # At most 3 launches in 10 minutes on this machine: the slot is free again once A has ended, until the third launch; the
   # next is refused with when it frees up, and launches nothing.
@@ -315,8 +316,9 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
     $r = Console-Result (Console-Run @('publish', $omlFile))
     Assert ($r.Exit -eq 2 -and $r.Error -match "did not open 'Reg'") "a launch within the limit: exit $($r.Exit), $($r.Error)"
   }
-  # The fake launcher's launches count in the machine's record (the record was cleared at the start of this part).
-  Assert (@(Launches).Count -eq 3 -and @(Get-LaunchRecordLines).Count -eq 3) "3 launches, 3 records in the machine's launch record: $(Launches); $(Get-LaunchRecordLines)"
+  # The fake launcher's launches count in the record of this test's own temp folder (StudioLaunch.IsFakeHost; cleared at the start of this part), never in the machine's.
+  Assert (@(Launches).Count -eq 3 -and @(Get-LaunchRecordLines).Count -eq 3) "3 launches, 3 records in the stand-in launch record: $(Launches); $(Get-LaunchRecordLines)"
+  Assert-RealLaunchUnchanged $realLaunchBefore 'three fake launches'
   Assert (-not (Test-Path -LiteralPath $movedRecord)) "OML_STUDIO_LAUNCH_LOCK moved the launch record to $movedRecord"
   $r = Console-Result (Console-Run @('publish', $omlFile))
   Assert ($r.Exit -eq 2 -and $r.Error -match 'Service Studio was launched 3 times on this machine in the last 10 minutes' -and $r.Error -match 'oml starts it again after \d\d:\d\d') "a fourth launch in 10 minutes: exit $($r.Exit), $($r.Error)"
@@ -618,6 +620,7 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Set-Location $cwd
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
+  Assert-RealLaunchUnchanged $realLaunchBefore 'the launch checks of studio-check'
 } finally {
   Set-Location $cwd
   $env:OML_STUDIO_PORT = $savedPort

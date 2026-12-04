@@ -50,12 +50,36 @@ function Require-TestFile([string]$Path, [string]$What = 'fixture file') {
   }
 }
 
-# The machine's Service Studio launch record (src/StudioLaunch.cs: %ProgramData%\oml-cli, else %LOCALAPPDATA%\oml-cli when
-# this user cannot write that one). Every launch counts there, a test's fake one too, and no variable moves it, so a check
-# that launches saves it (Save-LaunchRecord, which also clears it) and puts it back in its finally (Restore-LaunchRecord).
+# The launch record of a stand-in Service Studio (src/StudioLaunch.cs IsFakeHost: a test's fake ServiceStudio.exe or launcher).
+# oml keeps it in %TEMP%\oml-cli, with a launch lock of its own, and never in the machine's record (%ProgramData%\oml-cli) that the
+# person's own launches count in: a test run once filled that one and the person's `oml studio start` was refused for 10 minutes.
+# regress gives every unit its own TEMP, so a unit's launches count only in its own record; a check that launches still saves and
+# clears it (Save-LaunchRecord) and puts it back in its finally (Restore-LaunchRecord), for a run outside regress, where TEMP is shared.
 # regress runs those checks one at a time (group launch).
-function Get-LaunchRecordFiles { @((Join-Path $env:ProgramData 'oml-cli\oml-studio-launch.txt'), (Join-Path $env:LOCALAPPDATA 'oml-cli\oml-studio-launch.txt')) }
+function Get-LaunchRecordFiles { @((Join-Path ([IO.Path]::GetTempPath()) 'oml-cli\oml-studio-launch.txt')) }
 function Clear-LaunchRecord { foreach ($f in Get-LaunchRecordFiles) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+# The machine's own launch record (both places oml may keep it), the person's permit and its log: one line each (path, size, hash,
+# or "absent"). A test run must leave these as they were (Assert-RealLaunchUnchanged; regress checks it for the whole run).
+function Get-RealLaunchState {
+  $files = @((Join-Path $env:ProgramData 'oml-cli\oml-studio-launch.txt'), (Join-Path $env:LOCALAPPDATA 'oml-cli\oml-studio-launch.txt'),
+    (Join-Path $env:LOCALAPPDATA 'oml-cli\studio-permit.json'), (Join-Path $env:LOCALAPPDATA 'oml-cli\studio-permit-log.txt'))
+  foreach ($f in $files) {
+    if (Test-Path -LiteralPath $f) { try { $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash; "$f $((Get-Item -LiteralPath $f).Length) bytes $h" } catch { "$f unreadable" } } else { "$f absent" }
+  }
+}
+function Assert-RealLaunchUnchanged($Before, [string]$What) {
+  $after = @(Get-RealLaunchState)
+  $diff = @(Compare-Object @($Before) $after | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+  if ($diff.Count) {
+    # Another build's oml (a second checkout's test run, an older release that still counts its stand-ins in the machine's record) may
+    # have written it meanwhile: with such a process running, the change cannot be blamed on this run, and the check only warns.
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd([char]92) + [char]92
+    $warm = Join-Path $env:LOCALAPPDATA 'oml-cli\warm'
+    $others = @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and -not $_.Path.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase) -and -not $_.Path.StartsWith($warm, [StringComparison]::OrdinalIgnoreCase) })
+    if ($others.Count) { Write-Host "warn $What left the machine's launch record, permit or permit log changed ($($diff -join '; ')), but $($others.Count) oml process(es) of another build run: not blamed on this run"; return }
+  }
+  if ($diff.Count) { throw "$What changed the machine's own Service Studio launch record, permit or permit log (a stand-in launch must never count there; or the person launched Service Studio meanwhile): $($diff -join '; ')" }
+}
 function Save-LaunchRecord {
   $saved = @{}
   foreach ($f in Get-LaunchRecordFiles) { $saved[$f] = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllBytes($f) } else { $null } }

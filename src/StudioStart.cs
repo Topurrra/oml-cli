@@ -101,24 +101,27 @@ static partial class StudioBridge
         // This process only: Service Studio inherits it, nothing else does (oml exits next).
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Path.Combine(bin, HookFile));
         Environment.SetEnvironmentVariable("OML_STUDIO_HOME", home);
-        Process? started;
+        int? startedId;
+        var inJob = false;
         // One launch at a time on this machine, and a start counts in the machine's launch record (a test's stand-in too):
         // no ServiceStudio.exe of this install runs (checked above), so this always starts a new one.
-        using var slot = StudioLaunch.Begin(out var busy, fileOpen: false);
+        using var slot = StudioLaunch.Begin(out var busy, fileOpen: false, program: exe);
         if (slot is null) return Problem(busy!);
-        try { started = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! }); }
+        // Outside this terminal's job and console, so closing the terminal does not close Service Studio (StudioLaunch.StartDetached).
+        try { startedId = StudioLaunch.StartDetached("\"" + exe + "\"", Path.GetDirectoryName(exe)!, gui: true, out inJob); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             return Problem($"Could not start {exe}: {e.Message}");
         }
         finally { Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", null); }
-        StudioLaunch.LogPermitLaunch("oml studio start", started?.Id);   // a line in the permit log when the person's permit allowed this start
-        TerminalOutput.PrintNode(new JsonObject
+        StudioLaunch.LogPermitLaunch("oml studio start", startedId);   // a line in the permit log when the person's permit allowed this start
+        var result = new JsonObject
         {
-            ["started"] = true, ["pid"] = started?.Id, ["serviceStudio"] = exe, ["version"] = OmlVersion, ["addin"] = bin, ["home"] = home,
+            ["started"] = true, ["pid"] = startedId, ["serviceStudio"] = exe, ["version"] = OmlVersion, ["addin"] = bin, ["home"] = home,
             ["next"] = "Sign in to the environment in Service Studio, then: oml studio (it reports oml studio once Service Studio has started)",
-        });
-        started?.Dispose();
+        };
+        if (inJob) result["note"] = "This terminal's job object does not let a program leave it, so Service Studio started inside it: closing this terminal may close Service Studio too. Start it from the Start-menu shortcut (oml studio setup) to avoid that.";
+        TerminalOutput.PrintNode(result);
         return 0;
     }
 

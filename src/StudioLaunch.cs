@@ -44,9 +44,11 @@ namespace OmlCli;
 //    the permit's environment, which is the one Service Studio reports (a live ask of oml studio, else the last one seen).
 // So rules 2 and 3 bound an accidental loop, not an agent that sets out to get past them. A permit the person made (oml studio
 // permit --until <time> --environment <host>, at most 24 hours) satisfies rule 1 for that environment alone; rules 2 and 3 stay.
-// No environment variable moves the mutex or the record. Tests: OML_STUDIO_OPEN_WITH runs another program with the file
+// No environment variable moves the mutex or the record of a real launch. A stand-in host (IsFakeHost: not OutSystems' own
+// program) gets a record and a mutex of its own in this process's temp folder, so a test never counts in the machine's record.
+// Tests: OML_STUDIO_OPEN_WITH runs another program with the file
 // instead of shell-opening it (the install that opens it is then that program's folder), and OML_STUDIO_OPEN_WAIT shortens
-// the wait for the module to open (seconds); the tests save the machine's record, clear it, and put it back when they end.
+// the wait for the module to open (seconds); a test's fake host counts in the record of its own temp folder (tests/lib.ps1 Get-LaunchRecordFiles), never in the machine's.
 static partial class StudioLaunch
 {
     public const string ApprovedVariable = "OML_GATED_APPROVED";
@@ -249,10 +251,13 @@ static partial class StudioLaunch
     // Studio and the machine had LaunchLimit starts in LaunchWindow. fileOpen: the launch opens a .oml file (OpenFile), which
     // starts Service Studio only when none of its install runs (StartsStudio, checked with the mutex held); false: oml studio
     // start, always a start. A start is counted when its slot is taken. Dispose the slot on the thread that took it.
-    public static IDisposable? Begin(out string? refusal, bool fileOpen)
+    public static IDisposable? Begin(out string? refusal, bool fileOpen, string? program = null)
     {
         const string name = "oml-studio-launch";
-        var mutex = new Mutex(false, @"Global\" + name);
+        // A stand-in host (a test's fake, a program that is not OutSystems' Service Studio) never touches the machine's record or
+        // lock: it has a record and a lock of its own, tied to this process's temp folder (a test's own work folder).
+        lastLaunchFake = IsFakeHost(program ?? (fileOpen ? OpenerProgram() : null));
+        var mutex = new Mutex(false, @"Global\" + (lastLaunchFake ? FakeScope() : name));
         bool got;
         try { got = mutex.WaitOne(0); }
         catch (AbandonedMutexException) { got = true; }   // the process that held it ended: the slot is free
@@ -263,7 +268,7 @@ static partial class StudioLaunch
             return null;
         }
         var slot = new Held(mutex);
-        if ((!fileOpen || StartsStudio()) && LaunchRecordRefusal(name, fileOpen) is { } tooMany)
+        if ((!fileOpen || StartsStudio()) && LaunchRecordRefusal(name, fileOpen, lastLaunchFake) is { } tooMany)
         {
             slot.Dispose();
             refusal = tooMany;
@@ -278,10 +283,11 @@ static partial class StudioLaunch
     // user of the machine), or %LOCALAPPDATA%\oml-cli\<name>.txt when Windows does not let this user write that one. A
     // record another program holds open is waited for (about 3 s), then refused: it never sends the count elsewhere. When
     // no folder can hold it at all, the launch goes ahead under the mutex alone.
-    static string? LaunchRecordRefusal(string name, bool fileOpen)
+    static string? LaunchRecordRefusal(string name, bool fileOpen, bool fake)
     {
         var now = DateTime.UtcNow;
-        string[] folders = [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "oml-cli"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli")];
+        string[] folders = fake ? [FakeRecordFolder()]
+            : [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "oml-cli"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli")];
         foreach (var folder in folders)
         {
             var file = Path.Combine(folder, name + ".txt");
@@ -385,6 +391,50 @@ static partial class StudioLaunch
         finally { foreach (var p in running) p.Dispose(); }
     }
 
+    // True while the launch Begin took the slot for is a stand-in host's (see IsFakeHost); LogPermitLaunch reads it.
+    static bool lastLaunchFake;
+
+    // A host that is not OutSystems' Service Studio: the program exists and its file version names another company (a test's
+    // fake ServiceStudio.exe, a .cmd launcher). A program that is missing or cannot be read counts as the real one: the guard
+    // stays on whenever there is a doubt. Never decided by an environment variable, so no setting moves a real launch out of
+    // the machine's record.
+    internal static bool IsFakeHost(string? program)
+    {
+        if (program is null) return false;
+        try
+        {
+            if (!File.Exists(program)) return false;
+            return FileVersionInfo.GetVersionInfo(program).CompanyName is not { } company || !company.Contains("OutSystems", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
+    // The record folder and lock name of stand-in hosts: the temp folder of this process (regress gives every unit its own).
+    static string FakeRecordFolder() => Path.Combine(Path.GetTempPath(), "oml-cli");
+    static string FakeScope()
+    {
+        var folder = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\', '/').ToLowerInvariant();
+        return "oml-studio-launch-fake-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(folder)), 0, 6);
+    }
+
+    // The program that opens a .oml file (see StartsStudio): OML_STUDIO_OPEN_WITH (tests), else the file association's
+    // executable, else Locations.ServiceStudio's ServiceStudio.exe; null when it cannot be told.
+    static string? OpenerProgram()
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("OML_STUDIO_OPEN_WITH") is { Length: > 0 } fake) return Path.GetFullPath(fake);
+            if (OperatingSystem.IsWindows())
+            {
+                var size = 4096;
+                var exe = new StringBuilder(size);
+                if (AssocQueryString(0, AssocExecutable, ".oml", null, exe, ref size) == 0 && exe.Length > 0) return Path.GetFullPath(exe.ToString());
+            }
+            return Locations.ServiceStudio is { Length: > 0 } studio ? Path.Combine(Path.GetFullPath(studio), "ServiceStudio.exe") : null;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException or IOException or System.Security.SecurityException) { return null; }
+    }
+
     // The folder of the program that opens a .oml file (see StartsStudio), or null.
     static string? OpenerFolder()
     {
@@ -410,20 +460,133 @@ static partial class StudioLaunch
     const int AssocExecutable = 2;   // ASSOCSTR_EXECUTABLE
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, EntryPoint = "AssocQueryStringW")] static extern int AssocQueryString(int flags, int str, string assoc, string? extra, StringBuilder? output, ref int length);
 
-    // Opens a .oml file in Service Studio (its file association), or in the OML_STUDIO_OPEN_WITH program (tests).
+    // Opens a .oml file in Service Studio (its file association), or in the OML_STUDIO_OPEN_WITH program (tests). When this
+    // starts a new Service Studio (none of the install runs), it starts outside the caller's job and console (StartDetached),
+    // so closing the terminal that ran oml does not close it; a file handed to a Service Studio that runs already starts nothing.
     public static void OpenFile(string path)
     {
         if (Environment.GetEnvironmentVariable("OML_STUDIO_OPEN_WITH") is { Length: > 0 } fake)
         {
-            var info = new ProcessStartInfo(fake) { UseShellExecute = false, CreateNoWindow = true };
-            info.ArgumentList.Add(path);
-            using var started = Process.Start(info);
-            LogPermitLaunch("open " + path, started?.Id);
+            var pid = StartDetached(Quote(Path.GetFullPath(fake)) + " " + Quote(path), null, gui: false, out _);
+            LogPermitLaunch("open " + path, pid);
+            return;
+        }
+        // "start" is cmd's ShellExecute: the same association the shell open used, with no parsing of the association's command.
+        // cmd itself starts detached, so what it starts is not in the caller's job either. A path cmd would read as more than a
+        // name (% ! ") is shell-opened as before.
+        if (OperatingSystem.IsWindows() && StartsStudio() && path.IndexOfAny(['%', '!', '"', '^', '&']) < 0
+            && Path.Combine(Environment.SystemDirectory, "cmd.exe") is { } cmd && File.Exists(cmd))
+        {
+            StartDetached(Quote(cmd) + " /c start \"\" " + Quote(path), null, gui: false, out _);
+            LogPermitLaunch("open " + path, null);
             return;
         }
         using var shell = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         LogPermitLaunch("open " + path, ProcessId(shell));
     }
+
+    static string Quote(string s) => "\"" + s + "\"";
+
+    // Starts a program outside the caller's job object and console, and returns its process id. A terminal (Windows Terminal,
+    // VS Code's, a CI agent) can put its whole tree in a job object with kill-on-close, and a program that shares the
+    // caller's console is closed with it: Process.Start with UseShellExecute does neither, so Service Studio ended when the
+    // terminal that ran oml studio start was closed. CREATE_BREAKAWAY_FROM_JOB leaves the job (refused with access denied
+    // when the job does not allow breakaway: then it starts without, and inJob says so), DETACHED_PROCESS (gui) or
+    // CREATE_NO_WINDOW (a console program such as cmd or a test's launcher) leaves the console, and CREATE_NEW_PROCESS_GROUP
+    // keeps the caller's Ctrl+C away. Without breakaway the shell is named as the parent (see below). The caller's environment is inherited (DOTNET_STARTUP_HOOKS is set for this process only).
+    internal static int? StartDetached(string commandLine, string? workingDirectory, bool gui, out bool inJob)
+    {
+        inJob = false;
+        if (!OperatingSystem.IsWindows())
+        {
+            var parts = commandLine.Split('"', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            using var p = Process.Start(new ProcessStartInfo(parts[0]) { UseShellExecute = false, WorkingDirectory = workingDirectory ?? "" });
+            return ProcessId(p);
+        }
+        const uint NewProcessGroup = 0x200, Detached = 0x8, NoWindow = 0x08000000, Breakaway = 0x01000000, UnicodeEnvironment = 0x400, ExtendedStartupInfo = 0x80000;
+        var flags = NewProcessGroup | (gui ? Detached : NoWindow) | UnicodeEnvironment;
+        // 1. Leave the job (CREATE_BREAKAWAY_FROM_JOB); the job must allow it, else access denied (5).
+        var info = new StartupInfoEx { Startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfoEx>() } };
+        var line = new StringBuilder(commandLine);
+        if (CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, flags | Breakaway, IntPtr.Zero, workingDirectory, ref info, out var created)) return Finish(created, false, out inJob);
+        var error = Marshal.GetLastWin32Error();
+        if (error != 5) throw new System.ComponentModel.Win32Exception(error);
+        // 2. The job does not allow breakaway: a process joins the job of its parent, so name the user's shell (Explorer, in this
+        //    Windows session, never in the terminal's job) as the parent. Any failure goes on to the plain start.
+        if (StartUnderShell(commandLine, workingDirectory, flags | ExtendedStartupInfo) is { } viaShell) return Finish(viaShell, false, out inJob);
+        // 3. Plain: the program stays in the caller's job (inJob says so).
+        info = new StartupInfoEx { Startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfoEx>() } };
+        line = new StringBuilder(commandLine);
+        if (!CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workingDirectory, ref info, out created)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return Finish(created, true, out inJob);
+    }
+
+    static int Finish(ProcessInfo created, bool check, out bool inJob)
+    {
+        inJob = false;
+        try
+        {
+            if (check && IsProcessInJob(created.hProcess, IntPtr.Zero, out var inAJob)) inJob = inAJob;
+            return created.dwProcessId;
+        }
+        finally { CloseHandle(created.hThread); CloseHandle(created.hProcess); }
+    }
+
+    // CreateProcess with Explorer of this session as the parent (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS), or null when that fails.
+    static ProcessInfo? StartUnderShell(string commandLine, string? workingDirectory, uint flags)
+    {
+        int session;
+        using (var own = Process.GetCurrentProcess()) session = own.SessionId;
+        var explorers = Process.GetProcessesByName("explorer");
+        IntPtr parent = IntPtr.Zero, list = IntPtr.Zero;
+        try
+        {
+            foreach (var e in explorers)
+            {
+                try { if (e.SessionId == session && (parent = OpenProcess(CreateProcessAccess, false, e.Id)) != IntPtr.Zero) break; }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            if (parent == IntPtr.Zero) return null;
+            var size = IntPtr.Zero;
+            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+            list = Marshal.AllocHGlobal(size);
+            if (!InitializeProcThreadAttributeList(list, 1, 0, ref size)) return null;
+            try
+            {
+                var handle = parent;
+                if (!UpdateProcThreadAttribute(list, 0, (IntPtr)0x00020000, ref handle, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero)) return null;
+                var info = new StartupInfoEx { Startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfoEx>() }, AttributeList = list };
+                var line = new StringBuilder(commandLine);
+                return CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workingDirectory, ref info, out var created) ? created : null;
+            }
+            finally { DeleteProcThreadAttributeList(list); }
+        }
+        finally
+        {
+            if (list != IntPtr.Zero) Marshal.FreeHGlobal(list);
+            if (parent != IntPtr.Zero) CloseHandle(parent);
+            foreach (var e in explorers) e.Dispose();
+        }
+    }
+
+    const int CreateProcessAccess = 0x80;   // PROCESS_CREATE_PROCESS
+    [StructLayout(LayoutKind.Sequential)] struct StartupInfoEx { public StartupInfo Startup; public IntPtr AttributeList; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, ref IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
+    [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo
+    {
+        public int cb; public string? lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessW")]
+    static extern bool CreateProcess(string? application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles,
+        uint flags, IntPtr environment, string? currentDirectory, ref StartupInfoEx startup, out ProcessInfo process);
+    [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
 
     // The id of a process oml started, or null (a shell open may hand the file to a process that is already running).
     static int? ProcessId(Process? p)
