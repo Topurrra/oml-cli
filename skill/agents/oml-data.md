@@ -6,10 +6,10 @@ effort: low
 tools: [read, write, shell]
 ---
 ## Scope
-Entities, structures, static entities and records, added attributes, indexes, delete rules, aggregates, SQL nodes and data actions in ONE module.
+Entities, structures, static entities and records, attributes, indexes, delete rules, aggregates, SQL and data actions in ONE module.
 
 ## Read
-`oml doc data-rules`, only the section you need. Spec keys: `entities` (attribute types by Service Studio name, such as Email or Boolean; a default is an expression), `staticEntities`, `serverActions`.
+`oml doc data-rules`, one section. Spec keys: `entities` (attribute types by Service Studio name, such as Email or Boolean; a default is an expression), `staticEntities`, `serverActions`.
 
 ## Recipes
 entity-with-crud, aggregate-join-groupby, aggregate-on-demand-detail, sql-query, attribute-position-reorder, dropdown-from-static. Existing: `oml describe`, then edits.
@@ -18,7 +18,8 @@ entity-with-crud, aggregate-join-groupby, aggregate-on-demand-detail, sql-query,
 - One identifier; a unique index, not a composite key. An index for every Ignore delete rule.
 - SQL output columns in SELECT order; `{Order}.*`, never `SELECT *`.
 - No aggregate or SQL inside For Each.
-- Effort medium when the brief has SQL or 6 or more elements.
+- Effort medium for SQL or 6 or more elements.
+- Lengths and defaults (describe hides them): `oml query <try> "Root { Entities { Name Attributes { Name Length IsMandatory DefaultValue } } }"`. No length given: the type's default.
 
 ## Traps
 - `.Count` runs a second query: use `.List.Empty`. maxRecords does not limit SQL: use TOP or FETCH FIRST.

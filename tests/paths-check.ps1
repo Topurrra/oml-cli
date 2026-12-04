@@ -203,6 +203,15 @@ $twins = @(($first | ConvertFrom-Json).matches)
 $twinFiles = [string[]]@($twins | ForEach-Object { [IO.Path]::GetFileName($_.file) })
 Require ($twins.Count -eq 2 -and @($twins.path | Select-Object -Unique).Count -eq 1 -and ($twinFiles -join ',') -ceq 'B.oml,a.oml') "find matches that tie on module, name, kind and path are not ordered by file (ordinal): $($twinFiles -join ', ')"
 Write-Host 'ok   find: matches that tie on module, name, kind and path are ordered by file (ordinal), the same on every run'
+# A miss says so in words (2.4.0: compact output drops the empty matches, and a Haiku agent read the bare {"name"} as a hit):
+# a free name, a pattern with no match and a name others hold (close names) each get a hint that starts "No match:".
+$f = Oml @('find', 'ZzqFreeName', $m)
+Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.hint -ceq 'No match: no element is named ZzqFreeName in what was searched, so the name is free there.') "find of a free name: $($f.Text)"
+$f = Oml @('find', 'Zzq*', $m)
+Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.hint -ceq 'No match: no element matches Zzq* in what was searched.') "find of a pattern with no match: $($f.Text)"
+$f = Oml @('find', 'Twi', '--in', $tieDir)
+Require ($f.Code -eq 0 -and -not $f.Json.matches -and $f.Json.close -and $f.Json.hint -like 'No match: no element is named Twi; * name(s) hold it, first PathsTie.Twin (*') "find of a name others hold: $($f.Text)"
+Write-Host 'ok   find: a free name, a pattern with no match and a name others hold each get a hint that starts No match:'
 
 # Index paths name the same element on every load: switch conditions in evaluation order, arguments in parameter order.
 $s = Oml @('tree', $m, 'Classify/S')

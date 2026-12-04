@@ -27,7 +27,7 @@ Scratch: `.oml/work/<task>/<lane>/`
 - Scratch copy of the module: `<scratch>/<M>.oml`. Write your part to `<scratch>/part.json` and each try to `<scratch>/try<n>.oml`.
 - Every path above exists (the conductor checked).
 - Names owned by other lanes: <list, or none>. Unresolved names owned by lane <X> are expected; stop at `spec check` for those.
-- Expected warnings: <id: why, or none>. Name any public element here.
+- Expected warnings: <id: why, or none>. Unused* on this lane's new elements is always expected. Name any public element here; the rest stays private.
 - URL to look at (UI lanes): <url, or none>.
 
 ## Done means

@@ -45,7 +45,7 @@ foreach ($name in 'ReferenceProducer.CustomerCard', 'CustomerCard', 'Cards') {
 Clean (Oml @('find', 'Customer*', $consumer)) 'find'
 # A whole name that finds nothing: the names that hold it come as close (never matches), with the exact find to run.
 $f = Oml @('find', 'CustomerById', $consumer); Clean $f 'find of a part of a name'
-Require (-not $f.Json.matches -and @($f.Json.close | Where-Object qualified -eq 'ReferenceProducer.GetCustomerById').Count -eq 1 -and $f.Json.next -like 'oml find GetCustomerById *' -and $f.Json.hint -like 'No element is named CustomerById*') "find CustomerById: $($f.Text)"
+Require (-not $f.Json.matches -and @($f.Json.close | Where-Object qualified -eq 'ReferenceProducer.GetCustomerById').Count -eq 1 -and $f.Json.next -like 'oml find GetCustomerById *' -and $f.Json.hint -like 'No match: no element is named CustomerById;*') "find CustomerById: $($f.Text)"
 $f = Oml @('find', 'GetCustomerById', $consumer); Clean $f 'find of a whole name'
 Require (@($f.Json.matches).Count -ge 1 -and $null -eq $f.Json.close) "find GetCustomerById: $($f.Text)"
 # stats --own (agents give inspect's --own to inspect --stats): the module's own elements, none a reference brings in.

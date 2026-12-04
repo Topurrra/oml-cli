@@ -73,7 +73,7 @@ public static class ImageAssets
                 {
                     if (!batch) throw;
                     failed++;
-                    if (ExitCode(e) == Cli.CrashExit) { crashed++; results.Add(new { input, error = $"{e.GetType().Name}: {Error(e)}", hint = BugHint }); }
+                    if (ExitCode(e) == Cli.CrashExit) { crashed++; results.Add(new { input, error = Crash(e), hint = BugHint }); }
                     else results.Add(new { input, error = Error(e) });
                 }
             }
@@ -81,7 +81,7 @@ public static class ImageAssets
             return crashed > 0 ? Cli.CrashExit : failed == 0 ? 0 : 1;
         }
         catch (Exception e) when (ExitCode(e) == 2) { TerminalOutput.PrintObject(new { error = Error(e) }); return 2; }
-        catch (Exception e) { TerminalOutput.PrintObject(new { error = $"{e.GetType().Name}: {Error(e)}", hint = BugHint }); return Cli.CrashExit; }
+        catch (Exception e) { TerminalOutput.PrintObject(new { error = Crash(e), hint = BugHint }); return Cli.CrashExit; }
     }
 
     const string BugHint = "This is a bug in oml. Report the command and this message.";
@@ -92,7 +92,7 @@ public static class ImageAssets
     // batch exit 4 too; the other items' results are kept.
     internal static int ExitCode(Exception e)
     {
-        while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+        e = Unwrap(e);
         return CliUsage.PathProblem(e) || e is InvalidDataException or XmlException || NativeMissing(e) ? 2 : Cli.CrashExit;
     }
 
@@ -110,6 +110,16 @@ public static class ImageAssets
             throw new ArgumentException($"{key} must be a number between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)}.");
         return n;
     }
+
+    // A reflection call's wrapper (TargetInvocationException) says nothing: the exception inside it is the one to name.
+    static Exception Unwrap(Exception e)
+    {
+        while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+        return e;
+    }
+
+    // A crash's text: the unwrapped exception's type and message, never the wrapper's generic one.
+    internal static string Crash(Exception e) { e = Unwrap(e); return $"{e.GetType().Name}: {Error(e)}"; }
 
     static string Error(Exception e)
     {

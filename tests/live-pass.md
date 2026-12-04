@@ -1,0 +1,20 @@
+# Live pass: what only a real Service Studio can show
+
+The regress units use stand-ins (a fake launcher, a copy of ping.exe named ServiceStudio.exe, the Studio mock). These
+claims rest on Service Studio itself and are checked by hand, on the test account, before a release that touches them.
+Write the date, the Service Studio build and the result after each line.
+
+## Launch guard (src/StudioLaunch.cs)
+
+1. A .oml file opened while Service Studio already runs opens in that Service Studio, in no new window and no new
+   ServiceStudio.exe process. Rule 3 counts nothing for such an open, so the guard rests on this claim. Check: start
+   Service Studio, note its process id (`Get-Process ServiceStudio`), run `oml publish <module>.oml` from your own terminal,
+   and confirm that the module opens as a tab of the same window and that no second ServiceStudio.exe appears. Repeat with
+   a batch publish (`oml publish --in <folder> --order <order.json>`) of 3 or more modules.
+2. The same while Service Studio is busy (a publish running) or shows a dialog: the file still goes to the running
+   instance, or oml waits and times out; a second instance never starts.
+3. A first open with no Service Studio running starts one and counts one start in the launch record
+   (%ProgramData%\oml-cli\oml-studio-launch.txt).
+
+Not live, by design: OML_STUDIO_OPEN_WAIT shortens rule 2's hold and OML_STUDIO_OPEN_WITH picks the folder rule 3 looks
+in; release builds read both (see "What is not caught" in src/StudioLaunch.cs).

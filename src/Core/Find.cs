@@ -66,7 +66,7 @@ static class Finder
         }
 
         var near = matches.Count > 0 ? [] : close.DistinctBy(c => (c.module, c.name, c.kind))
-            .OrderBy(c => !c.starts).ThenBy(c => c.name.Length).ThenBy(c => c.name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.module, StringComparer.Ordinal)
+            .OrderBy(c => !c.starts).ThenBy(c => c.name.Length).ThenBy(c => c.name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.name, StringComparer.Ordinal).ThenBy(c => c.module, StringComparer.Ordinal).ThenBy(c => c.kind, StringComparer.Ordinal)
             .ToList();
         string Where() => string.Join(" ", (modulePath is null ? [] : new[] { Quote(modulePath) }).Concat(searchIn.Select(i => "--in " + Quote(i))));
         var result = System.Text.Json.JsonSerializer.SerializeToNode(new
@@ -78,8 +78,12 @@ static class Finder
                 .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.kind, StringComparer.Ordinal)
                 .ThenBy(x => x.path, StringComparer.Ordinal).ThenBy(x => x.file, StringComparer.Ordinal)
                 .Select(x => x.row).ToList(),
+            // No match at all says so in words: compact output drops the empty matches list, and a bare {"name"} read as a hit.
             hint = modules.Count > 1 ? $"Found in {modules.Count} modules: use the qualified Module.Name in the spec."
-                : near.Count > 0 ? $"No element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind})." : null,
+                : near.Count > 0 ? $"No match: no element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind})."
+                : matches.Count == 0 && (problems.Count > 0 || unreadable.Items() is not null) ? $"No match in what could be read: {name} may be in what could not (problems, unreadable)."
+                : matches.Count == 0 ? (exact ? $"No match: no element is named {name} in what was searched, so the name is free there." : $"No match: no element matches {name} in what was searched.")
+                : null,
             close = near.Count > 0 ? near.Select(c => new { module = c.module, qualified = $"{c.module}.{c.name}", kind = c.kind }).ToArray() : null,
             next = near.Count > 0 ? $"oml find {near[0].name} {Where()}" : null,
             problems,

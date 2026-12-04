@@ -98,5 +98,25 @@ static class PublishOrderSelfTest
                      (new InvalidDataException("cannot decode"), 2), (new System.Xml.XmlException("DTD"), 2), (new DllNotFoundException("libSkiaSharp"), 2),
                      (new NullReferenceException("null"), Cli.CrashExit), (new ArgumentOutOfRangeException("index"), Cli.CrashExit), (new InvalidOperationException("boom"), Cli.CrashExit) })
             if (ImageAssets.ExitCode(thrown) != expected) failures.Add($"ImageExit: {thrown.GetType().Name} gives exit {ImageAssets.ExitCode(thrown)}, expected {expected}");
+
+        var wrapped = ImageAssets.Crash(new System.Reflection.TargetInvocationException(new NullReferenceException("inner text")));
+        Expect(wrapped == "NullReferenceException: inner text", "ImageCrash: a wrapped crash names the inner exception: " + wrapped);
+
+        // The launch guard's texts (StudioLaunch): a call that came through oml mcp's gated tool, whose client oml could not
+        // confirm, names that reason and is never sent back to the tool; the limit's text differs for studio start and a file
+        // open, and a file open never claims that a running Service Studio would take the file.
+        const string gatedOffer = "through oml mcp's gated tool (the person approves it)";
+        var doubt = StudioLaunch.DepthDoubt;
+        foreach (var (what, text) in new[] { ("file", StudioLaunch.FileRefusalText("A.oml", null, doubt)), ("start", StudioLaunch.StartRefusalText(null, doubt)) })
+            Expect(text.Contains("came through oml mcp's gated tool, but oml could not confirm") && text.Contains("more than 8 wrappers") && !text.Contains(gatedOffer), $"launch: a {what} refusal with an unconfirmed client: {text}");
+        Expect(StudioLaunch.FileRefusalText("A.oml", null, null).Contains(gatedOffer) && StudioLaunch.StartRefusalText(null, null).Contains(gatedOffer), "launch: a plain agent refusal offers oml mcp's gated tool");
+        var shellText = StudioLaunch.FileRefusalText("A.oml", StudioLaunch.ShellWording("bash.exe", ["env.exe"]), null);
+        Expect(shellText.Contains("started by bash.exe, a shell, not by an MCP client (through env.exe)") && !shellText.Contains(gatedOffer), "launch: a shell's refusal: " + shellText);
+        var free = new DateTime(2026, 12, 4, 21, 5, 0);
+        var openText = StudioLaunch.LimitText(3, free, fileOpen: true, opener: @"C:\Studio");
+        var startText = StudioLaunch.LimitText(3, free, fileOpen: false, opener: null);
+        Expect(openText.StartsWith("Service Studio was launched 3 times on this machine in the last 10 minutes") && openText.Contains("oml starts it again after 21:05")
+            && openText.Contains(@"(C:\Studio)") && openText.Contains("open the file in Service Studio yourself") && !openText.Contains("without counting"), "launch: the limit's text for a file open: " + openText);
+        Expect(startText.Contains("oml starts it again after 21:05") && startText.Contains("Start-menu shortcut") && !startText.Contains("open the file") && !startText.Contains("module name"), "launch: the limit's text for studio start: " + startText);
     }
 }

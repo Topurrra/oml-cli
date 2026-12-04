@@ -171,7 +171,7 @@ foreach ($a in 'oml-data', 'oml-logic', 'oml-ui', 'oml-review') {
   $n = Tokens $ap
   if ($n -gt 350 * 1.15 + 80) { Fail "skill/agents/$a.md is $n tokens (frontmatter included); body budget 350 (+15%)" }
 }
-if ((Tokens (Join-Path $repo 'skill/agents/_worker.md')) -gt 500 * 1.15) { Fail 'skill/agents/_worker.md is over 500 tokens (+15%)' }
+if ((Tokens (Join-Path $repo 'skill/agents/_worker.md')) -gt 530 * 1.15) { Fail 'skill/agents/_worker.md is over 530 tokens (+15%); tests/agents-check.ps1 says why 530' }
 $briefText = Get-Content -Raw (Join-Path $repo 'skill/reference/worker-brief.md')
 foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contains($line)) { Fail "worker-brief.md has no $line line" } }
 

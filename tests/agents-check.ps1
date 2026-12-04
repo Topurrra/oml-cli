@@ -1,5 +1,5 @@
 # oml agents: the specialist agents (skill/agents/*.md) as files for each harness.
-#   1. the sources: ASCII, size budgets (each role body 350 tokens, _worker.md 500, a rendered worker 850; +15%), frontmatter
+#   1. the sources: ASCII, size budgets (each role body 350 tokens, _worker.md 530, a rendered worker 880; +15%), frontmatter
 #      keys, the gate line and the report contract in the writing workers, no write tool in oml-review; the brief story
 #      (filled text, prose fallback, oml find not grep, Scratch wins, one folder, glossary) and each worker's spec keys;
 #   2. oml agents install --agent all in a throwaway project: every file parses (YAML frontmatter; TOML for Codex), has the
@@ -44,7 +44,8 @@ $src = Join-Path $repo 'skill/agents'
 $roles = 'oml-data', 'oml-logic', 'oml-ui', 'oml-review'
 $writers = 'oml-data', 'oml-logic', 'oml-ui'
 $worker = Read-Lf (Join-Path $src '_worker.md')
-Require ((Tokens $worker) -le 500 * 1.15) "_worker.md is $(Tokens $worker) tokens; budget 500 (+15%)"
+# 530 and 880 (from 500 and 850): the 2.4.0 Haiku runs' lines (expected Unused*, no inline batch JSON, find's No match, apply's next steps)
+Require ((Tokens $worker) -le 530 * 1.15) "_worker.md is $(Tokens $worker) tokens; budget 530 (+15%)"
 Require ($worker -notmatch '[^\x00-\x7F]') '_worker.md has a non-ASCII character'
 Require ($worker -match 'Never: install, publish, references, pull, lifetime, server or studio') '_worker.md lacks the gate line'
 Require ($worker -match 'Rules 3, 4, 7, 8' -and $worker -match 'never Name2 \(rule 4\)' -and $worker -match 'an existing name') '_worker.md lacks the rules line or the name-clash stop'
@@ -53,7 +54,15 @@ Require ($worker -match '"status":"done\|blocked\|failed"' -and $worker -match '
 # only on a named gap; oml find, never grep (a module is binary); describe only existing elements; memory recall only for a
 # named store; the brief's Scratch wins; part and tries in one folder; a glossary line; no 3.0.0 in any agent text
 Require ($worker -match 'filled worker-brief text in your task' -and $worker -notmatch 'skill/reference/worker-brief\.md' -and $worker -notmatch 'brief path') '_worker.md does not say the brief is the filled text in the task'
-Require ($worker -match '0\. Prose task: fill those fields' -and $worker -match 'Expected warnings: none' -and $worker -match 'say exactly what in doubts') '_worker.md lacks the prose-task fallback'
+Require ($worker -match '0\. Prose task: fill those fields' -and $worker -notmatch 'Expected warnings: none' -and $worker -match 'name unnamed parameters after the entity, in doubts' -and $worker -match 'say exactly what in doubts') '_worker.md lacks the prose-task fallback'
+# the second Haiku run: Unused* on the lane's own new elements is expected (a prose task once treated it as unexpected), a warning
+# elsewhere is reported, never fixed; the Never line keeps elements outside the list; batch steps go in a file (inline JSON fails);
+# find's No match hint means free; public only if the brief says so; apply's next steps go to notDone; the conductor copies
+Require ($worker -match 'expected newWarnings: the brief''s, and Unused\* on your new elements' -and $worker -match 'elsewhere: report, never fix') '_worker.md: Unused* on new elements is not expected, or a warning elsewhere is fixed'
+Require ($worker -match 'Never: [^\n]*change elements outside your Elements list') '_worker.md: the Never line lacks elements outside the Elements list'
+Require ($worker -match 'oml batch <steps file>`, no inline JSON' -and $worker -notmatch '\{"steps"') '_worker.md shows inline batch JSON'
+Require ($worker -match 'hint No match: free' -and $worker -match 'default private' -and $worker -match "Apply's next steps go to notDone") '_worker.md: find''s No match, the private default or apply''s next steps'
+Require ($worker -match "the conductor's copy; a prose task copies it in" -and $worker -notmatch 'copy it in if missing') '_worker.md: who copies the module'
 Require ($worker -match 'oml find <Name> <scratch>/<M>\.oml' -and $worker -match 'never grep' -and $worker -notmatch 'grep the module') '_worker.md must check a name with oml find, never grep'
 Require ($worker -match 'describe only existing elements') '_worker.md describes elements that do not exist yet'
 Require ($worker -match '`oml memory recall` only if the brief names a store' -and $worker -notmatch 'if a memory store exists') '_worker.md runs memory recall without a named store'
@@ -87,9 +96,13 @@ foreach ($r in $roles) {
     Require $keysLine "$r.md names no spec keys"
     $sk = @([regex]::Matches($keysLine.Substring($keysLine.IndexOf('Spec keys:')), '`([A-Za-z]+)`') | ForEach-Object { $_.Groups[1].Value })
     foreach ($k in @{ 'oml-data' = @('entities', 'serverActions'); 'oml-logic' = @('serverActions', 'restClients'); 'oml-ui' = @('screens', 'blocks') }[$r]) { Require ($sk -contains $k) "$r.md does not name the spec key $k" }
-    if ($r -eq 'oml-data') { Require ($keysLine -match 'Email' -and $keysLine -match 'default is an expression') 'oml-data.md does not say where type names and defaults are' }
+    if ($r -eq 'oml-data') {
+      Require ($keysLine -match 'Email' -and $keysLine -match 'default is an expression') 'oml-data.md does not say where type names and defaults are'
+      # describe and inspect show no length or default: the query that does (a Haiku run left a default unverified)
+      Require ($body -match 'oml query <try> "Root \{ Entities \{ Name Attributes \{ Name Length IsMandatory DefaultValue \} \} \}"') 'oml-data.md lacks the query for lengths and defaults'
+    }
     foreach ($k in $sk) { $s = Call 'spec', $k; Require ($s.Exit -eq 0 -and $s.Text.Length -ge 20) "$r.md names spec key $k, which oml spec does not know" }
-    Require ((Tokens ($body + "`n`n" + $worker)) -le 850 * 1.15) "$r rendered body is over 850 tokens (+15%)"
+    Require ((Tokens ($body + "`n`n" + $worker)) -le 880 * 1.15) "$r rendered body is over 880 tokens (+15%)"
     foreach ($recipe in [regex]::Matches((($body -split '(?m)^## Recipes')[1] -split '(?m)^## ')[0], '[a-z]+(?:-[a-z]+)+')) {
       if ($recipe.Value -in 'form-with-validation' -or (Test-Path (Join-Path $repo "skill/recipes/$($recipe.Value).jsonc"))) { continue }
       Fail "$r.md names recipe $($recipe.Value), which does not exist"
@@ -150,8 +163,8 @@ foreach ($h in $allAgents.Keys) {
     } else {
       Require ($mk.Rest -match 'Never: install, publish, references, pull, lifetime, server or studio commands') "$h/$role lacks the worker block"
     }
-    # the rendered body is within the 850-token budget for a worker
-    if ($role -in $writers) { Require ((Tokens (($mk.Rest -split '(?m)^## Scope', 2)[1])) -le 850 * 1.15) "$h/$role rendered body is over 850 tokens" }
+    # the rendered body is within the 880-token budget for a worker
+    if ($role -in $writers) { Require ((Tokens (($mk.Rest -split '(?m)^## Scope', 2)[1])) -le 880 * 1.15) "$h/$role rendered body is over 880 tokens" }
     # golden: the file without its marker line
     $goldFile = Join-Path $golden "$h--$role$($spec.Ext)"
     Require (Test-Path $goldFile) "no golden file $goldFile"
