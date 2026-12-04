@@ -1,6 +1,6 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD f35a3bf (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD b3ab556 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
 Port guide: ForOmlCli\search\PORTING.md.
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
@@ -22,3 +22,9 @@ What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
 - Kept in oml: `SearchVocabulary.Merges` (`oml doc --search-stems`): the stemmer's merges across a whole corpus are not part of the analyzed query.
 
 Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search is on only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`).
+
+Since f35a3bf (items 39 and 43, e2bc79d and 6a59c70, docs b3ab556): IncrementalSearchStore.BulkUpsert writes one segment and a size-tiered
+merge keeps at most MaxSegmentsBeforeMerge (4) segments; the top-10 no longer drifts between a grown and a rebuilt index (heap ties break by
+document id, the proximity boost looks at the top N). oml does not use IncrementalSearchStore (its indexes are one OML2 segment built by
+SegmentSearchIndex.Build or ParallelSegmentBuilder.BuildToFile: the library file is one segment by construction), so only the ranking part
+reaches oml: on tests/search-bench.json 7 of 385 queries move rank or weak flag (ranks 4 to 10, one weak flag).

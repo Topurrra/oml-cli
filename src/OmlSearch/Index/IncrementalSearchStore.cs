@@ -49,6 +49,9 @@ public sealed class IncrementalSearchStore : ISearchEngine
     /// <summary>Number of buffered documents that triggers an automatic segment flush.</summary>
     public int AutoFlushThreshold { get; set; } = 256;
 
+    /// <summary>Maximum number of segments before triggering a size-tiered suffix merge (&lt;= 0 disables auto-merge).</summary>
+    public int MaxSegmentsBeforeMerge { get; set; } = 4;
+
     public int Count
     {
         get
@@ -244,6 +247,32 @@ public sealed class IncrementalSearchStore : ISearchEngine
         }
     }
 
+    /// <summary>
+    /// Buffers all supplied documents and flushes them as a single consolidated segment instead of
+    /// emitting multiple intermediate <see cref="AutoFlushThreshold"/> segments.
+    /// </summary>
+    public void BulkUpsert(IReadOnlyList<SearchDocument> docs)
+    {
+        ArgumentNullException.ThrowIfNull(docs);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (docs.Count == 0) return;
+
+        _lock.EnterWriteLock();
+        try
+        {
+            foreach (var doc in docs)
+            {
+                UpsertCore(doc);
+            }
+
+            FlushCore();
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+    }
+
     private void UpsertCore(SearchDocument doc)
     {
         if (_docSegment.TryGetValue(doc.Id, out var segId))
@@ -359,7 +388,87 @@ public sealed class IncrementalSearchStore : ISearchEngine
         _buffer.Clear();
         InvalidateBufferIndex();
         _generation++;
+
+        if (MaxSegmentsBeforeMerge > 0 && _segments.Count > MaxSegmentsBeforeMerge)
+        {
+            MergeSuffixSegmentsLocked();
+            return;
+        }
+
         CommitManifest();
+    }
+
+    private void MergeSuffixSegmentsLocked()
+    {
+        // Choose a contiguous suffix [splitIdx .. Count - 1] that reduces count <= MaxSegmentsBeforeMerge
+        // while also absorbing comparably small adjacent tiers without touching huge base segments unnecessarily.
+        var minMergedCount = _segments.Count - MaxSegmentsBeforeMerge + 1;
+        var splitIdx = Math.Max(0, _segments.Count - Math.Max(2, minMergedCount));
+
+        long mergedDocs = 0;
+        for (var i = splitIdx; i < _segments.Count; i++) mergedDocs += _segments[i].DocCount;
+
+        var smallCeiling = Math.Max(AutoFlushThreshold * 2L, mergedDocs * 2L);
+        while (splitIdx > 0 && _segments[splitIdx - 1].DocCount <= smallCeiling)
+        {
+            splitIdx--;
+            mergedDocs += _segments[splitIdx].DocCount;
+            smallCeiling = Math.Max(smallCeiling, mergedDocs);
+        }
+
+        var toMerge = _segments.GetRange(splitIdx, _segments.Count - splitIdx);
+        var byId = new Dictionary<string, SearchDocument>(StringComparer.Ordinal);
+        foreach (var seg in toMerge)
+        {
+            for (var d = 0; d < seg.Index.Count; d++)
+            {
+                var id = seg.Index.GetDocumentId(d);
+                if (_tombstones.TryGetValue(id, out var t) && t >= seg.Id)
+                {
+                    continue;
+                }
+
+                byId[id] = seg.Index.GetDocument(d);
+            }
+        }
+
+        var mergedList = byId.Values.OrderBy(static d => d.Id, StringComparer.Ordinal).ToList();
+        if (_options.GlossaryDocs && _options.DomainPack.Concepts.Count > 0)
+        {
+            var glossaryIds = _options.DomainPack.BuildGlossaryDocuments(byId)
+                .Select(static g => g.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            if (glossaryIds.Count > 0)
+            {
+                mergedList = mergedList.Where(d => !glossaryIds.Contains(d.Id)).ToList();
+            }
+        }
+
+        _segments.RemoveRange(splitIdx, toMerge.Count);
+
+        if (mergedList.Count > 0)
+        {
+            var mergedEntry = BuildAndOpenSegment(mergedList);
+            _segments.Add(mergedEntry);
+            for (var d = 0; d < mergedEntry.Index.Count; d++)
+            {
+                _docSegment[mergedEntry.Index.GetDocumentId(d)] = mergedEntry.Id;
+            }
+        }
+
+        if (_segments.Count <= 1 && splitIdx == 0)
+        {
+            // All prior segments were collapsed into at most one live segment; old tombstones no longer apply.
+            _tombstones.Clear();
+        }
+
+        CommitManifest();
+
+        foreach (var s in toMerge)
+        {
+            s.Index.Dispose();
+            TryDeleteFile(Path.Combine(_directory, s.FileName));
+        }
     }
 
     public void Compact()
@@ -475,7 +584,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
             var segments = _segments.ToArray();
             var tombstones = _tombstones;
             var bufferIndex = EnsureBufferIndex();
-            var perSegTop = Math.Max(top * 2, 16);
+            var perSegTop = Math.Max(top * 4, 32);
 
             var sourceCount = segments.Length + (bufferIndex is not null ? 1 : 0);
             GlobalSearchStats? globalStats = null;
@@ -484,7 +593,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 globalStats = BuildGlobalStats(segments, bufferIndex, query);
             }
 
-            var segmentHits = new List<SearchHit>[segments.Length];
+            var segmentHits = new List<(SearchHit Hit, double RawScore)>[segments.Length];
             if (segments.Length >= 2)
             {
                 Parallel.For(0, segments.Length, i =>
@@ -500,7 +609,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 }
             }
 
-            var all = new List<SearchHit>();
+            var all = new List<(SearchHit Hit, double RawScore)>();
             foreach (var hits in segmentHits)
             {
                 all.AddRange(hits);
@@ -508,21 +617,22 @@ public sealed class IncrementalSearchStore : ISearchEngine
 
             if (bufferIndex is not null)
             {
-                all.AddRange(bufferIndex.SearchWithGlobalStats(query, perSegTop, filter, globalStats).Hits);
+                bufferIndex.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var bufRaw);
+                all.AddRange(bufRaw);
             }
 
             all.Sort(static (a, b) =>
             {
-                var cmp = b.Tier.CompareTo(a.Tier);
+                var cmp = b.Hit.Tier.CompareTo(a.Hit.Tier);
                 if (cmp != 0) return cmp;
-                cmp = b.Score.CompareTo(a.Score);
-                return cmp != 0 ? cmp : string.CompareOrdinal(a.Document.Id, b.Document.Id);
+                cmp = b.RawScore.CompareTo(a.RawScore);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Hit.Document.Id, b.Hit.Document.Id);
             });
 
             var rerankCap = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
             var shown = new List<SearchHit>(rerankCap);
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var hit in all)
+            foreach (var (hit, _) in all)
             {
                 if (!seenIds.Add(hit.Document.Id))
                 {
@@ -694,7 +804,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
         return new AnalyzedQuery(query, parsed.PositiveText, rawTerms, stems, mergedWeights, mergedConcepts);
     }
 
-    private List<SearchHit> SearchSegment(
+    private List<(SearchHit Hit, double RawScore)> SearchSegment(
         SegmentEntry seg,
         string query,
         int perSegTop,
@@ -725,7 +835,8 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 (filter is null || filter(doc));
         }
 
-        return seg.Index.SearchWithGlobalStats(query, perSegTop, segFilter, globalStats).Hits.ToList();
+        seg.Index.SearchWithGlobalStatsRaw(query, perSegTop, segFilter, globalStats, out var rawHits);
+        return rawHits;
     }
 
     private static bool IsDuplicate(List<SearchHit> shown, SearchDocument cand)

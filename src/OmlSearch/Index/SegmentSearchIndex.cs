@@ -185,13 +185,30 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
-        SearchWithGlobalStats(query, top, filter, globalStats: null);
+        SearchWithGlobalStatsCore(query, top, filter, globalStats: null, out _);
 
-    internal SearchResult SearchWithGlobalStats(string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats)
+    internal SearchResult SearchWithGlobalStats(string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats) =>
+        SearchWithGlobalStatsCore(query, top, filter, globalStats, out _);
+
+    internal SearchResult SearchWithGlobalStatsRaw(
+        string query,
+        int top,
+        Func<SearchDocument, bool>? filter,
+        GlobalSearchStats? globalStats,
+        out List<(SearchHit Hit, double RawScore)> rawScoredHits) =>
+        SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits);
+
+    private SearchResult SearchWithGlobalStatsCore(
+        string query,
+        int top,
+        Func<SearchDocument, bool>? filter,
+        GlobalSearchStats? globalStats,
+        out List<(SearchHit Hit, double RawScore)> rawScoredHits)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var sw = Stopwatch.StartNew();
         top = Math.Max(1, top);
+        rawScoredHits = [];
 
         if (_header.DocCount == 0 || string.IsNullOrWhiteSpace(query))
         {
@@ -207,7 +224,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
 
         if (_options.Substring)
         {
-            return SearchSubstring(span, parsed, query, top, filter, sw);
+            var subRes = SearchSubstring(span, parsed, query, top, filter, sw);
+            rawScoredHits = subRes.Hits.Select(static h => (h, h.Score)).ToList();
+            return subRes;
         }
 
         var (own, weights, positivePrimaryTerms, conceptAdditions) = ExpandQuery(span, parsed, globalStats);
@@ -347,7 +366,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
             (candidateDocs.Count > 1 || (globalStats is not null && candidateDocs.Count > 0)) &&
             positivePrimaryTerms.Count >= 2)
         {
-            ApplyProximityBoost(span, candidateDocs, positivePrimaryTerms);
+            ApplyProximityBoost(span, candidateDocs, positivePrimaryTerms, top);
         }
 
         // 4. Sort lexical candidates cleanly (Tier DESC, Score DESC, DocId ASC)
@@ -512,12 +531,15 @@ public sealed class SegmentSearchIndex : ISearchEngine
 
         var matchedTerms = weights.Keys.ToHashSet(StringComparer.Ordinal);
         var hits = new List<SearchHit>(shown.Count);
+        rawScoredHits = new List<(SearchHit Hit, double RawScore)>(shown.Count);
         foreach (var (doc, _, score, tier) in shown)
         {
             var sourceText = doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys;
             var snippet = PassageSnippet.Extract(sourceText, matchedTerms, _options.Normalize);
             var mf = MatchedFieldsForDoc(doc, matchedTerms);
-            hits.Add(new SearchHit(doc, Math.Round(score, 2), snippet, mf, tier));
+            var hit = new SearchHit(doc, Math.Round(score, 2), snippet, mf, tier);
+            hits.Add(hit);
+            rawScoredHits.Add((hit, score));
         }
 
         bool weak;
@@ -560,6 +582,16 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return false;
     }
 
+    private readonly record struct MinHeapKey(double Score, int DocId) : IComparable<MinHeapKey>
+    {
+        public int CompareTo(MinHeapKey other)
+        {
+            var cmp = Score.CompareTo(other.Score);
+            // Larger DocId compares smaller so it sits at the min-heap root and is evicted first on score ties.
+            return cmp != 0 ? cmp : other.DocId.CompareTo(DocId);
+        }
+    }
+
     private void RunDaatWand(
         ReadOnlySpan<byte> span,
         TermCursor[] cursors,
@@ -577,9 +609,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
         List<CandidateDoc> results)
     {
         var active = cursors.Length;
-        // Min-heap storing (Score, DocId) for top candidateLimit non-exact documents
-        var heap = new PriorityQueue<CandidateDoc, double>(candidateLimit + 1);
+        // Min-heap storing top candidateLimit non-exact documents with deterministic DocId tie-breaking
+        var heap = new PriorityQueue<CandidateDoc, MinHeapKey>(candidateLimit + 1);
         var threshold = 0.0;
+        var thresholdKey = default(MinHeapKey);
 
         // Also guarantee every doc when positive phrase or filter is narrow & canUseWand is false
         while (active > 0)
@@ -709,18 +742,25 @@ public sealed class SegmentSearchIndex : ISearchEngine
                             }
                             else if (heap.Count < candidateLimit)
                             {
-                                heap.Enqueue(new CandidateDoc(pivotDoc, 0, score), score);
-                                if (heap.Count == candidateLimit && heap.TryPeek(out var minItem, out _))
+                                var key = new MinHeapKey(score, pivotDoc);
+                                heap.Enqueue(new CandidateDoc(pivotDoc, 0, score), key);
+                                if (heap.Count == candidateLimit && heap.TryPeek(out _, out var minKey))
                                 {
-                                    threshold = minItem.Score;
+                                    threshold = minKey.Score;
+                                    thresholdKey = minKey;
                                 }
                             }
-                            else if (score > threshold)
+                            else
                             {
-                                heap.EnqueueDequeue(new CandidateDoc(pivotDoc, 0, score), score);
-                                if (heap.TryPeek(out var minItem, out _))
+                                var key = new MinHeapKey(score, pivotDoc);
+                                if (key.CompareTo(thresholdKey) > 0)
                                 {
-                                    threshold = minItem.Score;
+                                    heap.EnqueueDequeue(new CandidateDoc(pivotDoc, 0, score), key);
+                                    if (heap.TryPeek(out _, out var minKey))
+                                    {
+                                        threshold = minKey.Score;
+                                        thresholdKey = minKey;
+                                    }
                                 }
                             }
                         }
@@ -1229,7 +1269,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return false;
     }
 
-    private void ApplyProximityBoost(ReadOnlySpan<byte> span, List<CandidateDoc> candidates, List<string> primaryTerms)
+    private void ApplyProximityBoost(ReadOnlySpan<byte> span, List<CandidateDoc> candidates, List<string> primaryTerms, int top)
     {
         if (primaryTerms.Count < 2 || candidates.Count == 0) return;
 
@@ -1255,7 +1295,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
             return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
         });
 
-        var limit = Math.Min(40, candidates.Count);
+        var limit = Math.Min(Math.Max(128, top * 8), candidates.Count);
         var cursors = new TermCursor[tidList.Count];
         for (var i = 0; i < tidList.Count; i++)
         {
@@ -1264,7 +1304,13 @@ public sealed class SegmentSearchIndex : ISearchEngine
 
         try
         {
-            for (var ci = 0; ci < limit; ci++)
+            // Visit the top `limit` candidates in strictly ascending DocId order so each TermCursor
+            // makes a single monotonic forward pass without needing resets or skipping resets on continue.
+            var evalOrder = new int[limit];
+            for (var i = 0; i < limit; i++) evalOrder[i] = i;
+            Array.Sort(evalOrder, (a, b) => candidates[a].DocId.CompareTo(candidates[b].DocId));
+
+            foreach (var ci in evalOrder)
             {
                 var docId = candidates[ci].DocId;
                 var termPos = new List<int[]>(tidList.Count);
@@ -1303,13 +1349,6 @@ public sealed class SegmentSearchIndex : ISearchEngine
                     var bonus = _options.ProximityWeight * (closePairs / totalPairs);
                     var old = candidates[ci];
                     candidates[ci] = new CandidateDoc(old.DocId, old.Tier, old.Score + bonus);
-                }
-
-                // Wait: candidates aren't guaranteed sorted by DocId ASC when tier/score sorting happened!
-                // Reset cursors if next docId goes backward
-                if (ci + 1 < limit && candidates[ci + 1].DocId < docId)
-                {
-                    foreach (var c in cursors) c.Reset();
                 }
             }
         }

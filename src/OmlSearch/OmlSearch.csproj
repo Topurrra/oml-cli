@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The user's search engine (ForOmlCli\search, HEAD f35a3bf), vendored unchanged apart from this project file: net10.0 only
+  <!-- The user's search engine (ForOmlCli\search, HEAD b3ab556), vendored unchanged apart from this project file: net10.0 only
        (oml's target), the shared properties inlined (the source tree's Directory.Build.props is not copied), no test projects. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
