@@ -11,10 +11,25 @@ public static class Text
     /// CRLF pair is one break. ZWNJ and ZWJ are preserved.
     public static string CleanText(string text)
     {
-        var sb = new StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
+        ReadOnlySpan<char> span = text.AsSpan();
+        int firstDirty = -1;
+        for (int i = 0; i < span.Length; i++)
         {
-            char c = text[i];
+            char c = span[i];
+            if ((uint)(c - ' ') < 95u || c == '\t') continue;
+            if (c is '\u00a0' or '\u00ad' or '\u200b' or '\ufeff' or '\r' or '\n' || char.IsControl(c))
+            {
+                firstDirty = i;
+                break;
+            }
+        }
+        if (firstDirty < 0) return text;
+
+        var sb = new StringBuilder(span.Length);
+        sb.Append(span[..firstDirty]);
+        for (int i = firstDirty; i < span.Length; i++)
+        {
+            char c = span[i];
             switch (c)
             {
                 case '\u00a0': sb.Append(' '); break;
@@ -23,7 +38,7 @@ public static class Text
                 case '\ufeff': break;
                 case '\t': sb.Append('\t'); break;
                 case '\r':
-                    if (i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    if (i + 1 < span.Length && span[i + 1] == '\n') i++;
                     sb.Append(' ');
                     break;
                 case '\n': sb.Append(' '); break;
@@ -38,9 +53,27 @@ public static class Text
     /// Collapse whitespace runs to single spaces.
     public static string CollapseWs(string text)
     {
-        var sb = new StringBuilder(text.Length);
+        ReadOnlySpan<char> span = text.AsSpan();
+        bool clean = true;
         bool prevSpace = false;
-        foreach (char c in text)
+        for (int i = 0; i < span.Length; i++)
+        {
+            char c = span[i];
+            if (char.IsWhiteSpace(c))
+            {
+                if (c != ' ' || prevSpace) { clean = false; break; }
+                prevSpace = true;
+            }
+            else
+            {
+                prevSpace = false;
+            }
+        }
+        if (clean) return text;
+
+        var sb = new StringBuilder(span.Length);
+        prevSpace = false;
+        foreach (char c in span)
         {
             if (char.IsWhiteSpace(c))
             {
@@ -110,9 +143,17 @@ internal static class Str
 
     public static string ToLowerAscii(this string s)
     {
-        var chars = s.ToCharArray();
-        for (int i = 0; i < chars.Length; i++) chars[i] = ToLowerAscii(chars[i]);
-        return new string(chars);
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (s[i] is >= 'A' and <= 'Z')
+            {
+                return string.Create(s.Length, s, static (dst, src) =>
+                {
+                    for (int j = 0; j < src.Length; j++) dst[j] = ToLowerAscii(src[j]);
+                });
+            }
+        }
+        return s;
     }
 
     /// Combining-mark blocks is_alphanumeric misses (viramas, cantillation/stress).

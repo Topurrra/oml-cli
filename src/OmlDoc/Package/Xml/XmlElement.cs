@@ -35,22 +35,34 @@ public sealed class XmlElement : XmlNode
 
     public string? AttrQualified(string ns, string local)
     {
-        foreach (var a in Attrs)
+        var attrs = Attrs;
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            var a = attrs[i];
             if (a.Local == local && a.Ns == ns) return a.Value;
+        }
         return null;
     }
 
     public string? AttrUnqualified(string local)
     {
-        foreach (var a in Attrs)
+        var attrs = Attrs;
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            var a = attrs[i];
             if (a.Local == local && a.Ns is null) return a.Value;
+        }
         return null;
     }
 
     public string? AttrAny(string local)
     {
-        foreach (var a in Attrs)
+        var attrs = Attrs;
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            var a = attrs[i];
             if (a.Local == local) return a.Value;
+        }
         return null;
     }
 
@@ -62,8 +74,11 @@ public sealed class XmlElement : XmlNode
 
     public XmlElement? Find(string ns, string local)
     {
-        foreach (var e in ChildElems())
-            if (e.Is(ns, local)) return e;
+        var children = Children;
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i] is XmlElement e && e.Local == local && e.Ns == ns) return e;
+        }
         return null;
     }
 
@@ -115,9 +130,42 @@ public sealed class XmlElement : XmlNode
     /// Concatenated text of all descendant text nodes.
     public string Text()
     {
+        var children = Children;
+        if (children.Count == 0) return "";
+        if (children.Count == 1)
+        {
+            if (children[0] is XmlText singleText) return singleText.Value;
+            if (children[0] is XmlElement singleElem) return singleElem.Text();
+            return "";
+        }
+
+        bool allText = true;
+        int totalLen = 0;
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i] is XmlText xt) totalLen += xt.Value.Length;
+            else { allText = false; break; }
+        }
+        if (allText)
+        {
+            var sbFlat = new StringBuilder(totalLen);
+            for (int i = 0; i < children.Count; i++) sbFlat.Append(((XmlText)children[i]).Value);
+            return sbFlat.ToString();
+        }
+
         var sb = new StringBuilder();
-        foreach (var n in DescendantNodes())
-            if (n is XmlText t) sb.Append(t.Value);
+        var stack = new Stack<XmlNode>();
+        for (int i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            if (node is XmlText t) sb.Append(t.Value);
+            else if (node is XmlElement e)
+            {
+                var ec = e.Children;
+                for (int i = ec.Count - 1; i >= 0; i--) stack.Push(ec[i]);
+            }
+        }
         return sb.ToString();
     }
 }

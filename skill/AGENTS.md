@@ -46,7 +46,7 @@ Modules are `.oml` files. An `.oap` is an application package that holds several
 - See a whole project in one call: `oml map brief` (entry points, screens and their actions, who writes and reads each entity, names in several modules, the commands to run next).
 
 - Beautify flows: `oml tidy <module.oml> <new-staged.oml> [--flows A*,B]`. It redraws whole flows in the developers' style. Show the review, then install.
-- Read a requirement document (.docx, .doc, .xlsx, .xls, .odt, .rtf, .epub, .csv, .pptx; not PDF or .ppt): `oml doc read <file>`. Add `--out <file.md>` for long ones.
+- Read a requirement document (.docx, .doc, .xlsx, .xls, .odt, .rtf, .epub, .csv, .pptx, .ppt, .pdf with text, .html, .eml, .msg, .txt): `oml doc read <file>`. Add `--out <file.md>` for long ones.
 - Search a folder of documents: `oml doc --search "<words>" --in <folder>`.
 
 ## Output

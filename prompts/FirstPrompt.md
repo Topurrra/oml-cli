@@ -48,7 +48,7 @@ Steps:
    modules: `oml.write("architecture", "--in", "modules", "--json", "architecture.json", "--force")` (it writes architecture.json and
    architecture.html, so not `oml.read`), then read only `findings` from architecture.json.
 5. Read the requirements, if the project has them: look for documents outside modules/ (.docx, .doc, .xlsx, .xls,
-   .odt, .rtf, .epub, .csv, .pptx; PDF and .ppt cannot be read). `oml doc read <file>` gives one as Markdown, whole
+   .odt, .rtf, .epub, .csv, .pptx, .ppt, .pdf with text, .html, .eml, .msg, .txt). `oml doc read <file>` gives one as Markdown, whole
    (`--out <file.md>` also writes it to a file); `oml doc --search "<words>" --in <folder>` finds where a topic is.
    Note which document describes which module or flow.
 6. Find risks, high severity only, in `.oml/code/risks.py`:

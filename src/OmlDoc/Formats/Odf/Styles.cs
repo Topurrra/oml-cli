@@ -118,6 +118,40 @@ internal sealed class OdfStyles
         return null;
     }
 
+    public bool IsTableHidden(string? styleName)
+    {
+        if (string.IsNullOrEmpty(styleName)) return false;
+        string? cursor = Key("table", styleName);
+        var visited = new HashSet<string>();
+        while (cursor is not null && visited.Add(cursor) && _raw.TryGetValue(cursor, out var entry))
+        {
+            if (entry.Def.Find(Ns.Style, "table-properties") is { } tp &&
+                tp.Attr(Ns.Table, "display") is { } disp)
+            {
+                return disp == "false";
+            }
+            cursor = entry.Parent;
+        }
+        return false;
+    }
+
+    public bool IsPageHidden(string? styleName)
+    {
+        if (string.IsNullOrEmpty(styleName)) return false;
+        string? cursor = Key("drawing-page", styleName);
+        var visited = new HashSet<string>();
+        while (cursor is not null && visited.Add(cursor) && _raw.TryGetValue(cursor, out var entry))
+        {
+            if (entry.Def.Find(Ns.Style, "drawing-page-properties") is { } dp &&
+                dp.Attr(Ns.Presentation, "visibility") is { } vis)
+            {
+                return vis == "hidden";
+            }
+            cursor = entry.Parent;
+        }
+        return false;
+    }
+
     public ListLevel Level(string styleName, int depth) =>
         _listStyles.TryGetValue(styleName, out var levels) && depth < levels.Length
             ? levels[depth]

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace OmlDoc.Shared;
@@ -7,19 +8,30 @@ namespace OmlDoc.Shared;
 /// CODEPAGE record all resolve through here.
 internal static class CodePages
 {
-    private static readonly Dictionary<int, Encoding> Cache = [];
+    private static readonly ConcurrentDictionary<int, Encoding> Cache = new();
+    private static readonly Lock RegisterLock = new();
+    private static volatile bool _registered;
+    private static Encoding? _win1252;
 
-    static CodePages()
+    public static void EnsureRegistered()
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        foreach (int cp in new[] { 874, 932, 936, 949, 950, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258 })
-            Cache[cp] = Encoding.GetEncoding(cp, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("�"));
+        if (_registered) return;
+        lock (RegisterLock)
+        {
+            if (_registered) return;
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            _registered = true;
+        }
     }
 
+    public static Encoding Win1252 => _win1252 ??= Get(1252);
+
     public static Encoding Get(int codepage) =>
-        Cache.TryGetValue(codepage, out var enc)
-            ? enc
-            : Encoding.GetEncoding(codepage, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("�"));
+        Cache.GetOrAdd(codepage, static cp =>
+        {
+            EnsureRegistered();
+            return Encoding.GetEncoding(cp, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("\uFFFD"));
+        });
 
     /// The code pages a legacy document may name; anything else is 1252.
     public static Encoding CodepageEncoding(int cp) => cp switch

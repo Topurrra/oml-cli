@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using OmlDoc.Package.Xml;
 
@@ -77,7 +78,7 @@ public sealed class Package : IDisposable
         {
             stream = entry.Open();
         }
-        catch (Exception e) when (e is InvalidDataException or IOException)
+        catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException)
         {
             throw ConvertException.MalformedPart(name, $"unreadable archive entry: {e.Message}");
         }
@@ -86,7 +87,7 @@ public sealed class Package : IDisposable
         ulong read;
         try
         {
-            (bytes, read) = ReadCapped(stream, cap + 1);
+            (bytes, read) = ReadCapped(stream, cap + 1, declared);
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
@@ -109,20 +110,35 @@ public sealed class Package : IDisposable
         return bytes;
     }
 
-    private static (byte[] Bytes, ulong Read) ReadCapped(Stream stream, ulong capPlusOne)
+    internal void ReleasePart(string name) => _cache.Remove(name.TrimStart('/'));
+
+    private static (byte[] Bytes, ulong Read) ReadCapped(Stream stream, ulong capPlusOne, ulong declared)
     {
-        var output = new MemoryStream();
-        var buffer = new byte[81920];
+        int initCap = (int)Math.Min(declared, Math.Min(capPlusOne, 16UL * 1024 * 1024));
+        var output = new MemoryStream(initCap);
+        int bufSize = (int)Math.Clamp(declared > 0 ? declared : 4096, 4096, 65536);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufSize);
         ulong read = 0;
-        while (read < capPlusOne)
+        try
         {
-            int want = (int)Math.Min((ulong)buffer.Length, capPlusOne - read);
-            int n = stream.Read(buffer, 0, want);
-            if (n == 0) break;
-            output.Write(buffer, 0, n);
-            read += (ulong)n;
+            while (read < capPlusOne)
+            {
+                int want = (int)Math.Min((ulong)bufSize, capPlusOne - read);
+                int n = stream.Read(buffer, 0, want);
+                if (n == 0) break;
+                output.Write(buffer, 0, n);
+                read += (ulong)n;
+            }
         }
-        return (output.ToArray(), read);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        byte[] result = output.TryGetBuffer(out var seg) && seg.Offset == 0 && seg.Count == seg.Array!.Length
+            ? seg.Array
+            : output.ToArray();
+        return (result, read);
     }
 
     public bool HasPart(string name) => _entries.ContainsKey(name.TrimStart('/'));

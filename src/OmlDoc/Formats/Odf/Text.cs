@@ -87,6 +87,9 @@ internal static class OdfText
                 case "illustration-index":
                     blocks.AddRange(ParseContainer(elem, ctx));
                     return;
+                case "tracked-changes":
+                    CountDeletions(elem, ctx);
+                    return;
                 default:
                     return;
             }
@@ -340,9 +343,19 @@ internal static class OdfText
                     }
                     case "annotation":
                     case "tracked-changes":
+                        if (child.Local == "tracked-changes") CountDeletions(child, ctx);
+                        continue;
                     case "soft-page-break":
                         continue;
                 }
+            }
+            if (child.Is(Ns.Office, "annotation"))
+            {
+                if (ctx.Options.IncludeComments && TryReadAnnotation(child, ctx) is { } noteId)
+                {
+                    output.Add(new Inline.NoteRef(noteId));
+                }
+                continue;
             }
             if (child.Is(Ns.Draw, "frame"))
             {
@@ -455,6 +468,53 @@ internal static class OdfText
             : new LinkTarget.Relative(href);
     }
 
+    internal static void CountDeletions(XmlElement trackedChanges, OdfCtx ctx)
+    {
+        foreach (var child in trackedChanges.ChildElems())
+        {
+            if (child.Is(Ns.Text, "changed-region"))
+            {
+                if (child.Find(Ns.Text, "deletion") is not null) ctx.DeletedChangesCount++;
+            }
+            else if (child.Is(Ns.Text, "deletion"))
+            {
+                ctx.DeletedChangesCount++;
+            }
+        }
+    }
+
+    internal static string? TryReadAnnotation(XmlElement annotation, OdfCtx ctx)
+    {
+        string author = "";
+        var bodyElems = new List<XmlElement>();
+        foreach (var child in annotation.ChildElems())
+        {
+            if (child.Local == "creator" && (child.Ns == Metadata.Dc || child.Ns == Metadata.OdfMeta))
+            {
+                string a = Text.CleanText(child.Text()).Trim();
+                if (a.Length > 0) author = a;
+            }
+            else if (child.Is(Ns.Text, "p") || child.Is(Ns.Text, "list"))
+            {
+                bodyElems.Add(child);
+            }
+        }
+        var blocks = new List<Block>();
+        var run = new StyledRun();
+        foreach (var be in bodyElems) ParseBlockElem(be, ctx, blocks, run);
+        run.Flush(blocks);
+        if (blocks.Count == 0) return null;
+        if (author.Length > 0 && blocks[0] is Block.Paragraph p)
+        {
+            var prefixed = new List<Inline>(p.Inlines.Count + 1) { Inline.Plain($"{author}: ") };
+            prefixed.AddRange(p.Inlines);
+            blocks[0] = new Block.Paragraph(prefixed);
+        }
+        string id = $"comment:odf:{ctx.Notes.Count}";
+        ctx.Notes.Add(new Note { Id = id, Kind = NoteKind.Comment, Blocks = blocks });
+        return id;
+    }
+
     private static byte? ParseU8(string? v) =>
         v is { } s && byte.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out byte n)
             ? n
@@ -466,12 +526,15 @@ internal static class OdfText
             : null;
 }
 
-internal sealed class OdfCtx(OdfStyles styles, Package pkg, AssetSink assets)
+internal sealed class OdfCtx(OdfStyles styles, Package pkg, AssetSink assets, ConvertOptions? options = null)
 {
     public OdfStyles Styles { get; } = styles;
     public Package Pkg { get; } = pkg;
     public AssetSink Assets { get; } = assets;
+    public ConvertOptions Options { get; } = options ?? ConvertOptions.Default;
     public List<Note> Notes { get; } = [];
+    public List<string> Notices { get; } = [];
+    public int DeletedChangesCount { get; set; }
 
     /// Continuation counters per (list style, depth): the next number a
     /// `text:continue-numbering` list resumes at.

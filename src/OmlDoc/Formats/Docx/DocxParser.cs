@@ -13,20 +13,36 @@ using Package = OmlDoc.Package.Package;
 /// spec-order property resolution -> document model.
 internal static class DocxParser
 {
-    public static Document Parse(byte[] bytes)
+    private const string CommentsRel =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+    private const string HeaderRel =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+    private const string FooterRel =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
+    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
         Package pkg;
-        try
+        if (existingZip is not null)
         {
-            pkg = Package.Open(bytes);
+            pkg = existingZip;
         }
-        catch (ConvertException e)
+        else
         {
-            throw Package.ProbeOle(bytes) ?? e;
+            try
+            {
+                pkg = Package.Open(bytes);
+            }
+            catch (ConvertException e)
+            {
+                throw Package.ProbeOle(bytes) ?? e;
+            }
         }
 
         using (pkg)
         {
+            var meta = Metadata.ReadOoxmlCore(pkg);
             // OPC part discovery: the main part comes from the package-level
             // officeDocument relationship; its own parts (styles, numbering,
             // notes) from the main part's typed relationships. Conventional
@@ -54,11 +70,12 @@ internal static class DocxParser
                 ? Numbering.Parse(numberingRoot, styles.DirectNumId)
                 : new Numbering();
 
-            var docTree = pkg.RequiredXmlPart(mainPart);
-            var body = docTree.Find(Ns.W, "document")?.Find(Ns.W, "body")
-                ?? throw ConvertException.MalformedPart(mainPart, "no document body");
+            var mainBytes = pkg.RequiredPart(mainPart);
+            pkg.ReleasePart(mainPart);
 
-            var ctx = new Ctx
+            var commentIds = opts.IncludeComments ? new HashSet<string>(StringComparer.Ordinal) : null;
+            var notes = new List<Note>();
+            var baseCtx = new Ctx
             {
                 Pkg = pkg,
                 Rels = docRels,
@@ -67,13 +84,44 @@ internal static class DocxParser
                 Numbering = numbering,
                 Counters = new Counters(),
                 Assets = new AssetSink(),
+                Options = opts,
+                CommentIds = commentIds,
             };
-            var blocks = Content.ParseBlocks(body, ctx);
+
+            if (opts.IncludeComments &&
+                docRels.FirstOfType(CommentsRel) is { } cmRel &&
+                TryResolve(mainPart, cmRel.Target) is { } commentsPart &&
+                pkg.OptionalXmlPart(commentsPart)?.Find(Ns.W, "comments") is { } commentsRoot)
+            {
+                var cmRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(commentsPart));
+                var cmCtx = baseCtx.ForPart(cmRels, commentsPart);
+                foreach (var cm in commentsRoot.FindAll(Ns.W, "comment"))
+                {
+                    if (cm.Attr(Ns.W, "id") is not { } id) continue;
+                    var cmBlocks = Content.ParseBlocks(cm, cmCtx);
+                    if (cmBlocks.Count == 0) continue;
+                    string author = cm.Attr(Ns.W, "author") is { } rawAuth ? Text.CleanText(rawAuth).Trim() : "";
+                    if (author.Length > 0 && cmBlocks[0] is Block.Paragraph pFirst)
+                    {
+                        var prefixed = new List<Inline>(pFirst.Inlines.Count + 1) { Inline.Plain($"{author}: ") };
+                        prefixed.AddRange(pFirst.Inlines);
+                        cmBlocks[0] = new Block.Paragraph(prefixed);
+                    }
+                    commentIds!.Add(id);
+                    notes.Add(new Note
+                    {
+                        Id = $"comment:{id}",
+                        Kind = NoteKind.Comment,
+                        Blocks = cmBlocks,
+                    });
+                }
+            }
+
+            var blocks = DocxFast.ParseDocumentBody(mainBytes, mainPart, baseCtx);
 
             var footnotesPart = TypedPartPath(docRels, mainPart, RelType.Footnotes, "footnotes.xml");
             var endnotesPart = TypedPartPath(docRels, mainPart, RelType.Endnotes, "endnotes.xml");
 
-            var notes = new List<Note>();
             (string Part, string RootName, string ElemName, string Prefix, NoteKind Kind)[] noteParts =
             [
                 (footnotesPart, "footnotes", "footnote", "fn", NoteKind.Footnote),
@@ -83,7 +131,7 @@ internal static class DocxParser
             {
                 if (pkg.OptionalXmlPart(part)?.Find(Ns.W, rootName) is not { } root) continue;
                 var noteRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(part));
-                var noteCtx = ctx.ForPart(noteRels, part);
+                var noteCtx = baseCtx.ForPart(noteRels, part);
                 foreach (var note in root.FindAll(Ns.W, elemName))
                 {
                     if (note.Attr(Ns.W, "type") is "separator" or "continuationSeparator" or "continuationNotice")
@@ -98,8 +146,48 @@ internal static class DocxParser
                 }
             }
 
-            return new Document { Blocks = blocks, Notes = notes, Assets = ctx.Assets.Assets };
+            List<Block> headersAndFooters = [];
+            if (opts.IncludeHeadersAndFooters)
+            {
+                var hfSections = new List<IReadOnlyList<Block>>();
+                foreach (var (_, r) in docRels.Iter())
+                {
+                    if (r.Mode != TargetMode.Internal) continue;
+                    string? rootLocal = r.RelType == HeaderRel ? "hdr" : r.RelType == FooterRel ? "ftr" : null;
+                    if (rootLocal is null) continue;
+                    if (TryResolve(mainPart, r.Target) is not { } hfPart) continue;
+                    if (pkg.OptionalXmlPart(hfPart)?.Find(Ns.W, rootLocal) is not { } hfRoot) continue;
+                    var hfRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(hfPart));
+                    var hfCtx = baseCtx.ForPart(hfRels, hfPart);
+                    var hfBlocks = Content.ParseBlocks(hfRoot, hfCtx);
+                    if (hfBlocks.Count > 0) hfSections.Add(hfBlocks);
+                }
+                if (hfSections.Count > 0)
+                {
+                    headersAndFooters = HeadersFooters.Deduplicate(hfSections, opts);
+                }
+            }
+
+            var doc = new Document
+            {
+                Metadata = meta,
+                Blocks = blocks,
+                HeadersAndFooters = headersAndFooters,
+                Notes = notes,
+                Assets = baseCtx.Assets.Assets,
+            };
+            if (opts.EmitDeletedChangeNotice && baseCtx.DeletedChangesCount > 0)
+            {
+                doc.Notices.Add($"{baseCtx.DeletedChangesCount} deleted tracked change(s) omitted.");
+            }
+            return doc;
         }
+    }
+
+    private static string? TryResolve(string basePart, string target)
+    {
+        try { return PathResolver.Resolve(basePart, target).Path; }
+        catch (ConvertException) { return null; }
     }
 
     /// Path of a typed related part, resolved against the main part; falls back

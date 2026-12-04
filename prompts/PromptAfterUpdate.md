@@ -24,6 +24,10 @@ oml was updated. Do not change any module in this session.
 
 ## 2.4.0
 
+- Note: oml 2.4.0: `oml doc read` and `doc --search --in` use OmlDoc 3.0.0: also .pdf (text layer; scanned gives code
+  needsOcr), .ppt, .html, .eml, .msg, .tsv, .txt. `--anydoc-compat` gives the 2.2.2 output. Cache is keyed by parser version.
+- Note: oml 2.4.0: the doc output is richer: front matter, comments as notes, headers and footers, `[colspan=N]` markers,
+  and a line for hidden or deleted content left out (`--hidden` includes hidden sheets, rows and slides).
 - Note: oml 2.4.0: `oml afk plan`, `idea`, `verify`, `report` run the end-of-session improvements into .afk/<date>/; the
   afk skill uses them. Install commands are shown in the report, never run.
 - Note: oml 2.4.0: `oml upskill collect` counts costly patterns in what you typed to coding agents on this project, with
@@ -71,7 +75,7 @@ oml was updated. Do not change any module in this session.
   rows below move. New flows and `oml tidy` are drawn whole, the same way every time. A Switch of 3 or more cases is a
   fan in a loop, a comb when each case ends in an End.
 - Note: oml 2.2.2: `oml doc read <file>` turns a requirement document into Markdown (.docx, .doc, .xlsx, .xls, .xlsb,
-  .odt, .ods, .rtf, .epub, .csv, .pptx). PDF and .ppt fail with "unsupported". The text comes back whole; `--out
+  .odt, .ods, .rtf, .epub, .csv, .pptx). The text comes back whole; `--out
   <file.md>` also writes it to a file.
 - Note: oml 2.2.2: `oml doc --search "<words>" --in <folder>` also searches the documents in the folder, not only .md
   files.

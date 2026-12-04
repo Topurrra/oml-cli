@@ -2,10 +2,11 @@
 
 Documents to GitHub-Flavored Markdown for `oml doc read` and `oml doc --search --in`.
 
-- Source: `C:/Users/user/Projects/AI/Agents/omldoc/src/OmlDoc` (the owner's C# / .NET 10 rewrite of Firecrawl's `anydoc`, MIT)
-- Commit: dfc01f6
-- Copied: 2026-11-29 (sources and OmlDoc.csproj only: no bin, obj or tests)
+- Source: `C:/Users/user/Desktop/ForOmlCli/parser/src/OmlDoc` (the owner's C# / .NET parser, OmlDoc 3.0.0: `Converter.ParserVersion = "3.0.0"`; 20 formats; its own corpus derives from Firecrawl's `anydoc`, MIT)
+- Commit: e1b0015
+- Copied: 2026-12-04 (sources and OmlDoc.csproj only: no bin, obj or tests)
+- Packages: OpenMcdf 3.4.0 and System.Text.Encoding.CodePages 11.0.0 (restores offline here; 10.0.0 would work the same on net10.0). oml builds it for net10.0 (the source project multi-targets net11.0 only on a .NET 11 SDK for the OmlDoc project alone; the ProjectReference from oml takes net10.0).
 
-Never edit these files: the renderer, the error messages and the model are parity-locked to anydoc's snapshots in the
-omldoc repository. Update by a fresh copy of `src/OmlDoc` from omldoc, then change the commit and date above. Build
-settings that oml needs go in `src/OmlCli.csproj`, not here.
+Never edit these files. Update by a fresh copy of `src/OmlDoc` from the parser repository, then change the commit and date
+above. Build settings that oml needs go in `src/OmlCli.csproj`, not here. oml's glue is `src/DocRead.cs` (options, cache key
+with `Converter.ParserVersion`).

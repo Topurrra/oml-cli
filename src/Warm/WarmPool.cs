@@ -255,7 +255,7 @@ internal static class WarmPool
         {
             var temp = dir + "-" + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             Directory.CreateDirectory(temp);
-            foreach (var file in Directory.EnumerateFiles(build.BinDir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".json" or ".pdb"))
+            foreach (var file in Directory.EnumerateFiles(build.BinDir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".json" or ".pdb" or ".omlv"))
                 File.Copy(file, Path.Combine(temp, Path.GetFileName(file)));
             File.WriteAllText(Path.Combine(temp, ".complete"), build.BinDir);
             try { Directory.Move(temp, dir); }

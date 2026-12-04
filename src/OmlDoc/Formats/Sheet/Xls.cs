@@ -44,8 +44,9 @@ internal static class Xls
     /// BIFF8 tops out at 256 columns, not the 16384 of the XML containers.
     private const uint MaxCols = 256;
 
-    public static Document Parse(byte[] bytes)
+    public static Document Parse(byte[] bytes, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
         OpenMcdf.RootStorage ole;
         try
         {
@@ -62,28 +63,53 @@ internal static class Xls
             byte[] data = WorkbookStream(ole, bytes);
             ulong records = 0;
             Globals globals = ReadGlobals(data, ref records);
-            List<BoundSheet> visible = globals.Sheets.Where(s => s.Visible).ToList();
-            bool multiSheet = visible.Count > 1;
+            var selected = new List<BoundSheet>(globals.Sheets.Count);
+            var hiddenSheetNames = new List<string>();
+            foreach (BoundSheet s in globals.Sheets)
+            {
+                if (!s.Visible && !opts.IncludeHidden)
+                {
+                    hiddenSheetNames.Add(s.Name);
+                    continue;
+                }
+                selected.Add(s);
+            }
+            bool multiSheet = selected.Count > 1;
             var doc = new Document();
             int failed = 0;
+            int totalHiddenRows = 0;
+            int totalHiddenCols = 0;
             // One budget for the workbook, so sheets cannot multiply the cap.
             ulong slots = 0;
-            foreach (BoundSheet sheet in visible)
+            for (int i = 0; i < selected.Count; i++)
             {
+                BoundSheet sheet = selected[i];
                 if (ReadSheet(data, globals, sheet.Offset, ref records) is not { } content)
                 {
                     Log.Warn($"skipping unreadable sheet {PathResolver.DebugQuote(sheet.Name)}");
                     failed++;
                     continue;
                 }
-                if (Xlsx.BuildTable(content, ref slots) is not { } table) continue;
-                if (multiSheet) doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(sheet.Name)]));
+                if (Xlsx.BuildTable(content, opts, i, doc.Notes, ref slots, out int hr, out int hc) is not { } table)
+                {
+                    totalHiddenRows += hr;
+                    totalHiddenCols += hc;
+                    continue;
+                }
+                totalHiddenRows += hr;
+                totalHiddenCols += hc;
+                if (multiSheet || !sheet.Visible)
+                {
+                    string heading = sheet.Visible ? sheet.Name : $"{sheet.Name} (hidden)";
+                    doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
+                }
                 doc.Blocks.Add(new Block.TableBlock(table));
             }
-            if (visible.Count != 0 && failed == visible.Count)
+            if (selected.Count != 0 && failed == selected.Count)
             {
                 throw ConvertException.Malformed("no sheet in the workbook could be read");
             }
+            doc.Notices.AddRange(Xlsx.BuildHiddenNotices(hiddenSheetNames, totalHiddenRows, totalHiddenCols, opts));
             return doc;
         }
     }

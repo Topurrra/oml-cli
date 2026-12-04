@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlSearch.Adapters.OutSystems;
+using OmlSearch.Index;
+using OmlSearch.Models;
 
 namespace OmlCli;
 
@@ -14,12 +17,23 @@ static class DocSearch
     const int DefaultTop = 3, MaxTop = 20;
 
     static List<SearchDoc>? corpus;
-    static SearchIndex? index, fresh;
+    static SegmentSearchIndex? index, fresh;
+    // The entries of the docs themselves. The glossary entries (an everyday word that finds the concept's section) are not in it:
+    // the engine adds them from its OutSystems domain pack when it builds an index (GlossaryDocs), as documents of the same
+    // ids ("glossary:<concept>"); GlossaryEntries() lists them for --search-list.
     internal static List<SearchDoc> Corpus => corpus ??= Build();
     // Index is the saved one when there is one (SearchCache); its entries are not the Corpus objects, so --search-verify,
-    // which compares hits with Corpus entries and must test the build itself, uses Fresh.
-    internal static SearchIndex Index => index ??= SearchCache.Get(() => Fresh);
-    static SearchIndex Fresh => fresh ??= new SearchIndex(Corpus);
+    // which must test the build itself, uses Fresh.
+    internal static SegmentSearchIndex Index => index ??= SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options);
+    static SegmentSearchIndex Fresh => fresh ??= SegmentSearchIndex.Build(SearchDoc.All(Corpus), SearchCache.Options);
+
+    // The words of the docs (and the glossary entries): the typo fixes of --search-terms and the merges of --search-stems.
+    static SearchVocabulary? vocabulary;
+    static SearchVocabulary Vocabulary => vocabulary ??= new SearchVocabulary(Corpus.Select(d => d.ToDocument()).Concat(GlossaryEntries()));
+
+    // The glossary entries the engine adds to an index of the Corpus (the same documents it searches).
+    static IReadOnlyList<SearchDocument> GlossaryEntries() =>
+        OutSystemsDomainPack.Instance.BuildGlossaryDocuments(Corpus.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().ToDocument(), StringComparer.Ordinal));
 
     static int Fail(string message) { Console.Error.WriteLine(message); return 2; }
 
@@ -47,11 +61,13 @@ static class DocSearch
         }
         var query = string.Join(" ", words).Trim();
         if (query.Length == 0) return Fail(specOnly ? "Usage: oml spec --search \"<words>\" [--top N]" : Usage);
-        SearchIndex searched;
+        SegmentSearchIndex searched;
         var notes = new List<string>();
         if (library && folder is not null) return Fail($"--in and --library do not go together. {Usage}");
         if (library)
         {
+            // docs.library off: refused here too, whichever route called (ProjectConfig.Gate).
+            if (ProjectConfig.Refuse(["doc", "--search", "--library"]) is { } refused) return refused;
             var folders = Library.Folders();
             if (folders.Count == 0) return Fail("No library yet. Run 'oml doc library fetch' first (it downloads the OutSystems 11 docs).");
             try { searched = LibraryIndex(folders, notes); }
@@ -62,13 +78,14 @@ static class DocSearch
         else
         {
             if (!Directory.Exists(folder)) return Fail($"Folder not found: {Path.GetFullPath(folder)}");
-            try { searched = new SearchIndex(Folder(folder, notes, MaxFiles, MaxBytes, "file")); }
+            try { searched = SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, notes, MaxFiles, MaxBytes, "file")), SearchCache.Options); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             { return Fail($"Cannot read {folder}: {e.Message}"); }
         }
-        var hits = searched.Search(query, top, specOnly ? d => d.Kind is "spec" or "key" : null);
+        var found = searched.Ask(query, top, specOnly ? d => d.Kind is "spec" or "key" : null);
+        var hits = found.Hits.ToList();
         // Weak is judged on this index's own hits; a strong company match makes the answer not weak.
-        var weak = hits.Count > 0 && searched.Weak(hits, query);
+        var weak = hits.Count > 0 && found.Weak;
         if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged) (hits, weak) = (merged.Hits, weak && !merged.Strong);
         if (!specOnly && !library && folder is null) hits = FrontendSkills.WithBest(query, hits);
         var result = new JsonObject
@@ -76,9 +93,10 @@ static class DocSearch
             ["query"] = query,
             ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
             {
-                ["kind"] = h.Doc.Kind, ["title"] = h.Doc.Title, ["open"] = h.Doc.Open, ["snippet"] = h.Snippet, ["score"] = h.Score,
+                ["kind"] = h.Document.Kind, ["title"] = h.Document.Title, ["open"] = h.Document.Open, ["snippet"] = h.Snippet, ["score"] = h.Score,
             }).ToArray()),
         };
+        if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
         if (notes.Count > 0) result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         if (hits.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
         else if (weak)
@@ -99,9 +117,10 @@ static class DocSearch
         var skills = CompanySkills.Installed();
         if (skills.Count == 0) return null;
         var docs = skills.SelectMany(s => Markdown(CompanySkills.Text(s.Value), s.Key, CompanySkills.Kind, slug => slug is null ? $"oml doc {s.Key}" : $"oml doc {s.Key}#{slug}", rows: true)).ToList();
-        var company = new SearchIndex(docs);
-        var found = company.Search(query, top);
-        var strong = found.Count > 0 && !company.Weak(found, query);
+        using var company = SegmentSearchIndex.Build(SearchDoc.All(docs), SearchCache.Options);
+        var result = company.Ask(query, top);
+        var found = result.Hits.ToList();
+        var strong = found.Count > 0 && !result.Weak;
         if (!strong) found = found.Take(1).Where(h => hits.Count == 0 || h.Score >= hits[0].Score).ToList();
         return (found.Concat(hits).Take(top).ToList(), strong);
     }
@@ -126,18 +145,6 @@ static class DocSearch
         docs.AddRange(Spec());
         docs.AddRange(Recipes());
         docs.AddRange(Commands());
-        // Glossary entries: an everyday word alone ("enum", "modal") finds the OutSystems concept's main section.
-        var targets = docs.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        foreach (var (concept, target, adds, everyday) in SearchGlossary.Entries)
-        {
-            if (!targets.TryGetValue(target, out var t)) continue; // --search-verify reports it
-            var words = string.Join(", ", everyday.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-            docs.Add(new SearchDoc
-            {
-                Id = "glossary:" + SearchText.Norm(concept), Kind = t.Kind, Title = concept, Open = t.Open, Parent = t.Id, TitleIsName = false,
-                Keys = words, Body = $"OutSystems calls {words}: {concept} ({adds}).",
-            });
-        }
         // Ids are unique: the benchmark and the verification name hits by id.
         foreach (var group in docs.GroupBy(d => d.Id).Where(g => g.Count() > 1))
         {
@@ -343,11 +350,11 @@ static class DocSearch
         string.Join("\n", text.Replace("\r\n", "\n").Split('\n').TakeWhile(l => l.TrimStart().StartsWith("//")).Select(l => l.TrimStart()[2..].Trim()));
 
     // The library's saved index (LibraryIndex.cs), built from the fetched files when it is missing or stale.
-    internal static SearchIndex LibraryIndex(List<string> folders, List<string> notes) =>
-        OmlCli.LibraryIndex.Get(folders, notes, (fs, ns) => fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library")).ToList()).WithQueryOptions(LibraryOptions);
+    internal static SegmentSearchIndex LibraryIndex(List<string> folders, List<string> notes) =>
+        OmlCli.LibraryIndex.Get(folders, notes, LibraryOptions, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))));
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5 };
+    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -358,7 +365,7 @@ static class DocSearch
     // files and 64 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
     // Documents (DocRead.Extensions: .docx, .xlsx, .pptx, ...) are searched as their Markdown, converted once into the
     // doc cache (DocRead.Cached); the limits count that Markdown. A hit opens `oml doc read "<path>"`. A document that
-    // does not convert (PDF, .ppt, damaged, encrypted, too large) is skipped with a note "<path>: <code>".
+    // does not convert (a scanned PDF: needsOcr; damaged, encrypted, too large) is skipped with a note "<path>: <code>".
     // --library: the same reader over each fetched source; a hit opens the file's full path (the library is outside the
     // project), and the kind is "library".
     static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)
@@ -431,22 +438,22 @@ static class DocSearch
         foreach (var d in Corpus.Where(d => d.Parent is null && d.Kind is "doc" or "spec"))
         {
             // A table row of it, or any entry with the same command, counts: it opens the same text.
-            var hits = Fresh.Search(d.Title, 3);
-            var found = hits.Select(h => h.Doc.Id).ToList();
-            if (!hits.Any(h => Answers(h.Doc, d.Id))) problems.Add($"'{d.Title}' ({d.Id}) is not in the top 3 for its own title: {string.Join(", ", found)}");
+            var hits = Fresh.Ask(d.Title, 3).Hits;
+            var found = hits.Select(h => h.Document.Id).ToList();
+            if (!hits.Any(h => Answers(h.Document, d.Id))) problems.Add($"'{d.Title}' ({d.Id}) is not in the top 3 for its own title: {string.Join(", ", found)}");
             if (!Opens(d)) problems.Add($"'{d.Open}' does not open {d.Id}");
         }
         foreach (var d in Corpus.Where(d => d.Kind == "recipe" && !Glossary(d)))
         {
             if (d.Body.Split('\n').Count(l => l.Length > 0) < 2) problems.Add($"recipe {d.Title} has no header comment of at least 2 lines");
-            else if (!Fresh.Search(d.Body.Split('\n')[0], 3).Any(h => h.Doc == d)) problems.Add($"recipe {d.Title} is not in the top 3 for its first header line");
+            else if (!Fresh.Ask(d.Body.Split('\n')[0], 3).Hits.Any(h => h.Document.Id == d.Id)) problems.Add($"recipe {d.Title} is not in the top 3 for its first header line");
         }
         foreach (var d in Corpus.Where(d => (d.Kind is "warning" or "key" || d.Id.StartsWith("rules")) && !Glossary(d)))
             if (!Opens(d)) problems.Add($"'{d.Open}' does not open {d.Id}");
         // Exact names win: every spec key and every warning id, searched alone, gives an entry of that name first.
         foreach (var d in Corpus.Where(d => d.Kind is "warning" or "key" && !Glossary(d)))
             foreach (var n in d.Names)
-                if (Fresh.Search(n, 1).FirstOrDefault()?.Doc is not { } first || !first.Names.Contains(n, StringComparer.OrdinalIgnoreCase))
+                if (Fresh.Ask(n, 1).Hits.FirstOrDefault()?.Document is not { } first || !first.Names.Contains(n, StringComparer.OrdinalIgnoreCase))
                     problems.Add($"'{n}' alone does not give an entry named {n} first");
         // Synonym words: a stem of 3 letters or less from a longer word meets unrelated words (logged -> log), and a
         // stop word is never searched.
@@ -457,8 +464,8 @@ static class DocSearch
                 problems.Add($"synonym '{w}' stems to '{stem}', which unrelated words share");
             if (SearchText.IsStopWord(w)) problems.Add($"synonym '{w}' is a stop word");
         }
-        foreach (var (concept, target, _, _) in SearchGlossary.Entries)
-            if (!ids.Contains(target)) problems.Add($"glossary entry '{concept}' opens '{target}', which is not an id of the index");
+        foreach (var rule in OutSystemsDomainPack.Instance.Concepts)
+            if (!ids.Contains(rule.TargetId)) problems.Add($"glossary entry '{rule.Concept}' opens '{rule.TargetId}', which is not an id of the index");
         foreach (var p in problems) Console.WriteLine(p);
         if (problems.Count == 0) Console.WriteLine($"ok: {Corpus.Count} entries; every heading is indexed, found by its title and opened by its command; every recipe has a header.");
         return problems.Count == 0 ? 0 : 1;
@@ -505,7 +512,7 @@ static class DocSearch
 
     // A hit answers an expected id when it is that entry, a row of that section, the section that holds that row, or
     // any entry with the same command (the command prints the expected part too).
-    static bool Answers(SearchDoc hit, string expected) =>
+    static bool Answers(SearchDocument hit, string expected) =>
         hit.Id == expected || hit.Parent == expected || expected.StartsWith(hit.Id + "/", StringComparison.Ordinal)
         || ById.TryGetValue(expected, out var e) && hit.Open.Length > 0 && string.Equals(hit.Open, e.Open, StringComparison.OrdinalIgnoreCase);
 
@@ -520,7 +527,7 @@ static class DocSearch
         var result = new JsonObject
         {
             ["terms"] = new JsonArray(SearchText.Terms(text).Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
-            ["query"] = new JsonObject(Index.QueryTerms(text).OrderBy(p => p.Key, StringComparer.Ordinal)
+            ["query"] = new JsonObject(SearchText.QueryTerms(text, SearchCache.Options, Vocabulary).OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(Math.Round(p.Value, 2))))),
         };
         TerminalOutput.PrintNode(result);
@@ -532,7 +539,7 @@ static class DocSearch
     public static int Stems(string[] args)
     {
         var min = args.Length > 0 && int.TryParse(args[0], out var n) ? n : 3;
-        foreach (var (term, words) in Index.Merges(min)) Console.WriteLine($"{term}: {string.Join(", ", words)}");
+        foreach (var (term, words) in Vocabulary.Merges(min)) Console.WriteLine($"{term}: {string.Join(", ", words)}");
         return 0;
     }
 
@@ -540,6 +547,7 @@ static class DocSearch
     public static int List()
     {
         foreach (var d in Corpus) Console.WriteLine($"{d.Id}	{d.Kind}	{d.Title}");
+        foreach (var d in GlossaryEntries()) Console.WriteLine($"{d.Id}	{d.Kind}	{d.Title}");
         return 0;
     }
 
@@ -557,11 +565,21 @@ static class DocSearch
     static int RunBench(string[] args)
     {
         if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep] [--set <Option>=<number>]... [--misses]");
-        var options = new SearchOptions();
+        var options = SearchCache.Options;
         var misses = args.Contains("--misses");
         for (var i = 1; i < args.Length; i++)
         {
-            if (args[i] == "--mode" && i + 1 < args.Length) options = SearchOptions.Mode(args[++i]);
+            // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
+            if (args[i] == "--mode" && i + 1 < args.Length)
+            {
+                var mode = args[++i];
+                if (mode == "hybrid")
+                {
+                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder() };
+                    if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
+                }
+                else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance);
+            }
             else if (args[i] == "--set" && i + 1 < args.Length)
             {
                 // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1). It does not pick a
@@ -569,16 +587,18 @@ static class DocSearch
                 var pair = args[++i].Split('=');
                 if (pair.Length != 2) return Fail($"--set takes <Option>=<number> (a SearchOptions field, such as TitleWeight=3), not '{args[i]}'. Each result already names its query set.");
                 var (key, value) = (pair[0], double.Parse(pair[1], System.Globalization.CultureInfo.InvariantCulture));
-                var field = typeof(SearchOptions).GetField(key) ?? throw new ArgumentException($"No search option {key}");
-                field.SetValue(options, field.FieldType == typeof(bool) ? value != 0 : value);
+                var property = typeof(SearchOptions).GetProperty(key) is { PropertyType: var type } p && (type == typeof(bool) || type == typeof(double) || type == typeof(int)) ? p
+                    : throw new ArgumentException($"No search option {key}");
+                options = options with { }; // a copy: the options are immutable, the setter is the init accessor
+                property.SetValue(options, property.PropertyType == typeof(bool) ? value != 0 : property.PropertyType == typeof(int) ? (int)value : value);
             }
         }
         var bench = JsonNode.Parse(File.ReadAllText(args[0]), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })!;
         var build = System.Diagnostics.Stopwatch.StartNew();
-        var engine = new SearchIndex(Corpus.Where(d => options.GlossaryDocs || !d.Id.StartsWith("glossary:")).ToList(), options); // the first use of Corpus reads the embedded files
+        using var engine = SegmentSearchIndex.Build(SearchDoc.All(Corpus), options); // the first use of Corpus reads the embedded files; GlossaryDocs off leaves the glossary entries out
 
         var buildMs = build.ElapsedMilliseconds;
-        var ids = Corpus.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+        var ids = Corpus.Select(d => d.Id).Concat(GlossaryEntries().Select(d => d.Id)).ToHashSet(StringComparer.Ordinal);
         var results = new JsonArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // { "tune": [...], "held": [...], "blind2": [...], "blind3": [...], "blind4": [...], "commands": [...] }: tune is for tuning; held to blind4 were written blind; commands: plain requests a command answers.
@@ -587,17 +607,18 @@ static class DocSearch
             var query = q!["q"]!.GetValue<string>();
             var expect = q["expect"]?.AsArray().Select(e => e!.GetValue<string>()).ToArray() ?? [];
             foreach (var e in expect) if (!ids.Contains(e)) return Fail($"Benchmark query '{query}' expects '{e}', which is not an id of the index.");
-            var hits = engine.Search(query, 10);
-            var rank = hits.FindIndex(h => expect.Any(e => Answers(h.Doc, e))) + 1;
+            var found = engine.Ask(query, 10);
+            var hits = found.Hits.ToList();
+            var rank = hits.FindIndex(h => expect.Any(e => Answers(h.Document, e))) + 1;
             var row = new JsonObject
             {
                 ["q"] = query, ["type"] = q["type"]?.GetValue<string>() ?? "plain", ["set"] = set, ["answerable"] = expect.Length > 0, ["rank"] = rank,
-                ["weak"] = engine.Weak(hits, query), // what `oml doc --search` reports as weak
+                ["weak"] = found.Weak, // what `oml doc --search` reports as weak
                 ["s1"] = hits.Count > 0 ? hits[0].Score : 0, ["s2"] = hits.Count > 1 ? hits[1].Score : 0,
-                ["cov"] = hits.Count > 0 ? Math.Round(engine.Coverage(hits[0].Doc, query), 2) : 0,
+                ["cov"] = hits.Count > 0 ? Math.Round(engine.CoverageOf(hits[0].Document, query), 2) : 0,
             };
 
-            if (misses && rank != 1) row["top"] = new JsonArray(hits.Take(3).Select(h => (JsonNode)JsonValue.Create(h.Doc.Id)!).ToArray());
+            if (misses && rank != 1) row["top"] = new JsonArray(hits.Take(3).Select(h => (JsonNode)JsonValue.Create(h.Document.Id)!).ToArray());
             results.Add(row);
         }
         var output = new JsonObject { ["buildMs"] = buildMs, ["ms"] = watch.ElapsedMilliseconds, ["queries"] = results.Count, ["results"] = results };

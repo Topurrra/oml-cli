@@ -93,6 +93,9 @@ static partial class StudioLaunch
     static DateTime? Utc(JsonNode? n) =>
         n?.GetValue<string>() is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
 
+    // The creation answer: the show answer, with new: true. "created" stays the time in both.
+    internal static JsonObject Created(JsonObject shown) { shown["new"] = true; return shown; }
+
     // The permit's text for what a person sees: oml studio permit's answer.
     internal static JsonObject DescribePermit(Permit p)
     {
@@ -217,6 +220,8 @@ static partial class StudioLaunch
     internal static void LogPermitLaunch(string command, int? processId)
     {
         if (permitLaunchHost is not { } host) return;
+        // A stand-in host never writes the person's own permit log: only a test's own permit file (OML_STUDIO_PERMIT) takes its line.
+        if (lastLaunchFake && Environment.GetEnvironmentVariable("OML_STUDIO_PERMIT") is not { Length: > 0 }) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PermitLog)!);

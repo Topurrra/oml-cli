@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
@@ -19,6 +19,9 @@
     <!-- oml code's host (policy, approvals, the hash-chained execution log, batch fan-out): vendored OmlCodeMode, see
          OmlCodeMode\VENDORED.md. Programs still run in Python (codemode\codemode_runtime\sandbox_runner.py); CodeHost\ is the glue. -->
     <ProjectReference Include="OmlCodeMode\OmlCodeMode.csproj" />
+    <!-- The search engine (the user's OmlSearch, vendored: OmlSearch\VENDORED.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
+    <ProjectReference Include="OmlSearch\OmlSearch.csproj" />
+    <ProjectReference Include="OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
     <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
          to studio\ next to oml.exe (StudioAddinFiles below), where `oml studio start` takes them from. -->
     <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -82,5 +85,7 @@
     <EmbeddedResource Include="Map\impact-text.json" LogicalName="OmlCli.impact.text.json" />
     <!-- Double-click shortcut that starts `oml dashboard`. -->
     <None Include="oml-dashboard.cmd" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The bundled Model2Vec model of the semantic search (models/NOTICE.md): next to oml.exe in the build and the publish. -->
+    <None Include="..\models\*.omlv" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -9,11 +9,13 @@ internal sealed class Ctx
 {
     public Dictionary<string, int> Nums { get; }
     public AnchorMap Anchors { get; }
+    public ConvertOptions Options { get; }
 
-    public Ctx(Dictionary<string, int> nums, AnchorMap anchors)
+    public Ctx(Dictionary<string, int> nums, AnchorMap anchors, ConvertOptions? options = null)
     {
         Nums = nums;
         Anchors = anchors;
+        Options = options ?? ConvertOptions.Default;
     }
 }
 
@@ -21,6 +23,8 @@ internal sealed class Ctx
 /// Port of render/markdown/mod.rs.
 public static class MarkdownRenderer
 {
+    private static readonly Dictionary<string, int> EmptyNotes = new();
+
     /// Escape a source-derived composite marker label for literal use.
     internal static string EscapeMarkerLabel(string label, InlineContext ctx)
     {
@@ -34,55 +38,153 @@ public static class MarkdownRenderer
         return Escaper.EscapeText(cleaned.ToString(), ctx, opts);
     }
 
-    public static string Render(Document doc)
+    public static string Render(Document doc) => Render(doc, null);
+
+    public static string Render(Document doc, ConvertOptions? options)
     {
-        var rc = new Ctx(NumberNotes(doc), Anchors.ResolveAnchors(doc));
-        var parts = new List<string>();
+        var opts = options ?? ConvertOptions.Default;
+        var rc = new Ctx(NumberNotes(doc, opts), Anchors.ResolveAnchors(doc), opts);
+        var outSb = new StringBuilder(EstimateCapacity(doc));
+        bool any = false;
+
+        if (opts.IncludeFrontMatter && doc.Metadata is { IsEmpty: false } meta)
+        {
+            AppendFrontMatter(outSb, meta);
+            any = true;
+        }
+
+        if (doc.Blocks.Count > 0)
+        {
+            var bodySb = new StringBuilder(EstimateCapacity(doc));
+            if (AppendBlocks(doc.Blocks, rc, bodySb) && bodySb.Length > 0)
+            {
+                if (any) outSb.Append("\n\n");
+                outSb.Append(bodySb);
+                any = true;
+            }
+        }
+
+        if (opts.IncludeHeadersAndFooters && doc.HeadersAndFooters.Count > 0)
+        {
+            var hfSb = new StringBuilder();
+            if (AppendBlocks(doc.HeadersAndFooters, rc, hfSb) && hfSb.Length > 0)
+            {
+                if (any) outSb.Append("\n\n");
+                outSb.Append("## Headers and footers\n\n").Append(hfSb);
+                any = true;
+            }
+        }
+
+        if (doc.Notes.Count > 0)
+        {
+            var renderedDefs = new HashSet<int>();
+            var ordered = new List<(Note Note, int Num)>(doc.Notes.Count);
+            foreach (var n in doc.Notes)
+            {
+                if (n.Kind == NoteKind.Comment && !opts.IncludeComments) continue;
+                if (rc.Nums.TryGetValue(n.Id, out int num)) ordered.Add((n, num));
+            }
+            ordered.Sort(static (a, b) => a.Num.CompareTo(b.Num));
+
+            foreach (var (note, num) in ordered)
+            {
+                string body = RenderBlocks(note.Blocks, rc);
+                if (body.Length == 0) continue;
+                if (!renderedDefs.Add(num))
+                {
+                    Log.Debug($"duplicate note id \"{note.Id}\" dropped from output");
+                    continue;
+                }
+                if (any) outSb.Append("\n\n");
+                any = true;
+                var lines = Str.Lines(body).ToList();
+                string first = lines.Count > 0 ? lines[0] : "";
+                outSb.Append("[^").Append(num).Append("]: ").Append(first);
+                for (int i = 1; i < lines.Count; i++)
+                {
+                    outSb.Append('\n');
+                    if (lines[i].Length != 0) outSb.Append("    ").Append(lines[i]);
+                }
+            }
+        }
+
+        if ((opts.EmitHiddenNotice || opts.EmitDeletedChangeNotice) && doc.Notices.Count > 0)
+        {
+            foreach (var notice in doc.Notices)
+            {
+                if (string.IsNullOrWhiteSpace(notice)) continue;
+                if (any) outSb.Append("\n\n");
+                any = true;
+                outSb.Append('*').Append(notice.Trim()).Append('*');
+            }
+        }
+
+        if (outSb.Length == 0) return "";
+        outSb.Append('\n');
+        return outSb.ToString();
+    }
+
+    internal static void AppendFrontMatter(StringBuilder sb, DocumentMetadata meta)
+    {
+        sb.Append("---\n");
+        AppendYamlField(sb, "title", meta.Title);
+        AppendYamlField(sb, "author", meta.Author);
+        AppendYamlField(sb, "subject", meta.Subject);
+        AppendYamlField(sb, "created", meta.Created);
+        AppendYamlField(sb, "modified", meta.Modified);
+        sb.Append("---");
+    }
+
+    private static void AppendYamlField(StringBuilder sb, string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        string cleaned = Text.CleanText(value).Trim();
+        if (cleaned.Length == 0) return;
+        sb.Append(key).Append(": ");
+        sb.Append('"');
+        foreach (char c in cleaned)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\r': break;
+                case '\n': sb.Append(' '); break;
+                default: sb.Append(c); break;
+            }
+        }
+        sb.Append("\"\n");
+    }
+
+    private static int EstimateCapacity(Document doc)
+    {
+        int est = doc.Blocks.Count * 64;
         foreach (var b in doc.Blocks)
         {
-            if (RenderBlock(b, rc) is { } s) parts.Add(s);
-        }
-        var renderedDefs = new HashSet<int>();
-        var ordered = doc.Notes
-            .Where(n => rc.Nums.ContainsKey(n.Id))
-            .Select(n => (Note: n, Num: rc.Nums[n.Id]))
-            .OrderBy(x => x.Num)
-            .ToList();
-        foreach (var (note, num) in ordered)
-        {
-            string body = RenderBlocks(note.Blocks, rc);
-            if (body.Length == 0) continue;
-            if (!renderedDefs.Add(num))
+            if (b is Block.TableBlock tb)
             {
-                Log.Debug($"duplicate note id \"{note.Id}\" dropped from output");
-                continue;
+                int cols = tb.Table.Grid.Count > 0 ? Math.Max(1, tb.Table.Grid[0].Count) : 1;
+                est += tb.Table.Grid.Count * cols * 12;
             }
-            var lines = Str.Lines(body).ToList();
-            string first = lines.Count > 0 ? lines[0] : "";
-            var s = new StringBuilder($"[^{num}]: {first}");
-            for (int i = 1; i < lines.Count; i++)
-            {
-                s.Append('\n');
-                if (lines[i].Length != 0) s.Append("    ").Append(lines[i]);
-            }
-            parts.Add(s.ToString());
         }
-        string output = string.Join("\n\n", parts);
-        return output.Length == 0 ? output : output + "\n";
+        return Math.Clamp(est, 64, 32 * 1024 * 1024);
     }
 
     /// Number notes in first-reference order; unreferenced notes follow at the
     /// end. The first note wins a duplicated id.
-    private static Dictionary<string, int> NumberNotes(Document doc)
+    private static Dictionary<string, int> NumberNotes(Document doc, ConvertOptions opts)
     {
+        if (doc.Notes.Count == 0) return EmptyNotes;
         var valid = new Dictionary<string, Note>();
         foreach (var note in doc.Notes)
         {
+            if (note.Kind == NoteKind.Comment && !opts.IncludeComments) continue;
             if (!note.Blocks.All(BlockIsBlank) && !valid.ContainsKey(note.Id))
             {
                 valid[note.Id] = note;
             }
         }
+        if (valid.Count == 0) return EmptyNotes;
         var order = new List<string>();
         var seen = new HashSet<string>();
         CollectNoteRefs(doc.Blocks, valid, order, seen);
@@ -144,82 +246,192 @@ public static class MarkdownRenderer
         }
     }
 
-    private static string RenderBlocks(IReadOnlyList<Block> blocks, Ctx rc)
+    internal static string RenderBlocks(IReadOnlyList<Block> blocks, Ctx rc)
     {
-        var parts = new List<string>();
-        foreach (var b in blocks)
-        {
-            if (RenderBlock(b, rc) is { } s) parts.Add(s);
-        }
-        return string.Join("\n\n", parts);
+        if (blocks.Count == 0) return "";
+        var sb = new StringBuilder();
+        AppendBlocks(blocks, rc, sb);
+        return sb.ToString();
     }
 
-    private static string? RenderBlock(Block block, Ctx rc)
+    private static bool AppendBlocks(IReadOnlyList<Block> blocks, Ctx rc, StringBuilder outSb)
+    {
+        if (blocks.Count >= 512 && ParallelContext.Depth == 0)
+        {
+            return AppendBlocksParallel(blocks, rc, outSb);
+        }
+        return AppendBlocksRange(blocks, 0, blocks.Count, rc, outSb);
+    }
+
+    private static bool AppendBlocksParallel(IReadOnlyList<Block> blocks, Ctx rc, StringBuilder outSb)
+    {
+        int chunkCount = Math.Clamp(blocks.Count / 256, 2, Math.Min(Environment.ProcessorCount, 16));
+        int chunkSize = (blocks.Count + chunkCount - 1) / chunkCount;
+        var chunks = new StringBuilder[chunkCount];
+
+        Parallel.For(0, chunkCount, c =>
+        {
+            ParallelContext.Depth++;
+            try
+            {
+                int start = c * chunkSize;
+                int end = Math.Min(start + chunkSize, blocks.Count);
+                if (start < end)
+                {
+                    var sb = new StringBuilder((end - start) * 64);
+                    if (AppendBlocksRange(blocks, start, end, rc, sb) && sb.Length > 0)
+                        chunks[c] = sb;
+                }
+            }
+            finally
+            {
+                ParallelContext.Depth--;
+            }
+        });
+
+        bool any = false;
+        for (int c = 0; c < chunkCount; c++)
+        {
+            var chunk = chunks[c];
+            if (chunk is null || chunk.Length == 0) continue;
+            if (any) outSb.Append("\n\n");
+            any = true;
+            outSb.Append(chunk);
+        }
+        return any;
+    }
+
+    private static bool AppendBlocksRange(
+        IReadOnlyList<Block> blocks, int start, int end, Ctx rc, StringBuilder outSb)
+    {
+        bool any = false;
+        for (int i = start; i < end; i++)
+        {
+            int saveLen = outSb.Length;
+            if (any) outSb.Append("\n\n");
+            int contentStart = outSb.Length;
+            if (AppendBlock(blocks[i], rc, outSb) && outSb.Length > contentStart)
+            {
+                any = true;
+            }
+            else
+            {
+                outSb.Length = saveLen;
+            }
+        }
+        return any;
+    }
+
+    [ThreadStatic]
+    private static StringBuilder? t_paraSb;
+
+    private static bool AppendBlock(Block block, Ctx rc, StringBuilder outSb)
     {
         switch (block)
         {
             case Block.Heading h:
             {
-                string text = InlineRenderer.RenderInlines(h.Content, InlineContext.Heading, rc).Trim();
-                if (text.Length == 0) return null;
                 int level = Math.Clamp((int)h.Level, 1, 6);
-                return $"{new string('#', level)} {text}";
+                if (h.Content.Count == 1 && h.Content[0] is Inline.Text ht && ht.Style == Style.Plain)
+                {
+                    ReadOnlySpan<char> hs = ht.Value.AsSpan();
+                    if (!hs.IsEmpty && !char.IsWhiteSpace(hs[0]) && !char.IsWhiteSpace(hs[^1]))
+                    {
+                        outSb.Append('#', level).Append(' ');
+                        Escaper.AppendEscapedText(hs, InlineContext.Heading, default, outSb);
+                        return true;
+                    }
+                }
+                string text = InlineRenderer.RenderInlines(h.Content, InlineContext.Heading, rc).Trim();
+                if (text.Length == 0) return false;
+                outSb.Append('#', level).Append(' ').Append(text);
+                return true;
             }
             case Block.Paragraph p:
             {
-                string text = InlineRenderer.RenderInlines(p.Inlines, InlineContext.Block, rc);
+                if (p.Inlines.Count == 0) return false;
+                if (p.Inlines.Count == 1 && p.Inlines[0] is Inline.Text pt && pt.Style == Style.Plain)
+                {
+                    ReadOnlySpan<char> ps = pt.Value.AsSpan();
+                    if (ps.IsEmpty) return false;
+                    if (ps.IndexOfAny('\r', '\n') < 0 && !char.IsWhiteSpace(ps[0]) && !char.IsWhiteSpace(ps[^1]) && ps[^1] != '\\')
+                    {
+                        Escaper.AppendEscapedText(ps, InlineContext.Block, new EscapeOpts { AtLineStart = true }, outSb);
+                        return true;
+                    }
+                }
+                var sb = t_paraSb ??= new StringBuilder(256);
+                sb.Clear();
+                InlineRenderer.AppendInlines(p.Inlines, InlineContext.Block, rc, sb);
+                if (sb.Length == 0) return false;
+                string text = sb.ToString();
+                if (sb.Capacity > 65536) sb.Capacity = 256;
+                sb.Clear();
                 string trimmed = TrimParagraph(text);
-                return trimmed.Length == 0 ? null : trimmed;
+                if (trimmed.Length == 0) return false;
+                outSb.Append(trimmed);
+                return true;
             }
             case Block.ListBlock lb:
-                return RenderList(lb.List, rc);
+                return AppendList(lb.List, rc, outSb);
             case Block.TableBlock tb when tb.Table.Kind == TableKind.Layout && tb.Table.IsSingleCell():
             {
                 var cell = ((CellSlot.Origin)tb.Table.Grid[0][0]).Cell;
-                string inner = RenderBlocks(cell.Blocks, rc);
-                return inner.Length == 0 ? null : inner;
+                return AppendBlocks(cell.Blocks, rc, outSb);
             }
             case Block.TableBlock tb:
-                return TableRenderer.RenderTable(tb.Table, rc);
+                return TableRenderer.AppendTable(tb.Table, rc, outSb);
             case Block.BlockQuote bq:
             {
                 string inner = RenderBlocks(bq.Blocks, rc);
-                if (inner.Length == 0) return null;
-                return string.Join("\n", Str.Lines(inner).Select(l => l.Length == 0 ? ">" : $"> {l}"));
+                if (inner.Length == 0) return false;
+                bool first = true;
+                foreach (var l in Str.Lines(inner))
+                {
+                    if (!first) outSb.Append('\n');
+                    first = false;
+                    if (l.Length == 0) outSb.Append('>');
+                    else outSb.Append("> ").Append(l);
+                }
+                return true;
             }
             case Block.CodeBlock cb:
             {
                 string fence = Escaper.BacktickFence(cb.Text, 3);
                 string lang = cb.Lang ?? "";
-                string body = cb.Text.TrimEnd('\n');
-                return $"{fence}{lang}\n{body}\n{fence}";
+                ReadOnlySpan<char> body = cb.Text.AsSpan().TrimEnd('\n');
+                outSb.Append(fence).Append(lang).Append('\n').Append(body).Append('\n').Append(fence);
+                return true;
             }
             case Block.Rule:
-                return "---";
+                outSb.Append("---");
+                return true;
             case Block.Math m:
             {
-                string tex = m.Tex.Trim();
-                if (tex.Length == 0) return null;
-                var source = new StringBuilder(tex.Length);
+                ReadOnlySpan<char> tex = m.Tex.AsSpan().Trim();
+                if (tex.IsEmpty) return false;
+                outSb.Append("$$\n");
                 int backslashes = 0;
                 foreach (char c in tex)
                 {
-                    if (c == '$' && backslashes % 2 == 0) source.Append('\\');
-                    source.Append(c);
+                    if (c == '$' && backslashes % 2 == 0) outSb.Append('\\');
+                    outSb.Append(c);
                     backslashes = c == '\\' ? backslashes + 1 : 0;
                 }
-                return $"$$\n{source}\n$$";
+                outSb.Append("\n$$");
+                return true;
             }
             default:
-                return null;
+                return false;
         }
     }
 
-    private static string? RenderList(List list, Ctx rc)
+    private static bool AppendList(List list, Ctx rc, StringBuilder outSb)
     {
-        if (list.Items.Count == 0) return null;
-        var renderedItems = new List<string>();
+        if (list.Items.Count == 0) return false;
+        var renderedItems = new List<string>(list.Items.Count);
         bool loose = false;
+        var sb = new StringBuilder();
         for (int i = 0; i < list.Items.Count; i++)
         {
             var item = list.Items[i];
@@ -234,24 +446,47 @@ public static class MarkdownRenderer
                 };
             string body = RenderBlocks(item.Blocks, rc);
             if (item.Blocks.Count > 1) loose = true;
-            string indent = new(' ', marker.EnumerateRunes().Count());
-            var lines = Str.Lines(body).ToList();
-            string first = lines.Count > 0 ? lines[0] : "";
-            var s = new StringBuilder(marker).Append(first);
-            for (int j = 1; j < lines.Count; j++)
+            int indentLen = marker.EnumerateRunes().Count();
+            sb.Clear();
+            sb.Append(marker);
+            bool firstLine = true;
+            foreach (var line in Str.Lines(body))
             {
-                s.Append('\n');
-                if (lines[j].Length == 0) loose = true;
-                else s.Append(indent).Append(lines[j]);
+                if (firstLine)
+                {
+                    sb.Append(line);
+                    firstLine = false;
+                }
+                else
+                {
+                    sb.Append('\n');
+                    if (line.Length == 0) loose = true;
+                    else sb.Append(' ', indentLen).Append(line);
+                }
             }
-            renderedItems.Add(s.ToString());
+            renderedItems.Add(sb.ToString());
         }
-        return string.Join(loose ? "\n\n" : "\n", renderedItems);
+        string sep = loose ? "\n\n" : "\n";
+        for (int i = 0; i < renderedItems.Count; i++)
+        {
+            if (i > 0) outSb.Append(sep);
+            outSb.Append(renderedItems[i]);
+        }
+        return true;
     }
 
     /// Trim paragraph lines, keeping hard-break backslashes intact.
     private static string TrimParagraph(string text)
     {
+        if (text.AsSpan().IndexOfAny('\r', '\n') < 0)
+        {
+            ReadOnlySpan<char> s = text.AsSpan().TrimStart();
+            if (!EndsWithHardBreak(s)) s = s.TrimEnd();
+            if (s.TrimEnd('\\').Trim().IsEmpty) return "";
+            if (EndsWithHardBreak(s)) s = s[..^1].TrimEnd();
+            return s.Length == text.Length ? text : s.ToString();
+        }
+
         var lines = Str.Lines(text).Select(l =>
         {
             string t = l.TrimStart();
@@ -270,7 +505,7 @@ public static class MarkdownRenderer
         return output;
     }
 
-    private static bool EndsWithHardBreak(string line)
+    private static bool EndsWithHardBreak(ReadOnlySpan<char> line)
     {
         int count = 0;
         for (int i = line.Length - 1; i >= 0 && line[i] == '\\'; i--) count++;

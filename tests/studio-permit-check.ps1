@@ -27,6 +27,7 @@ $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environme
 $job = $null; $addinJob = $null; $launchRecord = $null; $cwd = Get-Location
 try {
   $launchRecord = Save-LaunchRecord
+  $realLaunchBefore = @(Get-RealLaunchState)   # the machine's own record, permit and permit log: this check must leave them as they are
   $omlFile = Join-Path $Fixtures 'r0.oml'
   Require-TestFile $omlFile
   foreach ($n in $launchNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
@@ -218,7 +219,7 @@ try {
   Write-Host 'ok   studio permit: under a permit an agent starts (stand-in) and opens files for the matching environment, each launch is logged and counted, and the limit of 3 starts in 10 minutes still refuses the next'
 
   # 8. The environment of a file open is asked live from oml studio (a stale record never decides), and oml studio's status keeps the last one it saw.
-  $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+  $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
   $addinReady = Join-Path $Tmp 'addin-ready'; $addinProblems = Join-Path $Tmp 'addin-problems.txt'; $addinState = Join-Path $Tmp 'addin-state.json'
   Set-Content -LiteralPath $addinState -Value (@{ modules = @(@{ Name = 'Reg'; Key = 'k-reg'; App = 'Orders'; Version = 3; Published = 2; Fixture = 'r0.oml' }) } | ConvertTo-Json -Depth 5)
   $addinToken = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
@@ -244,6 +245,7 @@ try {
   Write-Host 'ok   studio permit: a file open asks oml studio which environment Service Studio is signed in to (a stale record does not decide), and oml studio status keeps it for the next start'
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
+  Assert-RealLaunchUnchanged $realLaunchBefore 'the permit checks'
 } finally {
   Set-Location $cwd
   $env:OML_STUDIO_PORT = $savedPort

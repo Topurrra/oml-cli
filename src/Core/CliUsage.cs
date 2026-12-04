@@ -37,7 +37,7 @@ static class CliUsage
         oml flow <module.oml> <Action>   (one flow as a graph: nodes, their positions and what they do, connectors; callers: oml map uses)
         oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)
         The whole system:
-        oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of every module of a project: calls, APIs, entities, processes; rebuilds only changed files)
+        oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of a project's modules: calls, APIs, entities, processes; rebuilds only changed files)
         oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)
         oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)
         oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
@@ -63,7 +63,7 @@ static class CliUsage
         oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)
         oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)
         Quality:
-        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]   (one entry per finding; --by-rule: findings grouped by rule, rules[f.rule] has title, fix, detail)
+        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
         oml check --init-rules [--out <oml-rules.json>]   (team rules file)
         oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)
         oml validate <module.oml> [--warnings]
@@ -82,7 +82,7 @@ static class CliUsage
         oml references <Module | file.oml>  (Refresh All references through Service Studio)
         oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)
         oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)
-        oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h at most)
+        oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h max)
         oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)
         oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)
         oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
@@ -131,20 +131,20 @@ static class CliUsage
         oml learn report [--since <date>] [--file <usage.jsonl>]... [--check <report.json>]... [--md <file.md>]   (where agents fail and retry, from the local log and memory; changes nothing)
         oml learn propose [--maintainer [--repo <folder>]] [report options]   (proposals with evidence: trap records, a draft company skill, doc patches; nothing applied)
         oml learn show [<id>] | accept <id> | reject <id> [--why <text>] | history | undo <id>   (a person accepts; each accepted change can be undone)
-        oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project, from every harness on this machine, and oml's usage log: counts per costly pattern with redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, each replacing the prompts-*.txt files there; local, only when asked)
+        oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern, redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, replacing their prompts-*.txt; local, only when asked)
         oml afk plan [--dir <project>] [--module <M.oml>]... [--date <YYYY-MM-DD>] [--hours N | --since <date>] [--browser <file|folder>]... [--no-check] [--top N]   (the end of a session: what it touched and what the project says, ranked, into .afk/<date>/; changes no module)
         oml afk idea <id> --title "<text>" [--from <candidate>] [--status candidate|built|shrunk|dropped|not-built] [--kind K] [--size small|medium|large] [--person ..] [--sees ..] [--evidence ..] [--risk ..] [--reason ..] [--module <M.oml>] [--staged <file>] [--preview <png>] | --remove   (keep one idea; a staged file only inside the run folder)
         oml afk verify [<id>...] | note "<line>" [--section not-looked|decision|verified]   (review, check --diff and test scenarios of each built idea; a line for the report)
         oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)
         Look things up:
-        oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them. Runs without Service Studio)
-        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings and commands; --in: .md files and documents too; --library: the OutSystems 11 docs; compact JSON)
-        oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--full]   (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB or CSV as Markdown; not PDF or .ppt)
+        oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them; no Service Studio needed)
+        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings, commands; --in: .md files and documents; --library: OutSystems 11 docs; compact JSON)
+        oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter] [--full]   (Office, OpenDocument, RTF, EPUB, PDF text, HTML, email, CSV, text as Markdown; --anydoc-compat: the 2.2.2 output)
         oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml doc library [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
-        oml doc library fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub: Markdown, about 15 MB)
-        oml doc library update [--check] [--source product|support|howtos]...   (fetch again only the sources OutSystems changed; --check lists the changed pages, downloads nothing)
+        oml doc library fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub, about 15 MB of Markdown)
+        oml doc library update [--check] [--source product|support|howtos]...   (refetch only the changed sources; --check lists the changed pages, downloads nothing)
         Other files:
         oml app list <file.oap|file.osp>
         oml app extract <file.oap|file.osp> <outdir>
@@ -162,8 +162,8 @@ static class CliUsage
         oml image batch <folder> [same options] [--out folder]
         For people:
         oml dashboard [--port N] [--no-open] [--module <file.oml>]   (local web dashboard for developers; reads only, on 127.0.0.1)
-        oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough on the dashboard: call stacks, flows, element links, review, comments)
-        oml menu   (an interactive menu of everyday tasks that shows the command it runs; agents never use it)
+        oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough: call stacks, flows, element links, review, comments)
+        oml menu   (an interactive menu of everyday tasks, showing each command; agents never use it)
         oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
         Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people; --ask asks a person for a missing argument (oml create --ask, oml config set --ask). Exit 0 ok, 1 model/validation failure, 2 usage/environment, 4 oml crashed (a bug).
         --timings on a command that loads a module adds "timings": milliseconds per phase.
@@ -202,14 +202,14 @@ static class CliUsage
         oml expression "<text>"   (parse an expression: ok and its canonical form, or the parse error; exit 1 on invalid)
         oml mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
         oml outsystems-docs [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
-        oml outsystems-docs fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub: Markdown, about 15 MB)
+        oml outsystems-docs fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub, about 15 MB of Markdown)
         oml outsystems-docs update [--check] [--source product|support|howtos]...   (fetch again only the sources OutSystems changed; --check lists the changed pages and downloads nothing)
         oml explain-warning <id | title words>       (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml explain-warning --catalog [<prefix>]      (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml model-types [<TypeName>...]   (members of model/plugin types on the installed build; no name lists the useful types)
         oml widget-types             (registered widget descriptors)
         oml selftest   (build check; also runs by itself on a Service Studio build not seen before)
-        oml show-change <file.md> [--port N] [--no-open]   (an agent's change walkthrough on the dashboard: call stacks, flows, element links, review, comments)
+        oml show-change <file.md> [--port N] [--no-open]   (an agent's change walkthrough: call stacks, flows, element links, review, comments)
         oml explorer-menu [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
         oml log summary [--hours N] [--file <usage.jsonl>]   (per command: count, failures, median ms, top failures; --hours: oml vs agent time)
         """;

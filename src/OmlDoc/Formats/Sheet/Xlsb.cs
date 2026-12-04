@@ -36,10 +36,12 @@ internal static class Xlsb
     private const ushort BrtBeginCellXFs = 617;
     private const ushort BrtEndCellXFs = 618;
 
-    public static Document Parse(Package.Package pkg, string wbPart)
+    public static Document Parse(Package.Package pkg, string wbPart, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
+        var meta = Metadata.ReadOoxmlCore(pkg);
         byte[] workbook = pkg.RequiredPart(wbPart);
-        var (date1904, bundles) = ReadWorkbook(workbook);
+        var (date1904, bundles, hiddenSheetNames) = ReadWorkbook(workbook, opts);
         var wbRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(wbPart));
 
         List<string> shared = ReadOptional(pkg,
@@ -47,10 +49,9 @@ internal static class Xlsb
         List<NumberFormat?> xfs = ReadOptional(pkg,
             Xlsx.SiblingPartName(wbRels, wbPart, RelType.Styles, "styles.bin"), ReadStyles);
 
-        // Visible sheets in workbook order, resolved to their parts exactly as
-        // in xlsx: by relationship id, never by conventional part name.
-        var sheets = new List<(string Name, string Part)>();
-        foreach (var (name, rid) in bundles)
+        // Visible sheets (plus hidden when requested) in workbook order.
+        var sheets = new List<(string Name, string Part, bool IsHidden)>();
+        foreach (var (name, rid, isHidden) in bundles)
         {
             if (wbRels.InternalTarget(rid) is not { } target)
             {
@@ -59,7 +60,7 @@ internal static class Xlsb
             }
             try
             {
-                sheets.Add((name, PathResolver.Resolve(wbPart, target).Path));
+                sheets.Add((name, PathResolver.Resolve(wbPart, target).Path, isHidden));
             }
             catch (ConvertException e)
             {
@@ -68,12 +69,15 @@ internal static class Xlsb
         }
 
         bool multiSheet = sheets.Count > 1;
-        var doc = new Document();
+        var doc = new Document { Metadata = meta };
         int failed = 0;
+        int totalHiddenRows = 0;
+        int totalHiddenCols = 0;
         // One budget for the workbook, so sheets cannot multiply the cap.
         ulong slots = 0;
-        foreach (var (name, part) in sheets)
+        for (int i = 0; i < sheets.Count; i++)
         {
+            var (name, part, isHidden) = sheets[i];
             Xlsx.SheetContent? content = null;
             if (pkg.OptionalPart(part) is { } bytes)
             {
@@ -96,14 +100,26 @@ internal static class Xlsb
                 continue;
             }
             content.Checkboxes = Controls.ReadVmlCheckboxes(pkg, part);
-            if (Xlsx.BuildTable(content, ref slots) is not { } table) continue;
-            if (multiSheet) doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(name)]));
+            if (Xlsx.BuildTable(content, opts, i, doc.Notes, ref slots, out int hr, out int hc) is not { } table)
+            {
+                totalHiddenRows += hr;
+                totalHiddenCols += hc;
+                continue;
+            }
+            totalHiddenRows += hr;
+            totalHiddenCols += hc;
+            if (multiSheet || isHidden)
+            {
+                string heading = isHidden ? $"{name} (hidden)" : name;
+                doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
+            }
             doc.Blocks.Add(new Block.TableBlock(table));
         }
         if (sheets.Count != 0 && failed == sheets.Count)
         {
             throw ConvertException.Malformed("no sheet in the workbook could be read");
         }
+        doc.Notices.AddRange(Xlsx.BuildHiddenNotices(hiddenSheetNames, totalHiddenRows, totalHiddenCols, opts));
         return doc;
     }
 
@@ -125,12 +141,14 @@ internal static class Xlsb
         }
     }
 
-    /// `xl/workbook.bin`: the 1904 date flag from BrtWbProp, and each visible
-    /// sheet's name and relationship id from its BrtBundleSh.
-    private static (bool Date1904, List<(string Name, string Rid)> Bundles) ReadWorkbook(byte[] data)
+    /// `xl/workbook.bin`: the 1904 date flag from BrtWbProp, and each
+    /// sheet's name, relationship id, and visibility from its BrtBundleSh.
+    private static (bool Date1904, List<(string Name, string Rid, bool IsHidden)> Bundles, List<string> HiddenNames)
+        ReadWorkbook(byte[] data, ConvertOptions opts)
     {
         bool date1904 = false;
-        var sheets = new List<(string, string)>();
+        var sheets = new List<(string, string, bool)>();
+        var hiddenNames = new List<string>();
         var records = new Records(data);
         while (records.Next() is { } rec)
         {
@@ -147,22 +165,25 @@ internal static class Xlsb
                     f.U32(); // iTabID
                     string? rid = f.NullableWideString();
                     string name = Text.CleanText(f.WideString());
-                    // hsState 1 is hidden, 2 is veryHidden: omitted entirely,
-                    // heading included, exactly as in xlsx.
-                    if (state is 1 or 2) continue;
+                    bool isHidden = state is 1 or 2;
+                    if (isHidden && !opts.IncludeHidden)
+                    {
+                        hiddenNames.Add(name);
+                        continue;
+                    }
                     if (rid is null)
                     {
                         Log.Warn($"skipping sheet {PathResolver.DebugQuote(name)} with no worksheet relationship");
                     }
                     else
                     {
-                        sheets.Add((name, rid));
+                        sheets.Add((name, rid, isHidden));
                     }
                     break;
                 }
             }
         }
-        return (date1904, sheets);
+        return (date1904, sheets, hiddenNames);
     }
 
     /// `styles.bin` reduced to the ordered cellXfs list, each entry's format id

@@ -12,9 +12,10 @@ using Package = OmlDoc.Package.Package;
 /// chapter-scoped anchors so intra-book navigation survives.
 internal static class EpubParser
 {
-    public static Document Parse(byte[] bytes)
+    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
     {
-        using var pkg = Package.Open(bytes);
+        _ = options;
+        using var pkg = existingZip ?? Package.Open(bytes);
 
         var container = pkg.RequiredXmlPart("META-INF/container.xml");
         string opfPath = container.DescendantsAny("rootfile").FirstOrDefault()?.AttrAny("full-path")
@@ -22,7 +23,10 @@ internal static class EpubParser
 
         var opf = pkg.RequiredXmlPart(opfPath);
 
-        var doc = new Document();
+        var doc = new Document
+        {
+            Metadata = Metadata.ReadEpubMetadata(opf.DescendantsAny("metadata").FirstOrDefault()),
+        };
         if (opf.DescendantsAny("title").FirstOrDefault()?.Text() is { } rawTitle)
         {
             string title = rawTitle.Trim();

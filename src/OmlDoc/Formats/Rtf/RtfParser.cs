@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using OmlDoc.Model;
 using OmlDoc.Package.Xml;
@@ -12,31 +13,19 @@ namespace OmlDoc.Formats.Rtf;
 /// headers/footers are excluded (fixed policy).
 internal sealed class RtfParser
 {
-    public static Document Parse(byte[] bytes)
+    public static Document Parse(byte[] bytes, ConvertOptions? options = null)
     {
         if (!bytes.AsSpan().StartsWith("{\\rtf"u8))
         {
             throw ConvertException.Malformed("not an RTF file");
         }
         // The code page must be known before the font table decodes.
-        var defaultEncoding = ScanCodepage(bytes);
-        var prelude = RtfTables.ParsePrelude(bytes, defaultEncoding);
-        var parser = new RtfParser(bytes, prelude, defaultEncoding);
+        var scan = Lexer.CollectPrelude(bytes);
+        var defaultEncoding = RtfTables.CodepageEncoding(scan.Codepage);
+        var prelude = RtfTables.ParsePrelude(scan, defaultEncoding);
+        var parser = new RtfParser(bytes, prelude, defaultEncoding, options ?? ConvertOptions.Default);
         parser.Run();
         return parser.Finish();
-    }
-
-    private static Encoding ScanCodepage(byte[] bytes)
-    {
-        var lexer = new Lexer(bytes);
-        while (lexer.NextToken() is { } token)
-        {
-            if (token is Token.Word { Name: "ansicpg", Param: { } cp })
-            {
-                return RtfTables.CodepageEncoding(Math.Max(cp, 0));
-            }
-        }
-        return CodePages.Get(1252);
     }
 
     private enum Capture
@@ -47,6 +36,10 @@ internal sealed class RtfParser
         Bookmark,
         Pict,
         Math,
+        HeaderFooter,
+        InfoTitle,
+        InfoAuthor,
+        InfoSubject,
     }
 
     private struct CharState
@@ -63,6 +56,7 @@ internal sealed class RtfParser
         public BlockStyle? Block;
         public Style StyleBase;
         public bool Suppress;
+        public bool InInfo;
         public Capture Capture;
         public NoteKind? Note;
 
@@ -172,6 +166,9 @@ internal sealed class RtfParser
         private uint _skip;
         private ushort? _surrogate;
 
+        public List<byte> Pending => _pending;
+        public bool HasSkip => _skip > 0;
+
         public void Byte(byte b)
         {
             if (_skip > 0) _skip--;
@@ -188,9 +185,9 @@ internal sealed class RtfParser
         public string? TakePending(Encoding? encoding)
         {
             if (_pending.Count == 0) return null;
-            var bytes = _pending.ToArray();
+            string decoded = (encoding ?? defaultEncoding).GetString(CollectionsMarshal.AsSpan(_pending));
             _pending.Clear();
-            return (encoding ?? defaultEncoding).GetString(bytes);
+            return decoded;
         }
 
         /// \uN: the completed scalar (surrogate pairs are held and combined),
@@ -336,6 +333,30 @@ internal sealed class RtfParser
         public PictState? Pict;
         public MathState? Math;
         public bool MathDisplay;
+        public int HeaderFooterDepth = -1;
+        public StringBuilder? HeaderFooterSb;
+        public readonly List<IReadOnlyList<Block>> HeaderFooterSections = [];
+        public readonly StringBuilder TitleSb = new();
+        public readonly StringBuilder AuthorSb = new();
+        public readonly StringBuilder SubjectSb = new();
+
+        public void CloseHeaderFooter(int depth)
+        {
+            if (HeaderFooterDepth < 0 || depth >= HeaderFooterDepth) return;
+            if (HeaderFooterSb is { } sb)
+            {
+                string raw = sb.ToString();
+                var blocks = new List<Block>();
+                foreach (string line in raw.Split('\n'))
+                {
+                    string cleaned = Text.CleanText(line).Trim();
+                    if (cleaned.Length > 0) blocks.Add(new Block.Paragraph([Inline.Plain(cleaned)]));
+                }
+                if (blocks.Count > 0) HeaderFooterSections.Add(blocks);
+            }
+            HeaderFooterDepth = -1;
+            HeaderFooterSb = null;
+        }
 
         public void CloseFields(int depth, List<Inline> inlines)
         {
@@ -419,6 +440,7 @@ internal sealed class RtfParser
     private CharState _state = new();
     private readonly Prelude _prelude;
     private readonly TextDecoder _decoder;
+    private readonly ConvertOptions _options;
     private bool _recovered;
 
     private List<Inline> _inlines = [];
@@ -430,20 +452,22 @@ internal sealed class RtfParser
     private readonly Destinations _dest = new();
     private readonly AssetSink _assets = new();
 
-    private RtfParser(byte[] bytes, Prelude prelude, Encoding defaultEncoding)
+    private RtfParser(byte[] bytes, Prelude prelude, Encoding defaultEncoding, ConvertOptions options)
     {
         _lexer = new Lexer(bytes);
         _prelude = prelude;
         _decoder = new TextDecoder(defaultEncoding);
+        _options = options;
     }
 
     private void Run()
     {
-        while (_lexer.NextToken() is { } token)
+        var bytes = _lexer.Bytes;
+        while (_lexer.NextFast(out var tok))
         {
-            switch (token)
+            switch (tok.Kind)
             {
-                case Token.Open:
+                case RtfTokKind.Open:
                     FlushPending();
                     _stack.Add(_state);
                     if (_state.Capture == Capture.Math && _dest.Math is { } opened)
@@ -451,7 +475,7 @@ internal sealed class RtfParser
                         opened.OpenGroup(_stack.Count);
                     }
                     break;
-                case Token.Close:
+                case RtfTokKind.Close:
                 {
                     FlushPending();
                     if (_stack.Count > 0)
@@ -467,6 +491,7 @@ internal sealed class RtfParser
                     _dest.CloseFields(depth, _inlines);
                     _dest.CloseNotes(depth, _inlines);
                     _dest.CloseBookmark(_state.Capture == Capture.Bookmark, _inlines);
+                    _dest.CloseHeaderFooter(depth);
                     // The pict destination finishes when the stack unwinds
                     // past its own group (inner property groups close first).
                     if (_dest.Pict is { } pict && _stack.Count < pict.Depth) FinishPict();
@@ -477,28 +502,36 @@ internal sealed class RtfParser
                     }
                     break;
                 }
-                case Token.Word w:
-                    ControlWord(w.Name, w.Param);
+                case RtfTokKind.Word:
+                    ControlWord(tok.WordName, tok.HasParam ? tok.Param : null);
                     break;
-                case Token.Symbol s:
-                    ControlSymbol(s.Value);
+                case RtfTokKind.Symbol:
+                    ControlSymbol(tok.ByteVal);
                     break;
-                case Token.Hex h:
-                    TextByte(h.Value);
+                case RtfTokKind.Hex:
+                    TextByte(tok.ByteVal);
                     break;
-                case Token.RawByte b:
-                    TextByte(b.Value);
+                case RtfTokKind.RawByte:
+                    if (_state.Capture == Capture.Pict)
+                    {
+                        if (_dest.Pict is { } pict2 && _stack.Count == pict2.Depth) pict2.Hex.Add(tok.ByteVal);
+                    }
+                    else if (AcceptsText())
+                    {
+                        _decoder.Byte(tok.ByteVal);
+                        if (!_decoder.HasSkip) _lexer.CopyRawRun(_decoder.Pending);
+                    }
                     break;
-                case Token.Bin bin:
+                case RtfTokKind.Bin:
                     if (_state.Capture == Capture.Pict
                         && _dest.Pict is { } target
                         && _stack.Count == target.Depth)
                     {
-                        target.Binary = bin.Payload;
+                        target.Binary = bytes.AsSpan(tok.BinStart, tok.BinLen).ToArray();
                     }
                     else
                     {
-                        Log.Debug($"skipping {bin.Payload.Length} bytes of embedded binary data");
+                        Log.Debug($"skipping {tok.BinLen} bytes of embedded binary data");
                     }
                     break;
             }
@@ -531,7 +564,11 @@ internal sealed class RtfParser
             case (byte)'~': PushChar('\u00a0'); break;
             case (byte)'-': break;
             case (byte)'_': PushChar('-'); break;
-            case (byte)'*': _state.Suppress = true; break;
+            case (byte)'*':
+                _state.Suppress = true;
+                if (_state.Capture is Capture.HeaderFooter or Capture.InfoTitle or Capture.InfoAuthor or Capture.InfoSubject)
+                    _state.Capture = Capture.None;
+                break;
             case (byte)'\\':
             case (byte)'{':
             case (byte)'}': PushChar((char)b); break;
@@ -542,6 +579,38 @@ internal sealed class RtfParser
     /// name a suppressed destination silence their group.
     private void ControlWord(string word, int? param)
     {
+        if (word == "info")
+        {
+            FlushPending();
+            _state.InInfo = true;
+            _state.Suppress = true;
+            _state.Capture = Capture.None;
+            return;
+        }
+        if (_state.InInfo && word is "title" or "author" or "subject")
+        {
+            FlushPending();
+            _state.Capture = word switch
+            {
+                "title" => Capture.InfoTitle,
+                "author" => Capture.InfoAuthor,
+                _ => Capture.InfoSubject,
+            };
+            _state.Suppress = true;
+            return;
+        }
+        if (_options.IncludeHeadersAndFooters &&
+            !_state.Suppress &&
+            _state.Capture == Capture.None &&
+            word is "header" or "headerl" or "headerr" or "headerf" or "footer" or "footerl" or "footerr" or "footerf")
+        {
+            FlushPending();
+            _state.Capture = Capture.HeaderFooter;
+            _state.Suppress = true;
+            _dest.HeaderFooterDepth = _stack.Count;
+            _dest.HeaderFooterSb = new StringBuilder();
+            return;
+        }
         if (MathControl(word, param)) return;
         if (TextControl(word, param)) return;
         if (TableControl(word, param)) return;
@@ -608,7 +677,8 @@ internal sealed class RtfParser
             }
             case "par" or "sect":
                 FlushPending();
-                if (_state.Note is not null) _inlines.Add(new Inline.LineBreak());
+                if (_state.Capture == Capture.HeaderFooter) _dest.HeaderFooterSb?.Append('\n');
+                else if (_state.Note is not null) _inlines.Add(new Inline.LineBreak());
                 else if (!_state.Suppress) EndParagraph();
                 break;
             case "pard":
@@ -920,6 +990,18 @@ internal sealed class RtfParser
             case Capture.Math:
                 _dest.Math?.PushText(text);
                 break;
+            case Capture.HeaderFooter:
+                _dest.HeaderFooterSb?.Append(text);
+                break;
+            case Capture.InfoTitle:
+                _dest.TitleSb.Append(text);
+                break;
+            case Capture.InfoAuthor:
+                _dest.AuthorSb.Append(text);
+                break;
+            case Capture.InfoSubject:
+                _dest.SubjectSb.Append(text);
+                break;
             case Capture.None:
                 if (!_state.Suppress) _inlines.Add(new Inline.Text(text, _state.TextStyle));
                 break;
@@ -1102,6 +1184,22 @@ internal sealed class RtfParser
         _table.CollapseNested();
         FlushTopTable();
         FlushRuns();
-        return new Document { Blocks = _blocks, Notes = _dest.Notes, Assets = _assets.Assets };
+        var meta = Metadata.FromFields(
+            _dest.TitleSb.Length > 0 ? _dest.TitleSb.ToString() : null,
+            _dest.AuthorSb.Length > 0 ? _dest.AuthorSb.ToString() : null,
+            _dest.SubjectSb.Length > 0 ? _dest.SubjectSb.ToString() : null,
+            null,
+            null);
+        var hf = _options.IncludeHeadersAndFooters && _dest.HeaderFooterSections.Count > 0
+            ? HeadersFooters.Deduplicate(_dest.HeaderFooterSections, _options)
+            : [];
+        return new Document
+        {
+            Metadata = meta,
+            Blocks = _blocks,
+            HeadersAndFooters = hf,
+            Notes = _dest.Notes,
+            Assets = _assets.Assets,
+        };
     }
 }

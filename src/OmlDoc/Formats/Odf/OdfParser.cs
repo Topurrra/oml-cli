@@ -11,14 +11,55 @@ using Package = OmlDoc.Package.Package;
 
 internal static class OdfParser
 {
-    public static Document Parse(byte[] bytes)
+    public static string ToMarkdown(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
     {
-        using var pkg = Package.Open(bytes);
+        var opts = options ?? ConvertOptions.Default;
+        using var pkg = existingZip ?? Package.Open(bytes);
         if (IsEncrypted(pkg)) throw ConvertException.Encrypted();
+        if (!opts.IncludeHidden && !opts.IncludeFormulas && CanUseFastOds(pkg, opts) &&
+            OdfSheetFast.TryToMarkdown(pkg, out string fastMd))
+        {
+            if (opts.IncludeFrontMatter && Metadata.ReadOdfMeta(pkg) is { IsEmpty: false } fastMeta)
+            {
+                var sb = new System.Text.StringBuilder(fastMd.Length + 256);
+                Render.Markdown.MarkdownRenderer.AppendFrontMatter(sb, fastMeta);
+                if (fastMd.Length > 0) sb.Append("\n\n").Append(fastMd);
+                else sb.Append('\n');
+                return sb.ToString();
+            }
+            return fastMd;
+        }
+        var doc = ParseOpen(pkg, opts);
+        return Render.Markdown.MarkdownRenderer.Render(doc, opts);
+    }
 
+    private static bool CanUseFastOds(Package pkg, ConvertOptions opts)
+    {
+        if (pkg.OptionalPart("content.xml") is not { } contentBytes) return false;
+        ReadOnlySpan<byte> span = contentBytes;
+        if (opts.IncludeComments && span.IndexOf("office:annotation"u8) >= 0) return false;
+        if (opts.EmitSpanMarkers && (span.IndexOf("number-columns-spanned"u8) >= 0 || span.IndexOf("number-rows-spanned"u8) >= 0))
+            return false;
+        if (opts.EmitHiddenNotice && (span.IndexOf("visibility"u8) >= 0 || span.IndexOf("table:display"u8) >= 0))
+            return false;
+        return true;
+    }
+
+    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
+    {
+        var opts = options ?? ConvertOptions.Default;
+        using var pkg = existingZip ?? Package.Open(bytes);
+        if (IsEncrypted(pkg)) throw ConvertException.Encrypted();
+        return ParseOpen(pkg, opts);
+    }
+
+    private static Document ParseOpen(Package pkg, ConvertOptions opts)
+    {
+        var meta = Metadata.ReadOdfMeta(pkg);
         // styles.xml is optional; corrupt -> skipped (default styling).
         var stylesTree = pkg.OptionalXmlPart("styles.xml");
         var contentTree = pkg.RequiredXmlPart("content.xml");
+        pkg.ReleasePart("content.xml");
 
         var styles = new OdfStyles();
         if (stylesTree is { } tree) styles.Collect(tree);
@@ -28,7 +69,7 @@ internal static class OdfParser
             ?? throw ConvertException.MalformedPart("content.xml", "no office:body");
 
         var assets = new AssetSink();
-        var ctx = new OdfCtx(styles, pkg, assets);
+        var ctx = new OdfCtx(styles, pkg, assets, opts);
 
         List<Block> blocks;
         if (body.Find(Ns.Office, "text") is { } text) blocks = OdfText.ParseContainer(text, ctx);
@@ -40,7 +81,19 @@ internal static class OdfParser
                 "content.xml", "no recognized office body (text, spreadsheet, or presentation)");
         }
 
-        return new Document { Blocks = blocks, Notes = ctx.Notes, Assets = assets.Assets };
+        if (opts.EmitDeletedChangeNotice && ctx.DeletedChangesCount > 0)
+        {
+            ctx.Notices.Add($"{ctx.DeletedChangesCount} deleted tracked change(s) omitted.");
+        }
+
+        return new Document
+        {
+            Metadata = meta,
+            Blocks = blocks,
+            Notes = ctx.Notes,
+            Notices = ctx.Notices,
+            Assets = assets.Assets,
+        };
     }
 
     /// Encrypted ODF packages carry `manifest:encryption-data` elements on file
@@ -57,8 +110,20 @@ internal static class OdfParser
     private static List<Block> ParsePresentation(XmlElement pres, OdfCtx ctx)
     {
         var blocks = new List<Block>();
+        bool checkHidden = ctx.Options.IncludeHidden || ctx.Options.EmitHiddenNotice;
+        int hiddenCount = 0;
         foreach (var page in pres.FindAll(Ns.Draw, "page"))
         {
+            bool isHidden = checkHidden && ctx.Styles.IsPageHidden(page.Attr(Ns.Draw, "style-name"));
+            if (isHidden && !ctx.Options.IncludeHidden)
+            {
+                hiddenCount++;
+                continue;
+            }
+            if (isHidden)
+            {
+                blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
+            }
             var title = new List<Block>();
             var body = new List<Block>();
             var notes = new List<Block>();
@@ -67,6 +132,10 @@ internal static class OdfParser
             blocks.AddRange(body);
             // Speaker notes are included (fixed policy), set off as a quote.
             if (notes.Count != 0) blocks.Add(new Block.BlockQuote(notes));
+        }
+        if (hiddenCount > 0 && !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice)
+        {
+            ctx.Notices.Add($"{hiddenCount} hidden slide(s) omitted; pass --hidden to include.");
         }
         return blocks;
     }

@@ -68,6 +68,17 @@ public sealed class Numbering
 
     public Instance? GetInstance(ulong numId) => _instances.GetValueOrDefault(numId);
 
+    internal bool HasOrderedLevels()
+    {
+        foreach (var inst in _instances.Values)
+        {
+            for (int i = 0; i < inst.Levels.Length; i++)
+                if (inst.Levels[i].Marker is { } m && m.Ordered())
+                    return true;
+        }
+        return false;
+    }
+
     /// styleNumId maps a numbering style id to the numId its own numPr
     /// references (the numStyleLink/styleLink indirection contract).
     public static Numbering Parse(XmlElement root, Func<string, ulong?> styleNumId)
