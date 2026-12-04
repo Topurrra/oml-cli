@@ -93,6 +93,9 @@ static partial class StudioLaunch
     static DateTime? Utc(JsonNode? n) =>
         n?.GetValue<string>() is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
 
+    // The creation answer: the show answer, with new: true. "created" stays the time in both.
+    internal static JsonObject Created(JsonObject shown) { shown["new"] = true; return shown; }
+
     // The permit's text for what a person sees: oml studio permit's answer.
     internal static JsonObject DescribePermit(Permit p)
     {

@@ -40,7 +40,7 @@ static class Studio
     public static JsonNode Query(string module, string query) => Guard("Querying the open module in Service Studio", "Run the query without --live on the module's .oml file.", () =>
     {
         Connect();
-        if (!IsOpen(module)) throw new CliError($"Module '{module}' is not open in Service Studio. Open it, or run the query without --live on its .oml file.", 2);
+        if (!IsOpen(module)) throw new CliError($"Module '{module}' is not open in Service Studio.", 2);   // Guard adds: run the query without --live
         try { return (JsonNode)new JsonObject { ["result"] = LiveRead("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone() }; }
         catch (CliError e) when (e.Message.StartsWith("runQuery: ", StringComparison.Ordinal))
         {
@@ -56,14 +56,15 @@ static class Studio
     }
 
     // `oml studio close <Module>`: closes that module's tab, only when its label is certain and it has no unsaved changes.
-    public static int CloseModule(string module) => Guard("Closing the module in Service Studio", "Close its tab in Service Studio.", () =>
+    public static int CloseModule(string module) => Guard("Closing the module in Service Studio", "", () =>   // every refusal below says what to do; no fixed step fits them all
     {
         Connect();
         if (StudioGuards.SameNameRefusal(ListApps(), module) is { } refusal) throw new CliError(refusal, 2);
         var open = OpenModuleNames();
-        if (!open.Contains(module)) throw new CliError($"Module '{module}' is not open in Service Studio.", 2);
+        if (!open.Contains(module))
+            throw new CliError($"Module '{module}' is not open in Service Studio. " + (open.Count == 0 ? "No module is open." : $"Open modules: {string.Join(", ", open)}."), 2);
         StudioUi.Close(module, open, OpenModuleNames);
-        Cli.Emit(new { module, closed = true, stillOpen = OpenModuleNames() });
+        Cli.Emit(new JsonObject { ["module"] = module, ["closed"] = true, ["stillOpen"] = JsonOutput.Keep(OpenModuleNames().Select(n => (JsonNode?)JsonValue.Create(n))) });
         return 0;
     });
 
@@ -315,7 +316,7 @@ static class Studio
         catch (CliError e) when (e.ExitCode == 2)
         {
             // A message that already says what the person does (it names Open from Environment, or ends with how the person allows a launch) needs no second hint.
-            throw new CliError($"{what} failed: {e.Message}" + (e.Message.Contains(manualStep, StringComparison.Ordinal) || e.Message.Contains("Open from Environment", StringComparison.Ordinal) || e.Message.EndsWith(StudioLaunch.PermitHint, StringComparison.Ordinal) ? "" : " " + manualStep), 2);
+            throw new CliError($"{what} failed: {e.Message}" + (manualStep.Length == 0 || e.Message.Contains(manualStep, StringComparison.Ordinal) || e.Message.Contains("Open from Environment", StringComparison.Ordinal) || e.Message.EndsWith(StudioLaunch.PermitHint, StringComparison.Ordinal) ? "" : " " + manualStep), 2);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException
                                        or HttpRequestException or TaskCanceledException)

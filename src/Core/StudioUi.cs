@@ -186,16 +186,12 @@ static class StudioUi
     public static object Tabs()
     {
         var (tabs, windows) = Scan();
-        return new
+        var list = JsonOutput.Keep(tabs.Select(t =>
         {
-            tabs = tabs.Select(t =>
-            {
-                var (module, app, unsaved) = t.Label is null ? ("", null, false) : StudioTabs.ParseLabel(t.Label);
-                return new { index = t.Index, label = t.Label, module, application = app, unsaved };
-            }).ToArray(),
-            windows,
-            next = tabs.Count == 0 ? StudioTabs.NoTabNext : null,
-        };
+            var (module, app, unsaved) = t.Label is null ? ("", null, false) : StudioTabs.ParseLabel(t.Label);
+            return (JsonNode?)new JsonObject { ["index"] = t.Index, ["label"] = t.Label, ["module"] = module, ["application"] = app, ["unsaved"] = unsaved };
+        }));
+        return new JsonObject { ["tabs"] = list, ["windows"] = windows, ["next"] = tabs.Count == 0 ? StudioTabs.NoTabNext : null };
     }
 
     // Exit 0 focused, 1 when Windows kept another window in front, 2 (as tabs) when Service Studio does not run or has no window.

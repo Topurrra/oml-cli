@@ -30,6 +30,13 @@ static class StudioUiSelfTest
         Check(StudioTabs.NoWindow(0, 0, 0)?.Contains("not running") == true, "no Service Studio process");
         Check(StudioTabs.NoWindow(2, 0, 0) is { } noWindow && noWindow.Contains("no Service Studio window was found") && noWindow.Contains("2 ServiceStudio processes"), "running, no window");
         Check(StudioTabs.NoTabNext.Contains("oml studio open"), "no tab: the next step opens a module");
+        // The permit's creation answer keeps `created` the time, as the show answer has it, and adds new: true.
+        var shownPermit = StudioLaunch.DescribePermit(new StudioLaunch.Permit("h.example.com", DateTime.UtcNow.AddHours(1), DateTime.UtcNow, "u", "m"));
+        var madePermit = StudioLaunch.Created(shownPermit);
+        Check(madePermit["new"]?.GetValue<bool>() == true && madePermit["created"]?.GetValueKind() == System.Text.Json.JsonValueKind.String && madePermit["createdLocal"] is not null, "permit creation: created is a time, new is true");
+        // An empty list the documented answer names is kept; other empty lists and nulls are still left out.
+        var keptAnswer = JsonOutput.Serialize(new JsonObject { ["tabs"] = JsonOutput.Keep(new JsonArray()), ["windows"] = 1, ["other"] = new JsonArray(), ["gone"] = null });
+        Check(keptAnswer == """{"tabs":[],"windows":1}""", $"studio tabs with no tab keeps tabs: [] ({keptAnswer})");
 
         // The version-0 note is said only when the publish did not succeed; with 'concurrent publication' only what is new.
         const string zeroNote = "Module 'M' has version 0 in Service Studio. ...";
