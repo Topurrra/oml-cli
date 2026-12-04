@@ -8,6 +8,7 @@ namespace OmlDoc.Render.Markdown;
 /// Markdown. Port of render/markdown/anchors.rs.
 internal sealed class AnchorMap
 {
+    public static readonly AnchorMap Empty = new([]);
     private readonly Dictionary<string, Resolved> _resolved;
 
     public AnchorMap(Dictionary<string, Resolved> resolved) => _resolved = resolved;
@@ -25,15 +26,16 @@ internal static class Anchors
 {
     public static AnchorMap ResolveAnchors(Document doc)
     {
-        var ids = new UniqueIds();
-        var resolved = new Dictionary<string, Resolved>();
-
         var linked = new HashSet<string>();
-        WalkBlocks(doc.Blocks, block => CollectLinkTargets(block, linked));
+        WalkBlocks(doc.Blocks, block => CollectLinkTargets(block, linked), skipPlainTables: true);
         foreach (var note in doc.Notes)
         {
-            WalkBlocks(note.Blocks, block => CollectLinkTargets(block, linked));
+            WalkBlocks(note.Blocks, block => CollectLinkTargets(block, linked), skipPlainTables: true);
         }
+        if (linked.Count == 0) return AnchorMap.Empty;
+
+        var ids = new UniqueIds();
+        var resolved = new Dictionary<string, Resolved>();
 
         // Pass 1: headings claim their GFM slugs in render order, binding any
         // heading-coincident anchor ids to those slugs.
@@ -98,7 +100,7 @@ internal static class Anchors
     }
 
     /// Depth-first walk over all blocks, using an explicit stack.
-    private static void WalkBlocks(IReadOnlyList<Block> blocks, Action<Block> f)
+    private static void WalkBlocks(IReadOnlyList<Block> blocks, Action<Block> f, bool skipPlainTables = false)
     {
         var stack = new Stack<Block>();
         for (int i = blocks.Count - 1; i >= 0; i--) stack.Push(blocks[i]);
@@ -115,7 +117,7 @@ internal static class Anchors
                         for (int j = itemBlocks.Count - 1; j >= 0; j--) stack.Push(itemBlocks[j]);
                     }
                     break;
-                case Block.TableBlock tb:
+                case Block.TableBlock tb when !skipPlainTables || !tb.Table.IsPlainTextOnly:
                     for (int r = tb.Table.Grid.Count - 1; r >= 0; r--)
                     {
                         var row = tb.Table.Grid[r];

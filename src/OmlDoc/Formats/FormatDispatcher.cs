@@ -1,5 +1,8 @@
 using OmlDoc.Formats.Csv;
 using OmlDoc.Formats.Docx;
+using OmlDoc.Formats.Email;
+using OmlDoc.Formats.HtmlDoc;
+using OmlDoc.Formats.PlainText;
 using OmlDoc.Model;
 
 namespace OmlDoc.Formats;
@@ -8,18 +11,61 @@ namespace OmlDoc.Formats;
 /// Formats not yet ported degrade to Unsupported.
 internal static class FormatDispatcher
 {
-    public static Document Parse(byte[] bytes, Format format) => format switch
+    public static Document Parse(
+        byte[] bytes, Format format, Package.Package? existingZip = null, ConvertOptions? options = null)
     {
-        Format.Csv => CsvParser.Parse(bytes),
-        Format.Docx => DocxParser.Parse(bytes),
-        Format.Excel => Sheet.SheetParser.Parse(bytes),
-        Format.Pptx => Pptx.PptxParser.Parse(bytes),
-        Format.Odt or Format.Ods or Format.Odp => Odf.OdfParser.Parse(bytes),
-        Format.Rtf => Rtf.RtfParser.Parse(bytes),
-        Format.Epub => Epub.EpubParser.Parse(bytes),
-        // Producers occasionally ship RTF bytes under a .doc name.
-        Format.Doc when bytes.AsSpan().StartsWith("{\\rtf"u8) => Rtf.RtfParser.Parse(bytes),
-        Format.Doc => Doc.DocParser.Parse(bytes),
-        _ => throw ConvertException.Unsupported($"format not yet ported: {format}"),
-    };
+        switch (format)
+        {
+            case Format.Csv:
+                existingZip?.Dispose();
+                return CsvParser.Parse(bytes);
+            case Format.Tsv:
+                existingZip?.Dispose();
+                return CsvParser.Parse(bytes, '\t');
+            case Format.Html:
+                existingZip?.Dispose();
+                return HtmlFormatParser.Parse(bytes, options);
+            case Format.Eml:
+                existingZip?.Dispose();
+                return EmlParser.Parse(bytes, options);
+            case Format.Msg:
+                existingZip?.Dispose();
+                return MsgParser.Parse(bytes, options);
+            case Format.Markdown:
+                existingZip?.Dispose();
+                return PlainTextParser.Parse(bytes, isMarkdown: true, options);
+            case Format.Text:
+                existingZip?.Dispose();
+                return PlainTextParser.Parse(bytes, isMarkdown: false, options);
+            case Format.Docx:
+                return DocxParser.Parse(bytes, existingZip, options);
+            case Format.Excel:
+                return Sheet.SheetParser.Parse(bytes, existingZip, options);
+            case Format.Pptx:
+                return Pptx.PptxParser.Parse(bytes, existingZip, options);
+            case Format.Ppt:
+                existingZip?.Dispose();
+                return Ppt.PptParser.Parse(bytes);
+            case Format.Odt or Format.Ods or Format.Odp:
+                return Odf.OdfParser.Parse(bytes, existingZip, options);
+            case Format.Rtf:
+                existingZip?.Dispose();
+                return Rtf.RtfParser.Parse(bytes, options);
+            case Format.Epub:
+                return Epub.EpubParser.Parse(bytes, existingZip, options);
+            // Producers occasionally ship RTF bytes under a .doc name.
+            case Format.Doc when bytes.AsSpan().StartsWith("{\\rtf"u8):
+                existingZip?.Dispose();
+                return Rtf.RtfParser.Parse(bytes, options);
+            case Format.Doc:
+                existingZip?.Dispose();
+                return Doc.DocParser.Parse(bytes, options);
+            case Format.Pdf:
+                existingZip?.Dispose();
+                return Pdf.PdfParser.Parse(bytes, options);
+            default:
+                existingZip?.Dispose();
+                throw ConvertException.Unsupported($"format not yet ported: {format}");
+        }
+    }
 }

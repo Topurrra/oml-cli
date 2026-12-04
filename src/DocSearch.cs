@@ -358,7 +358,7 @@ static class DocSearch
     // files and 64 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
     // Documents (DocRead.Extensions: .docx, .xlsx, .pptx, ...) are searched as their Markdown, converted once into the
     // doc cache (DocRead.Cached); the limits count that Markdown. A hit opens `oml doc read "<path>"`. A document that
-    // does not convert (PDF, .ppt, damaged, encrypted, too large) is skipped with a note "<path>: <code>".
+    // does not convert (a scanned PDF: needsOcr; damaged, encrypted, too large) is skipped with a note "<path>: <code>".
     // --library: the same reader over each fetched source; a hit opens the file's full path (the library is outside the
     // project), and the kind is "library".
     static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)

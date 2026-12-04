@@ -15,6 +15,9 @@ internal sealed class Ctx
     public required Numbering Numbering { get; init; }
     public required Counters Counters { get; init; }
     public required AssetSink Assets { get; init; }
+    public ConvertOptions Options { get; init; } = ConvertOptions.Default;
+    public HashSet<string>? CommentIds { get; init; }
+    public int DeletedChangesCount;
 
     /// The same document-wide dependencies scoped to another package part
     /// (notes parts): only the relationships and base path change.
@@ -27,6 +30,8 @@ internal sealed class Ctx
         Numbering = Numbering,
         Counters = Counters,
         Assets = Assets,
+        Options = Options,
+        CommentIds = CommentIds,
     };
 
     public (string Path, byte[] Bytes)? RelPart(string relId) =>
@@ -93,8 +98,10 @@ internal static class Content
 
     private static void CollectBlocks(XmlElement parent, Ctx ctx, List<Block> blocks, Runs runs)
     {
-        foreach (var child in parent.ChildElems())
+        var children = parent.Children;
+        for (int i = 0; i < children.Count; i++)
         {
+            if (children[i] is not XmlElement child) continue;
             if (child.Is(Ns.Mc, "AlternateContent"))
             {
                 if (ctx.AlternateBranch(child) is { } branch) CollectBlocks(branch, ctx, blocks, runs);
@@ -125,8 +132,21 @@ internal static class Content
                 case "customXml":
                     CollectBlocks(child, ctx, blocks, runs);
                     break;
+                case "del":
+                    if (ctx.Options.EmitDeletedChangeNotice && HasNonEmptyDelText(child))
+                        Interlocked.Increment(ref ctx.DeletedChangesCount);
+                    break;
             }
         }
+    }
+
+    internal static bool HasNonEmptyDelText(XmlElement elem)
+    {
+        foreach (var d in elem.Descendants(Ns.W, "delText"))
+        {
+            if (!string.IsNullOrWhiteSpace(d.Text())) return true;
+        }
+        return false;
     }
 
     internal static void EmitParagraph(ParaKind kind, List<Piece> pieces, List<Block> blocks, Runs runs)
@@ -209,7 +229,7 @@ internal static class Content
         }
     }
 
-    private static (ParaKind Kind, List<Piece> Pieces) ParseParagraph(XmlElement p, Ctx ctx)
+    internal static (ParaKind Kind, List<Piece> Pieces) ParseParagraph(XmlElement p, Ctx ctx)
     {
         var ppr = p.Find(Ns.W, "pPr");
         var pstyleId = ppr?.Find(Ns.W, "pStyle")?.Attr(Ns.W, "val");
@@ -337,8 +357,10 @@ internal static class Content
     /// mc:Fallback so AlternateContent shapes aren't collected twice.
     internal static void CollectTextBoxes(XmlElement elem, List<XmlElement> output)
     {
-        foreach (var child in elem.ChildElems())
+        var children = elem.Children;
+        for (int i = 0; i < children.Count; i++)
         {
+            if (children[i] is not XmlElement child) continue;
             if (child.Is(Ns.Mc, "Fallback")) continue;
             if (child.Is(Ns.W, "txbxContent")) output.Add(child);
             else CollectTextBoxes(child, output);
@@ -371,9 +393,19 @@ internal static class Content
         // into row spans before the grid is built. gridBefore/gridAfter filler
         // materializes as empty cells so every cell keeps its grid column.
         var matrix = new List<List<TcInfo>>();
-        foreach (var tr in tbl.FindAll(Ns.W, "tr"))
+        int headerRows = 0;
+        bool countingHeader = true;
+        var tblChildren = tbl.Children;
+        for (int ri = 0; ri < tblChildren.Count; ri++)
         {
+            if (tblChildren[ri] is not XmlElement tr || !tr.Is(Ns.W, "tr")) continue;
             var trpr = tr.Find(Ns.W, "trPr");
+            // tblHeader is ST_OnOff: an explicit false value is not a header row.
+            if (countingHeader)
+            {
+                if (trpr is not null && Styles.OnOff(trpr, "tblHeader") == true) headerRows++;
+                else countingHeader = false;
+            }
             var row = new List<TcInfo>();
             for (int i = GridFiller(trpr, "gridBefore"); i > 0; i--) row.Add(new TcInfo());
             CollectRowCells(tr, row);
@@ -410,11 +442,6 @@ internal static class Content
             active = nextActive;
         }
 
-        // tblHeader is ST_OnOff: an explicit false value is not a header row.
-        int headerRows = tbl.FindAll(Ns.W, "tr")
-            .TakeWhile(tr => tr.Find(Ns.W, "trPr") is { } p && Styles.OnOff(p, "tblHeader") == true)
-            .Count();
-
         var builder = new GridBuilder();
         foreach (var row in matrix)
         {
@@ -441,9 +468,10 @@ internal static class Content
 
     private static void CollectRowCells(XmlElement parent, List<TcInfo> cells)
     {
-        foreach (var child in parent.ChildElems())
+        var children = parent.Children;
+        for (int i = 0; i < children.Count; i++)
         {
-            if (child.Ns != Ns.W) continue;
+            if (children[i] is not XmlElement child || child.Ns != Ns.W) continue;
             switch (child.Local)
             {
                 case "tc":
@@ -480,11 +508,11 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
 {
     private readonly List<Piece> _pieces = [];
     private readonly List<Inline> _current = [];
-    private readonly List<FieldFrame> _fields = [];
+    private List<FieldFrame>? _fields;
 
     private void Push(Inline inline)
     {
-        if (_fields.Count > 0)
+        if (_fields is { Count: > 0 })
         {
             var frame = _fields[^1];
             if (frame.InResult) frame.Inlines.Add(inline);
@@ -509,8 +537,10 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
 
     public void Walk(XmlElement elem)
     {
-        foreach (var child in elem.ChildElems())
+        var children = elem.Children;
+        for (int i = 0; i < children.Count; i++)
         {
+            if (children[i] is not XmlElement child) continue;
             if (child.Is(Ns.Mc, "AlternateContent"))
             {
                 if (ctx.AlternateBranch(child) is { } branch) Walk(branch);
@@ -578,6 +608,10 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                 case "customXml":
                     Walk(child);
                     break;
+                case "del":
+                    if (ctx.Options.EmitDeletedChangeNotice && Content.HasNonEmptyDelText(child))
+                        Interlocked.Increment(ref ctx.DeletedChangesCount);
+                    break;
             }
         }
     }
@@ -606,8 +640,10 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
 
     private void WalkRunContent(XmlElement run, Style style)
     {
-        foreach (var child in run.ChildElems())
+        var children = run.Children;
+        for (int i = 0; i < children.Count; i++)
         {
+            if (children[i] is not XmlElement child) continue;
             if (child.Is(Ns.Mc, "AlternateContent"))
             {
                 if (ctx.AlternateBranch(child) is { } branch) WalkRunContent(branch, style);
@@ -643,6 +679,14 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                 case "endnoteReference":
                     if (child.Attr(Ns.W, "id") is { } enId) Push(new Inline.NoteRef($"en{enId}"));
                     break;
+                case "commentReference":
+                    if (ctx.Options.IncludeComments &&
+                        child.Attr(Ns.W, "id") is { } cmId &&
+                        ctx.CommentIds?.Contains(cmId) == true)
+                    {
+                        Push(new Inline.NoteRef($"comment:{cmId}"));
+                    }
+                    break;
                 case "drawing":
                 case "pict":
                 case "object":
@@ -652,13 +696,13 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                     switch (child.Attr(Ns.W, "fldCharType"))
                     {
                         case "begin":
-                            _fields.Add(new FieldFrame());
+                            (_fields ??= []).Add(new FieldFrame());
                             break;
                         case "separate":
-                            if (_fields.Count > 0) _fields[^1].InResult = true;
+                            if (_fields is { Count: > 0 }) _fields[^1].InResult = true;
                             break;
                         case "end":
-                            if (_fields.Count > 0)
+                            if (_fields is { Count: > 0 })
                             {
                                 var frame = _fields[^1];
                                 _fields.RemoveAt(_fields.Count - 1);
@@ -668,7 +712,7 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                     }
                     break;
                 case "instrText":
-                    if (_fields.Count > 0) _fields[^1].Instr += child.Text();
+                    if (_fields is { Count: > 0 }) _fields[^1].Instr += child.Text();
                     break;
             }
         }
@@ -773,7 +817,7 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
 
     public List<Piece> Finish()
     {
-        while (_fields.Count > 0)
+        while (_fields is { Count: > 0 })
         {
             var frame = _fields[^1];
             _fields.RemoveAt(_fields.Count - 1);

@@ -26,7 +26,92 @@ internal static class Detect
         if (bytes.AsSpan().StartsWith(ZipMagic)) return DetectZip(bytes);
         int window = Math.Min(bytes.Length, 1024);
         if (bytes.AsSpan(0, window).IndexOf(PdfMagic) >= 0) return Format.Pdf;
+        return SniffTextFormat(bytes);
+    }
+
+    /// Detect format from content and keep any opened ZIP Package alive for reuse.
+    public static (Format? Format, Package? ZipPackage) FromBytesWithPackage(byte[] bytes)
+    {
+        if (bytes.AsSpan().StartsWith(RtfMagic)) return (Format.Rtf, null);
+        if (bytes.AsSpan().StartsWith(OleMagic)) return (DetectOle(bytes), null);
+        if (bytes.AsSpan().StartsWith(ZipMagic))
+        {
+            Package? pkg = null;
+            try
+            {
+                pkg = Package.Open(bytes);
+                var fmt = DetectZipFromOpen(pkg);
+                if (fmt is not null) return (fmt, pkg);
+                pkg.Dispose();
+                return (null, null);
+            }
+            catch
+            {
+                pkg?.Dispose();
+                return (null, null);
+            }
+        }
+        int window = Math.Min(bytes.Length, 1024);
+        if (bytes.AsSpan(0, window).IndexOf(PdfMagic) >= 0) return (Format.Pdf, null);
+        return (SniffTextFormat(bytes), null);
+    }
+
+    private static Format? SniffTextFormat(byte[] bytes)
+    {
+        if (bytes.Length == 0) return null;
+        int start = 0;
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) start = 3;
+        while (start < bytes.Length && bytes[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            start++;
+        if (start >= bytes.Length) return null;
+
+        ReadOnlySpan<byte> rest = bytes.AsSpan(start, Math.Min(bytes.Length - start, 2048));
+        if (StartsWithAsciiIgnoreCase(rest, "<!doctype html"u8) || StartsWithAsciiIgnoreCase(rest, "<html"u8))
+            return Format.Html;
+
+        if (LooksLikeEml(rest)) return Format.Eml;
         return null;
+    }
+
+    private static bool StartsWithAsciiIgnoreCase(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
+    {
+        if (haystack.Length < needle.Length) return false;
+        for (int i = 0; i < needle.Length; i++)
+        {
+            byte a = haystack[i];
+            byte b = needle[i];
+            if (a is >= (byte)'A' and <= (byte)'Z') a = (byte)(a + 32);
+            if (b is >= (byte)'A' and <= (byte)'Z') b = (byte)(b + 32);
+            if (a != b) return false;
+        }
+        return true;
+    }
+
+    private static bool LooksLikeEml(ReadOnlySpan<byte> span)
+    {
+        bool hasFrom = false;
+        bool hasOther = false;
+        int pos = 0;
+        while (pos < span.Length)
+        {
+            int nl = span[pos..].IndexOf((byte)'\n');
+            ReadOnlySpan<byte> line = nl < 0 ? span[pos..] : span.Slice(pos, nl);
+            if (line.Length > 0 && line[^1] == (byte)'\r') line = line[..^1];
+            if (line.Length == 0) break;
+            if (StartsWithAsciiIgnoreCase(line, "From:"u8)) hasFrom = true;
+            else if (StartsWithAsciiIgnoreCase(line, "Subject:"u8) ||
+                     StartsWithAsciiIgnoreCase(line, "To:"u8) ||
+                     StartsWithAsciiIgnoreCase(line, "Date:"u8) ||
+                     StartsWithAsciiIgnoreCase(line, "MIME-Version:"u8) ||
+                     StartsWithAsciiIgnoreCase(line, "Message-ID:"u8))
+            {
+                hasOther = true;
+            }
+            if (hasFrom && hasOther) return true;
+            if (nl < 0) break;
+            pos += nl + 1;
+        }
+        return false;
     }
 
     /// Classify an OLE compound file by its mandated content stream. Encrypted
@@ -36,6 +121,7 @@ internal static class Detect
         try
         {
             using var cfb = OpenMcdf.RootStorage.Open(new MemoryStream(bytes, writable: false));
+            bool isMsg = false;
             foreach (var entry in cfb.EnumerateEntries())
             {
                 string name = entry.Name;
@@ -43,8 +129,13 @@ internal static class Detect
                 if (name.Equals("PowerPoint Document", StringComparison.OrdinalIgnoreCase)) return Format.Ppt;
                 if (name.Equals("Workbook", StringComparison.OrdinalIgnoreCase) ||
                     name.Equals("Book", StringComparison.OrdinalIgnoreCase)) return Format.Excel;
+                if (name.StartsWith("__substg1.0_", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("__properties_version1.0", StringComparison.OrdinalIgnoreCase))
+                {
+                    isMsg = true;
+                }
             }
-            return null;
+            return isMsg ? Format.Msg : null;
         }
         catch
         {
@@ -57,7 +148,18 @@ internal static class Detect
         try
         {
             using var pkg = Package.Open(bytes);
+            return DetectZipFromOpen(pkg);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
+    private static Format? DetectZipFromOpen(Package pkg)
+    {
+        try
+        {
             // ODF and EPUB designate the mimetype part as the package identity.
             if (pkg.OptionalPart("mimetype") is { } mimeBytes)
             {

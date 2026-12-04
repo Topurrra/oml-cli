@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using OmlDoc.Model;
 using OmlDoc.Shared;
@@ -50,17 +51,17 @@ internal static class RtfTables
     /// The null style id: `\sbasedon222` means "based on nothing".
     private const int NullStyle = 222;
 
-    public static Prelude ParsePrelude(byte[] bytes, Encoding defaultEncoding)
+    public static Prelude ParsePrelude(PreludeScan scan, Encoding defaultEncoding)
     {
         var prelude = new Prelude();
-        foreach (var group in Lexer.DestinationGroups(bytes, "fonttbl"))
+        foreach (var group in scan.Fonttbl)
             ParseFonttbl(group, prelude.Fonts, defaultEncoding);
-        foreach (var group in Lexer.DestinationGroups(bytes, "stylesheet"))
+        foreach (var group in scan.Stylesheet)
             ParseStylesheet(group, prelude.Styles, defaultEncoding);
         var byListId = new Dictionary<int, ListDef>();
-        foreach (var group in Lexer.DestinationGroups(bytes, "listtable"))
+        foreach (var group in scan.Listtable)
             ParseListtable(group, byListId, defaultEncoding);
-        foreach (var group in Lexer.DestinationGroups(bytes, "listoverridetable"))
+        foreach (var group in scan.Listoverridetable)
             ParseOverrides(group, byListId, prelude.Lists, defaultEncoding);
         return prelude;
     }
@@ -132,17 +133,17 @@ internal static class RtfTables
     {
         var lexer = new Lexer(group);
         int? current = null;
-        while (lexer.NextToken() is { } token)
+        while (lexer.NextFast(out var tok))
         {
-            if (token is not Token.Word { } w) continue;
-            switch (w.Name)
+            if (tok.Kind != RtfTokKind.Word) continue;
+            switch (tok.WordName)
             {
                 case "f":
-                    current = w.Param;
+                    current = tok.HasParam ? tok.Param : null;
                     break;
                 case "fcharset":
-                    if (current is { } f && w.Param is { } cs)
-                        fonts[f] = CharsetDescription(cs, defaultEncoding);
+                    if (current is { } f && tok.HasParam)
+                        fonts[f] = CharsetDescription(tok.Param, defaultEncoding);
                     break;
             }
         }
@@ -158,17 +159,17 @@ internal static class RtfTables
         var raw = new Dictionary<int, (StyleDef Def, int? Base)>();
         // A style's name is the text at the end of its group, before the `;`.
         var name = new List<byte>();
-        while (lexer.NextToken() is { } token)
+        while (lexer.NextFast(out var tok))
         {
-            switch (token)
+            switch (tok.Kind)
             {
-                case Token.Open:
+                case RtfTokKind.Open:
                     depth++;
                     break;
-                case Token.Close:
+                case RtfTokKind.Close:
                     if (depth == 1 && currentId is { } id)
                     {
-                        string text = enc.GetString([.. name]);
+                        string text = enc.GetString(CollectionsMarshal.AsSpan(name));
                         currentDef = currentDef with { Block = BlockStyles.FromStyleName(text.TrimEnd(';')) };
                         raw[id] = (currentDef, currentBase);
                         currentId = null;
@@ -176,36 +177,34 @@ internal static class RtfTables
                     name.Clear();
                     depth = Math.Max(depth - 1, 0);
                     break;
-                case Token.Hex h when depth == 1 && currentId is not null:
-                    name.Add(h.Value);
+                case RtfTokKind.Hex when depth == 1 && currentId is not null:
+                case RtfTokKind.RawByte when depth == 1 && currentId is not null:
+                    name.Add(tok.ByteVal);
                     break;
-                case Token.RawByte rb when depth == 1 && currentId is not null:
-                    name.Add(rb.Value);
-                    break;
-                case Token.Word w:
-                    switch (w.Name)
+                case RtfTokKind.Word:
+                    switch (tok.WordName)
                     {
                         case "s":
-                            currentId = w.Param ?? 0;
+                            currentId = tok.HasParam ? tok.Param : 0;
                             currentDef = default;
                             currentBase = null;
                             name.Clear();
                             break;
                         case "sbasedon":
                             if (currentId is not null)
-                                currentBase = w.Param is { } b && b != NullStyle ? b : null;
+                                currentBase = tok.HasParam && tok.Param != NullStyle ? tok.Param : null;
                             break;
                         case "outlinelevel":
-                            if (currentId is not null && w.Param is { } n && n >= 0 && n < 9)
-                                currentDef = currentDef with { Outline = (byte)(n + 1) };
+                            if (currentId is not null && tok.HasParam && tok.Param >= 0 && tok.Param < 9)
+                                currentDef = currentDef with { Outline = (byte)(tok.Param + 1) };
                             break;
                         case "b":
                             if (currentId is not null)
-                                currentDef = currentDef with { Delta = currentDef.Delta with { Bold = w.Param != 0 } };
+                                currentDef = currentDef with { Delta = currentDef.Delta with { Bold = !tok.HasParam || tok.Param != 0 } };
                             break;
                         case "i":
                             if (currentId is not null)
-                                currentDef = currentDef with { Delta = currentDef.Delta with { Italic = w.Param != 0 } };
+                                currentDef = currentDef with { Delta = currentDef.Delta with { Italic = !tok.HasParam || tok.Param != 0 } };
                             break;
                     }
                     break;
@@ -256,14 +255,14 @@ internal static class RtfTables
         bool inLevel = false;
         int? listId = null;
         var collector = new LevelTextCollector();
-        while (lexer.NextToken() is { } token)
+        while (lexer.NextFast(out var tok))
         {
-            switch (token)
+            switch (tok.Kind)
             {
-                case Token.Open:
+                case RtfTokKind.Open:
                     depth++;
                     break;
-                case Token.Close:
+                case RtfTokKind.Close:
                     // A leveltext/levelnumbers destination ends at its group.
                     collector.Active = null;
                     if (inLevel && listDepth is { } ld && depth == ld + 1)
@@ -284,8 +283,8 @@ internal static class RtfTables
                     }
                     depth = Math.Max(depth - 1, 0);
                     break;
-                case Token.Word w:
-                    switch (w.Name)
+                case RtfTokKind.Word:
+                    switch (tok.WordName)
                     {
                         case "list":
                             listDepth = depth;
@@ -294,7 +293,7 @@ internal static class RtfTables
                             levelIndex = 0;
                             break;
                         case "listid":
-                            if (listDepth is not null) listId = w.Param;
+                            if (listDepth is not null) listId = tok.HasParam ? tok.Param : null;
                             break;
                         case "listlevel":
                             inLevel = true;
@@ -302,11 +301,11 @@ internal static class RtfTables
                             break;
                         case "levelnfc" or "levelnfcn":
                             if (inLevel && levelIndex < ListLevels)
-                                levels[levelIndex].Marker = MarkerForNfc(w.Param ?? 0);
+                                levels[levelIndex].Marker = MarkerForNfc(tok.HasParam ? tok.Param : 0);
                             break;
                         case "levelstartat":
-                            if (inLevel && levelIndex < ListLevels && w.Param is { } start)
-                                levels[levelIndex].Start = (ulong)Math.Max(start, 0);
+                            if (inLevel && levelIndex < ListLevels && tok.HasParam)
+                                levels[levelIndex].Start = (ulong)Math.Max(tok.Param, 0);
                             break;
                         case "leveltext" when inLevel:
                             collector.Active = true;
@@ -315,15 +314,13 @@ internal static class RtfTables
                             collector.Active = false;
                             break;
                         case "levellegal" when inLevel:
-                            collector.Legal = w.Param != 0;
+                            collector.Legal = !tok.HasParam || tok.Param != 0;
                             break;
                     }
                     break;
-                case Token.Hex h:
-                    collector.Byte(h.Value);
-                    break;
-                case Token.RawByte rb:
-                    collector.Byte(rb.Value);
+                case RtfTokKind.Hex:
+                case RtfTokKind.RawByte:
+                    collector.Byte(tok.ByteVal);
                     break;
             }
         }
@@ -369,14 +366,14 @@ internal static class RtfTables
             Array.Clear(texts);
         }
 
-        while (lexer.NextToken() is { } token)
+        while (lexer.NextFast(out var tok))
         {
-            switch (token)
+            switch (tok.Kind)
             {
-                case Token.Open:
+                case RtfTokKind.Open:
                     depth++;
                     break;
-                case Token.Close:
+                case RtfTokKind.Close:
                     collector.Active = null;
                     if (lfoDepth == depth)
                     {
@@ -394,8 +391,8 @@ internal static class RtfTables
                     }
                     depth = Math.Max(depth - 1, 0);
                     break;
-                case Token.Word w:
-                    switch (w.Name)
+                case RtfTokKind.Word:
+                    switch (tok.WordName)
                     {
                         case "listoverride":
                             // A previous override group left unclosed still counts.
@@ -404,22 +401,22 @@ internal static class RtfTables
                             levelIndex = 0;
                             break;
                         case "listid" when overDepth is not null:
-                            listId = w.Param;
+                            listId = tok.HasParam ? tok.Param : null;
                             break;
                         case "ls" when overDepth is not null:
-                            ls = w.Param;
+                            ls = tok.HasParam ? tok.Param : null;
                             break;
                         case "lfolevel":
                             lfoDepth = depth;
                             collector = new LevelTextCollector();
                             break;
                         case "levelstartat" when lfoDepth is not null:
-                            if (levelIndex < ListLevels && w.Param is { } start)
-                                starts[levelIndex] = (ulong)Math.Max(start, 0);
+                            if (levelIndex < ListLevels && tok.HasParam)
+                                starts[levelIndex] = (ulong)Math.Max(tok.Param, 0);
                             break;
                         case "levelnfc" or "levelnfcn" when lfoDepth is not null:
                             if (levelIndex < ListLevels)
-                                markers[levelIndex] = (true, MarkerForNfc(w.Param ?? 0));
+                                markers[levelIndex] = (true, MarkerForNfc(tok.HasParam ? tok.Param : 0));
                             break;
                         case "leveltext" when lfoDepth is not null:
                             collector.Active = true;
@@ -428,15 +425,13 @@ internal static class RtfTables
                             collector.Active = false;
                             break;
                         case "levellegal" when lfoDepth is not null:
-                            collector.Legal = w.Param != 0;
+                            collector.Legal = !tok.HasParam || tok.Param != 0;
                             break;
                     }
                     break;
-                case Token.Hex h:
-                    collector.Byte(h.Value);
-                    break;
-                case Token.RawByte rb:
-                    collector.Byte(rb.Value);
+                case RtfTokKind.Hex:
+                case RtfTokKind.RawByte:
+                    collector.Byte(tok.ByteVal);
                     break;
             }
         }

@@ -11,8 +11,9 @@ namespace OmlDoc.Formats.Doc;
 /// units, matching the CP-indexed PLC structures.
 internal static class DocParser
 {
-    public static Document Parse(byte[] bytes)
+    public static Document Parse(byte[] bytes, ConvertOptions? options = null)
     {
+        var opts = options ?? ConvertOptions.Default;
         var (wordDoc, table, data, flags) = OpenContainer(bytes);
 
         long ccpText = Binary.GetU32(wordDoc, 0x4C) ?? 0;
@@ -93,7 +94,31 @@ internal static class DocParser
             if (lo >= hi) continue;
             notes.Add(new Note { Id = id, Kind = kind, Blocks = assembler.BuildBlocks(lo, hi) });
         }
-        return new Document { Blocks = blocks, Notes = notes, Assets = assembler.Assets.Assets };
+
+        List<Block> headersAndFooters = [];
+        if (opts.IncludeHeadersAndFooters && ccpHdd > 0)
+        {
+            int hddLo = System.Math.Min(text.IndexOfCp(ccpText + ccpFtn), text.Chars.Count);
+            int hddHi = System.Math.Min(text.IndexOfCp(ccpText + ccpFtn + ccpHdd), text.Chars.Count);
+            if (hddLo < hddHi)
+            {
+                var hddBlocks = assembler.BuildBlocks(hddLo, hddHi);
+                if (hddBlocks.Count > 0)
+                {
+                    var sections = new List<IReadOnlyList<Block>>(hddBlocks.Count);
+                    foreach (var b in hddBlocks) sections.Add([b]);
+                    headersAndFooters = HeadersFooters.Deduplicate(sections, opts);
+                }
+            }
+        }
+
+        return new Document
+        {
+            Blocks = blocks,
+            HeadersAndFooters = headersAndFooters,
+            Notes = notes,
+            Assets = assembler.Assets.Assets,
+        };
     }
 
     private static (byte[] WordDoc, byte[] Table, byte[] Data, ushort Flags) OpenContainer(byte[] bytes)
