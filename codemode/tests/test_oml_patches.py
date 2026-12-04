@@ -194,8 +194,12 @@ class UpstreamFixesStay(unittest.TestCase):
     def test_mcp_http_refuses_redirects(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
+                # Read the body before answering: a server that closes with unread request bytes makes Windows reset
+                # the connection (WinError 10053 in the client), which is not the redirect refusal this test checks.
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 self.send_response(307)
                 self.send_header("Location", "http://127.0.0.1:1/never")
+                self.send_header("Content-Length", "0")
                 self.end_headers()
 
             def log_message(self, *args):
