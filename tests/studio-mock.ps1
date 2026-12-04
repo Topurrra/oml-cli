@@ -11,7 +11,9 @@
 # $Scenario 'traps' (studio-traps-check.ps1) adds: on $Port a reference row named Orders with version 0 before the open
 # Orders; on both ports an open module Locked whose omlPublish answers "blocked", and a first runQuery of Orders that
 # fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads).
-param([int]$Port, [string]$ReadyFile, [string]$ProblemFile, [string]$CallLog, [string]$Scenario = '')
+# $OpenedFile (studio-check's batch publish): on $Port + 1 every module name in that file (one per line, written by the
+# test's fake launcher) is an open module, so a file oml opened in the "Service Studio" shows up as open and publishes.
+param([int]$Port, [string]$ReadyFile, [string]$ProblemFile, [string]$CallLog, [string]$Scenario = '', [string]$OpenedFile = '')
 $ErrorActionPreference = 'Stop'
 $listener = [System.Net.HttpListener]::new()
 foreach ($p in 0..1) { $listener.Prefixes.Add("http://127.0.0.1:$($Port + $p)/") }
@@ -33,6 +35,10 @@ function OpenRows([int]$mode) {
         $rows += (Row 'k-locked' 't-4' 'Locked' $true)
     }
     if ($mode -eq 1 -and $opened['k-shop'] -ge 2) { $rows += (Row 'k-shop' 't-2' 'Shop' $true) }
+    if ($mode -eq 1 -and $OpenedFile -and (Test-Path -LiteralPath $OpenedFile)) {
+        $tab = 10
+        foreach ($n in @(Get-Content -LiteralPath $OpenedFile | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)) { $tab++; $rows += (Row "k-$n" "t-$tab" $n $true) }
+    }
     if ($mode -eq 0) { foreach ($r in $rows) { $r.Remove('tabId'); $r.Remove('isSelected') } }
     else { foreach ($r in $rows) { $r.Remove('isReference') } }
     , $rows

@@ -351,9 +351,20 @@ static class Packages
         }
         throw new CliError("Usage: oml app list <package> | extract <package> <outdir> | check <package> --producers <folder|package> [--deep] | pack <out.oap> --name <Name> <module>...", 2);
     });
+    // The item failed (exit 1, {saved: false, problems}): oml's own refusal (ModelError, which also carries what Service
+    // Studio's model threw through Reflect.Call), an exception from the model itself (ItemProblem), a file that is in the
+    // way or cannot be read, or bad JSON, XML or text in it. Anything else is a bug in oml and goes on to Program.Guard:
+    // exit 4 (2 for a path problem), never a failed item. CliError keeps its own code.
     internal static int Guard(Func<int> action)
     {
         try { return action(); }
-        catch (Exception e) when (e is not CliError) { Cli.Emit(new { saved = false, problems = new[] { (e.InnerException ?? e).Message } }); return 1; }
+        catch (Exception e) when (ItemProblem(e)) { Cli.Emit(new { saved = false, problems = new[] { (e.InnerException ?? e).Message } }); return 1; }
     }
+
+    // From the model: thrown through reflection into it (a setter, a factory), of one of its own types, or by its own code.
+    // InvalidDataException is a package that is no zip (empty, cut off); it is no IOException.
+    internal static bool ItemProblem(Exception e) => e is ModelError or System.Reflection.TargetInvocationException or IOException
+        or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException or FormatException
+        || e.GetType() == typeof(ArgumentException) || FromModel(e.GetType()) || FromModel(e.TargetSite?.DeclaringType);
+    static bool FromModel(Type? type) => type?.Namespace?.StartsWith("OutSystems", StringComparison.Ordinal) == true;
 }

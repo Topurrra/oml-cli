@@ -366,13 +366,26 @@ static class Studio
     }
 
     // oml opens a .oml file in Service Studio only when a person is present, and one launch at a time on this machine
-    // (StudioLaunch). Both refusals are exit 2 and name the manual step.
+    // (StudioLaunch). Both refusals are exit 2 and name the manual step. Inside a batch publish the batch's slot covers it.
     static IDisposable LaunchSlot(string file)
     {
         if (StudioLaunch.FileRefusal(file) is { } refusal) throw new CliError(refusal, 2);
+        if (batchSlot is not null) return new Release(() => { });
         return StudioLaunch.Begin(out var busy) ?? throw new CliError(busy!, 2);
     }
 
+    // A batch publish (PublishBatch.Execute) takes the launch slot once for its whole run: the person ran or approved one
+    // batch, so it is one launch in the machine's record however many modules it opens (the limit of 3 in 10 minutes
+    // would stop the 4th), and no other launch starts while it runs. Dispose it on the thread that took it.
+    static IDisposable? batchSlot;
+    public static IDisposable BatchLaunchSlot(string firstFile)
+    {
+        var slot = LaunchSlot(firstFile);
+        batchSlot = slot;
+        return new Release(() => { batchSlot = null; slot.Dispose(); });
+    }
+
+    sealed class Release(Action release) : IDisposable { public void Dispose() => release(); }
     // Sets the file's changed theme style sheets and script texts in the open module (see StudioPush). Refuses, with
     // nothing changed, when the file differs from the open copy in anything else.
     // closeIfNeeded (--close): returns null when the module must be closed so the file can be opened.

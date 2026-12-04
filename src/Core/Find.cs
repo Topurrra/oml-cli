@@ -11,7 +11,7 @@ static class Finder
     {
         var pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
         // Sorted at the end: the model lists a module's elements in an order that changes between loads.
-        var matches = new List<(int source, string module, string name, string kind, object row)>();
+        var matches = new List<(int source, string module, string name, string kind, string path, string file, object row)>();
         var problems = new List<object>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var modules = new HashSet<string>();
@@ -27,7 +27,11 @@ static class Finder
         using var unreadable = new Unreadable();
         void Add(Func<object> row, string owner, object element, string source)
         {
-            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () => matches.Add((Array.IndexOf(Sources, source), owner, Model.NameOf(element) ?? "", Kind(element), row())))) return;
+            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () =>
+                {
+                    var r = row();
+                    matches.Add((Array.IndexOf(Sources, source), owner, Model.NameOf(element) ?? "", Kind(element), Field(r, "path"), Field(r, "file"), r));
+                })) return;
             modules.Add(owner);
         }
 
@@ -68,9 +72,11 @@ static class Finder
         var result = System.Text.Json.JsonSerializer.SerializeToNode(new
         {
             name,
-            // A fixed order (commands.md, find): this module's, then referenced, then other files'; each by module, name, kind.
+            // A fixed order (commands.md, find): this module's, then referenced, then other files'; each by module, name, kind,
+            // then path and file (one module saved as two files in a folder ties on the rest; tests/paths-check.ps1).
             matches = matches.OrderBy(x => x.source).ThenBy(x => x.module, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.module, StringComparer.Ordinal)
                 .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.kind, StringComparer.Ordinal)
+                .ThenBy(x => x.path, StringComparer.Ordinal).ThenBy(x => x.file, StringComparer.Ordinal)
                 .Select(x => x.row).ToList(),
             hint = modules.Count > 1 ? $"Found in {modules.Count} modules: use the qualified Module.Name in the spec."
                 : near.Count > 0 ? $"No element is named {name}; {near.Count} name(s) hold it, first {near[0].module}.{near[0].name} ({near[0].kind})." : null,
@@ -146,6 +152,9 @@ static class Finder
     static string Kind(object element) => element is IObjectSignature o ? o.GetInterface().Name[1..].Replace("Signature", "") : element.GetType().Name;
 
     static string Quote(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
+
+    // A text field of a row (an anonymous object), "" when it has none.
+    static string Field(object row, string name) => row.GetType().GetProperty(name)?.GetValue(row) as string ?? "";
 
     static object Row(IESpace m, string owner, object element, string source, string file)
     {

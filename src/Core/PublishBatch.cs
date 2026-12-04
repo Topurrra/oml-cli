@@ -98,7 +98,13 @@ static class PublishBatch
         var plan = Plan(order, files, path => { using var m = Model.Load(path); return ((OutSystems.Model.Applications.IModule)m).Name; });
         foreach (var item in plan) PlatformGuard.RefuseFile(item.file);   // before anything is published
         RefuseOpen(plan, Studio.OpenModuleNames());
-        var (code, report) = Run(plan, file => Studio.PublishOne(file));
+        // Every module here is a file Service Studio opens: the batch takes one launch slot and one count for the whole run
+        // (Studio.BatchLaunchSlot). Without a person, or at the launch limit, nothing is published (exit 2).
+        IDisposable slot;
+        try { slot = Studio.BatchLaunchSlot(plan[0].file); }
+        catch (CliError e) { throw new CliError("Nothing was published. " + e.Message, e.ExitCode); }
+        int code; object report;
+        using (slot) (code, report) = Run(plan, file => Studio.PublishOne(file));
         TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!); // as a built tree: empty lists and a null stoppedAt stay in the output
         return code;
     }

@@ -15,6 +15,8 @@
 #        selftest  (1)  selftest records the build as checked in %LOCALAPPDATA%; doctor-check reads that record
 #        hkcu      (1)  setup-check writes a throwaway HKCU key and compares the real HKCU\Software\Classes keys; commands-check reads them
 #        lifetime  (1)  lifetime-check starts a mock LifeTime server
+#        launch    (1)  studio-check and studio-addin-check clear, count in and put back the machine's Service Studio launch
+#                       record and take its launch lock (StudioLaunch)
 # Output is printed per unit in the order of the list below, not in finish order.
 # A full run that passes on a clean tree records its commit in %LOCALAPPDATA%\oml-cli\regress-passed.json; release.ps1
 # releases only a commit with that record. Most of the time is Service Studio's start-up (about 1.5 s per model command).
@@ -153,7 +155,7 @@ $units = [System.Collections.Generic.List[object]]::new()
 function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group, [int]$Minutes = 0) {
   $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false; Minutes = [math]::Max($Minutes, $UnitMinutes) })
 }
-$groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; lifetime = 1 }
+$groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; lifetime = 1; launch = 1 }
 
 # Real applications (OML_CORPUS or corpus.txt): no module may be skipped and no command may crash on them.
 Unit 'corpus-check' {
@@ -410,12 +412,12 @@ Unit 'log-check' -Group usagelog {
   catch { $global:fail++; Write-Host "FAIL log checks: $_" }
 }
 # studio-check starts its own mock of Service Studio's MCP server (an early build and a newer one); no Service Studio needed.
-Unit 'studio-check' {
+Unit 'studio-check' -Group launch {
   try { & (Join-Path $tests 'studio-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio checks: $_" }
 }
 # studio-addin-check starts its own mock of oml studio (oml's part inside Service Studio); a part builds a map (Service
 # Studio's libraries) and one starts a fake ServiceStudio.exe with the real add-on (oml studio start).
-Unit 'studio-addin-check' {
+Unit 'studio-addin-check' -Group launch {
   try { & (Join-Path $tests 'studio-addin-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-addin checks: $_" }
 }
 # studio-refs-check: oml studio status (the update canary), uses (references and uses in one answer) and layout, against the same mock; the uses

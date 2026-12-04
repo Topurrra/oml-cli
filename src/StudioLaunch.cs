@@ -6,24 +6,26 @@ namespace OmlCli;
 
 // The one place where oml starts Service Studio or shell-opens a .oml file in it. Linked into OmlCli.Core as well (see the
 // Core csproj), so the launcher's `oml studio start` and Core's publish/references follow the same three rules. Service
-// Studio opens a window for every launch, and an agent in a loop once opened about 46 of them. The rules make such a flood
-// impossible and an agent's launch harder; they cannot prove that a person is there:
+// Studio opens a window for every launch, and an agent in a loop once opened about 46 of them. The rules bound such a loop
+// and make an agent's launch harder; they cannot prove that a person is there, and an agent that sets out to get past
+// rule 1 can (see what is not caught below), so rules 2 and 3 are what holds then:
 //  1. A person is likely present: a console (stdin and stdout not redirected) with no agent or CI variable set (the gates'
 //     rule, ProjectConfig.PersonAtTerminal; --ask and OML_ASK never count, an agent can add them), or a call that oml mcp's
 //     gated tool ran (its MCP client asks the person first): OML_GATED_APPROVED=1, which oml mcp sets for its gated child
 //     only, and which counts only when this process's parent is that oml mcp and that oml mcp's own parent is not a shell
 //     (ApprovedByMcp: an MCP client starts oml mcp itself; a shell is an agent or a script that started its own). The
 //     variable set in an agent's shell, or passed through another oml command that starts oml, is refused. What is not
-//     caught: an agent that drives a real console, or starts oml mcp from a program that is not a shell (rule 3 bounds it).
+//     caught: an agent whose terminal is a real console and sets no agent variable, or that starts oml mcp from a program
+//     that is not a shell (a short Python script is enough).
 //  2. One launch at a time on this machine: a named mutex held from the launch until Service Studio has opened the module
-//     (or the launch call has returned). A second launch is refused while one is starting; the mutex dies with its process,
-//     so a crashed oml never blocks the next launch.
+//     (or the launch call has returned; a batch publish holds it for its whole run). A second launch is refused while one
+//     is starting; the mutex dies with its process, so a crashed oml never blocks the next launch.
 //  3. At most LaunchLimit (3) launches in LaunchWindow (10 minutes) on this machine, whoever asks: the launch record
-//     (one time per launch, read and written while the mutex is held) refuses the next one and says when it frees up.
-// Tests: OML_STUDIO_OPEN_WITH runs another program with the file instead of shell-opening it (never a real Service Studio),
-// OML_STUDIO_OPEN_WAIT shortens the wait for the module to open (seconds), and OML_STUDIO_LAUNCH_LOCK is added to the mutex
-// and launch record names, only while OML_STUDIO_OPEN_WITH names a program that is not ServiceStudio.exe (FakeLauncher):
-// a test's launches never use up the person's, and a real launch always counts in the machine's record.
+//     (one time per launch, read and written while the mutex is held) refuses the next one and says when it frees up. A
+//     batch publish (oml publish --in) is one launch however many modules it opens: the person approved the batch.
+// No environment variable moves the mutex or the record: every launch counts, a test's too. Tests: OML_STUDIO_OPEN_WITH runs
+// another program with the file instead of shell-opening it, and OML_STUDIO_OPEN_WAIT shortens the wait for the module to
+// open (seconds); the tests save the machine's record, clear it, and put it back when they end.
 static class StudioLaunch
 {
     public const string ApprovedVariable = "OML_GATED_APPROVED";
@@ -162,28 +164,11 @@ static class StudioLaunch
         }
     }
 
-    // The program is OutSystems' own (ServiceStudio.exe's version information names OutSystems): a launch of it opens a real
-    // Service Studio window. Any doubt (no file, no version information) is yes, so the launch counts.
-    public static bool OutSystemsProgram(string exe)
-    {
-        try { return System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).CompanyName is not { Length: > 0 } company || company.Contains("OutSystems", StringComparison.OrdinalIgnoreCase); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return true; }
-    }
-
-    // OML_STUDIO_OPEN_WITH names a test's program, not Service Studio (see the header).
-    static bool FakeLauncher => Environment.GetEnvironmentVariable("OML_STUDIO_OPEN_WITH") is { Length: > 0 } fake
-        && !Path.GetFileName(fake.Trim('"')).StartsWith("ServiceStudio", StringComparison.OrdinalIgnoreCase);
-
     // The launch slot, or null with `refusal` set when another launch is starting or the machine had LaunchLimit launches in
     // LaunchWindow. Dispose it on the thread that took it. The launch this slot is for is counted when it is taken.
-    // fakeLauncher: the launch goes to OML_STUDIO_OPEN_WITH's program (a .oml file opened through OpenFile); a caller that
-    // starts ServiceStudio.exe itself passes false, so the test suffix never applies to it.
-    public static IDisposable? Begin(out string? refusal) => Begin(out refusal, FakeLauncher);
-
-    public static IDisposable? Begin(out string? refusal, bool fakeLauncher)
+    public static IDisposable? Begin(out string? refusal)
     {
-        var suffix = fakeLauncher ? new string((Environment.GetEnvironmentVariable("OML_STUDIO_LAUNCH_LOCK") ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray()) : "";
-        var name = "oml-studio-launch" + (suffix.Length == 0 ? "" : "-" + suffix);
+        const string name = "oml-studio-launch";
         var mutex = new Mutex(false, @"Global\" + name);
         bool got;
         try { got = mutex.WaitOne(0); }
@@ -195,7 +180,7 @@ static class StudioLaunch
             return null;
         }
         var slot = new Held(mutex);
-        if (LaunchRecordRefusal(name, fakeLauncher) is { } tooMany)
+        if (LaunchRecordRefusal(name) is { } tooMany)
         {
             slot.Dispose();
             refusal = tooMany;
@@ -206,44 +191,71 @@ static class StudioLaunch
     }
 
     // Counts this launch in the machine's launch record, or returns the refusal when LaunchLimit launches happened in the
-    // last LaunchWindow. Called with the launch mutex held, so no other oml reads or writes the record meanwhile. The record
-    // is %ProgramData%\oml-cli\<name>.txt (every Windows user of the machine), or %LOCALAPPDATA%\oml-cli\<name>.txt when
-    // Windows does not let this user write that one; a test's fake launches go to %TEMP%\oml-cli. When no folder can hold
-    // it, the launch goes ahead under the mutex alone.
-    static string? LaunchRecordRefusal(string name, bool fakeLauncher)
+    // last LaunchWindow. Called with the launch mutex held. The record is %ProgramData%\oml-cli\<name>.txt (every Windows
+    // user of the machine), or %LOCALAPPDATA%\oml-cli\<name>.txt when Windows does not let this user write that one. A
+    // record another program holds open is waited for (about 3 s), then refused: it never sends the count elsewhere. When
+    // no folder can hold it at all, the launch goes ahead under the mutex alone.
+    static string? LaunchRecordRefusal(string name)
     {
         var now = DateTime.UtcNow;
-        string[] folders = fakeLauncher
-            ? new[] { Path.Combine(Path.GetTempPath(), "oml-cli") }
-            : new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "oml-cli"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli") };
+        string[] folders = [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "oml-cli"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli")];
         foreach (var folder in folders)
         {
+            var file = Path.Combine(folder, name + ".txt");
+            FileStream? stream;
             try
             {
                 Directory.CreateDirectory(folder);
-                using var stream = new FileStream(Path.Combine(folder, name + ".txt"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                // One UTC time (ticks) per line; a time from the future (a clock set back) is dropped.
-                var recent = Encoding.ASCII.GetString(copy.ToArray()).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    .Select(line => long.TryParse(line, out var ticks) && ticks > 0 && ticks < DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.MinValue)
-                    .Where(t => t > now - LaunchWindow && t <= now.AddMinutes(1)).OrderBy(t => t).ToList();
-                if (recent.Count >= LaunchLimit)
-                {
-                    var free = (recent[recent.Count - LaunchLimit] + LaunchWindow).ToLocalTime();
-                    return $"Service Studio was launched {recent.Count} times on this machine in the last {LaunchWindow.TotalMinutes:0} minutes, the most oml allows; oml launches it again after {free:HH:mm} (local time). "
-                        + "Until then use the Service Studio that is open: open the file there yourself, then run with the module name. The limit guards against a loop of launches.";
-                }
-                recent.Add(now);
-                var text = Encoding.ASCII.GetBytes(string.Join("\n", recent.Select(t => t.Ticks)) + "\n");
-                stream.SetLength(0);
-                stream.Position = 0;
-                stream.Write(text);
-                return null;
+                stream = OpenRecord(file);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { continue; }   // this user cannot write here: the next folder
+            if (stream is null)
+                return $"The launch record {file} is held open by another program, so oml cannot count this launch and does not launch Service Studio. Close that program (or wait a moment), then run this again; or open the file in Service Studio yourself and run with the module name.";
+            try
+            {
+                using (stream)
+                {
+                    using var copy = new MemoryStream();
+                    stream.CopyTo(copy);
+                    // One UTC time (ticks) per line; a time from the future (a clock set back) is dropped.
+                    var recent = Encoding.ASCII.GetString(copy.ToArray()).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                        .Select(line => long.TryParse(line, out var ticks) && ticks > 0 && ticks < DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.MinValue)
+                        .Where(t => t > now - LaunchWindow && t <= now.AddMinutes(1)).OrderBy(t => t).ToList();
+                    if (recent.Count >= LaunchLimit)
+                    {
+                        var free = (recent[recent.Count - LaunchLimit] + LaunchWindow).ToLocalTime();
+                        return $"Service Studio was launched {recent.Count} times on this machine in the last {LaunchWindow.TotalMinutes:0} minutes, the most oml allows; oml launches it again after {free:HH:mm} (local time). "
+                            + "Until then use the Service Studio that is open: open the file there yourself, then run with the module name. The limit guards against a loop of launches.";
+                    }
+                    recent.Add(now);
+                    var text = Encoding.ASCII.GetBytes(string.Join("\n", recent.Select(t => t.Ticks)) + "\n");
+                    stream.SetLength(0);
+                    stream.Position = 0;
+                    stream.Write(text);
+                    return null;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return $"oml could not count this launch in {file} ({e.Message}), so it does not launch Service Studio. Check that the disk has room and the file can be written, then run this again; or open the file in Service Studio yourself and run with the module name.";
+            }
         }
         return null;
+    }
+
+    // The record opened for this launch alone. A sharing violation (another process has it open) is retried for about 3 s,
+    // then null. Access problems throw: the caller tries the next folder.
+    static FileStream? OpenRecord(string file)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException e) when (e is not (DirectoryNotFoundException or PathTooLongException) && (e.HResult & 0xFFFF) is 32 or 33)
+            {
+                if (attempt >= 30) return null;
+                Thread.Sleep(100);
+            }
+        }
     }
 
     // Opens a .oml file in Service Studio (its file association), or in the OML_STUDIO_OPEN_WITH program (tests).

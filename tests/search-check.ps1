@@ -364,6 +364,10 @@ if ($LASTEXITCODE -ne 0 -or $f.modules -ne 2 -or $f.hits[0].name -ne 'Invoice_Ap
 $f = (& $Oml find --in $many --text 'pay before the due date' --top 5) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or @($f.hits).Count -eq 0 -or @($f.hits | Where-Object { -not $_.path }).Count -gt 0 -or -not ($f.hits | Where-Object path -eq 'InvoiceCard/Container[0]/Text[0]')) { Fail "find --text --in folder paths: $($f | ConvertTo-Json -Depth 5 -Compress)" }
 foreach ($h in $f.hits) { & $Oml describe $h.file $h.path | Out-Null; if ($LASTEXITCODE -ne 0) { Fail "find --text --in folder: path $($h.path) does not resolve in $($h.file)" } }
+# The work stays bounded by --top, not by the size of the modules: `located` (paths worked out) is at most --top while far
+# more elements are searched. 2.2.2 worked out a path for every element (no `located`, and it would be `searched`).
+$f = (& $Oml find --in $many --text 'pay before the due date' --top 2) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $null -eq $f.located -or $f.located -lt 1 -or $f.located -gt 2 -or $f.searched -le 10) { Fail "find --text --in folder: located $($f.located) paths for --top 2 over $($f.searched) elements, expected 1 to 2" }
 $f = (& $Oml find (Join-Path $many 'Blank.oml') (Join-Path $many 'Invoices.oml') --text 'DueDate') | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $f.modules -ne 2 -or $f.hits[0].name -ne 'DueDate') { Fail "find --text over two modules: $($f | ConvertTo-Json -Depth 5 -Compress)" }
 $r = Run 'find', '--in', (Join-Path $work 'no-such-folder'), '--text', 'x'

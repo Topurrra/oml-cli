@@ -102,9 +102,8 @@ static partial class StudioBridge
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Path.Combine(bin, HookFile));
         Environment.SetEnvironmentVariable("OML_STUDIO_HOME", home);
         Process? started;
-        // One launch at a time on this machine. A real Service Studio (OutSystems' ServiceStudio.exe) always counts in the machine's
-        // launch record; a stand-in (the tests' fake host) counts in the test's own record.
-        using var slot = StudioLaunch.Begin(out var busy, fakeLauncher: !StudioLaunch.OutSystemsProgram(exe));
+        // One launch at a time on this machine, and it counts in the machine's launch record (a test's stand-in too).
+        using var slot = StudioLaunch.Begin(out var busy);
         if (slot is null) return Problem(busy!);
         try { started = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)

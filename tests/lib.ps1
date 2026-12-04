@@ -50,6 +50,31 @@ function Require-TestFile([string]$Path, [string]$What = 'fixture file') {
   }
 }
 
+# The machine's Service Studio launch record (src/StudioLaunch.cs: %ProgramData%\oml-cli, else %LOCALAPPDATA%\oml-cli when
+# this user cannot write that one). Every launch counts there, a test's fake one too, and no variable moves it, so a check
+# that launches saves it (Save-LaunchRecord, which also clears it) and puts it back in its finally (Restore-LaunchRecord).
+# regress runs those checks one at a time (group launch).
+function Get-LaunchRecordFiles { @((Join-Path $env:ProgramData 'oml-cli\oml-studio-launch.txt'), (Join-Path $env:LOCALAPPDATA 'oml-cli\oml-studio-launch.txt')) }
+function Clear-LaunchRecord { foreach ($f in Get-LaunchRecordFiles) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+function Save-LaunchRecord {
+  $saved = @{}
+  foreach ($f in Get-LaunchRecordFiles) { $saved[$f] = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllBytes($f) } else { $null } }
+  Clear-LaunchRecord
+  $saved
+}
+function Restore-LaunchRecord($Saved) {
+  if ($null -eq $Saved) { return }
+  foreach ($f in $Saved.Keys) {
+    try { if ($null -eq $Saved[$f]) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllBytes($f, $Saved[$f]) } }
+    catch { Write-Host "warn could not put back the launch record $f ($_): Service Studio launches may be refused for up to 10 minutes" }
+  }
+}
+# The launch times in the record oml wrote last (the newer of the two files), one per line.
+function Get-LaunchRecordLines {
+  $f = Get-LaunchRecordFiles | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending | Select-Object -First 1
+  if ($f) { @(Get-Content -LiteralPath $f | Where-Object { $_.Trim() }) } else { @() }
+}
+
 # Starts a local mock on free ports. A port picked and released can be taken before the mock binds it (the suite runs
 # many units at once, real services run on this machine, Windows reserves ranges), so: pick a random base port, check
 # that all $Count ports from it bind now, run -Start { param($port) } (it returns the job or process it made), and wait

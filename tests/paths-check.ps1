@@ -171,7 +171,7 @@ foreach ($d in Run @($paths | ForEach-Object { , @('describe', $m, $_) })) {
 }
 
 # find lists its matches in one order on every run: this module's, then referenced, then other files' (source), each
-# by module, name, then kind (the model's own lists change order between loads).
+# by module, name, kind, then path and file (the model's own lists change order between loads).
 $first = $null
 foreach ($run in 1..3) {
   $f = Oml @('find', '*', $m, '--in', $prod)
@@ -181,9 +181,28 @@ foreach ($run in 1..3) {
 $rows = @(($first | ConvertFrom-Json).matches)
 $rank = @{ 'this module' = 0; 'referenced' = 1; 'producer file' = 2 }
 $sep = [string][char]1
-$keys = [string[]]@($rows | ForEach-Object { "$($rank[$_.source])$sep$($_.module.ToUpperInvariant())$sep$($_.name.ToUpperInvariant())$sep$($_.kind)" })
+$keys = [string[]]@($rows | ForEach-Object { "$($rank[$_.source])$sep$($_.module.ToUpperInvariant())$sep$($_.name.ToUpperInvariant())$sep$($_.kind)$sep$($_.path)$sep$($_.file)" })
 $sortedKeys = [string[]]$keys.Clone(); [Array]::Sort($sortedKeys, [StringComparer]::Ordinal)
 Require ($rows.Count -gt 10 -and @($rows.source | Select-Object -Unique).Count -eq 3 -and ($keys -join '|') -ceq ($sortedKeys -join '|')) "find matches are not in the documented order: $(@($rows | ForEach-Object { "$($_.source):$($_.qualified)" }) -join ', ')"
+# Two matches equal on module, name, kind and path: one module saved as two files in a folder (a copy kept beside the
+# original). They are ordered by file, ordinal (B.oml before a.oml; the folder scan reads files ignoring case, so a.oml
+# came first before the file tie-breaker), the same on every run. A screen of one name in two UI flows cannot be built:
+# the model keeps screen names unique in the module.
+& $Oml new (Join-Path $Tmp 'PathsTie-blank.oml') --name PathsTie --kind CrossDevice | Out-Null
+$tieDir = Join-Path $Tmp 'paths-tie'; New-Item -ItemType Directory -Force $tieDir | Out-Null
+$r = Apply (Join-Path $Tmp 'PathsTie-blank.oml') '{ "screens": [{ "name": "Twin" }] }' (Join-Path $tieDir 'a.oml')
+Require ($r.saved -and !$r.newErrors) "the tie module did not save: $($r | ConvertTo-Json -Depth 4 -Compress)"
+Copy-Item -LiteralPath (Join-Path $tieDir 'a.oml') -Destination (Join-Path $tieDir 'B.oml')
+$first = $null
+foreach ($run in 1..3) {
+  $f = Oml @('find', 'Twin', '--in', $tieDir)
+  Require ($f.Code -eq 0) "find Twin --in failed: $($f.Text)"
+  if ($null -eq $first) { $first = $f.Text } else { Require ($f.Text -ceq $first) "find matches that tie changed order between runs ($run)" }
+}
+$twins = @(($first | ConvertFrom-Json).matches)
+$twinFiles = [string[]]@($twins | ForEach-Object { [IO.Path]::GetFileName($_.file) })
+Require ($twins.Count -eq 2 -and @($twins.path | Select-Object -Unique).Count -eq 1 -and ($twinFiles -join ',') -ceq 'B.oml,a.oml') "find matches that tie on module, name, kind and path are not ordered by file (ordinal): $($twinFiles -join ', ')"
+Write-Host 'ok   find: matches that tie on module, name, kind and path are ordered by file (ordinal), the same on every run'
 
 # Index paths name the same element on every load: switch conditions in evaluation order, arguments in parameter order.
 $s = Oml @('tree', $m, 'Classify/S')

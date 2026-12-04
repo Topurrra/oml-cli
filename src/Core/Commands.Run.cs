@@ -136,7 +136,7 @@ public static partial class Cli
             }
             else
             {
-                var path = e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+                var path = CliUsage.PathProblem(e);
                 Emit(new { error = $"{e.GetType().Name}: {e.Message}", hint = path ? "Check the path and the arguments of the step (oml <command> --help)." : "This is a bug in oml (the step crashed). Report the step and this message." });
                 code = path ? 2 : CrashExit;
             }

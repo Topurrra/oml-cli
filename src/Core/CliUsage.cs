@@ -4,6 +4,13 @@ namespace OmlCli;
 // commands it runs itself (lifetime, font, doctor, menu explorer, image, dashboard), even when Service Studio cannot load.
 static class CliUsage
 {
+    // The exit code of an exception nothing handled, as the usage text names it (Program.Guard, an oml batch step, oml mcp,
+    // oml app): 2 when it is a path or argument the person fixes, 4 (oml crashed) for anything else. A path problem is an
+    // IOException (file and folder not found, path too long, in use), UnauthorizedAccessException, or an ArgumentException
+    // of exactly that type (Path and File throw it for a bad path). Its subclasses ArgumentNullException and
+    // ArgumentOutOfRangeException are oml's own null and index bugs: 4, never "check the path".
+    public static bool PathProblem(Exception e) => e is IOException or UnauthorizedAccessException || e.GetType() == typeof(ArgumentException);
+
     // Every usage line, under its area ("Project:", ...): `oml help --all` prints it. The overview below names the same
     // areas with the same commands (`oml commands --check` compares them). A command word belongs to one area.
     public const string Text = """

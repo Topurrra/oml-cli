@@ -23,7 +23,8 @@ static class ModuleSearch
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and
     // closed before the next (`open` gives it and its owner to dispose); a module that cannot be read is an error entry.
     // Only the hits get a path, from their module opened again: a path for every element of every module (2.2.2) grew
-    // much faster than the module (a 5.5 MB module ran for minutes), and the hits are at most --top.
+    // much faster than the module (a 5.5 MB module ran for minutes), and the hits are at most --top. `located` in the
+    // output counts the paths worked out, so tests/search-check.ps1 holds it to --top.
     public static object FindMany(List<string> files, Func<string, (IESpace module, IDisposable owner)> open, string query, int top)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -52,6 +53,7 @@ static class ModuleSearch
         var unread = errors.Count;
         var ranked = Rank(docs, query, top);
         var paths = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var located = 0;
         foreach (var group in ranked.GroupBy(r => where[r.hit.Doc.Id].file))
         {
             try
@@ -62,7 +64,7 @@ static class ModuleSearch
                     var found = Locate(m, group.Select(r => where[r.hit.Doc.Id].key).ToHashSet(StringComparer.Ordinal));
                     foreach (var (hit, _) in group)
                         paths[hit.Doc.Id] = found.TryGetValue(where[hit.Doc.Id].key, out var element)
-                            ? Unreadable.Try(() => "path of " + hit.Doc.Title, () => ElementPaths.PathTo(m, element), null) : null;
+                            ? Unreadable.Try(() => "path of " + hit.Doc.Title, () => { located++; return ElementPaths.PathTo(m, element); }, null) : null;
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -84,6 +86,7 @@ static class ModuleSearch
             hits,
             modules = files.Count - unread,
             searched = docs.Count,
+            located,
             ms = watch.ElapsedMilliseconds,
             errors = errors.Count > 0 ? errors : null,
             hint = hits.Count == 0 ? "No element matches. Try other words, or 'oml inspect --in <folder> --own' for the overview." : null,

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace OmlCli;
@@ -44,9 +44,18 @@ static class CrashGuard
             Console.Error.Flush();
         }
         catch { /* nothing left to report to */ }
-        // Environment.Exit runs ProcessExit handlers and can wait on a thread that holds a lock: end it after 5 s regardless.
-        var watchdog = new Thread(() => { Thread.Sleep(5000); try { Process.GetCurrentProcess().Kill(); } catch { Environment.FailFast(null); } }) { IsBackground = true };
+        // Environment.Exit runs ProcessExit handlers and can wait on a thread that holds a lock: end it after 5 s regardless,
+        // with the same exit code (Process.Kill would give -1, FailFast its own code; crash-test --hang-exit checks it).
+        var watchdog = new Thread(() =>
+        {
+            Thread.Sleep(5000);
+            try { TerminateProcess(GetCurrentProcess(), ExitCode); } catch { /* not Windows: below */ }
+            Environment.FailFast("oml: the crash handler could not end the process with exit code 4.");
+        }) { IsBackground = true };
         watchdog.Start();
         Environment.Exit(ExitCode);
     }
+
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint exitCode);
 }

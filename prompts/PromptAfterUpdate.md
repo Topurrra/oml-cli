@@ -42,9 +42,11 @@ oml was updated. Do not change any module in this session.
   same args.
 - Note: oml 2.4.0: `oml find <Name>` with no module searches the project's modules; an unknown option names the closest
   real one.
-- Note: oml 2.4.0: oml never opens or starts Service Studio from an agent's call: publish or references with a .oml file
-  and studio start refuse; open the file in Service Studio yourself, then use the module name, or ask the person to run it
-  in their own terminal or through `oml mcp`'s gated tool.
+- Note: oml 2.4.0: oml never opens or starts Service Studio for an agent: publish or references of a .oml file and
+  studio start refuse. Open the file in Service Studio, use the module name, or ask the person (own terminal or `oml mcp`'s
+  gated tool). At most 3 launches in 10 minutes, one at a time.
+- Note: oml 2.4.0: `Kind[i]` paths under entity, role and process actions, static records, indexes, aggregates and block
+  events follow a fixed order now: a path saved under 2.2.2 may name another element. Get it again with `oml tree`.
 - Note: oml 2.4.0: `.oml/codemode.json` can only tighten approval while `code.requireTerminal` is on: its
   `approval.require_terminal false` is ignored, with a warning. Only the user turns that setting off.
 - Note: oml 2.4.0: an unhandled crash ends oml with exit code 4 and one JSON line, and never starts Service Studio's

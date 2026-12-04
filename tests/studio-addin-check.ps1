@@ -22,7 +22,7 @@ $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvi
 # The agent and CI variables (Prompt.AgentVariables): cleared only where a person is played (--ask counts only without them).
 $agentNames = @('OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
 $agentSaved = @{}; foreach ($name in $agentNames) { $agentSaved[$name] = [Environment]::GetEnvironmentVariable($name) }
-$job = $null
+$job = $null; $launchRecord = $null
 $cwd = Get-Location
 $problems = Join-Path $Tmp 'mock-problems.txt'
 $stderr = Join-Path $Tmp 'stderr.txt'
@@ -427,9 +427,11 @@ try {
     Assert ($r.error -match 'does not start Service Studio without a person') "start with OML_ASK and no agent variable: $($r.error)"
     # A person: oml studio start in a console of its own (a hidden window: stdin and stdout not redirected), no agent or CI
     # variable. Its output stays in that window, so the exit code and the error come from its usage log line, and the start's
-    # effects are checked directly. The fake host's starts count in this test's own launch record (OML_STUDIO_LAUNCH_LOCK,
-    # under TEMP), never in the machine's: it is not OutSystems' ServiceStudio.exe (StudioLaunch.OutSystemsProgram).
+    # effects are checked directly. The fake host's start counts in the machine's launch record like any launch (no
+    # variable moves it; OML_STUDIO_LAUNCH_LOCK is set to show that): the record is saved and cleared here and put back at
+    # the end (lib.ps1; regress runs this unit and studio-check one at a time, group launch).
     $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
+    $launchRecord = Save-LaunchRecord
     function Console-Studio([string[]]$a) {
         $log = Join-Path $Tmp ('console-' + [guid]::NewGuid().ToString('N') + '.jsonl')
         $previous = $env:OML_LOG, $env:OML_OUTPUT
@@ -455,8 +457,8 @@ try {
     try {
         $addin = Join-Path $startHome "bin\$omlVersion"
         Assert ($r.Exit -eq 0 -and $fakePid.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $addin 'ServiceStudioBridge.Hook.dll'))) "start: exit $($r.Exit), $($r.Error), fake Service Studio processes $($fakePid.Count)"
-        $testRecord = Join-Path ([IO.Path]::GetTempPath()) "oml-cli\oml-studio-launch-$($env:OML_STUDIO_LAUNCH_LOCK).txt"
-        Assert ((Test-Path -LiteralPath $testRecord) -and @(Get-Content -LiteralPath $testRecord | Where-Object { $_.Trim() }).Count -eq 1) "the fake host's start counts in the test's launch record ($testRecord)"
+        $movedRecord = Join-Path ([IO.Path]::GetTempPath()) "oml-cli\oml-studio-launch-$($env:OML_STUDIO_LAUNCH_LOCK).txt"
+        Assert (@(Get-LaunchRecordLines).Count -eq 1 -and -not (Test-Path -LiteralPath $movedRecord)) "the fake host's start counts once in the machine's launch record, not in $movedRecord`: $(Get-LaunchRecordLines)"
         $deadline = (Get-Date).AddSeconds(30)
         while (-not (Test-Path -LiteralPath (Join-Path $startHome 'token')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
         $r = Studio @('apps') 2
@@ -483,5 +485,6 @@ try {
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     foreach ($name in $agentNames) { [Environment]::SetEnvironmentVariable($name, $agentSaved[$name]) }
+    Restore-LaunchRecord $launchRecord
     Remove-TestWorkFolder $Tmp
 }

@@ -315,7 +315,12 @@ internal static class McpServer
     static JsonObject Guarded(Func<JsonObject> run)
     {
         try { return run(); }
-        catch (Exception e) { return Envelope(2, JsonOutput.Serialize(new { error = $"oml mcp could not run the command: {e.Message}" }), ""); }
+        catch (Exception e)
+        {
+            var path = e is System.ComponentModel.Win32Exception || CliUsage.PathProblem(e);   // the child oml could not start: the environment
+            return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new { error = $"oml mcp could not run the command: {e.Message}",
+                hint = path ? "Check that oml.exe and the folder oml mcp started in are still there." : "This is a bug in oml. Report the command and this message." }), "");
+        }
     }
 
     // Null when this tool may run the command line, else why not (and the tool that runs it).
@@ -406,8 +411,10 @@ internal static class McpServer
         catch (Exception e)
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-            Console.Out.WriteLine(JsonOutput.Serialize(new { error = e.Message }));
-            code = 2;
+            // Outside Program.Dispatch's guard (the warm pool, the stop check): oml's own failure, the same rule as that guard.
+            var path = CliUsage.PathProblem(e);
+            Console.Out.WriteLine(JsonOutput.Serialize(new { error = e.Message, hint = path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message." }));
+            code = path ? 2 : CrashGuard.ExitCode;
         }
         finally
         {

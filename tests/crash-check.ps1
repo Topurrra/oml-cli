@@ -7,6 +7,10 @@
 # Then the other crash paths, all exit code 4: the command's own thread (Program.Guard, crash-test --main) and a crashed
 # oml batch step (crash-test --step); and Service Studio's refusal of a system module, which is no crash: exit code 2 with
 # its own next step (--main-system, --step-system, and inspect of Templates.dat when this Service Studio ships it).
+# Bug-type exceptions are crashes too (CliUsage.PathProblem): ArgumentOutOfRangeException exits 4 on the command thread and in
+# a batch step (--main-range, --step-range), an exact ArgumentException (a bad path) stays 2 (--main-path); a crash inside
+# the guard of oml app, oml extension and template creation exits 4 (--app) while oml's own refusal there stays a failed
+# item, 1 (--app-item); and when Environment.Exit hangs, the watchdog still ends the process with 4 (--hang-exit).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -75,6 +79,32 @@ $s = Last-Json (& $Oml crash-test --step-system 2>&1 | Out-String)
 $o = if ($s) { $s.output | ConvertFrom-Json }
 Assert ($null -ne $o -and $s.exitCode -eq 2 -and $o.hint -like '*OutSystems system module*') "a batch step on a system module: $($s | ConvertTo-Json -Compress)"
 Write-Host 'ok   oml batch: a crashed step exits 4 with the bug hint; a system module step exits 2 with its own hint'
+# An index or null bug (ArgumentOutOfRangeException, a subclass of ArgumentException) is a crash, never "check the path" (2).
+$out = & $Oml crash-test --main-range 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 4 -and $e.hint -like '*bug in oml*' -and $e.hint -notlike '*Check the path*') "an ArgumentOutOfRangeException on the command thread: exit $code, $out"
+$s = Last-Json (& $Oml crash-test --step-range 2>&1 | Out-String)
+$o = if ($s) { $s.output | ConvertFrom-Json }
+Assert ($null -ne $o -and $s.exitCode -eq 4 -and $o.hint -like '*bug in oml*') "a batch step with an ArgumentOutOfRangeException: $($s | ConvertTo-Json -Compress)"
+# A bad path (an ArgumentException of exactly that type, as Path and File throw it) is still the person's to fix: 2.
+$out = & $Oml crash-test --main-path 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 2 -and $e.hint -like '*Check the path*') "an ArgumentException (a bad path): exit $code, $out"
+Write-Host 'ok   an ArgumentOutOfRangeException exits 4 (command thread and batch step); a plain ArgumentException (a bad path) exits 2'
+# oml app, oml extension and template creation (Packages.Guard): a crash there exits 4 with the bug hint, not a failed item.
+$out = & $Oml crash-test --app 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 4 -and $e.hint -like '*bug in oml*' -and $out -notmatch '"saved"\s*:\s*false') "a crash inside oml app's guard: exit $code, $out"
+$out = & $Oml crash-test --app-item 2>&1 | Out-String; $code = $LASTEXITCODE
+$e = Last-Json $out
+Assert ($code -eq 1 -and $e.saved -eq $false -and "$($e.problems)" -like '*package refused*') "oml's own refusal inside oml app's guard: exit $code, $out"
+Write-Host 'ok   oml app guard: a crash exits 4 with the bug hint; a refused item is still {saved: false, problems}, exit 1'
+# Environment.Exit that hangs (a ProcessExit handler that never returns): the watchdog ends the process after 5 s with 4.
+$r = Invoke-Crash @('crash-test', '--hang-exit')
+Assert ($r.Started.Count -eq 0) "crash-test --hang-exit started Service Studio: $($r.Started -join '; ')"
+Assert ($r.Code -eq 4) "crash-test --hang-exit exit code $($r.Code), expected 4 from the watchdog (Process.Kill gave -1)"
+Assert (@($r.Err -split "`r?`n" | Where-Object { $_.Trim() }).Count -eq 1 -and $r.Err -like '*unhandled exception on a background thread*') "crash-test --hang-exit stderr: $($r.Err)"
+Write-Host 'ok   a crash whose Environment.Exit hangs still ends with exit code 4 (the watchdog)'
 # The real refusal, when this Service Studio ships Templates.dat (a protected system module): read only, never changed.
 $ssDir = if ($env:OML_SERVICE_STUDIO) { $env:OML_SERVICE_STUDIO } else { Join-Path ${env:ProgramFiles} 'OutSystems\Service Studio 11\Service Studio' }
 $templates = Join-Path $ssDir 'Templates.dat'
