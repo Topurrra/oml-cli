@@ -174,6 +174,33 @@ try {
     $r = Studio @('versions', 'Reg')
     Assert ($r.module -eq 'Reg' -and $r.publishedVersion -eq 2 -and $r.total -eq 3 -and ($r.versions.version -join ',') -eq '3,2,1' -and ($r.versions | Where-Object published).version -eq 2 -and $r.versions[0].comment -eq 'v3') "versions: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Assert ($r.next -eq 'oml studio pull Reg --version <version> --out <file.oml>') "versions next: $($r.next)"
+    # The age is the versions list's own (beside the page in the add-on's answer): it read 0 on a kept, stale list.
+    Assert ($r.cacheAgeSeconds -eq 42 -and $r.cacheNote -match 'from 42 s ago' -and $r.cacheNote -match '--refresh') "versions from a kept list say its age: $($r | ConvertTo-Json -Compress)"
+    $r = Studio @('versions', 'Reg', '--refresh')
+    Assert ($r.cacheAgeSeconds -eq 0 -and $null -eq $r.cacheNote) "versions --refresh: $($r | ConvertTo-Json -Compress)"
+    # A version published in Service Studio after the versions list was kept: the module list's higher version reads it again.
+    $kept = $mods | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    $kept | Where-Object Name -eq 'Reg' | Add-Member -NotePropertyName KeptVersion -NotePropertyValue 2
+    Set-State $kept
+    $r = Studio @('versions', 'Reg')
+    Assert (($r.versions.version -join ',') -eq '3,2,1' -and $r.cacheAgeSeconds -eq 0) "a kept versions list older than the module list is read again: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # A publish by oml (published.json in oml studio's data folder, StudioPublishRecord) younger than cacheSeconds: every
+    # read is fresh (refresh: true); an older one, or none, leaves the kept lists alone.
+    $record = Join-Path $studioHome 'published.json'
+    Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-30).ToString('o') } | ConvertTo-Json)
+    foreach ($a in @(@('versions', 'Reg'), @('apps'), @('modules'))) {
+        $r = Studio $a
+        Assert ($r.cacheAgeSeconds -eq 0 -and $null -eq $r.cacheNote -and ($a[0] -ne 'versions' -or ($r.versions.version -join ',') -eq '3,2,1')) "after a publish by oml, $($a -join ' ') reads fresh: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    Set-Content -LiteralPath $record -Value (@{ Reg = (Get-Date).ToUniversalTime().AddSeconds(-400).ToString('o') } | ConvertTo-Json)
+    $r = Studio @('apps')
+    Assert ($r.cacheAgeSeconds -eq 42) "a publish older than cacheSeconds (300) leaves the kept lists: $($r | ConvertTo-Json -Compress)"
+    Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $port, `"cacheSeconds`": 600}"
+    $r = Studio @('apps')
+    Assert ($r.cacheAgeSeconds -eq 0) "config.json cacheSeconds 600 keeps a publish 400 s ago recent: $($r | ConvertTo-Json -Compress)"
+    Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $port}"
+    Remove-Item -LiteralPath $record
+    Set-State $mods
     $r = Studio @('versions', 'Nope') 2
     Assert ($r.error -match '^No module named Nope\.' -and $r.next -match '^oml studio modules lists every module') "unknown module: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('consumers', 'Reg')

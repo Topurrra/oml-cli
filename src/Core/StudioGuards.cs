@@ -39,6 +39,14 @@ static class StudioGuards
             : null;
     }
 
+    // The version-0 note (PublishWarning, read before the publish) as the result decides it: a publish that succeeded
+    // carries none (its case did not happen); when Service Studio answered 'concurrent publication', that warning already
+    // explains it and only the version 0 Service Studio showed is new; any other failure keeps the whole note.
+    internal static string? VersionZeroAfter(string module, string? zeroNote, bool published, bool concurrent) =>
+        zeroNote is null || published ? null
+        : concurrent ? $"Service Studio showed version 0 for '{module}' before the publish, which fits that cause."
+        : zeroNote;
+
     // The listApps entry for a module; null for any other reply shape. Never throws. A contract 1 build can also list a
     // loaded reference of the same name (isReference: true): that row is never the module.
     internal static JsonNode? FindApp(JsonNode? reply, string module) =>

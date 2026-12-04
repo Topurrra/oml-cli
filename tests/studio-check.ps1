@@ -14,6 +14,8 @@ $launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STU
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $addinJob = $null; $tokens = @(); $launchRecord = $null; $cwd = Get-Location
 try {
+  # A publish that succeeds writes published.json in oml studio's data folder (StudioPublishRecord): this run's, never the real one.
+  $publishHome = Join-Path $Tmp 'publish-home'; $env:OML_STUDIO_HOME = $publishHome
   $readyFile = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
   # The module names the batch publish's fake launcher "opens": the mock lists them as open modules.
   $openedNames = Join-Path $Tmp 'opened-names.txt'
@@ -91,6 +93,7 @@ try {
   Set-Content -LiteralPath $launcher -Value "@echo %~1>>`"$launched`"" -Encoding ascii
   function Launches { if (Test-Path -LiteralPath $launched) { @(Get-Content -LiteralPath $launched | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() } }
   foreach ($n in $launchNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+  $env:OML_STUDIO_HOME = $publishHome
   $launchLock = [guid]::NewGuid().ToString('N')
   $env:OML_WARM = '0'; $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '4'; $env:OML_STUDIO_LAUNCH_LOCK = $launchLock
   # Before 2.4.0's fix this variable moved the record to %TEMP%\oml-cli (a fresh value per call gave no count at all).
@@ -361,6 +364,10 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
     Assert ($r.Exit -eq 0) "a batch publish of 5 modules into a running Service Studio: exit $($r.Exit), $($r.Error); launches $($batchLaunches -join '|')"
     Assert ($batchLaunches.Count -eq 5 -and (($batchLaunches | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) -join ',') -eq ($batchNames -join ',')) "a batch publish of 5 modules opened [$($batchLaunches -join '|')], expected the 5 files in order"
     Assert (@(Get-LaunchRecordLines).Count -eq 3) "a batch publish into a running Service Studio counted launches: $(@(Get-LaunchRecordLines).Count) records, expected the 3 from before"
+    # Every module published (version 0 in the mock, as live) is in the record oml studio reads, so its kept lists are read again.
+    $publishRecord = Join-Path $publishHome 'published.json'
+    $recorded = if (Test-Path -LiteralPath $publishRecord) { @((Get-Content -LiteralPath $publishRecord -Raw | ConvertFrom-Json).PSObject.Properties.Name) } else { @() }
+    Assert (@($batchNames | Where-Object { $_ -notin $recorded }).Count -eq 0) "the batch publish did not record every module for oml studio: [$($recorded -join ',')]"
   } finally { Stop-Process -Id $fakeRunning.Id -Force -ErrorAction SilentlyContinue }
   $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '1'
   Write-Host 'ok   studio launch: a batch publish of 5 modules into a running Service Studio opens all 5 and counts none, with the record full'

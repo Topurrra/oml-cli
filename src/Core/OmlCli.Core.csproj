@@ -16,6 +16,8 @@
     <Compile Include="..\AssetFiles.cs" Link="AssetFiles.cs" />
     <Compile Include="..\Locations.cs" Link="Locations.cs" />
     <Compile Include="..\StudioLaunch.cs" Link="StudioLaunch.cs" />
+    <!-- The publish writes it, oml studio reads it: a publish makes what oml studio keeps stale. -->
+    <Compile Include="..\StudioPublishRecord.cs" Link="StudioPublishRecord.cs" />
     <Compile Include="..\UsageLog.cs" Link="UsageLog.cs" />
     <Compile Include="..\Memory\MemorySecrets.cs" Link="MemorySecrets.cs" />
     <!-- The human terminal view: compiled into Core too, so every command's output can use it. -->

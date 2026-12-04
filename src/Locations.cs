@@ -30,6 +30,11 @@ static class Locations
         ? Path.GetFullPath(canary)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio-canary.json");
 
+    // oml's data folder for oml studio (oml's part inside Service Studio): OML_STUDIO_HOME, else %LOCALAPPDATA%\oml-cli\studio
+    // (token, config.json, studio.log, downloads, and published.json: StudioPublishRecord).
+    public static string StudioHome => Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio");
+
     // Headless Edge or Chrome for `oml browser`. OML_BROWSER wins when it is set.
     public static string? BrowserPath()
     {

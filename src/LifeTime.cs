@@ -59,6 +59,7 @@ static class LifeTime
             {
                 deploymentKey = positional!;
                 if (verb != "status") client.Send("POST", $"deployments/{Escape(deploymentKey)}/{verb}", expected: 202);
+                if (verb == "continue") StudioPublishRecord.Note("lifetime deploy " + deploymentKey, DateTime.UtcNow);   // the deployment goes on publishing
                 var status = client.Status(deploymentKey);
                 Emit(new { deploymentKey, status, next = ContinueNext(status, deploymentKey) });
                 return Failed(status) ? 1 : 0;
@@ -131,6 +132,9 @@ static class LifeTime
             if (string.IsNullOrWhiteSpace(deploymentKey)) throw new LtError("LifeTime did not return a deployment key. Check LifeTime before retrying.", 1);
             Emit(new { deploymentKey, step = "created", applications = selected }, true);
             client.Send("POST", $"deployments/{Escape(deploymentKey)}/start", expected: 202);
+            // The deployment publishes modules in the target environment: what oml studio keeps may predate them (StudioPublishRecord).
+            var deployed = "lifetime deploy " + string.Join(",", positional.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+            StudioPublishRecord.Note(deployed, DateTime.UtcNow);
             if (!options.ContainsKey("--wait")) { Emit(new { deploymentKey, started = true, applications = selected }); return 0; }
 
             // Ported from OutSystems/outsystems-pipeline outsystems/pipeline/start_deployment_to_target_env.py (Apache-2.0).
@@ -146,6 +150,7 @@ static class LifeTime
                 Emit(new { deploymentKey, deploymentStatus = state, info = status?["Info"] }, true);
                 if (state is not ("saved" or "running" or "aborting"))
                 {
+                    if (state == "finished_successful") StudioPublishRecord.Note(deployed, DateTime.UtcNow);   // its modules are on the server now
                     Emit(new { deploymentKey, status, applications = selected,
                         needsContinue = state == "needs_user_intervention", next = ContinueNext(status, deploymentKey) });
                     return state == "finished_successful" ? 0 : 1;

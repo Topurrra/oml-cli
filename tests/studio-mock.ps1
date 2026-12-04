@@ -9,8 +9,10 @@
 # verb-reference.md and contracts.md); no real server was recorded. Every tool call is a line "<port offset> <tool>" in
 # $CallLog. A call of the wrong shape is written to $ProblemFile and answers an error, so the check fails with the reason.
 # $Scenario 'traps' (studio-traps-check.ps1) adds: on $Port a reference row named Orders with version 0 before the open
-# Orders; on both ports an open module Locked whose omlPublish answers "blocked", and a first runQuery of Orders that
-# fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads).
+# Orders; on both ports an open module Locked (version 0 on $Port + 1) whose omlPublish answers "blocked", and a first runQuery of Orders that
+# fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads); on $Port + 1 two more open modules of
+# version 0 (as a file Service Studio opened from oml server pull or a package): Fresh publishes, Copied answers "A concurrent
+# publication was detected" (published false).
 # $Scenario 'addin' (studio-check.ps1, part 5) is instead oml's own part inside Service Studio (studio/, oml studio start) on
 # $Port alone, with the answers the live check of Service Studio 11.55.99 got: Bearer mock-addin-token; Independent Modules
 # (Oml222Theme, Oml222Flows), OutSystems UI, Users and an extension BinaryData (Kind Extension, a default ESpaceKind);
@@ -280,12 +282,14 @@ function OpenRows([int]$mode) {
             else { @((Row 'k-orders' 't-1' 'Orders' $true), (Row 'k-customers' 't-3' 'Customers' $true)) }
     if ($Scenario -eq 'traps') {
         if ($mode -eq 0) { $rows = @((Row 'k-orders-ref' $null 'Orders' $false $true '0')) + $rows }
-        $rows += (Row 'k-locked' 't-4' 'Locked' $true)
+        $rows += (Row 'k-locked' 't-4' 'Locked' $true $false $(if ($mode -eq 1) { '0' } else { '1' }))
+        if ($mode -eq 1) { $rows += (Row 'k-fresh' 't-5' 'Fresh' $true $false '0'); $rows += (Row 'k-copied' 't-6' 'Copied' $true $false '0') }
     }
     if ($mode -eq 1 -and $opened['k-shop'] -ge 2) { $rows += (Row 'k-shop' 't-2' 'Shop' $true) }
     if ($mode -eq 1 -and $OpenedFile -and (Test-Path -LiteralPath $OpenedFile)) {
         $tab = 10
-        foreach ($n in @(Get-Content -LiteralPath $OpenedFile | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)) { $tab++; $rows += (Row "k-$n" "t-$tab" $n $true) }
+        # Version 0, as Service Studio shows a file it opened (the live batch publish of 2026-12-04): the publish still succeeds.
+        foreach ($n in @(Get-Content -LiteralPath $OpenedFile | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)) { $tab++; $rows += (Row "k-$n" "t-$tab" $n $true $false '0') }
     }
     if ($mode -eq 0) { foreach ($r in $rows) { $r.Remove('tabId'); $r.Remove('isSelected') } }
     else { foreach ($r in $rows) { $r.Remove('isReference') } }
@@ -371,6 +375,8 @@ try {
                             if ($input.eSpaceName -notin $open) { $result = ToolError "MODULE_NOT_LOADED: No open module matches '$($input.eSpaceName)'."; break }
                             $result = if ($input.eSpaceName -eq 'Locked') {
                                 ToolResult @{ published = $false; status = 'blocked'; reason = 'Publishing requires a write permission the user has not granted. Ask the user to publish from Service Studio, or to allow automatic merge and publish in the MCP Server dialog.'; messages = @() } }
+                            elseif ($input.eSpaceName -eq 'Copied') {
+                                ToolResult @{ published = $false; status = 'error'; reason = 'A concurrent publication was detected.'; messages = @('A concurrent publication was detected') } }
                             else { ToolResult @{ published = $true; status = 'success'; reason = ''; messages = @('Uploading', 'Compiling', 'Deploying', 'Done') } }
                         }
                         default { Problem "unexpected tool $tool" }

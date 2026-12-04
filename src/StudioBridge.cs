@@ -248,6 +248,12 @@ static partial class StudioBridge
         try { result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit)), next: "oml studio modules"); }
         catch (BridgeError e) when (IsNoSuchModule(e)) { throw UnknownModuleFor(client, module, e, close => $"oml studio versions {Quote(close)}"); }
         var page = Page.Of(result);
+        // A kept list misses a version published since (in Service Studio, outside oml). The module list knows the latest
+        // version too (kept as well, but fetched separately): a higher one there means this list is stale, so it is read again.
+        if (page.CacheAge is > 0 && client.Takes("getModuleVersions", "refresh")
+            && LatestListed(client, Text(Page.ResultOf(result), "Module") is { Length: > 0 } listedName ? listedName : module) is { } latest
+            && latest > page.Items.Select(x => Int(Prop(x, "Version")) ?? 0).DefaultIfEmpty(0).Max())
+            page = Page.Of(result = client.Call("versions", "getModuleVersions", Args(("module", module), ("limit", limit), ("refresh", true)), next: "oml studio modules"));
         var published = Int(Prop(Page.ResultOf(result), "PublishedVersion"));
         var rows = page.Items.Select(x => (JsonNode)Row(
             ("version", Int(Prop(x, "Version"))), ("published", Prop(x, "Published") is JsonValue v && v.TryGetValue<bool>(out var b) && b ? true : null),
@@ -259,6 +265,17 @@ static partial class StudioBridge
         o["versions"] = new JsonArray(rows);
         o["next"] = page.More(limit, null, $"oml studio pull {Quote(name)} --version <version> --out <file.oml>");
         return (o, 0);
+    }
+
+    // The latest version the module list gives for the module (exact name), null when it gives none or cannot be read.
+    static int? LatestListed(Client client, string module)
+    {
+        try
+        {
+            return Page.Of(client.Call("versions", "listModules", Args(("filter", module)))).Items
+                .Where(x => Text(x, "Name").Equals(module, StringComparison.OrdinalIgnoreCase)).Select(x => Int(Prop(x, "Version"))).Max();
+        }
+        catch (BridgeError e) when (!e.NotRunning) { return null; }
     }
 
     // consumers = the modules that reference the module (or one public element of it): Service Studio's references, as the
@@ -435,6 +452,7 @@ static partial class StudioBridge
         if (notCovered > 0) o["notCovered"] = notCovered;
         if (extensionUnknown > 0) o["extensionUnknown"] = extensionUnknown;
         if (age is { } ageSeconds) o["cacheAgeSeconds"] = ageSeconds;
+        if (CacheNote(age) is { } cacheNote) o["cacheNote"] = cacheNote;
         if (byElement) o["module"] = module;
         o[byElement ? "elements" : "modules"] = new JsonArray(rows.ToArray());
         o["note"] = "References from the consumers' published versions, not uses: oml map uses <element> says where a flow calls it.";
@@ -1683,8 +1701,12 @@ static partial class StudioBridge
             if (r is JsonArray list) { page.Items = list.ToArray(); page.Total = list.Count; return page; }
             var holder = Prop(r, "Items") is JsonArray ? r : (r as JsonObject)?.Select(p => p.Value).FirstOrDefault(v => Prop(v, "Items") is JsonArray);
             if (Prop(holder, "Items") is JsonArray items) { page.Items = items.ToArray(); page.Total = Int(Prop(holder, "Total")) ?? items.Count; }
-            // How old the list oml studio answered from is (null there: fetched by this call, so 0).
-            if (holder is JsonObject h && h.Any(p => p.Key.Equals("CacheAgeSeconds", StringComparison.OrdinalIgnoreCase))) page.CacheAge = Int(Prop(h, "CacheAgeSeconds")) ?? 0;
+            // How old the list oml studio answered from is (null there: fetched by this call, so 0). getModuleVersions and
+            // getElementConsumers say it beside the page, whose own CacheAgeSeconds is null: the oldest of the two counts,
+            // so a kept list never reads as fetched now.
+            var ages = new[] { holder, r }.OfType<JsonObject>().Distinct()
+                .Where(h => h.Any(p => p.Key.Equals("CacheAgeSeconds", StringComparison.OrdinalIgnoreCase))).ToList();
+            if (ages.Count > 0) page.CacheAge = ages.Select(h => Int(Prop(h, "CacheAgeSeconds"))).Max() ?? 0;
             return page;
         }
 
@@ -1694,6 +1716,7 @@ static partial class StudioBridge
         {
             var o = new JsonObject { ["environment"] = Host, ["total"] = Total ?? returned, ["returned"] = returned };
             if (CacheAge is { } age) o["cacheAgeSeconds"] = age;
+            if (CacheNote(CacheAge) is { } note) o["cacheNote"] = note;
             return o;
         }
 
@@ -1710,6 +1733,12 @@ static partial class StudioBridge
             return $"{t - Items.Length} more: " + string.Join(", or ", how) + ". Then: " + then;
         }
     }
+
+    // An answer from a list oml studio kept: oml's own publishes make it read again (StudioPublishRecord), but a change made
+    // in Service Studio or elsewhere since then is not in it.
+    static string? CacheNote(int? age) => age is > 0
+        ? $"oml studio kept this list from {age} s ago: a publish or change made outside oml since then is not in it; add --refresh to read it now."
+        : null;
 
     // ---- The client ----
 
@@ -1736,6 +1765,9 @@ static partial class StudioBridge
         Dictionary<string, HashSet<string>>? arguments;
         // --refresh: read tools that take refresh get refresh: true (the lists fetched again, not what oml studio keeps).
         public bool Refresh;
+        // The modules oml published within cacheSeconds (StudioPublishRecord): oml studio cannot see that publish, so what it
+        // keeps may predate it, and every read tool that takes refresh gets refresh: true whatever Refresh says.
+        public string[] PublishedRecently = [];
 
         Client(string home, string url, string token)
         {
@@ -1748,8 +1780,7 @@ static partial class StudioBridge
         public void Dispose() => http.Dispose();
 
         // oml's data folder for oml studio: OML_STUDIO_HOME, else %LOCALAPPDATA%\oml-cli\studio (token, config.json, studio.log, downloads).
-        public static string HomeFolder() => Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio");
+        public static string HomeFolder() => Locations.StudioHome;
 
         public static Client Find()
         {
@@ -1761,14 +1792,18 @@ static partial class StudioBridge
             if (token.Length == 0) throw new BridgeError($"oml studio is not running in Service Studio: no token in {tokenFile}. {StartIt}") { NotRunning = true, Next = "oml studio start" };
             if (token.Any(c => char.IsControl(c) || c > 126)) throw new BridgeError($"The token in {tokenFile} has characters a token cannot have. Delete the file and start Service Studio with oml studio start again.") { NotRunning = true, Next = "oml studio start" };
             var port = 48720;
+            var cacheSeconds = StudioPublishRecord.DefaultCacheSeconds;
             try
             {
                 var config = Path.Combine(home, "config.json");
-                if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c && Int(Prop(c, "port")) is { } p)
-                    port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
+                if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c)
+                {
+                    if (Int(Prop(c, "port")) is { } p) port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
+                    if (Int(Prop(c, "cacheSeconds")) is { } kept) cacheSeconds = kept;
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-            return new Client(home, $"http://127.0.0.1:{port}/mcp", token);
+            return new Client(home, $"http://127.0.0.1:{port}/mcp", token) { PublishedRecently = StudioPublishRecord.Recent(DateTime.UtcNow, cacheSeconds) };
         }
 
         // The add-on's whole status answer (versions, connections, Capabilities), signed in or not.
@@ -1809,7 +1844,7 @@ static partial class StudioBridge
         // named. With --refresh, refresh: true goes to a tool that takes it.
         public JsonNode? Call(string verb, string tool, JsonObject arguments, string? next = null)
         {
-            if (Refresh && tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job") && Takes(tool, "refresh")) arguments["refresh"] = true;
+            if ((Refresh || PublishedRecently.Length > 0) && tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job") && Takes(tool, "refresh")) arguments["refresh"] = true;
             JsonNode? result;
             try { result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = arguments }); }
             catch (RpcError e) when (e.Code is -32602 or -32601 && !ToolNames().Contains(tool))

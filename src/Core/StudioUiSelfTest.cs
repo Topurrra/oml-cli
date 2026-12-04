@@ -23,6 +23,31 @@ static class StudioUiSelfTest
         Check(StudioTabs.CheckAfter("A", ["A", "B"], [])?.Contains("B") == true, "another module closed");
         var scan = JsonNode.Parse("""{"windows":[{"window":9,"tabs":[{"index":0,"label":"OUI"},{"index":1,"label":null}]}]}""");
         Check(StudioTabs.Read(scan) is [{ Window: 9, Label: "OUI" }, { Index: 1, Label: null }], "scan result");
+        // Service Studio with a window and no module tab: an empty list, not an error; no process or no window: an error naming which.
+        var empty = JsonNode.Parse("""{"windows":[],"studioWindows":1}""");
+        Check(StudioTabs.Read(empty).Count == 0 && StudioTabs.Windows(empty) == 1 && StudioTabs.NoWindow(1, StudioTabs.Windows(empty), 0) is null, "a window with no tab is an empty list");
+        Check(StudioTabs.Windows(scan) == 1 && StudioTabs.Windows(null) == 0, "windows of an older scan without the count");
+        Check(StudioTabs.NoWindow(0, 0, 0)?.Contains("not running") == true, "no Service Studio process");
+        Check(StudioTabs.NoWindow(2, 0, 0) is { } noWindow && noWindow.Contains("no Service Studio window was found") && noWindow.Contains("2 ServiceStudio processes"), "running, no window");
+        Check(StudioTabs.NoTabNext.Contains("oml studio open"), "no tab: the next step opens a module");
+
+        // The version-0 note is said only when the publish did not succeed; with 'concurrent publication' only what is new.
+        const string zeroNote = "Module 'M' has version 0 in Service Studio. ...";
+        Check(StudioGuards.VersionZeroAfter("M", zeroNote, published: true, concurrent: false) is null, "a publish that succeeded has no version-0 warning");
+        Check(StudioGuards.VersionZeroAfter("M", zeroNote, published: true, concurrent: true) is null, "published, whatever the text says");
+        Check(StudioGuards.VersionZeroAfter("M", zeroNote, published: false, concurrent: false) == zeroNote, "a failed publish keeps the note");
+        Check(StudioGuards.VersionZeroAfter("M", zeroNote, published: false, concurrent: true) is { } fits && fits.Contains("showed version 0 for 'M'") && !fits.Contains("concurrent"), "concurrent: only the version 0 is new");
+        Check(StudioGuards.VersionZeroAfter("M", null, published: false, concurrent: true) is null, "no version 0, no note");
+
+        // What a publish leaves for oml studio: the module and when; recent while younger than the cache, gone after a day.
+        var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        var record = StudioPublishRecord.With(new JsonObject { ["Old"] = now.AddDays(-2).ToString("o"), ["Bad"] = "x" }, "A", now.AddSeconds(-100));
+        record = StudioPublishRecord.With(record, "B", now.AddSeconds(-400));
+        Check(record["Old"] is null && record["A"] is not null && record["B"] is not null, "the record drops entries older than a day");
+        Check(StudioPublishRecord.Recent(record, now, 300) is ["A"], "published within cacheSeconds");
+        Check(StudioPublishRecord.Recent(record, now, 600) is ["B", "A"], "oldest first");
+        Check(StudioPublishRecord.Recent(record, now, 0).Length == 0 && StudioPublishRecord.Recent(null, now, 300).Length == 0, "nothing kept, nothing recent");
+        Check(StudioPublishRecord.Recent(StudioPublishRecord.With(new JsonObject(), "A", now.AddSeconds(30)), now, 300) is ["A"], "a time ahead of now counts as recent");
 
         Check(StudioPush.StaleBase("M", "own", ["own", "pub", "old"], "f", ["pub", "old"]) is null, "the file holds the last saved version");
         Check(StudioPush.StaleBase("M", "own", ["own", "pub", "old"], "f", ["old"])?.Contains("concurrent publication") == true, "an older file is refused");

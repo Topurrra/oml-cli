@@ -9,9 +9,12 @@ function Free-Port {
   $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p
 }
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
-$savedPort = $env:OML_STUDIO_PORT
+$savedPort = $env:OML_STUDIO_PORT; $savedHome = $env:OML_STUDIO_HOME
 $job = $null; $tokens = @()
 try {
+  # A publish that succeeds writes published.json in oml studio's data folder: a folder of this run, never the real one.
+  $env:OML_STUDIO_HOME = Join-Path $Tmp 'studio-home'
+  $publishRecord = Join-Path $env:OML_STUDIO_HOME 'published.json'
   $ready = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
   for ($attempt = 1; ; $attempt++) {
     do { $port = Free-Port; $next = $null; try { $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + 1); $l.Start(); $l.Stop(); $next = $port + 1 } catch { } } while (-not $next)
@@ -58,6 +61,20 @@ try {
   Assert (@(Calls 1 | Where-Object { $_ -eq 'omlPublish' }).Count -eq 1) "a blocked publish was retried: $(Calls 1)"
   Write-Host "ok   studio traps: a blocked publish names the permission and is not retried"
 
+  # 2b. Version 0 in Service Studio (a file it opened): a publish that succeeds carries no version-0 warning; one that did not
+  #     keeps the note (Locked, blocked), and after 'concurrent publication' only what is new (the version 0 it showed).
+  Assert ($r.Json.warning -match "has version 0 in Service Studio" ) "a failed publish of a version-0 module keeps the note: $($r.Out)"
+  $r = Run 1 @('publish', 'Fresh')
+  Assert ($r.Exit -eq 0 -and $r.Json.published -eq $true -and $null -eq $r.Json.warning) "a version-0 module that published carries no warning: $($r.Out)"
+  $env:OML_STUDIO_PORT = "$($port + 1)"; $human = & $Oml publish Fresh --human 2>&1 | Out-String
+  Assert ($LASTEXITCODE -eq 0 -and $human -notmatch 'version 0' -and $human -notmatch 'concurrent') "the human view of a publish that succeeded shows no version-0 warning: $human"
+  $record = Get-Content -LiteralPath $publishRecord -Raw | ConvertFrom-Json
+  Assert ($null -ne $record.Fresh -and $null -ne $record.Orders -and $null -eq $record.Locked) "the publish that succeeded is recorded for oml studio's caches: $(Get-Content -LiteralPath $publishRecord -Raw)"
+  $r = Run 1 @('publish', 'Copied')
+  $w = "$($r.Json.warning)"
+  Assert ($r.Exit -eq 1 -and $r.Json.published -eq $false -and $w -match "answered 'concurrent publication'" -and $w -match "showed version 0 for 'Copied'" -and $w -notmatch 'This is normal for a new module' -and ([regex]::Matches($w, 'concurrent publication')).Count -eq 1) "concurrent publication of a version-0 module: one explanation, the version 0 added: $($r.Out)"
+  Write-Host "ok   studio traps: the version-0 warning only on a publish that did not succeed (none on success, short after 'concurrent publication'); a publish is recorded"
+
   # 3. A live read that loses the snapshot race is tried once more, on both builds.
   foreach ($offset in 0, 1) {
     $r = Run $offset @('query', 'Orders', 'Root { Name }', '--live')
@@ -68,7 +85,7 @@ try {
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
 } finally {
-  $env:OML_STUDIO_PORT = $savedPort
+  $env:OML_STUDIO_PORT = $savedPort; $env:OML_STUDIO_HOME = $savedHome
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
   Remove-TestWorkFolder $Tmp

@@ -4,8 +4,11 @@ $ErrorActionPreference = 'Stop'
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'lifetime'
 try {
-$names = @('OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_LIFETIME_INSECURE_LOCALHOST','OML_SERVICE_STUDIO','OML_DEBUG_ARGS','TEMP','TMP')
+$names = @('OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_LIFETIME_INSECURE_LOCALHOST','OML_SERVICE_STUDIO','OML_DEBUG_ARGS','TEMP','TMP','OML_STUDIO_HOME')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+# A deploy writes published.json in oml studio's data folder (its kept lists are stale after it): this run's folder.
+$env:OML_STUDIO_HOME = Join-Path $Tmp 'studio-home'
+$publishRecord = Join-Path $env:OML_STUDIO_HOME 'published.json'
 $job = $null; $packages = $null
 New-Item -ItemType Directory -Force $Tmp | Out-Null
 $readyFile = Join-Path $Tmp ('lt-ready-' + [guid]::NewGuid().ToString('N'))
@@ -222,6 +225,8 @@ try {
     Assert ($r.status.DeploymentStatus -eq 'finished_successful' -and $r.deploymentKey) 'Wait for successful deployment'
     $events = Get-Content -LiteralPath $progress -Raw
     Assert ($events.Contains('Publishing modules') -and $events.Contains('running') -and $events.Contains('[REDACTED]')) 'Progress messages and redaction'
+    $recorded = (Get-Content -LiteralPath $publishRecord -Raw | ConvertFrom-Json).PSObject.Properties.Name
+    Assert ($recorded -contains 'lifetime deploy Shop') "a started deployment is recorded for oml studio's kept lists: $recorded"
     $r = Invoke-Lt @('deploy','Shop,Orders','--from','dev','--to','test','--notes','multi')
     Assert ($r.started -and $r.applications.Count -eq 2) 'Multiple applications without wait'
     $r = Invoke-Lt @('deploy','Shop','--from','dev','--to','test','--version','2.0.0','--notes','pinned')

@@ -42,6 +42,21 @@ static class StudioTabs
         return after.Contains(module) ? $"'{module}' is still open in Service Studio. Look at Service Studio: it may show a message." : null;
     }
 
+    internal const string NoTabNext = "No module is open in Service Studio. Open one: oml studio open <Module>, or Open from Environment in Service Studio.";
+
+    // Why there is nothing to read, or null: Service Studio does not run, or runs with no window oml found. A window with no
+    // module tab is not an error (Service Studio starts that way): oml studio tabs answers an empty list.
+    internal static string? NoWindow(int processes, int windows, int tabs) =>
+        processes == 0 ? "Service Studio is not running (no ServiceStudio process). Start it with oml studio start, or ask the user to start it."
+        : windows == 0 && tabs == 0 ? $"Service Studio is running ({processes} ServiceStudio process{(processes == 1 ? "" : "es")}), but no Service Studio window was found: it may still be starting, or show only a dialog or the sign-in. Look at Service Studio, then run this again."
+        : null;
+
+    // The number of Service Studio windows the scan found (with or without module tabs). An older scan without the count:
+    // the windows that have tabs.
+    internal static int Windows(JsonNode? scan) =>
+        scan?["studioWindows"] is JsonValue v && v.TryGetValue<int>(out var n) ? Math.Max(n, (scan["windows"] as JsonArray)?.Count ?? 0)
+        : (scan?["windows"] as JsonArray)?.Count ?? 0;
+
     internal static List<Tab> Read(JsonNode? scan) =>
         (scan?["windows"] as JsonArray ?? new()).SelectMany(w => (w?["tabs"] as JsonArray ?? new()).Select(t =>
             new Tab(w!["window"]!.GetValue<long>(), t!["index"]!.GetValue<int>(), t["label"]?.GetValue<string>()))).ToList();
@@ -76,7 +91,8 @@ static class StudioUi
         }
         function Windows {
             $found = @()
-            foreach ($w in @($Root.FindAll($Scope::Children, $All) | Where-Object { $_.Current.Name -eq 'Service Studio' })) {
+            $script:studioWindows = @($Root.FindAll($Scope::Children, $All) | Where-Object { $_.Current.Name -eq 'Service Studio' })
+            foreach ($w in $script:studioWindows) {
                 $h = [IntPtr]$w.Current.NativeWindowHandle
                 $restored = $false
                 $rows = Scan $w
@@ -95,7 +111,7 @@ static class StudioUi
             'tabs' {
                 $out = @($windows | ForEach-Object { [pscustomobject]@{ window = $_.handle; tabs = @($_.rows | ForEach-Object { [pscustomobject]@{ index = $_.index; label = $_.label } }) } })
                 $windows | ForEach-Object { Hide $_ }
-                Done ([pscustomobject]@{ windows = $out })
+                Done ([pscustomobject]@{ windows = $out; studioWindows = $script:studioWindows.Count })
             }
             'close' {
                 $w = @($windows | Where-Object { $_.handle -eq [long]$request.window })[0]
@@ -108,13 +124,15 @@ static class StudioUi
                 Done ([pscustomobject]@{ closed = $true })
             }
             'focus' {
-                $w = @($windows)[0]
-                if (-not $w) { Done ([pscustomobject]@{ focused = $false; error = 'no Service Studio window has module tabs' }) }
-                $h = [IntPtr]$w.handle
+                # The window with module tabs, else a Service Studio window with none open (it starts with none).
+                $h = $null
+                if (@($windows).Count -gt 0) { $h = [IntPtr]@($windows)[0].handle }
+                elseif ($script:studioWindows.Count -gt 0) { $h = [IntPtr]$script:studioWindows[0].Current.NativeWindowHandle }
+                if ($null -eq $h) { Done ([pscustomobject]@{ focused = $false; error = 'no Service Studio window was found' }) }
                 if ([OmlWin]::IsIconic($h)) { [void][OmlWin]::ShowWindow($h, 9) }
                 [void][OmlWin]::SetForegroundWindow($h)
                 Start-Sleep -Milliseconds 200
-                Done ([pscustomobject]@{ focused = ([OmlWin]::GetForegroundWindow() -eq $h); window = $w.handle })
+                Done ([pscustomobject]@{ focused = ([OmlWin]::GetForegroundWindow() -eq $h); window = [long]$h })
             }
         }
         """;
@@ -144,11 +162,27 @@ static class StudioUi
         return JsonNode.Parse(text) ?? throw new CliError("UI Automation of Service Studio returned nothing.", 2);
     }
 
+    // Running Service Studio processes; the UI scan is asked only when one runs.
+    static int StudioProcesses()
+    {
+        var found = Process.GetProcessesByName("ServiceStudio");
+        foreach (var p in found) p.Dispose();
+        return found.Length;
+    }
+
+    // The tabs scan, or why there is none: no Service Studio running, or none of its windows found (exit 2 for both).
+    static (List<StudioTabs.Tab> tabs, int windows) Scan()
+    {
+        var processes = StudioProcesses();
+        var scan = processes == 0 ? null : Run(new { action = "tabs" });
+        var (tabs, windows) = (StudioTabs.Read(scan), StudioTabs.Windows(scan));
+        if (StudioTabs.NoWindow(processes, windows, tabs.Count) is { } error) throw new CliError(error, 2);
+        return (tabs, windows);
+    }
+
     public static object Tabs()
     {
-        var scan = Run(new { action = "tabs" });
-        var tabs = StudioTabs.Read(scan);
-        if (tabs.Count == 0) throw new CliError("No Service Studio window with module tabs was found.", 2);
+        var (tabs, windows) = Scan();
         return new
         {
             tabs = tabs.Select(t =>
@@ -156,24 +190,26 @@ static class StudioUi
                 var (module, app, unsaved) = t.Label is null ? ("", null, false) : StudioTabs.ParseLabel(t.Label);
                 return new { index = t.Index, label = t.Label, module, application = app, unsaved };
             }).ToArray(),
-            windows = tabs.Select(t => t.Window).Distinct().Count(),
+            windows,
+            next = tabs.Count == 0 ? StudioTabs.NoTabNext : null,
         };
     }
 
     public static int Focus()
     {
-        var r = Run(new { action = "focus" });
+        // A window with no module tab is focused too; only no Service Studio, or no window of it, is an error.
+        var r = StudioProcesses() == 0 ? new JsonObject { ["focused"] = false, ["error"] = StudioTabs.NoWindow(0, 0, 0) } : Run(new { action = "focus" });
         var focused = r["focused"]?.GetValue<bool>() == true;
         Cli.Emit(new { focused, window = r["window"]?.GetValue<long>(), error = r["error"]?.GetValue<string>(),
-            note = focused ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button." });
+            note = focused || r["error"] is not null ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button." });
         return focused ? 0 : 1;
     }
 
     // Closes a module's tab. Throws CliError (exit 2) when oml will not touch a tab, or when the close did not do exactly that.
     public static void Close(string module, IReadOnlyCollection<string> openBefore, Func<IReadOnlyCollection<string>> openNow)
     {
-        var tabs = StudioTabs.Read(Run(new { action = "tabs" }));
-        if (tabs.Count == 0) throw new CliError("No Service Studio window with module tabs was found, so oml closed nothing.", 2);
+        var (tabs, _) = Scan();
+        if (tabs.Count == 0) throw new CliError($"'{module}' is not open in Service Studio: its window has no module tab open. oml closed nothing.", 2);
         var (tab, refusal) = StudioTabs.Pick(tabs, module);
         if (refusal is not null) throw new CliError(refusal, 2);
         var result = Run(new { action = "close", window = tab!.Window, label = tab.Label });

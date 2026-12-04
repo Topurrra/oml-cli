@@ -131,7 +131,8 @@ static class Studio
         JsonNode? apps = null;
         try { apps = ListApps(); } catch (CliError) { } // only for the warning: a failed lookup never blocks a publish
         var warnings = new List<string>();
-        if (StudioGuards.PublishWarning(name, StudioGuards.FindApp(apps, name)) is { } zero) warnings.Add(zero);
+        // Read before the publish, said after it only when the publish did not succeed (StudioGuards.VersionZeroAfter).
+        var zero = StudioGuards.PublishWarning(name, StudioGuards.FindApp(apps, name));
         var result = Call("omlPublish", new JsonObject { ["eSpaceName"] = name });
         // A file Service Studio has just opened can still be loading: its first publish answers "busy". Wait and try again.
         for (var waited = 0; how == "opened" && waited < 120 && !Flag(result, "published", "omlPublish") && Busy(result); waited += 5)
@@ -150,10 +151,15 @@ static class Studio
         if (StudioPush.UploadSkipped(result))
             warnings.Add("Service Studio skipped the upload: the server already has this version, so nothing new was deployed." +
                          (how == "module" ? " If you installed a newer file, publish the file instead: oml publish <file.oml>." : ""));
-        if (StudioGuards.ConcurrentPublication(result))
+        var published = Flag(result, "published", "omlPublish");
+        var concurrent = StudioGuards.ConcurrentPublication(result);
+        if (concurrent)
             warnings.Add($"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from oml server pull or a package is version 0 to Service Studio). " +
                          $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it.");
-        var published = Flag(result, "published", "omlPublish");
+        if (StudioGuards.VersionZeroAfter(name, zero, published, concurrent) is { } zeroAfter)
+            if (concurrent) warnings.Add(zeroAfter); else warnings.Insert(0, zeroAfter);
+        // The server has a new version: what oml studio keeps of the environment is stale (StudioPublishRecord).
+        if (published) StudioPublishRecord.Note(name, DateTime.UtcNow);
         // The server now has the open copy: the file becomes that copy, so the next cycle starts from the server's version.
         string? fileUpdated = null, backup = null;
         if (published && how == "pushed")

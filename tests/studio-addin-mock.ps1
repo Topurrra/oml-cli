@@ -9,7 +9,8 @@
 # getApplicationDependencies, no downloadModules, no refresh, modules or elements arguments), $Port+2 a Service Studio not
 # signed in. Every request needs "Authorization: Bearer $Token" (else 401). The environment is read from $StateFile on
 # every request (the check edits it): modules {Name, Key, App, Version, Published, Fixture, and optionally AppKey, AppFlag,
-# Kind, FreshVersion (the version listModules gives with refresh: true only: one published after the kept list) and
+# Kind, FreshVersion (the version listModules gives with refresh: true only: one published after the kept list), KeptVersion
+# (the newest version getModuleVersions gives without refresh: true: a list kept from before a publish) and
 # NoVersion (listModules gives no version), Hidden (listModules leaves it out but counts it in Total: a list cut short)};
 # changesNoApp: listChanges rows and operations carry no ApplicationName (as ListCommits answers); elements may have KeptConsumers (the list getElementConsumers answers from what
 # it keeps, CacheAgeSeconds 42, unless refresh: true); a module's file is $OmlDir/<Fixture> when it has one, else a short text. Each download is a line
@@ -120,8 +121,12 @@ function Invoke-Tool($name, $a, $mode, $state) {
         'getModuleVersions' {
             $m = $mods | Where-Object Name -eq $a.module
             if (-not $m) { Fail-Tool "No module named $($a.module)." }
-            $items = @($m.Version..1 | ForEach-Object { [ordered]@{ Version = $_; UploadDate = "2026-11-0$([math]::Min($_, 9))T10:00:00Z"; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; CommitMessage = "v$_"; Published = ($_ -eq $m.Published) } })
-            return Wrap ([ordered]@{ Module = $m.Name; PublishedVersion = $m.Published; Versions = (Page $items $a.limit $a) })
+            # KeptVersion: the newest version of the list oml studio kept (a publish since is missing) unless refresh: true.
+            $top = if ($m.KeptVersion -and -not $a.refresh) { $m.KeptVersion } else { $m.Version }
+            $items = @($top..1 | ForEach-Object { [ordered]@{ Version = $_; UploadDate = "2026-11-0$([math]::Min($_, 9))T10:00:00Z"; UploaderUsername = 'dev@example.com'; UploaderName = 'Dev'; CommitMessage = "v$_"; Published = ($_ -eq $m.Published) } })
+            # As the add-on answers: the age beside the page (Result.CacheAgeSeconds), the page's own CacheAgeSeconds null.
+            $page = Page $items $a.limit $null; $page.CacheAgeSeconds = $null
+            return Wrap ([ordered]@{ Module = $m.Name; PublishedVersion = $m.Published; CacheAgeSeconds = $(if ($a.refresh) { $null } else { 42 }); Versions = $page })
         }
         'getConsumers' {
             if ($a.modules) {
