@@ -168,6 +168,22 @@ before
   $r = Invoke-Code @('reject', $id, '--reason', 'code-check', '--json')
   Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'rejected') "reject: exit $($r.Exit) $($r.Out)"
 
+  # 6a. The runs above went to the C# host (OmlCodeMode in oml.exe, src/CodeHost): its record is in the Python host's
+  #     format with the runtime's own hash-chained log beside it. OML_CODE_HOST=python gives the same answer. A pending
+  #     call shows its whole arguments (5,000 characters), and a policy rule on an argument decides as before.
+  $r = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec")
+  $id = $r.Json.executionId
+  $start = Get-Content (Join-Path $work ".oml/codemode/executions/$id.jsonl") -TotalCount 1 | ConvertFrom-Json
+  Assert ($r.Exit -eq 0 -and $start.host -like 'OmlCodeMode *' -and (Test-Path (Join-Path $work ".oml/codemode/host/executions/$id.jsonl"))) "C# host record: exit $($r.Exit) $($start | ConvertTo-Json -Compress)"
+  $env:OML_CODE_HOST = 'python'
+  try { $p = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec") } finally { $env:OML_CODE_HOST = $null }
+  $pstart = Get-Content (Join-Path $work ".oml/codemode/executions/$($p.Json.executionId).jsonl") -TotalCount 1 | ConvertFrom-Json
+  Assert ($p.Exit -eq 0 -and -not $pstart.host -and ($p.Json.result | ConvertTo-Json -Compress -Depth 9) -eq ($r.Json.result | ConvertTo-Json -Compress -Depth 9) -and $p.Json.stats.toolCalls -eq $r.Json.stats.toolCalls) "OML_CODE_HOST=python differs: $($p.Out) vs $($r.Out)"
+  $r = Invoke-Code @('run', '--json', '-') ('helpers.oml.gated("references", "' + ('x' * 5000) + '")')
+  Assert ($r.Exit -eq 3 -and $r.Json.pending[0].args.args[1].Length -eq 5000) "pending arguments not whole: exit $($r.Exit)"
+  $r = Invoke-Code @('reject', $r.Json.executionId, '--json')
+  Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'rejected') "reject on the C# host: $($r.Out)"
+
   # 6b. code.daemon is off by default (2.4.0): the runs above started no daemon. Turned on, oml code run goes through
   #     the project's daemon in .oml/codemode, and the next run is answered by it (its pass runs in the daemon's process).
   #     (oml config set writes a project profile here; it stays with code.daemon on for the config-change check below.)
@@ -297,6 +313,10 @@ before
     & $Oml memory add 'oml 2.0.0: a note for the update program' --kind fact | Out-Null
     Assert ($LASTEXITCODE -eq 0) 'prompt programs: memory add failed'
 
+    # The prompt programs run on the default host (code.daemon off: the C# host), as agents run them.
+    $profileText = Get-Content -Raw $profile
+    Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": false }, "commands": { "server": true } }' -Encoding utf8NoBOM
+    if (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) { & $Oml code daemon stop --json 2>&1 | Out-Null }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $programs = New-Object System.Collections.Generic.List[object]
     $fill = { param($s) $s.Replace('<App>', 'App').Replace('<Module>', 'Orders').Replace('<flow path>', 'FetchOrder').Replace('<Entity>', 'Order') }
@@ -337,6 +357,7 @@ before
     $r = Invoke-Code @('run', '--json', '-f', ".oml/code/prompt-$($programs.IndexOf($update) + 1).py")
     Assert (($r.Json.result -join ',') -eq 'oml 2.0.0') "PromptAfterUpdate step 1 did not find the saved note: $($r.Out)"
     Write-Host "ok   code: $($programs.Count) programs of prompts/*.md and commands.md run against a small project and return what they promise ($([math]::Round($sw.Elapsed.TotalSeconds, 1)) s)"
+    Set-Content -LiteralPath $profile $profileText -NoNewline -Encoding utf8NoBOM
   } finally {
     Pop-Location
     $env:OML_MAPS = $savedMaps; $env:OML_LOG = $savedLog2
@@ -362,7 +383,7 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, whole pending arguments), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython
