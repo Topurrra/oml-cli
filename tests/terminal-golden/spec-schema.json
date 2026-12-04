@@ -1609,6 +1609,9 @@
             },
             "last": {
               "type": "boolean"
+            },
+            "index": {
+              "type": "integer"
             }
           },
           "required": [
