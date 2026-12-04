@@ -4,6 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+using OmlSearch.Index;
+using OmlSearch.Models;
+
 namespace OmlCli;
 
 // `oml memory ...`: the AI memory of a project. Runs in the launcher, so it works without Service Studio (only
@@ -285,9 +288,9 @@ static partial class MemoryCommand
     {
         var pool = live.Where(r => r.Kind is not ("log" or "answer") && (module.Length == 0 || r.Module.Length == 0 || string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase))).ToList();
         if (pool.Count == 0) return [];
-        var index = new SearchIndex(Docs(pool));
+        using var index = SegmentSearchIndex.Build(SearchDoc.All(Docs(pool)), RecallOptions);
         var bySeq = pool.ToDictionary(r => "m" + r.Seq);
-        return index.Search(text, 8).Select(h => bySeq[h.Doc.Id])
+        return index.Ask(text, 8).Hits.Select(h => bySeq[h.Document.Id])
             .Where(r => MemoryContradiction.WindowsOverlap(validFrom, validUntil, r.From, r.Until) && MemoryContradiction.Classify(text, r.Text) == MemoryContradiction.Relation.Contradiction)
             .Take(3).ToList();
     }
@@ -355,13 +358,14 @@ static partial class MemoryCommand
         var pool = Filtered(state.LiveNow(), module, kind);
         if (pool.Count == 0) return ([], false, 0, 0);
         var bySeq = pool.ToDictionary(r => "m" + r.Seq);
-        var index = new SearchIndex(Docs(pool), RecallOptions);
-        var found = index.Search(query, top);
-        return (found.Select(h => (bySeq[h.Doc.Id], h.Score)).ToList(), index.Weak(found, query), pool.Count, found.Count > 0 ? index.Coverage(found[0].Doc, query) : 0);
+        using var index = SegmentSearchIndex.Build(SearchDoc.All(Docs(pool)), RecallOptions);
+        var result = index.Ask(query, top);
+        var found = result.Hits;
+        return (found.Select(h => (bySeq[h.Document.Id], h.Score)).ToList(), result.Weak, pool.Count, found.Count > 0 ? index.CoverageOf(found[0].Document, query) : 0);
     }
 
     // The search options of recall: those of `oml doc --search`, with the weak flag set for records.
-    internal static readonly SearchOptions RecallOptions = new();
+    internal static readonly SearchOptions RecallOptions = new() { DomainPack = OmlSearch.Adapters.OutSystems.OutSystemsDomainPack.Instance };
 
     // What the usage log says about the records: use per id, and the time of its first line. Empty without a log.
     static (Dictionary<int, Evidence.Use> Use, DateTime? LogStart) Usage()

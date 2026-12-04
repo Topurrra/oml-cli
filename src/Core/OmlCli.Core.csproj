@@ -9,6 +9,9 @@
     <SS Condition="'$(SS)' == ''">C:\Program Files\OutSystems\Service Studio 11\Service Studio</SS>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The search engine (vendored OmlSearch) and its OutSystems pack; resolved at run time from next to oml.exe. -->
+    <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />
+    <ProjectReference Include="..\OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
     <EmbeddedResource Include="Architecture\template.html" LogicalName="OmlCli.Architecture.template.html" />
     <EmbeddedResource Include="Check\template.html" LogicalName="OmlCli.Check.template.html" />
     <EmbeddedResource Include="Review\template.html" LogicalName="OmlCli.Review.template.html" />
@@ -27,7 +30,6 @@
     <EmbeddedResource Include="..\Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
     <!-- The search engine of oml doc search; oml find text ranks a module's elements with it. -->
     <Compile Include="..\Search.cs" Link="Search.cs" />
-    <Compile Include="..\SearchGlossary.cs" Link="SearchGlossary.cs" />
     <EmbeddedResource Include="..\..\skill\reference\warnings.md" LogicalName="OmlCli.doc.warnings.md" />
     <!-- Compile-time only. At run time every one of these, and whatever they depend on,
          comes from the installed Service Studio through the launcher's load context. -->

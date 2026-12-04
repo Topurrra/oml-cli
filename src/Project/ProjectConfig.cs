@@ -87,7 +87,7 @@ static class ProjectConfig
         new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task."),
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
-        new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library)."),
+        new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected."),
         new("map.use", "bool", "true", null, "Agents use the application map (oml map ...) for questions across modules."),
         new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole."),
         new("hooks.testDataApi", "bool", "true", null, "The hook refuses calls to the test-data API that do not go through oml test data."),
@@ -501,7 +501,7 @@ static class ProjectConfig
     // A command the project turned off (commands.*), refused: what the user and the agent are told.
     internal sealed record GateRefusal(string Error, string Setting, string Next);
 
-    // The commands.* setting that guards these arguments (command first), with the command as an agent types it; null
+    // The setting that guards these arguments (command first: commands.*, and docs.library for the library search), with the command as an agent types it; null
     // when none does. review --server signs in to the platform server (oml server); check and architecture with --team
     // download through LifeTime (oml lifetime).
     internal static (string Key, string Command)? GateOf(string[] args)
@@ -511,6 +511,8 @@ static class ProjectConfig
         if (name == "review" && args.Contains("--server")) return ("commands.server", "oml review --server");
         if (name is "check" or "architecture" && args.Contains("--team")) return ("commands.lifetime", $"oml {name} --team");
         if (name == "watch") return ("commands.studio", "oml watch");   // downloads through oml studio, as studio pull does
+        // docs.library is not a command but a switch with the same rule (a setting turned off never runs, by any route): the library search.
+        if (name == "doc" && args.Contains("--library") && args.Contains("--search")) return ("docs.library", "oml doc --search --library");
         var command = Commands.FirstOrDefault(c => c.Command == "oml " + name);
         return command.Key is null ? null : command;
     }
@@ -533,6 +535,9 @@ static class ProjectConfig
             return new GateRefusal($"The project profile {v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
                 "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio, LifeTime or the environment's own pages. An agent must not change this file.");
         var instead = gate.Key == "commands.server" && v.On("commands.studio") ? StudioInstead(args) : null;
+        if (gate.Key == "docs.library")
+            return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run: the downloaded OutSystems docs are not searched.", gate.Key,
+                "Search oml's own docs without --library (oml doc --search \"<words>\"), or ask the user. Only the user turns it on (oml config set docs.library on); an agent must not change this setting.");
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
             (instead is null ? "" : $"The same through oml studio inside Service Studio (Service Studio's own sign-in, no server login): {instead}. ")
             + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");

@@ -77,10 +77,10 @@ static class MemoryBench
         var load = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
         var pool = MemoryCommand.Filtered(state.LiveNow(), module, null);
-        var index = new SearchIndex(MemoryCommand.Docs(pool));
+        using var index = OmlSearch.Index.SegmentSearchIndex.Build(SearchDoc.All(MemoryCommand.Docs(pool)), MemoryCommand.RecallOptions);
         var build = watch.Elapsed.TotalMilliseconds;
         watch.Restart();
-        foreach (var q in Queries) index.Search(q, 3);
+        foreach (var q in Queries) index.Ask(q, 3);
         var search = watch.Elapsed.TotalMilliseconds;
         return [load, build, search, load + build + search];
     }
