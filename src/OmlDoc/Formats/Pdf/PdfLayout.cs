@@ -145,7 +145,7 @@ internal static partial class PdfLayout
                 }
 
                 // 3. Check bullet or ordered list item
-                if (TryMatchListMarker(trimmed, listStack, out var markerKind, out ulong itemNumber, out var bulletGlyph, out int markerLen))
+                if (TryMatchListMarker(trimmed, listStack, out var markerKind, out ulong itemNumber, out var bulletGlyph, out var markerLabel, out int markerLen))
                 {
                     FlushParagraph();
                     var itemInlines = StripLeadingChars(MergeAdjacentSameStyle(line.Inlines), markerLen);
@@ -156,7 +156,7 @@ internal static partial class PdfLayout
                         Level = depth,
                         Key = new ListKey((ulong)p + 1, markerKind),
                         Number = itemNumber,
-                        Label = null,
+                        Label = markerLabel,
                         Blocks = [new Block.Paragraph(itemInlines)],
                     });
                     lastParaBaseline = line.BaseY;
@@ -498,7 +498,7 @@ internal static partial class PdfLayout
         {
             var r = line.Runs[i];
             segX1 = Math.Max(segX1, r.EndX);
-            string cleaned = Text.CleanText(r.Text);
+            string cleaned = NormalizeVisualRtl(Text.CleanText(r.Text));
             if (cleaned.Length == 0) continue;
 
             if (i > startIdx)
@@ -838,17 +838,131 @@ internal static partial class PdfLayout
         return true;
     }
 
+    private static string NormalizeVisualRtl(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+
+        bool hasRtl = false;
+        foreach (char c in text)
+        {
+            if (IsRtlCodeUnit(c))
+            {
+                hasRtl = true;
+                break;
+            }
+        }
+        if (!hasRtl)
+            return text;
+
+        // Split into base rune + combining diacritic clusters (keeping ZWNJ U+200C / ZWJ U+200D standalone so they reverse cleanly!)
+        var clusters = new List<string>();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var cat = Rune.GetUnicodeCategory(rune);
+            bool isMark = cat is System.Globalization.UnicodeCategory.NonSpacingMark
+                or System.Globalization.UnicodeCategory.SpacingCombiningMark
+                or System.Globalization.UnicodeCategory.EnclosingMark;
+            string s = rune.ToString();
+            if (isMark && clusters.Count > 0)
+            {
+                clusters[^1] += s;
+            }
+            else
+            {
+                clusters.Add(s);
+            }
+        }
+
+        if (clusters.Count <= 1)
+            return text;
+
+        var sb = new StringBuilder(text.Length);
+        int i = 0;
+        while (i < clusters.Count)
+        {
+            if (!IsStrongRtlCluster(clusters[i]))
+            {
+                sb.Append(clusters[i++]);
+                continue;
+            }
+
+            // Expand contiguous visual RTL span: strong RTL plus internal ZWNJ/ZWJ/spaces bridging to another strong RTL cluster.
+            int end = i;
+            int scan = i + 1;
+            while (scan < clusters.Count)
+            {
+                if (IsStrongRtlCluster(clusters[scan]))
+                {
+                    end = scan;
+                    scan++;
+                }
+                else if (IsRtlBridgeCluster(clusters[scan]))
+                {
+                    scan++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            for (int k = end; k >= i; k--)
+            {
+                sb.Append(MirrorRtlCluster(clusters[k]));
+            }
+            i = end + 1;
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool IsRtlCodeUnit(char c) =>
+        (c >= '\u0590' && c <= '\u08FF') ||
+        (c >= '\uFB1D' && c <= '\uFEFF');
+
+    private static bool IsStrongRtlCluster(string cluster)
+    {
+        if (cluster.Length == 0) return false;
+        char c = cluster[0];
+        return (c >= '\u0590' && c <= '\u05FF') ||
+               (c >= '\u0600' && c <= '\u06FF' && !IsArabicIndicDigit(c)) ||
+               (c >= '\u0700' && c <= '\u08FF') ||
+               (c >= '\uFB1D' && c <= '\uFEFF');
+    }
+
+    private static bool IsArabicIndicDigit(char c) =>
+        (c >= '\u0660' && c <= '\u0669') || (c >= '\u06F0' && c <= '\u06F9');
+
+    private static bool IsRtlBridgeCluster(string cluster) =>
+        cluster is "\u200C" or "\u200D" or " " or "\u00A0" or "-" or "ـ";
+
+    private static string MirrorRtlCluster(string cluster) => cluster switch
+    {
+        "(" => ")",
+        ")" => "(",
+        "[" => "]",
+        "]" => "[",
+        "{" => "}",
+        "}" => "{",
+        "<" => ">",
+        ">" => "<",
+        _ => cluster,
+    };
+
     private static bool TryMatchListMarker(
         string trimmed,
         List<ListLevelState> activeStack,
         out MarkerKind kind,
         out ulong number,
         out char? bulletGlyph,
+        out string? markerLabel,
         out int stripLen)
     {
         kind = MarkerKind.Bullet;
         number = 0;
         bulletGlyph = null;
+        markerLabel = null;
         stripLen = 0;
         if (trimmed.Length < 2) return false;
 
@@ -909,6 +1023,7 @@ internal static partial class PdfLayout
             {
                 kind = MarkerKind.UpperRoman;
                 number = upRom;
+                if (delimCh == ')') markerLabel = $"{token})";
                 return true;
             }
         }
@@ -918,6 +1033,7 @@ internal static partial class PdfLayout
         {
             kind = MarkerKind.LowerRoman;
             number = loRom;
+            if (delimCh == ')') markerLabel = $"{token})";
             return true;
         }
 
@@ -926,6 +1042,7 @@ internal static partial class PdfLayout
         {
             kind = MarkerKind.LowerAlpha;
             number = (ulong)(token[0] - 'a' + 1);
+            if (delimCh == ')') markerLabel = $"{token})";
             return true;
         }
 
@@ -933,6 +1050,7 @@ internal static partial class PdfLayout
         {
             kind = MarkerKind.UpperAlpha;
             number = (ulong)(token[0] - 'A' + 1);
+            markerLabel = $"{token})";
             return true;
         }
 

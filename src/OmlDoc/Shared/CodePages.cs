@@ -9,13 +9,19 @@ namespace OmlDoc.Shared;
 internal static class CodePages
 {
     private static readonly ConcurrentDictionary<int, Encoding> Cache = new();
-    private static int _registered;
+    private static readonly Lock RegisterLock = new();
+    private static volatile bool _registered;
     private static Encoding? _win1252;
 
     public static void EnsureRegistered()
     {
-        if (Interlocked.Exchange(ref _registered, 1) == 0)
+        if (_registered) return;
+        lock (RegisterLock)
+        {
+            if (_registered) return;
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            _registered = true;
+        }
     }
 
     public static Encoding Win1252 => _win1252 ??= Get(1252);
