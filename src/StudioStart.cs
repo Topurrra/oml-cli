@@ -112,6 +112,7 @@ static partial class StudioBridge
             return Problem($"Could not start {exe}: {e.Message}");
         }
         finally { Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", null); }
+        StudioLaunch.LogPermitLaunch("oml studio start", started?.Id);   // a line in the permit log when the person's permit allowed this start
         TerminalOutput.PrintNode(new JsonObject
         {
             ["started"] = true, ["pid"] = started?.Id, ["serviceStudio"] = exe, ["version"] = OmlVersion, ["addin"] = bin, ["home"] = home,

@@ -64,7 +64,7 @@ internal static partial class Studio
         }
 
         var connection = Pick(host);
-        var list = Modules(connection, refresh);
+        var (list, listAge) = ModulesCached(connection, refresh);
         var wanted = new List<object>();
         foreach (var name in names)
         {
@@ -101,7 +101,7 @@ internal static partial class Studio
                                 KeepModuleConsumers(connection, id, consumers);
                             }
 
-                            row["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: kept == null ? null : CacheAge(connection, "moduleConsumers:" + id));
+                            row["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: Oldest(listAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id)));
                         }
                         catch (Exception ex)
                         {
@@ -159,7 +159,7 @@ internal static partial class Studio
 
         var connection = Pick(host);
         var (publicElements, _) = PublicElementsCached(connection, refresh);
-        var list = Modules(connection, refresh);
+        var (list, listAge) = ModulesCached(connection, refresh);
         var api = ElementConsumersMembers();
         var wantedKind = kind == null ? null : ElementKind(kind);
 
@@ -210,7 +210,7 @@ internal static partial class Studio
             // Already kept from an earlier call: answered without loading the producer again.
             if (!refresh && TryKeptElementConsumers(connection, producerId, elementId) is { } kept)
             {
-                rows.Add(ElementRow(match, kept.Consumers, kept.ReadFrom, list, limit));
+                rows.Add(ElementRow(match, kept.Consumers, kept.ReadFrom, list, limit, Oldest(listAge, CacheAge(connection, ElementConsumersKind(producerId, elementId)))));
                 continue;
             }
 
@@ -275,7 +275,7 @@ internal static partial class Studio
                             if (found.TryGetValue(elementId, out var consumers))
                             {
                                 KeepElementConsumers(connection, id, elementId, consumers, readFrom);
-                                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit));
+                                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit, listAge));
                             }
                             else
                             {
@@ -309,13 +309,14 @@ internal static partial class Studio
         return CollectConsumers(work, CallBudgetSeconds, limit);
     }
 
-    private static Dictionary<string, object?> ElementRow(object match, List<object> consumers, string readFrom, List<object> list, int? limit) => new()
+    /// <summary>One element's row; cacheAge: the oldest of its kept consumer list and the module list that names the consumers, null when both were fetched now.</summary>
+    private static Dictionary<string, object?> ElementRow(object match, List<object> consumers, string readFrom, List<object> list, int? limit, int? cacheAge) => new()
     {
         ["Element"] = DescribeElement(match),
         ["Producer"] = ProducerName(match),
         ["Kind"] = ElementKind(Reflect.TryGet(match, "Type")?.ToString()),
         ["ReadFrom"] = readFrom,
-        ["Consumers"] = Page(ConsumerRows(consumers, list), limit, null),
+        ["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: cacheAge),
     };
 
     /// <summary>

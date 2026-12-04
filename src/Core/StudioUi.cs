@@ -91,7 +91,10 @@ static class StudioUi
         }
         function Windows {
             $found = @()
-            $script:studioWindows = @($Root.FindAll($Scope::Children, $All) | Where-Object { $_.Current.Name -eq 'Service Studio' })
+            # Service Studio's main window: titled 'Service Studio' (with or without module tabs, as seen live), or its window class
+            # in a ServiceStudio process, should the title ever differ.
+            $ids = @(Get-Process ServiceStudio -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $script:studioWindows = @($Root.FindAll($Scope::Children, $All) | Where-Object { $_.Current.Name -eq 'Service Studio' -or ($_.Current.ClassName -eq 'AggregatorWindow' -and $ids -contains $_.Current.ProcessId) })
             foreach ($w in $script:studioWindows) {
                 $h = [IntPtr]$w.Current.NativeWindowHandle
                 $restored = $false
@@ -128,7 +131,7 @@ static class StudioUi
                 $h = $null
                 if (@($windows).Count -gt 0) { $h = [IntPtr]@($windows)[0].handle }
                 elseif ($script:studioWindows.Count -gt 0) { $h = [IntPtr]$script:studioWindows[0].Current.NativeWindowHandle }
-                if ($null -eq $h) { Done ([pscustomobject]@{ focused = $false; error = 'no Service Studio window was found' }) }
+                if ($null -eq $h) { Done ([pscustomobject]@{ focused = $false }) }
                 if ([OmlWin]::IsIconic($h)) { [void][OmlWin]::ShowWindow($h, 9) }
                 [void][OmlWin]::SetForegroundWindow($h)
                 Start-Sleep -Milliseconds 200
@@ -195,13 +198,16 @@ static class StudioUi
         };
     }
 
+    // Exit 0 focused, 1 when Windows kept another window in front, 2 (as tabs) when Service Studio does not run or has no window.
     public static int Focus()
     {
-        // A window with no module tab is focused too; only no Service Studio, or no window of it, is an error.
-        var r = StudioProcesses() == 0 ? new JsonObject { ["focused"] = false, ["error"] = StudioTabs.NoWindow(0, 0, 0) } : Run(new { action = "focus" });
+        var processes = StudioProcesses();
+        if (processes == 0) throw new CliError(StudioTabs.NoWindow(0, 0, 0)!, 2);
+        var r = Run(new { action = "focus" });
+        if (r["window"] is null) throw new CliError(StudioTabs.NoWindow(processes, 0, 0)!, 2);
         var focused = r["focused"]?.GetValue<bool>() == true;
-        Cli.Emit(new { focused, window = r["window"]?.GetValue<long>(), error = r["error"]?.GetValue<string>(),
-            note = focused || r["error"] is not null ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button." });
+        Cli.Emit(new { focused, window = r["window"]?.GetValue<long>(),
+            note = focused ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button." });
         return focused ? 0 : 1;
     }
 

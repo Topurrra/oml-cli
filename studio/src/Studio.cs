@@ -122,7 +122,7 @@ internal static partial class Studio
     public static object GetConsumers(string? host, string module, int? limit, bool refresh)
     {
         var connection = Pick(host);
-        var modules = Modules(connection, refresh);
+        var (modules, modulesAge) = ModulesCached(connection, refresh);
         var key = Reflect.Get(FindModule(connection, module, modules), "Key");
         var id = KeyId(key);
         var kept = refresh ? null : TryKeptModuleConsumers(connection, id);
@@ -132,7 +132,8 @@ internal static partial class Studio
             KeepModuleConsumers(connection, id, consumers);
         }
 
-        return Scoped(connection, Page(ConsumerRows(consumers, modules), limit, null, cacheAge: kept == null ? null : CacheAge(connection, "moduleConsumers:" + id)));
+        // The age: the older of the consumer list and the module list that names the consumers and their applications.
+        return Scoped(connection, Page(ConsumerRows(consumers, modules), limit, null, cacheAge: Oldest(modulesAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id))));
     }
 
     /// <summary>The older of two cache ages, null when both were fetched by this call.</summary>

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 
 namespace ServiceStudioBridge;
 
@@ -11,7 +12,9 @@ namespace ServiceStudioBridge;
 /// An entry is kept for Config.CacheSeconds (5 minutes by default, 0 to keep nothing) and dropped
 /// when a oml studio tool changes the server (uploadModules, createApplication, updateApplication,
 /// moveModule). Any read tool takes refresh: true to fetch again now. A result served from the cache
-/// says its age (CacheAgeSeconds), and status lists what is kept.
+/// says its age (CacheAgeSeconds), and status lists what is kept. forgetKept drops what was fetched
+/// before a time: oml calls it after a publish or deploy it made outside oml studio, which cannot see
+/// those, so what was fetched since stays kept (a partial answer's next call still gets further).
 /// </summary>
 internal static partial class Studio
 {
@@ -72,6 +75,29 @@ internal static partial class Studio
 
     /// <summary>A oml studio tool changed the server (an upload, an application created, changed or moved): what was kept is stale.</summary>
     public static void ServerChanged() => InvalidateCache();
+
+    /// <summary>
+    /// forgetKept: drops every kept entry (any environment) fetched before the time, an ISO 8601 text (UTC unless it says
+    /// otherwise). An entry fetched again meanwhile stays.
+    /// </summary>
+    public static object ForgetKept(string before)
+    {
+        if (!DateTime.TryParse(before, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time))
+        {
+            throw new ArgumentException($"before is a time such as 2026-12-04T10:00:00Z, not \"{before}\".");
+        }
+
+        var dropped = 0;
+        foreach (var entry in cache.ToList())
+        {
+            if (entry.Value.Fetched < time && cache.TryRemove(entry))
+            {
+                dropped++;
+            }
+        }
+
+        return new { Before = time.ToString("o", CultureInfo.InvariantCulture), Dropped = dropped, Kept = cache.Count };
+    }
 
     private static List<object> FetchModules(Connection connection) =>
         Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetModules")), what: "GetModules");

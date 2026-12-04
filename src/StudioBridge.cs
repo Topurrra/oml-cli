@@ -24,7 +24,7 @@ static partial class StudioBridge
     // The verbs Core runs against Service Studio's own MCP server (CommandTable sends every other verb here, so an unknown
     // one gets this command's error, as JSON under --json).
     internal static readonly string[] CoreVerbs = CliUsage.StudioCoreVerbs;
-    internal const string Usage = "oml studio | start | setup [--remove] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
+    internal const string Usage = "oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
         + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; "
         + "apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; "
         + "exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered";
@@ -46,6 +46,7 @@ static partial class StudioBridge
         if (args.Length == 0) return Overview();
         if (args[0] == "start") return Start(args[1..]);
         if (args[0] == "setup") return Setup(args[1..]);
+        if (args[0] == "permit") return Permit(args[1..]);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -1765,9 +1766,10 @@ static partial class StudioBridge
         Dictionary<string, HashSet<string>>? arguments;
         // --refresh: read tools that take refresh get refresh: true (the lists fetched again, not what oml studio keeps).
         public bool Refresh;
-        // The modules oml published within cacheSeconds (StudioPublishRecord): oml studio cannot see that publish, so what it
-        // keeps may predate it, and every read tool that takes refresh gets refresh: true whatever Refresh says.
-        public string[] PublishedRecently = [];
+        // The newest publish or deploy oml made (StudioPublishRecord), null when none: oml studio cannot see it, so what it
+        // kept from before it is stale. ForgetKept drops that once per run; an older oml studio has its stale answers read again.
+        public DateTime? PublishedAt;
+        bool? forgot;
 
         Client(string home, string url, string token)
         {
@@ -1792,18 +1794,14 @@ static partial class StudioBridge
             if (token.Length == 0) throw new BridgeError($"oml studio is not running in Service Studio: no token in {tokenFile}. {StartIt}") { NotRunning = true, Next = "oml studio start" };
             if (token.Any(c => char.IsControl(c) || c > 126)) throw new BridgeError($"The token in {tokenFile} has characters a token cannot have. Delete the file and start Service Studio with oml studio start again.") { NotRunning = true, Next = "oml studio start" };
             var port = 48720;
-            var cacheSeconds = StudioPublishRecord.DefaultCacheSeconds;
             try
             {
                 var config = Path.Combine(home, "config.json");
-                if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c)
-                {
-                    if (Int(Prop(c, "port")) is { } p) port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
-                    if (Int(Prop(c, "cacheSeconds")) is { } kept) cacheSeconds = kept;
-                }
+                if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c && Int(Prop(c, "port")) is { } p)
+                    port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-            return new Client(home, $"http://127.0.0.1:{port}/mcp", token) { PublishedRecently = StudioPublishRecord.Recent(DateTime.UtcNow, cacheSeconds) };
+            return new Client(home, $"http://127.0.0.1:{port}/mcp", token) { PublishedAt = StudioPublishRecord.Newest(DateTime.UtcNow) };
         }
 
         // The add-on's whole status answer (versions, connections, Capabilities), signed in or not.
@@ -1818,6 +1816,7 @@ static partial class StudioBridge
                 throw new BridgeError("Service Studio runs with oml studio, but it is not signed in to an environment (or still signing in). Sign in in Service Studio, then run oml studio.") { Next = "oml studio", NotRunning = true };
             // OmlStudio: its version (oml's); Bridge: the field an older one (0.20.0 and before) named it.
             var version = Text(s, "OmlStudio") is { Length: > 0 } v1 ? v1 : Text(s, "Bridge");
+            StudioLaunch.RememberEnvironment(Text(ready, "Host"));   // what a permit's start is checked against (StudioPermit.cs)
             return new Status(version, Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
         }
 
@@ -1841,10 +1840,46 @@ static partial class StudioBridge
         }
 
         // One tool call: its text content parsed as JSON. An error result (isError) is its message; an unknown tool is
-        // named. With --refresh, refresh: true goes to a tool that takes it.
+        // named. With --refresh, refresh: true goes to a tool that takes it. After a publish by oml (PublishedAt), oml studio
+        // first drops what it kept from before it (ForgetKept); an older one without forgetKept has an answer older than the
+        // publish (its oldest CacheAgeSeconds) read again with refresh: true, and the rest stays kept (a partial answer's next
+        // call gets further).
         public JsonNode? Call(string verb, string tool, JsonObject arguments, string? next = null)
         {
-            if ((Refresh || PublishedRecently.Length > 0) && tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job") && Takes(tool, "refresh")) arguments["refresh"] = true;
+            var read = tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job") && Takes(tool, "refresh");
+            if (read && Refresh) arguments["refresh"] = true;
+            var staleCheck = read && !Refresh && PublishedAt is not null && !ForgetKept();
+            var result = Invoke(verb, tool, arguments, next);
+            if (staleCheck && OldestAge(result) is { } age && age > (DateTime.UtcNow - PublishedAt!.Value).TotalSeconds)
+            {
+                var again = (JsonObject)arguments.DeepClone();   // the first request holds arguments (a node has one parent)
+                again["refresh"] = true;
+                result = Invoke(verb, tool, again, next);
+            }
+            return result;
+        }
+
+        // forgetKept before the newest publish, once per run: true when oml studio dropped what it kept from before it.
+        bool ForgetKept()
+        {
+            if (forgot is { } done) return done;
+            forgot = false;
+            if (PublishedAt is not { } at || !ToolNames().Contains("forgetKept")) return false;
+            try { Invoke("studio", "forgetKept", new JsonObject { ["before"] = at.ToString("o", System.Globalization.CultureInfo.InvariantCulture) }); forgot = true; }
+            catch (BridgeError e) when (!e.NotRunning && e.MissingTool is null) { }
+            return forgot.Value;
+        }
+
+        // The oldest CacheAgeSeconds anywhere in an answer (a list, a row's own list), null when it gives none.
+        internal static int? OldestAge(JsonNode? node) => node switch
+        {
+            JsonObject o => o.Select(p => p.Key.Equals("CacheAgeSeconds", StringComparison.OrdinalIgnoreCase) ? Int(p.Value) : OldestAge(p.Value)).Max(),
+            JsonArray a => a.Select(OldestAge).Max(),
+            _ => null,
+        };
+
+        JsonNode? Invoke(string verb, string tool, JsonObject arguments, string? next = null)
+        {
             JsonNode? result;
             try { result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = arguments }); }
             catch (RpcError e) when (e.Code is -32602 or -32601 && !ToolNames().Contains(tool))

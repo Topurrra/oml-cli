@@ -147,6 +147,14 @@ Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated') 
 # studio pull writes .oml files through oml studio: the write tool, not read (refused before any call to it).
 $r = Ask 37 'read' @('studio', 'pull', 'M', '--out', 'Pulled.oml')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "studio pull through read: $($r.result.content[0].text)"
+# A permit for the person's agent (oml studio permit --until ... --environment ...) is the person's own act: no tool of oml mcp makes or revokes one, gated included (refused before anything runs).
+$permitId = 371
+foreach ($tool in 'read', 'write', 'gated') {
+  foreach ($line in @('studio', 'permit', '--until', '23:00', '--environment', 'mcp-check.example.com'), @('studio', 'permit', '--revoke')) {
+    $r = Ask $permitId $tool $line; $permitId++
+    Require ($r.result.isError -eq $true -and "$($r.result.content[0].text)" -match "person's own act: no tool of oml mcp runs it") "studio permit $($line[2]) through $tool must be refused: $($r.result.content[0].text)"
+  }
+}
 Write-Host 'ok   mcp: refused: install and review --server through read (gated), apply --user-approved through write (gated), memory add and studio pull (write), unknown command, bad args, unknown tool'
 
 # 5b. Whatever writes a file never runs through read (CommandTable.WritesFile): every file option of a read command, check

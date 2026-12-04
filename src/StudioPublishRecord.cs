@@ -4,15 +4,17 @@ using System.Text.Json.Nodes;
 namespace OmlCli;
 
 // The modules oml published and when, in published.json in oml studio's data folder (Locations.StudioHome). Linked into
-// OmlCli.Core as well (see the Core csproj): the publish writes it (Studio.PublishOneGuarded, single and batch), and oml
-// studio reads it (StudioBridge.Client.Find). oml studio keeps the environment's lists for cacheSeconds (config.json, 300
-// by default) and cannot see a publish made through Service Studio's own server, so a list it kept can predate the
-// publish: while a publish is younger than that, every read goes to the server again (refresh: true).
+// OmlCli.Core as well (see the Core csproj): the publish writes it (Studio.PublishOneGuarded, single and batch) and so does
+// oml lifetime deploy; oml studio reads it (StudioBridge.Client.Find). oml studio keeps the environment's lists for minutes
+// and cannot see a publish made through Service Studio's own server, so a list it kept can predate the publish: oml studio
+// drops what it fetched before the newest publish (forgetKept), and what it fetched since stays kept.
 static class StudioPublishRecord
 {
-    internal const int DefaultCacheSeconds = 300;
-    // Older entries are dropped when the record is written: they can no longer be younger than any cache.
+    // Older entries are dropped when the record is written, and not read: no kept list lives that long.
     const int KeepSeconds = 24 * 3600;
+    // A time ahead of the clock (the clock was moved back): up to this, it counts as now; further ahead, it is ignored and
+    // dropped at the next write (it would make every read fresh until it passed).
+    const int AheadSeconds = 60;
 
     static string FilePath => Path.Combine(Locations.StudioHome, "published.json");
 
@@ -31,8 +33,8 @@ static class StudioPublishRecord
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    // The modules oml published less than cacheSeconds ago (oldest first), read from the record; empty when none or unreadable.
-    public static string[] Recent(DateTime now, int cacheSeconds) => Recent(Read(), now, cacheSeconds);
+    // The time of the newest publish or deploy in the record, null when none or unreadable.
+    public static DateTime? Newest(DateTime now) => Newest(Read(), now);
 
     static JsonObject? Read()
     {
@@ -40,21 +42,22 @@ static class StudioPublishRecord
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
 
-    // Pure, for the self-test: the record with this module's publish time, entries older than a day dropped.
+    // Pure, for the self-test: the record with this module's publish time; entries older than a day, or ahead of the
+    // clock by more than a minute, dropped.
     internal static JsonObject With(JsonObject record, string module, DateTime utc)
     {
         var o = new JsonObject();
-        foreach (var (name, when) in Entries(record).Where(e => e.name != module && (utc - e.when).TotalSeconds < KeepSeconds))
+        foreach (var (name, when) in Entries(record).Where(e => e.name != module && Valid(e.when, utc)))
             o[name] = when.ToString("o", CultureInfo.InvariantCulture);
         o[module] = utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
         return o;
     }
 
-    // Pure: the modules published in the last cacheSeconds (none when nothing is kept: cacheSeconds 0 or less). A time
-    // ahead of now (a clock moved back) counts as recent.
-    internal static string[] Recent(JsonObject? record, DateTime now, int cacheSeconds) =>
-        cacheSeconds <= 0 || record is null ? []
-        : Entries(record).Where(e => (now - e.when).TotalSeconds < cacheSeconds).OrderBy(e => e.when).Select(e => e.name).ToArray();
+    // Pure: the newest valid time in the record (a time up to a minute ahead of now counts as now), null when none.
+    internal static DateTime? Newest(JsonObject? record, DateTime now) =>
+        record is null ? null : Entries(record).Where(e => Valid(e.when, now)).Select(e => (DateTime?)(e.when > now ? now : e.when)).Max();
+
+    static bool Valid(DateTime when, DateTime now) => (now - when).TotalSeconds < KeepSeconds && (when - now).TotalSeconds <= AheadSeconds;
 
     static IEnumerable<(string name, DateTime when)> Entries(JsonObject record)
     {

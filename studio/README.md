@@ -54,6 +54,7 @@ off for that start.
 | `getApplicationDependencies` | An application's dependencies on other applications |
 | `getApplicationApi` | What an application exposes (public elements per module, with descriptions), who uses it (`ConsumedBy`), what it uses (`Consumes`: asks its dependencies and the system applications, then those whose ownership Studio could not tell, until a deadline), its details and live URL. The server's GetApplicationConsumedAPI leaves applications out, so both lists are completed from getApplicationDependencies (each other application asked; one deadline for both lists): such a row has `FromDependencies` and an `ElementDetail` instead of `Modules`; a system application, which no dependency lists, is completed from Studio's module consumers (`FromModuleConsumers`); consumers not in the application list are `Listed: false`; module rows of one consumer are merged (`ConsumingModules`); ServiceCenter has `ShownAs` (System). `Notes` for what the elements lack and what was added; a part the server did not answer is named under `Problems` |
 | `listChanges` | What was published since a date, newest first (module, application, version, who, when, commit message; `ListCommits`, else each module's latest upload), and the developer operations Service Studio reports |
+| `forgetKept` | Drops what it keeps (below) that was fetched before a time: oml calls it after its own publish or LifeTime deploy, which oml studio cannot see |
 | `listReferenceable` | The producers a module can reference, with signature hashes |
 | `downloadModule` | A module's OML file, published, latest or any version number, and its path |
 | `downloadModules` | Many modules' OML files in one call into `<outputDir>\<Application>\<Module>.oml`, fetching only what changed (the manifest `oml-studio.json`, oml studio pull's) |
@@ -89,7 +90,8 @@ flags refuse nothing. oml's own list (`src/Data/platform-apps.json`) is the same
 The module list, the applications, the public elements, a module's versions, a consumer list and an application's
 dependencies are fetched once and kept for 5 minutes (`cacheSeconds`): the server takes seconds to send them. A result
 says its age in `CacheAgeSeconds` (null: fetched by this call), and oml prints it as `cacheAgeSeconds`; any read tool
-takes `refresh: true` (`oml studio ... --refresh`); a tool that changes the server drops what it kept.
+takes `refresh: true` (`oml studio ... --refresh`); a tool that changes the server drops what it kept, and `forgetKept`
+drops what was fetched before a publish oml made (what was fetched since stays, so a partial answer's next call gets further).
 `listReferenceable` is always fetched, `downloadModules` always asks which version is published, and `oml studio pull`
 always reads the module list fresh. Nothing of this is written to disk.
 

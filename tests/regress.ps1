@@ -420,6 +420,12 @@ Unit 'studio-check' -Group launch {
 Unit 'studio-addin-check' -Group launch {
   try { & (Join-Path $tests 'studio-addin-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio-addin checks: $_" }
 }
+# studio-permit-check: oml studio permit (the person lets their agent start Service Studio and open files in it on one environment until a time):
+# the guard without a permit, who may make one, the 24 hour limit, expiry, revoke, a damaged file, the environment match, the log, the 3-in-10-minutes limit.
+# A stand-in launcher and a stand-in ServiceStudio.exe (ping.exe under that name); no Service Studio is started.
+Unit 'studio-permit-check' -Group launch {
+  try { & (Join-Path $tests 'studio-permit-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio permit checks: $_ $($_.InvocationInfo.PositionMessage)" }
+}
 # studio-refs-check: oml studio status (the update canary), uses (references and uses in one answer) and layout, against the same mock; the uses
 # part builds a map (Service Studio's libraries).
 Unit 'studio-refs-check' {
@@ -628,6 +634,10 @@ Unit 'dashboard-check' -Group browser {
 Unit 'setup-check' -Group hkcu -After 'rest.json' {
   try { & (Join-Path $tests 'setup-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL setup checks: $_" }
+}
+Unit 'affected-map-check' {
+  try { & (Join-Path $tests 'affected-map-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL affected map: $_" }
 }
 Unit 'selftest' -Group selftest {
   try { & (Join-Path $tests 'selftest-check.ps1') -Oml $oml -Tmp $tmp }

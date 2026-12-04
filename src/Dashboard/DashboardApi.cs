@@ -35,6 +35,8 @@ static partial class Dashboard
                 (true, "studio/canary") => new Reply(200, new JsonObject { ["code"] = 0, ["output"] = StudioBridge.CanaryRecord(), ["cli"] = "oml studio status" }),
                 // "Check now": oml studio status asks oml's part inside Service Studio (no dialog) and writes the record.
                 (false, "studio/canary") => Wrap(await Oml("studio", "status")),
+                // The person's permit for their agent (oml studio permit): read only here. A permit is made and revoked in the person's own terminal.
+                (true, "studio/permit") => new Reply(200, new JsonObject { ["code"] = 0, ["output"] = StudioBridge.PermitRecord(), ["cli"] = "oml studio permit" }),
                 (true, "watch") => WatchLast(request.QueryString["dir"]),
                 (false, "watch/run") => await WatchRun(Body()),
                 (true, "studio/apps") => Wrap(await Oml("studio", "apps")),

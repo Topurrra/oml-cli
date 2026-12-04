@@ -253,7 +253,7 @@ internal static partial class Studio
             return (read.Consumers, read.Key, read.Part, from);
         }
 
-        var modules = Modules(connection, refresh);
+        var (modules, modulesAge) = ModulesCached(connection, refresh);
         if (!counting)
         {
             var (kept, age) = Cached(connection, ElementConsumersKind(producerId, elementId), refresh, _ =>
@@ -265,7 +265,7 @@ internal static partial class Studio
             {
                 Element = DescribeElement(match),
                 ReadFrom = kept.ReadFrom,
-                CacheAgeSeconds = age,
+                CacheAgeSeconds = Oldest(modulesAge, age),
                 Note = "The server's list, from the consumers' published versions: a module with unpublished changes to its references can be missing, "
                     + "or listed when it no longer uses the element. countUsages: true searches each one and counts its usages.",
                 Consumers = Page(ConsumerRows(kept.Consumers, modules), limit, null),

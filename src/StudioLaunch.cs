@@ -37,12 +37,17 @@ namespace OmlCli;
 //    open a file (Studio.OpenModule), so in real use their file opens count nothing and rest on the premise above. If a
 //    hung Service Studio or a failed hand-off ever starts a second instance, an agent past rule 1 can repeat opens about
 //    once a second, uncounted;
-//  - OML_STUDIO_OPEN_WAIT, which release builds read too, shortens rule 2's hold (the wait for the module to open).
-// So rules 2 and 3 bound an accidental loop, not an agent that sets out to get past them.
+//  - OML_STUDIO_OPEN_WAIT, which release builds read too, shortens rule 2's hold (the wait for the module to open);
+//  - the person's permit (StudioPermit.cs) is a plain file this user can write, and OML_STUDIO_PERMIT, which release builds
+//    read too, picks another one: a process of the same user can make a permit itself. The permit, like the guard, protects
+//    against well-behaved agents, not hostile code; the log it writes is a plain file too. Under a permit rule 1 holds only for
+//    the permit's environment, which is the one Service Studio reports (a live ask of oml studio, else the last one seen).
+// So rules 2 and 3 bound an accidental loop, not an agent that sets out to get past them. A permit the person made (oml studio
+// permit --until <time> --environment <host>, at most 24 hours) satisfies rule 1 for that environment alone; rules 2 and 3 stay.
 // No environment variable moves the mutex or the record. Tests: OML_STUDIO_OPEN_WITH runs another program with the file
 // instead of shell-opening it (the install that opens it is then that program's folder), and OML_STUDIO_OPEN_WAIT shortens
 // the wait for the module to open (seconds); the tests save the machine's record, clear it, and put it back when they end.
-static class StudioLaunch
+static partial class StudioLaunch
 {
     public const string ApprovedVariable = "OML_GATED_APPROVED";
     public const int LaunchLimit = 3;
@@ -56,33 +61,42 @@ static class StudioLaunch
     // The refusal for an agent opening a .oml file, or null when a person is present.
     public static string? FileRefusal(string file)
     {
+        permitLaunchHost = null;
         if (PersonAtConsole() || ApprovedByMcp(out var shell, out var doubt)) return null;
-        return FileRefusalText(file, shell, doubt);
+        var (covered, note) = PermitCovers(fileOpen: true);
+        return covered ? null : FileRefusalText(file, shell, doubt, note);
     }
 
     // The refusal for starting Service Studio itself (oml studio start), or null when a person is present.
     public static string? StartRefusal()
     {
+        permitLaunchHost = null;
         if (PersonAtConsole() || ApprovedByMcp(out var shell, out var doubt)) return null;
-        return StartRefusalText(shell, doubt);
+        var (covered, note) = PermitCovers(fileOpen: false);
+        return covered ? null : StartRefusalText(shell, doubt, note);
     }
 
     // The refusal texts. shell: a shell started oml mcp (ShellWording). doubt: the call came through oml mcp's gated tool, but
     // its client could not be confirmed (ApprovedByMcp), so the text never offers that tool as the way out.
-    internal static string FileRefusalText(string file, string? shell, string? doubt)
+    internal static string FileRefusalText(string file, string? shell, string? doubt, string? permitNote = null)
     {
         var yourself = $"Open {file} in Service Studio yourself, then run with the module name; or ask the person to run this command in their own terminal";
-        return shell is not null ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not open Service Studio. {yourself}."
+        return (shell is not null ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not open Service Studio. {yourself}."
             : doubt is not null ? $"This call came through oml mcp's gated tool, but {doubt}, so oml does not take it as a person's approval and does not open Service Studio. {yourself}."
-            : $"oml does not open Service Studio without a person, and an agent's call is not one. {yourself}, or call it through oml mcp's gated tool (the person approves it).";
+            : $"oml does not open Service Studio without a person, and an agent's call is not one. {yourself}, or call it through oml mcp's gated tool (the person approves it).")
+            + Ending(permitNote);
     }
 
-    internal static string StartRefusalText(string? shell, string? doubt)
+    // What follows an agent refusal: why a permit does not cover the launch (when one exists), then how the person allows it.
+    static string Ending(string? permitNote) => (permitNote is null ? "" : " " + permitNote) + " " + PermitHint;
+
+    internal static string StartRefusalText(string? shell, string? doubt, string? permitNote = null)
     {
         const string yourself = "Start Service Studio yourself (oml studio start in your own terminal, or the Start-menu shortcut from oml studio setup), then run with the module name";
-        return shell is not null ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not start Service Studio. {yourself}."
+        return (shell is not null ? $"oml mcp was started by {shell}, so its gated call is not a person's approval and oml does not start Service Studio. {yourself}."
             : doubt is not null ? $"This call came through oml mcp's gated tool, but {doubt}, so oml does not take it as a person's approval and does not start Service Studio. {yourself}."
-            : $"oml does not start Service Studio without a person, and an agent's call is not one. {yourself}; or call oml studio start through oml mcp's gated tool (the person approves it).";
+            : $"oml does not start Service Studio without a person, and an agent's call is not one. {yourself}; or call oml studio start through oml mcp's gated tool (the person approves it).")
+            + Ending(permitNote);
     }
 
     // The programs that count as a shell when they started oml mcp (by file name, without .exe). busybox runs its sh applet.
@@ -403,10 +417,19 @@ static class StudioLaunch
         {
             var info = new ProcessStartInfo(fake) { UseShellExecute = false, CreateNoWindow = true };
             info.ArgumentList.Add(path);
-            Process.Start(info)?.Dispose();
+            using var started = Process.Start(info);
+            LogPermitLaunch("open " + path, started?.Id);
             return;
         }
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        using var shell = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        LogPermitLaunch("open " + path, ProcessId(shell));
+    }
+
+    // The id of a process oml started, or null (a shell open may hand the file to a process that is already running).
+    static int? ProcessId(Process? p)
+    {
+        try { return p?.Id; }
+        catch (InvalidOperationException) { return null; }
     }
 
     // A .oml file is never shell-opened without a person (Explorer's "open" would start Service Studio).
