@@ -6,9 +6,11 @@ namespace OmlCli.CodeHost;
 
 // The policy as the Python runtime decides it (codemode_runtime/policy.py): deny, then ask, then allow, then the
 // default; a rule is a glob over "connector.tool" (fnmatchcase: case matters, * crosses dots), or an object that also
-// constrains arguments ({"tool": "oml.gated", "args": {"args.0": "lifetime"}}). OmlCodeMode's PolicyEngine orders allow
-// before ask, folds case and has no argument rules, so oml decides here and hands the runtime the decision itself
-// (see Gateway.Encode): the runtime's own engine then only maps that decision to allow, pause or deny.
+// constrains arguments ({"tool": "oml.gated", "args": {"args.0": "lifetime"}}). OmlCodeMode 0add4d1's PolicyEngine has
+// Python's order and case now, and decides as Python on plain rules, but its argument rules see top-level keys only (not
+// args.0), its * stops at a line end, a non-string value is matched as raw text, and it has no [seq] or observe mode: on
+// oml's rules for commands that are off it asks where Python denies. So oml decides here and hands the runtime the
+// decision itself (see Gateway.Classify): the runtime's own engine then only maps that decision to allow, pause or deny.
 internal sealed class PyPolicy
 {
     internal sealed record Rule(string Tool, (string Path, string Glob)[] Args)

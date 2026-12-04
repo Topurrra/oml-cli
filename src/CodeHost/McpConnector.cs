@@ -13,12 +13,14 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode's McpStdioConnector sends one call at a time, passes no environment and never
-// reads the server's stderr (a full pipe stops the server), so oml has this one.
+// when marked isError). OmlCodeMode 0add4d1's McpStdioConnector multiplexes and drains stderr too, but passes the whole
+// host environment to the server, leaves the server's own requests (ping) unanswered, returns the raw MCP result and
+// starts the server when it is built, so oml keeps this one (Host.cs says more).
 //
 // A call never throws for a tool failure: the failure comes back as {"\u0000omlToolError": {type, message, hint}}, a
 // value the runtime records and replays like any other, and the gateway turns it into the ToolError the program sees.
-// That keeps each call of a parallel() batch its own outcome (OmlCodeMode fails the whole batch on the first failure).
+// The runtime gives each call of a batch its own outcome now, but it records only the calls that succeed: a failure it
+// saw itself would be made again when an approved execution resumes.
 internal sealed class McpConnector : IConnector, IDisposable
 {
     public const string ErrorKey = "\u0000omlToolError";
@@ -254,7 +256,7 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
-        var tool = toolName.Split('!')[0]; // the decision the gateway encoded for the runtime's engine (Gateway.Encode)
+        var tool = toolName.Split('!')[0]; // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
         var original = Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
         if (await EnsureStartedAsync(ct) is { } why) return Failure("ConnectorUnavailable", $"the {Namespace} server is not available: {why}", "Check the connector's command in the config, or run: oml code doctor.");
         var timeout = TimeoutFor(tool);

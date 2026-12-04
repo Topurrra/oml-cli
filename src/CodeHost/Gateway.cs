@@ -16,10 +16,11 @@ namespace OmlCli.CodeHost;
 // step / step_set / state_get requests (one reply each, same id), log frames, and one done frame.
 //
 // Every tool call goes through the runtime's gateway (CallBatchAsync), in order, so OmlCodeMode decides replay, pauses
-// for approval, writes its hash-chained log and runs a batch side by side. What the runtime does not know (argument
-// rules, Python's deny > ask > allow order, observe mode, per-call failures, steps, state, the catalog) is decided here,
-// before the call reaches it, and the decision travels in the tool path the runtime sees: "oml.gated!ask". The runtime's
-// engine has exactly three rules for that suffix (Host.Engine), so its pause is oml's decision, never its own guess.
+// for approval, writes its hash-chained log and runs a batch side by side, one outcome per call. What the runtime does
+// not decide as Python does (argument rules on a path such as args.0, fnmatch classes, observe mode: PyPolicy.cs; steps,
+// state, the catalog) is decided here, before the call reaches it, and the decision travels in the tool path the runtime
+// sees: "oml.gated!ask". The runtime's engine has exactly three rules for that suffix (Host.Engine), so its pause is
+// oml's decision, never its own guess.
 internal sealed class Gateway : ISandboxExecutor
 {
     const int LazyStateThreshold = 8192;
@@ -28,9 +29,9 @@ internal sealed class Gateway : ISandboxExecutor
     readonly Host _host;
     readonly Sandbox _sandbox;
     public Record? Record { get; private set; }
-    public string? Nonce { get; init; }
     public JsonObject? StartEntry { get; init; }    // the first pass writes it once the runtime named the execution
-    public string? ExecutionId { get; set; }
+    public bool Verify { get; init; }               // `oml code verify`: every request must be in the record
+    public string? ExecutionId { get; private set; }
 
     // What the pass found: read by Host after the runtime returns.
     public int PassNo { get; private set; }
@@ -64,12 +65,13 @@ internal sealed class Gateway : ISandboxExecutor
     public async Task<SandboxRunResult> ExecuteAsync(string code, IHostGateway gateway, CancellationToken ct = default)
     {
         _watch.Start();
-        code = Host.StripNonce(code);
-        ExecutionId ??= Host.FindExecution(_host.EngineHome, Nonce!);
+        // The runtime names the execution (IHostGateway.ExecutionId). Its PassNumber is not used: it counts one pass per
+        // approved call, not per approval (feedback.md), so the pass number comes from oml's own record.
+        ExecutionId = gateway.ExecutionId;
         Record = Record.Open(_host.Home, ExecutionId);
         if (StartEntry is not null && Record.Entries.Count == 0) { StartEntry["id"] = ExecutionId; Record.Append(StartEntry); }
         PassNo = Record.Passes + 1;
-        Record.Append(new JsonObject { ["type"] = "pass_start", ["pass"] = PassNo, ["pid"] = Environment.ProcessId });
+        if (!Verify) Record.Append(new JsonObject { ["type"] = "pass_start", ["pass"] = PassNo, ["pid"] = Environment.ProcessId });
         var start = Record.Start;
         _stateIn = start["state_in"] as JsonObject ?? new JsonObject();
         _deadline = DateTime.UtcNow.AddSeconds(_host.Limit("timeout_s"));
@@ -139,7 +141,15 @@ internal sealed class Gateway : ISandboxExecutor
                 }
                 var op = PyJson.Str(frame["op"]);
                 if (op == "log") { _logs.Append(PyJson.Str(frame["text"]) ?? ""); continue; }
-                if (op == "done") { DoneFrame = frame; proc.WaitExit(1000); break; }
+                if (op == "done")
+                {
+                    DoneFrame = frame;
+                    proc.WaitExit(1000);
+                    var recorded = Record.Calls.Count == 0 ? 0 : Record.Calls.Keys.Max();
+                    if (Verify && frame["ok"] is JsonValue okFrame && okFrame.TryGetValue<bool>(out var completed) && completed && _seq != recorded)
+                        throw new AbortPass("VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
+                    break;
+                }
                 JsonObject reply = op switch
                 {
                     "call" => await OnCall(frame, gateway, limit.Token),
@@ -217,6 +227,7 @@ internal sealed class Gateway : ISandboxExecutor
             var same = PyJson.Str(rec["kind"]) == kind && PyJson.Str(rec["name"]) == name;
             throw new AbortPass("ReplayDivergence", $"at step {_seq} the log has {PyJson.Str(rec["kind"])} '{PyJson.Str(rec["name"])}' but the program now asks for {kind} '{name}'{(same ? " with different arguments" : "")}", DivergenceHint);
         }
+        if (rec is null && Verify) throw new AbortPass("VerifyMismatch", $"the program asked for {kind} '{name}' at step {_seq}, which is not in the log", DivergenceHint);
         return (_seq, fp, rec);
     }
 
@@ -367,6 +378,7 @@ internal sealed class Gateway : ISandboxExecutor
                 // Sent to the runtime again only if it went there the first time: its log replays it at the same number.
                 if (PyJson.Str(rec!["runtime"]) is { } recorded) item.RuntimePath = recorded;
             }
+            else if (Verify) throw new AbortPass("VerifyMismatch", $"step {item.Seq} ({item.Path}) has no recorded outcome");
             else if (state == "executing")
                 throw new AbortPass("IndeterminateCall", $"step {item.Seq} ({item.Path}) was started earlier and its outcome was never recorded; it will not be run again",
                     $"Check the target system by hand to see whether the call took effect. Then reject this execution and run the program again (the Python host's run --reuse {Record!.Id} skips the calls recorded before this one).");
@@ -385,7 +397,7 @@ internal sealed class Gateway : ISandboxExecutor
                 // Write-ahead: the log names every side effect before it happens.
                 Append(i.Seq, "tool", i.Path, i.Args, i.Fp, Extra(i.Info, ("state", "executing"), ("runtime", i.RuntimePath)));
             }
-        string[] results = [];
+        BatchCallOutcome[] results = [];
         var watch = Stopwatch.StartNew();
         if (send.Count > 0)
         {
@@ -393,7 +405,7 @@ internal sealed class Gateway : ISandboxExecutor
             {
                 results = await gateway.CallBatchAsync(send.Select(i => (i.RuntimePath!, PyJson.Dumps(i.Args, compact: true))).ToList(), ct);
             }
-            catch (Exception e) when (e.GetType().Name == "PauseExecutionException")
+            catch (PauseExecutionException)
             {
                 // The runtime paused before anything in this batch ran, as Python does: a batch is fully decided or not started.
                 foreach (var i in waiting.Count > 0 ? waiting : send.Where(x => x.Rec is null && PyJson.Str(x.Info["decision"]) == "ask"))
@@ -413,11 +425,15 @@ internal sealed class Gateway : ISandboxExecutor
         {
             if (i.RuntimePath is not null)
             {
-                var text = results[sent++];
+                var outcome = results[sent++];
                 if (i.Rec is null)
                 {
                     JsonObject extra;
-                    var value = PyJson.Parse(text);
+                    // A failure the runtime itself reports (its own limits, a connector it could not reach) is this
+                    // call's error, not the batch's. A connector's own failures come as a value (McpConnector.ErrorKey):
+                    // the runtime records only calls that succeed, and a failure must replay as the same failure.
+                    var value = outcome.Ok ? PyJson.Parse(outcome.ResultJson ?? "null")
+                        : new JsonObject { [McpConnector.ErrorKey] = Failure(outcome.Error) };
                     if (value is JsonObject o && o.Count == 1 && o[McpConnector.ErrorKey] is JsonObject err)
                     {
                         var error = (JsonObject)err.DeepClone();
@@ -456,6 +472,13 @@ internal sealed class Gateway : ISandboxExecutor
             output.Add(reply);
         }
         return new JsonObject { ["ok"] = true, ["results"] = output };
+    }
+
+    static JsonObject Failure(ExecutionError? error)
+    {
+        var e = new JsonObject { ["type"] = error?.Type ?? "ToolError", ["message"] = error?.Message ?? "the call failed" };
+        if (!string.IsNullOrEmpty(error?.Hint)) e["hint"] = error.Hint;
+        return e;
     }
 
     static JsonObject Extra(JsonObject info, params (string Key, object? Value)[] more)

@@ -10,16 +10,23 @@ public enum PolicyAction
     Deny = 2,
 }
 
-public sealed record PolicyRule(string Pattern, PolicyAction Action, string Name = "")
+public sealed record PolicyRule(
+    string Pattern,
+    PolicyAction Action,
+    string Name = "",
+    Dictionary<string, string>? ArgPatterns = null)
 {
     private readonly Regex _glob = CompileGlob(Pattern);
 
     public bool Matches(string toolPath) => _glob.IsMatch(toolPath);
 
+    internal static bool GlobMatch(string input, string pattern) =>
+        CompileGlob(pattern).IsMatch(input);
+
     private static Regex CompileGlob(string pattern)
     {
         var escaped = "^" + Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-        return new Regex(escaped, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        return new Regex(escaped, RegexOptions.CultureInvariant | RegexOptions.Compiled);
     }
 }
 
@@ -65,27 +72,53 @@ public sealed class PolicyEngine
         IReadOnlyList<StandingApproval>? standingApprovals,
         IReadOnlySet<int>? approvedSeqs,
         int seq,
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null,
+        string? argsJson = null)
     {
-        // 1. Explicit DENY rules ALWAYS beat any allow or approval!
-        if (_denyIndex.TryMatch(toolPath, out var denyRule))
+        // 1. Explicit DENY rules ALWAYS beat everything (deny > ask > allow)
+        if (_denyIndex.TryMatch(toolPath, argsJson, out var denyRule))
         {
             return new PolicyDecision(PolicyAction.Deny, denyRule);
         }
 
-        // 2. Explicit ALLOW rules
-        if (_allowIndex.TryMatch(toolPath, out var allowRule))
+        // 2. Explicit ASK rules beat Allow rules! Can still be satisfied by explicit per-execution approval.
+        if (_askIndex.TryMatch(toolPath, argsJson, out var explicitAskRule))
+        {
+            if (TryMatchApproval(toolPath, standingApprovals, approvedSeqs, seq, nowUtc, out var approvedDecision))
+            {
+                return approvedDecision;
+            }
+            return new PolicyDecision(PolicyAction.Ask, explicitAskRule);
+        }
+
+        // 3. Explicit ALLOW rules
+        if (_allowIndex.TryMatch(toolPath, argsJson, out var allowRule))
         {
             return new PolicyDecision(PolicyAction.Allow, allowRule);
         }
 
-        // 3. Explicit ASK rules (still allow explicit per-execution / standing approvals below)
-        _askIndex.TryMatch(toolPath, out var explicitAskRule);
+        // 4. Per-execution explicit seq approval or standing approval for default/ask rules
+        if (TryMatchApproval(toolPath, standingApprovals, approvedSeqs, seq, nowUtc, out var fallbackApproved))
+        {
+            return fallbackApproved;
+        }
 
-        // 4. Per-execution explicit seq approval or standing approval (ONLY after deny checks!)
+        // 5. Configured default (fail-closed Ask by default)
+        return new PolicyDecision(_defaultAction, "default");
+    }
+
+    private static bool TryMatchApproval(
+        string toolPath,
+        IReadOnlyList<StandingApproval>? standingApprovals,
+        IReadOnlySet<int>? approvedSeqs,
+        int seq,
+        DateTimeOffset? nowUtc,
+        out PolicyDecision decision)
+    {
         if (approvedSeqs is not null && approvedSeqs.Contains(seq))
         {
-            return new PolicyDecision(PolicyAction.Allow, "approved-seq");
+            decision = new PolicyDecision(PolicyAction.Allow, "approved-seq");
+            return true;
         }
 
         if (standingApprovals is not null && standingApprovals.Count > 0)
@@ -102,35 +135,43 @@ public sealed class PolicyEngine
 
                 foreach (var pat in sa.Tools)
                 {
-                    if (pat == "*" || string.Equals(pat, toolPath, StringComparison.OrdinalIgnoreCase))
+                    if (pat == "*" || string.Equals(pat, toolPath, StringComparison.Ordinal))
                     {
-                        return new PolicyDecision(PolicyAction.Allow, "standing-approval", CoveredByStandingApproval: true);
+                        decision = new PolicyDecision(PolicyAction.Allow, "standing-approval", CoveredByStandingApproval: true);
+                        return true;
                     }
                 }
             }
         }
 
-        // 5. Explicit ask wins over fallback, otherwise configured default (fail-closed Ask by default)
-        if (!string.IsNullOrEmpty(explicitAskRule))
-        {
-            return new PolicyDecision(PolicyAction.Ask, explicitAskRule);
-        }
-
-        return new PolicyDecision(_defaultAction, "default");
+        decision = default!;
+        return false;
     }
 
     private sealed class RuleIndex
     {
-        private readonly Dictionary<string, string> _exact = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<(string Prefix, string Name)>> _nsPrefixes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _exact = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(string Prefix, string Name)>> _nsPrefixes = new(StringComparer.Ordinal);
         private readonly List<(string Prefix, string Name)> _globalPrefixes = [];
         private readonly List<PolicyRule> _globs = [];
+        private readonly List<(PolicyRule Rule, Dictionary<string, Regex> ArgRegexes)> _argRules = [];
 
         public void Add(PolicyRule rule)
         {
             var name = string.IsNullOrEmpty(rule.Name) ? rule.Pattern : rule.Name;
-            var pat = rule.Pattern;
+            if (rule.ArgPatterns is { Count: > 0 })
+            {
+                var map = new Dictionary<string, Regex>(rule.ArgPatterns.Count, StringComparer.Ordinal);
+                foreach (var (k, v) in rule.ArgPatterns)
+                {
+                    var escaped = "^" + Regex.Escape(v).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
+                    map[k] = new Regex(escaped, RegexOptions.CultureInvariant | RegexOptions.Compiled);
+                }
+                _argRules.Add((rule, map));
+                return;
+            }
 
+            var pat = rule.Pattern;
             var star = pat.IndexOf('*');
             var q = pat.IndexOf('?');
 
@@ -166,8 +207,20 @@ public sealed class PolicyEngine
             _globs.Add(rule);
         }
 
-        public bool TryMatch(string toolPath, out string ruleName)
+        public bool TryMatch(string toolPath, string? argsJson, out string ruleName)
         {
+            if (_argRules.Count > 0)
+            {
+                foreach (var (rule, argRegexes) in _argRules)
+                {
+                    if (rule.Matches(toolPath) && ArgsMatch(argRegexes, argsJson))
+                    {
+                        ruleName = string.IsNullOrEmpty(rule.Name) ? rule.Pattern : rule.Name;
+                        return true;
+                    }
+                }
+            }
+
             if (_exact.TryGetValue(toolPath, out var exactName))
             {
                 ruleName = exactName;
@@ -179,7 +232,7 @@ public sealed class PolicyEngine
             {
                 foreach (var (prefix, name) in list)
                 {
-                    if (toolPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    if (toolPath.StartsWith(prefix, StringComparison.Ordinal))
                     {
                         ruleName = name;
                         return true;
@@ -189,7 +242,7 @@ public sealed class PolicyEngine
 
             foreach (var (prefix, name) in _globalPrefixes)
             {
-                if (toolPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (toolPath.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     ruleName = name;
                     return true;
@@ -207,6 +260,34 @@ public sealed class PolicyEngine
 
             ruleName = "";
             return false;
+        }
+
+        private static bool ArgsMatch(Dictionary<string, Regex> argRegexes, string? argsJson)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+                var root = doc.RootElement;
+                if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    return false;
+
+                foreach (var (key, rx) in argRegexes)
+                {
+                    if (!root.TryGetProperty(key, out var val))
+                        return false;
+                    var str = val.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? val.GetString() ?? ""
+                        : val.GetRawText();
+                    if (!rx.IsMatch(str))
+                        return false;
+                }
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

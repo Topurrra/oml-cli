@@ -7,9 +7,9 @@ using OmlCodeMode.Models;
 namespace OmlCodeMode.Sandbox;
 
 /// <summary>
-/// Out-of-process framed NDJSON sandbox executor compatible with codemode-runtime 0.5.0
-/// (sandbox/sandbox_runner.py, plus call_batch parallel fan-out extension):
-/// (op: run | call | call_batch | search | describe | log | done).
+/// Out-of-process framed NDJSON sandbox executor speaking the OmlCodeMode NDJSON v1 protocol
+/// (implemented by sandbox/sandbox_runner.py: op = run | call | call_batch | search | describe | log | done).
+/// Note: Distinct from codemode-runtime 0.5.0's bootstrap init/ready/step/state protocol.
 /// Kills child process tree immediately on timeout, cancellation, or policy pause.
 /// </summary>
 public sealed class SubprocessSandboxExecutor : ISandboxExecutor
@@ -157,16 +157,8 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                         }
                     }
 
-                    try
-                    {
-                        var results = await gateway.CallBatchAsync(calls, ct);
-                        await childIn.WriteLineAsync(BuildBatchReplyOkJson(id, results).AsMemory(), ct);
-                    }
-                    catch (ToolFailureException tf)
-                    {
-                        await childIn.WriteLineAsync(BuildReplyError(id, tf.Kind, tf.Message, tf.Hint).AsMemory(), ct);
-                    }
-
+                    var results = await gateway.CallBatchAsync(calls, ct);
+                    await childIn.WriteLineAsync(BuildBatchReplyOkJson(id, results).AsMemory(), ct);
                     await childIn.FlushAsync(ct);
                     break;
                 }
@@ -245,7 +237,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    private static string BuildBatchReplyOkJson(int id, string[] results)
+    private static string BuildBatchReplyOkJson(int id, BatchCallOutcome[] outcomes)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -254,10 +246,27 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteNumber("id", id);
             w.WriteBoolean("ok", true);
             w.WriteStartArray("results");
-            foreach (var rawJson in results)
+            foreach (var item in outcomes)
             {
-                using var doc = string.IsNullOrWhiteSpace(rawJson) ? JsonDocument.Parse("null") : JsonDocument.Parse(rawJson);
-                doc.RootElement.WriteTo(w);
+                w.WriteStartObject();
+                w.WriteBoolean("ok", item.Ok);
+                if (item.Ok)
+                {
+                    w.WritePropertyName("value");
+                    var raw = item.ResultJson;
+                    using var doc = string.IsNullOrWhiteSpace(raw) ? JsonDocument.Parse("null") : JsonDocument.Parse(raw);
+                    doc.RootElement.WriteTo(w);
+                }
+                else
+                {
+                    w.WriteStartObject("error");
+                    w.WriteString("type", item.Error?.Type ?? "ToolError");
+                    w.WriteString("message", item.Error?.Message ?? "Failed");
+                    if (!string.IsNullOrEmpty(item.Error?.Hint))
+                        w.WriteString("hint", item.Error.Hint);
+                    w.WriteEndObject();
+                }
+                w.WriteEndObject();
             }
             w.WriteEndArray();
             w.WriteEndObject();

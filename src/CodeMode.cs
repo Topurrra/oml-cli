@@ -11,7 +11,7 @@ namespace OmlCli;
 // policy, with the project's .oml/codemode.json merged over it) and runs
 //   python -I -X utf8 <codemode>/oml_code.py --config <project>/.oml/codemode/config.json --home <project>/.oml/codemode <args>
 // with stdin, stdout and stderr inherited, so `oml code serve` is a plain stdio MCP server, and the exit code passed back.
-// run, get, approve, reject, cancel and wait run in this process instead, on OmlCodeMode (src/CodeHost, the programs still
+// run, get, approve, reject, cancel, wait, show, executions and verify run in this process instead, on OmlCodeMode (src/CodeHost, the programs still
 // run in codemode/'s Python sandbox); see CodeHost/Host.cs for what stays on the Python host. OML_CODE_HOST=python: all of it.
 internal static class CodeMode
 {
@@ -40,7 +40,7 @@ internal static class CodeMode
         try { config = WriteConfig(root, home, folder, needsConnector, out var note); if (note is not null) Console.Error.WriteLine("oml code: " + note); }
         catch (CodeModeConfigError e) { return Fail("ConfigError", e.Message, e.Hint); }
 
-        // run, get, approve, reject, cancel and wait run here, on OmlCodeMode (CodeHost/Host.cs); what it does not take
+        // run, get, approve, reject, cancel, wait, show, executions and verify run here, on OmlCodeMode (CodeHost/Host.cs); what it does not take
         // (and everything with OML_CODE_HOST=python) goes on to the Python host below, unchanged.
         // The variables the Python host gets below: the oml server's env names ${OML_EXE}, and hints print this oml.
         Environment.SetEnvironmentVariable("OML_EXE", Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));

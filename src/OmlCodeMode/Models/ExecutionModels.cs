@@ -72,6 +72,11 @@ public sealed record ExecutionOutcome(
     string[]? Warnings = null,
     int ExitCode = 0);
 
+public sealed record BatchCallOutcome(
+    bool Ok,
+    string? ResultJson = null,
+    ExecutionError? Error = null);
+
 public sealed record ExecuteOptions(
     string? AgentName = null,
     int MaxCalls = 100,
@@ -81,7 +86,9 @@ public sealed record ExecuteOptions(
     int MaxParallelCalls = 16,
     int TimeoutMs = 60_000,
     string? ReuseExecutionId = null,
-    bool EnableSecretFirewall = true);
+    bool EnableSecretFirewall = false,
+    int CallTimeoutMs = 0,
+    IReadOnlyDictionary<string, int>? ToolTimeoutsMs = null);
 
 public sealed record ApproveOptions(
     bool HasTerminal = false,

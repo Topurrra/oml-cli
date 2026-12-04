@@ -127,13 +127,18 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
                 if (items.Count > 0)
                 {
                     var req = items.Select(static x => (x.Tool, x.Args)).ToList();
-                    var results = await gateway.CallBatchAsync(req, ct);
+                    var outcomes = await gateway.CallBatchAsync(req, ct);
                     for (var ri = 0; ri < items.Count; ri++)
                     {
+                        if (!outcomes[ri].Ok)
+                        {
+                            var err = outcomes[ri].Error!;
+                            throw new ToolFailureException(err.Type, err.Message, err.Hint);
+                        }
                         if (items[ri].VarName is { } vn)
-                            vars[vn] = results[ri];
+                            vars[vn] = outcomes[ri].ResultJson ?? "null";
                     }
-                    setLast(results[^1]);
+                    setLast(outcomes[^1].ResultJson ?? "null");
                 }
 
                 idx = blockEnd + 1;

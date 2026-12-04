@@ -19,6 +19,7 @@ internal sealed class Record
     public List<JsonObject> Standing { get; } = [];
     public int Passes { get; private set; }
     public JsonObject? End { get; private set; }
+    public JsonObject? Verify { get; private set; }
     public bool PolicyChanged { get; private set; }
     public string? PausedAt { get; private set; }
     public List<string> LiveLogs { get; } = [];
@@ -77,6 +78,7 @@ internal sealed class Record
                 if (_lastPass == "paused") PausedAt = PyJson.Str(entry["ts"]);
                 break;
             case "end": End = entry; break;
+            case "verify": Verify = entry; break;
         }
         Status = End is not null ? PyJson.Str(End["status"]) ?? "error" : _lastPass == "paused" ? "paused" : "running";
     }
@@ -100,6 +102,18 @@ internal sealed class Record
         Apply(entry);
         return entry;
     }
+
+    // How this execution was checked: none, replay-ok or replay-failed (the last `oml code verify`).
+    public string Verification => Verify is null ? "none" : Verify["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes ? "replay-ok" : "replay-failed";
+
+    // records.py summary(): one row of `oml code executions`.
+    public JsonObject Summary() => new()
+    {
+        ["executionId"] = Id, ["status"] = Status, ["session"] = Start["session"]?.DeepClone(), ["agent"] = Start["agent"]?.DeepClone(),
+        ["startedAt"] = Start["ts"]?.DeepClone(), ["passes"] = Passes,
+        ["toolCalls"] = Calls.Values.Count(c => PyJson.Str(c["kind"]) == "tool" && PyJson.Str(c["state"]) == "applied"),
+        ["verification"] = Verification,
+    };
 
     public List<JsonObject> Pending => Calls.Where(c => PyJson.Str(c.Value["state"]) == "pending" && !Approved.Contains(c.Key)).Select(c => c.Value).ToList();
 

@@ -8,8 +8,10 @@ namespace OmlCodeMode.Sandbox;
 /// </summary>
 public interface IHostGateway
 {
+    string ExecutionId { get; }
+    int PassNumber { get; }
     Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default);
-    Task<string[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default);
+    Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default);
     IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20);
     ToolDescriptor? DescribeTool(string target);
     void Log(string message);

@@ -34,6 +34,7 @@
     { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
     { "id": "src-assets", "paths": ["src/AssetFiles.cs", "src/FontAssets.cs", "src/Core/Commands.Assets.cs", "src/Core/Image*.cs", "src/Core/Svg*.cs", "src/Core/ScreenshotSize.cs"], "sets": ["image"], "units": ["crash-check", "setup-check"] },
     { "id": "src-codemode", "paths": ["src/CodeMode.cs"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "mcp-check"] },
+    { "id": "src-codehost", "paths": ["src/CodeHost/**", "src/OmlCodeMode/**"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "mcp-check", "dashboard-check"], "why": "oml code's C# host and the vendored OmlCodeMode it runs on" },
     { "id": "src-skills", "paths": ["src/CompanySkills.cs", "src/FrontendSkills.cs"], "units": ["skills-check", "create-check", "doc-check", "agents-check", "upskill-check", "afk-check"] },
     { "id": "src-crash", "paths": ["src/CrashGuard.cs", "src/Core/CrashTest.cs"], "units": ["crash-check", "selftest"] },
     { "id": "src-doc", "paths": ["src/DocCommand.cs", "src/DocRead.cs", "src/DocSearch.cs", "src/Search*.cs", "src/WarningTable.cs"], "sets": ["docs"], "units": ["library-check", "evolve-check"] },

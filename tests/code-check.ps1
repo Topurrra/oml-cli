@@ -179,6 +179,15 @@ before
   try { $p = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec") } finally { $env:OML_CODE_HOST = $null }
   $pstart = Get-Content (Join-Path $work ".oml/codemode/executions/$($p.Json.executionId).jsonl") -TotalCount 1 | ConvertFrom-Json
   Assert ($p.Exit -eq 0 -and -not $pstart.host -and ($p.Json.result | ConvertTo-Json -Compress -Depth 9) -eq ($r.Json.result | ConvertTo-Json -Compress -Depth 9) -and $p.Json.stats.toolCalls -eq $r.Json.stats.toolCalls) "OML_CODE_HOST=python differs: $($p.Out) vs $($r.Out)"
+  #     verify, show and executions of that execution on the C# host give what the Python host gives (show and executions
+  #     need no Python at all there).
+  $v = Invoke-Code @('verify', $id, '--json')
+  $env:OML_CODE_HOST = 'python'
+  try { $pv = Invoke-Code @('verify', $id, '--json'); $ps = Invoke-Code @('show', $id, '--json'); $pe = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $env:OML_CODE_HOST = $null }
+  Assert ($v.Exit -eq 0 -and $v.Json.verified -and $v.Out -eq $pv.Out) "verify on the C# host: $($v.Out) vs $($pv.Out)"
+  $env:OML_PYTHON = Join-Path $work 'no-such-python.exe'
+  try { $s = Invoke-Code @('show', $id, '--json'); $e = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $env:OML_PYTHON = $savedPython }
+  Assert ($s.Exit -eq 0 -and $s.Out -eq $ps.Out -and $e.Exit -eq 0 -and $e.Out -eq $pe.Out -and $e.Json[1].verification -eq 'replay-ok') "show/executions on the C# host: $($s.Exit) $($e.Out) vs $($pe.Out)"
   $r = Invoke-Code @('run', '--json', '-') ('helpers.oml.gated("references", "' + ('x' * 5000) + '")')
   Assert ($r.Exit -eq 3 -and $r.Json.pending[0].args.args[1].Length -eq 5000) "pending arguments not whole: exit $($r.Exit)"
   $r = Invoke-Code @('reject', $r.Json.executionId, '--json')
@@ -383,7 +392,7 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, whole pending arguments), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython

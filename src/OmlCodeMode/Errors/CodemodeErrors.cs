@@ -60,7 +60,7 @@ public sealed class ToolFailureException(string kind, string message, string? hi
     public string? Hint { get; } = hint;
 }
 
-internal sealed class PauseExecutionException : Exception
+public sealed class PauseExecutionException : Exception
 {
     public OmlCodeMode.Models.PendingCall[] PendingCalls { get; }
     public string Tool => PendingCalls[0].Tool;

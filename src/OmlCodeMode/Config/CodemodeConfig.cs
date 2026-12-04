@@ -15,6 +15,7 @@ public sealed class PolicyRuleConfig
     public string Match { get; set; } = "";
     public string Action { get; set; } = "ask";
     public string? Name { get; set; }
+    public Dictionary<string, string>? Args { get; set; }
 }
 
 public sealed class PolicyConfig
@@ -62,7 +63,9 @@ public sealed class LimitsConfig
     public int MaxLogChars { get; set; } = 0;
     public int MaxValueBytes { get; set; } = 2 * 1024 * 1024;
     public int TimeoutMs { get; set; } = 60_000;
-    public bool EnableSecretFirewall { get; set; } = true;
+    public bool EnableSecretFirewall { get; set; } = false;
+    public int CallTimeoutMs { get; set; } = 0;
+    public Dictionary<string, int>? ToolTimeoutsMs { get; set; }
 }
 
 public sealed class CodemodeConfig
@@ -205,7 +208,8 @@ public sealed class CodemodeConfig
         var rules = Policy.Rules.Select((r, idx) => new PolicyRule(
             r.Match,
             ParseAction(r.Action, $"policy.rules[{r.Match}].action"),
-            string.IsNullOrWhiteSpace(r.Name) ? $"rule-{idx}" : r.Name!));
+            string.IsNullOrWhiteSpace(r.Name) ? $"rule-{idx}" : r.Name!,
+            r.Args));
 
         return new PolicyEngine(rules, defaultAction);
     }
@@ -220,7 +224,9 @@ public sealed class CodemodeConfig
             MaxParallelCalls: Math.Max(1, Limits.MaxParallelCalls),
             TimeoutMs: Math.Max(100, Limits.TimeoutMs),
             ReuseExecutionId: reuseExecutionId,
-            EnableSecretFirewall: Limits.EnableSecretFirewall);
+            EnableSecretFirewall: Limits.EnableSecretFirewall,
+            CallTimeoutMs: Math.Max(0, Limits.CallTimeoutMs),
+            ToolTimeoutsMs: Limits.ToolTimeoutsMs);
 
     public CodeModeRuntime BuildRuntime(
         string dataDir,
@@ -247,6 +253,7 @@ public sealed class CodemodeConfig
         };
 
         var builtConnectors = new List<IConnector>();
+        var knownSecrets = new List<string>();
         foreach (var c in Connectors)
         {
             switch (c.Type.ToLowerInvariant())
@@ -276,7 +283,8 @@ public sealed class CodemodeConfig
                         headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                         foreach (var (hk, hv) in c.Headers)
                         {
-                            headers[hk] = CredentialResolver.Resolve(hv, envLookup, out _);
+                            headers[hk] = CredentialResolver.Resolve(hv, envLookup, out var resolved);
+                            knownSecrets.AddRange(resolved);
                         }
                     }
                     builtConnectors.Add(OpenApiConnector.FromOpenApiJson(c.Namespace, specJson, c.BaseUrl, headers));
@@ -287,7 +295,7 @@ public sealed class CodemodeConfig
         if (builtConnectors.Count == 0)
             builtConnectors.Add(new DemoConnector());
 
-        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors);
+        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets);
     }
 
     private static PolicyAction ParseAction(string value, string field) => value.ToLowerInvariant() switch
@@ -307,4 +315,5 @@ public sealed class CodemodeConfig
 [JsonSerializable(typeof(CommandToolConfig))]
 [JsonSerializable(typeof(SandboxConfig))]
 [JsonSerializable(typeof(LimitsConfig))]
+[JsonSerializable(typeof(Dictionary<string, int>))]
 internal partial class ConfigJsonContext : JsonSerializerContext;

@@ -10,21 +10,33 @@ using OmlCodeMode.Runtime;
 
 namespace OmlCli.CodeHost;
 
-// oml code's host in this process: `oml code run`, `get`, `approve`, `reject`, `cancel` and `wait` run on OmlCodeMode
-// (the user's C# runtime: policy engine, approvals, the hash-chained execution log, the parallel batch) with the same
-// arguments, JSON fields, exit codes, records and hints as the Python host (codemode_runtime 0.5.0 with oml_code.py).
-// Programs still run in Python: the guest is codemode/codemode_runtime/sandbox_runner.py and codemode/oml_helpers,
-// unchanged, and Gateway speaks the runner's protocol.
+// oml code's host in this process: `oml code run`, `get`, `approve`, `reject`, `cancel`, `wait`, `show`, `executions`
+// and `verify` run on OmlCodeMode (the user's C# runtime: approvals, the hash-chained execution log, the parallel batch
+// with one outcome per call, the execution id) with the same arguments, JSON fields, exit codes, records and hints as
+// the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs still run in Python: the guest is
+// codemode/codemode_runtime/sandbox_runner.py and codemode/oml_helpers, unchanged, and Gateway speaks the runner's
+// protocol (OmlCodeMode's own executors speak its NDJSON v1, not 0.5.0's).
+//
+// Kept here, not taken from OmlCodeMode 0add4d1 (each measured or read against it; see feedback.md):
+//   - PyPolicy decides, not PolicyEngine: the engine matches argument rules on top-level keys only (oml's rules name
+//     args.0 and the whole args list), its * stops at a line end, it compares a non-string value as raw text, it has no
+//     [seq] class and no observe mode. On the rules oml writes for commands that are off, it asks where Python denies.
+//   - McpConnector, not McpStdioConnector: that one passes the whole host environment to the server (Python passes a
+//     short list plus the config's), does not answer the server's own requests (ping) and takes them for replies when
+//     the ids meet, returns the raw MCP result, and starts the server when built, not on the first call.
+//   - Timeouts in McpConnector, not CallTimeoutMs/ToolTimeoutsMs, and connector failures as a value (McpConnector.
+//     ErrorKey): the runtime does not record a call that fails, so a resumed execution would make it again.
+//   - The pass number from oml's record: the runtime's PassNumber counts approved calls, not approvals.
 //
 // Everything else stays on the Python host (oml_code.py): serve, daemon, doctor, config, prompt, instructions, search,
-// describe, executions, show, verify, init, demo, snippet, agent, bench, prune; run with --interactive, --detach,
-// --check, --reuse or --daemon; any run while code.daemon is on; a config with a connector other than mcp-stdio, an
-// executor command, compact_results or anything this host does not know; and an execution the Python host recorded.
-// OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
+// describe, init, demo, snippet, agent, bench, prune; run with --interactive, --detach, --check, --reuse or --daemon;
+// any run while code.daemon is on; executions while a listed one says running (the Python host settles it); "last"
+// for a named agent; a config with a connector other than mcp-stdio, an executor command, compact_results or anything
+// this host does not know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded
+// (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
 internal sealed class Host : IDisposable
 {
-    public const string Version = "OmlCodeMode 7c6a70a";
-    const string NonceMark = "\n#oml-host:";
+    public const string Version = "OmlCodeMode 0add4d1";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {
@@ -131,6 +143,7 @@ internal sealed class Host : IDisposable
         public List<string> Select = [];
         public bool Full, Stale, SameTool, AllRemaining, UntilDone;
         public double Timeout = 60, Every = 30;
+        public int Limit = 20;
     }
 
     // The arguments as the Python host's argparse reads them, or null when this host does not take the command.
@@ -171,6 +184,7 @@ internal sealed class Host : IDisposable
                 case "--until-done": o.UntilDone = true; break;
                 case "--timeout": o.Timeout = double.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--every": o.Every = double.Parse(Value(), CultureInfo.InvariantCulture); break;
+                case "--limit": o.Limit = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "-": positional.Add(a); break;
                 default:
                     if (a.StartsWith('-')) return null; // --interactive, --detach, --check, --reuse, --daemon, --help, ...
@@ -189,12 +203,15 @@ internal sealed class Host : IDisposable
             "reject" => ["--json", "--config", "--home", "--agent", "--by", "--reason"],
             "cancel" => ["--json", "--config", "--home", "--agent", "--by"],
             "wait" => ["--json", "--config", "--home", "--agent", "--timeout", "--until-done", "--every", "--select"],
+            "show" or "verify" => ["--json", "--config", "--home", "--agent"],
+            "executions" => ["--json", "--config", "--home", "--agent", "--limit"],
             _ => null,
         };
         if (allowed is null) return null;
         foreach (var a in args.Where(x => x.StartsWith('-') && x != "-").Select(x => x.Contains('=') && x.StartsWith("--") ? x[..x.IndexOf('=')] : x))
             if (!allowed.Contains(a)) return null;
         if (o.Command == "run") { if (rest.Count > 1) return null; o.Code = rest.FirstOrDefault(); }
+        else if (o.Command == "executions") { if (rest.Count != 0) return null; }
         else { if (rest.Count != 1) return null; o.Id = rest[0]; }
         if (o.SameTool && o.AllRemaining) return null;
         return o;
@@ -210,15 +227,19 @@ internal sealed class Host : IDisposable
         if (o is null) return null;
         if (o.Command == "run" && Environment.GetEnvironmentVariable("OML_CODE_DAEMON") == "1") return null; // the daemon is the Python host's
         string? id = null;
-        if (o.Command != "run")
+        if (o.Command is not ("run" or "executions"))
         {
             id = ResolveId(home, o.Id!);
-            if (id is null || !File.Exists(Path.Combine(home, "host", "executions", id + ".jsonl"))) return null;
+            if (id is null) return null; // the Python host says what is wrong
+            // show reads any record; the others act through the runtime's log, which only this host's executions have.
+            if (o.Command != "show" && !File.Exists(Path.Combine(home, "host", "executions", id + ".jsonl"))) return null;
         }
+        // A listed execution that says "running" may have lost its process; the Python host settles that (runtime.py _settled).
+        if (o.Command == "executions" && Listed(home, o.Limit).Any(r => r.Status == "running")) return null;
         JsonObject config;
         try { config = PyJson.Parse(File.ReadAllText(configPath)) as JsonObject ?? new JsonObject(); }
         catch (Exception e) when (e is IOException or JsonException) { return null; }
-        var exe = o.Command is "run" or "approve" ? python() : ""; // only a pass starts a sandbox
+        var exe = o.Command is "run" or "approve" or "verify" ? python() : ""; // only a pass starts a sandbox
         if (exe is null) return null; // no Python: the Python host's path says so (PythonNotFound)
         Host host;
         try { host = new Host(home, codemode, exe, config); }
@@ -227,6 +248,8 @@ internal sealed class Host : IDisposable
         using (host)
         {
             host.Agent = o.Agent ?? Environment.GetEnvironmentVariable("CODEMODE_AGENT") ?? host.Agent;
+            // "last" of a named agent is that agent's last execution (records.py resolve_id): the Python host finds it.
+            if (o.Id == "last" && host.Agent != "anonymous") return null;
             using var cancel = new CancellationTokenSource();
             ConsoleCancelEventHandler stop = (_, e) => { e.Cancel = true; cancel.Cancel(); };
             Console.CancelKeyPress += stop;
@@ -239,6 +262,9 @@ internal sealed class Host : IDisposable
                     "wait" => host.Get(id!, o),
                     "approve" => host.Approve(id!, o, cancel.Token),
                     "reject" => host.Reject(id!, o, "reject"),
+                    "show" => host.Show(id!, o),
+                    "executions" => host.Executions(o),
+                    "verify" => host.Verify(id!, o, cancel.Token),
                     _ => host.Reject(id!, o, "cancel"),
                 };
             }
@@ -301,11 +327,10 @@ internal sealed class Host : IDisposable
         start["connectors"] = new JsonArray(Connectors.Keys.Order(StringComparer.Ordinal).Select(k => (JsonNode?)k).ToArray());
         start["runtime_version"] = "0.5.0";
         start["host"] = Version;
-        var nonce = Guid.NewGuid().ToString("N");
-        var gateway = new Gateway(this, _sandbox) { Nonce = nonce, StartEntry = start };
+        var gateway = new Gateway(this, _sandbox) { StartEntry = start };
         var runtime = Runtime(gateway);
         ExecutionOutcome outcome;
-        try { outcome = runtime.ExecuteAsync(code + NonceMark + nonce, RunOptions(), ct).GetAwaiter().GetResult(); }
+        try { outcome = runtime.ExecuteAsync(code, RunOptions(), ct).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { Interrupted(gateway); throw; }
         start["id"] = gateway.ExecutionId;
         var exit = Finish(gateway, outcome, o);
@@ -357,7 +382,9 @@ internal sealed class Host : IDisposable
         });
     }
 
-    CodeModeRuntime Runtime(Gateway gateway) => new(EngineHome, Engine(), gateway, envLookup: _ => null, connectors: Connectors.Values, redactor: new Redactor(this));
+    // No envLookup: 0add4d1 never puts host values into a call's arguments, and oml builds no connector from the runtime's
+    // config. No knownSecrets: McpConnector masks the connectors' secrets as the Python host does ("[redacted]").
+    CodeModeRuntime Runtime(Gateway gateway) => new(EngineHome, Engine(), gateway, connectors: Connectors.Values);
 
     // The runtime's own engine sees only the decision oml already made (Gateway.Classify): "!allow" runs, "!ask" pauses
     // unless approved, "!deny" never reaches it. Anything else is asked about (fail closed).
@@ -369,22 +396,12 @@ internal sealed class Host : IDisposable
     ], PolicyAction.Ask);
 
     // Never cut and never rewritten: no result, log or value cap in the runtime (oml's own limits apply in Gateway), no
-    // pattern firewall (it would rewrite module data that looks like a card number or a key), no ${NAME} in arguments.
-    // The connectors' own secrets are removed from results, as the Python host does (Redactor).
+    // pattern firewall (it would rewrite module data that looks like a card number or a key; oml masks the connectors'
+    // own secrets itself). No CallTimeoutMs or ToolTimeoutsMs: a call the runtime times out is a failure it does not
+    // record, so a resumed execution would start it again; McpConnector times a call out as a recorded ToolTimeout, by
+    // the glob patterns of limits.call_timeouts and the connector's call_timeout_s, and tells the server to stop.
     ExecuteOptions RunOptions() => new(AgentName: Agent, MaxCalls: int.MaxValue, MaxResultChars: 0, MaxLogChars: 0,
         MaxValueBytes: int.MaxValue, MaxParallelCalls: 16, TimeoutMs: 0, EnableSecretFirewall: false);
-
-    sealed class Redactor(Host host) : OmlCodeMode.Security.IGatewayRedactor
-    {
-        public string Redact(string text, out int redactions)
-        {
-            redactions = 0;
-            foreach (var c in host.Connectors.Values)
-                foreach (var s in c.Secrets)
-                    if (text.Contains(s, StringComparison.Ordinal)) { text = text.Replace(s, McpConnector.Redacted, StringComparison.Ordinal); redactions++; }
-            return text;
-        }
-    }
 
     string ReadCode(Options o)
     {
@@ -549,31 +566,7 @@ internal sealed class Host : IDisposable
         }
     }
 
-    // -- the execution's id: the runtime names it; the program text carries a nonce so this process finds its own log ---
-
-    public static string StripNonce(string code)
-    {
-        var at = code.LastIndexOf(NonceMark, StringComparison.Ordinal);
-        return at < 0 ? code : code[..at];
-    }
-
-    public static string FindExecution(string engineHome, string nonce)
-    {
-        var dir = Path.Combine(engineHome, "executions");
-        var mark = NonceMark + nonce;
-        foreach (var file in Directory.GetFiles(dir, "ex_*.jsonl").OrderByDescending(f => f, StringComparer.Ordinal).Take(200))
-        {
-            try
-            {
-                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                if (reader.ReadLine() is { } line && PyJson.Parse(line) is JsonObject first && PyJson.Str(first["code"]) is { } c && c.EndsWith(mark, StringComparison.Ordinal))
-                    return Path.GetFileNameWithoutExtension(file);
-            }
-            catch (Exception e) when (e is IOException or JsonException) { }
-        }
-        throw new InvalidOperationException("the runtime's log of this execution was not found");
-    }
+    // -- ids ----------------------------------------------------------------------------------------------------
 
     // A full id, a unique prefix, "last", or a log file's name: across both hosts' executions, newest by start time.
     static string? ResolveId(string home, string reference)
@@ -720,7 +713,7 @@ internal sealed class Host : IDisposable
         else if (standing == "same-tool") entry["standing"] = new JsonArray(pending.Select(p => PyJson.Str(p["name"])).Distinct().Order(StringComparer.Ordinal).Select(t => (JsonNode?)t).ToArray());
         if (Policy.Hash() != PyJson.Str(record.Start["policy_sha256"])) entry["policy_changed"] = true;
         record.Append(entry);
-        var gateway = new Gateway(this, _sandbox) { ExecutionId = id };
+        var gateway = new Gateway(this, _sandbox);
         var outcome = Runtime(gateway).ApproveAsync(id, new ApproveOptions(HasTerminal: true, SameTool: standing == "same-tool", AllRemaining: standing == "all", By: by,
             StandingTtl: ApprovalTtl > 0 ? TimeSpan.FromSeconds(ApprovalTtl) : null), RunOptions(), ct).GetAwaiter().GetResult();
         var code = Finish(gateway, outcome, o);
@@ -745,7 +738,7 @@ internal sealed class Host : IDisposable
         if (record.Status is not ("paused" or "running")) throw new HostError("StateError", $"execution {id} is already {record.Status}", null, 2);
         if (record.Status == "paused")
         {
-            var runtime = Runtime(new Gateway(this, null!) { ExecutionId = id });
+            var runtime = Runtime(new Gateway(this, null!));
             try { runtime.Reject(id, how == "cancel" ? "cancelled" : o.Reason ?? "", o.By ?? "human"); }
             catch (CodemodeException e) { throw new HostError(e.Type, e.Message, e.Hint, e.ExitCode); }
         }
@@ -756,6 +749,118 @@ internal sealed class Host : IDisposable
             ["rejected_seqs"] = new JsonArray(record.Pending.Select(p => (JsonNode?)p["seq"]!.DeepClone()).ToArray()),
         });
         return Print(record, o);
+    }
+
+    // -- show, executions, verify (cli.py cmd_show, cmd_executions, cmd_verify) -------------------------------------
+
+    int Show(string id, Options o)
+    {
+        var record = Record.Open(Home, id);
+        if (o.Json) { Out(PyJson.Dumps(new JsonArray(record.Entries.Select(e => (JsonNode?)e.DeepClone()).ToArray()))); return 0; }
+        foreach (var e in record.Entries)
+            switch (PyJson.Str(e["type"]))
+            {
+                case "start": Out($"{Py(e["id"])}  session={Py(e["session"])}  agent={Py(e["agent"])}  policy={Py(e["policy_mode"])}"); break;
+                case "pass_start": Out("pass " + Py(e["pass"])); break;
+                case "call":
+                {
+                    var detail = "";
+                    if (e["decision"] is { } d && !(d is JsonValue dv && dv.GetValueKind() is JsonValueKind.Null or JsonValueKind.False) && Py(d).Length > 0)
+                        detail = $"{Py(d)}({Py(e["rule"])}){(e["enforced"] is JsonValue en && en.GetValueKind() == JsonValueKind.False ? " not enforced" : "")}";
+                    if (PyJson.Str(e["state"]) is "error" or "denied") detail += "  " + Py((e["error"] as JsonObject)?["type"]);
+                    if (e.ContainsKey("duration_ms")) detail += $"  {Py(e["duration_ms"])} ms";
+                    if (PyJson.IsInteger(e["result_bytes"], out var bytes) && bytes != 0) detail += $"  {bytes} B";
+                    var name = PyJson.Str(e["name"]) ?? "";
+                    Out($"  {Py(e["seq"]),3}  {Py(e["kind"]),-8} {(name.Length > 28 ? name[..28] : name),-28} {Py(e["state"]),-9} {detail}");
+                    break;
+                }
+                case "approval":
+                {
+                    var more = "";
+                    if (e["standing"] is JsonArray { Count: > 0 } tools)
+                    {
+                        var names = tools.Select(PyJson.Str).ToList();
+                        more = ", and in advance of " + (names.Contains("*") ? "every later call" : "later calls to " + string.Join(", ", names));
+                    }
+                    else if (PyJson.Str(e["via"]) == "standing") more = ", under the approval given in advance at " + Py(e["granted"]);
+                    Out($"  approval of step(s) {string.Join(", ", (e["seqs"] as JsonArray ?? []).Select(Py))} by {Py(e["by"])}{more}");
+                    break;
+                }
+                case "pass_end": Out("  pass ended: " + Py(e["status"])); break;
+                case "end": Out("end: " + Py(e["status"])); break;
+                case "verify": Out($"verify: {(e["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes ? "ok" : "FAILED")} {Py(e["detail"])}"); break;
+            }
+        return 0;
+    }
+
+    // Python's str() of a JSON value: None, True, False, a number or the text.
+    static string Py(JsonNode? v) => v switch
+    {
+        null => "None",
+        JsonValue j when j.GetValueKind() == JsonValueKind.True => "True",
+        JsonValue j when j.GetValueKind() == JsonValueKind.False => "False",
+        _ => PyJson.Str(v) ?? v.ToJsonString(),
+    };
+
+    // runtime.py list_executions: the newest `limit` executions of both hosts, newest first.
+    static List<Record> Listed(string home, int limit)
+    {
+        var dir = Record.Folder(home);
+        if (!Directory.Exists(dir)) return [];
+        var ids = Directory.GetFiles(dir, "ex_*.jsonl").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+            .OrderBy(Started).ThenBy(x => x, StringComparer.Ordinal).ToList();
+        return ids.Skip(Math.Max(0, ids.Count - Math.Max(1, limit))).Reverse().Select(i => Record.Open(home, i)).ToList();
+    }
+
+    int Executions(Options o)
+    {
+        var rows = Listed(Home, o.Limit).Select(r => r.Summary()).ToList();
+        if (o.Json) Out(PyJson.Dumps(new JsonArray(rows.Select(r => (JsonNode?)r).ToArray())));
+        else if (rows.Count == 0) Out("no executions yet");
+        else
+            foreach (var r in rows)
+                Out($"{Py(r["executionId"])}  {Py(r["status"]),-9}  session={Py(r["session"])}  agent={Py(r["agent"])}  calls={Py(r["toolCalls"])}  verified={Py(r["verification"])}");
+        return 0;
+    }
+
+    // runtime.py verify: the program again against its record, calling no tool; the result and state must be the same.
+    int Verify(string id, Options o, CancellationToken ct)
+    {
+        using var _ = Stores.FileLock(Path.Combine(Home, "executions", id + ".lock"), TimeSpan.FromSeconds(5),
+            () => new HostError("Busy", $"execution {id} is in use by another process", "Try again in a moment.", 1));
+        var record = Record.Open(Home, id);
+        if (record.Status != "completed" || record.End is null)
+            throw new HostError("StateError", $"execution {id} is {record.Status}; only a completed execution can be verified", null, 2);
+        _sandbox = new Sandbox(_python, RunnerSource(), _passthrough, 1);
+        var gateway = new Gateway(this, _sandbox) { Verify = true };
+        ExecutionOutcome outcome;
+        try { outcome = Runtime(gateway).VerifyAsync(id, RunOptions(), ct).GetAwaiter().GetResult(); }
+        catch (CodemodeException e) { throw new HostError(e.Type, e.Message, e.Hint, 2); }
+        var detail = "";
+        var error = gateway.Abort ?? (gateway.DoneFrame is { } f && !(f["ok"] is JsonValue okv && okv.TryGetValue<bool>(out var fine) && fine) ? f["error"] as JsonObject ?? new JsonObject() : null);
+        if (gateway.DoneFrame is null && gateway.Abort is null)
+            detail = $"{outcome.Error?.Type ?? "error"}: {outcome.Error?.Message ?? ""}";
+        else if (error is not null) detail = $"{PyJson.Str(error["type"]) ?? "ProgramError"}: {PyJson.Str(error["message"]) ?? "the program failed"}";
+        else
+        {
+            var done = gateway.DoneFrame!;
+            var stateIn = record.Start["state_in"] as JsonObject ?? new JsonObject();
+            var stateOut = done["state"]?.DeepClone() as JsonObject ?? new JsonObject();
+            foreach (var k in done["state_untouched"] as JsonArray ?? [])
+                if (PyJson.Str(k) is { } key && stateIn.ContainsKey(key) && !stateOut.ContainsKey(key)) stateOut[key] = stateIn[key]?.DeepClone();
+            if (PyJson.Sha256Hex(PyJson.Canonical(done["result"])) != PyJson.Str(record.End["result_sha256"])) detail = "the replayed result differs from the recorded one";
+            else if (PyJson.Sha256Hex(PyJson.Canonical(stateOut)) != PyJson.Str(record.End["state_out_sha256"])) detail = "the replayed state differs from the recorded one";
+        }
+        var ok = detail.Length == 0;
+        record.Append(new JsonObject { ["type"] = "verify", ["ok"] = ok, ["detail"] = detail, ["replayed"] = gateway.Stats["replayed"]?.DeepClone() });
+        var report = new JsonObject
+        {
+            ["executionId"] = id, ["verified"] = ok, ["verification"] = ok ? "replay-ok" : "replay-failed",
+            ["replayedSteps"] = gateway.Stats["replayed"]?.DeepClone() ?? 0,
+            ["detail"] = ok ? "the replay reproduced the recorded result and state without calling any tool" : detail,
+        };
+        if (o.Json) Out(PyJson.Dumps(report)); else Out($"{PyJson.Str(report["verification"])}: {PyJson.Str(report["detail"])}");
+        return ok ? 0 : 4;
     }
 
     static string Duration(double seconds) =>
@@ -815,7 +920,7 @@ internal sealed class Host : IDisposable
                     }
                 }
                 if (end["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr) payload["resultIsRepr"] = true;
-                payload["verification"] = "none";
+                payload["verification"] = view.Verification;
                 break;
             }
             case "paused":

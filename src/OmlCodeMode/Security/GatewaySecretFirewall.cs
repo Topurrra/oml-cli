@@ -2,12 +2,21 @@ using System.Text.RegularExpressions;
 
 namespace OmlCodeMode.Security;
 
+public sealed record RedactionMatch(string Kind, int Count);
+
 /// <summary>
 /// Redacts secrets and sensitive PII from tool outputs and logs before they reach program code or callers.
 /// </summary>
 public interface IGatewayRedactor
 {
     string Redact(string text, out int redactionCount);
+
+    string RedactWithReport(string text, out IReadOnlyList<RedactionMatch> matches)
+    {
+        var result = Redact(text, out int count);
+        matches = count > 0 ? [new RedactionMatch("SECRET", count)] : [];
+        return result;
+    }
 }
 
 /// <summary>
@@ -21,47 +30,64 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
 
     public string Redact(string text, out int redactionCount)
     {
-        redactionCount = 0;
+        var result = RedactWithReport(text, out var matches);
+        var total = 0;
+        foreach (var m in matches) total += m.Count;
+        redactionCount = total;
+        return result;
+    }
+
+    public string RedactWithReport(string text, out IReadOnlyList<RedactionMatch> matches)
+    {
         if (string.IsNullOrEmpty(text))
+        {
+            matches = [];
             return text;
+        }
 
         var current = text;
-        var count = 0;
+        var list = new List<RedactionMatch>();
 
-        current = ReplaceWithCount(current, PemPrivateKeyRegex(), "[REDACTED:PRIVATE_KEY]", ref count);
-        current = ReplaceWithCount(current, AwsAccessKeyRegex(), "[REDACTED:AWS_KEY]", ref count);
-        current = ReplaceWithCount(current, GitHubTokenRegex(), "[REDACTED:GITHUB_TOKEN]", ref count);
-        current = ReplaceWithCount(current, StripeKeyRegex(), "[REDACTED:STRIPE_KEY]", ref count);
-        current = ReplaceWithCount(current, JwtRegex(), "[REDACTED:JWT]", ref count);
+        current = ReplaceWithKind(current, PemPrivateKeyRegex(), "[REDACTED:PRIVATE_KEY]", "PRIVATE_KEY", list);
+        current = ReplaceWithKind(current, AwsAccessKeyRegex(), "[REDACTED:AWS_KEY]", "AWS_KEY", list);
+        current = ReplaceWithKind(current, GitHubTokenRegex(), "[REDACTED:GITHUB_TOKEN]", "GITHUB_TOKEN", list);
+        current = ReplaceWithKind(current, StripeKeyRegex(), "[REDACTED:STRIPE_KEY]", "STRIPE_KEY", list);
+        current = ReplaceWithKind(current, JwtRegex(), "[REDACTED:JWT]", "JWT", list);
 
+        var dbCount = 0;
         current = DbUrlPasswordRegex().Replace(current, m =>
         {
-            count++;
+            dbCount++;
             return $"{m.Groups[1].Value}[REDACTED]@";
         });
+        if (dbCount > 0) list.Add(new RedactionMatch("DB_URL_PASSWORD", dbCount));
 
-        current = SsnRegex().Replace(current, m =>
+        var ssnCount = 0;
+        current = SsnRegex().Replace(current, _ =>
         {
-            count++;
+            ssnCount++;
             return "[REDACTED:SSN]";
         });
+        if (ssnCount > 0) list.Add(new RedactionMatch("SSN", ssnCount));
 
         if (ContainsDigit(current))
         {
+            var cardCount = 0;
             current = CreditCardCandidateRegex().Replace(current, m =>
             {
                 if (!TryMaskLuhnCard(m.Value, out var masked))
                     return m.Value;
-                count++;
+                cardCount++;
                 return masked;
             });
+            if (cardCount > 0) list.Add(new RedactionMatch("CREDIT_CARD", cardCount));
         }
 
-        redactionCount = count;
+        matches = list;
         return current;
     }
 
-    private static string ReplaceWithCount(string input, Regex regex, string replacement, ref int count)
+    private static string ReplaceWithKind(string input, Regex regex, string replacement, string kind, List<RedactionMatch> list)
     {
         if (!regex.IsMatch(input))
             return input;
@@ -72,7 +98,7 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
             localCount++;
             return replacement;
         });
-        count += localCount;
+        if (localCount > 0) list.Add(new RedactionMatch(kind, localCount));
         return result;
     }
 

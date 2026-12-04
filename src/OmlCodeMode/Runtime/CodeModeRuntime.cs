@@ -23,6 +23,7 @@ public sealed class CodeModeRuntime
     private readonly ISandboxExecutor _sandbox;
     private readonly Func<string, string?>? _envLookup;
     private readonly IGatewayRedactor _redactor;
+    private readonly string[] _knownSecrets;
     private readonly Dictionary<string, IConnector> _connectors = new(StringComparer.OrdinalIgnoreCase);
 
     public CodeModeRuntime(
@@ -31,13 +32,15 @@ public sealed class CodeModeRuntime
         ISandboxExecutor? sandbox = null,
         Func<string, string?>? envLookup = null,
         IEnumerable<IConnector>? connectors = null,
-        IGatewayRedactor? redactor = null)
+        IGatewayRedactor? redactor = null,
+        IEnumerable<string>? knownSecrets = null)
     {
         _dataDir = Path.GetFullPath(dataDir);
         _policy = policy ?? PolicyEngine.CreateDemoDefault();
         _sandbox = sandbox ?? new DeterministicDslExecutor();
         _envLookup = envLookup;
         _redactor = redactor ?? GatewaySecretFirewall.Default;
+        _knownSecrets = knownSecrets?.Where(static s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray() ?? [];
 
         var list = connectors?.ToList() ?? [new DemoConnector()];
         foreach (var c in list)
@@ -80,6 +83,7 @@ public sealed class CodeModeRuntime
             approvedSeqs: null,
             standingApprovals: [],
             liveAllowed: true,
+            passNumber: 1,
             ct);
     }
 
@@ -169,6 +173,7 @@ public sealed class CodeModeRuntime
         }
 
         var replayBySeq = BuildReplayMap(entries);
+        var passNumber = 2 + entries.Count(static e => e.Kind == "approve");
         return await RunPassAsync(
             log,
             startEntry.Code ?? "",
@@ -178,6 +183,7 @@ public sealed class CodeModeRuntime
             approvedSeqs,
             standings,
             liveAllowed: true,
+            passNumber: passNumber,
             ct);
     }
 
@@ -266,7 +272,9 @@ public sealed class CodeModeRuntime
             reuseBySeq: null,
             approvedSeqs: null,
             standingApprovals: [],
-            liveAllowed: false);
+            liveAllowed: false,
+            executionId: id,
+            passNumber: 1);
 
         try
         {
@@ -514,6 +522,7 @@ public sealed class CodeModeRuntime
         HashSet<int>? approvedSeqs,
         List<StandingApproval> standingApprovals,
         bool liveAllowed,
+        int passNumber,
         CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
@@ -525,7 +534,9 @@ public sealed class CodeModeRuntime
             reuseBySeq,
             approvedSeqs,
             standingApprovals,
-            liveAllowed);
+            liveAllowed,
+            log.ExecutionId,
+            passNumber);
 
         using var timeoutCts = options.TimeoutMs > 0
             ? CancellationTokenSource.CreateLinkedTokenSource(ct)
@@ -541,7 +552,7 @@ public sealed class CodeModeRuntime
             var run = await _sandbox.ExecuteAsync(code, gateway, passCt);
             sw.Stop();
 
-            var scrubbedLogs = ScrubOutput(run.Logs, gateway.SnapshotSecrets(), options.EnableSecretFirewall);
+            var scrubbedLogs = ScrubOutput(run.Logs, gateway, "stdout", options.EnableSecretFirewall);
             string? cutLogs = null;
             int? droppedLogs = null;
             if (!string.IsNullOrEmpty(scrubbedLogs))
@@ -571,7 +582,7 @@ public sealed class CodeModeRuntime
 
             if (!run.Completed || run.Error is not null)
             {
-                var errMsg = ScrubOutput(run.Error?.Message ?? "Execution failed.", gateway.SnapshotSecrets(), options.EnableSecretFirewall);
+                var errMsg = ScrubOutput(run.Error?.Message ?? "Execution failed.", gateway, "error", options.EnableSecretFirewall);
                 var err = new ExecutionError(run.Error?.Type ?? "Error", errMsg, run.Error?.Hint, run.Error?.Traceback);
                 log.Append(new LogEntry
                 {
@@ -580,6 +591,7 @@ public sealed class CodeModeRuntime
                     ErrorMessage = err.Message,
                 });
 
+                var errWarnings = gateway.SnapshotWarnings();
                 return new ExecutionOutcome(
                     ExecutionStatus.Error,
                     log.ExecutionId,
@@ -588,10 +600,11 @@ public sealed class CodeModeRuntime
                     LogsDroppedChars: droppedLogs,
                     StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
                     Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                    Warnings: errWarnings.Length > 0 ? errWarnings : null,
                     ExitCode: ExitCodes.Failed);
             }
 
-            var scrubbedResult = ScrubOutput(run.ResultJson ?? "null", gateway.SnapshotSecrets(), options.EnableSecretFirewall);
+            var scrubbedResult = ScrubOutput(run.ResultJson ?? "null", gateway, "result", options.EnableSecretFirewall);
             log.Append(new LogEntry
             {
                 Kind = "finish",
@@ -599,6 +612,7 @@ public sealed class CodeModeRuntime
             });
 
             var (finalRes, truncated, fullChars, shape) = ShapeAndTruncate(scrubbedResult, options.MaxResultChars);
+            var okWarnings = gateway.SnapshotWarnings();
             return new ExecutionOutcome(
                 ExecutionStatus.Completed,
                 log.ExecutionId,
@@ -611,6 +625,7 @@ public sealed class CodeModeRuntime
                 Logs: cutLogs,
                 LogsDroppedChars: droppedLogs,
                 Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                Warnings: okWarnings.Length > 0 ? okWarnings : null,
                 ExitCode: ExitCodes.Ok);
         }
         catch (OperationCanceledException) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -663,10 +678,22 @@ public sealed class CodeModeRuntime
         }
     }
 
-    private string ScrubOutput(string text, IReadOnlyList<string> resolvedSecrets, bool enableFirewall)
+    private string ScrubOutput(string text, HostGatewaySession gateway, string location, bool enableFirewall)
     {
-        var scrubbed = CredentialResolver.Scrub(text, resolvedSecrets);
-        return enableFirewall ? _redactor.Redact(scrubbed, out _) : scrubbed;
+        var secrets = gateway.SnapshotSecrets();
+        var scrubbed = secrets.Length > 0 ? CredentialResolver.Scrub(text, secrets) : text;
+        if (!enableFirewall)
+            return scrubbed;
+
+        var redacted = _redactor.RedactWithReport(scrubbed, out var matches);
+        if (matches.Count > 0)
+        {
+            foreach (var m in matches)
+            {
+                gateway.AddWarning($"SecretFirewall redacted {m.Kind} (x{m.Count}) in {location}");
+            }
+        }
+        return redacted;
     }
 
     private string ResolveLogPath(string idOrPrefix)
@@ -857,9 +884,12 @@ public sealed class CodeModeRuntime
         private readonly bool _liveAllowed;
         private readonly Lock _secretsLock = new();
         private readonly List<string> _resolvedSecrets = [];
+        private readonly List<string> _warnings = [];
 
         private int _nextSeq;
         private bool _reuseDiverged;
+        public string ExecutionId { get; }
+        public int PassNumber { get; }
         public int ToolCalls { get; private set; }
         public int Replayed { get; private set; }
         public int Reused { get; private set; }
@@ -873,7 +903,9 @@ public sealed class CodeModeRuntime
             Dictionary<int, LogEntry>? reuseBySeq,
             HashSet<int>? approvedSeqs,
             List<StandingApproval> standingApprovals,
-            bool liveAllowed)
+            bool liveAllowed,
+            string? executionId = null,
+            int passNumber = 1)
         {
             _rt = rt;
             _log = log;
@@ -883,6 +915,13 @@ public sealed class CodeModeRuntime
             _approvedSeqs = approvedSeqs;
             _standingApprovals = standingApprovals;
             _liveAllowed = liveAllowed;
+            ExecutionId = log?.ExecutionId ?? executionId ?? "";
+            PassNumber = passNumber;
+
+            if (rt._knownSecrets.Length > 0)
+            {
+                _resolvedSecrets.AddRange(rt._knownSecrets);
+            }
         }
 
         public string[] SnapshotSecrets()
@@ -893,12 +932,22 @@ public sealed class CodeModeRuntime
             }
         }
 
-        private void AddSecrets(IReadOnlyList<string> secrets)
+        public void AddWarning(string warning)
         {
-            if (secrets.Count == 0) return;
             lock (_secretsLock)
             {
-                _resolvedSecrets.AddRange(secrets);
+                if (!_warnings.Contains(warning, StringComparer.Ordinal))
+                {
+                    _warnings.Add(warning);
+                }
+            }
+        }
+
+        public string[] SnapshotWarnings()
+        {
+            lock (_secretsLock)
+            {
+                return _warnings.ToArray();
             }
         }
 
@@ -910,7 +959,7 @@ public sealed class CodeModeRuntime
             // Replay recorded call deterministically if already present in this execution
             if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
             {
-                if (!string.Equals(recorded.Tool, toolPath, StringComparison.OrdinalIgnoreCase) ||
+                if (!string.Equals(recorded.Tool, toolPath, StringComparison.Ordinal) ||
                     !string.Equals(recorded.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
                     throw CodemodeException.ReplayDivergence(
@@ -938,7 +987,7 @@ public sealed class CodeModeRuntime
                 throw CodemodeException.CallLimitExceeded($"Execution exceeded max_calls ({_opts.MaxCalls}).");
             }
 
-            var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq);
+            var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq, argsJson: canonArgs);
             if (decision.Action == PolicyAction.Deny)
             {
                 _reuseDiverged = true;
@@ -974,10 +1023,10 @@ public sealed class CodeModeRuntime
             {
                 if (_reuseBySeq.TryGetValue(seq, out var reusedEntry) &&
                     reusedEntry.Kind == "call" &&
-                    string.Equals(reusedEntry.Tool, toolPath, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
                     string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
-                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", SnapshotSecrets(), _opts.EnableSecretFirewall);
+                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
                         throw new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
@@ -1006,11 +1055,9 @@ public sealed class CodeModeRuntime
                 throw new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
             }
 
-            var resolvedArgs = CredentialResolver.Resolve(canonArgs, _rt._envLookup, out var secrets);
-            AddSecrets(secrets);
-
-            var rawResult = await connector.CallAsync(toolPath[(dot + 1)..], resolvedArgs, ct);
-            var safeResult = _rt.ScrubOutput(rawResult, SnapshotSecrets(), _opts.EnableSecretFirewall);
+            // Guest arguments are passed verbatim — host ${ENV} substitution NEVER applies to guest arguments.
+            var rawResult = await CallWithTimeoutAsync(connector, toolPath, toolPath[(dot + 1)..], canonArgs, ct);
+            var safeResult = _rt.ScrubOutput(rawResult, this, toolPath, _opts.EnableSecretFirewall);
 
             if (safeResult.Length > _opts.MaxValueBytes)
             {
@@ -1025,7 +1072,7 @@ public sealed class CodeModeRuntime
                 Kind = "call",
                 Seq = seq,
                 Tool = toolPath,
-                ArgsJson = canonArgs, // Keep unresolved ${NAME} placeholders in log, never raw secret!
+                ArgsJson = canonArgs,
                 ResultJson = safeResult,
                 Rule = decision.RuleName,
             });
@@ -1033,7 +1080,7 @@ public sealed class CodeModeRuntime
             return safeResult;
         }
 
-        public async Task<string[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
+        public async Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
         {
             if (calls.Count == 0)
                 return [];
@@ -1051,7 +1098,7 @@ public sealed class CodeModeRuntime
 
                 if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
                 {
-                    if (!string.Equals(recorded.Tool, toolPath, StringComparison.OrdinalIgnoreCase) ||
+                    if (!string.Equals(recorded.Tool, toolPath, StringComparison.Ordinal) ||
                         !string.Equals(recorded.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                     {
                         throw CodemodeException.ReplayDivergence(
@@ -1077,7 +1124,7 @@ public sealed class CodeModeRuntime
                     throw CodemodeException.CallLimitExceeded($"Execution exceeded max_calls ({_opts.MaxCalls}).");
                 }
 
-                var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq);
+                var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq, argsJson: canonArgs);
                 if (decision.Action == PolicyAction.Deny)
                 {
                     _reuseDiverged = true;
@@ -1107,10 +1154,10 @@ public sealed class CodeModeRuntime
                 if (!_reuseDiverged && _reuseBySeq is not null &&
                     _reuseBySeq.TryGetValue(seq, out var reusedEntry) &&
                     reusedEntry.Kind == "call" &&
-                    string.Equals(reusedEntry.Tool, toolPath, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
                     string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
-                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", SnapshotSecrets(), _opts.EnableSecretFirewall);
+                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
                         slots[i] = new BatchSlot(
@@ -1183,11 +1230,8 @@ public sealed class CodeModeRuntime
                     try
                     {
                         var slot = slots[idx];
-                        var resolvedArgs = CredentialResolver.Resolve(slot.ArgsJson, _rt._envLookup, out var secrets);
-                        AddSecrets(secrets);
-
-                        var rawResult = await slot.Connector!.CallAsync(slot.ToolName!, resolvedArgs, ct);
-                        var safeResult = _rt.ScrubOutput(rawResult, SnapshotSecrets(), _opts.EnableSecretFirewall);
+                        var rawResult = await CallWithTimeoutAsync(slot.Connector!, slot.ToolPath, slot.ToolName!, slot.ArgsJson, ct);
+                        var safeResult = _rt.ScrubOutput(rawResult, this, slot.ToolPath, _opts.EnableSecretFirewall);
 
                         if (safeResult.Length > _opts.MaxValueBytes)
                         {
@@ -1228,9 +1272,8 @@ public sealed class CodeModeRuntime
                 await Task.WhenAll(liveTasks);
             }
 
-            // Phase 3: Ordered commit to ExecutionLog and counters in deterministic seq order
-            var results = new string[n];
-            ToolFailureException? firstFailure = null;
+            // Phase 3: Ordered commit to ExecutionLog and counters in deterministic seq order, returning per-call outcomes
+            var outcomes = new BatchCallOutcome[n];
 
             for (var i = 0; i < n; i++)
             {
@@ -1264,18 +1307,45 @@ public sealed class CodeModeRuntime
 
                 if (slot.Failure is not null)
                 {
-                    firstFailure ??= slot.Failure;
+                    outcomes[i] = new BatchCallOutcome(
+                        false,
+                        Error: new ExecutionError(slot.Failure.Kind, slot.Failure.Message, slot.Failure.Hint));
                 }
                 else
                 {
-                    results[i] = slot.Result ?? "null";
+                    outcomes[i] = new BatchCallOutcome(true, ResultJson: slot.Result ?? "null");
                 }
             }
 
-            if (firstFailure is not null)
-                throw firstFailure;
+            return outcomes;
+        }
 
-            return results;
+        private async Task<string> CallWithTimeoutAsync(
+            IConnector connector,
+            string toolPath,
+            string toolName,
+            string argsJson,
+            CancellationToken ct)
+        {
+            var timeoutMs = _opts.ToolTimeoutsMs is { } map && map.TryGetValue(toolPath, out var perTool)
+                ? perTool
+                : _opts.CallTimeoutMs;
+
+            if (timeoutMs <= 0)
+            {
+                return await connector.CallAsync(toolName, argsJson, ct);
+            }
+
+            using var callCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            callCts.CancelAfter(timeoutMs);
+            try
+            {
+                return await connector.CallAsync(toolName, argsJson, callCts.Token);
+            }
+            catch (OperationCanceledException) when (callCts.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                throw new ToolFailureException("ToolTimeout", $"Tool '{toolPath}' exceeded {timeoutMs} ms per-call timeout.");
+            }
         }
 
         private enum BatchKind { Live, Replay, Reused, Denied }
