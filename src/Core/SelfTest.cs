@@ -8,7 +8,7 @@ namespace OmlCli;
 // CRUD call, raise), a client action, a block, and a screen with widgets, events and a table. A build that passes is remembered.
 static partial class SelfTest
 {
-    static readonly string Store = Locations.SelfTestRecord;
+    static readonly string Store = Path.GetFullPath(Locations.SelfTestRecord);   // absolute: the run changes the working folder
 
     const string Spec = """
         {
@@ -67,6 +67,20 @@ static partial class SelfTest
           ]
         }
         """;
+
+    // Set by the launcher (Program.LoadCore): true makes every project-profile reader in the launcher (ProjectConfig) see
+    // no profile, so the commands.* gate and every setting read are the defaults; false gives it back.
+    public static Action<bool>? Isolate => Cli.Isolate;
+
+    // The variables that carry a setting or change what a command decides or writes: approvals, switches, flow layout,
+    // expression strictness, the author, the JavaScript checker, a Service Studio stand-in and the test hooks. The launcher
+    // sets the first ones from the project's profile on every run (ProjectConfig.ApplyEnvironment); a person may set the others.
+    static readonly string[] IsolatedVariables =
+    [
+        "OML_AUTHOR", "OML_AUTO_APPROVE_INSTALL", "OML_AUTO_APPROVE_DELETES", "OML_AUTO_APPROVE_DATA", "OML_AUTO_APPROVE_PUBLISH",
+        "OML_AUTO_APPROVE_REFERENCES", "OML_AUTO_APPROVE_DEPLOY", "OML_COMMANDS_OFF", "OML_FLOW_LAYOUT", "OML_EXPR_STRICT",
+        "OML_JS_CHECK", "OML_STUDIO_HOME", "OML_TEST", "OML_TEST_LOAD_REFUSED", "OML_TEST_NOW", "OML_DEBUG",
+    ];
 
     public static bool Passed(string build) =>
         File.Exists(Store) && File.ReadAllLines(Store).Contains(build);
@@ -132,9 +146,16 @@ static partial class SelfTest
         var failures = new List<string>();
         var limit = Limit;
         using var watchdog = new System.Threading.Timer(_ => Abandon(build, limit), null, limit, Timeout.InfiniteTimeSpan);
-        // The checks expect modules built without an author (HistoryTest); AuthorTest sets OML_AUTHOR for its own apply.
-        var author = Environment.GetEnvironmentVariable("OML_AUTHOR");
-        Environment.SetEnvironmentVariable("OML_AUTHOR", null);
+        // The self-test checks oml's engine, so it runs on oml's defaults whatever the project, the person or the machine
+        // set: no project profile (the launcher ignores .oml/oml-config.json while Isolate is on), none of the variables
+        // that carry a setting (below), and a working folder that is empty. Restored in the finally. A build is recorded
+        // as checked whichever project ran the test, because no project's settings take part in it.
+        var store = Store;
+        var saved = IsolatedVariables.ToDictionary(v => v, Environment.GetEnvironmentVariable);
+        var folder = Environment.CurrentDirectory;
+        foreach (var v in saved.Keys) Environment.SetEnvironmentVariable(v, null);   // also OML_AUTHOR: the checks expect modules built without an author (HistoryTest); AuthorTest sets it for its own apply
+        Isolate?.Invoke(true);
+        Directory.SetCurrentDirectory(dir);
         running = true;
         try
         {
@@ -291,14 +312,16 @@ static partial class SelfTest
         finally
         {
             running = false;
-            Environment.SetEnvironmentVariable("OML_AUTHOR", author);
+            try { Directory.SetCurrentDirectory(folder); } catch (IOException) { Directory.SetCurrentDirectory(Path.GetTempPath()); }
+            Isolate?.Invoke(false);
+            foreach (var (v, value) in saved) Environment.SetEnvironmentVariable(v, value);
             try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
         }
 
         if (failures.Count == 0)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Store)!);
-            if (!Passed(build)) File.AppendAllLines(Store, new[] { build });
+            Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+            if (!Passed(build)) File.AppendAllLines(store, new[] { build });
         }
         return (failures.Count == 0 ? 0 : 1, new { serviceStudio = build, passed = failures.Count == 0, failures });
     }

@@ -38,6 +38,10 @@ public static partial class Cli
     // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here.
     public static Func<string[], string?>? Gate;
 
+    // Set by the launcher with Gate: Isolate(true) makes the launcher read no project profile (every setting its default),
+    // Isolate(false) gives the profile back. The self-test runs isolated (SelfTest.Run).
+    public static Action<bool>? Isolate;
+
     // An unknown command: a short answer with the closest command names, not the whole usage (about 4,400 tokens).
     // Several oml commands in one line (a shell such as cmd.exe that does not split on ';' passes them all to the
     // first oml) get the line to run instead.

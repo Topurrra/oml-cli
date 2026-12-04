@@ -77,6 +77,36 @@ try {
         Write-Host 'ok   a self-test over its time limit in oml dashboard fails the command and the dashboard keeps serving'
     }
     finally { if (-not $dash.HasExited) { Stop-Process -Id $dash.Id -Force } }
+
+    # 4. The self-test checks oml's engine, so it runs on defaults: neither a project's settings (deletes and data deletion
+    #    on, each work style), nor the variables that carry a setting, nor the working folder change it. It failed once
+    #    on "events: delete of an existing event not refused" when autoApprove.deletes was on. Its own record is kept.
+    $env:OML_SELFTEST_LIMIT_SECONDS = $null
+    function Invoke-SelfTestIn([string]$Folder, [hashtable]$Vars = @{}) {
+        $saved = @{}; foreach ($k in $Vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$Vars[$k]) }
+        Push-Location -LiteralPath $Folder
+        try {
+            $text = & $Oml doctor --selftest --json 2>$null
+            $code = $LASTEXITCODE
+            $report = ($text -join "`n") | ConvertFrom-Json
+            $check = $report.checks | Where-Object { $_.name -eq 'selfTest' }
+            Assert ($code -eq 0 -and $check.status -eq 'ok') "self-test in $Folder ($(($Vars.Keys | Sort-Object) -join ',')): exit $code, $($check.status): $($check.detail)"
+        }
+        finally { Pop-Location; foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+    }
+    $loose = New-Item -ItemType Directory -Force (Join-Path $Tmp 'selftest-loose')
+    New-Item -ItemType Directory -Force (Join-Path $loose '.oml') | Out-Null
+    '{ "autoApprove": { "deletes": true, "dataDeletion": true, "install": true }, "apply": { "autoLayout": false }, "author": "Someone" }' | Set-Content -LiteralPath (Join-Path $loose '.oml\oml-config.json')
+    Invoke-SelfTestIn $loose
+    foreach ($preset in 'careful', 'solo', 'devfast', 'readonly') {
+        $folder = New-Item -ItemType Directory -Force (Join-Path $Tmp "selftest-$preset")
+        & $Oml config preset $preset --dir $folder | Out-Null
+        Assert (Test-Path -LiteralPath (Join-Path $folder '.oml\oml-config.json')) "oml config preset $preset wrote no profile"
+        Invoke-SelfTestIn $folder
+    }
+    Invoke-SelfTestIn $Tmp   # a folder with no project
+    Invoke-SelfTestIn $loose @{ OML_AUTHOR = 'Someone Else'; OML_FLOW_LAYOUT = 'keep'; OML_AUTO_APPROVE_DELETES = '1'; OML_AUTO_APPROVE_DATA = '1'; OML_COMMANDS_OFF = 'install,studio'; OML_EXPR_STRICT = '1' }
+    Write-Host 'ok   the self-test passes in a project with deletes and data deletion on, with each work style, with no project, and with setting variables set'
 }
 finally {
     $env:OML_SELFTEST_LIMIT_SECONDS = $null
