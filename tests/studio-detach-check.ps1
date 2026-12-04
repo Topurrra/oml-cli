@@ -4,7 +4,8 @@ param([string]$Oml, [string]$Tmp)
 # terminal's console is closed with it. StudioLaunch.StartDetached starts Service Studio outside both. Here a stand-in terminal
 # (a hidden cmd, assigned to a kill-on-close job like a terminal's) runs oml studio start against a FAKE ServiceStudio.exe
 # (studio/tests/fake-host, never the real one); closing the job must leave the fake host running and outside the job. Two jobs:
-# one that lets its processes break away (CREATE_BREAKAWAY_FROM_JOB works), and one that does not (the shell is named as the parent).
+# one that lets its processes break away (CREATE_BREAKAWAY_FROM_JOB works), and one that does not: there oml starts it plainly
+# (never with a spoofed parent) and its output says closing the terminal may close Service Studio.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'detach'
@@ -66,7 +67,18 @@ try {
       $found = @(Fake-Studios)
       Assert ($found.Count -eq 1) "oml studio start started the fake Service Studio ($label): $(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Raw })"
       $fakePid = $found[0].Id
+      if (-not $breakawayOk) {
+        Assert ([DetachJob]::InJob($fakePid, $job)) "without breakaway the fake Service Studio stays in the terminal's job (no spoofed parent)"
+        # The answer is not captured here (a redirected oml is no person); the usage log keeps its size: the note adds ~250 bytes.
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not ((Test-Path -LiteralPath $log) -and (Get-Content -LiteralPath $log -Raw) -match '"bytes"') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+        $bytesInJob = [int]((Get-Content -LiteralPath $log -Raw | ConvertFrom-Json).bytes)
+        Assert ($bytesInJob -gt $bytesOut + 150) "without breakaway oml studio start adds the note that closing the terminal may close Service Studio (answer $bytesInJob bytes, with breakaway $bytesOut)"
+        Write-Host "ok   studio start: in a job that forbids breakaway it starts plainly and says so ($label)"
+        continue
+      }
       Assert (-not [DetachJob]::InJob($fakePid, $job)) "the fake Service Studio is outside the terminal's job ($label)"
+      $bytesOut = [int]((Get-Content -LiteralPath $log -Raw | ConvertFrom-Json).bytes)
       Start-Sleep -Milliseconds 500
       [void][DetachJob]::CloseHandle($job); $job = [IntPtr]::Zero   # the terminal is closed: the job kills what is in it
       $terminal.WaitForExit(10000) | Out-Null
