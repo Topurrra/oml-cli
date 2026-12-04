@@ -629,6 +629,10 @@ Unit 'setup-check' -Group hkcu -After 'rest.json' {
   try { & (Join-Path $tests 'setup-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL setup checks: $_" }
 }
+Unit 'affected-map-check' {
+  try { & (Join-Path $tests 'affected-map-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL affected map: $_" }
+}
 Unit 'selftest' -Group selftest {
   try { & (Join-Path $tests 'selftest-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL self-test on an unrecorded build: $_" }
