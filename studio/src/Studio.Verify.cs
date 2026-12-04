@@ -131,7 +131,7 @@ internal static partial class Studio
 
             if (wanted.Count > 0)
             {
-                FindKeys(api, eSpace, wanted, present);
+                FindKeys(api, eSpace, wanted, present, rows);
             }
         }, wait: true, timeoutSeconds: 55);
 
@@ -259,26 +259,62 @@ internal static partial class Studio
         }
     }
 
-    /// <summary>Which of the keys the open module has: every element is read once (IObjectSignature.GetAllDescendantsOfType).</summary>
-    private static void FindKeys(VerifyApi api, object eSpace, HashSet<string> wanted, HashSet<string> present)
+    /// <summary>
+    /// Which of the keys the open module has: every element is read once (IObjectSignature.GetAllDescendantsOfType), and
+    /// every key of the messages read (rows: the element of each message and the ones holding it, all live in the module).
+    /// </summary>
+    private static void FindKeys(VerifyApi api, object eSpace, HashSet<string> wanted, HashSet<string> present, IEnumerable<VerifyRow> rows)
     {
+        foreach (var row in rows)
+        {
+            foreach (var key in row.Keys)
+            {
+                MarkPresent(wanted, key, present);
+            }
+        }
+
+        if (present.Count == wanted.Count)
+        {
+            return;
+        }
+
         var signature = api.Signature.DeclaringType!;
         var all = signature.GetMethod("GetAllDescendantsOfType")?.MakeGenericMethod(signature)
             ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing");
-        if (KeyOf(api, eSpace) is { } own && wanted.Contains(own))
+        if (KeyOf(api, eSpace) is { } own)
         {
-            present.Add(own);
+            MarkPresent(wanted, own, present);
         }
 
         foreach (var element in Reflect.Enumerate(all.Invoke(eSpace, null)))
         {
-            if (KeyOf(api, element) is { } key && wanted.Contains(key))
+            if (KeyOf(api, element) is { } key)
             {
-                present.Add(key);
+                MarkPresent(wanted, key, present);
                 if (present.Count == wanted.Count)
                 {
                     return;
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A key the module has: the one asked for, and a part of it asked for ("&lt;key&gt;.#StyleSheet", a theme's style sheet,
+    /// as a message's element key gives it): the descendants list leaves such parts out, so check's own key was called missing.
+    /// </summary>
+    private static void MarkPresent(HashSet<string> wanted, string key, HashSet<string> present)
+    {
+        if (wanted.Contains(key))
+        {
+            present.Add(key);
+        }
+
+        foreach (var asked in wanted)
+        {
+            if (asked.Length > key.Length + 2 && asked.StartsWith(key, StringComparison.Ordinal) && string.CompareOrdinal(asked, key.Length, ".#", 0, 2) == 0)
+            {
+                present.Add(asked);
             }
         }
     }

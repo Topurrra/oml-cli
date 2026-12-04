@@ -581,6 +581,12 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Assert ($r.error -match '^Oml222Flows has no logic flow NoSuchFlow \(--flows matched /RouteKind\)' -and $r.next -match 'without --flows') "layout --flows with one unknown name: $($r | ConvertTo-Json -Compress)"
   $r = Addin @('layout', 'Oml222Flows', '--flows', 'RouteKind,Othr') 2
   Assert ($r.error -match 'has no logic flow Othr' -and $r.error -match 'Closest: /Other\.') "layout --flows with a misspelt name: $($r | ConvertTo-Json -Compress)"
+  # No name matches: the add-on refuses first; its words named its tool (getFlowLayout) and a path the module lacks. And
+  # next pointed at a layout dry run oml does not have (layoutFlows).
+  $r = Addin @('layout', 'Oml222Flows', '--flows', 'NoSuchFlow') 2
+  Assert ($r.error -match 'has no logic flow NoSuchFlow' -and $r.error -notmatch 'getFlowLayout|layoutFlows|Customer_CreateOrUpdate' -and $r.error -match "as each flow's path gives them" -and $r.next -match 'without --flows') "layout --flows with no known name: $($r | ConvertTo-Json -Compress)"
+  $r = Addin @('layout', 'Oml222Flows') 0
+  Assert (($r.next + ' ' + $r.sizeNote) -notmatch 'layoutFlows|getFlowLayout|dryRun' -and $r.next -match 'width and height are null') "layout names a tool: $($r | ConvertTo-Json -Depth 8 -Compress)"
   $r = Addin @('layout', 'Oml222Flows', '--flows', 'RouteKind,/Other') 0
   Assert ($r.flowCount -eq 2 -and $r.flows[0].comments[0].text -eq "This action runs when ready.`n`nDo:`n- Initialize components;" -and $null -eq $r.flows[0].nodes[0].width) "layout --flows, every name matched: $($r | ConvertTo-Json -Depth 8 -Compress)"
   $human = (& $Oml studio layout Oml222Flows --flows RouteKind --human 2>$null) -join "`n"

@@ -54,6 +54,12 @@ static partial class SelfTest
             ("function f() {\n  return 1;\n\n", "at line 2, column 12: Unexpected end of input: a { is not closed; with one more } at the end the text compiles", "line 2: return 1;"),
             ("var a = [1,\n  2", "at line 2, column 4: Unexpected end of input: a [ is not closed; with one more ] at the end the text compiles", "line 2: 2"),
             ("foo();\n}", "at line 2, column 2: the text ends before a {, (, [, string, template or comment is closed, or a } or ) closes more than it opens (node.exe reports Unexpected token '}'", "line 2: }"),
+            // A stray } inside the text closes the wrapper: node blamed the next line (live: "line 3, column 1: Unexpected
+            // identifier 'console'"). Said at the } itself.
+            ("var a = 1;\n}\nconsole.log(a);", "at line 2, column 1: this } closes more than it opens, so it ends the function the platform runs a JavaScript node in (node.exe reports Unexpected identifier 'console' at line 3, column 1", "line 2: }"),
+            ("if (a) {\n  b();\n}  }\nfoo();", "at line 3, column 4: this } closes more than it opens", "line 3: }  }"),
+            // A } before an error of its own is not the cause: node's message and position stay.
+            ("if (a) { b(); }\n)", "at line 2, column 1: Unexpected token ')'", "line 2: )"),
         })
         {
             var got = JavaScriptSyntax.Check([new JavaScriptSyntax.Snippet(m, "k", code2, true)]).errors;

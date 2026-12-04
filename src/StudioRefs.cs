@@ -666,8 +666,8 @@ static partial class StudioBridge
         catch (BridgeError e) when (!e.NotRunning && e.MissingTool is null && e.Next is null && flows is not null && e.Message.Contains("has no logic flow", StringComparison.Ordinal))
         {
             // The add-on's refusal of a --flows name ("<Module> has no logic flow X"): no step to open anything. Any other
-            // failure (busy, a timeout) keeps its own message.
-            throw new BridgeError(e.Message) { Next = "oml studio layout " + Quote(module) + " (without --flows) reads every flow, with each one's path" };
+            // failure (busy, a timeout) keeps its own message. An older add-on named its tool (getFlowLayout): oml's words.
+            throw new BridgeError(StudioBridge.UserWords(e.Message)) { Next = "oml studio layout " + Quote(module) + " (without --flows) reads every flow, with each one's path" };
         }
         var body = Page.ResultOf(result);
         // --flows: every name must match a flow, as layoutFlows refuses it. The add-on refuses only when none matches; a name
@@ -682,13 +682,15 @@ static partial class StudioBridge
             var name = Text(body, "Module") is { Length: > 0 } real ? real : module;
             throw new BridgeError($"{name} has no logic flow {string.Join(", ", unmatched)} (--flows matched {(shown.Length == 0 ? "nothing else" : string.Join(", ", shown))})."
                 + (close.Length > 0 ? $" Closest: {string.Join(", ", close.Select(c => "/" + c))}." : "")
-                + " Names are paths or action names, as each flow's path gives them (\"/Customer_CreateOrUpdate\").")
+                + " Names are paths or flow names, as each flow's path gives them" + (every.Length > 0 ? $" (\"{every[0]}\")." : shown.Length > 0 ? $" (\"{shown[0]}\")." : "."))
             { Next = "oml studio layout " + Quote(module) + " (without --flows) reads every flow, with each one's path" };
         }
         var o = new JsonObject { ["environment"] = Page.HostOf(result) };
         foreach (var (key, value) in (body as JsonObject) ?? [])
             o[char.ToLowerInvariant(key[0]) + key[1..]] = Lower(value);
-        o["next"] = "Positions are the module's own. oml studio's layoutFlows (dryRun) says what a layout would move; width and height are null: the model holds no size.";
+        // Said in oml's words: the add-on's sizeNote named its own tool (layoutFlows), and oml has no layout dry run to point at.
+        if (o["sizeNote"] is JsonValue size) o["sizeNote"] = StudioBridge.UserWords(size.ToString());
+        o["next"] = "Positions are the module's own; width and height are null: the model holds no size.";
         // The human view shows width and height as null and keeps a comment's line breaks (TerminalRender, for every command).
         return (o, 0);
     }

@@ -122,6 +122,55 @@ public sealed class FakeWebPreparation(params object[] nodes) : IPreparation
     public IEnumerable<object> Nodes { get; } = nodes;
 }
 
+/// <summary>Flows that are not IAction: a data action, a UI flow's OnException (no name of its own), a process callback, a process.</summary>
+public interface IFakeDataAction
+{
+    string Name { get; }
+    IEnumerable<object> Nodes { get; }
+}
+
+public interface IOnExceptionAction
+{
+    string Name { get; }
+    IEnumerable<object> Nodes { get; }
+}
+
+public interface IFakeCallback
+{
+    IEnumerable<object> Nodes { get; }
+}
+
+public interface IFakeProcess
+{
+    string Name { get; }
+    IEnumerable<object> Nodes { get; }
+}
+
+public sealed class FakeDataAction(string name, params object[] nodes) : IFakeDataAction
+{
+    public string Name { get; } = name;
+    public IEnumerable<object> Nodes { get; } = nodes;
+}
+
+public sealed class FakeOnException(params object[] nodes) : IOnExceptionAction
+{
+    public string Name => "";
+    public IEnumerable<object> Nodes { get; } = nodes;
+}
+
+public sealed class FakeCallback(params object[] nodes) : IFakeCallback
+{
+    public IEnumerable<object> Nodes { get; } = nodes;
+}
+
+public sealed class FakeProcess(string name) : IFakeProcess
+{
+    public string Name { get; } = name;
+    public IEnumerable<object> Nodes { get; } = [];
+    public IFakeCallback? OnActivityOpen { get; set; }
+    public IFakeCallback? OnProcessStart { get; set; }
+}
+
 /// <summary>An eSpace: its descendants of a type, as IObjectSignature.GetAllDescendantsOfType gives them.</summary>
 public sealed class FakeESpace(params object[] descendants) : IFakeObjectSignature
 {

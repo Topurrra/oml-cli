@@ -113,9 +113,19 @@ static class ElementPaths
     {
         var name = Model.NameOf(o);
         if (Plain(name) && Children(parent).Count(c => Model.NameOf(c) == name) == 1) return name!;
+        // A Traditional Web screen's, block's or email's preparation has no name: "Preparation", as describe prints it and
+        // oml studio layout gives its flow (WebPreparation[0] still reaches it), unless a sibling is named so.
+        if (name is null && IsPreparation(o) && !Children(parent).Any(c => Model.NameOf(c) == PreparationName)) return PreparationName;
         var kind = Kind(o);
         return $"{kind}[{Children(parent).Where(c => Kind(c) == kind).ToList().IndexOf(o)}]";
     }
+
+    const string PreparationName = "Preparation";
+    static readonly Dictionary<Type, bool> preparations = new();
+    // The unnamed preparation flow of a Traditional Web screen, block or email (its parent's Preparation).
+    static bool IsPreparation(IObjectSignature o) =>
+        Cached(preparations, o, () => o.GetType().GetInterfaces().Any(i => i.Name == "IPreparation")) && o.Parent is { } parent
+        && ReferenceEquals(Reflect.Get(parent, PreparationName), o);
 
     // write: the element is changed. Every part must then match one element of its group (the rest of the path does
     // not choose), and a referenced module's element (a proxy) is refused.
@@ -250,7 +260,8 @@ static class ElementPaths
         // look. Every one of them (no cut).
         string Near()
         {
-            var names = scopes.SelectMany(Children).Select(Model.NameOf).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+            // An unnamed preparation is listed by the name its path takes (it was left out, so the error hid it).
+            var names = scopes.SelectMany(s => Children(s).Select(c => Model.NameOf(c) ?? (IsPreparation(c) ? Segment(c, s) : null))).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
                 .OrderBy(Rank).ThenBy(n => n, StringComparer.Ordinal).ToList();
             return names.Count > 0 ? $"; under it: {string.Join(", ", names)}" : "";
         }
@@ -349,7 +360,9 @@ static class ElementPaths
         bool Fits(IObjectSignature o) => Model.NameOf(o) is { } n ? n == part || kind is not null && n == name && KindIs(o, kind)
             // An unnamed refresh node answers to "refresh <data source>", as describe prints it.
             : o is OutSystems.Model.Logic.Nodes.IRefreshDataNode && part.StartsWith("refresh ", StringComparison.OrdinalIgnoreCase)
-              && Reflect.Get(o, "DataSource") is { } source && string.Equals(Model.NameOf(source), part[8..].Trim(), StringComparison.Ordinal);
+              && Reflect.Get(o, "DataSource") is { } source && string.Equals(Model.NameOf(source), part[8..].Trim(), StringComparison.Ordinal)
+            // A Traditional Web preparation answers to "Preparation", the name describe and oml studio layout give it.
+            || part == PreparationName && IsPreparation(o);
         if (first && ReferenceEquals(scope, root) && root is IESpace m)
         {
             var own = ((OutSystems.Model.Applications.IModule)m).Name;

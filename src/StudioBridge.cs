@@ -798,6 +798,9 @@ static partial class StudioBridge
         ("Call getElementConsumers with element (and part) to search again.", "Run the same oml studio command again to search again."),
         ("as getElementConsumers gives them for one element", "as oml studio consumers <Producer> --element <Name> gives them for one element"),
         ("as getConsumers gives them for one module", "as oml studio consumers <Module> gives them for one module"),
+        // layout (an add-on before 2.4.0): its refusal of a --flows name and its sizeNote named its tools.
+        ("as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\")", "as each flow's path gives them"),
+        ("the way layoutFlows places it", "the way a layout places it"),
     ];
 
     internal static string UserWords(string message)

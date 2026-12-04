@@ -15,6 +15,10 @@ internal static class TerminalRender
     const int Indent = 2;
     const int KeyCap = 24;
 
+    // The column a "key: value" line's value starts at, where its wrapped and later lines continue (a key longer than KeyCap
+    // continues at KeyCap, so the value keeps room). The key is plain text: Bold's escapes are not counted.
+    static int ValueAt(string key, int indent) => indent + Math.Min(key.Length, KeyCap) + 2;
+
     static int Width => ConsoleFacts.Width;
     static bool Unicode => ConsoleFacts.Unicode ?? OwnUnicode;
     static readonly bool OwnUnicode = ConsoleFacts.OwnUnicode();
@@ -69,7 +73,7 @@ internal static class TerminalRender
         foreach (var (key, value) in obj)
         {
             if (IsSpecial(key) || value is not null && IsEmpty(value)) continue;
-            if (value is null) Line(sb, indent, Bold(key) + ": " + Tone("null"), Width - indent, indent + KeyCap + 2);
+            if (value is null) Line(sb, indent, Bold(key) + ": " + Tone("null"), Width - indent, ValueAt(key, indent));
             else if (section) RenderField(sb, key, value, indent);
             else RenderBlockLine(sb, key, value, indent);
         }
@@ -100,7 +104,7 @@ internal static class TerminalRender
             RenderArray(sb, key, array, indent);
             return;
         }
-        Line(sb, indent, Bold(key) + ": " + Tone(Scalar(value)), Width - indent, indent + KeyCap + 2);
+        Line(sb, indent, Bold(key) + ": " + Tone(Scalar(value)), Width - indent, ValueAt(key, indent));
     }
 
     static void RenderBlockLine(StringBuilder sb, string key, JsonNode value, int indent)
@@ -117,7 +121,7 @@ internal static class TerminalRender
         }
         var label = Bold(key) + ": ";
         var text = value is JsonArray a ? string.Join("; ", a.Select(Scalar)) : Scalar(value);
-        Line(sb, indent, label + text, Width - indent, indent + KeyCap + 2);
+        Line(sb, indent, label + text, Width - indent, ValueAt(key, indent));
     }
 
     // A small flat object (summary, a record, a settings block) renders as aligned key/value lines.
@@ -341,11 +345,12 @@ internal static class TerminalRender
         {
             var parts = text.Split('\n');
             var hang = next + Indent;
-            // The first part (after a key, say) continues right of the text's other lines too: at their least indentation plus
-            // Indent (an indented first part adds its own indentation below, so only the rest of it here).
+            // The first part (after a key, say) continues right of every one of the text's other lines: at their largest
+            // indentation plus Indent (an indented first part adds its own indentation below, so only the rest of it here).
+            // At their least, it landed on the column of the deeper lines (code under "javascript:") and read as one of them.
             static int Lead(string p) => p.Length - p.TrimStart(' ').Length;
-            var least = parts.Skip(1).Select(StripAnsi).Where(p => p.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Min();
-            var firstHang = hang + Math.Max(0, Math.Min(least, Math.Max(0, width / 2)) - Lead(StripAnsi(parts[0])));
+            var most = parts.Skip(1).Select(StripAnsi).Where(p => p.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Max();
+            var firstHang = hang + Math.Max(0, Math.Min(most, Math.Max(0, width / 2)) - Lead(StripAnsi(parts[0])));
             for (var i = 0; i < parts.Length; i++)
             {
                 if (i > 0 && StripAnsi(parts[i]).Length == 0) { sb.AppendLine(); continue; }
@@ -887,10 +892,36 @@ internal static class TerminalRender
             finally { TerminalColors.Enabled = previous; }
         });
         Check("bars render", () => Bar.Length > 0 && Bullet.Length > 0);
-        Check("long value wraps", () =>
+        // A wrapped value continued at a fixed column 26 (28 inside a record) whatever its key, not under the value
+        // (live: "detail:" and "next:" of oml studio check --human).
+        Check("a long value wraps under the value's start", () =>
         {
-            var text = Human("""{"message":"a very long line that certainly exceeds the terminal width and must wrap onto the next line with an indent"}""");
-            return text.Length > 40 && text.Contains('\n');
+            var words = string.Join(" ", Enumerable.Range(0, 80).Select(i => $"w{i}"));
+            var lines = Human("{\"next\":\"" + words + "\",\"a\":{\"detail\":\"" + words + "\",\"id\":\"x\"}}").Replace("\r\n", "\n").Split('\n');
+            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
+            int[] After(string label)
+            {
+                var at = Array.FindIndex(lines, l => StripAnsi(l).TrimStart().StartsWith(label, StringComparison.Ordinal));
+                if (at < 0) return [];
+                var start = StripAnsi(lines[at]).IndexOf(label, StringComparison.Ordinal) + label.Length;
+                return lines.Skip(at + 1).TakeWhile(l => StripAnsi(l).TrimStart().StartsWith('w')).Select(l => Lead(StripAnsi(l)) - start).ToArray();
+            }
+            var next = After("next: ");
+            var detail = After("detail: ");
+            return next.Length > 0 && next.All(d => d == 0) && detail.Length > 0 && detail.All(d => d == 0);
+        });
+        // The first line's wrap took the least indentation of the other lines (2, "javascript:") and landed on the column of
+        // the code lines under it (4): it read as a line of code (live: describe of a JavaScript node).
+        Check("a wrapped first line of a multi-line text continues right of every other line", () =>
+        {
+            var sb = new StringBuilder();
+            const string first = "JavaScriptNode ShowToast(Message: Text, Kind: Text, ActionLabel: Text) -> Clicked: Boolean";
+            Line(sb, 0, first + "\n  javascript:\n    var wait = 1;\n    done();", 40, 4);
+            var lines = sb.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
+            var starts = new[] { "javascript:", "var wait = 1;", "done();" }.Select(t => lines.First(l => l.Trim() == t)).Select(Lead).ToArray();
+            var wraps = lines.Skip(1).TakeWhile(l => l.Trim() != "javascript:").ToArray();
+            return wraps.Length > 0 && wraps.All(w => !starts.Contains(Lead(w)) && Lead(w) > starts.Max());
         });
         Check("help groups areas", () =>
         {

@@ -17,6 +17,7 @@ internal static partial class Studio
         public required Type ESpace;
         public required IReadOnlyList<FlowSource> Sources; // each flow-bearing type, with its descendants call and its Nodes
         public required IReadOnlyList<string> Missing;     // the flow kinds this Model API lacks (they can't be read)
+        public required IReadOnlyList<SkippedSource> Skipped; // the flow kinds layout doesn't read (processes)
         public required PropertyInfo X, Y, Text, Parent;
         public required (Type Type, NodeKind Kind)[] Kinds;
         public required PropertyInfo True, False, Cycle, Next, Conditions, Otherwise;
@@ -29,22 +30,39 @@ internal static partial class Studio
     /// <summary>A model type whose objects hold a flow (Nodes), and IObjectSignature.GetAllDescendantsOfType of it.</summary>
     private sealed record FlowSource(string What, Type Type, MethodInfo Descendants, PropertyInfo Nodes);
 
+    /// <summary>A model type whose flows layout doesn't read (their nodes are not logic nodes): the module's flows of it are named under NotRead.</summary>
+    private sealed record SkippedSource(string What, MethodInfo Descendants);
+
     /// <summary>
     /// The model types that hold logic flows, by name: IAction (server, client and service actions, Reactive and Mobile
-    /// screen and block actions), and the Traditional Web screen and block actions (UI.Web.IScreenAction) and preparations
-    /// (UI.Web.IPreparation), which are not IAction. IAction is required; a Model API without one of the others gives the
-    /// kinds it can't read under Missing, so an answer says so rather than leaving those flows out in silence.
+    /// screen and block actions), and the ones that are not IAction: the Traditional Web screen and block actions
+    /// (UI.Web.IScreenAction) and preparations (UI.Web.IPreparation), Reactive and Mobile data actions (UI.Mobile.IDataAction),
+    /// a UI flow's or theme's exception handler flow (UI.IOnExceptionAction: OnException), the module's system events
+    /// (Logic.ISystemEvent: OnApplicationReady and others) and process callbacks (Logic.ICallback: OnProcessStart and others).
+    /// IAction is required; a Model API without one of the others gives the kinds it can't read under Missing, so an answer
+    /// says so rather than leaving those flows out in silence. Skipped: processes, whose flows hold process activities, not
+    /// logic nodes; layout doesn't read them, and an answer names the module's processes under NotRead.
     /// </summary>
-    private static (List<FlowSource> Sources, List<string> Missing) FlowSources(Type signature, Func<string, Type?> modelType)
+    private static (List<FlowSource> Sources, List<string> Missing, List<SkippedSource> Skipped) FlowSources(Type signature, Func<string, Type?> modelType)
     {
         var descendants = signature.GetMethod("GetAllDescendantsOfType") ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing");
         var sources = new List<FlowSource>();
         var missing = new List<string>();
+        var skipped = new List<SkippedSource>();
+        if (modelType("OutSystems.Model.Processes.IProcess") is { } process)
+        {
+            skipped.Add(new SkippedSource("process flows (Processes: their activities are not logic nodes, so layout doesn't read or move them)", descendants.MakeGenericMethod(process)));
+        }
+
         foreach (var (name, what, required) in new[]
         {
             ("OutSystems.Model.Logic.IAction", "actions", true),
             ("OutSystems.Model.UI.Web.IScreenAction", "Traditional Web screen and block actions", false),
             ("OutSystems.Model.UI.Web.IPreparation", "Traditional Web screen and block preparations", false),
+            ("OutSystems.Model.UI.Mobile.IDataAction", "Reactive and Mobile data actions", false),
+            ("OutSystems.Model.UI.IOnExceptionAction", "exception handler flows (OnException of a UI flow or theme)", false),
+            ("OutSystems.Model.Logic.ISystemEvent", "system events (OnApplicationReady, OnSessionStart and others)", false),
+            ("OutSystems.Model.Logic.ICallback", "process callbacks (OnProcessStart, OnOpen and others)", false),
         })
         {
             var type = modelType(name);
@@ -63,7 +81,23 @@ internal static partial class Studio
             sources.Add(new FlowSource(what, type, descendants.MakeGenericMethod(type), nodes));
         }
 
-        return (sources, missing);
+        return (sources, missing, skipped);
+    }
+
+    /// <summary>The flows an answer leaves out, each with why: the kinds this build can't read, and the module's flows of a skipped kind ("2 process flows (...)").</summary>
+    private static List<string> NotReadOf(object eSpace, IReadOnlyList<string> missing, IEnumerable<SkippedSource> skipped)
+    {
+        var notRead = missing.ToList();
+        foreach (var source in skipped)
+        {
+            var count = Reflect.Enumerate(source.Descendants.Invoke(eSpace, null)).Count;
+            if (count > 0)
+            {
+                notRead.Add($"{count} {source.What}");
+            }
+        }
+
+        return notRead;
     }
 
     /// <summary>Every flow of the module, each once, with its nodes: the sources in order (actions first), each source's in model order.</summary>
@@ -100,7 +134,9 @@ internal static partial class Studio
 
     /// <summary>The refusal of flows names that match no flow: the names, and every flow path of the module to pick from.</summary>
     private static BridgeException NoSuchFlows(string module, IReadOnlyCollection<string> unmatched, IReadOnlyCollection<string> paths) =>
-        new($"{module} has no logic flow {string.Join(", ", unmatched)}. Names are paths or flow names, as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\"); "
+        // Said without a tool's name (oml studio passes it on to people), with an example from the module itself.
+        new($"{module} has no logic flow {string.Join(", ", unmatched)}. Names are paths or flow names, as each flow's path gives them"
+            + (paths.Count > 0 ? $" (\"{paths.First()}\"); " : "; ")
             + (paths.Count == 0 ? "the module has no logic flow at all." : $"its {paths.Count} flow{(paths.Count == 1 ? "" : "s")}: {string.Join(", ", paths)}.")
             + " Leave flows empty for every flow.");
 
@@ -119,7 +155,7 @@ internal static partial class Studio
             ?? throw new BridgeException($"{type.Name}.{name} is missing");
 
         var signature = ModelType("OutSystems.Model.IObjectSignature");
-        var (sources, missing) = FlowSources(signature, n => espace.Assembly.GetType(n));
+        var (sources, missing, skipped) = FlowSources(signature, n => espace.Assembly.GetType(n));
         var node = ModelType("OutSystems.Model.Logic.Nodes.IActionNode");
         var flowNode = ModelType("OutSystems.Model.IFlowNode");
         var comment = ModelType("OutSystems.Model.Logic.Nodes.ICommentNode");
@@ -133,6 +169,7 @@ internal static partial class Studio
             ESpace = espace,
             Sources = sources,
             Missing = missing,
+            Skipped = skipped,
             X = Property(flowNode, "HorizontalPosition"),
             Y = Property(flowNode, "VerticalPosition"),
             Text = Property(comment, "Text"),
@@ -197,7 +234,8 @@ internal static partial class Studio
         // Read in Service Studio's context; lay out outside it, so the window stays responsive.
         var model = new List<Flow>();
         var read = new List<(object Node, FlowNode Copy, int X, int Y, string? Text)>();
-        InContext(tab, $"Reading the flows of {module}", () => ReadFlows(m, eSpace, model, read), wait: true);
+        var notRead = new List<string>();
+        InContext(tab, $"Reading the flows of {module}", () => { ReadFlows(m, eSpace, model, read); notRead = NotReadOf(eSpace, m.Missing, m.Skipped); }, wait: true);
         var report = FlowLayout.Arrange(model, only);
 
         var changed = read.Where(r => r.Copy.X != r.X || r.Copy.Y != r.Y || r.Copy.Kind == NodeKind.Comment && r.Copy.Text != r.Text).ToList();
@@ -235,7 +273,7 @@ internal static partial class Studio
             NotesWrapped = report.Wrapping,
             Flows = report.Lines.ToList(),
             Note = !dryRun && changed.Count > 0 ? "Unsaved in Service Studio, as one undoable step (Layout Flows)." : null,
-            NotRead = m.Missing.Count > 0 ? m.Missing.ToList() : null,
+            NotRead = notRead.Count > 0 ? notRead : null,
             Warning = warning,
         });
     }
@@ -257,11 +295,12 @@ internal static partial class Studio
         var m = LayoutMembers();
         var model = new List<Flow>();
         var read = new List<(object Node, FlowNode Copy, int X, int Y, string? Text)>();
-        InContext(tab, $"Reading the flows of {module}", () => ReadFlows(m, eSpace, model, read), wait: true);
+        var notRead = new List<string>();
+        InContext(tab, $"Reading the flows of {module}", () => { ReadFlows(m, eSpace, model, read); notRead = NotReadOf(eSpace, m.Missing, m.Skipped); }, wait: true);
 
         // Kind and name of each real node, by its copy: the model's own interface names, not the layout's few kinds.
         var details = read.ToDictionary(r => r.Copy, r => (Kind: KindName(r.Node, r.Copy.Kind), Name: NodeName(r.Node)));
-        return Scoped(connection, FlowLayoutAnswer(module, model, copy => details[copy].Kind, copy => details[copy].Name, m.Missing, flows));
+        return Scoped(connection, FlowLayoutAnswer(module, model, copy => details[copy].Kind, copy => details[copy].Name, notRead, flows));
     }
 
     /// <summary>
@@ -336,9 +375,9 @@ internal static partial class Studio
             CommentCount = comments,
             Units = "Service Studio's model units (X and Y: the top-left corner of a node's icon or of a note).",
             SizeNote = "The model holds no width or height for a node or a note, so Width and Height are null. A node's icon is "
-                + $"{IconUnits} units square; a note's EstimatedWidth and EstimatedHeight come from its text the way layoutFlows places it, not from Service Studio's drawing.",
+                + $"{IconUnits} units square; a note's EstimatedWidth and EstimatedHeight come from its text the way a layout places it, not from Service Studio's drawing.",
             NotRead = missing.Count > 0 ? missing.ToList() : null,
-            NotReadNote = missing.Count > 0 ? "These kinds of flow can't be read in this Service Studio build, so the module's flows of these kinds are not in Flows." : null,
+            NotReadNote = missing.Count > 0 ? "The module's flows of these kinds are not in Flows (each says why), and FlowCount does not count them." : null,
             Flows = rows,
         };
     }
@@ -418,7 +457,30 @@ internal static partial class Studio
     private static string PathName(object element) =>
         (Reflect.TryGet(element, "Name") as string) is { Length: > 0 } name ? name
         : element.GetType().GetInterfaces().Any(i => i.Name == "IPreparation") || element.GetType().Name.EndsWith("Preparation", StringComparison.Ordinal) ? "Preparation"
+        // A UI flow's or theme's exception handler flow, as oml flow and Service Studio name it.
+        : element.GetType().GetInterfaces().Any(i => i.Name == "IOnExceptionAction") ? "OnException"
         : "?";
+
+    /// <summary>An unnamed element's name in a flow path from its parent: the property that holds it (a process callback: OnProcessStart, OnOpen); null for none.</summary>
+    private static string? SlotName(object parent, object element)
+    {
+        foreach (var property in new[] { parent.GetType() }.Concat(parent.GetType().GetInterfaces()).SelectMany(t => t.GetProperties()).Where(p => p.GetIndexParameters().Length == 0 && p.PropertyType != typeof(object) && p.PropertyType.IsInstanceOfType(element)))
+        {
+            try
+            {
+                if (ReferenceEquals(property.GetValue(parent), element))
+                {
+                    return property.Name;
+                }
+            }
+            catch (Exception ex) when (ex is TargetInvocationException or NotSupportedException or InvalidOperationException)
+            {
+                // A getter that refuses (not loaded, not supported) holds nothing to name.
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>"/Name/Name": the element's names up to the module, as the old layout lambda printed them.</summary>
     private static string PathOf(FlowMembers m, object element)
@@ -426,7 +488,13 @@ internal static partial class Studio
         var path = string.Empty;
         for (var e = element; e != null && !m.ESpace.IsInstanceOfType(e); e = m.Parent.GetValue(e))
         {
-            path = "/" + PathName(e) + path;
+            var name = PathName(e);
+            if (name == "?" && m.Parent.GetValue(e) is { } parent)
+            {
+                name = SlotName(parent, e) ?? name;
+            }
+
+            path = "/" + name + path;
         }
 
         return path;

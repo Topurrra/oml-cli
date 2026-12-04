@@ -274,5 +274,20 @@ foreach ($name in 'Response', 'Seed') {
 foreach ($name in 'Response', 'Seed') { Require ((Oml @('tree', $same, "Pick/$name/Assignment[0]")).Json.kind -eq 'Assignment') "Pick/$name/Assignment[0] did not reach the node's assignment" }
 $e = Apply $same '{ "edits": [{ "op": "rename", "element": "Pick/Assign:Response", "to": "SetResponse" }] }' (Join-Path $Tmp 'paths-same-out.oml')
 Require $e.saved "rename through the typed form: $($e | ConvertTo-Json -Depth 6 -Compress)"
-Write-Host 'ok   element paths: top-level wins, no fall-through, no edits of references, ambiguous candidates work everywhere, stable index paths'
+# A Traditional Web preparation has no name: "Preparation", as describe prints it and oml studio layout names its flow
+# (only WebPreparation[0] worked, and the error's list left it out). WebPreparation[0] still works.
+& $Oml new (Join-Path $Tmp 'PathsWeb-blank.oml') --name PathsWeb --kind WebResponsive | Out-Null
+$web = Join-Path $Tmp 'PathsWeb.oml'
+$r = Apply (Join-Path $Tmp 'PathsWeb-blank.oml') (Get-Content -Raw (Join-Path $PSScriptRoot 'web.json')) $web
+Require $r.saved "web fixture: $($r | ConvertTo-Json -Depth 6 -Compress)"
+foreach ($path in 'MainFlow/WebItems/Preparation', 'WebItems/Preparation', 'MainFlow/WebItems/WebPreparation[0]', 'Common/WebCard/Preparation') {
+  $f = Oml @('flow', $web, $path)
+  Require ($f.Code -eq 0 -and $f.Text -match 'FetchItems|Initialize') "oml flow $path failed: $($f.Text)"
+}
+Require ((Oml @('describe', $web, 'MainFlow/WebItems/Preparation/FetchItems')).Code -eq 0) 'describe through Preparation failed'
+$miss = Oml @('flow', $web, 'MainFlow/WebItems/Prep')
+Require ($miss.Code -ne 0 -and $miss.Text -match 'under it: [^"]*Preparation') "the error does not list the preparation: $($miss.Text)"
+$tree = (Oml @('flow', $web, 'MainFlow/WebItems')).Text
+Require ($tree -match 'MainFlow/WebItems/Preparation' -and $tree -notmatch 'WebPreparation\[0\]') "oml flow of the screen does not name the preparation Preparation: $tree"
+Write-Host 'ok   element paths: top-level wins, no fall-through, no edits of references, ambiguous candidates work everywhere, stable index paths, a preparation is Preparation'
 } finally { Remove-TestWorkFolder $Tmp }

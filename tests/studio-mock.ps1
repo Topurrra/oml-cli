@@ -204,7 +204,7 @@ if ($Scenario -eq 'addin') {
                     [ordered]@{ Path = $path; Nodes = $nodes; Comments = $comments } })
                 if ($only.Count -and $flowRows.Count -eq 0) { Fail-Tool "Oml222Flows has no logic flow $($only -join ', '). Names are paths or action names, as getFlowLayout's Path gives them (`"/Customer_CreateOrUpdate`"); leave flows empty for every flow." }
                 return Wrap ([ordered]@{ Module = 'Oml222Flows'; FlowCount = $flowRows.Count; NodeCount = 2 * $flowRows.Count; CommentCount = $flowRows.Count; Units = 'mock'
-                    SizeNote = 'The model holds no width or height for a node or a note, so Width and Height are null.'; Flows = $flowRows })
+                    SizeNote = 'The model holds no width or height for a node or a note, so Width and Height are null; a note''s estimate comes from its text the way layoutFlows places it.'; Flows = $flowRows })
             }
         }
         throw [System.MissingMethodException]::new()

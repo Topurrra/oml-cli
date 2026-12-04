@@ -349,8 +349,9 @@ internal static class Tools
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Flag(a, "dryRun") ? [] : [Text(a, "module")], [])),
         new("getFlowLayout",
             "Where every node and comment note of a module's logic flows sits in Service Studio, as the open module holds it (read only, nothing is changed). " +
-            "Logic flows are actions (server, client, service), screen and block actions, and in Traditional Web screen and block preparations and actions " +
-            "(paths such as /MainFlow/Screen/Preparation and /MainFlow/Screen/Save). " +
+            "Logic flows are actions (server, client, service), screen and block actions, data actions, a UI flow's exception handler (/Common/OnException), " +
+            "system events, process callbacks, and in Traditional Web screen and block preparations and actions " +
+            "(paths such as /MainFlow/Screen/Preparation and /MainFlow/Screen/Save). Process flows (their activities) are not read: NotRead names them. " +
             "Per flow, each node with its Index, Kind, Name (its name, else its label as Service Studio shows it: Assign, If, Switch, For Each; none for Start and End), X and Y (the top-left corner of its icon, in the model's units) and Targets (the Index of each node " +
             "it leads to, in branch order, null for a branch that leads nowhere), and each comment with its X and Y (its top-left corner), Text and LinksTo. " +
             "The model holds no width or height, so Width and Height are null; a note's EstimatedWidth and EstimatedHeight come from its text, the way layoutFlows " +

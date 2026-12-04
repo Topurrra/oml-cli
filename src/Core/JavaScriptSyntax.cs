@@ -150,6 +150,9 @@ static class JavaScriptSyntax
                 (line, column) = LastLine(snippet);
                 text = EndText(item["close"]?.GetValue<string>(), reported);
             }
+            // A } that closes more than it opens: node stops past it, at the next token; said at the } itself.
+            else if (item["stray"]?.GetValue<bool>() == true)
+                text = $"this }} closes more than it opens, so it ends the function the platform runs a JavaScript node in (node.exe reports {item["reported"]?.GetValue<string>()}, the first token after it)";
             var source = snippet.Code.Replace("\r\n", "\n").Split('\n').ElementAtOrDefault(line - 1)?.Trim() ?? "";
             var what = snippet.Body ? "JavaScript node" : snippet.Owner is IESpace ? "module JavaScript" : ElementPaths.Kind(snippet.Owner) + " JavaScript";
             errors.Add(new SyntaxMessage(snippet.Owner, $"JavaScript syntax error at line {line}, column {column}: {text}",
@@ -186,7 +189,9 @@ static class JavaScriptSyntax
     // Reads [{code, body}] on stdin, writes [{i, line, column, message}] for each snippet that does not compile.
     // vm.Script only compiles; nothing is run. The first stack line is "js:<line>"; the caret line marks the column.
     // A JavaScript node whose error is past its last line (the wrapper's closing line) also gets end: true and close: the
-    // one } ) or ] that, added at the end of the text, makes it compile (none: no close).
+    // one } ) or ] that, added at the end of the text, makes it compile (none: no close). One whose error comes just after
+    // a } that closes the wrapper early (the text compiles without that }, or fails only later) gets stray: true, the }'s
+    // line and column, and reported: node's own message and position.
     const string Program = """
         const vm = require('vm'); let s = ''; process.stdin.setEncoding('utf8');
         process.stdin.on('data', d => s += d);
@@ -206,6 +211,33 @@ static class JavaScriptSyntax
                 item.end = true;
                 const close = ['}', ')', ']'].find(c => { try { new vm.Script(start + x.code + '\n' + c + '\n})'); return true; } catch (_) { return false; } });
                 if (close) item.close = close;
+              } else if (x.body && m) {
+                // A } that closes more than it opens closes the wrapper function: node stops at the next token, past the }.
+                // The } is the last thing before the error; it is the stray one when the text without it compiles, or
+                // fails only later.
+                const rows = x.code.split('\n');
+                let at = 0;
+                for (let r = 0; r < item.line - 1 && r < rows.length; r++) at += rows[r].length + 1;
+                at += item.column - 1;
+                let k = Math.min(at, x.code.length) - 1;
+                while (k >= 0 && /\s/.test(x.code[k])) k--;
+                if (k >= 0 && x.code[k] === '}') {
+                  let later;
+                  try { new vm.Script(start + x.code.slice(0, k) + ' ' + x.code.slice(k + 1) + '\n})', { filename: 'js', lineOffset: -1 }); later = true; }
+                  catch (e2) {
+                    const l2 = String(e2.stack || '').split('\n');
+                    const m2 = /^js:(\d+)/.exec(l2[0] || '');
+                    const c2 = (l2[2] || '').indexOf('^') + 1;
+                    later = !!m2 && (+m2[1] > item.line || +m2[1] === item.line && c2 > item.column);
+                  }
+                  if (later) {
+                    const before = x.code.slice(0, k).split('\n');
+                    item.reported = e.message + ' at line ' + item.line + ', column ' + item.column;
+                    item.line = before.length;
+                    item.column = before[before.length - 1].length + 1;
+                    item.stray = true;
+                  }
+                }
               }
               out.push(item);
             }

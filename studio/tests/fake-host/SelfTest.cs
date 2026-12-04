@@ -28,6 +28,7 @@ internal static class SelfTest
         Guard("the checker's syntaxError gives line, column and message", () => SyntaxReply(studio));
         Guard("a module the environment lacks is not called not open", () => NotOpen(studio));
         Guard("an unknown element's step fits every caller", () => NoPublicElement(studio));
+        Guard("check --keys takes the keys check prints", () => TrueChangeKeys(studio));
         return Results;
     }
 
@@ -239,23 +240,37 @@ internal static class SelfTest
             ["OutSystems.Model.Logic.IAction"] = typeof(IFakeAction),
             ["OutSystems.Model.UI.Web.IScreenAction"] = typeof(IFakeWebScreenAction),
             ["OutSystems.Model.UI.Web.IPreparation"] = typeof(IPreparation),
+            ["OutSystems.Model.UI.Mobile.IDataAction"] = typeof(IFakeDataAction),
+            ["OutSystems.Model.UI.IOnExceptionAction"] = typeof(IOnExceptionAction),
+            ["OutSystems.Model.Logic.ICallback"] = typeof(IFakeCallback),
+            ["OutSystems.Model.Processes.IProcess"] = typeof(IFakeProcess),
         };
         Func<string, Type?> resolve = n => all.GetValueOrDefault(n);
         var found = Call(studio, "FlowSources", typeof(IFakeObjectSignature), resolve);
         var sources = Item(found, 1);
         var missing = Item(found, 2) as List<string> ?? [];
+        var skipped = Item(found, 3);
+        var callback = new FakeCallback(new FakeStartNode());
+        var process = new FakeProcess("Approve") { OnProcessStart = callback };
         var eSpace = new FakeESpace(new FakeAction("Customer_Save", new FakeStartNode(), new FakeAssignNode()), new FakeWebScreenAction("Save", new FakeStartNode(), new FakeCallNode(), new FakeStartNode()),
-            new FakeWebPreparation(new FakeStartNode()));
+            new FakeWebPreparation(new FakeStartNode()), new FakeDataAction("GetUserNameFromServer", new FakeStartNode(), new FakeCallNode()), new FakeOnException(new FakeStartNode(), new FakeCallNode(), new FakeStartNode()),
+            callback, process);
         var flows = (Call(studio, "FlowElements", eSpace, sources) as System.Collections.IList)?.Cast<object>().ToList() ?? [];
         var counts = string.Join(",", flows.Select(f => $"{Item(f, 1)?.GetType().Name}:{(Item(f, 2) as System.Collections.IList)?.Count}"));
-        Check("layout: actions, Traditional Web screen actions and preparations are all read", missing.Count == 0
-            && counts == "FakeAction:2,FakeWebScreenAction:3,FakeWebPreparation:1", $"{counts}; missing {Json(missing)}");
-        var path = $"{Call(studio, "PathName", new FakeWebPreparation())}|{Call(studio, "PathName", new FakeWebScreenAction("Save"))}";
-        Check("layout: a preparation's path step is Preparation", path == "Preparation|Save", path);
+        // Live (Oml222Theme): 495 flows read of 498; the data actions and Common/OnException were left out, with no NotRead.
+        Check("layout: actions, Traditional Web screen actions and preparations, data actions, OnException and process callbacks are all read",
+            missing.Count == 1 && missing[0].Contains("system events", StringComparison.Ordinal)
+            && counts == "FakeAction:2,FakeWebScreenAction:3,FakeWebPreparation:1,FakeDataAction:2,FakeOnException:3,FakeCallback:1", $"{counts}; missing {Json(missing)}");
+        var notRead = Call(studio, "NotReadOf", eSpace, missing, skipped) as List<string> ?? [];
+        Check("layout: a module's processes are named under NotRead (layout doesn't read their activities)", notRead.Count == 2 && notRead[1].StartsWith("1 process flows", StringComparison.Ordinal), Json(notRead));
+        var path = $"{Call(studio, "PathName", new FakeWebPreparation())}|{Call(studio, "PathName", new FakeWebScreenAction("Save"))}|{Call(studio, "PathName", new FakeOnException())}"
+            + $"|{Call(studio, "PathName", new FakeDataAction("GetUserNameFromServer"))}|{Call(studio, "SlotName", process, callback)}";
+        Check("layout: a preparation's path step is Preparation, a UI flow's handler OnException, a callback its slot", path == "Preparation|Save|OnException|GetUserNameFromServer|OnProcessStart", path);
 
         var older = Call(studio, "FlowSources", typeof(IFakeObjectSignature), (Func<string, Type?>)(n => n == "OutSystems.Model.Logic.IAction" ? typeof(IFakeAction) : null));
         var olderMissing = Item(older, 2) as List<string> ?? [];
-        Check("layout: flow kinds a build lacks are named, not left out in silence", olderMissing.Count == 2 && olderMissing.All(m => m.Contains("Traditional Web", StringComparison.Ordinal)), Json(olderMissing));
+        Check("layout: flow kinds a build lacks are named, not left out in silence", olderMissing.Count == 6 && olderMissing.Count(m => m.Contains("Traditional Web", StringComparison.Ordinal)) == 2
+            && olderMissing.Any(m => m.Contains("data actions", StringComparison.Ordinal)) && olderMissing.Any(m => m.Contains("OnException", StringComparison.Ordinal)), Json(olderMissing));
 
         var labels = $"{Call(studio, "NodeName", new FakeAssignNode { Label = "Map1" })}|{Call(studio, "NodeName", new FakeCallNode { Name = "GetOrders" })}|{Call(studio, "NodeName", new FakeStartNode()) ?? "(none)"}";
         Check("layout: a node's name, else its label (Assign, If, Switch)", labels == "Map1|GetOrders|(none)", labels);
@@ -266,6 +281,24 @@ internal static class SelfTest
         var refusal = (Call(studio, "NoSuchFlows", "Oml222Flows", unmatched, paths) as Exception)?.Message ?? "";
         Check("layout: the refusal names it and lists the module's flows", refusal.StartsWith("Oml222Flows has no logic flow NoSuchFlow.", StringComparison.Ordinal)
             && refusal.Contains("its 3 flows: /RouteKind, /MainFlow/TScreen/Save, /MainFlow/TScreen/Preparation.", StringComparison.Ordinal), refusal);
+        // Live: the refusal named the add-on's tool (getFlowLayout) to people at oml's command line, with an example path the module lacks.
+        Check("layout: the refusal names no tool, and its example is one of the module's flows", !refusal.Contains("getFlowLayout", StringComparison.Ordinal)
+            && !refusal.Contains("layoutFlows", StringComparison.Ordinal) && refusal.Contains("as each flow's path gives them (\"/RouteKind\")", StringComparison.Ordinal), refusal);
+    }
+
+    // check --keys with a key check printed itself ("<key>.#StyleSheet", a theme's style sheet) returned its messages but
+    // called the key missing (exit 1, "reopen the module"): the descendants list leaves such parts out.
+    private static void TrueChangeKeys(Type studio)
+    {
+        var wanted = new HashSet<string>(["M*Theme.#StyleSheet", "M*Save", "M*Gone", "M*Them.#X"], StringComparer.Ordinal);
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        Call(studio, "MarkPresent", wanted, "M*Theme", present);
+        Call(studio, "MarkPresent", wanted, "M*Save", present);
+        Call(studio, "MarkPresent", wanted, "M*ThemeX", present);
+        Check("check --keys: a part's key counts as found when its element is found", string.Join(",", present.Order(StringComparer.Ordinal)) == "M*Save,M*Theme.#StyleSheet", Json(present));
+        var fromRow = new HashSet<string>(StringComparer.Ordinal);
+        Call(studio, "MarkPresent", wanted, "M*Theme.#StyleSheet", fromRow);
+        Check("check --keys: a message's own key counts as found", fromRow.SetEquals(["M*Theme.#StyleSheet"]), Json(fromRow));
     }
 
     // oml studio changes: ListCommits and DeveloperOperations failed and fell back to the module list (earlier versions and
