@@ -11,6 +11,8 @@ namespace OmlCli;
 // policy, with the project's .oml/codemode.json merged over it) and runs
 //   python -I -X utf8 <codemode>/oml_code.py --config <project>/.oml/codemode/config.json --home <project>/.oml/codemode <args>
 // with stdin, stdout and stderr inherited, so `oml code serve` is a plain stdio MCP server, and the exit code passed back.
+// run, get, approve, reject, cancel, wait, show, executions and verify run in this process instead, on OmlCodeMode (src/CodeHost, the programs still
+// run in codemode/'s Python sandbox); see CodeHost/Host.cs for what stays on the Python host. OML_CODE_HOST=python: all of it.
 internal static class CodeMode
 {
     internal const string InstallHint = "Install Python 3.9 or newer (winget install Python.Python.3.12, or python.org), or set OML_PYTHON to the full path of python.exe.";
@@ -30,8 +32,6 @@ internal static class CodeMode
         if (folder is null)
             return Fail("CodeModeMissing", $"The codemode folder that ships with oml was not found next to {AppContext.BaseDirectory} or above it.",
                 "Unzip the oml release again and keep its folders together (bin, codemode, skill).");
-        var python = FindPython(out var problem);
-        if (python is null) return Fail("PythonNotFound", problem, InstallHint);
         var root = ProjectRoot(Environment.CurrentDirectory);
         var home = Path.Combine(root, ".oml", "codemode");
         string config;
@@ -39,6 +39,18 @@ internal static class CodeMode
         var needsConnector = args.FirstOrDefault(a => !a.StartsWith('-')) is not ("init" or "demo") && !args.Contains("--help") && !args.Contains("-h");
         try { config = WriteConfig(root, home, folder, needsConnector, out var note); if (note is not null) Console.Error.WriteLine("oml code: " + note); }
         catch (CodeModeConfigError e) { return Fail("ConfigError", e.Message, e.Hint); }
+
+        // run, get, approve, reject, cancel, wait, show, executions and verify run here, on OmlCodeMode (CodeHost/Host.cs); what it does not take
+        // (and everything with OML_CODE_HOST=python) goes on to the Python host below, unchanged.
+        // The variables the Python host gets below: the oml server's env names ${OML_EXE}, and hints print this oml.
+        Environment.SetEnvironmentVariable("OML_EXE", Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
+        Environment.SetEnvironmentVariable("OML_CODE_PROJECT", root);
+        Environment.SetEnvironmentVariable("OML_CODE_DAEMON", ProjectConfig.ConcernOf([], root).AllOn("code.daemon") ? "1" : "0");
+        // get, reject and cancel need no Python there; run starts its sandbox with the interpreter found last time while
+        // that file is unchanged (KnownPython), which saves a Python start per command.
+        if (CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done) return done;
+        var python = FindPython(out var problem);
+        if (python is null) return Fail("PythonNotFound", problem, InstallHint);
 
         var start = new ProcessStartInfo(python) { UseShellExecute = false };
         foreach (var a in new[] { "-I", "-X", "utf8", Path.Combine(folder, "oml_code.py"), "--config", config, "--home", home }) start.ArgumentList.Add(a);
@@ -135,6 +147,34 @@ internal static class CodeMode
             + "Tried " + string.Join("; ", tried) + ".";
         return null;
     }
+
+    // FindPython, remembered in <home>/python.json for the same OML_PYTHON while the interpreter's file has the same size
+    // and write time (an update of Python changes them, and the next command probes again). null: none found.
+    internal static string? KnownPython(string home)
+    {
+        var chosen = Environment.GetEnvironmentVariable("OML_PYTHON") ?? "";
+        var file = Path.Combine(home, "python.json");
+        try
+        {
+            if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject known && known["key"]?.GetValue<string>() == chosen
+                && known["exe"]?.GetValue<string>() is { } exe && File.Exists(exe) && known["stamp"]?.GetValue<string>() == Stamp(exe))
+                return exe;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        var found = FindPython(out _);
+        if (found is null) return null;
+        try
+        {
+            Directory.CreateDirectory(home);
+            var temp = file + "." + Environment.ProcessId + ".tmp";
+            File.WriteAllText(temp, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
+            File.Move(temp, file, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return found;
+    }
+
+    static string Stamp(string exe) { var info = new FileInfo(exe); return info.Length + ":" + info.LastWriteTimeUtc.Ticks; }
 
     static (string? Exe, string? Version, string Why) Probe(string exe, string[] prefix)
     {

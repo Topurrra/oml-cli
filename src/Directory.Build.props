@@ -2,4 +2,11 @@
   <PropertyGroup>
     <Version>2.2.2</Version>
   </PropertyGroup>
+  <!-- The vendored OmlCodeMode (src\OmlCodeMode, never edited) takes these from its own repository's Directory.Build.props. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OmlCodeMode'">
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
 </Project>

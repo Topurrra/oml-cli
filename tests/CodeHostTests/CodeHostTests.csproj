@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The policy table of code-check: oml code's policy (src/CodeHost/OmlPolicy.cs on the vendored OmlCodeMode
+       PolicyEngine) against the Python runtime's policy.py, case by case (tests/code/policy-cases.py writes the cases). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\CodeHost\OmlPolicy.cs" />
+    <Compile Include="..\..\src\CodeHost\PyJson.cs" />
+    <ProjectReference Include="..\..\src\OmlCodeMode\OmlCodeMode.csproj" />
+  </ItemGroup>
+</Project>

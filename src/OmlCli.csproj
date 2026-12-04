@@ -9,13 +9,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
     <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
     <ProjectReference Include="OmlDoc\OmlDoc.csproj" />
+    <!-- oml code's host (policy, approvals, the hash-chained execution log, batch fan-out): vendored OmlCodeMode, see
+         OmlCodeMode\VENDORED.md. Programs still run in Python (codemode\codemode_runtime\sandbox_runner.py); CodeHost\ is the glue. -->
+    <ProjectReference Include="OmlCodeMode\OmlCodeMode.csproj" />
     <!-- The search engine (the user's OmlSearch, vendored: OmlSearch\VENDORED.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
     <ProjectReference Include="OmlSearch\OmlSearch.csproj" />
     <ProjectReference Include="OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />

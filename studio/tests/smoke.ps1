@@ -155,7 +155,7 @@ try {
 
     $o = Tool 'status'
     $status = (($o | ConvertFrom-Json).result.content[0].text) | ConvertFrom-Json
-    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $repo '../src/Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $repo '../src/Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
     Check 'status succeeds outside Service Studio' $false (IsError $o)
     Check 'status reports the missing presenter' $true ($o -match 'RuntimeImplementation isn')
     Check 'status reports oml''s version (OmlStudio)' $omlVersion $status.OmlStudio
