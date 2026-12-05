@@ -99,6 +99,8 @@ public static class Program
 
     static int DispatchCommand(string[] args, string[] filtered)
     {
+        // `oml --version` and `oml -v` alone are `oml version`.
+        if (filtered is ["--version" or "-v"]) { filtered = ["version"]; args = filtered; }
         TerminalOutput.Command = filtered.FirstOrDefault();
         // `oml`, `oml help`, `oml --help`: the overview, or every usage line with --all. Needs no Service Studio.
         if (CliUsage.IsHelp(filtered)) { TerminalOutput.PrintHelp(CliUsage.HelpText(filtered), null); return 0; }

@@ -94,6 +94,7 @@ More:
 | `check` | 36 AI Mentor-like rules in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
 | `check --init-rules` | A team rules file: turn rules on or off, set severities to match your AI Mentor, list ignored elements with a reason. |
 | `check --baseline` | Marks findings `new` or `existing`; with `--fail-on`, only new findings fail CI. |
+| `check --by-rule` | The findings grouped by rule: `rules[f.rule]` holds the title, the fix and the detail once, so a long report costs fewer tokens. Also on `check --diff`. |
 | `check --diff` | Findings fixed and introduced by a change. |
 | `review` | Two versions of a module, matched by the model's keys, so a rename stays a rename. What changed in plain words, production-rule risks, new findings. JSON, Markdown for a pull request, HTML, or release notes for testers. |
 | `review --prepare` | A packet for a blind logic review by a reviewer agent; `--import` checks its findings. |
@@ -112,6 +113,7 @@ More:
 | `studio start`, `studio setup` | Start Service Studio with oml inside it (for that one process; no user or machine setting changes), or add a "Service Studio (oml)" Start-menu shortcut that does it. |
 | `studio permit` | The person lets their own agent start Service Studio and open files in it on one environment until a time (at most 24 hours; logged; revocable). Only a person at a terminal makes or revokes it; anyone reads it. |
 | `studio apps`, `studio modules`, `studio versions`, `studio consumers`, `studio search`, `studio deps` | The whole environment through Service Studio's own sign-in: applications, modules, versions, who references a module or element (several in one call), public elements, application dependencies. Cached for 5 minutes; `--refresh` reads again. |
+| `watch` | One run, no scheduler: downloads what changed since the last run, reviews each changed module, and lists new findings, broken references and the change feed. The report is in `.oml/watch`; no module changes. Needs `oml studio`; `--app`, `--since`. |
 | `studio pull` | One module, or `--app A,B` / `--all` into `<folder>\<App>\<Module>.oml`, four at a time, with a manifest so the next run downloads only what changed. OutSystems' own applications are left out of `--all` unless you name them. |
 
 ## Migrate Traditional Web to Reactive
@@ -132,7 +134,10 @@ After you publish to DEV, agents can see what users see. Before a publish there 
 | `browser look` | One element: which block it is in, its box, computed styles, the CSS rule that wins and what it beats, what hides or covers it. Also hover, focus and dark theme. |
 | `browser sweep` | The page at each supported width: overflow and the elements that cause it. |
 | `browser try` | Preview planned CSS, HTML or JavaScript in the running page; nothing is saved. |
-| `browser run`, `record` | Run steps like a manual tester (open, click, fill, expect, hand off to a person); record a script from your own clicks. |
+| `browser run`, `record` | Run steps like a manual tester (open, click, fill, expect, hand off to a person); record a script from your own clicks and typing, also inside iframes. |
+| Locators | A target is a widget Name, `text:`, `css:`, `role:button[name="Save"]`, `label:`, `placeholder:`, `testid:`, `xpath:`, or `frame:#pay >> ...` for an iframe of any origin (same origin, same site, another site). `has:(...)`, `and:(...)`, `or:(...)`, `nth:`, `first` filter and combine them. |
+| Checks and evidence | `expect` with `not`, `enabled`, `checked`, `attribute`; `"soft": true` keeps going and fails once at the end; `expect screenshot` compares with a saved image (`--update-snapshots` replaces it; mask, clip, thresholds); `--trace` writes `trace.md` (what each step hit, console, failed requests); `--retries N`; `--junit <file>` for CI. |
+| `act` steps, `browser do`, `recorder`, `cache` | `{ "act": "add a todo called milk" }` is a step the agent does once: in the session with `oml browser do <click\|fill\|select\|check\|uncheck\|press> <target>`, or in its own browser with the snippet `oml browser recorder` prints. oml records it in `.oml/browser-cache/` and replays it with no model; exit 3 means a step waits for the agent, `--strict-cache` (CI) never waits and exits 5 on a missing or stale recording. `browser cache list`, `show`, `clear`, `save` manage the recordings. |
 | `browser diff` | What changed between two page snapshots. |
 | `browser start`, `stop`, `raw` | Keep one browser open with its login; any DevTools call. |
 
@@ -154,6 +159,7 @@ After you publish to DEV, agents can see what users see. Before a publish there 
 |---|---|
 | `map overview` | Applications, modules, sizes |
 | `map uses <element>`, `map impact <element>` | Who uses it, what breaks if it changes |
+| `map impact ... --html <file.html>` | The plain impact report for people, one offline page: the verdict, what to test, who is affected, what changed. Elements by name, or `--change` with a review or diff file. |
 | `map data <Entity>` | Who writes and reads it, which processes it starts, which APIs fill it |
 | `map api <Api.Method>` | Who calls it, where its outputs go, what runs after it |
 
@@ -247,6 +253,14 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 | `font woff2`, `font batch` | Fonts to WOFF2. |
 | `image` | Convert, resize and shrink images; multi-size ICO; trace a logo to real SVG paths; optimize SVG with a pixel check. |
 
+### Specialist agents, upskill and afk
+
+| Command | What it does |
+|---|---|
+| `agents` | `agents status`, `install`, `remove`: the specialist agents (oml-data, oml-logic, oml-ui, oml-review) as files for each harness (`--agent claude\|copilot\|codex\|gemini\|qwen\|cursor\|all`). Files you edited stay. `--model cheap=<id>` sets the model of a tier. Off with `commands.agents`. |
+| `upskill collect` | What you typed to your coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern and redacted examples. `--write` saves the redacted prompts to `.upskill/`. Local, only when asked; off with `commands.upskill`. |
+| `afk` | The end of a session. `afk plan` lists what it touched and what the project says, ranked, into `.afk/<date>/`; `afk idea` keeps one idea; `afk verify` runs review, `check --diff` and test scenarios for each built idea; `afk report` writes one HTML file. It changes no module and runs no install command. |
+
 ## Setup and diagnostics
 
 | Command | What it does |
@@ -258,6 +272,8 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 Output is compact JSON on stdout. Exit codes: 0 ok, 1 model or validation failure, 2 usage or environment.
 
 ## Safety
+
+What leaves your PC, command by command, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 Agents must assume everything in a module is already in production, with data and other modules using it. `apply` always refuses, with any flag or setting, and prints the manual step instead:
 
