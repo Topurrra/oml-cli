@@ -50,18 +50,26 @@ static class Evidence
 
     // Per record id: how often a recall returned it, and how the next work commands of that session went (all passed:
     // helped; one failed: failed; none followed within 30 minutes: neither).
-    public static Dictionary<int, Use> Usefulness(List<UsageLog.Row> rows)
+    public static Dictionary<int, Use> Usefulness(List<UsageLog.Row> rows) =>
+        UsefulnessBy(rows, _ => "").GetValueOrDefault("") ?? [];
+
+    // The same count kept apart by a bucket of the recall's row (memory counts per project: bucket = the row's Proj). Only
+    // recalls before `before` are counted, though the rows after it still judge them (the rest are counted later).
+    // Rows must be in time order with Group set (Load does both).
+    public static Dictionary<string, Dictionary<int, Use>> UsefulnessBy(List<UsageLog.Row> rows, Func<UsageLog.Row, string> bucket, DateTime? before = null)
     {
-        var use = new Dictionary<int, Use>();
+        var buckets = new Dictionary<string, Dictionary<int, Use>>(StringComparer.Ordinal);
         foreach (var group in rows.GroupBy(r => r.Group))
         {
             var list = group.ToList();
             for (var i = 0; i < list.Count; i++)
             {
                 var r = list[i];
-                if (r.Recalled.Length == 0) continue;
+                if (r.Recalled.Length == 0 || before is { } cut && r.Ts >= cut) continue;
                 var next = list.Skip(i + 1).TakeWhile(n => n.Ts - r.Ts <= UsageLog.SessionGap).Where(Work).Take(JudgedSteps).ToList();
                 var (helped, failed) = next.Count == 0 ? (0, 0) : next.Any(n => n.Exit != 0) ? (0, 1) : (1, 0);
+                var key = bucket(r);
+                if (!buckets.TryGetValue(key, out var use)) buckets[key] = use = [];
                 foreach (var id in r.Recalled)
                 {
                     var old = use.GetValueOrDefault(id) ?? new Use(0, 0, 0, DateTime.MinValue);
@@ -69,7 +77,20 @@ static class Evidence
                 }
             }
         }
-        return use;
+        return buckets;
+    }
+
+    // Adds the counts of another bucket (a record's use in the project plus its use before projects were logged).
+    public static Dictionary<int, Use> Merge(params IEnumerable<Dictionary<int, Use>?> parts)
+    {
+        var sum = new Dictionary<int, Use>();
+        foreach (var part in parts)
+            foreach (var (id, u) in part ?? [])
+            {
+                var old = sum.GetValueOrDefault(id);
+                sum[id] = old is null ? u : new Use(old.Recalled + u.Recalled, old.Helped + u.Helped, old.Failed + u.Failed, u.LastRecalled > old.LastRecalled ? u.LastRecalled : old.LastRecalled);
+            }
+        return sum;
     }
 
     // The rank factor of a record, 0.75 to 1.25: 1 when nothing is known, higher when the commands after its recalls

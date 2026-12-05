@@ -52,6 +52,16 @@ static class UsageLog
     // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the type name is logged.
     internal static string? CrashType;
 
+    // Set by `oml memory recall` to the project folder it ran in: the recall line then holds a hash of it ("proj"), so memory
+    // counts usefulness per project. The folder itself is never written (8 bytes of SHA-256, local file only).
+    internal static string? ProjectFolder;
+    internal static string ProjectKey(string folder)
+    {
+        var path = Path.GetFullPath(folder).TrimEnd('\\', '/');
+        if (OperatingSystem.IsWindows()) path = path.ToLowerInvariant();
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(path)).AsSpan(0, 8)).ToLowerInvariant();
+    }
+
     // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher relays
     // it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
     internal static string ChildOut = "", ChildErr = "";
@@ -70,6 +80,7 @@ static class UsageLog
         var code = 1;
         string? crash = null;
         CrashType = null;
+        ProjectFolder = null;
         try { code = run(); return code; }
         catch (Exception e) { crash = e.Message; CrashType = e.GetType().Name; throw; }
         finally
@@ -154,6 +165,7 @@ static class UsageLog
             var ids = new[] { "hits", "traps" }.SelectMany(k => o[k] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(h => h["id"] is JsonValue v && v.TryGetValue<int>(out var id) ? id : -1).Where(id => id >= 0).Distinct().ToArray();
             if (ids.Length > 0) yield return ("recalled", new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()));
+            if (ids.Length > 0 && ProjectFolder is { } folder) yield return ("proj", ProjectKey(folder));
         }
         if (search && exitCode == 0 && o["query"] is JsonValue q && q.TryGetValue<string>(out var query)
             && (o["hits"] is not JsonArray hits || hits.Count == 0 || o["weak"] is JsonValue w && w.TryGetValue<bool>(out var weak) && weak))
@@ -247,6 +259,8 @@ static class UsageLog
     {
         // The session for grouping: the logged one, else filled in by Sessions() from time gaps.
         public string Group { get; set; } = "";
+        // The project a memory recall ran in (hashed, see ProjectKey); null on older lines and on other commands.
+        public string? Proj { get; init; }
     }
 
     // The lines of a usage log; a damaged line is skipped. Only the last maxBytes of a large file are read.
@@ -262,20 +276,26 @@ static class UsageLog
         {
             n++;
             if (skipFirst) { skipFirst = false; continue; } // the first line may be cut
-            try
-            {
-                if (JsonNode.Parse(text) is not JsonObject o || o["cmd"]?.GetValue<string>() is not { } cmd) continue;
-                cmd = CliUsage.NewLogName(cmd); // an older line holds an old command name
-                DateTime.TryParse(o["ts"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var ts);
-                string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-                rows.Add(new Row(n, ts, cmd, o["exit"]?.GetValue<int>() ?? 0, o["ms"]?.GetValue<long>() ?? 0, S("module"), S("error"), o["run"]?.GetValue<bool>() ?? false,
-                    S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() ?? [],
-                    (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic")));
-            }
-            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { } // a damaged line is skipped
+            if (ParseLine(text, n) is { } row) rows.Add(row);
         }
         return rows;
+    }
+
+    // One line of the log as a row; null for a damaged line.
+    internal static Row? ParseLine(string text, int n)
+    {
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject o || o["cmd"]?.GetValue<string>() is not { } cmd) return null;
+            cmd = CliUsage.NewLogName(cmd); // an older line holds an old command name
+            DateTime.TryParse(o["ts"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var ts);
+            string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            return new Row(n, ts, cmd, o["exit"]?.GetValue<int>() ?? 0, o["ms"]?.GetValue<long>() ?? 0, S("module"), S("error"), o["run"]?.GetValue<bool>() ?? false,
+                S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() ?? [],
+                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic")) { Proj = S("proj") };
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; } // a damaged line is skipped
     }
 
     // A gap this long without a command starts a new session, for lines without a logged session.

@@ -1033,6 +1033,89 @@ Set-Content (Join-Path $dd 'bad.json') '{ not json'
 $r = Mem 'dream', '--import', (Join-Path $dd 'bad.json'), '--dir', $dd; Require ($r.Exit -eq 2 -and $r.Json.error -match 'not valid JSON') "a bad ops file: $($r.Text)"
 Write-Host 'ok   memory: dream --prepare (new records, missing elements, repeated failures, contradictions; the same packet twice), --import (5 written, 8 rejected with reasons, no secret echoed), --status, endOfDay once a day'
 
+# ---- 13c. the usefulness cache (<log>.memuse) --------------------------------------------------------------------------------------
+# Recall and list rank by what the usage log says, from a cache next to the log instead of the whole log: built from an old log,
+# moved forward by the lines added later, rebuilt when missing, damaged or when the log was replaced, one copy with several
+# writers at once, and counted per project (a line with another project's hash does not count; a line without one counts everywhere).
+$up = NewProject 'usecache'
+$ucIds = 1..3 | ForEach-Object { (Add $up "Customer email rule number $_ on the Customer entity").id }
+$ucLog = Join-Path $work 'usecache.jsonl'; $ucCache = $ucLog + '.memuse'
+function UcLine($ts, $cmd, $exit, $session, $recalled = $null, $proj = $null) {
+  $o = [ordered]@{ ts = $ts; cmd = $cmd; exit = $exit; ms = 5; bytes = 5; session = $session }
+  if ($null -ne $recalled) { $o.recalled = @($recalled) }
+  if ($proj) { $o.proj = $proj }
+  $o | ConvertTo-Json -Compress
+}
+function UcUse() {   # id -> "recalled/helped/failed" from `oml memory list` with this log
+  $r = Mem 'list', '--dir', $up
+  Require ($r.Exit -eq 0) "list with a usage log: $($r.Text)"
+  $h = @{}; foreach ($x in $r.Json.records) { $h[[int]$x.id] = if ($x.use) { "$($x.use.recalled)/$($x.use.helped)/$($x.use.failed)" } else { '-' } }
+  $h
+}
+function UcText($h) { ($h.Keys | Sort-Object | ForEach-Object { "$_=$($h[$_])" }) -join ' ' }
+$env:OML_LOG = $ucLog
+try {
+  $a, $b, $c = $ucIds
+  Set-Content $ucLog @(
+    (UcLine '2026-01-10T10:00:00.000Z' 'memory recall' 0 's1' @($a, $b)), (UcLine '2026-01-10T10:01:00.000Z' 'apply' 0 's1'),
+    (UcLine '2026-01-10T11:00:00.000Z' 'memory recall' 0 's2' @($a)), (UcLine '2026-01-10T11:01:00.000Z' 'apply' 1 's2'),
+    '{ damaged line', (UcLine '2026-02-01T09:00:00.000Z' 'version' 0 's3'))
+  # built from the old log (no cache, no proj on any line): the counts are those of the whole log
+  Require (-not (Test-Path $ucCache)) 'no cache before the first call'
+  $u1 = UcUse
+  Require ((UcText $u1) -ceq "$a=2/1/1 $b=1/1/0 $c=-") "counts from an old log: $(UcText $u1)"
+  Require (Test-Path $ucCache) 'the first call writes the cache'
+  $cacheJson = Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable
+  Require ($cacheJson.v -eq 1 -and $cacheJson.offset -gt 0 -and $cacheJson.head.Length -eq 64) "the cache holds a version, an offset and a hash of the first line: $(Get-Content -Raw $ucCache)"
+  # incremental: lines added after the cache was written
+  $now = [DateTime]::UtcNow.AddMinutes(-5)
+  Add-Content $ucLog @((UcLine $now.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'memory recall' 0 's4' @($a, $c)), (UcLine $now.AddSeconds(5).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'apply' 0 's4'))
+  $u2 = UcUse
+  Require ((UcText $u2) -ceq "$a=3/2/1 $b=1/1/0 $c=1/1/0") "an added recall counts without a rebuild: $(UcText $u2)"
+  # the answer from the cache is the answer from the log: a rebuild gives the same
+  Remove-Item $ucCache
+  Require ((UcText (UcUse)) -ceq (UcText $u2)) 'a missing cache is rebuilt to the same counts'
+  Require (Test-Path $ucCache) 'the rebuild writes the cache again'
+  # damaged and wrong caches fall back to a rebuild without a word
+  foreach ($bad in 'garbage{', '{"v":1}', '{"v":1,"head":"x","offset":99999999,"start":null,"use":{}}', '{"v":99,"head":"x","offset":0,"use":{}}', '') {
+    Set-Content $ucCache $bad -NoNewline
+    $r = Mem 'list', '--dir', $up
+    Require ($r.Exit -eq 0 -and (UcText (UcUse)) -ceq (UcText $u2)) "a damaged cache ($bad) must give the same counts: $($r.Text)"
+    Require ($null -ne (Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable).offset) "a damaged cache ($bad) is rewritten whole"
+  }
+  # a log that was replaced (rotated: another first line) is not read through the old cache
+  $lines = Get-Content $ucLog
+  Set-Content $ucLog ($lines | Select-Object -Skip 2)   # the first recall (a and b, session s1) is gone
+  $u3 = UcUse
+  Require ((UcText $u3) -ceq "$a=2/1/1 $b=0/0/0 $c=1/1/0" -or (UcText $u3) -ceq "$a=2/1/1 $b=- $c=1/1/0") "a replaced log is read again: $(UcText $u3)"
+  # per project: another project's hash does not count, a line without a hash counts everywhere, a recall here writes its own hash
+  Add-Content $ucLog @((UcLine $now.AddSeconds(30).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'memory recall' 0 's5' @($b) 'ffffffffffffffff'), (UcLine $now.AddSeconds(35).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'apply' 0 's5'))
+  Require ((UcText (UcUse)) -ceq (UcText $u3)) "a recall logged in another project is not counted here: $(UcText (UcUse))"
+  Add-Content $ucLog @((UcLine $now.AddSeconds(40).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'memory recall' 0 's6' @($b)), (UcLine $now.AddSeconds(45).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'apply' 0 's6'))
+  Require ((UcUse)[[int]$b] -ceq '1/1/0') "a line without a project counts in every project: $((UcUse)[[int]$b])"
+  $before = (UcUse).Values | Where-Object { $_ -ne '-' } | ForEach-Object { [int]($_ -split '/')[0] } | Measure-Object -Sum | ForEach-Object Sum
+  $r = Mem 'recall', 'Customer email rule', '--dir', $up
+  Require ($r.Exit -eq 0 -and @($r.Json.hits).Count -ge 1) "recall here: $($r.Text)"
+  $recallLine = Get-Content $ucLog | Where-Object { $_ -match '"cmd":"memory recall"' -and $_ -match '"proj"' } | Select-Object -Last 1
+  Require ($recallLine -match '"proj":"[0-9a-f]{16}"' -and $recallLine -notmatch [regex]::Escape((Split-Path $up -Leaf)) -and $recallLine -notmatch 'usecache') "a recall logs a hash of the project, not its folder: $recallLine"
+  $after = (UcUse).Values | Where-Object { $_ -ne '-' } | ForEach-Object { [int]($_ -split '/')[0] } | Measure-Object -Sum | ForEach-Object Sum
+  Require ($after -eq $before + @($r.Json.hits | Where-Object { $_ }).Count + @($r.Json.traps | Where-Object { $_ }).Count) "the recall's own line is counted in its project: $before -> $after"
+  # several writers at once: one complete cache, and every process the same answer
+  Remove-Item $ucCache
+  $expected = (Mem 'list', '--dir', $up).Text; Remove-Item $ucCache
+  $procs = 1..6 | ForEach-Object {
+    $psi = [Diagnostics.ProcessStartInfo]::new($Oml); foreach ($x in 'memory', 'list', '--dir', $up) { $psi.ArgumentList.Add($x) }
+    $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    [Diagnostics.Process]::Start($psi)
+  }
+  foreach ($p in $procs) {
+    $text = $p.StandardOutput.ReadToEnd(); $null = $p.WaitForExit(30000)
+    Require ($p.ExitCode -eq 0 -and $text.Trim() -ceq $expected.Trim()) "a parallel list gave another answer: exit $($p.ExitCode) $text"
+  }
+  Require ($null -ne (Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable).offset -and -not (Get-ChildItem $work -Filter 'usecache.jsonl.memuse.*.tmp')) 'six writers leave one whole cache and no temp file'
+} finally { $env:OML_LOG = '0' }
+Write-Host 'ok   memory: usefulness cache (built from an old log, incremental, damaged or missing cache rebuilt, replaced log, per project, six writers at once)'
+
 # ---- 14. usage ---------------------------------------------------------------------------------------------------------------------
 $h = (& $Oml memory --help) -join "`n"
 Require ($LASTEXITCODE -eq 0 -and ([regex]::Matches($h, '(?m)^oml memory ')).Count -eq 13 -and $h -notmatch 'oml new ') 'oml memory --help prints the 13 memory usage lines'

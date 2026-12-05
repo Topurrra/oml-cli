@@ -345,12 +345,11 @@ static partial class MemoryCommand
     internal static readonly OmlSearch.Models.SearchOptions RecallOptions = new() { DomainPack = OmlSearch.Adapters.OutSystems.OutSystemsDomainPack.Instance, ParseOperators = false };
 
     // What the usage log says about the records: use per id, and the time of its first line. Empty without a log.
-    static (Dictionary<int, Evidence.Use> Use, DateTime? LogStart) Usage()
+    // Counted per project (the folder of the store) and read from the log's cache, not the whole log (MemoryUsage).
+    static (Dictionary<int, Evidence.Use> Use, DateTime? LogStart) Usage(string folder)
     {
-        var files = Evidence.DefaultFiles();
-        if (files.Count == 0) return ([], null);
-        var rows = Evidence.Load(files, null);
-        return (Evidence.Usefulness(rows), rows.Count > 0 ? rows[0].Ts : null);
+        var (use, logStart, _) = MemoryUsage.Of(folder);
+        return (use, logStart);
     }
 
     // Two records about the same scope: the same module, or one of them repo-wide.
@@ -402,7 +401,8 @@ static partial class MemoryCommand
         var weak = engineResult.Weak;
         // The engine counts the live records of the module and the repo-wide ones; with --kind only those of the kind count.
         var searched = kind is null ? engineResult.TotalSearched : store.Use(e => e.List(module, kind, false, int.MaxValue).Count);
-        var (use, logStart) = Usage();
+        UsageLog.ProjectFolder = folder;   // the recall's log line says which project it served
+        var (use, logStart) = Usage(folder);
         var includeStale = o.Flags.Contains("--include-stale");
         var (hits, stale) = Learned(raw, use, logStart, includeStale, top, folded);
         var result = new Dictionary<string, object?> { ["notice"] = Notice, ["query"] = query, ["searched"] = searched };
@@ -479,7 +479,7 @@ static partial class MemoryCommand
         var shown = pool.OrderByDescending(r => r.Seq).Take(top).ToList();
         result["total"] = pool.Count;
         // From the usage log: how often recall returned the record and how the next commands went, and stale records.
-        var (use, logStart) = Usage();
+        var (use, logStart) = Usage(folder);
         object? Use(MemRecord r) => use.GetValueOrDefault(r.Seq) is { } u ? new { recalled = u.Recalled, helped = u.Helped, failed = u.Failed, neverHelped = u.Recalled >= 5 && u.Helped == 0 ? true : (bool?)null } : null;
         bool? IsStale(MemRecord r) => Evidence.Stale(r, use.GetValueOrDefault(r.Seq), logStart, Evidence.Now) ? true : null;
         result["records"] = shown.Select(r => o.Flags.Contains("--all")
