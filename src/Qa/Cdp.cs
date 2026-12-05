@@ -33,24 +33,34 @@ sealed class Cdp : IDisposable
         return cdp;
     }
 
-    public async Task<JsonElement> Send(string method, object? parameters = null, int timeoutMs = 15_000)
+    // Called on the reader thread for an event of an attached child target (an iframe of another site, see CdpEngine's frames):
+    // the child's session id, the method and the params. Event gets only the page's own events, as before.
+    public event Action<string, string, JsonElement>? SessionEvent;
+
+    public Task<JsonElement> Send(string method, object? parameters = null, int timeoutMs = 15_000) => SendTo(null, method, parameters, timeoutMs);
+
+    // A command to the page (session null) or to an attached child target by its session id (flat sessions on this one socket).
+    // quiet: work of oml's own in the background (setting up a frame that attached): neither Limit nor TimedOut apply, so it
+    // never cuts or stops the step that runs meanwhile.
+    public async Task<JsonElement> SendTo(string? session, string method, object? parameters = null, int timeoutMs = 15_000, bool quiet = false)
     {
         if (Closed is { } why) throw new CdpException($"{method}: the browser connection is closed ({why}).");
         var id = Interlocked.Increment(ref nextId);
         var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending[id] = reply;
         var message = new JsonObject { ["id"] = id, ["method"] = method };
-        if (parameters is not null) message["params"] = JsonSerializer.SerializeToNode(parameters);
+        if (session is not null) message["sessionId"] = session;
+        if (parameters is not null) message["params"] = parameters as JsonNode ?? JsonSerializer.SerializeToNode(parameters);
         var bytes = Encoding.UTF8.GetBytes(message.ToJsonString());
         await sendLock.WaitAsync();
         try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, stop.Token); }
         finally { sendLock.Release(); }
-        var wait = Limit > 0 ? Math.Min(timeoutMs, Limit) : timeoutMs;
+        var wait = Limit > 0 && !quiet ? Math.Min(timeoutMs, Limit) : timeoutMs;
         var done = await Task.WhenAny(reply.Task, Task.Delay(wait));
         pending.TryRemove(id, out _);
         if (done != reply.Task)
         {
-            TimedOut = true;
+            if (!quiet) TimedOut = true;
             throw new CdpTimeout($"{method}: no answer from the browser in {wait} ms.", wait);
         }
         return await reply.Task;
@@ -95,7 +105,11 @@ sealed class Cdp : IDisposable
             return;
         }
         if (root.TryGetProperty("method", out var method))
-            Event?.Invoke(method.GetString()!, root.TryGetProperty("params", out var p) ? p.Clone() : default);
+        {
+            var p = root.TryGetProperty("params", out var ps) ? ps.Clone() : default;
+            if (root.TryGetProperty("sessionId", out var s) && s.GetString() is { Length: > 0 } session) SessionEvent?.Invoke(session, method.GetString()!, p);
+            else Event?.Invoke(method.GetString()!, p);
+        }
     }
 
     void Fail(string why)
