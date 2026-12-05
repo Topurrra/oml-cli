@@ -3,8 +3,13 @@
 oml code's host runtime: policy engine, approvals, the hash-chained execution log and the parallel batch.
 
 - Source: `C:/Users/user/Desktop/ForOmlCli/codemode/src/OmlCodeMode` (the owner's C# code-mode gateway)
-- Commit: 0e9d9ab (item 44: MCP replies parsed with MaxDepth 1024, an unparseable reply fails its call; McpStdioConnector only, which oml does not use)
-- Copied: 2026-12-05, re-copied at 0e9d9ab the same day (sources and OmlCodeMode.csproj only: no bin, obj, tests, CLI or the repo's sandbox/sandbox_runner.py)
+- Commit: f7eb3bb (guest sandbox: isolation auto|appcontainer|job|off, readPaths, memory and CPU limits, PythonSetup,
+  GuestAccess grants, skills, PocketPy opt-in, command-tool parseJson/optional args/inputSchema). oml uses none of the
+  sandbox parts yet: its own executor (CodeHost/Gateway.cs) runs the 0.5.0 runner as before, so behaviour is unchanged.
+  Adopting the sandbox waits for the owner's decision (readPaths changes ACLs on project folders; setup-python downloads
+  python.org's embeddable Python).
+- Copied: 2026-12-06 (sources and OmlCodeMode.csproj only: no bin, obj, tests, CLI, pocketpy.dll or the repo's
+  sandbox/sandbox_runner.py)
 
 Never edit these files: update by a fresh copy of `src/OmlCodeMode` (`git archive <commit> src/OmlCodeMode`), then change
 the commit and date above. Build settings it takes from its own repository's Directory.Build.props (LangVersion,

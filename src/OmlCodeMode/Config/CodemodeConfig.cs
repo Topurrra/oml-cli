@@ -41,6 +41,11 @@ public sealed class CommandToolConfig
     /// <summary>Turn \r\n into \n in stdout/stderr.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NormalizeNewlines { get; set; }
+    /// <summary>Parse stdout as JSON: the result becomes {"exitCode":0,"result":&lt;value&gt;}; non-zero exit or invalid JSON raises ToolError with the stderr tail.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ParseJson { get; set; }
+    /// <summary>Optional JSON Schema of the call arguments; makes <c>stubs</c> print a typed signature for this tool.</summary>
+    public JsonElement? InputSchema { get; set; }
 }
 
 public sealed class ConnectorConfig
@@ -53,6 +58,13 @@ public sealed class ConnectorConfig
     public Dictionary<string, string>? Headers { get; set; }
 }
 
+/// <summary>
+/// Hook a host passes to <see cref="CodemodeConfig.BuildRuntime"/> to supply the optional fast guest tier for
+/// <c>sandbox.type = "pocketpy"</c>. It receives the configured isolated executor (warm pool or subprocess) and the
+/// sandbox timeout, and returns the executor to use. The core library never references the fast tier itself.
+/// </summary>
+public delegate ISandboxExecutor FastTierFactory(ISandboxExecutor fallback, int timeoutMs);
+
 public sealed class SandboxConfig
 {
     public string Type { get; set; } = "dsl";
@@ -60,7 +72,30 @@ public sealed class SandboxConfig
     public string[]? Arguments { get; set; }
     public string? WorkingDir { get; set; }
     public int PoolSize { get; set; } = 2;
+    /// <summary>For type "pocketpy": the isolated executor that takes every program the fast tier cannot: subprocess (default, spawned only when a program falls back) | warm_pool (starts its guests at once; for a long-running serve).</summary>
+    public string? Fallback { get; set; }
     public int TimeoutMs { get; set; } = 60_000;
+    /// <summary>Guest confinement for subprocess / warm_pool: auto (default) | appcontainer | job | off. See GuestIsolationLevel.</summary>
+    public string Isolation { get; set; } = GuestIsolationLevel.Auto;
+    /// <summary>Folder with python.exe (an unzipped Python embeddable package) the guest may read. Enables appcontainer. Relative to the config file.</summary>
+    public string? PythonHome { get; set; }
+    /// <summary>
+    /// Opt-in: folders the appcontainer guest may READ (read+execute, inherited by their children; never write). Relative to the config
+    /// file. Nothing outside this list and pythonHome is ever granted. Drive roots and the user-profile folder are refused.
+    /// Undo with: omlcodemode sandbox revoke.
+    /// </summary>
+    public string[]? ReadPaths { get; set; }
+    /// <summary>Guest process memory cap in MB under job/appcontainer (0 = no cap).</summary>
+    public int MemoryLimitMb { get; set; } = 512;
+    /// <summary>Guest CPU hard cap in percent of the machine under job/appcontainer (0 = no cap).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int CpuRatePercent { get; set; }
+}
+
+public sealed class SkillsConfig
+{
+    /// <summary>A skills folder searched after the home skills dir (read-only; the home dir wins on a name clash). Relative to the config file.</summary>
+    public string? SharedDir { get; set; }
 }
 
 public sealed class LimitsConfig
@@ -86,6 +121,15 @@ public sealed class CodemodeConfig
     public ConnectorConfig[] Connectors { get; set; } = [];
     public SandboxConfig Sandbox { get; set; } = new();
     public LimitsConfig Limits { get; set; } = new();
+    public SkillsConfig Skills { get; set; } = new();
+
+    /// <summary><c>skills.sharedDir</c> as a full path (relative paths resolve against the config folder), or null.</summary>
+    public string? ResolveSharedSkillsDir(string? configBaseDir)
+    {
+        var d = Skills.SharedDir;
+        if (string.IsNullOrWhiteSpace(d)) return null;
+        return Path.GetFullPath(configBaseDir is not null && !Path.IsPathRooted(d) ? Path.Combine(configBaseDir, d) : d);
+    }
 
     public static CodemodeConfig CreateDefault() => new()
     {
@@ -179,6 +223,9 @@ public sealed class CodemodeConfig
                                 throw CodemodeException.ConfigError($"Command tool in '{c.Namespace}' requires 'name' and 'executable'.");
                             if (t.TailLines < 0)
                                 throw CodemodeException.ConfigError($"Command tool '{c.Namespace}.{t.Name}': 'tailLines' must be >= 0 (got {t.TailLines}).");
+                            CommandConnector.CheckTemplates($"{c.Namespace}.{t.Name}", t.ArgTemplates);
+                            if (t.InputSchema is { } schema)
+                                CommandConnector.CheckInputSchema($"{c.Namespace}.{t.Name}", schema.GetRawText());
                             if (t.CountPatterns is not null)
                             {
                                 foreach (var (pname, pattern) in t.CountPatterns)
@@ -204,18 +251,100 @@ public sealed class CodemodeConfig
         }
 
         var sbKind = Sandbox.Type.ToLowerInvariant();
-        if (sbKind is not ("dsl" or "subprocess" or "warm_pool"))
+        if (sbKind is not ("dsl" or "subprocess" or "warm_pool" or "pocketpy"))
         {
             throw CodemodeException.ConfigError(
                 $"Unknown sandbox type '{Sandbox.Type}'.",
-                "Supported sandbox types: dsl, subprocess, warm_pool.");
+                "Supported sandbox types: dsl, subprocess, warm_pool, pocketpy.");
         }
 
-        if (sbKind is "subprocess" or "warm_pool" && string.IsNullOrWhiteSpace(Sandbox.Executable))
+        if (sbKind is "subprocess" or "warm_pool" or "pocketpy" && string.IsNullOrWhiteSpace(Sandbox.Executable))
         {
-            throw CodemodeException.ConfigError($"Sandbox type '{Sandbox.Type}' requires 'executable'.");
+            throw CodemodeException.ConfigError(
+                $"Sandbox type '{Sandbox.Type}' requires 'executable'.",
+                sbKind == "pocketpy" ? "pocketpy runs programs it cannot take on this isolated Python; set sandbox.executable (for example \"py\" with arguments [\"-3\", \"<path>/sandbox_runner.py\"])." : null);
+        }
+
+        if (Sandbox.Fallback is not null && (sbKind != "pocketpy" || Sandbox.Fallback.ToLowerInvariant() is not ("warm_pool" or "subprocess")))
+        {
+            throw CodemodeException.ConfigError(
+                $"Invalid sandbox.fallback '{Sandbox.Fallback}'.",
+                "sandbox.fallback applies only to type \"pocketpy\" and is subprocess (default) or warm_pool.");
+        }
+
+        if (!GuestIsolationLevel.IsValid(Sandbox.Isolation))
+        {
+            throw CodemodeException.ConfigError(
+                $"Unknown sandbox.isolation '{Sandbox.Isolation}'.",
+                "Use one of: auto, appcontainer, job, off.");
+        }
+
+        if (Sandbox.MemoryLimitMb is < 0 or (> 0 and < 32))
+        {
+            throw CodemodeException.ConfigError(
+                $"sandbox.memoryLimitMb must be 0 (no cap) or at least 32 (got {Sandbox.MemoryLimitMb}).",
+                "Python needs about 20 MB to start; 512 is the default.");
+        }
+
+        if (Sandbox.CpuRatePercent is < 0 or > 100)
+        {
+            throw CodemodeException.ConfigError(
+                $"sandbox.cpuRatePercent must be between 0 (no cap) and 100 (got {Sandbox.CpuRatePercent}).");
+        }
+
+        if (sbKind is "subprocess" or "warm_pool" or "pocketpy")
+        {
+            foreach (var rp in ResolveReadPaths(baseDir) ?? [])
+                GuestAccess.CheckReadPath(rp);
+        }
+
+        if (OperatingSystem.IsWindows() && sbKind is "subprocess" or "warm_pool" or "pocketpy" &&
+            Sandbox.Isolation.Equals(GuestIsolationLevel.AppContainer, StringComparison.OrdinalIgnoreCase))
+        {
+            var configured = ResolvePythonHome(baseDir);
+            if (PythonSetup.FindHome(configured) is null)
+            {
+                throw CodemodeException.ConfigError(
+                    configured is null
+                        ? "sandbox.isolation is \"appcontainer\" but no Python home was found (sandbox.pythonHome is not set)."
+                        : $"sandbox.pythonHome '{configured}' has no python.exe.",
+                    "Run `omlcodemode setup-python` once (it downloads the python.org embeddable package), or unzip the 'Windows embeddable package (64-bit)' " +
+                    "of Python 3.13 to a folder codemode owns and set sandbox.pythonHome to that folder.");
+            }
         }
     }
+
+    private string? ResolvePythonHome(string? baseDir)
+    {
+        if (string.IsNullOrWhiteSpace(Sandbox.PythonHome)) return null;
+        return Path.GetFullPath(baseDir is not null && !Path.IsPathRooted(Sandbox.PythonHome)
+            ? Path.Combine(baseDir, Sandbox.PythonHome)
+            : Sandbox.PythonHome);
+    }
+
+    /// <summary><c>sandbox.readPaths</c> as full paths (relative ones resolve against the config folder), or null.</summary>
+    public string[]? ResolveReadPaths(string? baseDir) =>
+        Sandbox.ReadPaths is { Length: > 0 } rp
+            ? rp.Select(p => string.IsNullOrWhiteSpace(p)
+                ? p
+                : Path.GetFullPath(baseDir is not null && !Path.IsPathRooted(p) ? Path.Combine(baseDir, p) : p)).ToArray()
+            : null;
+
+    /// <summary>Every folder the config may have granted to the container SID: readPaths and the possible Python homes (for status and revoke).</summary>
+    public (string Path, string Kind)[] GrantCandidates(string? baseDir)
+    {
+        var list = new List<(string, string)>();
+        foreach (var p in ResolveReadPaths(baseDir) ?? []) list.Add((p, "readPath"));
+        var configured = ResolvePythonHome(baseDir);
+        if (configured is not null) list.Add((configured, "pythonHome"));
+        list.Add((Path.Combine(AppContext.BaseDirectory, "python"), "pythonHome"));
+        list.Add((PythonSetup.DefaultDir(), "pythonHome"));
+        return list.DistinctBy(static x => x.Item1, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>Isolation options for the guest, as configured (pythonHome and readPaths resolved against the config folder).</summary>
+    public GuestIsolationOptions BuildIsolationOptions(string? configBaseDir = null) =>
+        new(Sandbox.Isolation, ResolvePythonHome(configBaseDir), Sandbox.MemoryLimitMb, Sandbox.CpuRatePercent, ResolveReadPaths(configBaseDir));
 
     public PolicyEngine BuildPolicy()
     {
@@ -246,24 +375,38 @@ public sealed class CodemodeConfig
     public CodeModeRuntime BuildRuntime(
         string dataDir,
         Func<string, string?>? envLookup = null,
-        string? configBaseDir = null)
+        string? configBaseDir = null,
+        FastTierFactory? fastTier = null)
     {
         Validate(configBaseDir);
         var policy = BuildPolicy();
 
         ISandboxExecutor sandbox = Sandbox.Type.ToLowerInvariant() switch
         {
+            "pocketpy" => fastTier is null
+                ? throw CodemodeException.ConfigError(
+                    "sandbox.type \"pocketpy\" is not available in this host.",
+                    "Use the omlcodemode CLI, or set sandbox.type to warm_pool or subprocess.")
+                : fastTier(
+                    string.Equals(Sandbox.Fallback, "warm_pool", StringComparison.OrdinalIgnoreCase)
+                        ? new WarmSandboxPool(
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir))
+                        : new SubprocessSandboxExecutor(
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir)),
+                    Sandbox.TimeoutMs),
             "subprocess" => new SubprocessSandboxExecutor(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
-                Sandbox.TimeoutMs),
+                Sandbox.TimeoutMs,
+                BuildIsolationOptions(configBaseDir)),
             "warm_pool" => new WarmSandboxPool(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
                 Sandbox.PoolSize,
-                Sandbox.TimeoutMs),
+                Sandbox.TimeoutMs,
+                BuildIsolationOptions(configBaseDir)),
             _ => new DeterministicDslExecutor(),
         };
 
@@ -287,7 +430,9 @@ public sealed class CodemodeConfig
                         t.PolicyHint,
                         t.TailLines,
                         t.CountPatterns,
-                        t.NormalizeNewlines));
+                        t.NormalizeNewlines,
+                        t.ParseJson,
+                        t.InputSchema?.GetRawText()));
                     builtConnectors.Add(new CommandConnector(c.Namespace, cmdSpecs));
                     break;
                 case "openapi":
@@ -313,7 +458,8 @@ public sealed class CodemodeConfig
         if (builtConnectors.Count == 0)
             builtConnectors.Add(new DemoConnector());
 
-        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets);
+        var skills = new OmlCodeMode.Skills.SkillStore(OmlCodeMode.Skills.SkillStore.DefaultDir(dataDir), ResolveSharedSkillsDir(configBaseDir));
+        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills);
     }
 
     private static PolicyAction ParseAction(string value, string field) => value.ToLowerInvariant() switch
@@ -333,6 +479,7 @@ public sealed class CodemodeConfig
 [JsonSerializable(typeof(CommandToolConfig))]
 [JsonSerializable(typeof(SandboxConfig))]
 [JsonSerializable(typeof(LimitsConfig))]
+[JsonSerializable(typeof(SkillsConfig))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class ConfigJsonContext : JsonSerializerContext;

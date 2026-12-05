@@ -10,6 +10,7 @@ using OmlCodeMode.Policy;
 using OmlCodeMode.Records;
 using OmlCodeMode.Sandbox;
 using OmlCodeMode.Security;
+using OmlCodeMode.Skills;
 
 namespace OmlCodeMode.Runtime;
 
@@ -23,6 +24,7 @@ public sealed class CodeModeRuntime
     private readonly ISandboxExecutor _sandbox;
     private readonly IGatewayRedactor _redactor;
     private readonly string[] _knownSecrets;
+    private readonly SkillStore _skills;
     private readonly Dictionary<string, IConnector> _connectors = new(StringComparer.Ordinal);
 
     public CodeModeRuntime(
@@ -32,10 +34,12 @@ public sealed class CodeModeRuntime
         Func<string, string?>? envLookup = null,
         IEnumerable<IConnector>? connectors = null,
         IGatewayRedactor? redactor = null,
-        IEnumerable<string>? knownSecrets = null)
+        IEnumerable<string>? knownSecrets = null,
+        SkillStore? skills = null)
     {
         _ = envLookup;
         _dataDir = Path.GetFullPath(dataDir);
+        _skills = skills ?? new SkillStore(SkillStore.DefaultDir(_dataDir));
         _policy = policy ?? PolicyEngine.CreateDemoDefault();
         _sandbox = sandbox ?? new DeterministicDslExecutor();
         _redactor = redactor ?? GatewaySecretFirewall.Default;
@@ -341,6 +345,25 @@ public sealed class CodeModeRuntime
         return all.Take(Math.Clamp(limit, 1, 200)).ToList();
     }
 
+    /// <summary>Every tool, optionally of one namespace, with no result cap (SearchTools caps at 200).</summary>
+    public IReadOnlyList<ToolDescriptor> ListAllTools(string? ns = null)
+    {
+        if (string.IsNullOrWhiteSpace(ns))
+        {
+            return _connectors.Values.SelectMany(static c => c.ListTools()).ToList();
+        }
+
+        if (!_connectors.TryGetValue(ns, out var conn))
+        {
+            throw CodemodeException.NotFound($"Unknown namespace '{ns}'.");
+        }
+
+        return conn.ListTools().ToList();
+    }
+
+    /// <summary>Typed Python stubs for every tool (or one namespace): paste into an agent prompt.</summary>
+    public string GenerateStubs(string? ns = null) => StubGenerator.GenerateText(ListAllTools(ns));
+
     public ToolDescriptor DescribeTool(string target)
     {
         var dot = target.IndexOf('.');
@@ -605,7 +628,8 @@ public sealed class CodeModeRuntime
                     Logs: cutLogs,
                     LogsDroppedChars: droppedLogs,
                     StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                    Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                    // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
+                    Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
                     Warnings: errWarnings.Length > 0 ? errWarnings : null,
                     ExitCode: ExitCodes.Failed);
             }
@@ -630,7 +654,8 @@ public sealed class CodeModeRuntime
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
                 Logs: cutLogs,
                 LogsDroppedChars: droppedLogs,
-                Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
+                Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
                 Warnings: okWarnings.Length > 0 ? okWarnings : null,
                 ExitCode: ExitCodes.Ok);
         }
@@ -991,6 +1016,12 @@ public sealed class CodeModeRuntime
             var seq = _nextSeq++;
             var canonArgs = NormalizeJson(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
 
+            // Skill list/load are read-only host interactions with their own Seq and log entry (not policy-gated tools).
+            if (toolPath is SkillTools.ListPath or SkillTools.LoadPath)
+            {
+                return HandleSkillTool(seq, toolPath, canonArgs);
+            }
+
             // Replay recorded call deterministically if already present in this execution
             if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
             {
@@ -1161,6 +1192,127 @@ public sealed class CodeModeRuntime
             });
 
             return safeResult;
+        }
+
+        private string HandleSkillTool(int seq, string toolPath, string canonArgs)
+        {
+            var isLoad = toolPath == SkillTools.LoadPath;
+            string name = "";
+            if (isLoad)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(canonArgs);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
+                    {
+                        name = n.GetString() ?? "";
+                    }
+                }
+                catch (JsonException)
+                {
+                    // name stays empty and is rejected below
+                }
+            }
+
+            if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
+            {
+                if (!string.Equals(recorded.Tool, toolPath, StringComparison.Ordinal) ||
+                    !string.Equals(recorded.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
+                {
+                    throw CodemodeException.ReplayDivergence(
+                        $"Program diverged at seq {seq}: recorded {recorded.Tool}({recorded.ArgsJson}), got {toolPath}({canonArgs}).");
+                }
+
+                Replayed++;
+                if (recorded.Kind is "call_denied" or "call_failed")
+                {
+                    var kind = recorded.ErrorType ?? "ToolError";
+                    throw new ToolFailureException(kind, ToolFailureException.StripKindPrefix(kind, recorded.ErrorMessage ?? "Failed during original run."));
+                }
+
+                var recordedResult = recorded.ResultJson ?? "null";
+                if (!isLoad)
+                {
+                    ToolResultBytes += recordedResult.Length;
+                    return recordedResult;
+                }
+
+                // The log keeps only the hash; read the skill now and fail if it is not the one the run used.
+                var want = JsonSerializer.Deserialize(recordedResult, CoreJsonContext.Default.SkillRef);
+                SkillLoad now;
+                try
+                {
+                    now = _rt._skills.Load(name);
+                }
+                catch (CodemodeException ex)
+                {
+                    throw CodemodeException.ReplayDivergence(
+                        $"Skill '{name}' used by the run can no longer be loaded: {ex.Message}",
+                        "Restore the skill (omlcodemode skills add) or re-run the program.");
+                }
+
+                if (want is null || !string.Equals(want.Sha256, now.Sha256, StringComparison.Ordinal))
+                {
+                    throw CodemodeException.ReplayDivergence(
+                        $"Skill '{name}' changed since the run (recorded sha256 {want?.Sha256 ?? "?"}, now {now.Sha256}).",
+                        "Restore the original skill file, or re-run the program to record a new execution.");
+                }
+
+                var replayed = JsonSerializer.Serialize(now, CoreJsonContext.Default.SkillLoad);
+                ToolResultBytes += replayed.Length;
+                return replayed;
+            }
+
+            if (!_liveAllowed)
+            {
+                throw CodemodeException.ReplayDivergence($"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
+            }
+
+            ToolCalls++;
+            string logged;
+            string returned;
+            try
+            {
+                if (isLoad)
+                {
+                    var load = _rt._skills.Load(name);
+                    logged = JsonSerializer.Serialize(new SkillRef(load.Name, load.Sha256), CoreJsonContext.Default.SkillRef);
+                    returned = JsonSerializer.Serialize(load, CoreJsonContext.Default.SkillLoad);
+                }
+                else
+                {
+                    logged = returned = JsonSerializer.Serialize(_rt._skills.List(), CoreJsonContext.Default.SkillInfoArray);
+                }
+            }
+            catch (CodemodeException ex)
+            {
+                var type = ex.Type == "NotFound" ? "SkillNotFound" : "BadSkillName";
+                var message = string.IsNullOrEmpty(ex.Hint) ? ex.Message : $"{ex.Message} {ex.Hint}";
+                _log?.Append(new LogEntry
+                {
+                    Kind = "call_failed",
+                    Seq = seq,
+                    Tool = toolPath,
+                    ArgsJson = canonArgs,
+                    ErrorType = type,
+                    ErrorMessage = message,
+                    Rule = "skills",
+                });
+                throw new ToolFailureException(type, message);
+            }
+
+            ToolResultBytes += returned.Length;
+            _log?.Append(new LogEntry
+            {
+                Kind = "call",
+                Seq = seq,
+                Tool = toolPath,
+                ArgsJson = canonArgs,
+                ResultJson = logged,
+                Rule = "skills",
+            });
+            return returned;
         }
 
         public async Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)

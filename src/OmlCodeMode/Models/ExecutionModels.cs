@@ -22,7 +22,8 @@ public sealed record ToolDescriptor(
     string Description,
     string Signature,
     string PolicyHint,
-    Dictionary<string, string>? Parameters = null)
+    Dictionary<string, string>? Parameters = null,
+    string? InputSchemaJson = null)
 {
     public string Path => $"{Namespace}.{Name}";
 }
@@ -46,7 +47,8 @@ public sealed record ExecutionStats(
     int Replayed,
     int Reused,
     long ToolResultBytes,
-    double DurationMs);
+    double DurationMs,
+    string? Isolation = null);
 
 public sealed record ExecutionError(
     string Type,

@@ -18,11 +18,18 @@ public sealed record CommandToolSpec(
     string PolicyHint = "ask",
     int TailLines = 0,
     IReadOnlyDictionary<string, string>? CountPatterns = null,
-    bool NormalizeNewlines = false);
+    bool NormalizeNewlines = false,
+    bool ParseJson = false,
+    string? InputSchemaJson = null);
 
 /// <summary>
 /// Safe command-line tool connector using ProcessStartInfo.ArgumentList exclusively (never shell strings).
 /// Enforces per-command timeouts and entire-process-tree cleanup.
+/// Placeholders in argTemplates: <c>{name}</c> (required; a missing argument is BadArguments), <c>{?name}</c> (optional: when the
+/// argument is missing or null the WHOLE template entry is dropped, so <c>"--out={?out}"</c> vanishes cleanly) and
+/// <c>{@json}</c> (the whole call-args object as one compact JSON string).
+/// Per tool <c>parseJson</c>: the result is <c>{"exitCode":0,"result":&lt;stdout parsed as JSON&gt;}</c>; a non-zero exit or output that
+/// is not JSON raises a ToolError carrying the stderr tail. <c>inputSchema</c> is carried into the descriptor for typed stubs.</summary>
 /// Optional output shaping per tool: tailLines (never silent: totals and omitted counts are reported),
 /// countPatterns (distinct matching lines over the full output) and normalizeNewlines.
 /// Guests may override per call with the reserved arguments <c>_tail</c> (int) and <c>_counts</c> (bool)
@@ -36,8 +43,43 @@ public sealed partial class CommandConnector : IConnector
 
     private readonly Dictionary<string, Compiled> _specs = new(StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]*)\}")]
+    [GeneratedRegex(@"\{([?@]?)([A-Za-z_][A-Za-z0-9_]*)\}")]
     private static partial Regex PlaceholderRegex();
+
+    /// <summary>Config check for argTemplates: only <c>{@json}</c> exists with the @ prefix.</summary>
+    public static void CheckTemplates(string tool, IEnumerable<string> templates)
+    {
+        foreach (var t in templates)
+        {
+            foreach (Match m in PlaceholderRegex().Matches(t))
+            {
+                if (m.Groups[1].Value == "@" && m.Groups[2].Value != "json")
+                {
+                    throw CodemodeException.ConfigError(
+                        $"Command tool '{tool}': unknown placeholder '{m.Value}' in argTemplates.",
+                        "Use {name}, {?name} (optional) or {@json} (all arguments as JSON).");
+                }
+            }
+        }
+    }
+
+    /// <summary>Config check for inputSchema: it must be a JSON object (a JSON Schema).</summary>
+    public static void CheckInputSchema(string tool, string? schemaJson)
+    {
+        if (string.IsNullOrWhiteSpace(schemaJson)) return;
+        try
+        {
+            using var d = JsonDocument.Parse(schemaJson);
+            if (d.RootElement.ValueKind == JsonValueKind.Object) return;
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw CodemodeException.ConfigError(
+            $"Command tool '{tool}': 'inputSchema' must be a JSON Schema object.",
+            "Example: \"inputSchema\": {\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}");
+    }
 
     public string Namespace { get; }
 
@@ -48,6 +90,9 @@ public sealed partial class CommandConnector : IConnector
         {
             if (s.TailLines < 0)
                 throw CodemodeException.ConfigError($"Command tool '{ns}.{s.Name}': 'tailLines' must be >= 0 (got {s.TailLines}).");
+
+            CheckTemplates($"{ns}.{s.Name}", s.ArgTemplates);
+            CheckInputSchema($"{ns}.{s.Name}", s.InputSchemaJson);
 
             var counts = new List<(string, Regex)>();
             if (s.CountPatterns is not null)
@@ -62,7 +107,8 @@ public sealed partial class CommandConnector : IConnector
             {
                 foreach (Match m in PlaceholderRegex().Matches(t))
                 {
-                    var key = m.Groups[1].Value;
+                    if (m.Groups[1].Value == "@") continue;
+                    var key = m.Groups[2].Value;
                     if (key == "_tail") tailReserved = true;
                     else if (key == "_counts") countsReserved = true;
                 }
@@ -127,6 +173,50 @@ public sealed partial class CommandConnector : IConnector
         return seen.Count;
     }
 
+    private string ParsedJsonResult(string toolName, int exitCode, string stdout, string stderr)
+    {
+        static string ErrTail(string text)
+        {
+            var (t, _, _) = Tail(text.Replace("\r\n", "\n").Trim(), 10);
+            return t.Length > 1000 ? "..." + t[^1000..] : t;
+        }
+
+        if (exitCode != 0)
+        {
+            throw new ToolFailureException(
+                "CommandFailed",
+                $"'{Namespace}.{toolName}' exited with code {exitCode}. stderr: {ErrTail(stderr)}");
+        }
+
+        JsonDocument parsed;
+        try
+        {
+            parsed = JsonDocument.Parse(stdout.Trim());
+        }
+        catch (JsonException ex)
+        {
+            throw new ToolFailureException(
+                "InvalidJson",
+                $"'{Namespace}.{toolName}' printed output that is not JSON ({ex.Message}). stderr: {ErrTail(stderr)}",
+                "Make the command print one JSON value on stdout, or remove parseJson from this tool.");
+        }
+
+        using (parsed)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteNumber("exitCode", exitCode);
+                w.WritePropertyName("result");
+                parsed.RootElement.WriteTo(w);
+                w.WriteEndObject();
+            }
+
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+    }
+
     public IReadOnlyList<ToolDescriptor> ListTools() =>
         _specs.Values.Select(Describe).ToArray();
 
@@ -135,21 +225,25 @@ public sealed partial class CommandConnector : IConnector
         var s = c.Spec;
         var opt = new List<string>();
         var note = new List<string>();
-        if (!c.TailReserved)
+        if (s.ParseJson)
+        {
+            note.Add("result.result is the stdout parsed as JSON, result.exitCode the exit code; a non-zero exit or non-JSON output raises ToolError");
+        }
+        else if (!c.TailReserved)
         {
             opt.Add("_tail?: int");
             note.Add(s.TailLines > 0
                 ? $"_tail=N keeps last N lines (default {s.TailLines}, 0=all); tailed result adds stdoutLines/stdoutOmitted"
                 : "_tail=N keeps last N lines (default all); tailed result adds stdoutLines/stdoutOmitted");
         }
-        if (!c.CountsReserved && c.Counts.Length > 0)
+        if (!s.ParseJson && !c.CountsReserved && c.Counts.Length > 0)
         {
             opt.Add("_counts?: bool");
             note.Add($"result has counts{{{string.Join(",", c.Counts.Select(x => x.Name))}}} (_counts=false omits)");
         }
         var sig = opt.Count == 0 ? $"{Namespace}.{s.Name}(...)" : $"{Namespace}.{s.Name}({string.Join(", ", opt)})";
         var desc = note.Count == 0 ? s.Description : $"{s.Description} [{string.Join("; ", note)}]";
-        return new ToolDescriptor(Namespace, s.Name, desc, sig, s.PolicyHint);
+        return new ToolDescriptor(Namespace, s.Name, desc, sig, s.PolicyHint, InputSchemaJson: s.InputSchemaJson);
     }
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
@@ -178,19 +272,44 @@ public sealed partial class CommandConnector : IConnector
             psi.WorkingDirectory = spec.WorkingDir;
         }
 
+        string? argsCompact = null;
         foreach (var tmpl in spec.ArgTemplates)
         {
+            var drop = false;
             var resolved = PlaceholderRegex().Replace(tmpl, m =>
             {
-                var key = m.Groups[1].Value;
+                var mark = m.Groups[1].Value;
+                var key = m.Groups[2].Value;
+                if (mark == "@")
+                {
+                    if (argsCompact is null)
+                    {
+                        using var cms = new MemoryStream();
+                        using (var cw = new Utf8JsonWriter(cms)) root.WriteTo(cw);
+                        argsCompact = Encoding.UTF8.GetString(cms.ToArray());
+                    }
+                    return argsCompact;
+                }
+
                 if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key, out var val))
                 {
+                    if (mark == "?" && val.ValueKind == JsonValueKind.Null)
+                    {
+                        drop = true;
+                        return "";
+                    }
                     return val.ValueKind == JsonValueKind.Null ? "" : val.ToString();
+                }
+
+                if (mark == "?")
+                {
+                    drop = true;
+                    return "";
                 }
 
                 throw new ToolFailureException("BadArguments", $"Missing required argument '{key}' for '{Namespace}.{toolName}'.");
             });
-            psi.ArgumentList.Add(resolved);
+            if (!drop) psi.ArgumentList.Add(resolved);
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -230,6 +349,9 @@ public sealed partial class CommandConnector : IConnector
                 stdout = stdout.Replace("\r\n", "\n");
                 stderr = stderr.Replace("\r\n", "\n");
             }
+
+            if (spec.ParseJson)
+                return ParsedJsonResult(toolName, proc.ExitCode, stdout, stderr);
 
             // Per-call overrides (reserved names; an argTemplate placeholder of the same name wins).
             var tail = spec.TailLines;

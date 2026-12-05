@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using OmlCodeMode.Errors;
@@ -11,87 +10,53 @@ namespace OmlCodeMode.Sandbox;
 /// (implemented by sandbox/sandbox_runner.py: op = run | call | call_batch | search | describe | log | done).
 /// Note: Distinct from codemode-runtime 0.5.0's bootstrap init/ready/step/state protocol.
 /// Kills child process tree immediately on timeout, cancellation, or policy pause.
+/// Guests start through <see cref="GuestLauncher"/>: confined by a Job Object and an AppContainer or low-integrity token on Windows
+/// when isolation options are given (codemode.json: sandbox.isolation, default auto).
 /// </summary>
 public sealed class SubprocessSandboxExecutor : ISandboxExecutor
 {
-    private readonly string _executable;
-    private readonly string[] _arguments;
-    private readonly string? _workingDir;
+    private readonly GuestLauncher _launcher;
     private readonly int _timeoutMs;
 
+    /// <param name="isolation">Guest confinement; <c>null</c> keeps the pre-C1 plain child process (codemode.json defaults to auto).</param>
     public SubprocessSandboxExecutor(
         string executable,
         string[]? arguments = null,
         string? workingDir = null,
-        int timeoutMs = 30_000)
+        int timeoutMs = 30_000,
+        GuestIsolationOptions? isolation = null)
     {
-        _executable = executable;
-        _arguments = arguments ?? [];
-        _workingDir = workingDir;
+        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation);
         _timeoutMs = Math.Max(200, timeoutMs);
     }
 
+    /// <summary>The isolation level guests run at (off, job, appcontainer).</summary>
+    public string IsolationLevel => _launcher.Level;
+
     public async Task<SandboxRunResult> ExecuteAsync(string code, IHostGateway gateway, CancellationToken ct = default)
     {
-        var psi = new ProcessStartInfo(_executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = new UTF8Encoding(false),
-        };
-
-        foreach (var a in _arguments) psi.ArgumentList.Add(a);
-        if (!string.IsNullOrWhiteSpace(_workingDir)) psi.WorkingDirectory = _workingDir;
-
-        Process proc;
+        IGuestProcess guest;
         try
         {
-            proc = Process.Start(psi)
-                   ?? throw CodemodeException.UsageError($"ExecutorStartFailed: Could not start '{_executable}'.");
+            guest = _launcher.Start();
         }
-        catch (Exception ex) when (ex is not CodemodeException)
+        catch (Exception ex)
         {
-            return new SandboxRunResult(false, null, "", new ExecutionError("ExecutorStartFailed", ex.Message));
+            return new SandboxRunResult(false, null, "", StartError(ex));
         }
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(_timeoutMs);
-
-        using (proc)
+        using (guest)
         {
-            try
-            {
-                await proc.StandardInput.WriteLineAsync(BuildRunFrame(code).AsMemory(), timeoutCts.Token);
-                await proc.StandardInput.FlushAsync(timeoutCts.Token);
-
-                return await RunProtocolLoopAsync(proc.StandardOutput, proc.StandardInput, gateway, timeoutCts.Token);
-            }
-            catch (PauseExecutionException)
-            {
-                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                throw;
-            }
-            catch (CodemodeException)
-            {
-                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                throw;
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                return new SandboxRunResult(false, null, "", new ExecutionError("Timeout", $"Program exceeded {_timeoutMs} ms limit."));
-            }
-            catch (Exception ex)
-            {
-                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                return new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", ex.Message));
-            }
+            return await GuestSession.RunAsync(guest, code, gateway, _timeoutMs, ct);
         }
     }
+
+    internal static ExecutionError StartError(Exception ex) => ex switch
+    {
+        CodemodeException ce when ce.Type == "ConfigError" => new ExecutionError("SandboxIsolationUnavailable", ce.Message, ce.Hint),
+        CodemodeException ce => new ExecutionError("ExecutorStartFailed", ce.Message, ce.Hint),
+        _ => new ExecutionError("ExecutorStartFailed", ex.Message, "Check sandbox.executable and sandbox.arguments in codemode.json."),
+    };
 
     public static async Task<SandboxRunResult> RunProtocolLoopAsync(
         TextReader childOut,
@@ -349,6 +314,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteString("signature", t.Signature);
             w.WriteString("description", t.Description);
             w.WriteString("policy", t.PolicyHint);
+            OmlCodeMode.Runtime.ToolCatalog.WriteDescribeExtras(w, t);
             w.WriteEndObject();
             w.WriteEndObject();
         }

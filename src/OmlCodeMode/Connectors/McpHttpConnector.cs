@@ -107,7 +107,8 @@ public sealed class McpHttpConnector : IConnector, IDisposable
                 var name = t.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
                 if (name.Length == 0) continue;
                 var desc = t.TryGetProperty("description", out var dp) ? dp.GetString() ?? "" : "";
-                list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask"));
+                list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask", null,
+                    t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null));
             }
 
             _tools = list.ToArray();

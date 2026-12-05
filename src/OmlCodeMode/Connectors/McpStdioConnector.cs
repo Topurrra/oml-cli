@@ -533,11 +533,12 @@ public sealed class McpStdioConnector : IConnector, IDisposable
                     var name = t.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
                     if (name.Length == 0) continue;
                     var desc = t.TryGetProperty("description", out var dp) ? dp.GetString() ?? "" : "";
-                    list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask"));
+                    var inSchema = t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null;
+                    list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask", null, inSchema));
                     infos.Add(new McpToolInfo(
                         name,
                         desc,
-                        t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null,
+                        inSchema,
                         t.TryGetProperty("outputSchema", out var outs) && outs.ValueKind == JsonValueKind.Object ? outs.GetRawText() : null));
                 }
             }

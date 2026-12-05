@@ -21,7 +21,8 @@ public sealed record SandboxRunResult(
     bool Completed,
     string? ResultJson,
     string Logs,
-    ExecutionError? Error = null);
+    ExecutionError? Error = null,
+    string? Isolation = null);
 
 public interface ISandboxExecutor
 {

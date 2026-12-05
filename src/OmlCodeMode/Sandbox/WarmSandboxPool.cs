@@ -1,7 +1,4 @@
-using System.Diagnostics;
-using System.Text;
 using System.Threading.Channels;
-using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 
 namespace OmlCodeMode.Sandbox;
@@ -9,31 +6,30 @@ namespace OmlCodeMode.Sandbox;
 /// <summary>
 /// Pre-warmed single-use child process pool for out-of-process NDJSON sandboxes.
 /// Processes never execute more than one program (guaranteeing isolation), while hiding spawn latency.
+/// Guests start through the same <see cref="GuestLauncher"/> as <see cref="SubprocessSandboxExecutor"/>, so they get the same isolation.
 /// </summary>
 public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDisposable
 {
-    private readonly string _executable;
-    private readonly string[] _arguments;
-    private readonly string? _workingDir;
+    private readonly GuestLauncher _launcher;
     private readonly int _poolSize;
     private readonly int _timeoutMs;
-    private readonly Channel<Process> _pool;
+    private readonly Channel<IGuestProcess> _pool;
     private readonly CancellationTokenSource _disposeCts = new();
     private int _disposed;
 
+    /// <param name="isolation">Guest confinement; <c>null</c> keeps the pre-C1 plain child process (codemode.json defaults to auto).</param>
     public WarmSandboxPool(
         string executable,
         string[]? arguments = null,
         string? workingDir = null,
         int poolSize = 2,
-        int timeoutMs = 30_000)
+        int timeoutMs = 30_000,
+        GuestIsolationOptions? isolation = null)
     {
-        _executable = executable;
-        _arguments = arguments ?? [];
-        _workingDir = workingDir;
+        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation);
         _poolSize = Math.Clamp(poolSize, 1, 16);
         _timeoutMs = Math.Max(200, timeoutMs);
-        _pool = Channel.CreateBounded<Process>(new BoundedChannelOptions(_poolSize)
+        _pool = Channel.CreateBounded<IGuestProcess>(new BoundedChannelOptions(_poolSize)
         {
             SingleReader = false,
             SingleWriter = false,
@@ -41,6 +37,9 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
 
         WarmUp();
     }
+
+    /// <summary>The isolation level guests run at (off, job, appcontainer).</summary>
+    public string IsolationLevel => _launcher.Level;
 
     public void WarmUp()
     {
@@ -57,69 +56,41 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
-        Process? proc = null;
+        IGuestProcess? guest = null;
         while (_pool.Reader.TryRead(out var candidate))
         {
-            try
+            if (!candidate.Exited.IsCompleted)
             {
-                if (!candidate.HasExited)
-                {
-                    proc = candidate;
-                    break;
-                }
-                candidate.Dispose();
+                guest = candidate;
+                break;
             }
-            catch
-            {
-                try { candidate.Dispose(); } catch { /* ignore */ }
-            }
+
+            KillAndDispose(candidate);
         }
 
         // Trigger async replenishment so the next run stays warm
         if (Volatile.Read(ref _disposed) == 0)
             _ = Task.Run(TryEnqueueFreshProcessAsync, _disposeCts.Token);
 
-        if (proc is null)
+        if (guest is null)
         {
             try
             {
-                proc = StartProcess();
+                guest = _launcher.Start();
             }
             catch (Exception ex)
             {
-                return new SandboxRunResult(false, null, "", new ExecutionError("ExecutorStartFailed", ex.Message));
+                return new SandboxRunResult(false, null, "", SubprocessSandboxExecutor.StartError(ex));
             }
         }
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
-        timeoutCts.CancelAfter(_timeoutMs);
-
         try
         {
-            await proc.StandardInput.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code).AsMemory(), timeoutCts.Token);
-            await proc.StandardInput.FlushAsync(timeoutCts.Token);
-
-            return await SubprocessSandboxExecutor.RunProtocolLoopAsync(proc.StandardOutput, proc.StandardInput, gateway, timeoutCts.Token);
-        }
-        catch (PauseExecutionException)
-        {
-            throw;
-        }
-        catch (CodemodeException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !_disposeCts.IsCancellationRequested)
-        {
-            return new SandboxRunResult(false, null, "", new ExecutionError("Timeout", $"Program exceeded {_timeoutMs} ms limit."));
-        }
-        catch (Exception ex)
-        {
-            return new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", ex.Message));
+            return await GuestSession.RunAsync(guest, code, gateway, _timeoutMs, ct, _disposeCts.Token);
         }
         finally
         {
-            KillAndDispose(proc);
+            KillAndDispose(guest);
         }
     }
 
@@ -130,10 +101,10 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
 
         try
         {
-            var proc = StartProcess();
-            if (Volatile.Read(ref _disposed) != 0 || !_pool.Writer.TryWrite(proc))
+            var guest = _launcher.Start();
+            if (Volatile.Read(ref _disposed) != 0 || !_pool.Writer.TryWrite(guest))
             {
-                KillAndDispose(proc);
+                KillAndDispose(guest);
             }
         }
         catch
@@ -144,41 +115,9 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
         return Task.CompletedTask;
     }
 
-    private Process StartProcess()
+    private static void KillAndDispose(IGuestProcess guest)
     {
-        var psi = new ProcessStartInfo(_executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = new UTF8Encoding(false),
-        };
-
-        foreach (var a in _arguments) psi.ArgumentList.Add(a);
-        if (!string.IsNullOrWhiteSpace(_workingDir)) psi.WorkingDirectory = _workingDir;
-
-        return Process.Start(psi)
-               ?? throw CodemodeException.UsageError($"ExecutorStartFailed: Could not start '{_executable}'.");
-    }
-
-    private static void KillAndDispose(Process proc)
-    {
-        try
-        {
-            if (!proc.HasExited)
-                proc.Kill(entireProcessTree: true);
-        }
-        catch
-        {
-            // Ignore already exited
-        }
-        finally
-        {
-            try { proc.Dispose(); } catch { /* ignore */ }
-        }
+        try { guest.Dispose(); } catch { /* ignore */ }
     }
 
     public void Dispose()
@@ -188,9 +127,9 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
 
         _disposeCts.Cancel();
         _pool.Writer.TryComplete();
-        while (_pool.Reader.TryRead(out var proc))
+        while (_pool.Reader.TryRead(out var guest))
         {
-            KillAndDispose(proc);
+            KillAndDispose(guest);
         }
         _disposeCts.Dispose();
     }

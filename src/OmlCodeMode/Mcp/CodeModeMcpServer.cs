@@ -6,7 +6,7 @@ using OmlCodeMode.Runtime;
 namespace OmlCodeMode.Mcp;
 
 /// <summary>
-/// Single-tool MCP stdio server exposing ONLY 'execute(code)'.
+/// Two-tool MCP stdio server: 'execute(code)' and the read-only 'search_tools(query, namespace, limit, detail)'.
 /// Approving paused executions is strictly prohibited over MCP and requires a human at a terminal.
 /// </summary>
 public static class CodeModeMcpServer
@@ -114,12 +114,94 @@ public static class CodeModeMcpServer
             w.WriteEndObject();
             w.WriteEndObject();
 
+            w.WriteStartObject();
+            w.WriteString("name", "search_tools");
+            w.WriteString("description", "Find tools without loading every schema: detail 'names' lists paths, 'summary' adds typed signature and one line, 'full' adds the JSON Schema and Python stub.");
+            w.WriteStartObject("inputSchema");
+            w.WriteString("type", "object");
+            w.WriteStartObject("properties");
+            w.WriteStartObject("query");
+            w.WriteString("type", "string");
+            w.WriteString("description", "Words that must all appear in the tool path or description. Empty lists all.");
+            w.WriteEndObject();
+            w.WriteStartObject("namespace");
+            w.WriteString("type", "string");
+            w.WriteString("description", "Limit to one namespace.");
+            w.WriteEndObject();
+            w.WriteStartObject("limit");
+            w.WriteString("type", "integer");
+            w.WriteString("description", "Maximum results (1-200, default 20).");
+            w.WriteEndObject();
+            w.WriteStartObject("detail");
+            w.WriteString("type", "string");
+            w.WriteStartArray("enum");
+            w.WriteStringValue("names");
+            w.WriteStringValue("summary");
+            w.WriteStringValue("full");
+            w.WriteEndArray();
+            w.WriteString("description", "How much of each tool to return (default summary).");
+            w.WriteEndObject();
+            w.WriteEndObject();
+            w.WriteEndObject();
+            w.WriteEndObject();
+
             w.WriteEndArray();
             w.WriteEndObject();
             w.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static string BuildTextResult(JsonElement idElem, string text, bool isError)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("jsonrpc", "2.0");
+            w.WritePropertyName("id");
+            idElem.WriteTo(w);
+            w.WriteStartObject("result");
+            w.WriteBoolean("isError", isError);
+            w.WriteStartArray("content");
+            w.WriteStartObject();
+            w.WriteString("type", "text");
+            w.WriteString("text", text);
+            w.WriteEndObject();
+            w.WriteEndArray();
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static string HandleSearchTools(JsonElement idElem, JsonElement prms, CodeModeRuntime runtime)
+    {
+        var args = prms.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
+        string? Str(string name) =>
+            args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        var query = Str("query");
+        var ns = Str("namespace");
+        var limit = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("limit", out var lp) && lp.ValueKind == JsonValueKind.Number && lp.TryGetInt32(out var l) ? l : 20;
+        var detailText = Str("detail");
+        var detail = ToolDetail.Summary;
+        if (detailText is not null && !ToolCatalog.TryParseDetail(detailText, out detail))
+        {
+            return BuildTextResult(idElem, $"detail must be 'names', 'summary' or 'full', not '{detailText}'.", true);
+        }
+
+        try
+        {
+            var tools = runtime.SearchTools(query, ns, limit);
+            return BuildTextResult(idElem, ToolCatalog.RenderJson(tools, detail), false);
+        }
+        catch (Errors.CodemodeException ex)
+        {
+            return BuildTextResult(idElem, ex.Message, true);
+        }
     }
 
     private static async Task<string> HandleToolCallAsync(
@@ -135,9 +217,14 @@ public static class CodeModeMcpServer
         }
 
         var toolName = nameProp.GetString() ?? "";
+        if (string.Equals(toolName, "search_tools", StringComparison.Ordinal))
+        {
+            return HandleSearchTools(idElem, prms, runtime);
+        }
+
         if (!string.Equals(toolName, "execute", StringComparison.Ordinal))
         {
-            return BuildRpcError(idElem, -32602, $"Unknown MCP tool '{toolName}'. Only 'execute' is exposed.");
+            return BuildRpcError(idElem, -32602, $"Unknown MCP tool '{toolName}'. Only 'execute' and 'search_tools' are exposed.");
         }
 
         if (!prms.TryGetProperty("arguments", out var args) ||
@@ -224,6 +311,13 @@ public static class CodeModeMcpServer
             }
 
             if (!string.IsNullOrEmpty(o.Hint)) w.WriteString("hint", o.Hint);
+            if (o.Stats?.Isolation is { } isolation)
+            {
+                w.WriteStartObject("stats");
+                w.WriteString("isolation", isolation);
+                w.WriteEndObject();
+            }
+
             w.WriteEndObject();
         }
 

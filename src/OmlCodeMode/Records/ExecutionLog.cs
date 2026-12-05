@@ -44,6 +44,10 @@ public sealed class LogEntry
 [JsonSerializable(typeof(LogEntry))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(OmlCodeMode.Skills.SkillInfo[]))]
+[JsonSerializable(typeof(OmlCodeMode.Skills.SkillLoad))]
+[JsonSerializable(typeof(OmlCodeMode.Skills.SkillRef))]
+[JsonSerializable(typeof(OmlCodeMode.Skills.SkillDetail))]
 internal partial class CoreJsonContext : JsonSerializerContext;
 
 /// <summary>
