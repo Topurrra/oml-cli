@@ -105,6 +105,11 @@ try {
         Invoke-SelfTestIn $folder
     }
     Invoke-SelfTestIn $Tmp   # a folder with no project
+    # The self-test ignores the global oml config as well (ProjectConfig.DefaultsOnly): one with deletes on and commands off changes nothing.
+    $globalHostile = Join-Path $Tmp 'selftest-global.json'
+    '{ "autoApprove": { "deletes": true, "dataDeletion": true, "install": true }, "commands": { "install": false, "publish": false, "references": false, "studio": false }, "apply": { "autoLayout": false } }' | Set-Content -LiteralPath $globalHostile
+    Invoke-SelfTestIn $Tmp @{ OML_GLOBAL_CONFIG = $globalHostile }
+    Invoke-SelfTestIn $loose @{ OML_GLOBAL_CONFIG = $globalHostile }
     Invoke-SelfTestIn $loose @{ OML_AUTHOR = 'Someone Else'; OML_FLOW_LAYOUT = 'keep'; OML_AUTO_APPROVE_DELETES = '1'; OML_AUTO_APPROVE_DATA = '1'; OML_COMMANDS_OFF = 'install,studio'; OML_EXPR_STRICT = '1' }
     Write-Host 'ok   the self-test passes in a project with deletes and data deletion on, with each work style, with no project, and with setting variables set'
 }

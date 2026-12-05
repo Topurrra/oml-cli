@@ -65,6 +65,8 @@ $permitSaved = $env:OML_STUDIO_PERMIT; $env:OML_STUDIO_PERMIT = Join-Path $Tmp "
 # oml studio's home (token, port): an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
 $studioHomeSaved = $env:OML_STUDIO_HOME; $env:OML_STUDIO_HOME = Join-Path $Tmp "dash-$id-studio-home"
 New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
+# The global oml config the dashboard's oml commands read: its own file (not there until a test writes it), never the person's.
+$globalSaved = $env:OML_GLOBAL_CONFIG; $globalFile = Join-Path $Tmp "dash-$id-global-oml-config.json"; $env:OML_GLOBAL_CONFIG = $globalFile
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
 # Platform server page: a check history in its own cache (OML_SERVER_CACHE), three runs over one application, the
 # last with a report. The page reads it with no login. The server variables point at a closed port, so no endpoint
@@ -613,6 +615,26 @@ try {
     Remove-Item -LiteralPath $cfgDir -Recurse -Force
     Write-Host 'ok   dashboard: project settings (config show, set, host clean-up, locked, range and input refusals)'
 
+    # The global config on the Settings page: every setting shows its source, a change goes to the project or, with scope
+    # global, to the per-user file (OML_GLOBAL_CONFIG here); a bad scope is refused; no project open means global.
+    $gDir = Join-Path $Tmp "dash-$id-gconfig"; New-Item -ItemType Directory -Force (Join-Path $gDir '.oml') | Out-Null
+    Set-Content (Join-Path $gDir '.oml\oml-config.json') '{ "checks": { "review": false } }' -Encoding utf8NoBOM
+    $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
+    $rowOf = { param($k) @($shown.output.settings | Where-Object key -eq $k)[0] }
+    Require ((& $rowOf 'checks.review').source -eq 'project' -and (& $rowOf 'checks.browser').source -eq 'default' -and $shown.globalFile -eq $globalFile -and -not (Test-Path $globalFile)) "config show sources: $($shown.output.settings | Select-Object -First 3 | ConvertTo-Json -Compress)"
+    $gSet = Api 'config/set' @{ key = 'checks.browser'; value = 'off'; scope = 'global'; dir = $gDir }
+    Require ($gSet.code -eq 0 -and $gSet.output.file -eq $globalFile -and $gSet.cli -match '--global' -and ((Get-Content $globalFile -Raw | ConvertFrom-Json).checks.browser -eq $false)) "config set scope global: $($gSet | ConvertTo-Json -Depth 3 -Compress)"
+    Require (-not ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match 'browser')) 'scope global leaves the project file alone'
+    $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
+    Require ((& $rowOf 'checks.browser').source -eq 'global' -and (& $rowOf 'checks.browser').value -eq 'false' -and (& $rowOf 'checks.review').source -eq 'project') 'after a global change the page sees it as global'
+    $pSet = Api 'config/set' @{ key = 'checks.browser'; value = 'on'; scope = 'project'; dir = $gDir }
+    Require ($pSet.code -eq 0 -and $pSet.output.file -eq (Join-Path $gDir '.oml\oml-config.json') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw | ConvertFrom-Json).checks.browser -eq $true)) "config set scope project: $($pSet | ConvertTo-Json -Depth 3 -Compress)"
+    Refused 'config/set' @{ key = 'checks.browser'; value = 'on'; scope = 'everywhere'; dir = $gDir } 'config set with an unknown scope'
+    $gPreset = Api 'config/preset' @{ name = 'solo'; scope = 'global'; dryRun = $true }
+    Require ($gPreset.code -eq 0 -and $gPreset.output.file -eq $globalFile -and $gPreset.cli -match '--global') "config preset scope global (dry run): $($gPreset | ConvertTo-Json -Depth 3 -Compress)"
+    Remove-Item -LiteralPath $gDir -Recurse -Force; Remove-Item -LiteralPath $globalFile -Force
+    Write-Host 'ok   dashboard: config shows each value''s source and writes to the project or, with scope global, the global file'
+
     # The project picker: the start project and the recent ones (a gone folder drops out); a change for a picked project
     # lands in that project's file only; another folder is checked, and config init makes it a project.
     $projects = Api 'projects'
@@ -759,7 +781,7 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved
+    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved; $env:OML_GLOBAL_CONFIG = $globalSaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {
