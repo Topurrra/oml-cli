@@ -1,0 +1,30 @@
+{
+  "about": "Role detection and the role locator's options. Ported from Playwright's selectors-role.spec.ts through e2e's apps/testbed/tests/selectors-role.e2e.ts.",
+  "cases": [
+    {
+      "name": "roles: button, listbox, combobox, heading, group, dialog, no menuitem",
+      "from": "selectors-role.e2e.ts: should detect roles",
+      "html": "<button>Hello</button><select multiple size=2></select><select></select><h3>Heading</h3><details><summary>Hello</summary></details><div role=dialog>I am a dialog</div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:button", "equals": "Hello" } } },
+        { "expect": { "count": { "target": "role:listbox", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:combobox", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:heading", "equals": "Heading" } } },
+        { "expect": { "text": { "target": "role:group", "equals": "Hello" } } },
+        { "expect": { "text": { "target": "role:dialog", "equals": "I am a dialog" } } },
+        { "expect": { "count": { "target": "role:menuitem", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "checked state: native and aria checkboxes",
+      "from": "selectors-role.e2e.ts: should support checked",
+      "html": "<input type=checkbox><input type=checkbox checked><div role=checkbox aria-checked=true>Hi</div><div role=checkbox aria-checked=false>Hello</div><div role=checkbox>Unknown</div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:checkbox[checked=false]", "is": "=3" } } },
+        { "expect": { "text": { "target": "role:checkbox[checked] >> nth:1", "equals": "Hi" } } }
+      ]
+    }
+  ]
+}
