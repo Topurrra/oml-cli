@@ -371,7 +371,7 @@ static class DocSearch
         OmlCli.LibraryIndex.Get(folders, notes, meaning is null ? LibraryOptions : LibraryOptions with { Embedder = meaning }, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))), hybrid: meaning is not null);
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, ParseOperators = false };
+    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -594,12 +594,12 @@ static class DocSearch
                 if (mode == "gated")
                 {
                     options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { ParseOperators = false };
-                    hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder() };
+                    hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion };
                     if (hybridOptions.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode gated.");
                 }
                 else if (mode == "hybrid")
                 {
-                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), ParseOperators = false };
+                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion, ParseOperators = false };
                     if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
                 }
                 else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance) with { ParseOperators = false };

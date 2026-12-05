@@ -24,10 +24,39 @@ internal enum SegmentSection
 
 internal readonly record struct SectionSlice(long Offset, long Length);
 
+/// <summary>
+/// v3 SymSpell delete table. SymBuckets = directory int32[2^D + 1] (first bucket per top-D-bit hash prefix),
+/// then uint32 value per bucket (vid, or PoolFlag | pool int offset of [count, vid...]), then uint16 key per bucket
+/// (the 16 hash bits below the prefix). Buckets are sorted by full 64-bit hash, one per distinct hash, exactly as
+/// in v2; only D + 16 hash bits are kept, so a lookup can also return a colliding bucket, and the reader verifies
+/// each candidate (the probe must be an allowed delete variant of the word) before using it.
+/// </summary>
+internal static class SymLayout
+{
+    public const int MaxDirBits = 16;
+    public const uint PoolFlag = 0x80000000u;
+
+    /// <summary>About one bucket per directory slot, at most 2^16 slots (256 KB).</summary>
+    public static int DirBitsFor(int bucketCount) =>
+        bucketCount <= 1 ? 0 : Math.Min(MaxDirBits, 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)(bucketCount - 1)));
+
+    public static int Prefix(ulong hash, int dirBits) => dirBits == 0 ? 0 : (int)(hash >> (64 - dirBits));
+
+    public static ushort Key(ulong hash, int dirBits) => (ushort)(hash >> (48 - dirBits));
+
+    public static long BucketsBytes(long bucketCount, int dirBits) => (((1L << dirBits) + 1) * 4) + (bucketCount * 6);
+}
+
 internal readonly struct SegmentHeader
 {
     public const uint Magic = 0x324C4D4F; // "OML2" little-endian
-    public const int FormatVersion = 2;
+
+    /// <summary>
+    /// Written version. v3 (S3) stores the SymSpell delete table compactly (<see cref="SymLayout"/>); v2 files
+    /// (16-byte hash buckets) are still read.
+    /// </summary>
+    public const int FormatVersion = 4;
+    public const int MinReadableVersion = 2;
     public const int HeaderBytes = 512;
     public const int SectionCount = 15;
     public const int BlockSize = 128;
@@ -38,6 +67,22 @@ internal readonly struct SegmentHeader
     public const int FlagGlossaryExpanded = 1 << 3;
     public const int FlagHasVectors = 1 << 4;
 
+    /// <summary>v4: terms were produced with <see cref="Text.AnalyzerMode.Scripts"/> (CJK bigrams, Georgian stemmer).</summary>
+    public const int FlagScripts = 1 << 5;
+
+    /// <summary>v4: stems were produced with <see cref="Text.AnalyzerMode.FoldDiacritics"/>.</summary>
+    public const int FlagFoldDiacritics = 1 << 6;
+
+    /// <summary>v4: at least one stored document carries metadata fields (a trailer in its blob).</summary>
+    public const int FlagHasMetadata = 1 << 7;
+
+    /// <summary>How terms in this segment were analyzed; queries must use the same mode. v2/v3 files: always None.</summary>
+    public Text.AnalyzerMode AnalyzerMode =>
+        ((Flags & FlagScripts) != 0 ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
+        ((Flags & FlagFoldDiacritics) != 0 ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
+
+    public bool HasMetadata => (Flags & FlagHasMetadata) != 0;
+
     public uint MagicValue { get; init; }
     public int Version { get; init; }
     public int Flags { get; init; }
@@ -46,6 +91,9 @@ internal readonly struct SegmentHeader
     public int VocabCount { get; init; }
     public int ExactKeyCount { get; init; }
     public int SymBucketCount { get; init; }
+
+    /// <summary>v3 only: number of hash top bits indexed by the SymSpell bucket directory.</summary>
+    public int SymDirBits { get; init; }
 
     public double AvgLenTitle { get; init; }
     public double AvgLenKeys { get; init; }
@@ -112,6 +160,9 @@ internal readonly struct SegmentHeader
         BinaryPrimitives.WriteInt64LittleEndian(dest[368..], VectorData.Length);
         BinaryPrimitives.WriteInt64LittleEndian(dest[376..], VectorModelId.Offset);
         BinaryPrimitives.WriteInt64LittleEndian(dest[384..], VectorModelId.Length);
+
+        // Bytes 392..395: v3 SymSpell directory bits
+        BinaryPrimitives.WriteInt32LittleEndian(dest[392..], SymDirBits);
     }
 
     public static SegmentHeader ReadAndValidate(ReadOnlySpan<byte> fileSpan, long fileLength)
@@ -128,9 +179,11 @@ internal readonly struct SegmentHeader
         }
 
         var version = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[4..]);
-        if (version != FormatVersion)
+        if (version < MinReadableVersion || version > FormatVersion)
         {
-            throw new InvalidDataException($"Unsupported OML2 version {version}.");
+            throw new InvalidDataException(
+                $"Unsupported OML2 index version {version} (this build reads {MinReadableVersion} to {FormatVersion}). " +
+                "Rebuild the index with this version: omlsearch index <folder> --out <file>.");
         }
 
         var flags = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[8..]);
@@ -184,8 +237,21 @@ internal readonly struct SegmentHeader
             throw new InvalidDataException("Corrupted ExactIndex section size.");
         if (sections[(int)SegmentSection.VocabIndex].Length != (long)vocabCount * 16)
             throw new InvalidDataException("Corrupted VocabIndex section size.");
-        if (sections[(int)SegmentSection.SymBuckets].Length != (long)symCount * 16)
+        var symDirBits = 0;
+        if (version >= 3)
+        {
+            symDirBits = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[392..]);
+            if (symDirBits < 0 || symDirBits > SymLayout.MaxDirBits)
+                throw new InvalidDataException("Corrupted SymSpell directory bits.");
+            if (sections[(int)SegmentSection.SymBuckets].Length != SymLayout.BucketsBytes(symCount, symDirBits))
+                throw new InvalidDataException("Corrupted SymBuckets section size.");
+            if (sections[(int)SegmentSection.SymPool].Length % 4 != 0)
+                throw new InvalidDataException("Corrupted SymPool section size.");
+        }
+        else if (sections[(int)SegmentSection.SymBuckets].Length != (long)symCount * 16)
+        {
             throw new InvalidDataException("Corrupted SymBuckets section size.");
+        }
 
         var vectorDim = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[352..]);
         var vectorQuantType = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[356..]);
@@ -213,6 +279,7 @@ internal readonly struct SegmentHeader
             VocabCount = vocabCount,
             ExactKeyCount = exactCount,
             SymBucketCount = symCount,
+            SymDirBits = symDirBits,
             AvgLenTitle = avgT,
             AvgLenKeys = avgK,
             AvgLenBody = avgB,

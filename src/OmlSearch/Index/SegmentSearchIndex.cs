@@ -104,6 +104,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
     }
 
+    /// <summary>How this segment's terms were analyzed (from the header); queries and snippets must match it.</summary>
+    private AnalyzerMode Mode => _header.AnalyzerMode;
+
     public int Count => _header.DocCount;
     public SearchOptions Options => _options;
     internal double AvgLenTitle => _header.AvgLenTitle;
@@ -163,7 +166,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var span = _buffer.Span;
         var parsed = QueryParser.Parse(query, _options.ParseOperators);
         var (own, weights, _, conceptAdditions) = ExpandQuery(span, parsed, globalStats);
-        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, Mode)
             .Select(static t => t.Raw)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
@@ -187,6 +190,18 @@ public sealed class SegmentSearchIndex : ISearchEngine
     public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
         SearchWithGlobalStatsCore(query, top, filter, globalStats: null, out _);
 
+    /// <summary>
+    /// Search with metadata filters (applied before scoring) and facets (counts per value over the full lexical match
+    /// set, after all filters). See <see cref="SearchScope"/>.
+    /// </summary>
+    public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var sink = scope.Facets.Count > 0 ? new FacetAccumulator(scope.Facets) : null;
+        var result = SearchWithGlobalStatsCore(query, top, filter, globalStats: null, out _, scope, sink);
+        return sink is null ? result : result with { Facets = sink.ToResults(scope.MaxFacetValues) };
+    }
+
     internal SearchResult SearchWithGlobalStats(string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats) =>
         SearchWithGlobalStatsCore(query, top, filter, globalStats, out _);
 
@@ -195,15 +210,38 @@ public sealed class SegmentSearchIndex : ISearchEngine
         int top,
         Func<SearchDocument, bool>? filter,
         GlobalSearchStats? globalStats,
-        out List<(SearchHit Hit, double RawScore)> rawScoredHits) =>
-        SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits);
+        out List<(SearchHit Hit, double RawScore)> rawScoredHits,
+        SearchScope? scope = null,
+        FacetAccumulator? facetSink = null) =>
+        SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, facetSink);
+
+    private static ParsedQuery ApplyScope(ParsedQuery parsed, SearchScope? scope)
+    {
+        if (scope is null || scope.Filters.Count == 0)
+        {
+            return parsed;
+        }
+
+        var all = new List<FieldFilter>(parsed.Filters);
+        foreach (var f in scope.Filters)
+        {
+            all.Add(new FieldFilter(f.Field, f.Value, f.Negated, f.Op, f.Upper, Meta: true));
+        }
+
+        return parsed with { Filters = all };
+    }
+
+    private static IReadOnlyList<string>? WarningsOf(ParsedQuery parsed) =>
+        parsed.Warnings is { Count: > 0 } w ? w : null;
 
     private SearchResult SearchWithGlobalStatsCore(
         string query,
         int top,
         Func<SearchDocument, bool>? filter,
         GlobalSearchStats? globalStats,
-        out List<(SearchHit Hit, double RawScore)> rawScoredHits)
+        out List<(SearchHit Hit, double RawScore)> rawScoredHits,
+        SearchScope? scope = null,
+        FacetAccumulator? facetSink = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var sw = Stopwatch.StartNew();
@@ -220,7 +258,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         var span = _buffer.Span;
-        var parsed = QueryParser.Parse(query, _options.ParseOperators);
+        var parsed = ApplyScope(QueryParser.Parse(query, _options.ParseOperators), scope);
 
         if (_options.Substring)
         {
@@ -229,8 +267,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
             return subRes;
         }
 
+        var tPhase = QueryProfiler.Start();
         var (own, weights, positivePrimaryTerms, conceptAdditions) = ExpandQuery(span, parsed, globalStats);
-        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, Mode)
             .Select(static t => t.Raw)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
@@ -248,10 +287,21 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var hasFilters = parsed.Filters.Count > 0 || filter is not null;
         var hasPosPhrases = parsed.PositivePhrases.Count > 0;
 
+        QueryProfiler.Stop(QueryProfiler.Expand, tPhase);
+        tPhase = QueryProfiler.Start();
+
         // Collect exact-match docs upfront
         var exactMap = _options.Exact
             ? CollectExactMatches(span, parsed.PositiveText)
             : null;
+        QueryProfiler.Stop(QueryProfiler.Exact, tPhase);
+
+        if (facetSink is not null)
+        {
+            CollectFacets(span, parsed, weights, exactMap, excludedDocs, filter, facetSink);
+        }
+
+        tPhase = QueryProfiler.Start();
 
         var avgT = globalStats?.AvgLenTitle ?? _header.AvgLenTitle;
         var avgK = globalStats?.AvgLenKeys ?? _header.AvgLenKeys;
@@ -283,7 +333,11 @@ public sealed class SegmentSearchIndex : ISearchEngine
                          ParametersMatchBuild();
 
         // Keep wide enough candidate heap to survive dedup + proximity re-ranking cleanly
-        var candidateLimit = Math.Max(top * 8, 64);
+        var scoreFusion = _options.Fusion != HybridFusion.Rrf &&
+                          _options.Hybrid &&
+                          _options.Embedder is not null &&
+                          _header.HasVectors;
+        var candidateLimit = Math.Max(top * (scoreFusion ? Math.Max(1, _options.FusionDepthFactor) : 8), 64);
         var proxSlack = positivePrimaryTerms.Count >= 2 && _options.ProximityWeight > 0
             ? _options.ProximityWeight
             : 0.0;
@@ -361,6 +415,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
             c.Dispose();
         }
 
+        QueryProfiler.Stop(QueryProfiler.Lexical, tPhase);
+        tPhase = QueryProfiler.Start();
+
         // 3. Apply soft multi-term proximity tie-breaker on top candidates (and single-candidate segments under multi-segment global stats)
         if (proxSlack > 0 &&
             (candidateDocs.Count > 1 || (globalStats is not null && candidateDocs.Count > 0)) &&
@@ -377,6 +434,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
             cmp = b.Score.CompareTo(a.Score);
             return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
         });
+        QueryProfiler.Stop(QueryProfiler.Proximity, tPhase);
+        tPhase = QueryProfiler.Start();
 
         var useHybrid = _options.Hybrid &&
                         _options.Embedder is not null &&
@@ -407,20 +466,32 @@ public sealed class SegmentSearchIndex : ISearchEngine
             }
 
             var semLimit = Math.Max(top * 6, 48);
-            var semHits = ScanSemanticVectors(
-                span,
-                parsed.PositiveText,
-                embedder,
-                semLimit,
-                excludedDocs,
-                hasPosPhrases ? parsed.PositivePhrases : null,
-                hasFilters ? parsed.Filters : null,
-                filter);
+            var qVec = EmbedQueryInt8(parsed.PositiveText, embedder, out var qScale);
+            var semHits = qVec is null
+                ? []
+                : ScanSemanticVectors(
+                    span,
+                    qVec,
+                    qScale,
+                    semLimit,
+                    excludedDocs,
+                    hasPosPhrases ? parsed.PositivePhrases : null,
+                    hasFilters ? parsed.Filters : null,
+                    filter);
 
             if (semHits.Count > 0)
             {
                 bestSemCos = semHits[0].Cos;
             }
+
+            QueryProfiler.Stop(QueryProfiler.Semantic, tPhase);
+            tPhase = QueryProfiler.Start();
+            if (scoreFusion)
+            {
+                candidateDocs = FuseByScore(span, candidateDocs, semHits, qVec, qScale, exactMap);
+            }
+            else
+            {
 
             // Fuse Lexical + Semantic ranks via Weighted RRF
             var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
@@ -467,6 +538,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
             });
 
             candidateDocs = fused;
+            }
+
+            QueryProfiler.Stop(QueryProfiler.Fusion, tPhase);
+            tPhase = QueryProfiler.Start();
         }
 
         // 5. Decode top candidates lazily and deduplicate by Parent/Open
@@ -532,12 +607,18 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var matchedTerms = weights.Keys.ToHashSet(StringComparer.Ordinal);
         var hits = new List<SearchHit>(shown.Count);
         rawScoredHits = new List<(SearchHit Hit, double RawScore)>(shown.Count);
+        var normalize = _options.Normalize;
+        var fields = _options.Fields;
+        var mode = Mode;
         foreach (var (doc, _, score, tier) in shown)
         {
-            var sourceText = doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys;
-            var snippet = PassageSnippet.Extract(sourceText, matchedTerms, _options.Normalize);
-            var mf = MatchedFieldsForDoc(doc, matchedTerms);
-            var hit = new SearchHit(doc, Math.Round(score, 2), snippet, mf, tier);
+            // Snippet and matched fields tokenize the whole document: computed on first access only.
+            var hit = new SearchHit(
+                doc,
+                Math.Round(score, 2),
+                tier,
+                () => PassageSnippet.Extract(doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms, normalize, int.MaxValue, mode),
+                () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
             hits.Add(hit);
             rawScoredHits.Add((hit, score));
         }
@@ -562,8 +643,186 @@ public sealed class SegmentSearchIndex : ISearchEngine
             }
         }
 
+        QueryProfiler.Stop(QueryProfiler.Materialize, tPhase);
         sw.Stop();
-        return new SearchResult(query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed);
+        return new SearchResult(query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed, null, WarningsOf(parsed));
+    }
+
+    /// <summary>
+    /// Counts facet values over the full lexical match set: every document that holds at least one expanded query term
+    /// (or is an exact-name match) and passes phrases, required words, exclusions and filters, regardless of top.
+    /// </summary>
+    private void CollectFacets(
+        ReadOnlySpan<byte> span,
+        ParsedQuery parsed,
+        Dictionary<string, double> weights,
+        Dictionary<int, (int Tier, double Boost)>? exactMap,
+        HashSet<int>? excludedDocs,
+        Func<SearchDocument, bool>? userFilter,
+        FacetAccumulator sink)
+    {
+        var matched = new HashSet<int>();
+        foreach (var term in weights.Keys)
+        {
+            var tid = LookupTermId(span, term);
+            if (tid >= 0)
+            {
+                CollectAllDocsForTerm(span, tid, matched);
+            }
+        }
+
+        if (exactMap is not null)
+        {
+            matched.UnionWith(exactMap.Keys);
+        }
+
+        if (excludedDocs is not null)
+        {
+            matched.ExceptWith(excludedDocs);
+        }
+
+        var hasPhrases = parsed.PositivePhrases.Count > 0;
+        var hasFilters = parsed.Filters.Count > 0 || userFilter is not null;
+        var keyBytes = new byte[sink.Fields.Length][];
+        for (var i = 0; i < keyBytes.Length; i++)
+        {
+            keyBytes[i] = Encoding.UTF8.GetBytes(sink.Fields[i]);
+        }
+
+        foreach (var docId in matched)
+        {
+            if (hasPhrases && !MatchesAllPositivePhrases(span, docId, parsed.PositivePhrases)) continue;
+            if (hasFilters && !PassesFilters(span, docId, parsed.Filters, userFilter)) continue;
+
+            for (var f = 0; f < sink.Fields.Length; f++)
+            {
+                switch (sink.Fields[f])
+                {
+                    case "kind":
+                        sink.Add(f, DecodeKind(span, docId));
+                        break;
+                    case "tag":
+                        var tags = DecodeDoc(span, docId).Tags;
+                        if (tags.Length == 0) sink.Add(f, null);
+                        else foreach (var t in tags.Distinct(StringComparer.Ordinal)) sink.Add(f, t);
+                        break;
+                    default:
+                        sink.Add(f, ReadMetadataValue(span, docId, keyBytes[f]));
+                        break;
+                }
+            }
+        }
+    }
+
+    private string? ReadMetadataValue(ReadOnlySpan<byte> span, int docId, ReadOnlySpan<byte> keyUtf8)
+    {
+        if (!_header.HasMetadata)
+        {
+            return null;
+        }
+
+        return ParallelSegmentBuilder.DecodeMetadataValue(DocBlobSpan(span, docId), keyUtf8);
+    }
+
+    private ReadOnlySpan<byte> DocBlobSpan(ReadOnlySpan<byte> span, int docId)
+    {
+        var metaOff = (int)_header.Section(SegmentSection.DocMeta).Offset + docId * 24;
+        var blobOff = BinaryPrimitives.ReadInt64LittleEndian(span[metaOff..]);
+        var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
+        return span.Slice((int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff, blobLen);
+    }
+
+    /// <summary>
+    /// Linear / Rerank score fusion. Input lexical candidates are sorted (Tier DESC, Score DESC, DocId ASC).
+    /// fused = (1 - w) * lex / bestLex + w * (cos - minCos) / (maxCos - minCos), Tier kept as the primary key.
+    /// Lexical candidates get their exact cosine; semantic-only documents (Linear) get lexical 0.
+    /// </summary>
+    private List<CandidateDoc> FuseByScore(
+        ReadOnlySpan<byte> span,
+        List<CandidateDoc> lexical,
+        List<(int DocId, float Cos)> semHits,
+        sbyte[]? qVec,
+        float qScale,
+        Dictionary<int, (int Tier, double Boost)>? exactMap)
+    {
+        if (qVec is null)
+        {
+            return lexical;
+        }
+
+        var w = Math.Clamp(_options.SemanticWeight, 0.0, 1.0);
+        var addSemantic = _options.Fusion == HybridFusion.Linear;
+        var count = lexical.Count + (addSemantic ? semHits.Count : 0);
+        var ids = new List<int>(count);
+        var lexScore = new List<double>(count);
+        var tiers = new List<int>(count);
+        var cosList = new List<float>(count);
+        var inLex = new HashSet<int>(lexical.Count);
+
+        foreach (var c in lexical)
+        {
+            inLex.Add(c.DocId);
+            ids.Add(c.DocId);
+            lexScore.Add(c.Score);
+            tiers.Add(c.Tier);
+            cosList.Add(CosineForDoc(span, c.DocId, qVec, qScale));
+        }
+
+        if (addSemantic)
+        {
+            foreach (var (docId, cos) in semHits)
+            {
+                if (inLex.Contains(docId)) continue;
+                ids.Add(docId);
+                lexScore.Add(0.0);
+                tiers.Add(exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Tier : 0);
+                cosList.Add(cos);
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            return lexical;
+        }
+
+        var bestLex = 0.0;
+        foreach (var s in lexScore) bestLex = Math.Max(bestLex, s);
+        var minCos = float.MaxValue;
+        var maxCos = float.MinValue;
+        foreach (var c in cosList)
+        {
+            minCos = Math.Min(minCos, c);
+            maxCos = Math.Max(maxCos, c);
+        }
+
+        var cosRange = maxCos - minCos;
+        var gatedDoc = -1;
+        if (_options.LexicalConfidenceGap > 0 && lexical.Count > 0 && lexical[0].Score > 0)
+        {
+            var second = lexical.Count > 1 && lexical[1].Tier == lexical[0].Tier ? lexical[1].Score : 0.0;
+            if ((lexical[0].Score - second) / lexical[0].Score >= _options.LexicalConfidenceGap)
+            {
+                gatedDoc = lexical[0].DocId;
+            }
+        }
+
+        var fused = new List<CandidateDoc>(ids.Count);
+        for (var i = 0; i < ids.Count; i++)
+        {
+            var lexNorm = bestLex > 0 ? lexScore[i] / bestLex : 0.0;
+            var semNorm = cosRange > 0 ? (cosList[i] - minCos) / cosRange : 0.0;
+            var score = ids[i] == gatedDoc ? 2.0 : (1.0 - w) * lexNorm + w * semNorm;
+            fused.Add(new CandidateDoc(ids[i], tiers[i], 100.0 * score));
+        }
+
+        fused.Sort(static (a, b) =>
+        {
+            var cmp = b.Tier.CompareTo(a.Tier);
+            if (cmp != 0) return cmp;
+            cmp = b.Score.CompareTo(a.Score);
+            return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
+        });
+        return fused;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -817,7 +1076,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
             }
         }
 
-        foreach (var (raw, term) in TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize).DistinctBy(static t => t.Term).Take(64))
+        foreach (var (raw, term) in TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, Mode).DistinctBy(static t => t.Term).Take(64))
         {
             var termExists = LookupTermId(span, term) >= 0 ||
                              (globalStats is not null && globalStats.GlobalDf.GetValueOrDefault(term) > 0);
@@ -918,15 +1177,15 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var seenVocab = new HashSet<int>();
 
         var rawSpan = raw.AsSpan();
-        ProbeSymHash(span, Varint.Fnv1a64(rawSpan), seenVocab);
+        ProbeSymHash(span, Varint.Fnv1a64(rawSpan), seenVocab, rawSpan, -1, -1);
         for (var i = 0; i < rawSpan.Length; i++)
         {
-            ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i), seenVocab);
+            ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i), seenVocab, rawSpan, i, -1);
             if (max >= 2)
             {
                 for (var j = i + 1; j < rawSpan.Length; j++)
                 {
-                    ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i, j), seenVocab);
+                    ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i, j), seenVocab, rawSpan, i, j);
                 }
             }
         }
@@ -967,8 +1226,14 @@ public sealed class SegmentSearchIndex : ISearchEngine
             .Select(static c => c.Key);
     }
 
-    private void ProbeSymHash(ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab)
+    private void ProbeSymHash(ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2)
     {
+        if (_header.Version >= 3)
+        {
+            ProbeSymHashV3(span, h, seenVocab, raw, skip1, skip2);
+            return;
+        }
+
         var bucketIdx = BinarySearchSymBucket(span, h);
         if (bucketIdx < 0) return;
 
@@ -1045,8 +1310,9 @@ public sealed class SegmentSearchIndex : ISearchEngine
             return map;
         }
 
-        var q = TextAnalyzer.Norm(positiveText);
-        foreach (var key in new[] { q, TextAnalyzer.Stem(q) }.Distinct(StringComparer.Ordinal))
+        var mode = Mode;
+        var q = TextAnalyzer.Norm(positiveText, mode);
+        foreach (var key in new[] { q, TextAnalyzer.Stem(q, mode) }.Distinct(StringComparer.Ordinal))
         {
             if (key.Length == 0) continue;
             var docs = LookupExactPostings(span, key);
@@ -1058,12 +1324,12 @@ public sealed class SegmentSearchIndex : ISearchEngine
             }
         }
 
-        var parts = TextAnalyzer.Words(positiveText).ToList();
+        var parts = TextAnalyzer.Words(positiveText, mode).ToList();
         if (parts.Count >= 2)
         {
             var idWords = parts
                 .Where(static w => w.Skip(1).Any(char.IsUpper) || w.Contains('.') || w.Contains('_'))
-                .Select(TextAnalyzer.Norm)
+                .Select(w => TextAnalyzer.Norm(w, mode))
                 .Distinct(StringComparer.Ordinal);
 
             foreach (var w in idWords)
@@ -1096,7 +1362,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var excluded = new HashSet<int>();
         foreach (var neg in parsed.NegativeTerms)
         {
-            foreach (var term in TextAnalyzer.Terms(neg, _options.Normalize))
+            foreach (var term in TextAnalyzer.Terms(neg, _options.Normalize, Mode))
             {
                 var tid = LookupTermId(span, term);
                 if (tid >= 0) CollectAllDocsForTerm(span, tid, excluded);
@@ -1216,17 +1482,18 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return true;
     }
 
-    private static string[] PhrasePrimaryTerms(string phrase)
+    private string[] PhrasePrimaryTerms(string phrase)
     {
         var list = new List<string>();
-        foreach (var word in TextAnalyzer.Words(phrase))
+        var mode = Mode;
+        foreach (var word in TextAnalyzer.Words(phrase, mode))
         {
             foreach (var part in TextAnalyzer.Parts(word))
             {
-                var lower = part.ToLowerInvariant();
+                var lower = TextAnalyzer.Lower(part, mode);
                 if (!TextAnalyzer.IsStopWord(lower))
                 {
-                    list.Add(TextAnalyzer.Stem(lower));
+                    list.Add(TextAnalyzer.Stem(lower, mode));
                 }
             }
         }
@@ -1378,23 +1645,40 @@ public sealed class SegmentSearchIndex : ISearchEngine
         List<FieldFilter>? filters,
         Func<SearchDocument, bool>? userFilter)
     {
-        var doc = DecodeDoc(span, docId);
-        if (userFilter is not null && !userFilter(doc))
+        SearchDocument? doc = null;
+        if (userFilter is not null)
         {
-            return false;
+            doc = DecodeDoc(span, docId);
+            if (!userFilter(doc))
+            {
+                return false;
+            }
         }
 
         if (filters is not null)
         {
             foreach (var f in filters)
             {
-                var match = f.Field switch
+                bool match;
+                if (f.Meta)
                 {
-                    "kind" => string.Equals(doc.Kind, f.Value, StringComparison.OrdinalIgnoreCase),
-                    "id" => doc.Id.Contains(f.Value, StringComparison.OrdinalIgnoreCase),
-                    "tag" => doc.Tags.Any(t => string.Equals(t, f.Value, StringComparison.OrdinalIgnoreCase)),
-                    _ => true,
-                };
+                    match = MetaMatches(span, docId, f, ref doc);
+                }
+                else if (f.Field is "title" or "keys" or "body")
+                {
+                    match = ScopedTermsMatch(span, docId, f);
+                }
+                else
+                {
+                    doc ??= DecodeDoc(span, docId);
+                    match = f.Field switch
+                    {
+                        "kind" => string.Equals(doc.Kind, f.Value, StringComparison.OrdinalIgnoreCase),
+                        "id" => doc.Id.Contains(f.Value, StringComparison.OrdinalIgnoreCase),
+                        "tag" => doc.Tags.Any(t => string.Equals(t, f.Value, StringComparison.OrdinalIgnoreCase)),
+                        _ => true,
+                    };
+                }
 
                 if (f.Negated ? match : !match)
                 {
@@ -1404,6 +1688,50 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         return true;
+    }
+
+    /// <summary>Metadata (or kind / id / tag) comparison for a <c>--filter</c> style filter; a missing value never matches.</summary>
+    private bool MetaMatches(ReadOnlySpan<byte> span, int docId, FieldFilter f, ref SearchDocument? doc)
+    {
+        var mf = f.AsMetadataFilter();
+        switch (f.Field)
+        {
+            case "kind":
+                return mf.Compare(DecodeKind(span, docId));
+            case "id":
+                return mf.Compare(DecodeDocId(span, docId));
+            case "tag":
+                doc ??= DecodeDoc(span, docId);
+                return doc.Tags.Any(mf.Compare);
+            default:
+                var v = ReadMetadataValue(span, docId, Encoding.UTF8.GetBytes(f.Field));
+                return v is not null && mf.Compare(v);
+        }
+    }
+
+    /// <summary>title:/keys:/body: scope: every analysed word of the value occurs in that field of the document.</summary>
+    private bool ScopedTermsMatch(ReadOnlySpan<byte> span, int docId, FieldFilter f)
+    {
+        var field = _header.Fields ? (f.Field == "title" ? 0 : f.Field == "keys" ? 1 : 2) : 0;
+        var any = false;
+        foreach (var term in TextAnalyzer.Tokens(f.Value, _options.Normalize, Mode).Select(static t => t.Term).Distinct(StringComparer.Ordinal))
+        {
+            any = true;
+            var tid = LookupTermId(span, term);
+            if (tid < 0)
+            {
+                return false;
+            }
+
+            using var c = new TermCursor(span, _header, tid, 1.0, 1.0, ReadTermMeta(span, tid));
+            c.AdvanceTo(docId);
+            if (c.CurrentDocId != docId || c.CurrentTf(field) <= 0)
+            {
+                return false;
+            }
+        }
+
+        return any;
     }
 
     private bool ParametersMatchBuild() =>
@@ -1460,23 +1788,23 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var hits = shown.Select(s =>
         {
             var text = s.Doc.Shown.Length > 0 ? s.Doc.Shown : s.Doc.Body.Length > 0 ? s.Doc.Body : s.Doc.Keys;
-            var snippet = PassageSnippet.Extract(text, [], _options.Normalize);
+            var snippet = PassageSnippet.Extract(text, [], _options.Normalize, int.MaxValue, Mode);
             return new SearchHit(s.Doc, Math.Round(s.Score, 2), snippet, []);
         }).ToList();
 
         sw.Stop();
-        var subRawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var subRawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, Mode)
             .Select(static t => t.Raw)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
             .ToArray();
-        var subStems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var subStems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, Mode)
             .Select(static t => t.Term)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
             .ToArray();
         var subAnalyzed = new AnalyzedQuery(rawQuery, parsed.PositiveText, subRawTerms, subStems, new Dictionary<string, double>(), []);
-        return new SearchResult(rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed);
+        return new SearchResult(rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed, null, WarningsOf(parsed));
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query)
@@ -1513,7 +1841,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var docTerms = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in fields)
         {
-            foreach (var (_, t) in TextAnalyzer.Tokens(f, _options.Normalize))
+            foreach (var (_, t) in TextAnalyzer.Tokens(f, _options.Normalize, Mode))
             {
                 docTerms.Add(t);
             }
@@ -1522,10 +1850,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return own.Count(o => o.Matches.Any(docTerms.Contains)) / (double)own.Count;
     }
 
-    private int[] MatchedFieldsForDoc(SearchDocument doc, HashSet<string> queryTerms)
+    private static int[] MatchedFieldsForDoc(SearchDocument doc, HashSet<string> queryTerms, bool useFields, bool normalize, AnalyzerMode mode)
     {
         if (queryTerms.Count == 0) return [];
-        var fields = _options.Fields
+        var fields = useFields
             ? new[] { doc.Title, doc.Keys, doc.Body }
             : new[] { doc.Title + "\n" + doc.Keys + "\n" + doc.Body, "", "" };
 
@@ -1533,7 +1861,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         for (var f = 0; f < 3; f++)
         {
             if (string.IsNullOrEmpty(fields[f])) continue;
-            foreach (var (_, t) in TextAnalyzer.Tokens(fields[f], _options.Normalize))
+            foreach (var (_, t) in TextAnalyzer.Tokens(fields[f], normalize, mode))
             {
                 if (queryTerms.Contains(t))
                 {
@@ -1619,6 +1947,100 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         return [];
+    }
+
+    /// <summary>
+    /// v3 compact table lookup. Every bucket whose stored D + 16 hash bits equal the probe's is visited, and a vid is
+    /// accepted only when the probe (raw minus skip1/skip2) is a delete variant the builder would have hashed for
+    /// that word: the word itself, or one deletion (word length 4+), or two deletions (length 6+). That is exactly
+    /// the membership the full 64-bit v2 bucket encoded, so the candidate set is unchanged.
+    /// </summary>
+    private void ProbeSymHashV3(ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2)
+    {
+        var n = _header.SymBucketCount;
+        if (n == 0) return;
+
+        var dirBits = _header.SymDirBits;
+        var bucketsOff = (int)_header.Section(SegmentSection.SymBuckets).Offset;
+        var dirLen = (1 << dirBits) + 1;
+        var valsOff = bucketsOff + dirLen * 4;
+        var keysOff = valsOff + n * 4;
+        var prefix = SymLayout.Prefix(h, dirBits);
+        var lo = BinaryPrimitives.ReadInt32LittleEndian(span[(bucketsOff + prefix * 4)..]);
+        var hi = BinaryPrimitives.ReadInt32LittleEndian(span[(bucketsOff + (prefix + 1) * 4)..]);
+        if (lo < 0 || hi > n || lo >= hi) return;
+
+        var key = SymLayout.Key(h, dirBits);
+        // Lower bound of key in keys[lo..hi)
+        int a = lo, b = hi;
+        while (a < b)
+        {
+            var mid = a + ((b - a) >> 1);
+            if (BinaryPrimitives.ReadUInt16LittleEndian(span[(keysOff + mid * 2)..]) < key) a = mid + 1;
+            else b = mid;
+        }
+
+        var poolSec = _header.Section(SegmentSection.SymPool);
+        var poolInts = (int)(poolSec.Length / 4);
+        Span<char> wordBuf = stackalloc char[128];
+        for (var i = a; i < hi && BinaryPrimitives.ReadUInt16LittleEndian(span[(keysOff + i * 2)..]) == key; i++)
+        {
+            var val = BinaryPrimitives.ReadUInt32LittleEndian(span[(valsOff + i * 4)..]);
+            if ((val & SymLayout.PoolFlag) == 0)
+            {
+                AcceptIfVariant(span, (int)val, seenVocab, raw, skip1, skip2, wordBuf);
+                continue;
+            }
+
+            var off = (int)(val & ~SymLayout.PoolFlag);
+            if (off >= poolInts) continue;
+            var cnt = BinaryPrimitives.ReadInt32LittleEndian(span[((int)poolSec.Offset + off * 4)..]);
+            if (cnt < 0 || cnt > poolInts - off - 1) continue;
+            for (var k = 0; k < cnt; k++)
+            {
+                var vid = BinaryPrimitives.ReadInt32LittleEndian(span[((int)poolSec.Offset + (off + 1 + k) * 4)..]);
+                AcceptIfVariant(span, vid, seenVocab, raw, skip1, skip2, wordBuf);
+            }
+        }
+    }
+
+    private void AcceptIfVariant(ReadOnlySpan<byte> span, int vid, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2, Span<char> wordBuf)
+    {
+        if ((uint)vid >= (uint)_header.VocabCount || seenVocab.Contains(vid)) return;
+        var utf8 = GetVocabUtf8(span, vid, out _, out _);
+        if (utf8.Length == 0 || utf8.Length > wordBuf.Length) return;
+        var word = wordBuf[..Encoding.UTF8.GetChars(utf8, wordBuf)];
+        if (IsDeleteVariant(word, raw, skip1, skip2))
+        {
+            seenVocab.Add(vid);
+        }
+    }
+
+    /// <summary>True when raw minus the skipped positions equals word minus 0, 1 (len 4+) or 2 (len 6+) characters.</summary>
+    internal static bool IsDeleteVariant(ReadOnlySpan<char> word, ReadOnlySpan<char> raw, int skip1, int skip2)
+    {
+        var probeLen = raw.Length - (skip1 >= 0 ? 1 : 0) - (skip2 >= 0 ? 1 : 0);
+        var dels = word.Length - probeLen;
+        if (dels < 0 || dels > 2 || (dels == 1 && word.Length < 4) || (dels == 2 && word.Length < 6)) return false;
+
+        // Subsequence check of the probe within word, allowing exactly `dels` skipped word characters.
+        var wi = 0;
+        var skipped = 0;
+        for (var ri = 0; ri < raw.Length; ri++)
+        {
+            if (ri == skip1 || ri == skip2) continue;
+            var c = raw[ri];
+            while (wi < word.Length && word[wi] != c)
+            {
+                if (++skipped > dels) return false;
+                wi++;
+            }
+
+            if (wi == word.Length) return false;
+            wi++;
+        }
+
+        return true;
     }
 
     private int BinarySearchSymBucket(ReadOnlySpan<byte> span, ulong hash)
@@ -1723,10 +2145,41 @@ public sealed class SegmentSearchIndex : ISearchEngine
         return c.CurrentDocId == docId;
     }
 
+    /// <summary>Embeds and Int8-quantises the query; null when the segment has no vectors or the query embeds to zero.</summary>
+    private sbyte[]? EmbedQueryInt8(string queryText, ITextEmbedder embedder, out float qScale)
+    {
+        qScale = 0f;
+        var dim = _header.VectorDim;
+        if (dim <= 0 || _header.DocCount == 0 || _header.VectorData.Length == 0)
+        {
+            return null;
+        }
+
+        Span<float> qFloat = dim <= 1024 ? stackalloc float[dim] : new float[dim];
+        embedder.Embed(queryText.AsSpan(), qFloat);
+        var qInt8 = new sbyte[dim];
+        qScale = SimdVectorMath.QuantizeInt8(qFloat, qInt8);
+        return qScale == 0f ? null : qInt8;
+    }
+
+    /// <summary>Cosine of one stored document vector against the quantised query (0 for an empty vector).</summary>
+    private float CosineForDoc(ReadOnlySpan<byte> span, int docId, ReadOnlySpan<sbyte> qInt8, float qScale)
+    {
+        var dim = _header.VectorDim;
+        var row = span.Slice((int)(_header.VectorData.Offset + (long)docId * (4 + dim)), 4 + dim);
+        var docScale = BinaryPrimitives.ReadSingleLittleEndian(row);
+        if (docScale == 0f)
+        {
+            return 0f;
+        }
+
+        return SimdVectorMath.DotInt8(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(row[4..]), docScale, qInt8, qScale);
+    }
+
     private unsafe List<(int DocId, float Cos)> ScanSemanticVectors(
         ReadOnlySpan<byte> span,
-        string queryText,
-        ITextEmbedder embedder,
+        sbyte[] qArr,
+        float qScale,
         int semLimit,
         HashSet<int>? excludedDocs,
         List<string>? positivePhrases,
@@ -1735,20 +2188,6 @@ public sealed class SegmentSearchIndex : ISearchEngine
     {
         var dim = _header.VectorDim;
         var docCount = _header.DocCount;
-        if (dim <= 0 || docCount == 0 || _header.VectorData.Length == 0)
-        {
-            return [];
-        }
-
-        Span<float> qFloat = dim <= 1024 ? stackalloc float[dim] : new float[dim];
-        embedder.Embed(queryText.AsSpan(), qFloat);
-        Span<sbyte> qInt8 = dim <= 1024 ? stackalloc sbyte[dim] : new sbyte[dim];
-        var qScale = SimdVectorMath.QuantizeInt8(qFloat, qInt8);
-        if (qScale == 0f)
-        {
-            return [];
-        }
-
         var stride = 4 + dim;
         var vecFloor = (float)_options.SemanticFloor;
         var rawLimit = Math.Min(docCount, (excludedDocs is null && positivePhrases is null && filters is null && userFilter is null)
@@ -1756,7 +2195,6 @@ public sealed class SegmentSearchIndex : ISearchEngine
             : Math.Max(semLimit * 4, 128));
 
         var rawTop = new List<(int DocId, float Cos)>(rawLimit);
-        var qArr = qInt8.ToArray(); // pinned cleanly once for parallel scan
 
         fixed (byte* pSeg = span)
         fixed (sbyte* pQuery = qArr)
@@ -1945,6 +2383,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
         private int[] _posOffsets;
         private int[] _posCounts;
         private int[] _posData;
+        private int _posBytesStart;
+        private bool _positionsDecoded;
 
         private readonly unsafe byte* _basePtr;
         private readonly int _totalLen;
@@ -2130,6 +2570,18 @@ public sealed class SegmentSearchIndex : ISearchEngine
                 }
             }
 
+            // Positions follow the doc/tf entries of the block; most cursors never need them (only phrase and
+            // proximity checks do), so they are decoded on the first CurrentPositions() call for this block.
+            _posBytesStart = p;
+            _positionsDecoded = false;
+        }
+
+        private void DecodePositions()
+        {
+            _positionsDecoded = true;
+            var s = Span;
+            var p = _posBytesStart;
+            var cnt = _inBlockCount;
             var totalPos = 0;
             for (var i = 0; i < cnt; i++)
             {
@@ -2157,6 +2609,10 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <summary>Term frequency of the current document in a field (0 title, 1 keys, 2 body).</summary>
+        public int CurrentTf(int field) =>
+            field == 0 ? _tfT[_inBlockPos] : field == 1 ? _tfK[_inBlockPos] : _tfB[_inBlockPos];
+
         public double ScoreCurrentDoc(SearchOptions opts, double avgT, double avgK, double avgB)
         {
             var docId = CurrentDocId;
@@ -2179,8 +2635,15 @@ public sealed class SegmentSearchIndex : ISearchEngine
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public ReadOnlySpan<int> CurrentPositions() =>
-            _posData.AsSpan(_posOffsets[_inBlockPos], _posCounts[_inBlockPos]);
+        public ReadOnlySpan<int> CurrentPositions()
+        {
+            if (!_positionsDecoded)
+            {
+                DecodePositions();
+            }
+
+            return _posData.AsSpan(_posOffsets[_inBlockPos], _posCounts[_inBlockPos]);
+        }
 
         public void Dispose()
         {

@@ -38,7 +38,8 @@ public static class ParallelSegmentBuilder
 
     private sealed class TermPostingBuilder
     {
-        public readonly List<ShardPosting> Postings = new(16);
+        // Most terms occur in one or two documents of a shard: start small (capacity 16 cost ~165 MB on SciFact).
+        public readonly List<ShardPosting> Postings = new(2);
     }
 
     private sealed class ShardResult
@@ -91,13 +92,26 @@ public static class ParallelSegmentBuilder
         IReadOnlyList<SearchDocument> docs,
         SearchOptions? options = null,
         string? signatureKey = null,
-        int? maxDegreeOfParallelism = null)
+        int? maxDegreeOfParallelism = null) =>
+        BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.FormatVersion);
+
+    /// <summary>Internal: <paramref name="formatVersion"/> 2 writes the legacy SymSpell layout (compatibility tests).</summary>
+    internal static byte[] BuildBytes(
+        IReadOnlyList<SearchDocument> docs,
+        SearchOptions? options,
+        string? signatureKey,
+        int? maxDegreeOfParallelism,
+        int formatVersion)
     {
         ArgumentNullException.ThrowIfNull(docs);
         options ??= new SearchOptions();
 
         var effectiveDocs = ExpandDocs(docs, options);
         var docCount = effectiveDocs.Count;
+
+        // v2/v3 segments never carried script handling, so keep them exactly as they were.
+        var mode = formatVersion >= 4 ? options.Analyzer : AnalyzerMode.None;
+        var hasMetadata = formatVersion >= 4 && effectiveDocs.Any(static d => d.Metadata.Count > 0);
         var dop = maxDegreeOfParallelism is { } m && m > 0
             ? m
             : Math.Min(Environment.ProcessorCount, Math.Max(1, docCount / 256));
@@ -113,7 +127,7 @@ public static class ParallelSegmentBuilder
 
         if (shardCount == 1)
         {
-            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options);
+            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata);
         }
         else
         {
@@ -122,7 +136,7 @@ public static class ParallelSegmentBuilder
                 var start = s * chunkSize;
                 var count = Math.Min(chunkSize, docCount - start);
                 shards[s] = count > 0
-                    ? BuildShard(s, effectiveDocs, start, count, options)
+                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata)
                     : EmptyShard(s, start);
             });
         }
@@ -459,49 +473,57 @@ public static class ParallelSegmentBuilder
             : (symEligible.Count >= 512 ? Environment.ProcessorCount : 1);
         symWorkers = symEligible.Count == 0 ? 1 : Math.Min(symWorkers, symEligible.Count);
 
-        SymPair[] allPairs;
+        // Exact pair count per word is known up front, so every worker writes straight into one array
+        // (no growing per-worker lists and no final copy; the sorted content is the same).
+        var pairOffsets = new int[symEligible.Count + 1];
+        for (var i = 0; i < symEligible.Count; i++)
+        {
+            pairOffsets[i + 1] = pairOffsets[i] + SymPairCount(sortedVocab[symEligible[i]].Length);
+        }
+
+        var allPairs = new SymPair[pairOffsets[symEligible.Count]];
         if (symWorkers == 1)
         {
-            var local = BuildSymPairChunk(sortedVocab, symEligible, 0, symEligible.Count);
-            allPairs = local.ToArray();
+            FillSymPairs(sortedVocab, symEligible, pairOffsets, allPairs, 0, symEligible.Count);
         }
         else
         {
-            var partLists = new List<SymPair>[symWorkers];
             var symChunk = (symEligible.Count + symWorkers - 1) / symWorkers;
             Parallel.For(0, symWorkers, w =>
             {
                 var start = w * symChunk;
                 var cnt = Math.Min(symChunk, symEligible.Count - start);
-                partLists[w] = cnt > 0
-                    ? BuildSymPairChunk(sortedVocab, symEligible, start, cnt)
-                    : [];
-            });
-
-            var totalPairs = 0;
-            for (var w = 0; w < symWorkers; w++) totalPairs += partLists[w].Count;
-            allPairs = new SymPair[totalPairs];
-            var copyOff = 0;
-            for (var w = 0; w < symWorkers; w++)
-            {
-                var list = partLists[w];
-                if (list.Count > 0)
+                if (cnt > 0)
                 {
-                    list.CopyTo(allPairs, copyOff);
-                    copyOff += list.Count;
+                    FillSymPairs(sortedVocab, symEligible, pairOffsets, allPairs, start, cnt);
                 }
-            }
+            });
         }
 
         Array.Sort(allPairs);
 
-        var symBucketsWriter = new ArrayBufferWriter<byte>(Math.Max(256, allPairs.Length / 2 * 16));
-        var symPoolWriter = new ArrayBufferWriter<byte>(Math.Max(256, allPairs.Length * 4));
-        var symPoolIntCount = 0;
+        // Compact SymSpell table (format v3, see SymLayout): one bucket per distinct 64-bit delete hash, as before,
+        // stored as a top-bits directory + 16-bit key + 32-bit value (single vid inline, else a pool reference).
         var symBucketCount = 0;
+        for (var i = 0; i < allPairs.Length; i++)
+        {
+            if (i == 0 || allPairs[i].Hash != allPairs[i - 1].Hash) symBucketCount++;
+        }
+
+        var legacy = formatVersion == 2;
+        var symDirBits = legacy ? 0 : SymLayout.DirBitsFor(symBucketCount);
+        var dirLen = (1 << symDirBits) + 1;
+        var symDir = new int[dirLen];
+        var symVals = legacy ? [] : new uint[symBucketCount];
+        var symKeys = legacy ? [] : new ushort[symBucketCount];
+        var legacyBuckets = legacy ? new byte[symBucketCount * 16] : null;
+        var symPoolWriter = new ArrayBufferWriter<byte>(256);
+        var symPoolIntCount = 0;
         var bucketVids = new List<int>(32);
 
         var pairIdx = 0;
+        var bucketIdx = 0;
+        var nextPrefix = 0;
         while (pairIdx < allPairs.Length)
         {
             var h = allPairs[pairIdx].Hash;
@@ -527,22 +549,58 @@ public static class ParallelSegmentBuilder
                 });
             }
 
+            var prefix = SymLayout.Prefix(h, symDirBits);
+            while (nextPrefix <= prefix) symDir[nextPrefix++] = bucketIdx;
+
             var takeCount = Math.Min(bucketVids.Count, MaxSymEntriesPerBucket);
-            var poolSpan = symPoolWriter.GetSpan(takeCount * 4);
-            for (var j = 0; j < takeCount; j++)
+            if (legacy)
             {
-                BinaryPrimitives.WriteInt32LittleEndian(poolSpan[(j * 4)..], bucketVids[j]);
+                // v2: 16-byte bucket (hash, pool offset, count); every bucket's vids are in the pool.
+                var e = legacyBuckets!.AsSpan(bucketIdx * 16, 16);
+                BinaryPrimitives.WriteUInt64LittleEndian(e, h);
+                BinaryPrimitives.WriteInt32LittleEndian(e[8..], symPoolIntCount);
+                BinaryPrimitives.WriteInt32LittleEndian(e[12..], takeCount);
+                var lp = symPoolWriter.GetSpan(takeCount * 4);
+                for (var j = 0; j < takeCount; j++) BinaryPrimitives.WriteInt32LittleEndian(lp[(j * 4)..], bucketVids[j]);
+                symPoolWriter.Advance(takeCount * 4);
+                symPoolIntCount += takeCount;
+                bucketIdx++;
+                continue;
             }
-            symPoolWriter.Advance(takeCount * 4);
 
-            var entry = symBucketsWriter.GetSpan(16);
-            BinaryPrimitives.WriteUInt64LittleEndian(entry, h);
-            BinaryPrimitives.WriteInt32LittleEndian(entry[8..], symPoolIntCount);
-            BinaryPrimitives.WriteInt32LittleEndian(entry[12..], takeCount);
-            symBucketsWriter.Advance(16);
+            symKeys[bucketIdx] = SymLayout.Key(h, symDirBits);
+            if (takeCount == 1)
+            {
+                symVals[bucketIdx] = (uint)bucketVids[0];
+            }
+            else
+            {
+                symVals[bucketIdx] = SymLayout.PoolFlag | (uint)symPoolIntCount;
+                var poolSpan = symPoolWriter.GetSpan((takeCount + 1) * 4);
+                BinaryPrimitives.WriteInt32LittleEndian(poolSpan, takeCount);
+                for (var j = 0; j < takeCount; j++)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(poolSpan[((j + 1) * 4)..], bucketVids[j]);
+                }
 
-            symPoolIntCount += takeCount;
-            symBucketCount++;
+                symPoolWriter.Advance((takeCount + 1) * 4);
+                symPoolIntCount += takeCount + 1;
+            }
+
+            bucketIdx++;
+        }
+
+        while (nextPrefix < dirLen) symDir[nextPrefix++] = bucketIdx;
+
+        var symBucketsBytes = legacy ? legacyBuckets! : new byte[SymLayout.BucketsBytes(symBucketCount, symDirBits)];
+        if (!legacy)
+        {
+            var sb = symBucketsBytes.AsSpan();
+            for (var i = 0; i < dirLen; i++) BinaryPrimitives.WriteInt32LittleEndian(sb[(i * 4)..], symDir[i]);
+            var valsOff = dirLen * 4;
+            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt32LittleEndian(sb[(valsOff + i * 4)..], symVals[i]);
+            var keysOff = valsOff + symBucketCount * 4;
+            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt16LittleEndian(sb[(keysOff + i * 2)..], symKeys[i]);
         }
 
         var sigBytes = string.IsNullOrEmpty(signatureKey) ? [] : Encoding.UTF8.GetBytes(signatureKey);
@@ -604,7 +662,7 @@ public static class ParallelSegmentBuilder
             exactPostingsWriter.WrittenMemory,
             vocabIndex,
             vocabBytes.GetBuffer().AsMemory(0, (int)vocabBytes.Length),
-            symBucketsWriter.WrittenMemory,
+            symBucketsBytes,
             symPoolWriter.WrittenMemory,
             sigBytes,
         ];
@@ -627,18 +685,22 @@ public static class ParallelSegmentBuilder
                     | (options.Normalize ? SegmentHeader.FlagNormalize : 0)
                     | (options.Fields ? SegmentHeader.FlagFields : 0)
                     | (options.GlossaryDocs ? SegmentHeader.FlagGlossaryExpanded : 0)
-                    | (vectorDim > 0 ? SegmentHeader.FlagHasVectors : 0);
+                    | (vectorDim > 0 ? SegmentHeader.FlagHasVectors : 0)
+                    | ((mode & AnalyzerMode.Scripts) != 0 ? SegmentHeader.FlagScripts : 0)
+                    | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
+                    | (hasMetadata ? SegmentHeader.FlagHasMetadata : 0);
 
         var header = new SegmentHeader
         {
             MagicValue = SegmentHeader.Magic,
-            Version = SegmentHeader.FormatVersion,
+            Version = legacy ? 2 : Math.Min(formatVersion, SegmentHeader.FormatVersion),
             Flags = flags,
             DocCount = docCount,
             TermCount = sortedTerms.Length,
             VocabCount = sortedVocab.Length,
             ExactKeyCount = sortedExact.Length,
             SymBucketCount = symBucketCount,
+            SymDirBits = symDirBits,
             AvgLenTitle = avgTitle,
             AvgLenKeys = avgKeys,
             AvgLenBody = avgBody,
@@ -742,7 +804,9 @@ public static class ParallelSegmentBuilder
         IReadOnlyList<SearchDocument> docs,
         int start,
         int count,
-        SearchOptions options)
+        SearchOptions options,
+        AnalyzerMode mode,
+        bool hasMetadata)
     {
         var blobs = new byte[count][];
         var lenTitle = new int[count];
@@ -763,16 +827,16 @@ public static class ParallelSegmentBuilder
             var doc = docs[docId];
 
             blobWriter.Clear();
-            EncodeDocBlob(blobWriter, doc);
+            EncodeDocBlob(blobWriter, doc, hasMetadata);
             blobs[i] = blobWriter.WrittenSpan.ToArray();
 
             string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.Keys + "\n" + doc.Body;
             string f1 = options.Fields ? doc.Keys : "";
             string f2 = options.Fields ? doc.Body : "";
 
-            lenTitle[i] = TokenizeField(f0, 0, 0, options.Normalize, docTermData, accumPool, vocab);
-            lenKeys[i] = TokenizeField(f1, 1, 1_000_000, options.Normalize, docTermData, accumPool, vocab);
-            lenBody[i] = TokenizeField(f2, 2, 2_000_000, options.Normalize, docTermData, accumPool, vocab);
+            lenTitle[i] = TokenizeField(f0, 0, 0, options.Normalize, mode, docTermData, accumPool, vocab);
+            lenKeys[i] = TokenizeField(f1, 1, 1_000_000, options.Normalize, mode, docTermData, accumPool, vocab);
+            lenBody[i] = TokenizeField(f2, 2, 2_000_000, options.Normalize, mode, docTermData, accumPool, vocab);
 
             foreach (var (term, acc) in docTermData)
             {
@@ -796,9 +860,9 @@ public static class ParallelSegmentBuilder
             docTermData.Clear();
 
             var exactCandidates = (doc.TitleIsName ? doc.Names.Append(doc.Title) : doc.Names)
-                .Select(TextAnalyzer.Norm)
+                .Select(n => TextAnalyzer.Norm(n, mode))
                 .Where(static n => n.Length > 0)
-                .SelectMany(static n => new[] { n, TextAnalyzer.Stem(n) })
+                .SelectMany(n => new[] { n, TextAnalyzer.Stem(n, mode) })
                 .Distinct(StringComparer.Ordinal);
 
             foreach (var key in exactCandidates)
@@ -849,6 +913,7 @@ public static class ParallelSegmentBuilder
         int fieldIndex,
         int basePos,
         bool normalize,
+        AnalyzerMode mode,
         Dictionary<string, DocTermAccum> docTermData,
         Stack<DocTermAccum> accumPool,
         Dictionary<string, (string Term, int Count)> vocab)
@@ -921,7 +986,7 @@ public static class ParallelSegmentBuilder
             return tokenCount;
         }
 
-        foreach (var word in TextAnalyzer.Words(text))
+        foreach (var word in TextAnalyzer.Words(text, mode))
         {
             var parts = TextAnalyzer.Parts(word);
             var firstPartPos = pos;
@@ -929,58 +994,60 @@ public static class ParallelSegmentBuilder
 
             foreach (var part in parts)
             {
-                var lower = part.ToLowerInvariant();
+                var lower = TextAnalyzer.Lower(part, mode);
                 if (!TextAnalyzer.IsStopWord(lower))
                 {
-                    Record(lower, TextAnalyzer.Stem(lower), pos++);
+                    Record(lower, TextAnalyzer.Stem(lower, mode), pos++);
                     emittedParts++;
                 }
             }
 
             if (parts.Count > 1)
             {
-                var joined = TextAnalyzer.Norm(word);
-                Record(joined, TextAnalyzer.Stem(joined), emittedParts > 0 ? firstPartPos : pos++);
+                var joined = TextAnalyzer.Norm(word, mode);
+                Record(joined, TextAnalyzer.Stem(joined, mode), emittedParts > 0 ? firstPartPos : pos++);
             }
         }
 
         return tokenCount;
     }
 
-    private static List<SymPair> BuildSymPairChunk(
+    /// <summary>Delete keys per word: itself, plus 1-deletes (length 4+), plus 2-deletes (length 6+).</summary>
+    private static int SymPairCount(int len) => 1 + (len >= 4 ? len : 0) + (len >= 6 ? len * (len - 1) / 2 : 0);
+
+    private static void FillSymPairs(
         string[] sortedVocab,
         List<int> symEligible,
+        int[] pairOffsets,
+        SymPair[] dest,
         int start,
         int count)
     {
-        var pairs = new List<SymPair>(count * 16);
         var end = start + count;
         for (var idx = start; idx < end; idx++)
         {
             var vid = symEligible[idx];
-            var raw = sortedVocab[vid];
-            var span = raw.AsSpan();
-            pairs.Add(new SymPair(Varint.Fnv1a64(span), vid));
+            var span = sortedVocab[vid].AsSpan();
+            var o = pairOffsets[idx];
+            dest[o++] = new SymPair(Varint.Fnv1a64(span), vid);
             if (span.Length >= 4)
             {
                 for (var skip1 = 0; skip1 < span.Length; skip1++)
                 {
-                    pairs.Add(new SymPair(Varint.Fnv1a64WithSkip(span, skip1), vid));
+                    dest[o++] = new SymPair(Varint.Fnv1a64WithSkip(span, skip1), vid);
                     if (span.Length >= 6)
                     {
                         for (var skip2 = skip1 + 1; skip2 < span.Length; skip2++)
                         {
-                            pairs.Add(new SymPair(Varint.Fnv1a64WithSkip(span, skip1, skip2), vid));
+                            dest[o++] = new SymPair(Varint.Fnv1a64WithSkip(span, skip1, skip2), vid);
                         }
                     }
                 }
             }
         }
-
-        return pairs;
     }
 
-    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc)
+    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata)
     {
         WriteStr(w, doc.Id);
         WriteStr(w, doc.Kind);
@@ -1002,6 +1069,80 @@ public static class ParallelSegmentBuilder
         var ticksSpan = w.GetSpan(8);
         BinaryPrimitives.WriteInt64LittleEndian(ticksSpan, doc.TimestampUtc?.UtcTicks ?? -1L);
         w.Advance(8);
+
+        // v4 optional trailer: count, then (key, value) pairs sorted by key (deterministic). Absent when empty, so a
+        // document without metadata encodes to exactly the v3 bytes.
+        if (hasMetadata && doc.Metadata.Count > 0)
+        {
+            var pairs = doc.Metadata
+                .Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value))
+                .OrderBy(static p => p.Key, StringComparer.Ordinal)
+                .ToArray();
+            Varint.WriteUInt32(w, (uint)pairs.Length);
+            foreach (var (key, value) in pairs)
+            {
+                WriteStr(w, key);
+                WriteStr(w, value ?? "");
+            }
+        }
+    }
+
+    private static void SkipStr(ReadOnlySpan<byte> blob, ref int off)
+    {
+        var len = (int)Varint.ReadUInt32(blob, ref off);
+        off += len;
+    }
+
+    /// <summary>Offset of the optional metadata trailer (just past the timestamp), without decoding any text.</summary>
+    private static int MetadataOffset(ReadOnlySpan<byte> blob)
+    {
+        var off = 0;
+        for (var i = 0; i < 8; i++) SkipStr(blob, ref off);
+        off++; // TitleIsName
+        var n = (int)Varint.ReadUInt32(blob, ref off);
+        for (var i = 0; i < n; i++) SkipStr(blob, ref off);
+        n = (int)Varint.ReadUInt32(blob, ref off);
+        for (var i = 0; i < n; i++) SkipStr(blob, ref off);
+        return off + 8;
+    }
+
+    /// <summary>Reads only the metadata of a stored document blob (no title/body strings are allocated).</summary>
+    internal static IReadOnlyDictionary<string, string> DecodeMetadata(ReadOnlySpan<byte> blob)
+    {
+        var off = MetadataOffset(blob);
+        return ReadMetadata(blob, off);
+    }
+
+    /// <summary>Reads one metadata value by (lower-case) key without materializing the others.</summary>
+    internal static string? DecodeMetadataValue(ReadOnlySpan<byte> blob, ReadOnlySpan<byte> keyUtf8)
+    {
+        var off = MetadataOffset(blob);
+        if (off >= blob.Length) return null;
+        var count = (int)Varint.ReadUInt32(blob, ref off);
+        for (var i = 0; i < count; i++)
+        {
+            var kl = (int)Varint.ReadUInt32(blob, ref off);
+            var match = blob.Slice(off, kl).SequenceEqual(keyUtf8);
+            off += kl;
+            if (match) return ReadStr(blob, ref off);
+            SkipStr(blob, ref off);
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadMetadata(ReadOnlySpan<byte> blob, int off)
+    {
+        if (off >= blob.Length) return SearchDocument.EmptyMetadata;
+        var count = (int)Varint.ReadUInt32(blob, ref off);
+        var dict = new Dictionary<string, string>(count, StringComparer.Ordinal);
+        for (var i = 0; i < count; i++)
+        {
+            var k = ReadStr(blob, ref off);
+            dict[k] = ReadStr(blob, ref off);
+        }
+
+        return dict;
     }
 
     private static void WriteStr(ArrayBufferWriter<byte> w, string value)
@@ -1043,6 +1184,7 @@ public static class ParallelSegmentBuilder
 
         var ticks = BinaryPrimitives.ReadInt64LittleEndian(blob[off..]);
         DateTimeOffset? ts = ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        var metadata = ReadMetadata(blob, off + 8);
 
         return new SearchDocument
         {
@@ -1058,6 +1200,7 @@ public static class ParallelSegmentBuilder
             Names = names,
             Tags = tags,
             TimestampUtc = ts,
+            Metadata = metadata,
         };
     }
 

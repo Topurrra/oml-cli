@@ -1,6 +1,8 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD b3ab556 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD 0090959 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems). One source file is taken from the author's working copy, not
+from the commit: `Text/TextAnalyzer.cs` (the author's uncommitted fix: `Stem(string)` stays its own overload so `.Select(TextAnalyzer.Stem)` in
+OmlMemory still compiles; HEAD's optional parameter breaks it). Replace it by the committed file once the author commits that fix.
 Port guide: ForOmlCli\search\PORTING.md.
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
@@ -20,6 +22,13 @@ What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
   (a very common word such as "list" gets no synonyms) and so listed terms the engine does not search.
 - Global statistics across segments: for the memory store (the segments of an incremental store score as one).
 - Kept in oml: `SearchVocabulary.Merges` (`oml doc --search-stems`): the stemmer's merges across a whole corpus are not part of the analyzed query.
+
+Since 0090959 (re-vendor of b3ab556 to 0090959): the engine's hybrid fusion default is now Linear, its default model blink-8M, and the query
+syntax (`+required`, `title:`, `body:`, `keys:`) is on by default. oml keeps its ranking exactly: `SemanticModel.Fusion` pins
+`Fusion = HybridFusion.Rrf` in every options object that sets an Embedder (SearchCache, library, bench; OML_SEARCH_FUSION=linear is a
+maintainer-bench switch), `ParseOperators = false` stays on every options object, and the bundled model stays potion-base-8M. Checked:
+`oml doc --search-bench tests/search-bench.json --mode full|gated|hybrid` gives the same rank, weak flag and scores for all 380 queries as the
+exe built before the re-vendor. Index format v4 (older indexes open; oml's caches rebuild when the key changes).
 
 Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search runs only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`: off, gated (the default: only a weak words-only result is searched again by words and meaning) or on).
 

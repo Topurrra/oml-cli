@@ -1,3 +1,4 @@
+using OmlSearch.Models;
 using OmlSearch.Semantic;
 using OmlSearch.Semantic.Model2Vec;
 
@@ -17,6 +18,11 @@ namespace OmlCli;
 static class SemanticModel
 {
     internal enum Mode { Off, Gated, On }
+
+    // How the hybrid search fuses the word and meaning rankings. Pinned to Rrf, the ranking oml measured and shipped with; the engine's own
+    // default is now Linear. OML_SEARCH_FUSION=linear is for the maintainer bench only.
+    internal static HybridFusion Fusion =>
+        Environment.GetEnvironmentVariable("OML_SEARCH_FUSION")?.Trim().ToLowerInvariant() == "linear" ? HybridFusion.Linear : HybridFusion.Rrf;
 
     // What search.semantic is when nothing says otherwise (OML_SEARCH_SEMANTIC unset): the default of the setting.
     internal const Mode DefaultMode = Mode.Gated;

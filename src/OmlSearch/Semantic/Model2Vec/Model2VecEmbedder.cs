@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OmlSearch.Storage;
 
 namespace OmlSearch.Semantic.Model2Vec;
 
@@ -13,10 +14,15 @@ public sealed class Model2VecEmbedder : ITextEmbedder
     private const int OmlvVersion = 1;
 
     private readonly HfTokenizer _tokenizer;
-    private readonly sbyte[] _weights;
-    private readonly float[] _scales;
+    private readonly sbyte[]? _weights;
+    private readonly float[]? _scales;
     private readonly int _vocabRows;
     private readonly int _dim;
+
+    // Lazy (memory-mapped) mode: scales and weights are read from the mapped file on demand.
+    private readonly MmapBuffer? _map;
+    private readonly long _scalesOffset;
+    private readonly long _weightsOffset;
 
     private Model2VecEmbedder(
         string modelId,
@@ -30,6 +36,24 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         _tokenizer = tokenizer;
         _weights = weights;
         _scales = scales;
+        _vocabRows = vocabRows;
+        _dim = dim;
+    }
+
+    private Model2VecEmbedder(
+        string modelId,
+        HfTokenizer tokenizer,
+        MmapBuffer map,
+        long scalesOffset,
+        long weightsOffset,
+        int vocabRows,
+        int dim)
+    {
+        ModelId = modelId;
+        _tokenizer = tokenizer;
+        _map = map;
+        _scalesOffset = scalesOffset;
+        _weightsOffset = weightsOffset;
         _vocabRows = vocabRows;
         _dim = dim;
     }
@@ -70,13 +94,81 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         return new Model2VecEmbedder(modelId, tok, qWeights, scales, rows, dim);
     }
 
-    public static Model2VecEmbedder LoadFromPath(string path, string? modelId = null)
+    /// <summary>
+    /// Loads a model from an .omlv file or a HuggingFace directory. With <paramref name="lazy"/> an .omlv file
+    /// is memory-mapped and only the rows of the tokens actually embedded are touched; results are
+    /// bit-identical to the eager load. The lazy embedder must be disposed. Directories always load eagerly.
+    /// </summary>
+    public static Model2VecEmbedder LoadFromPath(string path, string? modelId = null, bool lazy = false)
     {
         ArgumentNullException.ThrowIfNull(path);
         var full = Path.GetFullPath(path);
-        return File.Exists(full)
-            ? LoadFromOmlv(full)
-            : LoadFromDirectory(full, modelId);
+        if (!File.Exists(full)) return LoadFromDirectory(full, modelId);
+        return lazy ? LoadFromOmlvLazy(full) : LoadFromOmlv(full);
+    }
+
+    /// <summary>Memory-maps an .omlv file; weights and scales are read on demand (see <see cref="LoadFromPath"/>).</summary>
+    public static Model2VecEmbedder LoadFromOmlvLazy(string omlvPath)
+    {
+        try
+        {
+            return LoadFromOmlvLazyCore(omlvPath);
+        }
+        catch (EndOfStreamException ex)
+        {
+            throw new InvalidDataException("Truncated OMLV model file.", ex);
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidDataException("Corrupted OMLV model encoding.", ex);
+        }
+        catch (IOException ex)
+        {
+            throw new InvalidDataException("OMLV model I/O error.", ex);
+        }
+    }
+
+    private static unsafe Model2VecEmbedder LoadFromOmlvLazyCore(string omlvPath)
+    {
+        ArgumentNullException.ThrowIfNull(omlvPath);
+        var map = MmapBuffer.OpenFile(omlvPath);
+        try
+        {
+            var length = map.Length;
+            if (length < 20) throw new InvalidDataException("OMLV file is truncated.");
+            var all = map.Span;
+            fixed (byte* p = all)
+            {
+                using var ums = new UnmanagedMemoryStream(p, length);
+                using var r = new BinaryReader(ums, Encoding.UTF8, leaveOpen: true);
+
+                if (r.ReadUInt32() != OmlvMagic) throw new InvalidDataException("Invalid OMLV magic header.");
+                var ver = r.ReadInt32();
+                if (ver != OmlvVersion) throw new InvalidDataException($"Unsupported OMLV version {ver}.");
+
+                var idLen = r.Read7BitEncodedInt();
+                if (idLen < 0 || idLen > length - ums.Position) throw new InvalidDataException("Corrupted OMLV model id length.");
+                var modelId = Encoding.UTF8.GetString(r.ReadBytes(idLen));
+                var rows = r.ReadInt32();
+                var dim = r.ReadInt32();
+                if (rows <= 0 || dim <= 0 || (long)rows * dim > length)
+                {
+                    throw new InvalidDataException("Invalid OMLV matrix dimensions.");
+                }
+
+                var tokenizer = HfTokenizer.ReadBinary(r, length);
+                var scalesOffset = ums.Position;
+                var weightsOffset = scalesOffset + 4L * rows;
+                if (weightsOffset + (long)rows * dim > length) throw new InvalidDataException("Truncated OMLV model file.");
+
+                return new Model2VecEmbedder(modelId, tokenizer, map, scalesOffset, weightsOffset, rows, dim);
+            }
+        }
+        catch
+        {
+            map.Dispose();
+            throw;
+        }
     }
 
     public static Model2VecEmbedder LoadFromDirectory(string hfModelDir, string? modelId = null)
@@ -151,11 +243,18 @@ public sealed class Model2VecEmbedder : ITextEmbedder
 
                 for (var i = 0; i < _vocabRows; i++)
                 {
-                    w.Write(_scales[i]);
+                    w.Write(ScaleOf(i));
                 }
 
-                var rawBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(_weights.AsSpan());
-                w.Write(rawBytes);
+                if (_map is not null)
+                {
+                    w.Write(_map.Slice(_weightsOffset, checked(_vocabRows * _dim)));
+                }
+                else
+                {
+                    var rawBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(_weights.AsSpan());
+                    w.Write(rawBytes);
+                }
             }
 
             File.Move(temp, full, overwrite: true);
@@ -257,10 +356,10 @@ public sealed class Model2VecEmbedder : ITextEmbedder
             var tid = tokenIds[i];
             if ((uint)tid >= (uint)_vocabRows) continue;
 
-            var scale = _scales[tid];
+            var scale = ScaleOf(tid);
             if (scale == 0f) continue;
 
-            var row = _weights.AsSpan(tid * _dim, _dim);
+            var row = RowOf(tid);
             SimdVectorMath.AddInt8ScaledInPlace(dest, row, scale);
             valid++;
         }
@@ -299,5 +398,17 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         });
     }
 
-    public void Dispose() { }
+    private float ScaleOf(int row)
+    {
+        if (_scales is not null) return _scales[row];
+        return System.Runtime.InteropServices.MemoryMarshal.Read<float>(_map!.Slice(_scalesOffset + 4L * row, 4));
+    }
+
+    private ReadOnlySpan<sbyte> RowOf(int row)
+    {
+        if (_weights is not null) return _weights.AsSpan(row * _dim, _dim);
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(_map!.Slice(_weightsOffset + (long)row * _dim, _dim));
+    }
+
+    public void Dispose() => _map?.Dispose();
 }
