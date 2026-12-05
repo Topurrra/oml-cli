@@ -5,7 +5,9 @@
 #              its recording goes in with oml browser cache save, the next run replays and saves it
 #   replay with no agent, also under --strict-cache; secrets never in a cache file; anchors that do not happen fail the step;
 #   a renamed target is stale (exit 5 under --strict-cache, nothing written; otherwise the agent is asked and the file set aside);
-#   truncation (a typed text over 4096 characters, over 50 actions); cache list, show and clear.
+#   the recorder snippet across a full page load (and --full, with e2e's reader), $unique:<name> slots, end anchors inside an iframe,
+#   truncation (a typed text over 4096 characters, over 50 actions); cache list, show and clear;
+#   route (c): a browser of the test's own with a DevTools port, attached (only that process tree is killed).
 # Needs a DevTools browser; skips on a machine without one.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -148,6 +150,101 @@ try {
   Require ($full.Json.chars -gt 90000) "browser recorder --full must embed the reader: $($full.Text)"
   Write-Host 'ok   browser cache: route (b) the recorder snippet records in the page, cache save takes it, the next run replays and saves it'
 
+  # The recorder snippet across a full page load: run on page A (plain), a click on a link loads page B, run again on B (the --full snippet,
+  # with e2e's reader inside), and the actions of both pages come out in one recording that replays across the load.
+  function EvalPage($js) {
+    $f = Join-Path $Tmp 'eval-page.json'
+    @{ expression = $js; returnByValue = $true } | ConvertTo-Json -Depth 4 | Set-Content $f
+    (Call browser raw Runtime.evaluate $f).Json.result.result.value
+  }
+  $nv = Script 'nav' @(@{ open = 'pages/nav-a.html' }, @{ act = 'give a name, go to the next page and send an email'; cache = 'nav' }, @{ expect = @{ text = 'Sent to ana@example.test' } })
+  $r = Call browser run $nv
+  Require ($r.Code -eq 3) "recorder across a load: the run must stop at the agent step: $($r.Text)"
+  $on = EvalPage (Get-Content (Join-Path $Tmp 'recorder.js') -Raw)
+  Require ($on -match 'oml recorder: on, \d+ action' -and $on -match '__omlRecording\.clear\(\)') "recorder across a load: the plain snippet did not start on page A: $on"
+  # An earlier step's last actions can still be in sessionStorage (here: the todo page's pagehide after route (b)); clear() starts clean.
+  Require ((EvalPage 'window.__omlRecording.clear()') -eq 'cleared') 'recorder across a load: clear() did not answer cleared'
+  $null = Call browser do fill 'label:Name' 'Ana'
+  $d = Call browser do click 'role:link[name=Next page]'
+  Require ($d.Code -eq 0 -and (EvalPage 'location.pathname') -match 'nav-b\.html$') "recorder across a load: the link did not load page B: $($d.Text)"
+  $gone = EvalPage 'typeof window.__omlRecording'
+  Require ($gone -eq 'undefined') "recorder across a load: the snippet's object should be gone after the load, not $gone"
+  $on = EvalPage (Get-Content (Join-Path $Tmp 'full.js') -Raw)
+  Require ($on -match 'oml recorder: on, 2 action') "recorder across a load: the --full snippet on page B must find page A's 2 actions in sessionStorage: $on"
+  $null = Call browser do fill 'label:Email' 'ana@example.test'
+  $null = Call browser do click 'role:button[name=Send]'
+  $taken = EvalPage 'JSON.stringify(window.__omlRecording.take())'
+  $nvFile = Join-Path $Tmp 'nav-recording.json'
+  $taken | Set-Content $nvFile
+  $t = $taken | ConvertFrom-Json
+  $kinds = ($t.actions | ForEach-Object { $_.do }) -join ','
+  Require ($kinds -eq 'fill,click,fill,click') "recorder across a load: the actions are $kinds, expected fill,click,fill,click: $taken"
+  Require ($t.actions[0].target.label -eq 'Name' -and $t.actions[0].value -eq 'Ana' -and $t.actions[1].target.role -eq 'link' -and $t.actions[1].target.name -eq 'Next page') "recorder across a load: page A's actions (plain snippet) are wrong: $taken"
+  $e = $t.actions[2].target
+  Require ($e.role -eq 'textbox' -and $e.name -eq 'Email' -and $e.label -eq 'Email' -and $e.tag -eq 'input' -and $t.actions[2].value -eq 'ana@example.test' -and $t.actions[3].target.role -eq 'button' -and $t.actions[3].target.name -eq 'Send') "recorder across a load: the --full snippet (e2e's reader) described page B's targets differently: $taken"
+  $r = Call browser cache save --script $nv --step 2 $nvFile
+  Require ($r.Code -eq 0 -and $r.Json.actions -eq 4) "recorder across a load: cache save: $($r.Text)"
+  $r = Call browser run $nv
+  Require ($r.Code -eq 0 -and $r.Json.steps[2].cache -match '^saved ') "recorder across a load: the recording must replay across the page load and save: $($r.Text)"
+  $r = Call browser run $nv --no-session --strict-cache
+  Require ($r.Code -eq 0 -and $r.Json.steps[1].cache -eq 'replayed') "recorder across a load: the saved recording must replay under --strict-cache: $($r.Text)"
+  Write-Host 'ok   browser cache: the recorder snippet survives a full page load (re-run keeps the earlier actions in sessionStorage); --full runs with e2e''s reader; the 4 actions replay across the load'
+
+  # $unique:<name>: a value new on every run. The agent is told this run's value; the recording keeps a slot, not the value; a replay fills in
+  # the next run's value (the expect after it asks for the same $unique, so a replay that typed the old value fails).
+  $uq = Script 'unique' @($open, @{ act = 'add a todo called $unique:todo'; cache = 'add-unique' }, @{ expect = @{ text = '$unique:todo' } })
+  $r = Call browser run $uq
+  Require ($r.Code -eq 3 -and $r.Json.agent.uniques.todo -match '^todo-[a-z0-9]{6}$' -and $r.Json.agent.instruction -match 'called todo-[a-z0-9]{6}$') "unique: the agent must be told this run's value: $($r.Text)"
+  $v1 = $r.Json.agent.uniques.todo
+  $null = Call browser do fill 'label:New todo' $v1
+  $d = Call browser do click 'testid:add-todo'
+  Require ($d.Code -eq 0 -and $d.Json.recorded.actions -eq 2) "unique: browser do did not record: $($d.Text)"
+  # The pending file keeps this run's values apart ("uniques", to template what the agent does); its actions hold only the slot.
+  $pendingJson = Get-Content -LiteralPath $d.Json.recorded.file -Raw | ConvertFrom-Json
+  $pendingActions = $pendingJson.actions | ConvertTo-Json -Depth 8
+  Require ($pendingJson.uniques.todo -eq $v1 -and $pendingActions -notmatch [regex]::Escape($v1) -and $pendingActions.Contains('{{unique:todo}}')) "unique: the pending actions hold the value, not the slot: $pendingActions"
+  $r = Call browser run $uq
+  Require ($r.Code -eq 0 -and $r.Json.steps[2].cache -match '^saved ') "unique: the new recording must replay with another value and save: $($r.Text)"
+  $uFile = ($r.Json.steps[2].cache -replace '^saved ', '')
+  $rec = Get-Content -LiteralPath $uFile -Raw
+  Require ($rec -notmatch [regex]::Escape($v1) -and $rec -notmatch 'todo-[a-z0-9]{6}' -and $rec.Contains('{{unique:todo}}') -and $rec -notmatch '"uniques"') "unique: the saved recording must hold only the slot: $rec"
+  $uj = $rec | ConvertFrom-Json
+  Require ($uj.actions[0].value -eq '{{unique:todo}}' -and ($uj.anchors.appeared | Where-Object { $_.role -eq 'listitem' -and ($_.name -eq '{{unique:todo}}' -or $_.text -eq '{{unique:todo}}') })) "unique: the actions or anchors lack the slot: $rec"
+  $r = Call browser run $uq
+  Require ($r.Code -eq 0 -and $r.Json.steps[1].cache -eq 'replayed') "unique: a saved recording must replay with the next value: $($r.Text)"
+  $r = Call browser run $uq --no-session --strict-cache
+  Require ($r.Code -eq 0 -and $r.Json.steps[1].cache -eq 'replayed') "unique: replay under --strict-cache in a fresh browser: $($r.Text)"
+  Write-Host 'ok   browser cache: $unique:<name> is told to the agent, recorded as a slot (actions, anchors, never the value) and filled with the next run''s value on every replay'
+
+  # End anchors inside a same-origin iframe: a button of the page changes the frame's status; the anchor says which frame it is in.
+  $fr = Script 'frames' @(@{ open = 'pages/frame-anchors.html' }, @{ act = 'load the report'; cache = 'frame-load' },
+    @{ expect = @{ text = @{ target = 'frame:#report >> role:status'; equals = 'Report ready' } } },
+    @{ act = 'clear the report'; cache = 'frame-clear' }, @{ expect = @{ count = @{ target = 'frame:#report >> role:status'; is = '=0' } } })
+  $r = Call browser run $fr
+  Require ($r.Code -eq 3) "frame anchors: the run must stop at the first agent step: $($r.Text)"
+  $d = Call browser do click 'role:button[name=Load report]'
+  Require ($d.Code -eq 0 -and $d.Json.recorded.actions -eq 1) "frame anchors: browser do: $($d.Text)"
+  $r = Call browser run $fr
+  Require ($r.Code -eq 3 -and $r.Json.steps[2].cache -match '^saved ') "frame anchors: the first recording must replay and save, then stop at the second agent step: $($r.Text)"
+  $frFile = ($r.Json.steps[2].cache -replace '^saved ', '')
+  $d = Call browser do click 'role:button[name=Clear report]'
+  $r = Call browser run $fr
+  Require ($r.Code -eq 0 -and $r.Json.steps[4].cache -match '^saved ') "frame anchors: the second recording must replay and save: $($r.Text)"
+  $frClear = ($r.Json.steps[4].cache -replace '^saved ', '')
+  $a1 = (Get-Content -LiteralPath $frFile -Raw | ConvertFrom-Json).anchors
+  Require ($a1.appeared | Where-Object { $_.role -eq 'status' -and ($_.name -eq 'Report ready' -or $_.text -eq 'Report ready') -and $_.frame -eq 'report' }) "frame anchors: 'Report ready' did not appear as an anchor in frame report: $($a1 | ConvertTo-Json -Depth 5)"
+  Require ($a1.vanished | Where-Object { $_.role -eq 'status' -and ($_.name -eq 'Waiting' -or $_.text -eq 'Waiting') -and $_.frame -eq 'report' }) "frame anchors: 'Waiting' did not vanish as an anchor in frame report: $($a1 | ConvertTo-Json -Depth 5)"
+  $a2 = (Get-Content -LiteralPath $frClear -Raw | ConvertFrom-Json).anchors
+  Require ($a2.vanished | Where-Object { $_.role -eq 'status' -and $_.frame -eq 'report' }) "frame anchors: the cleared status did not vanish as an anchor in frame report: $($a2 | ConvertTo-Json -Depth 5)"
+  $r = Call browser run $fr --no-session --strict-cache
+  Require ($r.Code -eq 0) "frame anchors: both recordings must replay under --strict-cache: $($r.Text)"
+  # A click that no longer changes the frame fails the step, naming the frame.
+  $fn = Script 'frames-noop' @(@{ open = 'pages/frame-anchors.html' }, @{ raw = 'Runtime.evaluate'; params = @{ expression = "const b = document.getElementById('load'); b.replaceWith(b.cloneNode(true))" } },
+    @{ act = 'load the report'; cache = 'frame-load' }, @{ expect = @{ text = 'Reports' } })
+  $r = Call browser run $fn --no-session
+  Require ($r.Code -eq 1 -and $r.Json.steps[2].error -match 'did not happen again' -and $r.Json.steps[2].error -match 'in frame report') "frame anchors: a replay that does not change the frame must fail naming it: $($r.Text)"
+  Write-Host 'ok   browser cache: end anchors inside a same-origin iframe (appeared and vanished, with the frame named), replayed and failing when the frame does not change'
+
   # Truncation: a typed text over 4096 characters, and over 50 actions, never replay.
   $tl = Script 'long' @($open, @{ act = 'type a very long todo'; cache = 'long' }, @{ expect = @{ text = '1 item' } })
   $r = Call browser run $tl
@@ -179,6 +276,62 @@ try {
   $r = Call browser cache clear --all --dir $Tmp
   Require ($r.Code -eq 0 -and @(Get-ChildItem $cacheDir -Recurse -File).Count -eq 0) "cache clear --all: $($r.Text)"
   Write-Host 'ok   browser cache: list, show and clear'
+
+  # Route (c): attach. A headless browser of the test's own, started with a DevTools port on 127.0.0.1 and a profile folder of its own (this
+  # test kills only that process tree); oml browser start --attach <port>, an agent step recorded with browser do, replayed. The browser runs
+  # at a device scale factor of 2: a screenshot is still one pixel per CSS pixel.
+  $null = Call browser stop
+  $sessionStarted = $false
+  # The browser oml itself would start: OML_BROWSER, else the first Edge or Chrome whose policy does not turn DevTools off (RemoteDebuggingAllowed = 0).
+  $blocked = { param($p) $key = if ($p -match 'Edge') { 'SOFTWARE\Policies\Microsoft\Edge' } else { 'SOFTWARE\Policies\Google\Chrome' }; foreach ($hive in 'HKLM', 'HKCU') { if ((Get-ItemProperty "${hive}:\$key" -ErrorAction SilentlyContinue).RemoteDebuggingAllowed -eq 0) { return $true } }; $false }
+  $exe = if ($env:OML_BROWSER) { $env:OML_BROWSER } else {
+    $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LocalAppData) | Where-Object { $_ }
+    $found = foreach ($tail in 'Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe') { foreach ($root in $roots) { $f = Join-Path $root $tail; if (Test-Path -LiteralPath $f) { $f } } }
+    $found | Where-Object { -not (& $blocked $_) } | Select-Object -First 1
+  }
+  if (-not $exe) { Write-Host 'skip browser cache attach: no Edge or Chrome that allows DevTools here' }
+  else {
+    $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $dport = $l.LocalEndpoint.Port; $l.Stop()
+    $attachProfile = Join-Path $Tmp 'attach-profile'
+    $attachArgs = @('--headless=new', "--remote-debugging-port=$dport", '--remote-debugging-address=127.0.0.1', "--user-data-dir=$attachProfile", '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=2', '--window-size=900,700', 'about:blank')
+    $own = Start-Process -FilePath $exe -ArgumentList $attachArgs -PassThru -WindowStyle Hidden
+    try {
+      $up = $false
+      for ($i = 0; $i -lt 100 -and -not $up; $i++) {
+        try { $null = Invoke-RestMethod "http://127.0.0.1:$dport/json/version" -TimeoutSec 2; $up = $true } catch { Start-Sleep -Milliseconds 200 }
+      }
+      Require $up "attach: the test's own browser did not open its DevTools port $dport"
+      $r = Call browser start --attach $dport
+      Require ($r.Code -eq 0) "attach: browser start --attach $dport failed: $($r.Text)"
+      $sessionStarted = $true
+      $att = Script 'attached' @($open, @{ act = 'add a todo called tea'; cache = 'add-tea' }, @{ expect = @{ text = '1 item' } })
+      $r = Call browser run $att
+      Require ($r.Code -eq 3 -and $r.Json.agent.routes.session -match 'oml browser do') "attach: the run must stop at the agent step (exit 3): $($r.Text)"
+      $null = Call browser do fill 'label:New todo' 'tea'
+      $d = Call browser do click 'testid:add-todo'
+      Require ($d.Code -eq 0 -and $d.Json.recorded.actions -eq 2) "attach: browser do did not record 2 actions in the attached browser: $($d.Text)"
+      $r = Call browser run $att
+      Require ($r.Code -eq 0 -and $r.Json.steps[2].cache -match '^saved ') "attach: the recording must replay in the attached browser and save: $($r.Text)"
+      $r = Call browser run $att
+      Require ($r.Code -eq 0 -and $r.Json.steps[1].cache -eq 'replayed') "attach: a saved recording must replay in the attached browser: $($r.Text)"
+      $tabs = Invoke-RestMethod "http://127.0.0.1:$dport/json/list"
+      Require (@($tabs | Where-Object { $_.type -eq 'page' -and $_.url -match '/pages/todo\.html' }).Count -ge 1) "attach: the todo page is not open in the browser the test started (oml did not use it): $($tabs | ConvertTo-Json -Depth 3 -Compress)"
+      $shot = Script 'attached-shot' @($open, @{ expect = @{ screenshot = @{ name = 'dpr' } } })
+      $r = Call browser run $shot
+      Require ($r.Code -eq 0) "attach: the screenshot step failed: $($r.Text)"
+      $png = [IO.File]::ReadAllBytes((Get-ChildItem (Join-Path $Tmp 'attached-shot-snapshots') -Filter 'dpr-*.png' | Select-Object -First 1).FullName)
+      $pw = ([int]$png[16] -shl 24) + ([int]$png[17] -shl 16) + ([int]$png[18] -shl 8) + [int]$png[19]
+      $ph = ([int]$png[20] -shl 24) + ([int]$png[21] -shl 16) + ([int]$png[22] -shl 8) + [int]$png[23]
+      Require ($pw -eq 1366 -and $ph -eq 900) "attach: a browser at device scale factor 2 gave a ${pw}x${ph} screenshot, not one pixel per CSS pixel (1366x900)"
+      $r = Call browser stop
+      $sessionStarted = $false
+      Require ((Invoke-RestMethod "http://127.0.0.1:$dport/json/version").Browser) 'attach: stopping the session closed the user''s browser'
+      Write-Host 'ok   browser cache: route (c) attach: a browser with a DevTools port records an agent step through browser do and replays it; oml leaves the browser running; a scale-factor-2 browser still gives 1 pixel per CSS pixel'
+    } finally {
+      if ($sessionStarted) { $null = & $Oml browser stop 2>$null; $sessionStarted = $false }
+      if ($own -and -not $own.HasExited) { & taskkill /PID $own.Id /T /F 2>&1 | Out-Null }
+    }
+  }
 } finally {
   if ($sessionStarted) { $null = & $Oml browser stop 2>$null }
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }

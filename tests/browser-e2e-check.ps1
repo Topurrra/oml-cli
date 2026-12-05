@@ -185,6 +185,8 @@ try {
     Require ($off.Code -eq 1 -and -not $off.Json.trace -and -not (Test-Path (Join-Path $Tmp 'toff/trace.md'))) 'trace: --trace off wrote a trace'
     $inProject = & $run 'tproject' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--timeout', '300')
     Require ($inProject.Code -eq 1 -and $inProject.Json.trace -and $inProject.Json.trace.StartsWith((Join-Path $Tmp '.oml/browser-runs').Replace('/', '\'), 'OrdinalIgnoreCase') -and (Test-Path $inProject.Json.trace)) "trace: the default place is not <project>/.oml/browser-runs/<time>: $($inProject.Json.trace)"
+    $folder = Split-Path $inProject.Json.trace -Parent
+    Require ((Test-Path (Join-Path $folder 'step-2-failed.png')) -and (Get-Content -LiteralPath $inProject.Json.trace -Raw).Contains('step-2-failed.png')) "trace: the failing step's screenshot is not next to trace.md in the default folder ($folder)"
     $bad = & $run 'tbad' $okSteps @('--trace', 'sometimes')
     Require ($bad.Code -eq 2 -and $bad.Text -match '--trace takes on, off or retain-on-failure') "trace: a bad --trace value gave: $($bad.Text)"
     Write-Host 'ok   browser e2e: --trace on | off | retain-on-failure, and the default folder'
@@ -227,6 +229,36 @@ try {
     $u2 = & $run 'u2' @(@{ open = (& $page '<button>x</button>') }, @{ expect = @{ not = @{ visible = 'role:button' } } })
     Require ($u2.Code -eq 2 -and $u2.Json.error -match '"not" takes') "expect: not on visible gave: $($u2.Text)"
     Write-Host 'ok   browser e2e: unknown options and a "not" with no inverse are usage errors'
+
+    # The grammar of has:(...), has-not:(...), and:(...) and or:(...) is strict: a locator in parentheses, no frame inside, a closed parenthesis.
+    foreach ($case in @(
+        @{ t = 'css:li >> has:role:button'; m = 'takes a locator in parentheses' },
+        @{ t = 'css:li >> has:(role:button'; m = 'a \( is not closed' },
+        @{ t = 'css:li >> has:()'; m = 'the parentheses are empty' },
+        @{ t = 'css:li >> or:(frame:#f >> role:button)'; m = 'a frame step cannot be inside the parentheses' },
+        @{ t = 'css:li >> and:(nonsense:x)'; m = 'unknown step' })) {
+      $g = & $run 'grammar' @(@{ open = (& $page '<ul><li>x</li></ul>') }, @{ expect = @{ count = @{ target = $case.t; is = '=1' } } })
+      Require ($g.Code -eq 2 -and $g.Text -match $case.m) "grammar: $($case.t) gave exit $($g.Code): $($g.Text)"
+    }
+    Write-Host 'ok   browser e2e: has, has-not, and and or are strict (parentheses, no frame, no empty locator) and name the problem'
+
+    # Nothing is sent after a step's deadline: every mouse move keeps this page busy for 200 ms, so each input of a drag answers in time but
+    # the step's 500 ms run out between inputs. The moves after that are not sent (a full drag is 4 moves); the button is still released.
+    $slow = & $run 'slow' @(@{ open = 'pages/slow-input.html' }, @{ drag = @{ from = 'css:#src'; to = 'css:#dst' } }, @{ expect = @{ text = @{ target = 'css:#log'; matches = '^moves=[123] up$' } } }) @('--continue', '--timeout', '500')
+    Require ($slow.Json.steps[1].ok -eq $false -and $slow.Json.steps[1].error -match 'Nothing (more )?was sent to the page') "deadline: the drag must stop sending input and fail saying so: $($slow.Text)"
+    Require ($slow.Json.steps[2].ok -eq $true) "deadline: the page got every move of the drag, or no release: $($slow.Json.steps[2].error)"
+    Write-Host 'ok   browser e2e: a deadline that passes between a step''s inputs stops the rest of them (fewer moves reach the page), and the button is still released'
+
+    # The UI Automation engine refuses what needs DevTools, with a usage error (exit 2) that says what to do; no page is opened for it.
+    foreach ($case in @(
+        @{ n = 'act'; s = @{ act = 'add a todo' }; m = 'an agent step needs the DevTools engine' },
+        @{ n = 'enabled'; s = @{ expect = @{ enabled = 'role:button' } }; m = 'expect enabled: needs the DevTools engine' },
+        @{ n = 'screenshot'; s = @{ expect = @{ screenshot = @{ name = 'x' } } }; m = 'expect screenshot: needs the DevTools engine' },
+        @{ n = 'check'; s = @{ check = 'role:checkbox' }; m = 'check: needs the DevTools engine' })) {
+      $u = & $run "uia-$($case.n)" @($case.s) @('--engine', 'uia')
+      Require ($u.Code -eq 2 -and $u.Text -match [regex]::Escape($case.m) -and $u.Text -match '--engine cdp|Use click|DevTools') "uia: $($case.n) must be refused with exit 2, got $($u.Code): $($u.Text)"
+    }
+    Write-Host 'ok   browser e2e: the UI Automation engine refuses act steps, element checks, screenshot checks and check with a usage error'
   }
   # The UI Automation engine opens its browser window on a desktop of its own: it works there (open, read, click, screenshot), and no
   # new browser window shows up on the user's desktop while it runs. MainWindowHandle is the window of a process on this desktop.
