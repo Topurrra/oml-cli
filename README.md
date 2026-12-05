@@ -109,16 +109,24 @@ OutSystems' own applications (System Components, Service Center, Users, LifeTime
 |---|---|
 | Read a module | `inspect`, `describe`, `find`, `query`, `flow`, `tree`, `export` |
 | Change a module | `apply`, `validate`, `install`, `new`, `spec`, `translations` |
-| Check and review | `check`, `review`, `architecture` |
+| Check and review | `check` (`--by-rule`), `review`, `architecture`, `map impact --html` (a plain impact report), `watch` (what changed in the environment) |
 | Whole environment | `studio start`, `studio apps`, `studio modules`, `studio pull --all`, `studio versions`, `studio consumers`, `studio search`, `studio deps` |
 | Service Studio | `pull`, `publish`, `references`, `studio` |
 | Migration | `migrate plan`, `migrate status`, `migrate check` |
-| Running app | `browser page`, `look`, `sweep`, `run`, `record`, `diff` |
+| Running app | `browser page`, `look`, `sweep`, `run`, `record`, `diff`, `do`, `recorder`, `cache` |
 | Tests | `test bdd`, `test scenarios`, `test data` |
 | Whole applications | `map`, `mock` |
-| Agents | `code`, `mcp`, `batch`, `memory`, `learn`, `hooks`, `doc` |
+| Agents | `code`, `mcp`, `batch`, `memory`, `learn`, `hooks`, `doc`, `agents`, `upskill`, `afk` |
 | For people | `menu`, `dashboard`, `menu explorer`, `dashboard --change` |
 | Packages and assets | `app`, `extension`, `font`, `image` |
+
+Newer in short:
+
+- `oml check --by-rule` groups findings by rule, with each rule's title and fix. `oml map impact <element>... --html report.html` writes one offline page for people: the verdict, what to test, who is affected.
+- `oml browser run` finds elements like a manual tester: `role:button[name="Save"]`, `label:`, `testid:`, `frame:#pay >> ...` (iframes of any origin), `has:(...)`, `or:(...)`. It has soft checks, screenshot compare, a `trace.md` and JUnit output. An `act` step is done once by the agent (`oml browser do`, or `oml browser recorder` in your own browser), recorded in `.oml/browser-cache/` and replayed with no model; `oml browser cache` lists the recordings.
+- `oml agents` writes the specialist agent files (data, logic, ui, review) for each harness. `oml upskill collect` counts the costly patterns in what you typed to your coding agents, on this PC only. `oml afk` plans, keeps and reports the end of a session in `.afk/<date>/`. `oml watch` downloads what changed in the environment, reviews each changed module and writes a report in `.oml/watch`.
+
+What leaves your PC, command by command: [SECURITY.md](SECURITY.md).
 
 Every feature and use case in short: [oml-full.md](oml-full.md). Every command with its options: [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
 
