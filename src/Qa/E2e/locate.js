@@ -13,7 +13,6 @@
 (readSemantics) => {
   const SOURCE = readSemantics.toString();
   const CLOSED = Symbol.for('e2e.closedShadowRoots');
-  const REFS = Symbol.for('e2e.bidi.refs');
   const MAX_NODES = 200000;
   const FIELDS = 'input:not([type=hidden]),textarea,select,[contenteditable]';
   const readers = new WeakMap();
@@ -52,17 +51,107 @@
     try { doc = win.document; void doc.documentElement; }
     catch (e) { fail('the iframe is from another origin; oml reads only iframes of the same origin'); }
     if (!doc.documentElement) return null;
-    const r = readerOf(win)(doc.documentElement, { testIdAttribute, secureFieldSelector: 'input[type="password" i]', mode: { kind: 'all', maxNodes: MAX_NODES, idSeed: 1 } });
-    if (r.truncated) fail('the page has more than ' + MAX_NODES + ' elements; the locator reads no more');
-    const n = r.nodes.length, end = new Array(n);
-    for (let i = 0; i < n; i++) end[i] = i + 1;
-    for (let i = n - 1; i > 0; i--) { const p = r.nodes[i].parent; if (p >= 0 && end[i] > end[p]) end[p] = end[i]; }
-    const refs = win[REFS];
-    const d = { win, doc, nodes: r.nodes, ids: r.ids, end, parent, frameEl, byEl: null,
-      el(i) { const w = refs && refs.get(this.ids[i]); return w ? w.deref() : undefined; },
-      index() { if (!this.byEl) { this.byEl = new Map(); for (let i = 0; i < n; i++) { const e = this.el(i); if (e) this.byEl.set(e, i); } } return this.byEl; } };
-    return d;
+    // The elements in the order the reader's "all" mode lists them (document order; a shadow root's children after the host's
+    // own; an iframe, svg, canvas and the like are leaves), found by a plain walk that computes no style. What the reader says
+    // about one element (role, name, text, states) is asked only for the elements a step can match: see node(i) and CANDIDATE.
+    const els = [], end = [];
+    let truncated = false;
+    const walk = el => {
+      const tag = el.localName;
+      if (SKIP.has(tag)) return;
+      if (els.length >= MAX_NODES) { truncated = true; return; }
+      const i = els.length;
+      els.push(el);
+      end.push(i + 1);
+      if (tag !== 'iframe' && (!OPAQUE.has(tag) || tag === 'svg' || tag === 'math')) {
+        for (const c of el.children) walk(c);
+        const s = shadowOf(el);
+        if (s) for (const c of s.children) walk(c);
+      }
+      end[i] = els.length;
+    };
+    els.push(doc.documentElement);
+    end.push(1);
+    for (const c of doc.documentElement.children) walk(c);
+    end[0] = els.length;
+    if (truncated) fail('the page has more than ' + MAX_NODES + ' elements; the locator reads no more');
+    const reader = readerOf(win), options = { testIdAttribute, secureFieldSelector: 'input[type="password" i]', mode: { kind: 'node' } };
+    const cache = new Array(els.length);
+    return { win, doc, els, end, n: els.length, parent, frameEl, byEl: null,
+      node(i) { return cache[i] || (cache[i] = reader(els[i], options)); },
+      el(i) { return els[i]; },
+      index() { if (!this.byEl) { this.byEl = new Map(); for (let i = 0; i < els.length; i++) this.byEl.set(els[i], i); } return this.byEl; } };
   };
+  const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'title', 'base', 'param', 'source', 'track', 'col', 'colgroup', 'frame', 'frameset', 'object', 'embed', 'next-route-announcer']);
+  const OPAQUE = new Set(['svg', 'math', 'canvas', 'video', 'audio']);
+
+  // What a query step may match, decided from the element alone (no style, no layout), so the reader is asked only about the
+  // elements that can match. Each test may say yes to an element that does not match (the reader decides); it must never say no
+  // to one that does. null: no cheap test, every element is asked.
+  const squash = s => String(s).replace(/\s+/gu, '').toLowerCase();
+  const ROLE_TAGS = (() => {
+    const m = {
+      button: 'button input', link: 'a area', textbox: 'textarea input', checkbox: 'input', radio: 'input', searchbox: 'input', slider: 'input',
+      spinbutton: 'input', combobox: 'select input', listbox: 'select', image: 'img svg', navigation: 'nav', main: 'main', complementary: 'aside',
+      banner: 'header', contentinfo: 'footer', region: 'section', form: 'form', article: 'article', figure: 'figure', separator: 'hr',
+      progressbar: 'progress', meter: 'meter', list: 'ul ol menu', group: 'fieldset details optgroup address', option: 'option',
+      heading: 'h1 h2 h3 h4 h5 h6', listitem: 'li', table: 'table', rowgroup: 'thead tbody tfoot', row: 'tr', gridcell: 'td', cell: 'td',
+      rowheader: 'th', columnheader: 'th', dialog: 'dialog', status: 'output',
+    };
+    const out = new Map();
+    for (const k of Object.keys(m)) out.set(k, new Set(m[k].split(' ')));
+    return out;
+  })();
+  const NO_ROLE_TEST = new Set(['iframe', 'box', 'presentation', 'none']);   // roles the reader gives by other routes than a tag
+  const NAMING = ['aria-label', 'title', 'alt', 'placeholder', 'value'];
+  // A plain-text pattern (not a regular expression) names a needle every match's text must contain, spaces aside.
+  const needleOf = p => p.rx === undefined ? squash(p.s) : null;
+  // byName: also test by the words of an accessible name. A name has many sources (an embedded control's value, generated
+  // content, aria-labelledby, a slot's content), so that test is a guess: locate() repeats a resolve that found nothing with it
+  // switched off. The tests by role, placeholder, test id, text and value are exact.
+  const prefilter = (step, testIdAttribute, byName) => {
+    switch (step.k) {
+      case 'role': {
+        const want = step.role === 'img' ? 'image' : step.role;
+        if (NO_ROLE_TEST.has(want)) return null;
+        const tags = ROLE_TAGS.get(want);
+        const byRole = e => e.hasAttribute('role') || e.hasAttribute('contenteditable') || (tags !== undefined && tags.has(e.localName));
+        const named = byName && step.name && needleOf(step.name) !== null ? mayBeNamed(needleOf(step.name)) : null;
+        return named ? e => byRole(e) && named(e) : byRole;
+      }
+      case 'placeholder': {
+        const n = needleOf(step.v);
+        return e => { const v = e.getAttribute('placeholder'); return v !== null && (n === null || squash(v).includes(n)); };
+      }
+      case 'testid': {
+        const n = needleOf(step.v);
+        return e => { const v = e.getAttribute(testIdAttribute); return v !== null && (n === null || squash(v).includes(n)); };
+      }
+      case 'text': {
+        const n = needleOf(step.v);
+        // innerText is what the reader matches, and a style may change its case: compare in lower case, with no spaces.
+        return n === null ? null : e => squash(e.textContent || '').includes(n);
+      }
+      // A value belongs to a form control, an editor, or a range widget (a role attribute, progress, meter).
+      case 'display': return e => HAS_VALUE.has(e.localName) || e.hasAttribute('contenteditable') || e.hasAttribute('role');
+      case 'label': {
+        const n = needleOf(step.v);
+        return n === null || !byName ? null : mayBeNamed(n);
+      }
+    }
+    return null;
+  };
+  // A name comes from an attribute, a label, aria-labelledby, a button's own caption, or the element's content. (Not from
+  // generated content, a ::before whose text is the only name: such an element is not found by name here.)
+  const mayBeNamed = n => e => {
+    if (e.hasAttribute('aria-labelledby')) return true;
+    for (const a of NAMING) { const v = e.getAttribute(a); if (v !== null && squash(v).includes(n)) return true; }
+    if (e.labels) for (const l of e.labels) if (squash(l.textContent || '').includes(n)) return true;
+    // A button input's caption is its value, or a default word the browser draws.
+    if (e.localName === 'input' && /^(button|submit|reset|image|file)$/i.test(e.type)) return true;
+    return squash(e.textContent || '').includes(n);
+  };
+  const HAS_VALUE = new Set(['input', 'textarea', 'select', 'option', 'progress', 'meter']);
 
   // The elements a css selector matches in a document, through open and closed shadow roots.
   const cssAll = (doc, sel) => {
@@ -81,7 +170,7 @@
   };
 
   const pool = (doc, matches) => {
-    const n = doc.nodes.length;
+    const n = doc.n;
     if (matches === null) return Array.from({ length: n }, (_, i) => i);
     const out = [];
     let upTo = 0;
@@ -91,7 +180,7 @@
   const innermost = (doc, ms) => ms.filter((m, k) => { const next = ms[k + 1]; return next === undefined || !(next > m && next < doc.end[m]); });
   const subtreeHas = (doc, i, test) => {
     for (let k = i; k < doc.end[i]; k++) {
-      const x = doc.nodes[k];
+      const x = doc.node(k);
       if ((x.name != null && test(x.name)) || (x.text != null && test(x.text)) || (x.value != null && test(x.value))) return true;
     }
     return false;
@@ -116,15 +205,17 @@
   };
 
   // Resolves the steps; the answer is the document and the matched node indexes, plus what each step left.
-  const resolve = (steps, top, testIdAttribute) => {
-    let doc = top, matches = null;
+  const resolve = (steps, top, testIdAttribute, byName) => {
+    let doc = top, matches = null, guessed = false;
     const counts = [];
     for (const step of steps) {
       let next;
       switch (step.k) {
         case 'role': case 'label': case 'placeholder': case 'text': case 'display': case 'testid': {
           const test = kindTest(step);
-          next = pool(doc, matches).filter(i => test(doc.nodes[i]));
+          const maybe = prefilter(step, testIdAttribute, byName);
+          if (byName && (step.k === 'label' || step.k === 'role') && maybe && (step.k === 'label' || step.name)) guessed = true;
+          next = pool(doc, matches).filter(maybe ? i => maybe(doc.els[i]) && test(doc.node(i)) : i => test(doc.node(i)));
           if (step.k === 'text' || step.k === 'label') next = innermost(doc, next);
           break;
         }
@@ -141,7 +232,7 @@
           next = (matches === null ? pool(doc, null) : matches).filter(i => subtreeHas(doc, i, test) === want);
           break;
         }
-        case 'visible': next = (matches === null ? pool(doc, null) : matches).filter(i => !doc.nodes[i].states.hidden); break;
+        case 'visible': next = (matches === null ? pool(doc, null) : matches).filter(i => !doc.node(i).states.hidden); break;
         case 'nth': {
           const src = matches === null ? pool(doc, null) : matches;
           const at = step.n === 'first' ? 0 : step.n === 'last' ? src.length - 1 : step.n;
@@ -172,7 +263,7 @@
       counts.push({ step: step.src, count: next.length });
     }
     if (matches === null) fail('the locator has no query');
-    return { doc, matches, counts };
+    return { doc, matches, counts, guessed };
   };
 
   const describe = e => {
@@ -185,7 +276,7 @@
     return d;
   };
   const describeNode = (doc, i) => {
-    const e = doc.el(i), x = doc.nodes[i], d = e ? describe(e) : { tag: '?' };
+    const e = doc.el(i), x = doc.node(i), d = e ? describe(e) : { tag: '?' };
     if (x.role) d.role = x.role;
     if (x.name) d.name = x.name;
     if (x.testId) d.testid = x.testId;
@@ -223,7 +314,11 @@
     // The same answer as QaScript's locate, for the steps; nth is the step-level index of a { "target", "nth" } object.
     locate(steps, wantField, testIdAttribute) {
       let r;
-      try { r = resolve(steps, readDoc(window, testIdAttribute, null, null), testIdAttribute); }
+      try {
+        const top = readDoc(window, testIdAttribute, null, null);
+        r = resolve(steps, top, testIdAttribute, true);
+        if (r.guessed && !r.matches.length && !r.ambiguousFrame) r = resolve(steps, top, testIdAttribute, false);
+      }
       catch (e) { if (e && e.omlLocate) return { found: 0, how: 'e2e', error: e.message }; throw e; }
       const { doc, matches } = r;
       const counts = r.counts.map(c => c.step + ': ' + c.count).join(', then ');
@@ -236,7 +331,7 @@
         if (!pick.length) return { found: 0, how: 'e2e', counts, error: 'matches ' + matches.length + ' element(s) but none is a field to type into (' + matches.map(i => describeNode(doc, i).tag).join(', ') + ')' };
       }
       if (pick.length > 1) return { found: pick.length, how: 'e2e', counts, ambiguous: pick.map(i => describeNode(doc, i)) };
-      const i = pick[0], node = doc.nodes[i];
+      const i = pick[0], node = doc.node(i);
       let e = doc.el(i);
       if (!e || !e.isConnected) return { found: 0, how: 'e2e', counts, error: 'the element went away while it was read' };
       if (wantField) e = fieldOf(e) || e;

@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>perf</title></head>
+<body>
+<main id="host"></main>
+<script>
+// About 900 elements: 150 rows of a label, an input, a button, a link and a span.
+const host = document.getElementById('host');
+for (let i = 0; i < 150; i++) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = '<label for="f' + i + '">Field ' + i + '</label><input id="f' + i + '" placeholder="Type ' + i + '">'
+    + '<button data-testid="b' + i + '">Go ' + i + '</button><a href="#r' + i + '">Link ' + i + '</a><span>Note ' + i + '</span>';
+  host.appendChild(row);
+}
+</script>
+</body></html>

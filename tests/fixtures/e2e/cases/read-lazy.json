@@ -1,0 +1,48 @@
+{
+  "about": "The locator reads only the elements a step can match (a plain walk, then the reader's node mode for the candidates). These cases pin that the answers did not change: found by role, label, placeholder, test id and text on a page of about 900 elements, text whose case or spacing the page changes, and a name that exists only as generated content (the guess by name finds none, the repeat without it does).",
+  "page": "pages/perf.html",
+  "cases": [
+    {
+      "name": "900 elements: each form finds its one element",
+      "from": "oml: lazy read",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Go 77\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button", "is": "=150" } } },
+        { "expect": { "count": { "target": "role:link[name=/^Link 1\\d$/]", "is": "=10" } } },
+        { "expect": { "visible": "label:Field 77" } },
+        { "expect": { "visible": "placeholder:\"Type 149\"" } },
+        { "expect": { "visible": "testid:b3" } },
+        { "expect": { "visible": "shown:\"Note 100\"" } },
+        { "expect": { "count": { "target": "css:.row:nth-child(5) >> role:link", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Go 777\"]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "900 elements: a click and a fill go through the new locator",
+      "from": "oml: lazy read",
+      "steps": [
+        { "fill": { "placeholder:\"Type 42\"": "hello" } },
+        { "expect": { "value": { "label:\"Field 42\"": "hello" } } },
+        { "click": "role:link[name=\"Link 7\"]" }
+      ]
+    },
+    {
+      "name": "text a style turns to upper case is found by its drawn text, and a block break counts as a space",
+      "from": "oml: lazy read (the text pre-filter compares lower case with no spaces)",
+      "html": "<style>.u { text-transform: uppercase }</style><span class=u>go there</span><div>alpha</div><div>beta</div>",
+      "steps": [
+        { "expect": { "visible": "shown:\"GO THERE\"" } },
+        { "expect": { "visible": "shown:alpha beta" } }
+      ]
+    },
+    {
+      "name": "a button named only by generated content is still found by that name",
+      "from": "oml: lazy read (safety net: a resolve that finds nothing repeats without the guess by name)",
+      "html": "<style>.p::before { content: 'Pseudo name' }</style><button class=p></button><button>Other</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Pseudo name\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button", "is": "=2" } } }
+      ]
+    }
+  ]
+}
