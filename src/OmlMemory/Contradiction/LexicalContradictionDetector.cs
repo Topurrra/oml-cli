@@ -23,7 +23,28 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         "have", "had", "if", "so", "up", "its",
     };
 
-    private static readonly string[] Negations = ["not", "never", "no", "none", "n't", "cannot", "false"];
+    /// <summary>
+    /// Whole-word negations, compared with the lower-cased words of a text. English first (the original list), then
+    /// Georgian (არ "not", არა "no", ვერ "cannot", ნუ "don't", არც "neither", აღარ / ვეღარ "no longer"), Greek
+    /// (δεν, μην, μη, όχι, with and without the accent) and Russian (не, нет, никогда), plus Korean 안 ("not").
+    /// </summary>
+    private static readonly HashSet<string> NegationWords = new(StringComparer.Ordinal)
+    {
+        "not", "never", "no", "none", "false",
+        "არ", "არა", "ვერ", "ნუ", "არც", "აღარ", "ვეღარ",
+        "δεν", "μην", "μη", "όχι", "οχι",
+        "не", "нет", "никогда",
+        "안",
+    };
+
+    /// <summary>English contractions found inside words.</summary>
+    private static readonly string[] NegationInfixes = ["n't", "cannot"];
+
+    /// <summary>
+    /// Negation markers in scripts without spaces between words, found anywhere in the text: Chinese 不 没 沒 無 无 未 非,
+    /// Japanese ない and ません, Korean 않 (않다), 없 (없다), 못.
+    /// </summary>
+    private static readonly string[] CjkNegations = ["不", "没", "沒", "無", "无", "未", "非", "ない", "ません", "않", "없", "못"];
 
     private static readonly (string A, string B)[] Antonyms =
     [
@@ -33,6 +54,31 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         ("public", "private"), ("allow", "forbid"), ("enable", "disable"),
         ("enabled", "disabled"), ("required", "optional"),
     ];
+
+    /// <summary>
+    /// Antonym pairs in other scripts, written as plain words and compared after the same analysis as the claim tokens
+    /// (Georgian case suffixes, Greek final sigma, CJK bigrams), so an inflected form still matches. A pair whose word
+    /// does not analyze to exactly one token is left out (<see cref="BuildScriptAntonyms"/>).
+    /// </summary>
+    private static readonly (string A, string B)[] ScriptAntonymWords =
+    [
+        // Georgian: on/off (enabled/disabled), open/closed, public/private, alive/dead, love/hate, required/optional, yes/no
+        ("ჩართული", "გამორთული"), ("ღია", "დახურული"), ("საჯარო", "პირადი"), ("ცოცხალი", "მკვდარი"),
+        ("მიყვარს", "მძულს"), ("სავალდებულო", "არჩევითი"), ("დიახ", "არა"),
+        // Greek: open/closed, enabled/disabled, public/private, alive/dead, love/hate, required/optional, yes/no
+        ("ανοιχτό", "κλειστό"), ("ενεργό", "ανενεργό"), ("δημόσιο", "ιδιωτικό"), ("ζωντανός", "νεκρός"),
+        ("αγαπώ", "μισώ"), ("υποχρεωτικό", "προαιρετικό"), ("ναι", "όχι"),
+        // Russian: on/off, open/closed, public/private, yes/no
+        ("включено", "выключено"), ("открыт", "закрыт"), ("публичный", "приватный"), ("да", "нет"),
+        // Chinese (simplified and traditional): open/closed, like/hate, enable/disable, allow/forbid, public/private
+        ("打开", "关闭"), ("開啟", "關閉"), ("喜欢", "讨厌"), ("启用", "禁用"), ("允许", "禁止"), ("公开", "私有"),
+        // Japanese: enabled/disabled, allowed/forbidden
+        ("有効", "無効"), ("許可", "禁止"),
+        // Korean: on/off, open/closed, allow/forbid
+        ("켜짐", "꺼짐"), ("열림", "닫힘"), ("허용", "금지"),
+    ];
+
+    private static readonly (string A, string B)[] ScriptAntonyms = BuildScriptAntonyms();
 
     private LexicalContradictionDetector() { }
 
@@ -101,6 +147,14 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         }
 
         foreach (var (x, y) in Antonyms)
+        {
+            if ((ta.Contains(x) && tb.Contains(y)) || (ta.Contains(y) && tb.Contains(x)))
+            {
+                return ContradictionRelation.Contradiction;
+            }
+        }
+
+        foreach (var (x, y) in ScriptAntonyms)
         {
             if ((ta.Contains(x) && tb.Contains(y)) || (ta.Contains(y) && tb.Contains(x)))
             {
@@ -216,9 +270,47 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
     private static bool HasNegation(string lower)
     {
-        var words = Words(lower);
-        return Negations.Any(n => n is "n't" or "cannot"
-            ? lower.Contains(n, StringComparison.Ordinal)
-            : words.Contains(n));
+        foreach (var n in NegationInfixes)
+        {
+            if (lower.Contains(n, StringComparison.Ordinal)) return true;
+        }
+
+        foreach (var w in Words(lower))
+        {
+            if (NegationWords.Contains(w)) return true;
+        }
+
+        // CJK, kana and Hangul (U+3000 and up) write negation inside a run with no spaces.
+        if (lower.AsSpan().ContainsAnyInRange('　', '￯'))
+        {
+            foreach (var n in CjkNegations)
+            {
+                if (lower.Contains(n, StringComparison.Ordinal)) return true;
+            }
+        }
+
+        return false;
     }
+
+    private static (string A, string B)[] BuildScriptAntonyms()
+    {
+        var list = new List<(string, string)>(ScriptAntonymWords.Length);
+        foreach (var (a, b) in ScriptAntonymWords)
+        {
+            if (Single(a) is { } x && Single(b) is { } y) list.Add((x, y));
+        }
+
+        return list.ToArray();
+
+        static string? Single(string word)
+        {
+            var t = Tokens(word);
+            return t.Count == 1 ? t.First() : null;
+        }
+    }
+
+    /// <summary>Script antonym pairs after analysis (tests check that none of the listed pairs was dropped).</summary>
+    internal static int ScriptAntonymCount => ScriptAntonyms.Length;
+
+    internal static int ScriptAntonymWordCount => ScriptAntonymWords.Length;
 }

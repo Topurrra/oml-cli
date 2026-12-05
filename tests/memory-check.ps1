@@ -348,10 +348,16 @@ $t2 = Add $p5b 'Invoices are not sent on Fridays', '--module', 'Billing', '--val
 Require (-not $t2.contradicts) "records of two different eras are history, not a clash: $($t2 | ConvertTo-Json -Compress)"
 # the engine's detector (OmlMemory LexicalContradictionDetector): script-aware, and a claim against a claim only
 $pg = NewProject 'clash-georgian'
-$ka = [string]::new([char[]](0x10DD,0x10E0,0x10D3,0x10D4,0x10E0,0x10D4,0x10D1,0x10D8)) + ' ' + [string]::new([char[]](0x10DB,0x10DD,0x10D3,0x10E3,0x10DA,0x10D8))
-$g1 = Add $pg "$ka public", '--module', 'Orders'
-$g2 = Add $pg "$ka not public", '--module', 'Orders'
-Require ($g2.contradicts.id -contains $g1.id) "Georgian claims with a negation clash: $($g2 | ConvertTo-Json -Compress)"
+# "the cache is on" / "the cache is not on" in Georgian, with the Georgian negation (built from code points: the file stays ASCII)
+function KaWord([int[]]$cp) { [string]::new([char[]]$cp) }
+$cache = KaWord 0x10D9,0x10D4,0x10E8,0x10D8                             # cache
+$isOn = KaWord 0x10E9,0x10D0,0x10E0,0x10D7,0x10E3,0x10DA,0x10D8,0x10D0   # is on
+$not = KaWord 0x10D0,0x10E0                                              # not
+$is = KaWord 0x10D0,0x10E0,0x10D8,0x10E1                                 # is
+$on = KaWord 0x10E9,0x10D0,0x10E0,0x10D7,0x10E3,0x10DA,0x10D8            # on
+$g1 = Add $pg "$cache $isOn", '--module', 'Orders'
+$g2 = Add $pg "$cache $not $is $on", '--module', 'Orders'
+Require ($g2.contradicts.id -contains $g1.id) "Georgian claims with a Georgian negation clash: $($g2 | ConvertTo-Json -Compress)"
 $pl = NewProject 'clash-long'
 $fill = (1..60 | ForEach-Object { "w$_" }) -join ' '
 $null = Add $pl "The Orders_CS module is private $fill", '--module', 'Orders'
