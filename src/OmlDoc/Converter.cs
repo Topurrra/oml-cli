@@ -11,8 +11,9 @@ public readonly record struct ConversionResult(Document Document, string Markdow
 /// Public facade: convert documents to GitHub-Flavored Markdown or structured JSON.
 public static class Converter
 {
-    /// Bump when output format or format support changes so callers can invalidate caches cleanly.
-    public const string ParserVersion = "3.0.0";
+    /// Bump whenever the default output of any format can change (minor for fidelity changes and new opt-in output,
+    /// major for breaking changes), and record it in OUTPUT-CHANGES.md, so hosts that cache by version invalidate.
+    public const string ParserVersion = "3.1.0";
 
     /// Convert a document file to Markdown. Format detected from content;
     /// extension is the fallback for signature-less formats (CSV).

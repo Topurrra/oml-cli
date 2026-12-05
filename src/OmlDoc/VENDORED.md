@@ -3,9 +3,9 @@
 Documents to GitHub-Flavored Markdown for `oml doc read` and `oml doc --search --in`.
 
 - Source: `C:/Users/user/Desktop/ForOmlCli/parser/src/OmlDoc` (the owner's C# / .NET parser, OmlDoc 3.0.0: `Converter.ParserVersion = "3.0.0"`; 20 formats; its own corpus derives from Firecrawl's `anydoc`, MIT)
-- Commit: 05f2aba (P2: PDF columns read in order, real tables from rulings or alignment, headings as #, repeated page furniture dropped,
-  formula text kept, outlined-text PDFs answer needsOcr; office output byte-identical; ParserVersion still 3.0.0, so oml's doc cache
-  also keys on the OmlDoc build, see DocRead.cs)
+- Commit: ed1aa40 = 05f2aba (P2: PDF columns read in order, real tables from rulings or alignment, headings as #, repeated page furniture
+  dropped, formula text kept, outlined-text PDFs answer needsOcr; office output byte-identical) + ParserVersion 3.1.0 (feedback item 46:
+  the version now changes whenever output can). oml's doc cache keys on the version and the OmlDoc build (DocRead.cs).
 - Copied: 2026-12-06 (sources and OmlDoc.csproj only: no bin, obj or tests)
 - Packages: OpenMcdf 3.4.0 and System.Text.Encoding.CodePages 11.0.0 (restores offline here; 10.0.0 would work the same on net10.0). oml builds it for net10.0 (the source project multi-targets net11.0 only on a .NET 11 SDK for the OmlDoc project alone; the ProjectReference from oml takes net10.0).
 

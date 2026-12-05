@@ -1,6 +1,6 @@
 # oml doc read and documents in oml doc --search --in (the vendored omldoc, src/OmlDoc). Fixtures in tests/fixtures/docs
 # are small files of anydoc's corpus (MIT), copied from omldoc's tests: a .docx, an .xls and an .xlsx convert; the scanned PDF exits 1 with
-# code needsOcr and the binary .ppt converts (OmlDoc 3.0.0, 20 formats), plus HTML, email and text, --anydoc-compat, --hidden, --formulas, --no-front-matter. Also a long document printed whole (--full accepted), --out (and --force), --assets,
+# code needsOcr and the binary .ppt converts (OmlDoc 3.1, 20 formats), plus HTML, email and text, --anydoc-compat, --hidden, --formulas, --no-front-matter. Also a long document printed whole (--full accepted), --out (and --force), --assets,
 # --format, refused options (exit 2), and a search over a folder with a .docx, twice: the second reads the doc cache
 # (OML_DOC_CACHE points it at a test folder, so the user's cache is never touched). Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
@@ -114,8 +114,8 @@ Require ($r.Exit -eq 0 -and $hit.Count -ge 1 -and $r.Json.hits[0].open -eq $hit[
 Require (@($r.Json.notes | Where-Object { $_ -like '*handmade-scanned.pdf: needsOcr' }).Count -eq 1) "pdf note: $($r.Text)"
 $sha = (Get-FileHash -Algorithm SHA256 (Join-Path $docs 'handmade-rich.docx')).Hash.ToLowerInvariant()
 # The name is <parser version>-<parser build (8 hex)>-<sha256>.md: the build part changes when the parser's code does.
-$cache = @(Get-ChildItem $env:OML_DOC_CACHE -Filter "3.0.0-*-$sha.md" | Where-Object { $_.Name -match "^3\.0\.0-[0-9a-f]{8}-$sha\.md$" } | ForEach-Object FullName)[0]
-Require ($cache -and (Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file 3.0.0-<build>-$sha.md in $env:OML_DOC_CACHE"
+$cache = @(Get-ChildItem $env:OML_DOC_CACHE -Filter "*-$sha.md" | Where-Object { $_.Name -match "^\d+\.\d+\.\d+-[0-9a-f]{8}-$sha\.md$" } | ForEach-Object FullName)[0]
+Require ($cache -and (Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file <parser version>-<build>-$sha.md in $env:OML_DOC_CACHE"
 Require (@(Get-ChildItem $env:OML_DOC_CACHE).Count -eq 1) "cache holds more than the docx: $(@(Get-ChildItem $env:OML_DOC_CACHE).Name -join ', ')"
 Add-Content $cache "`nzorblaxian marker line"
 $r = Call 'doc', '--search', 'zorblaxian', '--in', $folder
