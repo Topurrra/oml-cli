@@ -130,6 +130,7 @@
     { "id": "tests-e2e-fixtures", "paths": ["tests/fixtures/e2e/**", "tools/e2e-reader.mjs"], "units": ["browser-e2e-check", "browser-cache-check"], "why": "the browser locator test pages and cases (todo.html is the agent-step page); the reader generator" },
     { "id": "tests-shot-project", "paths": ["tests/ShotTests/**", "src/Core/ScreenshotSize.cs"], "units": ["browser-shot-check", "image-check"], "why": "the console project browser-shot-check builds (it compiles ScreenshotSize.cs and the QaPng and QaPixelMatch files in)" },
     { "id": "tests-doc-fixtures", "paths": ["tests/fixtures/**"], "units": ["doc-read-check", "parsers-check", "library-check", "search-check"], "why": "documents the parsers and doc read are tried on" },
+    { "id": "tests-check-studio-js", "paths": ["tests/check-studio-big.js"], "units": ["check-check"], "why": "the large JavaScript that check-studio-bad.json puts in a node (js-node-too-large)" },
     { "id": "tests-json-specs", "paths": ["tests/*.json"], "units": ["spec-check"], "why": "spec-check runs oml spec check on every tests/*.json (except the exclusion list in spec-check.ps1)" },
     { "id": "tests-bench", "paths": ["tests/bench/**"], "units": ["prompts-check"], "why": "task files are link-checked by prompts-check; the benchmark scripts are run by hand" },
     { "id": "tests-skill-evals", "paths": ["tests/skill-evals/**", "tests/skill-scan*"], "units": [], "why": "run by hand and by release.ps1, not by regress" },
