@@ -170,6 +170,9 @@ sealed class UiaEngine : IQaEngine
 
     public Task<JsonElement> Helper(string method, params object?[] args)
     {
+        if (method is "locate" or "table" && args[0] is string form && QaLocator.IsNew(form))
+            throw new QaUsage($"{form}: role:, label:, placeholder:, testid:, shown:, xpath:, frame: and JSON locators need the DevTools engine; this run uses UI Automation. Use a widget Name, \"text:<label>\" or \"css:<selector>\", or run with --engine cdp.");
+        if (method == "textOfLast") throw new QaUsage("expect text with a target needs the DevTools engine; this run uses UI Automation. Use expect text with a plain text, or run with --engine cdp.");
         if (method == "focusLast") return Task.FromResult(JsonSerializer.SerializeToElement(true));
         if (method == "valueOfLast")
             return Task.FromResult(JsonSerializer.SerializeToElement(last is null ? null : Uia.Current(last.Element, Uia.ValueValue) as string ?? ""));

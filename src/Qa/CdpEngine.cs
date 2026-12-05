@@ -69,6 +69,8 @@ sealed class CdpEngine : IQaEngine
     {
         browser.Cdp.Event += browser.OnEvent;
         foreach (var domain in new[] { "Page.enable", "Network.enable", "Runtime.enable", "Log.enable" }) await browser.Cdp.Send(domain);
+        // Closed shadow roots must be recorded before the page's scripts run (every frame, every new document).
+        await browser.Cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = QaE2e.ClosedShadowHook });
         await browser.Cdp.Send("Emulation.setDeviceMetricsOverride", new { width, height, deviceScaleFactor = 1, mobile = width < 768 });
         return browser;
     }
@@ -208,7 +210,26 @@ sealed class CdpEngine : IQaEngine
         return r.GetProperty("result").TryGetProperty("value", out var v) ? v : default;
     }
 
-    public Task<JsonElement> Helper(string method, params object?[] args) => Eval(QaScript.Call(method, args));
+    public async Task<JsonElement> Helper(string method, params object?[] args)
+    {
+        // A locator of the new kind (QaLocator) is resolved by e2e's reader, sent into the page on first use.
+        if (method is "locate" or "table" && args[0] is string target && QaLocator.IsNew(target))
+        {
+            var field = method == "locate" && (bool)args[2]!;
+            var (steps, attr) = QaLocator.Compile(target, (int?)args[1]);
+            var call = QaE2e.Call(steps, field, attr);
+            var at = await Eval(call);
+            if (at.ValueKind == JsonValueKind.String && at.GetString() == QaE2e.Missing)
+            {
+                await Eval(QaE2e.Install);
+                at = await Eval(call);
+            }
+            if (method == "locate") return at;
+            if (at.TryGetProperty("found", out var f) && f.GetInt32() == 1 && !at.TryGetProperty("error", out _)) return await Eval(QaScript.Call("tableOfLast"));
+            return at;
+        }
+        return await Eval(QaScript.Call(method, args));
+    }
 
     const string Settled = """
         (() => {

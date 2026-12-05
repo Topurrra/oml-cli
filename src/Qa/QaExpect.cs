@@ -13,6 +13,7 @@ static class QaExpect
     {
         "screen" => await Screen(b, v.GetString()!),
         "url" => (await b.Url()).Contains(v.GetString()!, StringComparison.OrdinalIgnoreCase) ? null : $"the URL is {await b.Url()}, not one with {v.GetString()}",
+        "text" when v.ValueKind == JsonValueKind.Object => await ElementText(b, v),
         "text" => await Texts(b, v, present: true),
         "noText" => await Texts(b, v, present: false),
         "visible" => await Shown(b, v, shown: true),
@@ -66,10 +67,35 @@ static class QaExpect
         foreach (var t in Strings(v))
         {
             var at = await b.Helper("locate", t, null, false);
+            if (Broken(at, t) is { } broken) throw new QaFailure(broken);
             var visible = at.GetProperty("found").GetInt32() > 0 && !at.TryGetProperty("ambiguous", out _) && at.TryGetProperty("visible", out var vis) && vis.GetBoolean()
                 || at.TryGetProperty("ambiguous", out _);
             if (visible != shown) return shown ? $"{t} is not visible" : $"{t} is visible";
         }
+        return null;
+    }
+
+    // A locator of the new kind that cannot be read at all (an invalid regular expression or selector): a failure, not a wait.
+    static string? Broken(JsonElement at, string target) =>
+        at.TryGetProperty("how", out var how) && how.GetString() == "e2e" && at.TryGetProperty("error", out var e) && e.GetString()!.Contains("is not valid", StringComparison.Ordinal) ? QaE2e.Explain(target, at) : null;
+
+    // A target in an expectation: text, or a locator object carried as its JSON text.
+    static string TargetText(JsonElement t) => t.ValueKind == JsonValueKind.String ? t.GetString()! : t.GetRawText();
+
+    // {"target": <a target>, "equals": "whole text"} or "contains" / "matches" (a regular expression): the text of one element.
+    static async Task<string?> ElementText(IQaEngine b, JsonElement v)
+    {
+        var target = TargetText(v.TryGetProperty("target", out var t) ? t : throw new QaUsage("expect text: an object needs a \"target\", such as {\"target\": \"role:heading\", \"equals\": \"Welcome\"}."));
+        var at = await b.Helper("locate", target, null, false);
+        if (Broken(at, target) is { } broken) throw new QaFailure(broken);
+        if (at.TryGetProperty("how", out var how) && how.GetString() == "e2e" && (at.TryGetProperty("error", out _) || at.GetProperty("found").GetInt32() != 1 || at.TryGetProperty("ambiguous", out _))) return QaE2e.Explain(target, at);
+        if (at.GetProperty("found").GetInt32() == 0) return $"no element {target}";
+        if (at.TryGetProperty("ambiguous", out _)) return $"{target} matches several elements";
+        var now = (await b.Helper("textOfLast")).GetString() ?? "";
+        var norm = Regex.Replace(now, @"\s+", " ").Trim();
+        if (v.TryGetProperty("equals", out var eq) && norm != Regex.Replace(eq.ToString(), @"\s+", " ").Trim()) return $"{target} shows {QaRunner.Quote(norm)}, not {QaRunner.Quote(eq.ToString())}";
+        if (v.TryGetProperty("contains", out var co) && !norm.Contains(Regex.Replace(co.ToString(), @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)) return $"{target} shows {QaRunner.Quote(norm)}, which has no {QaRunner.Quote(co.ToString())}";
+        if (v.TryGetProperty("matches", out var ma) && !Regex.IsMatch(norm, ma.GetString()!)) return $"{target} shows {QaRunner.Quote(norm)}, which does not match {ma.GetString()}";
         return null;
     }
 
@@ -78,6 +104,8 @@ static class QaExpect
         foreach (var p in v.EnumerateObject())
         {
             var at = await b.Helper("locate", p.Name, null, true);
+            if (Broken(at, p.Name) is { } broken) throw new QaFailure(broken);
+            if (at.TryGetProperty("ambiguous", out _) && at.TryGetProperty("how", out _)) return QaE2e.Explain(p.Name, at);
             if (at.GetProperty("found").GetInt32() == 0) return $"no field {p.Name}";
             var now = (await b.Helper("valueOfLast")).ToString();
             if (now != p.Value.ToString()) return $"{p.Name} is {QaRunner.Quote(now)}, not {QaRunner.Quote(p.Value.ToString())}";
@@ -118,7 +146,7 @@ static class QaExpect
     // {"target": "UsersTable", "rows": ">0", "column": "Role", "match": "^[A-Za-z]", "notMatch": "^\\d+$"}
     static async Task<string?> Table(IQaEngine b, JsonElement v)
     {
-        var target = v.GetProperty("target").GetString()!;
+        var target = TargetText(v.GetProperty("target"));
         var t = await b.Helper("table", target, null);
         if (t.TryGetProperty("found", out var f) && f.GetInt32() == 0) return $"no table {target}";
         if (t.TryGetProperty("ambiguous", out _)) return $"{target} matches several elements";
@@ -140,8 +168,9 @@ static class QaExpect
     // {"target": "css:.list-item", "is": ">0"}
     static async Task<string?> Count(IQaEngine b, JsonElement v)
     {
-        var target = v.GetProperty("target").GetString()!;
+        var target = TargetText(v.GetProperty("target"));
         var at = await b.Helper("locate", target, null, false);
+        if (Broken(at, target) is { } broken) throw new QaFailure(broken);
         var n = at.GetProperty("found").GetInt32();
         return Compare(n, v.GetProperty("is").ToString()) ? null : $"{n} elements match {target}, expected {v.GetProperty("is")}";
     }

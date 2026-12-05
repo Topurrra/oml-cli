@@ -154,6 +154,7 @@ static class QaScript
               return true;
             },
             valueOfLast() { const e = window.__omlqaLast; return e ? (e.isContentEditable ? e.innerText : e.value) : null; },
+            textOfLast() { const e = window.__omlqaLast; return e ? (e.innerText ?? e.textContent ?? '') : null; },
             selectLast(option) {
               const e = window.__omlqaLast;
               if (!e || e.tagName !== 'SELECT') return { error: 'not a dropdown (select)' };
@@ -181,6 +182,9 @@ static class QaScript
             table(t, nth) {
               const r = this.locate(t, nth);
               if (!r.found || r.ambiguous || r.error) return r;
+              return this.tableOfLast();
+            },
+            tableOfLast() {
               const e = window.__omlqaLast, tbl = e.tagName === 'TABLE' ? e : e.querySelector('table');
               if (!tbl) return { error: 'not a table' };
               const head = [...tbl.querySelectorAll('thead th, thead td')].map(txt);

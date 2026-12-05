@@ -40,7 +40,7 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
                 case "fill": await Fill(value, notes); break;
                 case "login": await Login(value, notes); break;
                 case "select": await Select(value); break;
-                case "press": await browser.Press(value.GetString() ?? throw new QaUsage("press: give a key such as \"Enter\".")); break;
+                case "press": await Press(value); break;
                 case "wait": await Wait(value); break;
                 case "screenshot": await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-{Safe(value.GetString() ?? "shot")}.png"), shots, result); break;
                 case "handoff": result["handoff"] = await Handoff(value, step); break;
@@ -174,6 +174,20 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
             throw new QaFailure($"select {target}: {error.GetString()}{(r.TryGetProperty("options", out var o) ? "; options: " + string.Join(", ", o.EnumerateArray().Select(x => x.GetString())) : "")}.");
     }
 
+    // "Enter", or {"key": "Enter", "target": <a target>}: the key goes to that element, which is focused first.
+    async Task Press(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("key", out var key) && value.TryGetProperty("target", out var on))
+        {
+            var (target, nth) = Target(on);
+            await Locate(target, nth, field: false, actionable: true);
+            await browser.Helper("focusLast");
+            await browser.Press(key.GetString() ?? throw new QaUsage("press: \"key\" is a key such as \"Enter\"."));
+            return;
+        }
+        await browser.Press(value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new QaUsage("press: give a key such as \"Enter\", or {\"key\": \"Enter\", \"target\": <target>}."));
+    }
+
     async Task Wait(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Number) { await Task.Delay(Math.Clamp(value.GetInt32(), 0, 60_000)); return; }
@@ -277,6 +291,15 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
         await Until(async () =>
         {
             at = await browser.Helper("locate", target, nth, field);
+            // A locator of the new kind (role:, label:, ... or a JSON object): the page said what it found per step. More than
+            // one match fails at once; none, or an error of the locator itself, is retried until the timeout (a usage error
+            // such as a bad regular expression is not).
+            if (at.TryGetProperty("how", out var how) && how.GetString() == "e2e")
+            {
+                if (at.TryGetProperty("ambiguous", out _)) throw new QaFailure(QaE2e.Explain(target, at));
+                if (at.TryGetProperty("error", out var bad) && bad.GetString()!.Contains("is not valid", StringComparison.Ordinal)) throw new QaFailure(QaE2e.Explain(target, at));
+                if (at.GetProperty("found").GetInt32() == 0) return QaE2e.Explain(target, at);
+            }
             if (at.TryGetProperty("ambiguous", out var many))
                 throw new QaFailure($"{target}: {at.GetProperty("found")} elements match ({string.Join(", ", many.EnumerateArray().Select(e => e.ToString()))}). Add \"#0\", \"#1\", ... to the target, or use a widget Name.");
             if (at.TryGetProperty("error", out var error)) throw new QaFailure($"{target}: {error.GetString()}");
@@ -356,8 +379,10 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
     static (string Target, int? Nth) Target(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => Target(value.GetString()!),
-        JsonValueKind.Object when value.TryGetProperty("target", out var t) => (t.GetString()!, value.TryGetProperty("nth", out var n) ? n.GetInt32() : null),
-        _ => throw new QaUsage("A target is a widget Name, \"text:<label>\", \"css:<selector>\", or {\"target\": ..., \"nth\": N}."),
+        JsonValueKind.Object when value.TryGetProperty("target", out var t) => (t.ValueKind == JsonValueKind.Object ? t.GetRawText() : t.GetString()!, value.TryGetProperty("nth", out var n) ? n.GetInt32() : null),
+        // A locator object of the new kind ({"role": "button", "name": "Save"}, see QaLocator) is carried as its JSON text.
+        JsonValueKind.Object => (value.GetRawText(), null),
+        _ => throw new QaUsage("A target is a widget Name, \"text:<label>\", \"css:<selector>\", a locator such as role:button[name=\"Save\"] or {\"role\": \"button\", \"name\": \"Save\"}, or {\"target\": ..., \"nth\": N}."),
     };
     static (string, int?) Target(string text) => (text, null);
 

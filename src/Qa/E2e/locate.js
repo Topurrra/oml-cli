@@ -1,0 +1,252 @@
+// oml's resolver over e2e's reader (read-semantics.js). Written by oml, after e2e's resolve.ts (Apache-2.0, see VENDORED.md).
+// One expression: (readSemantics) => the page library. QaE2e.cs sends it once per document, with the reader as the argument.
+//
+// A locator is a list of steps, each one narrowing what the one before found:
+//   role / label / placeholder / text / display / testid / css / xpath   search the strict descendants of the matches so far
+//   hasText / hasNotText / visible                                       keep matches
+//   nth                                                                  pick one (a number, 'first' or 'last')
+//   frame                                                                enter the iframe a css selector names
+// A text pattern is { s, exact } (exact: whole text, whitespace folded; else a case-insensitive substring) or { rx, flags }.
+// Resolving reads the document with the reader's "all" mode (every element, hidden ones too), resolves over that list in the
+// page, and answers like QaScript's locate does (found, x, y, visible, disabled, covered, el, kind), so clicks and typing
+// need no change. Same-origin iframes are read in their own window; shadow roots, open and closed, are entered.
+(readSemantics) => {
+  const SOURCE = readSemantics.toString();
+  const CLOSED = Symbol.for('e2e.closedShadowRoots');
+  const REFS = Symbol.for('e2e.bidi.refs');
+  const MAX_NODES = 200000;
+  const FIELDS = 'input:not([type=hidden]),textarea,select,[contenteditable]';
+  const readers = new WeakMap();
+  const fail = message => { const e = new Error(message); e.omlLocate = true; throw e; };
+
+  const readerOf = win => {
+    if (win === window) return readSemantics;
+    let f = readers.get(win);
+    if (!f) {
+      try { f = win.eval('(' + SOURCE + ')'); }
+      catch (e) { fail('the iframe cannot be read: ' + (e && e.message ? e.message : e)); }
+      readers.set(win, f);
+    }
+    return f;
+  };
+
+  const norm = s => String(s).replace(/\s+/gu, ' ').trim();
+  const matcher = p => {
+    if (p.rx !== undefined) {
+      let re;
+      try { re = new RegExp(p.rx, p.flags || ''); }
+      catch (e) { fail('the regular expression /' + p.rx + '/' + (p.flags || '') + ' is not valid: ' + (e && e.message ? e.message : e)); }
+      return s => { re.lastIndex = 0; return re.test(norm(s)); };
+    }
+    if (!p.exact) { const needle = norm(p.s).toLowerCase(); return s => norm(s).toLowerCase().includes(needle); }
+    const want = norm(p.s);
+    return s => norm(s) === want;
+  };
+  const show = p => p.rx !== undefined ? '/' + p.rx + '/' + (p.flags || '') : JSON.stringify(p.s) + (p.exact ? '' : '~');
+
+  const shadowOf = el => el.shadowRoot || (el.ownerDocument.defaultView[CLOSED] && el.ownerDocument.defaultView[CLOSED].get(el)) || null;
+
+  // One document, read: the nodes in document order, the element behind each, and where each subtree ends.
+  const readDoc = (win, testIdAttribute, parent, frameEl) => {
+    let doc;
+    try { doc = win.document; void doc.documentElement; }
+    catch (e) { fail('the iframe is from another origin; oml reads only iframes of the same origin'); }
+    if (!doc.documentElement) return null;
+    const r = readerOf(win)(doc.documentElement, { testIdAttribute, secureFieldSelector: 'input[type="password" i]', mode: { kind: 'all', maxNodes: MAX_NODES, idSeed: 1 } });
+    if (r.truncated) fail('the page has more than ' + MAX_NODES + ' elements; the locator reads no more');
+    const n = r.nodes.length, end = new Array(n);
+    for (let i = 0; i < n; i++) end[i] = i + 1;
+    for (let i = n - 1; i > 0; i--) { const p = r.nodes[i].parent; if (p >= 0 && end[i] > end[p]) end[p] = end[i]; }
+    const refs = win[REFS];
+    const d = { win, doc, nodes: r.nodes, ids: r.ids, end, parent, frameEl, byEl: null,
+      el(i) { const w = refs && refs.get(this.ids[i]); return w ? w.deref() : undefined; },
+      index() { if (!this.byEl) { this.byEl = new Map(); for (let i = 0; i < n; i++) { const e = this.el(i); if (e) this.byEl.set(e, i); } } return this.byEl; } };
+    return d;
+  };
+
+  // The elements a css selector matches in a document, through open and closed shadow roots.
+  const cssAll = (doc, sel) => {
+    const found = [];
+    const visit = root => {
+      found.push(...root.querySelectorAll(sel));
+      for (const e of root.querySelectorAll('*')) { const s = shadowOf(e); if (s) visit(s); }
+    };
+    visit(doc.doc);
+    return found;
+  };
+  const xpathAll = (doc, expr) => {
+    const out = [], res = doc.doc.evaluate(expr, doc.doc, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    for (let i = 0; i < res.snapshotLength; i++) { const e = res.snapshotItem(i); if (e && e.nodeType === 1) out.push(e); }
+    return out;
+  };
+
+  const pool = (doc, matches) => {
+    const n = doc.nodes.length;
+    if (matches === null) return Array.from({ length: n }, (_, i) => i);
+    const out = [];
+    let upTo = 0;
+    for (const m of matches) { for (let i = Math.max(m + 1, upTo); i < doc.end[m]; i++) out.push(i); upTo = Math.max(upTo, doc.end[m]); }
+    return out;
+  };
+  const innermost = (doc, ms) => ms.filter((m, k) => { const next = ms[k + 1]; return next === undefined || !(next > m && next < doc.end[m]); });
+  const subtreeHas = (doc, i, test) => {
+    for (let k = i; k < doc.end[i]; k++) {
+      const x = doc.nodes[k];
+      if ((x.name != null && test(x.name)) || (x.text != null && test(x.text)) || (x.value != null && test(x.value))) return true;
+    }
+    return false;
+  };
+  const STATE_KEYS = ['checked', 'disabled', 'selected', 'expanded', 'pressed'];
+
+  const kindTest = step => {
+    switch (step.k) {
+      case 'role': {
+        const name = step.name ? matcher(step.name) : null;
+        return x => (x.role || '') === step.role && (!name || name(x.name || '')) && !x.states.hidden
+          && STATE_KEYS.every(k => step[k] === undefined || (x.states[k] ?? false) === step[k]) && (step.level === undefined || x.level === step.level);
+      }
+      case 'label': { const t = matcher(step.v); return x => (x.name != null && t(x.name)) || (x.labels != null && x.labels.some(t)); }
+      case 'placeholder': { const t = matcher(step.v); return x => x.attributes && x.attributes.placeholder !== undefined && t(x.attributes.placeholder); }
+      case 'text': { const t = matcher(step.v); return x => x.text != null && t(x.text); }
+      case 'display': { const t = matcher(step.v); return x => x.value != null && t(x.value); }
+      case 'testid': { const t = matcher(step.v); return x => x.testId != null && t(x.testId); }
+    }
+    return null;
+  };
+
+  // Resolves the steps; the answer is the document and the matched node indexes, plus what each step left.
+  const resolve = (steps, top, testIdAttribute) => {
+    let doc = top, matches = null;
+    const counts = [];
+    for (const step of steps) {
+      let next;
+      switch (step.k) {
+        case 'role': case 'label': case 'placeholder': case 'text': case 'display': case 'testid': {
+          const test = kindTest(step);
+          next = pool(doc, matches).filter(i => test(doc.nodes[i]));
+          if (step.k === 'text' || step.k === 'label') next = innermost(doc, next);
+          break;
+        }
+        case 'css': case 'xpath': {
+          let els;
+          try { els = step.k === 'css' ? cssAll(doc, step.v) : xpathAll(doc, step.v); }
+          catch (e) { fail(step.k + ' ' + JSON.stringify(step.v) + ' is not valid: ' + (e && e.message ? e.message : e)); }
+          const inPool = new Set(pool(doc, matches)), index = doc.index();
+          next = [...new Set(els.map(e => index.get(e)).filter(i => i !== undefined && inPool.has(i)))].sort((a, b) => a - b);
+          break;
+        }
+        case 'hasText': case 'hasNotText': {
+          const test = matcher(step.v), want = step.k === 'hasText';
+          next = (matches === null ? pool(doc, null) : matches).filter(i => subtreeHas(doc, i, test) === want);
+          break;
+        }
+        case 'visible': next = (matches === null ? pool(doc, null) : matches).filter(i => !doc.nodes[i].states.hidden); break;
+        case 'nth': {
+          const src = matches === null ? pool(doc, null) : matches;
+          const at = step.n === 'first' ? 0 : step.n === 'last' ? src.length - 1 : step.n;
+          next = src[at] === undefined || at < 0 ? [] : [src[at]];
+          break;
+        }
+        case 'frame': {
+          let els;
+          try { els = cssAll(doc, step.v); } catch (e) { fail('frame ' + JSON.stringify(step.v) + ' is not valid: ' + (e && e.message ? e.message : e)); }
+          const inPool = new Set(pool(doc, matches)), index = doc.index();
+          els = els.filter(e => inPool.has(index.get(e)));
+          if (els.length > 1) {
+            counts.push({ step: step.src, count: els.length });
+            return { doc, matches: [], counts, frames: els.length, ambiguousFrame: els.map(describe) };
+          }
+          if (els.length === 0) { counts.push({ step: step.src, count: 0 }); return { doc, matches: [], counts }; }
+          if (els[0].localName !== 'iframe' && els[0].localName !== 'frame') fail('frame ' + JSON.stringify(step.v) + ' is a ' + els[0].localName + ', not an iframe');
+          const win = els[0].contentWindow;
+          const inner = win ? readDoc(win, testIdAttribute, doc, els[0]) : null;
+          if (!inner) { counts.push({ step: step.src, count: 0 }); return { doc, matches: [], counts }; }
+          counts.push({ step: step.src, count: 1 });
+          doc = inner; matches = null;
+          continue;
+        }
+        default: fail('unknown locator step ' + step.k);
+      }
+      matches = next;
+      counts.push({ step: step.src, count: next.length });
+    }
+    if (matches === null) fail('the locator has no query');
+    return { doc, matches, counts };
+  };
+
+  const describe = e => {
+    const d = { tag: e.localName };
+    if (e.id) d.id = e.id;
+    const role = e.getAttribute && e.getAttribute('role');
+    if (role) d.role = role;
+    const t = (e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+    if (t) d.text = t;
+    return d;
+  };
+  const describeNode = (doc, i) => {
+    const e = doc.el(i), x = doc.nodes[i], d = e ? describe(e) : { tag: '?' };
+    if (x.role) d.role = x.role;
+    if (x.name) d.name = x.name;
+    if (x.testId) d.testid = x.testId;
+    return d;
+  };
+
+  const offsetOf = doc => {
+    let x = 0, y = 0;
+    for (let d = doc; d.parent; d = d.parent) {
+      const f = d.frameEl, b = f.getBoundingClientRect(), s = f.ownerDocument.defaultView.getComputedStyle(f);
+      x += b.left + f.clientLeft + (parseFloat(s.paddingLeft) || 0);
+      y += b.top + f.clientTop + (parseFloat(s.paddingTop) || 0);
+    }
+    return { x, y };
+  };
+  const within = (hit, e) => {
+    for (let n = hit; n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null) if (n === e) return true;
+    return false;
+  };
+  const deepAt = (doc, x, y) => {
+    let at = doc.doc.elementFromPoint(x, y);
+    for (let k = 0; at && k < 32; k++) {
+      const s = shadowOf(at), inner = s && s.elementFromPoint(x, y);
+      if (!inner || inner === at) break;
+      at = inner;
+    }
+    return at;
+  };
+  const fieldOf = e => {
+    if (e.localName === 'label') return e.control || e.querySelector(FIELDS);
+    return e.isContentEditable || e.matches(FIELDS) ? e : e.querySelector(FIELDS);
+  };
+
+  return {
+    // The same answer as QaScript's locate, for the steps; nth is the step-level index of a { "target", "nth" } object.
+    locate(steps, wantField, testIdAttribute) {
+      let r;
+      try { r = resolve(steps, readDoc(window, testIdAttribute, null, null), testIdAttribute); }
+      catch (e) { if (e && e.omlLocate) return { found: 0, how: 'e2e', error: e.message }; throw e; }
+      const { doc, matches } = r;
+      const counts = r.counts.map(c => c.step + ': ' + c.count).join(', then ');
+      if (r.ambiguousFrame) return { found: r.frames, how: 'e2e', counts, ambiguous: r.ambiguousFrame };
+      if (!matches.length) return { found: 0, how: 'e2e', counts };
+      let pick = matches;
+      if (wantField) {
+        const seen = new Set();
+        pick = matches.filter(i => { const e = doc.el(i), f = e && fieldOf(e); if (!f || seen.has(f)) return false; seen.add(f); return true; });
+        if (!pick.length) return { found: 0, how: 'e2e', counts, error: 'matches ' + matches.length + ' element(s) but none is a field to type into (' + matches.map(i => describeNode(doc, i).tag).join(', ') + ')' };
+      }
+      if (pick.length > 1) return { found: pick.length, how: 'e2e', counts, ambiguous: pick.map(i => describeNode(doc, i)) };
+      const i = pick[0], node = doc.nodes[i];
+      let e = doc.el(i);
+      if (!e || !e.isConnected) return { found: 0, how: 'e2e', counts, error: 'the element went away while it was read' };
+      if (wantField) e = fieldOf(e) || e;
+      e.scrollIntoView({ block: 'center', inline: 'center' });
+      window.__omlqaLast = e;
+      const off = offsetOf(doc), b = e.getBoundingClientRect();
+      const lx = b.left + b.width / 2, ly = b.top + b.height / 2;
+      const hit = deepAt(doc, lx, ly);
+      const covered = hit && !(within(hit, e) || within(e, hit) || (e.labels && [...e.labels].some(l => within(hit, l)))) ? describe(hit) : undefined;
+      return { found: 1, how: 'e2e', counts, x: off.x + lx, y: off.y + ly, visible: !node.states.hidden, disabled: !!node.states.disabled, covered,
+        el: describeNode(doc, i), kind: e.localName === 'select' ? 'select' : e.type || undefined };
+    },
+  };
+}
