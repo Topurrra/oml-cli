@@ -73,13 +73,13 @@
       ]
     },
     {
-      "name": "frame: an iframe of another origin is refused with a message that says so",
-      "from": "oml: cross-origin iframes are not read (see commands.md, Locators); an opaque-origin data: iframe stands in for another origin",
-      "html": "<iframe name=other src=\"data:text/html,<button>Far</button>\"></iframe>",
+      "name": "frame: an iframe of an opaque origin (data:) is read in its own document",
+      "from": "oml: iframes of another origin are handed off (see commands.md, Locators); a data: iframe has an opaque origin",
+      "html": "<iframe name=other src=\"data:text/html,<button onclick='this.textContent=1'>Far</button>\"></iframe>",
       "steps": [
-        { "click": "frame:[name=other] >> role:button" }
-      ],
-      "fail": "from another origin"
+        { "click": "frame:[name=other] >> role:button" },
+        { "expect": { "text": { "target": "frame:[name=other] >> role:button", "equals": "1" } } }
+      ]
     },
     {
       "name": "open shadow root: has-text on the host reads the text inside the root",
