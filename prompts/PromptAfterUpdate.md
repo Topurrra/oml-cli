@@ -24,7 +24,7 @@ oml was updated. Do not change any module in this session.
 
 ## 2.4.0
 
-- Note: oml 2.4.0: `oml doc read` and `doc --search --in` use OmlDoc 3.1: also .pdf (text layer; scanned gives code
+- Note: oml 2.4.0: `oml doc read` and `doc --search --in` use OmlDoc 3.2: also .pdf (text layer; scanned gives code
   needsOcr), .ppt, .html, .eml, .msg, .tsv, .txt. `--anydoc-compat` gives the 2.2.2 output. Cache is keyed by parser version.
 - Note: oml 2.4.0: the doc output is richer: front matter, comments as notes, headers and footers, `[colspan=N]` markers,
   and a line for hidden or deleted content left out (`--hidden` includes hidden sheets, rows and slides).

@@ -118,6 +118,7 @@ internal static class DocxParser
             }
 
             var blocks = DocxFast.ParseDocumentBody(mainBytes, mainPart, baseCtx);
+            if (opts.Provenance) ProvenanceFill.Ordinals(blocks, mainPart);
 
             var footnotesPart = TypedPartPath(docRels, mainPart, RelType.Footnotes, "footnotes.xml");
             var endnotesPart = TypedPartPath(docRels, mainPart, RelType.Endnotes, "endnotes.xml");

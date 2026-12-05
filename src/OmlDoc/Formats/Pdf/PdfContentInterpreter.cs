@@ -14,7 +14,10 @@ internal readonly record struct PdfTextRun(
     double SpaceEm,
     double[]? CharXs = null,
     byte Dir = 0,
-    double EndY = 0);
+    double EndY = 0,
+    // Provenance only: 1-based index into PdfPageExtract.Boxes (the run's user-space box before any direction
+    // rewrite in PdfLayout); 0 = none. An int sits in the struct's existing padding, so the size is unchanged.
+    int Box = 0);
 
 internal readonly record struct PdfLinkBox(
     double X0,
@@ -37,6 +40,10 @@ internal sealed class PdfPageExtract
     public bool HasImages;
     /// Page MediaBox [x0 y0 x1 y1], when the page tree gives one.
     public double[]? MediaBox;
+    /// Page CropBox (inherited through /Parent), read only when provenance is requested; null otherwise.
+    public double[]? CropBox;
+    /// Provenance only (null otherwise): original run boxes [x0, y0, x1, y1], indexed by PdfTextRun.Box - 1.
+    public List<double[]>? Boxes;
     /// Filled paths with curves: many of them on a page with almost no text means the text was drawn as outlines.
     public int CurvedFills;
 }
@@ -172,10 +179,52 @@ internal sealed class PdfContentInterpreter
 
     private PdfContentInterpreter(PdfDocument doc) => _doc = doc;
 
-    public static PdfPageExtract ExtractPage(PdfDocument doc, PdfPageNode page)
+    private bool _prov;
+
+    /// Box of a run in user space (convention: 1 em tall, baseline 25% from the bottom, in the writing direction's frame).
+    private int OrigBox(double x0, double y0, double x1, double y1, double fs, byte dir)
+    {
+        if (!_prov) return 0;
+        double[] box = dir switch
+        {
+            1 => [x0 - 0.75 * fs, Math.Min(y0, y1), x0 + 0.25 * fs, Math.Max(y0, y1)],
+            3 => [x0 - 0.25 * fs, Math.Min(y0, y1), x0 + 0.75 * fs, Math.Max(y0, y1)],
+            2 => [Math.Min(x0, x1), y0 - 0.75 * fs, Math.Max(x0, x1), y0 + 0.25 * fs],
+            _ => [x0, y0 - 0.25 * fs, Math.Max(x0, x1), y0 + 0.75 * fs],
+        };
+        var list = _output.Boxes ??= [];
+        list.Add(box);
+        return list.Count;
+    }
+
+    /// Reads /CropBox of a page, walking up /Parent for an inherited value. Used only for provenance.
+    private static double[]? ReadCropBox(PdfDocument doc, PdfObj pageDict)
+    {
+        PdfObj? node = pageDict;
+        for (int depth = 0; depth < 64 && node is not null; depth++)
+        {
+            if (doc.Resolve(node.DictGet("CropBox")) is { Kind: PdfKind.Array } arr && arr.ArrayVal.Count >= 4)
+            {
+                var vals = new double[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    var n = doc.Resolve(arr.ArrayVal[i])?.AsDouble();
+                    if (n is null) return null;
+                    vals[i] = n.Value;
+                }
+                return vals;
+            }
+            node = doc.Resolve(node.DictGet("Parent"));
+        }
+        return null;
+    }
+
+    public static PdfPageExtract ExtractPage(PdfDocument doc, PdfPageNode page, bool provenance = false)
     {
         var interp = new PdfContentInterpreter(doc);
         interp._output.MediaBox = page.MediaBox;
+        interp._prov = provenance;
+        if (provenance) interp._output.CropBox = ReadCropBox(doc, page.PageDict);
         interp.CollectLinkAnnotations(page.PageDict);
 
         byte[] combined = ConcatContents(doc, page.PageDict);
@@ -483,7 +532,7 @@ internal sealed class PdfContentInterpreter
             {
                 _output.Runs.Add(new PdfTextRun(
                     x0, y0, Math.Max(x0, x1), effFontSize,
-                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, null, dir, y1));
+                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, null, dir, y1, OrigBox(x0, y0, x1, y1, effFontSize, dir)));
                 return;
             }
             double[]? charXs = null;
@@ -500,7 +549,7 @@ internal sealed class PdfContentInterpreter
 
             _output.Runs.Add(new PdfTextRun(
                 x0, y0, Math.Max(x0, x1), effFontSize,
-                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, charXs));
+                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, charXs, 0, 0, OrigBox(x0, y0, x1, y1, effFontSize, 0)));
         }
     }
 
@@ -536,7 +585,7 @@ internal sealed class PdfContentInterpreter
                 _output.Runs.Add(new PdfTextRun(
                     rx0, runY0, Math.Max(rx0, runLastX), effFontSize,
                     _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm, charXs,
-                    dir, dir == 0 ? 0 : runLastY));
+                    dir, dir == 0 ? 0 : runLastY, OrigBox(rx0, runY0, runLastX, runLastY, effFontSize, dir)));
                 runSb.Clear();
                 charBoundaries.Clear();
                 runX0 = null;

@@ -94,8 +94,14 @@ internal static class EpubParser
             var css = ChapterStylesheet(tree, chapterPath, pkg, cssCache);
             var ctx = new ChapterCtx(pkg, assets, chapterPath, spineParts);
             // Chapter-start anchor: renders only when a link targets this chapter.
+            int chapterFirst = doc.Blocks.Count;
             doc.Blocks.Add(new Block.Paragraph([new Inline.Anchor(chapterPath)]));
             doc.Blocks.AddRange(Html.ToBlocks(body, css, ctx));
+            if (options?.Provenance == true)
+            {
+                for (int b = chapterFirst; b < doc.Blocks.Count; b++)
+                    doc.Blocks[b].Source = new Provenance { Part = chapterPath, Index = b - chapterFirst };
+            }
             converted++;
         }
         if (spineEntries > 0 && converted == 0)

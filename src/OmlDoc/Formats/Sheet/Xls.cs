@@ -98,12 +98,14 @@ internal static class Xls
                 }
                 totalHiddenRows += hr;
                 totalHiddenCols += hc;
+                int sheetFirstBlock = doc.Blocks.Count;
                 if (multiSheet || !sheet.Visible)
                 {
                     string heading = sheet.Visible ? sheet.Name : $"{sheet.Name} (hidden)";
                     doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
                 }
                 doc.Blocks.Add(new Block.TableBlock(table));
+                if (opts.Provenance) ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, null, i + 1);
             }
             if (selected.Count != 0 && failed == selected.Count)
             {

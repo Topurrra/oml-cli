@@ -51,7 +51,8 @@ internal static class Xlsx
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown: false, opts);
 
         var doc = new Document { Metadata = meta };
-        AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts);
+        AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, SheetCharts(pkg, sheets, opts),
+            opts.Provenance ? sheets.ConvertAll(s => s.Part) : null);
         return doc;
     }
 
@@ -73,13 +74,14 @@ internal static class Xlsx
             }
         }
         bool multiSheet = sheets.Count > 1;
-        bool directMarkdown = !hasCommentsOrHeaders;
+        var charts = SheetCharts(pkg, sheets, opts);
+        bool directMarkdown = !hasCommentsOrHeaders && charts is null;
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown, opts);
 
         if (!directMarkdown)
         {
             var doc = new Document { Metadata = meta };
-            AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts);
+            AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts);
             return MarkdownRenderer.Render(doc, opts);
         }
 
@@ -153,7 +155,9 @@ internal static class Xlsx
         List<string> hiddenSheetNames,
         bool multiSheet,
         ProcessedSheet[] results,
-        ConvertOptions opts)
+        ConvertOptions opts,
+        List<Block>?[]? charts = null,
+        List<string>? sheetParts = null)
     {
         int failed = 0;
         ulong slots = 0;
@@ -171,16 +175,24 @@ internal static class Xlsx
             {
                 foreach (var sec in res.HeaderFooterSections) allHeaderSections.Add(sec);
             }
-            if (res.Table is null) continue;
-            slots = SaturatingAdd(slots, res.SlotsUsed);
-            if (slots > Limits.MaxGridSlots)
-                throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
+            if (res.Table is null && charts?[i] is not { Count: > 0 }) continue;
+            if (res.Table is not null)
+            {
+                slots = SaturatingAdd(slots, res.SlotsUsed);
+                if (slots > Limits.MaxGridSlots)
+                    throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
+            }
+            int sheetFirstBlock = doc.Blocks.Count;
             if (multiSheet || res.IsHidden)
             {
                 string heading = res.IsHidden ? $"{res.Name} (hidden)" : res.Name;
                 doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
-            doc.Blocks.Add(new Block.TableBlock(res.Table));
+            if (res.Table is not null) doc.Blocks.Add(new Block.TableBlock(res.Table));
+            if (charts?[i] is { } sheetCharts) doc.Blocks.AddRange(sheetCharts);
+            if (opts.Provenance)
+                ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, sheetParts?[i], i + 1);
+            if (res.Table is null) continue;
             if (res.Notes.Count > 0) doc.Notes.AddRange(res.Notes);
         }
         if (sheetCount != 0 && failed == sheetCount)
@@ -283,6 +295,21 @@ internal static class Xlsx
             }
         }
         return (loaded, hiddenSheetNames, shared, styles, date1904, meta);
+    }
+
+    /// Opt-in (Charts) per-sheet chart blocks, null when off or when no sheet has a chart.
+    private static List<Block>?[]? SheetCharts(Package.Package pkg, List<LoadedSheet> sheets, ConvertOptions opts)
+    {
+        if (!opts.Charts) return null;
+        List<Block>?[]? charts = null;
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (sheets[i].XmlBytes is null) continue;
+            var blocks = ChartExtractor.SheetBlocks(pkg, sheets[i].Part);
+            if (blocks.Count == 0) continue;
+            (charts ??= new List<Block>?[sheets.Count])[i] = blocks;
+        }
+        return charts;
     }
 
     private static ProcessedSheet[] ProcessSheets(
@@ -972,6 +999,7 @@ internal static class Xlsx
         var table = builder.Finish(TableKind.Data);
         if (table.Grid.Count == 0) return null;
         table.IsPlainTextOnly = true;
+        if (opts.Provenance) table.SourceRange = ProvenanceFill.A1Range(br1, bc1, br2, bc2);
         table.HeaderRows = Header.ResolveHeaderRows(table, 0);
         return table;
     }

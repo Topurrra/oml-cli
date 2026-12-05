@@ -3,6 +3,9 @@ namespace OmlDoc.Model;
 /// One block-level piece of a document body.
 public abstract record Block
 {
+    /// Source location of a top-level block; only set when ConvertOptions.Provenance is on.
+    public Provenance? Source { get; set; }
+
     public sealed record Heading(byte Level, string? Anchor, IReadOnlyList<Inline> Content) : Block;
     public sealed record Paragraph(IReadOnlyList<Inline> Inlines) : Block;
     public sealed record ListBlock(List List) : Block;

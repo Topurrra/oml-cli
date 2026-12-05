@@ -72,7 +72,11 @@ internal static class OdfParser
         var ctx = new OdfCtx(styles, pkg, assets, opts);
 
         List<Block> blocks;
-        if (body.Find(Ns.Office, "text") is { } text) blocks = OdfText.ParseContainer(text, ctx);
+        if (body.Find(Ns.Office, "text") is { } text)
+        {
+            blocks = OdfText.ParseContainer(text, ctx);
+            if (opts.Provenance) ProvenanceFill.Ordinals(blocks, "content.xml");
+        }
         else if (body.Find(Ns.Office, "spreadsheet") is { } sheet) blocks = OdfTable.ParseSpreadsheet(sheet, ctx);
         else if (body.Find(Ns.Office, "presentation") is { } pres) blocks = ParsePresentation(pres, ctx);
         else
@@ -112,14 +116,17 @@ internal static class OdfParser
         var blocks = new List<Block>();
         bool checkHidden = ctx.Options.IncludeHidden || ctx.Options.EmitHiddenNotice;
         int hiddenCount = 0;
+        int slideNo = 0;
         foreach (var page in pres.FindAll(Ns.Draw, "page"))
         {
+            slideNo++;
             bool isHidden = checkHidden && ctx.Styles.IsPageHidden(page.Attr(Ns.Draw, "style-name"));
             if (isHidden && !ctx.Options.IncludeHidden)
             {
                 hiddenCount++;
                 continue;
             }
+            int slideFirst = blocks.Count;
             if (isHidden)
             {
                 blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
@@ -132,6 +139,11 @@ internal static class OdfParser
             blocks.AddRange(body);
             // Speaker notes are included (fixed policy), set off as a quote.
             if (notes.Count != 0) blocks.Add(new Block.BlockQuote(notes));
+            if (ctx.Options.Provenance)
+            {
+                for (int b = slideFirst; b < blocks.Count; b++)
+                    blocks[b].Source = new Provenance { Part = "content.xml", Page = slideNo, Index = b - slideFirst };
+            }
         }
         if (hiddenCount > 0 && !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice)
         {

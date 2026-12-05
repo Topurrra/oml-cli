@@ -56,16 +56,20 @@ internal static class OdfTable
 
         bool multiSheet = selected.Count > 1;
         var blocks = new List<Block>();
+        int sheetNo = 0;
         foreach (var (table, name, isHidden) in selected)
         {
+            sheetNo++;
             var content = ParseTable(table, ctx);
             if (content.Count == 0) continue;
+            int sheetFirstBlock = blocks.Count;
             if (multiSheet || isHidden)
             {
                 string heading = isHidden ? $"{name} (hidden)" : name;
                 blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
             blocks.AddRange(content);
+            if (ctx.Options.Provenance) ProvenanceFill.Sheet(blocks, sheetFirstBlock, "content.xml", sheetNo);
         }
         if (hiddenNames.Count > 0 && !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice)
         {

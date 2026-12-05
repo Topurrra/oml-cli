@@ -786,7 +786,8 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
         if (ctx.RelPart(relId) is not { } target) return [];
         try
         {
-            return DrawingML.ChartBlocks(XmlParser.ParseXml(target.Bytes));
+            var chartRoot = XmlParser.ParseXml(target.Bytes);
+            return ctx.Options.Charts ? ChartExtractor.Blocks(chartRoot) : DrawingML.ChartBlocks(chartRoot);
         }
         catch (ConvertException e) when (!e.IsFatal)
         {

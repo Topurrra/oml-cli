@@ -41,4 +41,12 @@ public sealed record ConvertOptions
 
     /// Emit YAML front matter when document metadata is present.
     public bool IncludeFrontMatter { get; init; } = true;
+
+    /// Record Block.Source (part, page, bbox, range, index) on top-level blocks. Off by default;
+    /// the Markdown is identical either way.
+    public bool Provenance { get; init; } = false;
+
+    /// Opt-in complete chart extraction (all plot types, scatter, index-aligned cached points,
+    /// XLSX chart parts). Off by default so default output stays byte-identical.
+    public bool Charts { get; init; } = false;
 }

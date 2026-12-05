@@ -62,6 +62,9 @@ public sealed class Table
     public TableKind Kind { get; set; }
     internal bool IsPlainTextOnly { get; set; }
 
+    /// Spreadsheet cell range of the grid ("A1:D20"); set only when Provenance is on.
+    internal string? SourceRange { get; set; }
+
     /// Build a plain span-less table from rows of cells (spreadsheets, CSV).
     public static Table FromRows(List<List<Cell>> rows, int headerRows, TableKind kind)
     {

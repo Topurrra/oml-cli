@@ -10,7 +10,7 @@ internal static class PdfParser
 {
     public static Document Parse(byte[] bytes, ConvertOptions? options = null)
     {
-        _ = options;
+        bool provenance = options?.Provenance == true;
         var doc = PdfDocument.Open(bytes);
         var meta = ReadInfoMetadata(doc);
         var pages = doc.ReadPages();
@@ -25,7 +25,7 @@ internal static class PdfParser
                 ParallelContext.Depth++;
                 try
                 {
-                    extracted[i] = PdfContentInterpreter.ExtractPage(doc, pages[i]);
+                    extracted[i] = PdfContentInterpreter.ExtractPage(doc, pages[i], provenance);
                 }
                 finally
                 {
@@ -36,7 +36,7 @@ internal static class PdfParser
         else
         {
             for (int i = 0; i < pages.Count; i++)
-                extracted[i] = PdfContentInterpreter.ExtractPage(doc, pages[i]);
+                extracted[i] = PdfContentInterpreter.ExtractPage(doc, pages[i], provenance);
         }
 
         var ocrPages = new List<uint>();
@@ -64,7 +64,7 @@ internal static class PdfParser
         if (!anyText)
             throw ConvertException.Unsupported($"PDF has no extractable text ({extracted.Length} pages)");
 
-        var outDoc = PdfLayout.Assemble(extracted);
+        var outDoc = PdfLayout.Assemble(extracted, provenance);
         outDoc.Metadata = meta;
         return outDoc;
     }

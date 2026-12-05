@@ -108,12 +108,14 @@ internal static class Xlsb
             }
             totalHiddenRows += hr;
             totalHiddenCols += hc;
+            int sheetFirstBlock = doc.Blocks.Count;
             if (multiSheet || isHidden)
             {
                 string heading = isHidden ? $"{name} (hidden)" : name;
                 doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
             doc.Blocks.Add(new Block.TableBlock(table));
+            if (opts.Provenance) ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, part, i + 1);
         }
         if (sheets.Count != 0 && failed == sheets.Count)
         {

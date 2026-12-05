@@ -63,6 +63,7 @@ internal static class PptxParser
         public required LevelStyle DefaultText { get; init; }
         public LayoutInfo? Layout { get; init; }
         public MasterInfo? Master { get; init; }
+        public bool Charts { get; init; }
 
         /// Per-text-body list instance ids, unique document-wide.
         public required Counter InstanceCounter { get; init; }
@@ -249,14 +250,20 @@ internal static class PptxParser
                     DefaultText = defaultText,
                     Layout = layout,
                     Master = master,
+                    Charts = opts.Charts,
                     InstanceCounter = instanceCounter,
                     SlideAnchors = slideAnchors,
                 };
+                int slideFirst = blocks.Count;
                 if (targeted.Contains(slidePath) && slideAnchors.TryGetValue(slidePath, out var anchor))
                     blocks.Add(new Block.Paragraph([new Inline.Anchor(anchor)]));
                 if (isHidden)
                     blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
-                ParseShapes(spTree, ctx, blocks);
+                int slideBlocksStart = blocks.Count;
+                List<int>? shapeStarts = opts.Provenance ? new List<int>() : null;
+                ParseShapes(spTree, ctx, blocks, shapeStarts);
+                if (shapeStarts is not null)
+                    StampSlide(blocks, slideBlocksStart, shapeStarts, slidePath, slideIndex + 1);
 
                 // Speaker notes, set off as a quote (fixed policy: included).
                 if (RelTargetOfType(slideRels, slidePath, NotesRel) is { } notesPath &&
@@ -287,7 +294,12 @@ internal static class PptxParser
                             ParseTextBody(tx, notesCtx, null, notesBlocks);
                     }
                     if (notesBlocks.Count != 0)
-                        blocks.Add(new Block.BlockQuote(notesBlocks));
+                    {
+                        var quote = new Block.BlockQuote(notesBlocks);
+                        if (opts.Provenance)
+                            quote.Source = new Provenance { Part = notesPath, Page = slideIndex + 1 };
+                        blocks.Add(quote);
+                    }
                 }
 
                 if (opts.IncludeComments &&
@@ -295,6 +307,11 @@ internal static class PptxParser
                     pkg.OptionalXmlPart(cmPath) is { } cmTree)
                 {
                     AppendSlideComments(cmTree, slideIndex + 1, commentAuthors, blocks, docNotes);
+                }
+                if (opts.Provenance)
+                {
+                    for (int b = slideFirst; b < blocks.Count; b++)
+                        blocks[b].Source ??= new Provenance { Part = slidePath, Page = slideIndex + 1 };
                 }
             }
             if (failed == slidePaths.Count)
@@ -409,10 +426,26 @@ internal static class PptxParser
     private static string? PlaceholderType(XmlElement sp) =>
         sp.FirstDescendant(Ns.P, "ph") is { } ph ? ph.Attr(Ns.P, "type") ?? "body" : null;
 
-    private static void ParseShapes(XmlElement parent, SlideCtx ctx, List<Block> blocks)
+    /// Provenance only: blocks[start..] belong to the slide; shapeStarts[i] is the block count
+    /// before the i-th child element of the shape tree was parsed.
+    private static void StampSlide(List<Block> blocks, int start, List<int> shapeStarts, string part, int page)
+    {
+        int s = start;
+        for (; s < blocks.Count && (shapeStarts.Count == 0 || s < shapeStarts[0]); s++)
+            blocks[s].Source = new Provenance { Part = part, Page = page };
+        for (int i = 0; i < shapeStarts.Count; i++)
+        {
+            int end = i + 1 < shapeStarts.Count ? shapeStarts[i + 1] : blocks.Count;
+            for (int b = shapeStarts[i]; b < end; b++)
+                blocks[b].Source = new Provenance { Part = part, Page = page, Index = i };
+        }
+    }
+
+    private static void ParseShapes(XmlElement parent, SlideCtx ctx, List<Block> blocks, List<int>? shapeStarts = null)
     {
         foreach (var child in parent.ChildElems())
         {
+            shapeStarts?.Add(blocks.Count);
             if (child.Is(Ns.Mc, "AlternateContent"))
             {
                 if (Mc.AlternateBranch(child, SupportedNs) is { } branch)
@@ -635,7 +668,8 @@ internal static class PptxParser
         {
             try
             {
-                blocks.AddRange(DrawingML.ChartBlocks(XmlParser.ParseXml(chartPart.Bytes)));
+                var chartRoot = XmlParser.ParseXml(chartPart.Bytes);
+                blocks.AddRange(ctx.Charts ? ChartExtractor.Blocks(chartRoot) : DrawingML.ChartBlocks(chartRoot));
             }
             catch (ConvertException e) when (!e.IsFatal)
             {

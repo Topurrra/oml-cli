@@ -40,7 +40,19 @@ public static class MarkdownRenderer
 
     public static string Render(Document doc) => Render(doc, null);
 
-    public static string Render(Document doc, ConvertOptions? options)
+    public static string Render(Document doc, ConvertOptions? options) => RenderCore(doc, options, null);
+
+    /// Render and also report where each piece (front matter, top-level body block, headers/footers
+    /// section, note, notice) sits in the returned Markdown. Joining the pieces' text with a blank line
+    /// and adding a final newline reproduces the Markdown exactly. Sequential; same bytes as Render.
+    public static RenderMap RenderMapped(Document doc, ConvertOptions? options)
+    {
+        var pieces = new List<RenderPiece>();
+        string md = RenderCore(doc, options, pieces);
+        return new RenderMap(md, pieces);
+    }
+
+    private static string RenderCore(Document doc, ConvertOptions? options, List<RenderPiece>? pieces)
     {
         var opts = options ?? ConvertOptions.Default;
         var rc = new Ctx(NumberNotes(doc, opts), Anchors.ResolveAnchors(doc), opts);
@@ -51,16 +63,22 @@ public static class MarkdownRenderer
         {
             AppendFrontMatter(outSb, meta);
             any = true;
+            pieces?.Add(new RenderPiece("frontMatter", null, 0, outSb.Length));
         }
 
         if (doc.Blocks.Count > 0)
         {
             var bodySb = new StringBuilder(EstimateCapacity(doc));
-            if (AppendBlocks(doc.Blocks, rc, bodySb) && bodySb.Length > 0)
+            var spans = pieces is null ? null : new List<(int Index, int Start, int End)>();
+            if (AppendBlocks(doc.Blocks, rc, bodySb, spans) && bodySb.Length > 0)
             {
                 if (any) outSb.Append("\n\n");
+                int baseOffset = outSb.Length;
                 outSb.Append(bodySb);
                 any = true;
+                if (spans is not null)
+                    foreach (var (idx, s, e) in spans)
+                        pieces!.Add(new RenderPiece("block", doc.Blocks[idx], baseOffset + s, baseOffset + e));
             }
         }
 
@@ -70,8 +88,10 @@ public static class MarkdownRenderer
             if (AppendBlocks(doc.HeadersAndFooters, rc, hfSb) && hfSb.Length > 0)
             {
                 if (any) outSb.Append("\n\n");
+                int hfStart = outSb.Length;
                 outSb.Append("## Headers and footers\n\n").Append(hfSb);
                 any = true;
+                pieces?.Add(new RenderPiece("headersFooters", null, hfStart, outSb.Length));
             }
         }
 
@@ -97,6 +117,7 @@ public static class MarkdownRenderer
                 }
                 if (any) outSb.Append("\n\n");
                 any = true;
+                int noteStart = outSb.Length;
                 var lines = Str.Lines(body).ToList();
                 string first = lines.Count > 0 ? lines[0] : "";
                 outSb.Append("[^").Append(num).Append("]: ").Append(first);
@@ -105,6 +126,7 @@ public static class MarkdownRenderer
                     outSb.Append('\n');
                     if (lines[i].Length != 0) outSb.Append("    ").Append(lines[i]);
                 }
+                pieces?.Add(new RenderPiece("note", null, noteStart, outSb.Length));
             }
         }
 
@@ -115,7 +137,9 @@ public static class MarkdownRenderer
                 if (string.IsNullOrWhiteSpace(notice)) continue;
                 if (any) outSb.Append("\n\n");
                 any = true;
+                int noticeStart = outSb.Length;
                 outSb.Append('*').Append(notice.Trim()).Append('*');
+                pieces?.Add(new RenderPiece("notice", null, noticeStart, outSb.Length));
             }
         }
 
@@ -254,13 +278,14 @@ public static class MarkdownRenderer
         return sb.ToString();
     }
 
-    private static bool AppendBlocks(IReadOnlyList<Block> blocks, Ctx rc, StringBuilder outSb)
+    private static bool AppendBlocks(
+        IReadOnlyList<Block> blocks, Ctx rc, StringBuilder outSb, List<(int Index, int Start, int End)>? spans = null)
     {
-        if (blocks.Count >= 512 && ParallelContext.Depth == 0)
+        if (spans is null && blocks.Count >= 512 && ParallelContext.Depth == 0)
         {
             return AppendBlocksParallel(blocks, rc, outSb);
         }
-        return AppendBlocksRange(blocks, 0, blocks.Count, rc, outSb);
+        return AppendBlocksRange(blocks, 0, blocks.Count, rc, outSb, spans);
     }
 
     private static bool AppendBlocksParallel(IReadOnlyList<Block> blocks, Ctx rc, StringBuilder outSb)
@@ -302,7 +327,8 @@ public static class MarkdownRenderer
     }
 
     private static bool AppendBlocksRange(
-        IReadOnlyList<Block> blocks, int start, int end, Ctx rc, StringBuilder outSb)
+        IReadOnlyList<Block> blocks, int start, int end, Ctx rc, StringBuilder outSb,
+        List<(int Index, int Start, int End)>? spans = null)
     {
         bool any = false;
         for (int i = start; i < end; i++)
@@ -313,6 +339,7 @@ public static class MarkdownRenderer
             if (AppendBlock(blocks[i], rc, outSb) && outSb.Length > contentStart)
             {
                 any = true;
+                spans?.Add((i, contentStart, outSb.Length));
             }
             else
             {

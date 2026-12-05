@@ -33,6 +33,8 @@ internal static partial class PdfLayout
         public bool AllBold;
         /// Set on a stand-in line that carries a table built from ruling lines.
         public Block? Table;
+        /// Lower edge of a ruled table (the stand-in line sits at its upper edge); provenance only.
+        public double TableY0;
         /// Running header, footer or page number: dropped from the output.
         public bool Furniture;
         /// Runs already in reading order with stacked formula parts (see MergeStackedMath): do not re-sort by x.
@@ -41,7 +43,7 @@ internal static partial class PdfLayout
 
     private sealed record ListLevelState(double BaseX, MarkerKind Kind, char? BulletGlyph);
 
-    public static Document Assemble(PdfPageExtract[] pages)
+    public static Document Assemble(PdfPageExtract[] pages, bool provenance = false)
     {
         var pageLines = new List<VisualLine>[pages.Length];
         for (int p = 0; p < pages.Length; p++)
@@ -76,19 +78,43 @@ internal static partial class PdfLayout
         bool lastHeadingBold = false;
         var levels = HeadingLevels.Build(pageLines, bodySize);
 
+        // Provenance state; untouched (default values, no allocation) unless `provenance` is on.
+        BBox paraBox = default, headingBox = default;
+        List<BBox>? listBoxes = provenance ? [] : null;
+
         void FlushParagraph()
         {
             if (paraInlines.Count == 0) return;
             var merged = MergeAdjacentSameStyle(paraInlines);
             paraInlines = [];
             if (!Inline.AreEmpty(merged))
-                blocks.Add(new Block.Paragraph(merged));
+            {
+                var para = new Block.Paragraph(merged);
+                if (provenance && paraBox.Has) para.Source = MakeSource(paraBox, blocks.Count);
+                blocks.Add(para);
+            }
+            paraBox = default;
             lastParaBaseline = null;
         }
 
         void FlushListAll()
         {
+            int before = blocks.Count;
             ListAssembler.FlushList(blocks, listRun);
+            if (listBoxes is { Count: > 0 })
+            {
+                // Each list entry became one paragraph leaf; give every new list block the union of its entries' boxes.
+                int k = 0;
+                for (int bi = before; bi < blocks.Count; bi++)
+                {
+                    int n = CountListParagraphs(blocks[bi]);
+                    var u = default(BBox);
+                    for (int j = k; j < k + n && j < listBoxes.Count; j++) u.Add(listBoxes[j]);
+                    k += n;
+                    if (u.Has) blocks[bi].Source = MakeSource(u, bi);
+                }
+                listBoxes.Clear();
+            }
             listStack.Clear();
         }
 
@@ -110,6 +136,7 @@ internal static partial class PdfLayout
                 {
                     FlushParagraph();
                     FlushListAll();
+                    if (provenance) ruled.Source = MakeSource(LineBox(lines[idx], pages[p], p + 1), blocks.Count);
                     blocks.Add(ruled);
                     lastParaBaseline = null;
                     idx++;
@@ -117,10 +144,17 @@ internal static partial class PdfLayout
                 }
 
                 // 1. Check multi-column table span (>= 2 consecutive aligned multi-cell lines)
+                int tableStart = idx;
                 if (TryConsumeTable(lines, ref idx, bodySize, out var tblBlock))
                 {
                     FlushParagraph();
                     FlushListAll();
+                    if (provenance)
+                    {
+                        var tb = default(BBox);
+                        for (int ti = tableStart; ti < idx; ti++) tb.Add(LineBox(lines[ti], pages[p], p + 1));
+                        tblBlock.Source = MakeSource(tb, blocks.Count);
+                    }
                     blocks.Add(tblBlock);
                     lastParaBaseline = null;
                     continue;
@@ -183,12 +217,23 @@ internal static partial class PdfLayout
                         var joined = new List<Inline>(prevH.Content) { Inline.Plain(" ") };
                         joined.AddRange(content);
                         blocks[lastHeading] = prevH with { Content = MergeAdjacentSameStyle(joined) };
+                        if (provenance)
+                        {
+                            headingBox.Add(LineBox(line, pages[p], p + 1));
+                            blocks[lastHeading].Source = MakeSource(headingBox, lastHeading);
+                        }
                     }
                     else
                     {
                         FlushParagraph();
                         FlushListAll();
-                        blocks.Add(new Block.Heading(hLevel, null, content));
+                        var heading = new Block.Heading(hLevel, null, content);
+                        if (provenance)
+                        {
+                            headingBox = LineBox(line, pages[p], p + 1);
+                            heading.Source = MakeSource(headingBox, blocks.Count);
+                        }
+                        blocks.Add(heading);
                         lastHeading = blocks.Count - 1;
                     }
                     lastHeadingY = line.BaseY;
@@ -214,6 +259,7 @@ internal static partial class PdfLayout
                         Label = markerLabel,
                         Blocks = [new Block.Paragraph(itemInlines)],
                     });
+                    listBoxes?.Add(LineBox(line, pages[p], p + 1));
                     lastParaBaseline = line.BaseY;
                     lastParaFont = line.BaseFontSize;
                     continue;
@@ -250,6 +296,11 @@ internal static partial class PdfLayout
                     paraInlines.AddRange(line.Inlines);
                 }
 
+                if (provenance)
+                {
+                    if (!paraBox.Has) paraBox.Page = p + 1;
+                    paraBox.Add(LineBox(line, pages[p], p + 1));
+                }
                 lastParaBaseline = line.BaseY;
                 lastParaFont = line.BaseFontSize;
                 lastColumn = line.Column;
@@ -292,7 +343,7 @@ internal static partial class PdfLayout
 
         if (deduped.Count == 0) return [];
         var ruled = ExtractRuledTables(page.Rules, deduped);
-        NormalizeDirections(deduped);
+        NormalizeDirections(deduped, page.Boxes);
 
         // Cluster runs by Y baseline
         deduped.Sort(static (a, b) =>
@@ -348,7 +399,7 @@ internal static partial class PdfLayout
     /// else after the last line above it that does.
     private static void InsertTableLine(List<VisualLine> lines, TableRegion t)
     {
-        var tl = new VisualLine { Y = t.Y1, BaseY = t.Y1, MinX = t.X0, MaxX = t.X1, Column = -1, Table = t.Block };
+        var tl = new VisualLine { Y = t.Y1, BaseY = t.Y1, MinX = t.X0, MaxX = t.X1, Column = -1, Table = t.Block, TableY0 = t.Y0 };
         int at = -1, lastAbove = -1;
         for (int i = 0; i < lines.Count; i++)
         {
@@ -365,7 +416,7 @@ internal static partial class PdfLayout
     /// printed on a portrait page) is turned so that its text reads left to right. The remaining vertical runs
     /// (chart axis labels, margin notes) become narrow horizontal runs hanging from their top end, so that labels
     /// side by side read as one line instead of breaking every line they cross.
-    private static void NormalizeDirections(List<PdfTextRun> runs)
+    private static bool NormalizeDirections(List<PdfTextRun> runs, List<double[]>? boxes)
     {
         int horiz = 0, up = 0, down = 0;
         bool anyTurned = false;
@@ -379,7 +430,7 @@ internal static partial class PdfLayout
             }
             anyTurned |= r.Dir != 0;
         }
-        if (!anyTurned) return;
+        if (!anyTurned) return false;
 
         // Vertical text drawn glyph by glyph: join runs that continue each other along the writing direction.
         int w = 0;
@@ -391,7 +442,7 @@ internal static partial class PdfLayout
                 Math.Abs(r.Y - p.EndY) <= r.FontSize * 0.6)
             {
                 bool space = Math.Abs(r.Y - p.EndY) > r.FontSize * 0.2 && !p.Text.EndsWith(' ') && !r.Text.StartsWith(' ');
-                runs[w - 1] = p with { Text = space ? p.Text + " " + r.Text : p.Text + r.Text, EndY = r.EndY };
+                runs[w - 1] = p with { Text = space ? p.Text + " " + r.Text : p.Text + r.Text, EndY = r.EndY, Box = UnionBoxes(boxes, p.Box, r.Box) };
                 continue;
             }
             runs[w++] = r;
@@ -426,6 +477,7 @@ internal static partial class PdfLayout
             }
             runs[i] = r with { X = x, EndX = x + r.FontSize * 0.6, Y = top, CharXs = null, Dir = 0 };
         }
+        return true;
     }
 
     private static void ComputeLineBaselineMetrics(VisualLine line)

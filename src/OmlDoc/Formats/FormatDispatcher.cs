@@ -14,6 +14,15 @@ internal static class FormatDispatcher
     public static Document Parse(
         byte[] bytes, Format format, Package.Package? existingZip = null, ConvertOptions? options = null)
     {
+        var doc = ParseCore(bytes, format, existingZip, options);
+        // Formats with no richer provenance still report the block ordinal.
+        if (options is { Provenance: true }) ProvenanceFill.Ordinals(doc);
+        return doc;
+    }
+
+    private static Document ParseCore(
+        byte[] bytes, Format format, Package.Package? existingZip, ConvertOptions? options)
+    {
         switch (format)
         {
             case Format.Csv:
