@@ -2,7 +2,9 @@
 // (where the dashboard started, the recent projects oml keeps, or another folder) chooses the file; every change goes to
 // that project with --dir. Presets (oml config preset) change several settings after a preview. Every setting of
 // `oml config show`, grouped, with the right control for its kind; a change is saved at once with `oml config set`,
-// which checks it (kind, range, locked). Logins and tokens are never settings, so none can be typed here.
+// which checks it (kind, range, locked). Each setting shows where its value comes from (Default, Global, Project) and a
+// change is written to the project or, by choice, to the per-user global file (scope: global; Global when no project is open).
+// Logins and tokens are never settings, so none can be typed here.
 import { h, add, icon } from '../core/dom.js';
 import { api, need } from '../core/api.js';
 import { task, cli, toast, errorBox } from '../core/ui.js';
@@ -34,6 +36,7 @@ const label = key => {
   return last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).split(' ').map(w => words[w] || w).join(' ');
 };
 const ANOTHER = '*another';
+const SOURCES = { default: 'Default', global: 'Global', project: 'Project', env: 'Variable' };
 
 export default {
   id: 'config', group: 'Agents', title: 'Project settings', icon: 'settings',
@@ -48,6 +51,8 @@ export default {
     const filter = h('input', { type: 'search', id: 'cfg-filter', placeholder: 'Search settings', autocomplete: 'off' });
     const summaryBox = h('div');
     const status = h('div');
+    const scopeSel = h('select', { id: 'cfg-scope' }, h('option', { value: 'project' }, 'This project'), h('option', { value: 'global' }, 'Global (every project)'));
+    scopeSel.addEventListener('change', () => { if (current) picked.querySelector('.cfg-where').textContent = whereText(); });
     const presetBox = h('div');
     const body = h('div', { class: 'stack' });
     const reload = iconButton('refresh', 'Read the settings again', () => load(), { primary: true });
@@ -61,6 +66,9 @@ export default {
 
     let rows = [];
     let current = null; // the picked project: { name, path, file }
+    let globalFile = '';
+    const scope = () => (!current || scopeSel.value === 'global') ? 'global' : 'project';
+    const whereText = () => scope() === 'global' ? globalFile : (current ? current.file : '');
     let known = [];
     filter.addEventListener('input', () => {
       const q = filter.value.trim().toLowerCase();
@@ -110,23 +118,23 @@ export default {
       otherRow.hidden = picker.value !== ANOTHER;
       otherOut.replaceChildren();
       store.set('config-project', p.path);
+      scopeSel.value = 'project';
       picked.replaceChildren(h('p', { class: 'cfg-picked-line' }, icon('folder'), h('strong', { 'data-project': p.path }, p.name), ' ', h('code', { text: p.path })),
-        h('p', { class: 'hint' }, 'Every change on this page is written to ', h('code', { text: p.file }), '.'));
+        h('p', { class: 'hint' }, h('label', { for: 'cfg-scope' }, 'Write changes to '), scopeSel, ' ', h('code', { class: 'cfg-where', text: whereText() }), '.'));
       return load();
     }
 
     async function load() {
-      if (!current) {
-        body.replaceChildren(); summaryBox.replaceChildren(); presetBox.replaceChildren();
-        status.replaceChildren(h('p', { class: 'hint' }, 'Pick a project above, or type its folder under Another folder.'));
-        return;
-      }
-      const dir = current.path;
+      // No project open: the settings are the global ones, and a change is written there.
+      const dir = current ? current.path : '';
       body.replaceChildren();
-      const data = await task(reload, status, 'Reading the settings…', async () => need(await api('config?dir=' + encodeURIComponent(dir)), [0, 1]));
-      if (!data || current.path !== dir) return;
+      const data = await task(reload, status, 'Reading the settings…', async () => need(await api(dir ? 'config?dir=' + encodeURIComponent(dir) : 'config'), [0, 1]));
+      if (!data || (current ? current.path : '') !== dir) return;
+      globalFile = data.globalFile || '';
+      if (current) picked.querySelector('.cfg-where').textContent = whereText();
+      else picked.replaceChildren(h('p', { class: 'hint' }, 'No project is open: changes are written to the global file ', h('code', { class: 'cfg-where', text: globalFile }), ', which every project uses for what its own file does not set.'));
       const o = data.output || {};
-      const missing = /\(not there yet\)$/.test(o.file || '');
+      const missing = !!current && /\(not there yet\)$/.test(o.file || '');
       summaryBox.replaceChildren(Array.isArray(data.summary) && data.summary.length
         ? h('section', { class: 'card cfg-summary' }, h('h2', {}, 'In short'), data.summary.map(line => h('p', {}, String(line)))) : '');
       status.replaceChildren();
@@ -146,15 +154,15 @@ export default {
         add(sec.body, hint ? h('p', { class: 'hint cfg-group-hint' }, hint) : null, list.map(s => { const r = row(s, dir); rows.push(r); return r.el; }));
         add(body, sec.el);
       }
-      add(body, cli('oml config show --dir ' + quote(dir)));
+      add(body, cli(dir ? 'oml config show --dir ' + quote(dir) : 'oml config show'));
       await loadPresets(dir);
     }
 
     // Presets: a click previews (--dry-run) what changes, Apply writes it. An oml without them shows a quiet note.
     async function loadPresets(dir) {
       let data = null;
-      try { data = await api('config/presets?dir=' + encodeURIComponent(dir)); } catch { /* shown as not available */ }
-      if (!current || current.path !== dir) return;
+      try { data = await api(dir ? 'config/presets?dir=' + encodeURIComponent(dir) : 'config/presets'); } catch { /* shown as not available */ }
+      if ((current ? current.path : '') !== dir) return;
       const o = data && data.output;
       if (!data || data.available === false || data.code !== 0 || !o || !Array.isArray(o.presets)) {
         presetBox.replaceChildren(h('p', { class: 'hint', 'data-presets': 'off' }, 'Presets are not available in this oml.'));
@@ -175,12 +183,12 @@ export default {
 
     async function previewPreset(p, button, out, dir) {
       const name = p.title || p.name;
-      const dry = await task(button, out, `Checking what ${name} changes…`, async () => need(await api('config/preset', { name: p.name, dir, dryRun: true })));
+      const dry = await task(button, out, `Checking what ${name} changes…`, async () => need(await api('config/preset', { name: p.name, dir, scope: scope(), dryRun: true })));
       if (!dry) return;
       const o = dry.output || {};
       const changes = Object.entries(o.set || {});
       const apply = actionButton('run', 'Apply', async () => {
-        const r = await task(apply, out, `Applying ${name}…`, async () => need(await api('config/preset', { name: p.name, dir })));
+        const r = await task(apply, out, `Applying ${name}…`, async () => need(await api('config/preset', { name: p.name, dir, scope: scope() })));
         if (r) { toast(`${name} applied to ${(r.output && r.output.file) || dir}`); await load(); }
       }, { primary: true });
       const cancel = actionButton('close', 'Cancel', () => out.replaceChildren());
@@ -203,9 +211,10 @@ export default {
       const save = async value => {
         note.textContent = 'Saving…'; note.className = 'cfg-saved';
         try {
-          const r = need(await api('config/set', { key: s.key, value, dir }));
+          const r = need(await api('config/set', { key: s.key, value, dir, scope: scope() }));
           // The value as oml config stored it, shown back (it drops https:// and a path from a host, for example).
           s.value = r.output && r.output.value !== undefined ? String(r.output.value) : value;
+          s.source = scope();
           note.textContent = 'Saved: ' + (s.value === '' ? '(empty)' : s.value); note.className = 'cfg-saved ok';
           toast(`${s.key} = ${s.value === '' ? '(empty)' : s.value} in ${(r.output && r.output.file) || dir}`);
           setTimeout(() => { if (note.textContent.startsWith('Saved')) note.textContent = ''; }, 5000);
@@ -222,7 +231,8 @@ export default {
           iconButton('refresh', `Set ${s.key} back to its default`, async () => { if (await save(String(s.default))) load(); }, { small: true }))
         : null;
       const el = h('div', { class: 'cfg-row' + (s.locked ? ' locked' : '') },
-        h('div', { class: 'cfg-text' }, h('label', { for: id, class: 'cfg-name' }, label(s.key), ' ', h('code', { class: 'cfg-key', text: s.key })),
+        h('div', { class: 'cfg-text' }, h('label', { for: id, class: 'cfg-name' }, label(s.key), ' ', h('code', { class: 'cfg-key', text: s.key }),
+            h('span', { class: 'badge cfg-source', 'data-source': s.source || 'default', title: 'Where the value comes from' }, SOURCES[s.source] || 'Default')),
           h('p', { class: 'cfg-about' }, s.about), s.locked ? h('p', { class: 'hint' }, 'Locked: this guard always stays on.') : null, reset),
         h('div', { class: 'cfg-control' }, control, note));
       return { el, key: s.key, about: s.about || '' };
