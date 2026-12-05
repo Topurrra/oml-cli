@@ -514,14 +514,17 @@ static class Apply
         }
         // An output that exists here passed StagedRecords' check when apply began (else it was refused): replaced, and said so.
         if (!inPlace && File.Exists(output)) { File.Delete(output); changed.Add($"replaced {output} (a staged output of this module)"); }
-        Model.Save(m, output);
-        if (!inPlace) StagedRecords.Record(output, source);
+        // `oml batch`: an output only the next step reads is held open instead of saved and reopened (Model.Hold).
+        var deferred = !inPlace && Model.ShouldDefer(output);
+        if (!deferred) Model.Save(m, output);
+        if (!inPlace && !deferred) StagedRecords.Record(output, source);
         // In place: the scratch file's bytes are what gets checked and written over the source; the scratch file goes at once.
         byte[]? bytes = null;
         if (inPlace)
             try { bytes = File.ReadAllBytes(output); }
             finally { File.Delete(output); }
-        using var open = inPlace ? new Borrowed(Model.Load(bytes!, "reopen", source)) : Model.Borrow(output, "reopen"); var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
+        if (deferred) { opened.Remove(m); Model.Hold(output, source, m); }
+        using var open = deferred ? new Borrowed(m) : inPlace ? new Borrowed(Model.Load(bytes!, "reopen", source)) : Model.Borrow(output, "reopen"); var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
         var reopenedAll = Model.All(reopened, "validate reopened");
         var reopenNew = Subtract(reopenedAll.Where(e => e.Type == ValidationMessageType.Error).ToArray(), baseline);
         // Warnings do not block a save, but a type mismatch warning can still mean a wrong model: report them.

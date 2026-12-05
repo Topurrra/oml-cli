@@ -42,7 +42,9 @@ public static partial class Cli
         var results = new JsonArray();
         var worst = 0;
         int? stoppedAfter = null;
+        var lost = 0;
         Model.ShareModules = true;
+        if (Environment.GetEnvironmentVariable("OML_NO_CHAIN") != "1") foreach (var output in ChainedOutputs(steps)) Model.DeferOutputs.Add(output);
         try
         {
             for (var i = 0; i < steps.Count; i++)
@@ -64,13 +66,74 @@ public static partial class Cli
                 // A usage or environment problem (2), or a crashed step (4): what follows may depend on it.
                 if ((code is 2 or CrashExit) && !keepGoing && i < steps.Count - 1) { stoppedAfter = i + 1; break; }
             }
+            Model.FlushPending();
+            // A staged output the next step took from memory is no file: say so on its step. When the chain did not end in a
+            // written file (the step that took it failed), the step did not save anything: its report says saved false.
+            var lostHeld = new bool[results.Count];
+            for (var i = results.Count - 1; i >= 0; i--)
+            {
+                if (ApplyPaths(steps[i]) is not { Count: >= 3 } paths || FullPathOrNull(paths[^1]) is not { } made || !Model.Held.Contains(made)) continue;
+                var next = i + 1 < results.Count ? results[i + 1]!["output"] as JsonObject : null;
+                var alive = next?["saved"]?.GetValue<bool>() == true && !lostHeld[i + 1];
+                lostHeld[i] = !alive;
+                if (alive) { results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or set OML_NO_CHAIN=1, to have the file"; continue; }
+                results[i]!["staged not written"] = $"step {i + 2} used this module in memory and failed, so nothing was saved; rerun the batch, or set OML_NO_CHAIN=1 to write every step's file";
+                if (results[i]!["output"] is JsonObject o)
+                {
+                    if (o["saved"] is not null) o["saved"] = false;
+                    if (o["summary"] is JsonObject s && s["saved"] is not null) s["saved"] = false;
+                }
+                lost++;
+                worst = Math.Max(worst, 1);
+            }
         }
-        finally { Model.EndSharing(); }
+        finally
+        {
+            try { Model.FlushPending(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { } // an exception outside a step: write what no step took
+            Model.EndSharing();
+        }
 
         var envelope = new JsonObject { ["results"] = results, ["ms"] = total.ElapsedMilliseconds };
+        if (lost > 0) envelope["notWritten"] = $"{lost} staged output(s) were not written: the step that took them in memory failed (see \"staged not written\" on those steps). Rerun the batch, or set OML_NO_CHAIN=1 to write every step's file.";
         if (stoppedAfter is { } stopped) envelope["stoppedAfterStep"] = stopped;
         TerminalOutput.PrintNodeRaw(envelope);
         return worst;
+    }
+
+    // The positional arguments of an apply step (no flags and no flag values), or null when the step is not an apply.
+    static List<string>? ApplyPaths(string[] step)
+    {
+        if (step.Length < 4 || step[0] != "apply") return null;
+        var paths = new List<string>();
+        for (var i = 1; i < step.Length; i++)
+        {
+            if (step[i] is "--describe" or "--report") i++;
+            else if (!step[i].StartsWith("--")) paths.Add(step[i]);
+        }
+        return paths;
+    }
+
+    static string? FullPathOrNull(string path)
+    {
+        try { return Path.GetFullPath(path); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    // Staged outputs that only the next step reads: `apply A spec1 B` followed by `apply B spec2 C`, with B named nowhere else.
+    // Those are not written between the two steps (Model.Hold); the last output of a chain, and any output another step
+    // names, is written as always. A step that is not a plain staged apply (in place, or with a missing spec) ends a chain.
+    static HashSet<string> ChainedOutputs(List<string[]> steps)
+    {
+        var chained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i + 1 < steps.Count; i++)
+        {
+            if (ApplyPaths(steps[i]) is not { Count: >= 3 } first || ApplyPaths(steps[i + 1]) is not { Count: >= 3 } next) continue;
+            if (first[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || first[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase)) continue;
+            if (next[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || next[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase)) continue;
+            if (FullPathOrNull(first[^1]) is not { } output || FullPathOrNull(next[0]) != output) continue;
+            // Named exactly twice in the whole run: as this step's output and as the next step's source.
+            if (steps.Sum(s => s.Skip(1).Count(a => FullPathOrNull(a) == output)) == 2) chained.Add(output);
+        }
+        return chained;
     }
 
     // {"steps": [["inspect","App.oml"], ...]} from a file, or from stdin with "-".
