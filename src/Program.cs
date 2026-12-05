@@ -61,7 +61,8 @@ public static class Program
 
     // The last guard: whatever a command did not handle itself becomes one JSON error, never a .NET stack trace.
     // Core is called by reflection, so the real exception sits inside a TargetInvocationException.
-    internal static int Dispatch(string[] args, string[] filtered) => Guard(() => DispatchCommand(args, filtered));
+    // ContextInject.Wrap adds context to the answer only where the user turned context.firstTouch or context.onError on.
+    internal static int Dispatch(string[] args, string[] filtered) => Guard(() => ContextInject.Wrap(filtered, () => DispatchCommand(args, filtered)));
 
     // The guard itself; a warm worker runs each command inside it too, so a crash there is reported as it is here.
     // Exit codes: 2 for a path or argument problem and for a system module Service Studio's model refuses to load (not

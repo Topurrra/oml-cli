@@ -28,6 +28,8 @@ internal static class CommandTable
         new("doc", (_, f) => DocCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read"),
         new("explain-warning", (_, f) => DocCommand.Warn(Rest(f)), NoTimings: true, OwnHelp: true, Hidden: true, Mcp: "read"),   // doc warning <id>
         new("memory", (_, f) => MemoryCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
+        // oml context <Module>: computed and remembered facts of one module in a token budget; read only, always available (the automatic parts are the context.* switches, all off by default).
+        new("context", (_, f) => ContextCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("learn", (_, f) => EvolveCommand.Run(Rest(f)), NoTimings: true),
         // oml upskill collect: reads this person's agent session history and the usage log, local only, on request; no Mcp tool (private history), no hook. Gated by commands.upskill.
         new("upskill", (_, f) => UpskillCommand.Run(Rest(f)), NoTimings: true),

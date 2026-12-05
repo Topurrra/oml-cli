@@ -85,6 +85,10 @@ static class ProjectConfig
         new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task. Off: oml memory recall, pack, graph, handoff and traps are refused, however they are called (oml mcp, oml code, oml batch, hooks); list, show, history and doctor still work for people."),
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task. Off: oml memory add, retract and dream --import are refused, however they are called (oml mcp, oml code, oml learn accept); the end-of-turn reminder stays quiet."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
+        new("context.session", "bool", "false", null, "On: the session-start hook adds one project line after the profile (modules, what they reference, the 3 newest traps) within context.budget. Off (the default): nothing is added, and oml context --session is refused."),
+        new("context.firstTouch", "bool", "false", null, "On: the first oml command in a session that names a module file carries a context field with that module's facts (oml context), once per module per session. Off (the default): no command's output is changed."),
+        new("context.onError", "bool", "false", null, "On: a failed oml command carries a context field with the memory traps that match it. Off (the default): no command's output is changed."),
+        new("context.budget", "number", "300", null, "Tokens (4 characters each) of the context oml adds on its own and the default size of oml context; what does not fit is named in a LEFT OUT line.", Max: 8000, Min: 50),
         new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected."),
         new("search.semantic", "choice", "gated", ["off", "gated", "on"], "Search also by meaning (hybrid search) with the Model2Vec model that ships next to oml.exe (models/potion-base-8M.omlv, 8 MB, offline, no network): oml doc --search (also --in and --library) and oml spec --search; oml find --text always ranks by words (the model made it about 70% slower). off: the model is never loaded by any route and searches rank by words only. on: every search ranks by words and meaning. gated: a search ranks by words and only a weak result is searched again by words and meaning, which is then the answer (the model is opened on the first weak result). A missing or broken model file also means words only, with one note."),
         new("map.use", "bool", "true", null, "Agents use the application map (oml map ...) for questions across modules."),
@@ -590,6 +594,8 @@ static class ProjectConfig
             if (sub is "recall" or "pack" or "graph" or "handoff" or "traps") return ("memory.recall", "oml memory " + sub);
             if (sub is "add" or "retract" || sub == "dream" && args.Contains("--import")) return ("memory.write", sub == "dream" ? "oml memory dream --import" : "oml memory " + sub);
         }
+        // context.session: the project line is only given where the user turned it on, also when it is asked for by name.
+        if (name == "context" && args.Contains("--session")) return ("context.session", "oml context --session");
         var command = Commands.FirstOrDefault(c => c.Command == "oml " + name);
         return command.Key is null ? null : command;
     }
@@ -618,6 +624,9 @@ static class ProjectConfig
             return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)}, so {gate.Command} is not run: " + (gate.Key == "memory.recall" ? "project memory is not recalled." : "nothing is saved to project memory."), gate.Key,
                 (gate.Key == "memory.recall" ? "Work without the project memory, or ask the user. " : "Do not save records; tell the user what you would have kept. ")
                 + $"Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
+        if (gate.Key.StartsWith("context.", StringComparison.Ordinal))
+            return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)} (it is off by default), so {gate.Command} is not run: no project context is added on its own.", gate.Key,
+                $"Ask for one module's facts with oml context <Module>, which is always available. Only the user turns {gate.Key} on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
         return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)}, so {gate.Command} is not run.", gate.Key,
             $"Do this step in Service Studio or the environment's own pages, or ask the user. Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
     }

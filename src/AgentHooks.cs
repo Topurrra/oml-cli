@@ -206,6 +206,8 @@ static class AgentHooks
         {
             var cwd = JsonNode.Parse(input) is JsonObject o ? Str(o, "cwd") : null;
             text = ProjectConfig.SessionText(cwd ?? Environment.CurrentDirectory);
+            // After the profile: one project line, only where context.session is on (off by default; ContextCommand reads the switch).
+            if (ContextCommand.SessionLine(cwd ?? Environment.CurrentDirectory) is { } line) text = text is null ? line : text + "\n" + line;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { text = null; }
         if (text is null) return 0;
