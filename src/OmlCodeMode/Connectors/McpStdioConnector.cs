@@ -26,6 +26,11 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     /// <summary>Default time the server gets to exit after stdin is closed, before the process tree is killed.</summary>
     public static readonly TimeSpan DefaultShutdownGrace = TimeSpan.FromSeconds(2);
 
+    /// <summary>Nesting depth accepted in server messages. The JsonDocument default (64) rejects deep but valid results.</summary>
+    public const int MaxMessageDepth = 1024;
+
+    private static readonly JsonDocumentOptions MessageParseOptions = new() { MaxDepth = MaxMessageDepth };
+
     private readonly ProcessStartInfo _psi;
     private readonly string _executable;
     private readonly TimeSpan _shutdownGrace;
@@ -257,7 +262,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
             throw;
         }
 
-        using var doc = JsonDocument.Parse(respLine);
+        using var doc = JsonDocument.Parse(respLine, MessageParseOptions);
         var root = doc.RootElement;
 
         if (root.TryGetProperty("error", out var err))
@@ -362,7 +367,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
 
                 try
                 {
-                    using var doc = JsonDocument.Parse(line);
+                    using var doc = JsonDocument.Parse(line, MessageParseOptions);
                     var root = doc.RootElement;
 
                     if (root.TryGetProperty("method", out var methodProp) && methodProp.ValueKind == JsonValueKind.String)
@@ -390,9 +395,15 @@ public sealed class McpStdioConnector : IConnector, IDisposable
                         }
                     }
                 }
-                catch (JsonException)
+                catch (JsonException ex)
                 {
-                    // Ignore stray non-JSON diagnostic lines on stdout
+                    // A reply we cannot parse must fail its request at once instead of hanging until the
+                    // timeout. Lines without a readable top-level id are stray diagnostics: ignore them.
+                    if (TryReadTopLevelId(line, out var badId) && _pending.TryRemove(badId, out var badTcs))
+                    {
+                        badTcs.TrySetException(new ToolFailureException("BadResponse",
+                            $"MCP server '{Namespace}' sent a reply to request {badId} that could not be parsed: {ex.Message}"));
+                    }
                 }
             }
         }
@@ -447,6 +458,38 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         }
     }
 
+    /// <summary>
+    /// Finds the numeric "id" of the root object by scanning tokens, so a reply that is too deep or broken
+    /// further on can still be matched to its request. Returns false for anything that is not such an object.
+    /// </summary>
+    internal static bool TryReadTopLevelId(string line, out int id)
+    {
+        id = 0;
+        var trimmed = line.AsSpan().TrimStart();
+        if (trimmed.IsEmpty || trimmed[0] != '{')
+            return false;
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(line);
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = int.MaxValue / 2 });
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1 &&
+                    reader.ValueTextEquals("id"u8))
+                {
+                    return reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out id);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // The id did not appear before the point where the text breaks.
+        }
+
+        return false;
+    }
+
     private void FailAllPending(Exception ex)
     {
         foreach (var (id, _) in _pending)
@@ -479,7 +522,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
                 : BuildPagedListPayload(listId, cursor);
             var listResp = await SendRequestAsync(listId, listReq, ct);
 
-            using var doc = JsonDocument.Parse(listResp);
+            using var doc = JsonDocument.Parse(listResp, MessageParseOptions);
             if (!doc.RootElement.TryGetProperty("result", out var res))
                 break;
 
@@ -517,7 +560,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
 
     private string ReadNegotiatedVersion(string initResponse)
     {
-        using var doc = JsonDocument.Parse(initResponse);
+        using var doc = JsonDocument.Parse(initResponse, MessageParseOptions);
         string? version = null;
         if (doc.RootElement.TryGetProperty("error", out var err))
         {
