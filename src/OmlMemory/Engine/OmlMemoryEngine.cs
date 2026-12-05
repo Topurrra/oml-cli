@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
+using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Security;
@@ -260,7 +261,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         string source = "agent",
         DateTime? validFrom = null,
         DateTime? validUntil = null,
-        MemoryScopeTier scopeTier = MemoryScopeTier.Project)
+        MemoryScopeTier scopeTier = MemoryScopeTier.Project,
+        DateTime? timestampUtc = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -374,7 +376,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var record = new MemoryRecord
                 {
                     Seq = seq,
-                    TimestampUtc = LegacyLogFormat.NowIso(),
+                    TimestampUtc = timestampUtc is { } eventTime ? LegacyLogFormat.FormatIso(eventTime) : LegacyLogFormat.NowIso(),
                     Kind = resolvedKind,
                     Confidence = confidence,
                     Supersedes = supersedes,
@@ -539,7 +541,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             bool Filter(SearchDocument doc)
             {
-                if (!int.TryParse(doc.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                if (!ParentSeq(doc.Id, out var id))
                 {
                     return false;
                 }
@@ -568,9 +570,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
             var scored = new List<(MemoryRecord Record, double Score, string Snippet)>(sr.Hits.Count);
+            Dictionary<int, int>? scoredIdx = null; // only when fact documents can put one record in the hits twice
             foreach (var hit in sr.Hits)
             {
-                if (!int.TryParse(hit.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                if (!ParentSeq(hit.Document.Id, out var id))
                 {
                     continue;
                 }
@@ -583,6 +586,19 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
                 var adjusted = hit.Score * recencyFactor * confFactor;
+                if (_options.IndexFacts)
+                {
+                    scoredIdx ??= new Dictionary<int, int>();
+                    if (scoredIdx.TryGetValue(id, out var at0))
+                    {
+                        // The record and one of its facts both matched: the better score counts, once.
+                        if (adjusted > scored[at0].Score) scored[at0] = (rec, adjusted, hit.Snippet);
+                        continue;
+                    }
+
+                    scoredIdx[id] = scored.Count;
+                }
+
                 scored.Add((rec, adjusted, hit.Snippet));
             }
 
@@ -651,7 +667,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
 
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates)
-            var kept = ResolveOverrides(scored);
+            var kept = ResolveOverrides(scored, query, at);
 
             var finalHits = kept
                 .OrderByDescending(static k => k.Score)
@@ -890,6 +906,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             }
         }
 
+        ApplyTimeIntent(scored, query, at);
         var kept = ResolveOverrideCandidates(scored);
 
         var finalHits = BuildFinalHits(kept, top);
@@ -1781,7 +1798,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
                 if (_liveBySeq.Count > 0)
                 {
-                    var docs = _liveBySeq.Values.Select(ToSearchDocument).ToList();
+                    var docs = _liveBySeq.Values.SelectMany(IndexDocuments).ToList();
                     search.BulkUpsert(docs);
                 }
 
@@ -1797,7 +1814,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 {
                     if (r.Seq <= syncedSeq) continue;
                     if (r.Supersedes >= 0) toDelete.Add(r.Supersedes.ToString(CultureInfo.InvariantCulture));
-                    if (_liveBySeq.ContainsKey(r.Seq)) batch.Add(ToSearchDocument(r));
+                    if (_liveBySeq.ContainsKey(r.Seq)) batch.AddRange(IndexDocuments(r));
                 }
 
                 if (toDelete.Count > 0) search.DeleteBatch(toDelete);
@@ -2000,7 +2017,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (updateSearchIndex && _search is { } sUp)
             {
-                sUp.Upsert(ToSearchDocument(r));
+                sUp.Upsert(IndexDocument(r));
+                foreach (var fact in FactDocuments(r)) sUp.Upsert(fact);
             }
 
             if (Volatile.Read(ref _graphBuilt))
@@ -2542,8 +2560,12 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private SearchOptions BuildSearchOptions(MemoryOptions options) =>
         options.SearchOptions with { Reranker = null };
 
+    // The sync stamp names everything that changes what the persistent index holds, so a store indexed under other
+    // settings (or by an older exe, which wrote no extraction stamp) is re-indexed once.
     private string CurrentModelId() =>
-        _options.SearchOptions.Embedder?.ModelId ?? "";
+        (_options.SearchOptions.Embedder?.ModelId ?? "") +
+        (_options.ExtractAtAdd ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture) + (_options.IndexEntities ? "e" : "") : "") +
+        (_options.IndexFacts ? "|f" + _options.FactMinChars.ToString(CultureInfo.InvariantCulture) : "");
 
     private (int Seq, string ModelId) ReadSyncMeta()
     {
@@ -2606,14 +2628,71 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
     }
 
-    internal static SearchDocument ToSearchDocument(MemoryRecord r) => new()
+    /// <summary>The persistent-index document of a record: <see cref="ToSearchDocument(MemoryRecord, string)"/> plus the extracted entity and date keys.</summary>
+    private SearchDocument IndexDocument(MemoryRecord r) =>
+        ToSearchDocument(r, _options.ExtractAtAdd ? ExtractedKeys(r) : "");
+
+    /// <summary>
+    /// Entities and date tokens found in the record's text (see <see cref="TextExtractor"/>), dates resolved against the
+    /// record's own timestamp. Derived, never stored. Dropped as a whole when the redactor sees a secret in it.
+    /// </summary>
+    private string ExtractedKeys(MemoryRecord r)
+    {
+        var keys = TextExtractor.IndexKeys(r.Text, TextExtractor.ReferenceDay(r.TimestampUtc), _options.IndexEntities);
+        return keys.Length == 0 || _options.Redactor.FindFirst(keys) is not null ? "" : keys;
+    }
+
+    /// <summary>
+    /// Extra index documents for a long record, one per atomic fact (sentence group), id "seq:k". They only widen what a
+    /// query can match; a hit on one counts for its parent record (see <see cref="ParentSeq"/>).
+    /// </summary>
+    private IEnumerable<SearchDocument> FactDocuments(MemoryRecord r)
+    {
+        if (!_options.IndexFacts || r.Text.Length < _options.FactMinChars) yield break;
+        var k = 0;
+        foreach (var fact in TextExtractor.SplitFacts(r.Text))
+        {
+            yield return new SearchDocument
+            {
+                Id = r.Id + ":" + (k++).ToString(CultureInfo.InvariantCulture),
+                Kind = r.Kind,
+                Title = fact,
+                Open = "",
+                TitleIsName = false,
+                Keys = "",
+                Body = "",
+                Shown = fact,
+                Names = [],
+                Tags = [],
+            };
+        }
+    }
+
+    private IEnumerable<SearchDocument> IndexDocuments(MemoryRecord r)
+    {
+        yield return IndexDocument(r);
+        foreach (var f in FactDocuments(r)) yield return f;
+    }
+
+    /// <summary>The record seq of an index document id: "12" or the fact id "12:3". False for anything else.</summary>
+    internal static bool ParentSeq(string docId, out int seq)
+    {
+        // The plain record id first: it is the only shape unless fact documents are indexed.
+        if (int.TryParse(docId, NumberStyles.None, CultureInfo.InvariantCulture, out seq)) return true;
+        var colon = docId.IndexOf(':');
+        return colon > 0 && int.TryParse(docId.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out seq);
+    }
+
+    internal static SearchDocument ToSearchDocument(MemoryRecord r) => ToSearchDocument(r, "");
+
+    internal static SearchDocument ToSearchDocument(MemoryRecord r, string extraKeys) => new()
     {
         Id = r.Id,
         Kind = r.Kind,
         Title = r.Text,
         Open = "",
         TitleIsName = false,
-        Keys = string.Join(' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Where(static s => s.Length > 0)),
+        Keys = string.Join(' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Append(extraKeys).Where(static s => s.Length > 0)),
         Body = r.Why,
         Shown = r.Text,
         Names = new[] { r.Scope }.Concat(r.Entities).Where(static s => s.Length > 0).ToArray(),
@@ -2661,7 +2740,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
     // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates).
     private List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)> ResolveOverrides(
-        List<(MemoryRecord Record, double Score, string Snippet)> scored)
+        List<(MemoryRecord Record, double Score, string Snippet)> scored, string query, DateTime at)
     {
         var candidates = new List<OverrideCandidate>(scored.Count);
         foreach (var s in scored)
@@ -2669,6 +2748,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet));
         }
 
+        ApplyTimeIntent(candidates, query, at);
         var kept = ResolveOverrideCandidates(candidates);
         var result = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(kept.Count);
         foreach (var k in kept)
@@ -2677,6 +2757,66 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
 
         return result;
+    }
+
+    // Days each record's text mentions (relative dates resolved against its own timestamp), computed on the first
+    // time-aware query that has the record among its candidates and kept for the engine's lifetime.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateSpan[]> _mentionCache = new();
+
+    /// <summary>
+    /// Time-aware recall: a query that names a time window ("in March", "last week", "before 2021-06-01") or prefers the
+    /// newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a strong match
+    /// outside the window can still win; no time words in the query leaves the scores untouched.
+    /// </summary>
+    private void ApplyTimeIntent(List<OverrideCandidate> candidates, string query, DateTime at)
+    {
+        if (!_options.TimeAware || candidates.Count == 0) return;
+        if (TimeIntent.Parse(query, DateOnly.FromDateTime(at)) is not { } intent) return;
+
+        var days = new DateOnly?[candidates.Count];
+        DateOnly? lo = null, hi = null;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            days[i] = TextExtractor.ReferenceDay(candidates[i].Record.TimestampUtc);
+            if (days[i] is { } d)
+            {
+                if (lo is null || d < lo) lo = d;
+                if (hi is null || d > hi) hi = d;
+            }
+        }
+
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            var factor = 1.0;
+            if (intent.HasWindow)
+            {
+                if (days[i] is { } d && intent.Contains(d))
+                {
+                    factor *= _options.TimeWindowBoost;
+                }
+                else
+                {
+                    var mentioned = _mentionCache.GetOrAdd(c.Record.Seq, static (_, r) =>
+                        TextExtractor.Dates(r.Text, TextExtractor.ReferenceDay(r.TimestampUtc) ?? DateOnly.FromDateTime(DateTime.UtcNow)).ToArray(), c.Record);
+                    var hit = false;
+                    foreach (var m in mentioned)
+                    {
+                        if (intent.Overlaps(m)) { hit = true; break; }
+                    }
+
+                    factor *= hit ? _options.TimeMentionBoost : _options.TimeWindowPenalty;
+                }
+            }
+
+            if (intent.Recency != RecencyPreference.None && days[i] is { } day && lo is { } l0 && hi is { } h0 && h0 > l0)
+            {
+                var t = (day.DayNumber - l0.DayNumber) / (double)(h0.DayNumber - l0.DayNumber);
+                factor *= 1.0 + _options.TimeRecencyStrength * (intent.Recency == RecencyPreference.Newest ? t : 1.0 - t);
+            }
+
+            c.Score *= factor;
+        }
     }
 
     /// <summary>Stable insertion sort (small lists only); our own code so ReadyToRun precompiles it.</summary>

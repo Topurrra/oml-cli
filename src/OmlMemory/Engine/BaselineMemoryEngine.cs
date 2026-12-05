@@ -71,7 +71,8 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
         string source = "agent",
         DateTime? validFrom = null,
         DateTime? validUntil = null,
-        MemoryScopeTier scopeTier = MemoryScopeTier.Project)
+        MemoryScopeTier scopeTier = MemoryScopeTier.Project,
+        DateTime? timestampUtc = null)
     {
         var cleanText = LegacyLogFormat.Sanitize(text);
         if (cleanText.Length == 0)
@@ -162,7 +163,7 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             var record = new MemoryRecord
             {
                 Seq = _store.Count,
-                TimestampUtc = LegacyLogFormat.NowIso(),
+                TimestampUtc = timestampUtc is { } ts ? LegacyLogFormat.FormatIso(ts) : LegacyLogFormat.NowIso(),
                 Kind = resolvedKind,
                 Confidence = confidence,
                 Supersedes = supersedes,

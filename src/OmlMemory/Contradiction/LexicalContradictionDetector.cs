@@ -11,6 +11,16 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     private const double MinSubjectOverlap = 0.2;
     private const double EntailOverlap = 0.6;
 
+    /// <summary>Longest text (distinct tokens) still treated as one claim; longer texts never contradict by words alone.</summary>
+    internal const int MaxClaimTokens = 48;
+
+    private static readonly HashSet<string> FunctionWords = new(StringComparer.Ordinal)
+    {
+        "the", "is", "are", "was", "were", "be", "been", "to", "of", "in", "on", "at", "for", "and", "or", "it", "we", "he",
+        "she", "they", "you", "my", "me", "an", "as", "by", "do", "does", "did", "this", "that", "with", "from", "has",
+        "have", "had", "if", "so", "up", "its",
+    };
+
     private static readonly string[] Negations = ["not", "never", "no", "none", "n't", "cannot", "false"];
 
     private static readonly (string A, string B)[] Antonyms =
@@ -65,9 +75,25 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     internal static ContradictionRelation Classify(PreparedText newer, PreparedText older)
     {
         var (ta, tb) = (newer.TokenSet, older.TokenSet);
-        var overlap = Overlap(ta, tb);
-        var sameSubject = overlap >= MinSubjectOverlap;
-        if (!sameSubject && ta.Count(tb.Contains) < 2)
+
+        // A contradiction is a claim against a claim. A long text (a conversation, a document) holds many claims and
+        // always contains words such as "on", "off", "no", "not" somewhere, so word-level antonym/negation tests say
+        // nothing about it: two long, loosely related records must never hide each other.
+        if (ta.Count > MaxClaimTokens || tb.Count > MaxClaimTokens)
+        {
+            return ContradictionRelation.Neutral;
+        }
+
+        var inter = Intersection(ta, tb);
+        var overlap = ta.Count == 0 || tb.Count == 0 ? 0 : inter / (double)(ta.Count + tb.Count - inter);
+        if (overlap < MinSubjectOverlap && inter < 2)
+        {
+            return ContradictionRelation.Neutral; // the common case: nothing in common
+        }
+
+        var shared = SharedContentTokens(ta, tb);
+        var sameSubject = overlap >= MinSubjectOverlap && shared >= 1;
+        if (!sameSubject && shared < 2)
         {
             return ContradictionRelation.Neutral;
         }
@@ -125,11 +151,29 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         return words;
     }
 
-    private static double Overlap(HashSet<string> a, HashSet<string> b)
+    /// <summary>Shared tokens that carry meaning (function words such as "the" and "is" do not count).</summary>
+    private static int SharedContentTokens(HashSet<string> a, HashSet<string> b)
     {
-        if (a.Count == 0 || b.Count == 0) return 0;
-        var inter = a.Count(b.Contains);
-        return inter / (double)(a.Count + b.Count - inter);
+        var n = 0;
+        foreach (var t in a)
+        {
+            if (b.Contains(t) && !FunctionWords.Contains(t)) n++;
+        }
+
+        return n;
+    }
+
+    /// <summary>Size of the intersection, counted from the smaller set.</summary>
+    private static int Intersection(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count > b.Count) (a, b) = (b, a);
+        var n = 0;
+        foreach (var t in a)
+        {
+            if (b.Contains(t)) n++;
+        }
+
+        return n;
     }
 
     private static bool HasNegation(string lower)

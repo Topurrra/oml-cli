@@ -19,7 +19,8 @@ public interface IMemoryEngine : IDisposable
         string source = "agent",
         DateTime? validFrom = null,
         DateTime? validUntil = null,
-        MemoryScopeTier scopeTier = MemoryScopeTier.Project);
+        MemoryScopeTier scopeTier = MemoryScopeTier.Project,
+        DateTime? timestampUtc = null);
 
     MemoryRecord Retract(int seq, string why = "", string source = "agent");
 

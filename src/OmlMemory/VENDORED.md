@@ -1,7 +1,7 @@
 # OmlMemory, vendored
 
-Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD 2d8b76f (src\OmlMemory and src\OmlMemory.Adapters.OutSystems):
-684c058 plus noncharacters and lone surrogates replaced by U+FFFD on write (they crashed the embedder's normalizer) and Fusion pinned to RRF
+Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD c671342 (src\OmlMemory and src\OmlMemory.Adapters.OutSystems):
+2d8b76f plus claim-sized contradiction overrides in the lexical detector (4a0e88d; oml plugs in its own detector, so it does not apply here), time-aware recall (MemoryOptions.TimeAware), ExtractAtAdd and IndexFacts, all off by default, Add's optional timestampUtc, a one-time re-index on first open. Before that: 684c058 plus noncharacters and lone surrogates replaced by U+FFFD on write (they crashed the embedder's normalizer) and Fusion pinned to RRF
 in MemoryOptions and the OutSystems options (the ranking memory's quality suite was tuned on).
 Port guide: ForOmlCli\memory\PORTING.md. It needs OmlSearch (src\OmlSearch, b3ab556).
 
