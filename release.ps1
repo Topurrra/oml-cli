@@ -41,7 +41,8 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $branch) { throw 'Release from a branch; detached HEAD is not supported.' }
     # The version lives in src/Directory.Build.props: a build from source reports it, so a release must match it.
     [xml]$props = Get-Content -Raw src/Directory.Build.props
-    $sourceVersion = [string]($props.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+    # SelectSingleNode: under StrictMode, PropertyGroup.Version fails when a PropertyGroup has no Version (the OmlCodeMode group).
+    $sourceVersion = [string]$props.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
     if (-not $Version) { $Version = $sourceVersion }
     if ($Version -ne $sourceVersion) {
         throw "-Version $Version differs from src/Directory.Build.props ($sourceVersion), so a build from source would report the wrong version. Set <Version>$Version</Version> there and commit."
