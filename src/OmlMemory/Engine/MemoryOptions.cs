@@ -21,4 +21,11 @@ public sealed record MemoryOptions
     public bool FlushOnDispose { get; init; } = true;
     public bool FastContradictionCheck { get; init; } = true;
     public bool EnableGraphRecall { get; init; } = true;
+    /// <summary>
+    /// The graph co-activation boost of a record that also matched the query's words is at most this fraction of its own
+    /// direct (lexical) score (0.05 = up to 5 percent): a tie-breaker between comparable direct matches, never a way for a
+    /// weaker match to overtake a clearly stronger one. Records found only through the graph, and the explicit trap
+    /// intent of a query, are not limited by it. A negative value turns the limit off.
+    /// </summary>
+    public double GraphBoostCap { get; init; } = 0.05;
 }

@@ -29,6 +29,24 @@ public sealed partial class MemoryGraphIndex
     [GeneratedRegex(@"\b(?:[A-Z][a-z0-9]+(?:[A-Z0-9][a-zA-Z0-9]*)+|[a-z]+(?:[A-Z][a-zA-Z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[a-zA-Z]+(?:-[a-zA-Z0-9]+)*-\d+[a-zA-Z0-9-]*)\b")]
     private static partial Regex EntityIdentifierRegex();
 
+    /// <summary>
+    /// The identifier matches of <paramref name="text"/>. Every alternative of <see cref="EntityIdentifierRegex"/> needs an
+    /// ASCII capital, an underscore or a hyphen, so text without one (a plain lower-case question) cannot match and the
+    /// regex (a few milliseconds the first time it runs in a process) is not run at all.
+    /// </summary>
+    private static IEnumerable<Match> IdentifierMatches(string text)
+    {
+        foreach (var c in text)
+        {
+            if (c is >= 'A' and <= 'Z' or '_' or '-')
+            {
+                return EntityIdentifierRegex().Matches(text);
+            }
+        }
+
+        return [];
+    }
+
     public int EntityCount => _entityToRecords.Count;
     public IReadOnlyCollection<string> KnownEntityNames => _canonicalNames.Keys;
 
@@ -63,7 +81,7 @@ public sealed partial class MemoryGraphIndex
             return false;
         }
 
-        foreach (Match m in EntityIdentifierRegex().Matches(query))
+        foreach (var m in IdentifierMatches(query))
         {
             if (CheckToken(m.Value)) return true;
         }
@@ -145,7 +163,7 @@ public sealed partial class MemoryGraphIndex
             TryAdd(e);
         }
 
-        foreach (Match m in EntityIdentifierRegex().Matches(r.Text))
+        foreach (var m in IdentifierMatches(r.Text))
         {
             TryAdd(m.Value);
         }
@@ -158,7 +176,7 @@ public sealed partial class MemoryGraphIndex
         if (string.IsNullOrWhiteSpace(text)) return [];
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<string>();
-        foreach (Match m in EntityIdentifierRegex().Matches(text))
+        foreach (var m in IdentifierMatches(text))
         {
             if (seen.Add(m.Value))
             {
@@ -277,7 +295,7 @@ public sealed partial class MemoryGraphIndex
             }
         }
 
-        foreach (Match m in EntityIdentifierRegex().Matches(query))
+        foreach (var m in IdentifierMatches(query))
         {
             TryMatch(m.Value);
         }

@@ -26,6 +26,21 @@ public sealed class MemoryWalStore
     public long CurrentLength => File.Exists(WalPath) ? new FileInfo(WalPath).Length : 0;
     public long CurrentMtimeTicks => File.Exists(WalPath) ? File.GetLastWriteTimeUtc(WalPath).Ticks : 0;
 
+    /// <summary>Length and last-write ticks of the WAL (0, 0 when missing) from one file-system query.</summary>
+    internal void CurrentStat(out long length, out long mtimeTicks)
+    {
+        var info = new FileInfo(WalPath);
+        if (!info.Exists)
+        {
+            length = 0;
+            mtimeTicks = 0;
+            return;
+        }
+
+        length = info.Length;
+        mtimeTicks = info.LastWriteTimeUtc.Ticks;
+    }
+
     private MemoryWalStore(string rootDir)
     {
         RootDir = Path.GetFullPath(rootDir);
@@ -457,6 +472,17 @@ public sealed class MemoryWalStore
         }
     }
 
+    private static void ReadAtExactly(Microsoft.Win32.SafeHandles.SafeFileHandle handle, Span<byte> destination, long offset)
+    {
+        while (!destination.IsEmpty)
+        {
+            var n = RandomAccess.Read(handle, destination, offset);
+            if (n <= 0) throw new EndOfStreamException();
+            destination = destination[n..];
+            offset += n;
+        }
+    }
+
     internal bool VerifyFrameAt(
         long frameOffset,
         long expectedEndOffset,
@@ -466,13 +492,13 @@ public sealed class MemoryWalStore
         out int framesRead)
     {
         framesRead = 0;
-        if (!File.Exists(WalPath))
-        {
-            return false;
-        }
-
         if (frameOffset < 0)
         {
+            if (!File.Exists(WalPath))
+            {
+                return false;
+            }
+
             Span<byte> zeroHash = stackalloc byte[HashBytes];
             zeroHash.Clear();
             return expectedEndOffset == HeaderBytes
@@ -489,15 +515,15 @@ public sealed class MemoryWalStore
 
         try
         {
-            using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (expectedEndOffset > fs.Length || frameOffset + 4 > expectedEndOffset)
+            // A missing file throws here and is reported as "not verified", as File.Exists did before.
+            using var fs = File.OpenHandle(WalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            if (expectedEndOffset > RandomAccess.GetLength(fs) || frameOffset + 4 > expectedEndOffset)
             {
                 return false;
             }
 
-            fs.Seek(frameOffset, SeekOrigin.Begin);
             Span<byte> lenBuf = stackalloc byte[4];
-            fs.ReadExactly(lenBuf);
+            ReadAtExactly(fs, lenBuf, frameOffset);
             var payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
             var frameLenLong = 4L + payloadLen + HashBytes + 4L;
             if (payloadLen == 0 || payloadLen > 16 * 1024 * 1024 || frameOffset + frameLenLong != expectedEndOffset)
@@ -506,7 +532,7 @@ public sealed class MemoryWalStore
             }
 
             var rest = new byte[payloadLen + HashBytes + 4];
-            fs.ReadExactly(rest);
+            ReadAtExactly(fs, rest, frameOffset + 4);
             framesRead = 1;
 
             var payloadSpan = rest.AsSpan(0, (int)payloadLen);
@@ -517,8 +543,13 @@ public sealed class MemoryWalStore
                 return false;
             }
 
-            var computedHash = ComputeChainHash(expectedPrevHash, payloadSpan);
-            if (!computedHash.AsSpan().SequenceEqual(storedHash))
+            // SHA256(prevHash || payload)[..16], the same chain hash as ComputeChainHash, in one one-shot call.
+            var chained = new byte[HashBytes + payloadSpan.Length];
+            expectedPrevHash.CopyTo(chained);
+            payloadSpan.CopyTo(chained.AsSpan(HashBytes));
+            Span<byte> full = stackalloc byte[32];
+            SHA256.HashData(chained, full);
+            if (!full[..HashBytes].SequenceEqual(storedHash))
             {
                 return false;
             }

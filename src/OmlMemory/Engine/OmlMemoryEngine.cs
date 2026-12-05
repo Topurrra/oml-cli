@@ -46,7 +46,28 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private readonly Dictionary<string, HashSet<int>> _liveByScope = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _liveCountByScope = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, string[]> _snapPreEntities = [];
-    private readonly Dictionary<(string ScopeLower, string NormText), int> _dedupIndex = [];
+    // The duplicate-text index is only needed by writes, so it is created on first use and the records a scoped read
+    // hydrates are queued (in order) and added when a write first needs it: same content as eager inserts.
+    private Dictionary<(string ScopeLower, string NormText), int>? _dedupIndexBacking;
+    private List<MemoryRecord>? _dedupPending;
+
+    private Dictionary<(string ScopeLower, string NormText), int> _dedupIndex
+    {
+        get
+        {
+            var index = _dedupIndexBacking ??= [];
+            if (_dedupPending is { } pending)
+            {
+                _dedupPending = null;
+                foreach (var rec in pending)
+                {
+                    index[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
+                }
+            }
+
+            return index;
+        }
+    }
     private readonly List<MemoryRecord> _liveTraps = [];
     private readonly HashSet<int> _liveTrapSeqs = [];
     private readonly HashSet<string> _hydratedScopes = new(StringComparer.OrdinalIgnoreCase);
@@ -581,6 +602,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     if (graphScores.Count > 0)
                     {
                         var anchor = scored.Count > 0 ? scored.Max(static s => s.Score) : 1.0;
+                        var trapWanted = trapIntent && !(scored.Count > 0 && scored.MaxBy(static s => s.Score).Record.Kind == MemoryKinds.Trap);
                         var maxGraph = Math.Max(1e-9, graphScores.Values.Max());
                         var bySeqIdx = new Dictionary<int, int>(scored.Count);
                         for (var si = 0; si < scored.Count; si++)
@@ -598,13 +620,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                             var normG = (gRaw / maxGraph) * anchor;
                             var recency = 1.0 + 0.02 * ((double)gRec.Seq / maxSeq);
                             var conf = 0.96 + 0.04 * (Math.Clamp(gRec.Confidence, 0, 100) / 100.0);
-                            var injectMult = trapIntent && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
+                            var injectMult = trapWanted && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
                             var graphCandidateScore = normG * injectMult * recency * conf;
 
                             if (bySeqIdx.TryGetValue(gSeq, out var existingIdx))
                             {
                                 var cur = scored[existingIdx];
-                                var boosted = cur.Score + 0.15 * normG;
+                                var boosted = CapGraphBoost(cur.Score + 0.15 * normG, cur.Score);
                                 if (graphCandidateScore > boosted)
                                 {
                                     boosted = graphCandidateScore;
@@ -674,6 +696,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.ExitReadLock();
         }
     }
+
+    /// <summary>The co-activation boost of a record that has direct (lexical) evidence is at most <see cref="MemoryOptions.GraphBoostCap"/> of it.</summary>
+    private double CapGraphBoost(double boostedScore, double lexicalScore) =>
+        _options.GraphBoostCap < 0 ? boostedScore : Math.Min(boostedScore, lexicalScore * (1.0 + _options.GraphBoostCap));
 
     private MemoryRecallResult RecallScopedCore(
         string query,
@@ -796,13 +822,22 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     if (graphScores.Count > 0)
                     {
                         var anchor = 1.0;
+                        var trapWanted = trapIntent;
                         if (scored.Count > 0)
                         {
                             anchor = scored[0].Score;
+                            var best = scored[0];
                             for (var si = 1; si < scored.Count; si++)
                             {
-                                if (scored[si].Score > anchor) anchor = scored[si].Score;
+                                if (scored[si].Score > anchor)
+                                {
+                                    anchor = scored[si].Score;
+                                    best = scored[si];
+                                }
                             }
+
+                            // The trap preference only fills a gap: a best direct hit that already is a trap meets it.
+                            if (best.Record.Kind == MemoryKinds.Trap) trapWanted = false;
                         }
 
                         // Ranked highest first, so the first score is the maximum (as Values.Max() was).
@@ -825,13 +860,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                             var normG = (gRaw / maxGraph) * anchor;
                             var recency = 1.0 + 0.02 * ((double)gRec.Seq / maxSeq);
                             var conf = 0.96 + 0.04 * (Math.Clamp(gRec.Confidence, 0, 100) / 100.0);
-                            var injectMult = trapIntent && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
+                            var injectMult = trapWanted && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
                             var graphCandidateScore = normG * injectMult * recency * conf;
 
                             if (bySeqIdx.TryGetValue(gSeq, out var existingIdx))
                             {
                                 var cur = scored[existingIdx];
-                                var boosted = cur.Score + 0.15 * normG;
+                                var boosted = CapGraphBoost(cur.Score + 0.15 * normG, cur.Score);
                                 if (graphCandidateScore > boosted)
                                 {
                                     boosted = graphCandidateScore;
@@ -1162,12 +1197,81 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.Dispose();
     }
 
+    /// <summary>Runs the tokenizer and the duplicate/contradiction comparison once on two throw-away records.</summary>
+    private static void WarmRankingCode()
+    {
+        _ = TextAnalyzer.Tokens(WarmText);
+        var a = new OverrideCandidate(new MemoryRecord { Seq = 1, Text = WarmText, Entities = ["CheckoutService", "LedgerWriter"] }, 1.0, "");
+        var b = new OverrideCandidate(new MemoryRecord { Seq = 2, Text = WarmText + " not", Entities = ["LedgerWriter"] }, 1.0, "");
+        _ = LexicalContradictionDetector.Classify(a.Prepared, b.Prepared);
+        _ = IsSameSlotUpdate(a, b);
+    }
+
+    private static int _warmupStarted;
+
+    // Ordinary record-like text (words, digits, an identifier, a hash sign, a hyphenated word) with no secret in it.
+    private const string WarmText = "CheckoutService in Module17 retries dead-letter queue batches after 503 responses via LedgerWriter endpoint #00017, see contract 12.";
+
+    /// <summary>
+    /// Once per process, builds the default secret redactor (its regexes) on a short worker, so the first recall that
+    /// masks its hits does not pay for it (about 3 ms) on the calling thread. The result is never needed by the caller,
+    /// and a custom redactor is left alone.
+    /// </summary>
+    private static void StartColdWarmup(MemoryOptions options)
+    {
+        if (!ReferenceEquals(options.Redactor, DefaultSecretRedactor.Instance) ||
+            Interlocked.Exchange(ref _warmupStarted, 1) != 0)
+        {
+            return;
+        }
+
+        new Thread(static () =>
+        {
+            try
+            {
+                WarmRankingCode();
+                _ = DefaultSecretRedactor.Instance.Mask(WarmText);
+            }
+            catch
+            {
+                // a warm-up only
+            }
+        })
+        { IsBackground = true }.Start();
+    }
+
     private void LoadAndSync()
     {
         LastOpenWalFramesRead = 0;
-        var walLen = _wal.CurrentLength;
-        var walMtime = _wal.CurrentMtimeTicks;
-        if (MemorySnapshotCodec.TryOpenMetadata(_wal.SnapshotPath, out var meta, out var snapHandle))
+
+        // The WAL length and mtime are read on a short worker while this thread reads the snapshot header: the first
+        // FileSystemInfo timestamp in a process initializes the local time zone (about 2.5 ms), which nothing else waits for.
+        long walLen = 0, walMtime = 0;
+        Exception? statError = null;
+        var statWorker = new Thread(() =>
+        {
+            try
+            {
+                _wal.CurrentStat(out walLen, out walMtime);
+            }
+            catch (Exception e)
+            {
+                statError = e;
+            }
+        })
+        { IsBackground = true };
+        statWorker.Start();
+        StartColdWarmup(_options);
+
+        var okMeta = MemorySnapshotCodec.TryOpenMetadata(_wal.SnapshotPath, out var meta, out var snapHandle);
+        statWorker.Join();
+        if (statError is not null)
+        {
+            snapHandle?.Dispose();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(statError).Throw();
+        }
+
+        if (okMeta)
         {
             // Chain-head verification rationale (Item A):
             // Each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively back to
@@ -1422,7 +1526,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     scopeSet.Add(rec.Seq);
                     if (_liveBySeq.TryAdd(rec.Seq, rec))
                     {
-                        _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
+                        (_dedupPending ??= []).Add(rec);
                         if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
                         {
                             _liveTraps.Add(rec);
@@ -2025,6 +2129,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         public double Score { get; set; }
     }
 
+    /// <summary>The tokens of one word: how many, and the query-term index of each one that matches the query.</summary>
+    private sealed class WordMatch(int count, int[] queryIdx)
+    {
+        public int Count { get; } = count;
+        public int[] QueryIdx { get; } = queryIdx;
+    }
+
     private static (List<ScopedMatch> Hits, bool Weak) ScoreScopedDirect(
         string query,
         IReadOnlyList<MemoryRecord> candidates,
@@ -2067,9 +2178,97 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var scratchTf2 = new int[m];
         var matchedFlag = new bool[m];
 
+        // The same tokens as TextAnalyzer.Tokens(text, normalize: true) (words, then identifier parts, then the joined
+        // form), but each distinct word is split, stemmed and matched against the query once per call, and words are
+        // looked up as spans: a scope repeats a small vocabulary, so most words cost one hash lookup, no allocation.
+        Dictionary<string, WordMatch>? wordCache = null;
+        Dictionary<string, WordMatch>.AlternateLookup<ReadOnlySpan<char>> wordLookup = default;
+
+        int FindQueryStem(string norm)
+        {
+            if (qLookup is not null)
+            {
+                return qLookup.TryGetValue(norm, out var found) ? found : -1;
+            }
+
+            for (var k = 0; k < m; k++)
+            {
+                if (string.Equals(qStems[k], norm, StringComparison.Ordinal)) return k;
+            }
+
+            return -1;
+        }
+
+        WordMatch AnalyzeWord(string word)
+        {
+            var parts = TextAnalyzer.Parts(word);
+            var queryIdx = new List<int>(2);
+            var count = 0;
+            foreach (var part in parts)
+            {
+                var lower = part.ToLowerInvariant();
+                if (TextAnalyzer.IsStopWord(lower)) continue;
+                count++;
+                var qi = FindQueryStem(TextAnalyzer.Stem(lower));
+                if (qi >= 0) queryIdx.Add(qi);
+            }
+
+            if (parts.Count > 1)
+            {
+                count++;
+                var qi = FindQueryStem(TextAnalyzer.Stem(TextAnalyzer.Norm(word)));
+                if (qi >= 0) queryIdx.Add(qi);
+            }
+
+            return new WordMatch(count, queryIdx.ToArray());
+        }
+
         void CountField(string text, int[] dest, ref int totalLen)
         {
             if (string.IsNullOrEmpty(text)) return;
+            if (opts.Normalize)
+            {
+                if (wordCache is null)
+                {
+                    wordCache = new Dictionary<string, WordMatch>(256, StringComparer.Ordinal);
+                    wordLookup = wordCache.GetAlternateLookup<ReadOnlySpan<char>>();
+                }
+
+                // Word boundaries exactly as TextAnalyzer.Words.
+                var start = -1;
+                for (var i = 0; i <= text.Length; i++)
+                {
+                    var c = i < text.Length ? text[i] : ' ';
+                    var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+                    if (char.IsLetterOrDigit(c) || inner)
+                    {
+                        if (start < 0) start = i;
+                        continue;
+                    }
+
+                    if (start >= 0)
+                    {
+                        var span = text.AsSpan(start, i - start);
+                        if (!wordLookup.TryGetValue(span, out var wm))
+                        {
+                            wm = AnalyzeWord(span.ToString());
+                            wordLookup[span] = wm;
+                        }
+
+                        totalLen += wm.Count;
+                        foreach (var qi in wm.QueryIdx)
+                        {
+                            dest[qi]++;
+                            matchedFlag[qi] = true;
+                        }
+
+                        start = -1;
+                    }
+                }
+
+                return;
+            }
+
             var toks = TextAnalyzer.Tokens(text, opts.Normalize);
             totalLen += toks.Count;
             foreach (var (_, norm) in toks)

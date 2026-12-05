@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace OmlMemory.Contradiction;
 
 /// <summary>
@@ -23,9 +21,6 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         ("public", "private"), ("allow", "forbid"), ("enable", "disable"),
         ("enabled", "disabled"), ("required", "optional"),
     ];
-
-    [GeneratedRegex(@"[\p{L}\p{N}]+")]
-    private static partial Regex WordTokenRegex();
 
     private LexicalContradictionDetector() { }
 
@@ -105,8 +100,30 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     private static HashSet<string> Tokens(string s) =>
         Words(s).Where(static t => t.Length >= 2).Select(static t => t.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
 
-    private static IEnumerable<string> Words(string s) =>
-        WordTokenRegex().Matches(s).Select(static m => m.Value);
+    /// <summary>
+    /// The runs of letters and digits (what the regex <c>[\p{L}\p{N}]+</c> matched: letter and number categories,
+    /// i.e. <see cref="char.IsLetter(char)"/> or <see cref="char.IsNumber(char)"/>), scanned by hand: the first regex use
+    /// in a process costs a few milliseconds, more than all the work of a scoped recall.
+    /// </summary>
+    private static List<string> Words(string s)
+    {
+        var words = new List<string>();
+        var start = -1;
+        for (var i = 0; i <= s.Length; i++)
+        {
+            if (i < s.Length && (char.IsLetter(s[i]) || char.IsNumber(s[i])))
+            {
+                if (start < 0) start = i;
+            }
+            else if (start >= 0)
+            {
+                words.Add(s.Substring(start, i - start));
+                start = -1;
+            }
+        }
+
+        return words;
+    }
 
     private static double Overlap(HashSet<string> a, HashSet<string> b)
     {
@@ -117,7 +134,7 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
     private static bool HasNegation(string lower)
     {
-        var words = Words(lower).ToArray();
+        var words = Words(lower);
         return Negations.Any(n => n is "n't" or "cannot"
             ? lower.Contains(n, StringComparison.Ordinal)
             : words.Contains(n));
