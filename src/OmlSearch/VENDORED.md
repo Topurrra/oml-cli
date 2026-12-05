@@ -39,8 +39,9 @@ wrapped the pack). Search-verify: 713 entries, as before.
 Measured on tests/search-bench.json (the engine's new defaults against oml's: gated, potion, Rrf): no combination of {potion, blink} x {Rrf, Linear}
 x {gated, on} passed oml's rule (blind4 top1/top3/MRR all at least today's, no other set's MRR down by more than 0.01, unanswerable weak flags
 not worse), so the default stays gated + potion + Rrf. Linear fusion and the blink-8M model are not bundled. Georgian: doc, library and
-`--in` searches get the engine's script analysis automatically (English results are byte-identical: search-check); `oml memory` does not
-(OmlMemory has its own tokenizer).
+`--in` searches get the engine's script analysis automatically (English results are byte-identical: search-check); `oml memory`
+recall and add get it too since OmlMemory fdde996 (its matching uses this engine's analyzer); oml's own memory glue does not yet
+(src/Memory/MemoryContradiction.cs splits words with its own regex).
 
 Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search runs only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`: off, gated (the default: only a weak words-only result is searched again by words and meaning) or on).
 
