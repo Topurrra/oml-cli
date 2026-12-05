@@ -1,8 +1,8 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD 0090959 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems). One source file is taken from the author's working copy, not
-from the commit: `Text/TextAnalyzer.cs` (the author's uncommitted fix: `Stem(string)` stays its own overload so `.Select(TextAnalyzer.Stem)` in
-OmlMemory still compiles; HEAD's optional parameter breaks it). Replace it by the committed file once the author commits that fix.
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 1c8e1d9 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems):
+0090959 plus f06ea83 (the one-argument `TextAnalyzer.Stem` overload kept, so `.Select(TextAnalyzer.Stem)` in OmlMemory compiles) and
+1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`).
 Port guide: ForOmlCli\search\PORTING.md.
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
@@ -31,8 +31,9 @@ maintainer-bench switch), `ParseOperators = false` stays on every options object
 exe built before the re-vendor. Index format v4 (older indexes open; oml's caches rebuild when the key changes).
 
 The OutSystems pack of 0090959 has a new concept, "LifeTime" (target troubleshooting#lifetime), for which oml's docs have no heading: inert, but
-`oml doc --search-verify` rejects it, and adding the heading moves 5 benchmark queries. oml's docs searches use `OmlDomainPack`
-(src/Core/OmlDomainPack.cs), the vendored pack without that one concept; the vendored file is unchanged. Search-verify: 713 entries, as before.
+`oml doc --search-verify` rejects it, and adding the heading moves 5 benchmark queries. oml's searches use `OmlDomainPack.Instance`
+(src/Core/OmlDomainPack.cs) = `OutSystemsDomainPack.Instance.WithoutConcepts("LifeTime")` (the pack's own API since 1c8e1d9; before that oml
+wrapped the pack). Search-verify: 713 entries, as before.
 
 Measured on tests/search-bench.json (the engine's new defaults against oml's: gated, potion, Rrf): no combination of {potion, blink} x {Rrf, Linear}
 x {gated, on} passed oml's rule (blind4 top1/top3/MRR all at least today's, no other set's MRR down by more than 0.01, unanswerable weak flags

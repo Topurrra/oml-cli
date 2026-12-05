@@ -14,6 +14,35 @@ public sealed class OutSystemsDomainPack : ISearchDomainPack
 
     private OutSystemsDomainPack() { }
 
+    private OutSystemsDomainPack(IReadOnlyList<ConceptRule> concepts) => Concepts = concepts;
+
+    /// <summary>
+    /// A copy of this pack whose concept rules the host has mapped: return the rule to keep it, a changed rule
+    /// (for example <c>rule with { TargetId = "..." }</c>) to point it at the host's own docs, or null to drop it.
+    /// Synonyms and kind ranks stay the same. <see cref="Instance"/> is unchanged.
+    /// </summary>
+    public OutSystemsDomainPack WithConcepts(Func<ConceptRule, ConceptRule?> map)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        var kept = new List<ConceptRule>(Concepts.Count);
+        foreach (var rule in Concepts)
+        {
+            if (map(rule) is { } mapped)
+            {
+                kept.Add(mapped);
+            }
+        }
+
+        return new OutSystemsDomainPack(kept.ToArray());
+    }
+
+    /// <summary>A copy of this pack without the named concept rules (names compared case-insensitively).</summary>
+    public OutSystemsDomainPack WithoutConcepts(params string[] concepts)
+    {
+        var drop = new HashSet<string>(concepts, StringComparer.OrdinalIgnoreCase);
+        return WithConcepts(rule => drop.Contains(rule.Concept) ? null : rule);
+    }
+
     public string Name => "outsystems";
 
     public IReadOnlyList<string[]> SynonymGroups { get; } =
