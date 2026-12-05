@@ -2,7 +2,7 @@
 
 Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 1c8e1d9 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems):
 0090959 plus f06ea83 (the one-argument `TextAnalyzer.Stem` overload kept, so `.Select(TextAnalyzer.Stem)` in OmlMemory compiles) and
-1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`), plus `Semantic/Model2Vec/HfTokenizer.cs` from 88fa9d6 (noncharacters
+1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`), plus `Semantic/Model2Vec/HfTokenizer.cs` from 30aac7b (88fa9d6's fix with a vectorised pre-check, so clean text costs nothing: noncharacters
 and lone surrogates become U+FFFD before normalizing: one U+FFFE in a document used to fail the whole embedding index build).
 Port guide: ForOmlCli\search\PORTING.md.
 

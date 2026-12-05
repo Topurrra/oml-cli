@@ -358,6 +358,15 @@ public sealed class HfTokenizer
     /// </summary>
     internal static string ReplaceInvalidUnicode(string s)
     {
+        // Vectorised pre-check: nothing in the surrogate range, FDD0-FDEF or FFFE-FFFF means nothing to replace.
+        var span = s.AsSpan();
+        if (span.IndexOfAnyInRange('\uD800', '\uDFFF') < 0
+            && span.IndexOfAnyInRange('﷐', '﷯') < 0
+            && span.IndexOfAnyInRange('￾', '￿') < 0)
+        {
+            return s;
+        }
+
         int i = 0;
         for (; i < s.Length; i++)
         {
