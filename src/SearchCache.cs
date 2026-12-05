@@ -37,11 +37,14 @@ static class SearchCache
         }
     }
 
-    public static SegmentSearchIndex Get(Func<List<SearchDocument>> build, SearchOptions options)
+    // hybrid: the words-and-meaning index of the gated search (options.Embedder is the model): its own file next to the words-only one,
+    // so a gated search that is weak twice reads it again instead of embedding the docs, and the two never replace each other.
+    public static SegmentSearchIndex Get(Func<List<SearchDocument>> build, SearchOptions options, bool hybrid = false)
     {
         var file = File;
+        if (file is not null && hybrid) file += ".hybrid";
         if (file is null) return SegmentSearchIndex.Build(build(), options);
-        var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}|{SemanticModel.KeyPart}";
+        var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}|{(hybrid ? SemanticModel.KeyPartOf(options.Embedder) : SemanticModel.KeyPart)}";
         try { return SegmentSearchIndex.OpenFile(file, options, key); }
         catch (Exception) { } // missing, locked, truncated, damaged or of another build: build it again
         var docs = build();

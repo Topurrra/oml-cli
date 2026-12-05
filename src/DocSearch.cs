@@ -82,10 +82,28 @@ static class DocSearch
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             { return Fail($"Cannot read {folder}: {e.Message}"); }
         }
-        var found = searched.Ask(query, top, specOnly ? d => d.Kind is "spec" or "key" : null);
+        Func<SearchDocument, bool>? only = specOnly ? d => d.Kind is "spec" or "key" : null;
+        var found = searched.Ask(query, top, only);
         var hits = found.Hits.ToList();
         // Weak is judged on this index's own hits; a strong company match makes the answer not weak.
         var weak = hits.Count > 0 && found.Weak;
+        // search.semantic: gated. The words-only search above came first; only when it is weak (the engine's Weak; no hit at all stays "No match": the model would always find something) is the search
+        // repeated by words and meaning, and that result is the answer. The answer stays weak: the words-only search was weak, and the
+        // measure (tests/search-check.ps1, gated) shows the hybrid result's own weak flag hides unanswerable questions (blind4 4 of 4
+        // flagged by words, 3 of 4 by the hybrid flag), so the stricter of the two holds.
+        if (hits.Count > 0 && found.Weak && SemanticModel.GatedEmbedder is { } meaning)
+        {
+            try
+            {
+                var second = library ? LibraryIndex(Library.Folders(), [], meaning)
+                    : folder is null ? SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options with { Embedder = meaning }, hybrid: true)
+                    : SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, [], MaxFiles, MaxBytes, "file")), SearchCache.Options with { Embedder = meaning });
+                hits = second.Ask(query, top, only).Hits.ToList();
+                weak = hits.Count > 0;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+            { notes.Add($"Semantic search (gated) could not run ({e.Message}); the words-only result stands."); }
+        }
         if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged) (hits, weak) = (merged.Hits, weak && !merged.Strong);
         if (!specOnly && !library && folder is null) hits = FrontendSkills.WithBest(query, hits);
         var result = new JsonObject
@@ -350,8 +368,9 @@ static class DocSearch
         string.Join("\n", text.Replace("\r\n", "\n").Split('\n').TakeWhile(l => l.TrimStart().StartsWith("//")).Select(l => l.TrimStart()[2..].Trim()));
 
     // The library's saved index (LibraryIndex.cs), built from the fetched files when it is missing or stale.
-    internal static SegmentSearchIndex LibraryIndex(List<string> folders, List<string> notes) =>
-        OmlCli.LibraryIndex.Get(folders, notes, LibraryOptions, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))));
+    // meaning: the gated search's second step, the index of words and meaning (its own file).
+    internal static SegmentSearchIndex LibraryIndex(List<string> folders, List<string> notes, OmlSearch.Semantic.ITextEmbedder? meaning = null) =>
+        OmlCli.LibraryIndex.Get(folders, notes, meaning is null ? LibraryOptions : LibraryOptions with { Embedder = meaning }, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))), hybrid: meaning is not null);
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
     static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, ParseOperators = false };
@@ -564,16 +583,23 @@ static class DocSearch
 
     static int RunBench(string[] args)
     {
-        if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep] [--set <Option>=<number>]... [--misses]");
+        if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep|hybrid|gated] [--set <Option>=<number>]... [--misses]");
         var options = SearchCache.Options;
         var misses = args.Contains("--misses");
+        SearchOptions? hybridOptions = null; // --mode gated: the words-only engine first, this one (words and meaning) for a weak result
         for (var i = 1; i < args.Length; i++)
         {
             // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
             if (args[i] == "--mode" && i + 1 < args.Length)
             {
                 var mode = args[++i];
-                if (mode == "hybrid")
+                if (mode == "gated")
+                {
+                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { ParseOperators = false };
+                    hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder() };
+                    if (hybridOptions.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode gated.");
+                }
+                else if (mode == "hybrid")
                 {
                     options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), ParseOperators = false };
                     if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
@@ -598,6 +624,9 @@ static class DocSearch
         using var engine = SegmentSearchIndex.Build(SearchDoc.All(Corpus), options); // the first use of Corpus reads the embedded files; GlossaryDocs off leaves the glossary entries out
 
         var buildMs = build.ElapsedMilliseconds;
+        build.Restart();
+        using var hybridEngine = hybridOptions is null ? null : SegmentSearchIndex.Build(SearchDoc.All(Corpus), hybridOptions);
+        var hybridBuildMs = build.ElapsedMilliseconds;
         var ids = Corpus.Select(d => d.Id).Concat(GlossaryEntries().Select(d => d.Id)).ToHashSet(StringComparer.Ordinal);
         var results = new JsonArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -607,7 +636,13 @@ static class DocSearch
             var query = q!["q"]!.GetValue<string>();
             var expect = q["expect"]?.AsArray().Select(e => e!.GetValue<string>()).ToArray() ?? [];
             foreach (var e in expect) if (!ids.Contains(e)) return Fail($"Benchmark query '{query}' expects '{e}', which is not an id of the index.");
+            var one = System.Diagnostics.Stopwatch.StartNew();
             var found = engine.Ask(query, 10);
+            var weakWords = found.Weak;
+            var gated = hybridEngine is not null && (found.Hits.Count > 0 && found.Weak); // the gate: the words-only result is weak (no hit at all stays "no match")
+            var searched = gated ? hybridEngine! : engine;
+            if (gated) found = hybridEngine!.Ask(query, 10);
+            var micros = one.Elapsed.TotalMicroseconds;
             var hits = found.Hits.ToList();
             var rank = hits.FindIndex(h => expect.Any(e => Answers(h.Document, e))) + 1;
             var row = new JsonObject
@@ -615,13 +650,14 @@ static class DocSearch
                 ["q"] = query, ["type"] = q["type"]?.GetValue<string>() ?? "plain", ["set"] = set, ["answerable"] = expect.Length > 0, ["rank"] = rank,
                 ["weak"] = found.Weak, // what `oml doc --search` reports as weak
                 ["s1"] = hits.Count > 0 ? hits[0].Score : 0, ["s2"] = hits.Count > 1 ? hits[1].Score : 0,
-                ["cov"] = hits.Count > 0 ? Math.Round(engine.CoverageOf(hits[0].Document, query), 2) : 0,
+                ["cov"] = hits.Count > 0 ? Math.Round(searched.CoverageOf(hits[0].Document, query), 2) : 0,
             };
+            if (hybridEngine is not null) { row["gated"] = gated; row["weakWords"] = weakWords; row["us"] = Math.Round(micros); }
 
             if (misses && rank != 1) row["top"] = new JsonArray(hits.Take(3).Select(h => (JsonNode)JsonValue.Create(h.Document.Id)!).ToArray());
             results.Add(row);
         }
-        var output = new JsonObject { ["buildMs"] = buildMs, ["ms"] = watch.ElapsedMilliseconds, ["queries"] = results.Count, ["results"] = results };
+        var output = new JsonObject { ["buildMs"] = buildMs, ["hybridBuildMs"] = hybridEngine is null ? null : hybridBuildMs, ["ms"] = watch.ElapsedMilliseconds, ["queries"] = results.Count, ["results"] = results };
         TerminalOutput.PrintNode(output);
         return 0;
     }

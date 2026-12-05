@@ -21,7 +21,7 @@ What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
 - Global statistics across segments: for the memory store (the segments of an incremental store score as one).
 - Kept in oml: `SearchVocabulary.Merges` (`oml doc --search-stems`): the stemmer's merges across a whole corpus are not part of the analyzed query.
 
-Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search is on only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`).
+Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search runs only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`: off, gated (the default: only a weak words-only result is searched again by words and meaning) or on).
 
 Since f35a3bf (items 39 and 43, e2bc79d and 6a59c70, docs b3ab556): IncrementalSearchStore.BulkUpsert writes one segment and a size-tiered
 merge keeps at most MaxSegmentsBeforeMerge (4) segments; the top-10 no longer drifts between a grown and a rebuilt index (heap ties break by

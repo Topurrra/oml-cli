@@ -13,21 +13,25 @@ namespace OmlCli;
 static class LibraryIndex
 {
     const int Format = 4; // 4: OML2 segment plus notes file (3 and earlier: oml's own index.bin, deleted on the next fetch)
-    static string File => Path.Combine(Library.Root, "index.oml2");
+    // hybrid: the gated search's words-and-meaning index, in index-hybrid.oml2 (the words-only index.oml2 stays).
+    static string FileOf(bool hybrid) => Path.Combine(Library.Root, hybrid ? "index-hybrid.oml2" : "index.oml2");
+    static string File => FileOf(false);
     static string NotesFile => File + ".notes.json";
 
-    static string Key(List<string> folders) =>
-        $"{Format}|{typeof(LibraryIndex).Assembly.GetName().Version}|{SemanticModel.KeyPart}|" +
+    static string Key(List<string> folders, SearchOptions options, bool hybrid) =>
+        $"{Format}|{typeof(LibraryIndex).Assembly.GetName().Version}|{(hybrid ? SemanticModel.KeyPartOf(options.Embedder) : SemanticModel.KeyPart)}|" +
         string.Join("|", folders.Select(f => Path.GetFileName(f) + "@" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(f, "source.json"))))[..16]));
 
     // The index of the fetched sources: the saved one when its key matches, else a new one (saved for the next search).
-    public static SegmentSearchIndex Get(List<string> folders, List<string> notes, SearchOptions options, Func<List<string>, List<string>, List<SearchDocument>> read)
+    public static SegmentSearchIndex Get(List<string> folders, List<string> notes, SearchOptions options, Func<List<string>, List<string>, List<SearchDocument>> read, bool hybrid = false)
     {
-        var key = Key(folders);
+        var key = Key(folders, options, hybrid);
+        var file = FileOf(hybrid);
+        var notesFile = file + ".notes.json";
         try
         {
-            var saved = JsonSerializer.Deserialize<string[]>(System.IO.File.ReadAllText(NotesFile)) ?? throw new InvalidDataException("no notes");
-            var index = SegmentSearchIndex.OpenFile(File, options, key);
+            var saved = JsonSerializer.Deserialize<string[]>(System.IO.File.ReadAllText(notesFile)) ?? throw new InvalidDataException("no notes");
+            var index = SegmentSearchIndex.OpenFile(file, options, key);
             notes.AddRange(saved);
             return index;
         }
@@ -38,9 +42,9 @@ static class LibraryIndex
         try
         {
             Directory.CreateDirectory(Library.Root);
-            ParallelSegmentBuilder.BuildToFile(docs, File, options, key);
-            System.IO.File.WriteAllText(NotesFile, JsonSerializer.Serialize(built.ToArray()));
-            return SegmentSearchIndex.OpenFile(File, options, key);
+            ParallelSegmentBuilder.BuildToFile(docs, file, options, key);
+            System.IO.File.WriteAllText(notesFile, JsonSerializer.Serialize(built.ToArray()));
+            return SegmentSearchIndex.OpenFile(file, options, key);
         }
         catch (Exception) { } // a failed save is ignored
         return SegmentSearchIndex.Build(docs, options);
@@ -49,7 +53,7 @@ static class LibraryIndex
     // A fetch replaced a source: the next search must not use the old index, even when source.json looks the same.
     public static void Delete()
     {
-        foreach (var f in new[] { File, NotesFile, Path.Combine(Library.Root, "index.bin") })
+        foreach (var f in new[] { File, NotesFile, FileOf(true), FileOf(true) + ".notes.json", Path.Combine(Library.Root, "index.bin") })
             try { if (System.IO.File.Exists(f)) System.IO.File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }

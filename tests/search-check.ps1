@@ -47,23 +47,27 @@ try {
 Write-Host 'ok   search cache: same hits from the saved index, a damaged file is ignored and replaced, OML_SEARCH_CACHE=0 saves nothing'
 
 # 1c. semantic search (the bundled Model2Vec model, search.semantic; OML_SEARCH_SEMANTIC and OML_SEARCH_MODEL are the variables
-#     the launcher sets from the profile): off by default (measured: tests/search-check.ps1 section 2, hybrid), a missing or broken
-#     model is words only with one note, off never opens the model (a broken file does not even make a note), the saved index
-#     never mixes words-only and hybrid, and the release carries the model.
+#     the launcher sets from the profile): gated by default (words first, words and meaning only for a weak result: measured below,
+#     section 2, gated), a missing or broken model is words only with one note, off never opens the model (a broken file does not
+#     even make a note), gated never opens it for a strong result, the saved indexes never mix words-only and hybrid, and the release
+#     carries the model.
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $sem = @{ s = $env:OML_SEARCH_SEMANTIC; m = $env:OML_SEARCH_MODEL; c = $env:OML_SEARCH_CACHE }
 $semQuery = 'how do I make a screen show data from the database'
-function SemSearch([string]$state, [string]$model = '', [string]$cacheFile = '0') {
+# A weak query (blind4: the page's words match nothing well; the engine says weak) for the gated search.
+$weakQuery = 'the page keeps reloading forever and the browser hangs'
+function SemSearch([string]$state, [string]$model = '', [string]$cacheFile = '0', [string]$query = $semQuery) {
   $env:OML_SEARCH_SEMANTIC = $state; $env:OML_SEARCH_MODEL = $model; $env:OML_SEARCH_CACHE = $cacheFile
-  Search $semQuery
+  Search $query
 }
+function Same($a, $b) { ($a | ConvertTo-Json -Depth 6 -Compress) -eq ($b | ConvertTo-Json -Depth 6 -Compress) }
 try {
   $broken = Join-Path $work 'broken.omlv'; [IO.File]::WriteAllBytes($broken, [byte[]](1..200))
   $lex = SemSearch 'off'
   if ($lex.notes) { Fail "semantic off made a note: $($lex.notes -join '; ')" }
-  # default (nothing set) is off: the same hits and no note
+  # default (nothing set) is gated: a strong query gets the words-only hits and no note
   Remove-Item Env:OML_SEARCH_SEMANTIC; $def = Search $semQuery
-  if (($def | ConvertTo-Json -Depth 6 -Compress) -ne ($lex | ConvertTo-Json -Depth 6 -Compress)) { Fail 'the default is not words only' }
+  if (-not (Same $def $lex)) { Fail 'the default (gated) changed the hits of a strong query' }
   $hyb = SemSearch 'on'
   if ($hyb.notes) { Fail "semantic on with the bundled model made a note: $($hyb.notes -join '; ')" }
   if ((($hyb.hits | ForEach-Object score) -join ',') -eq (($lex.hits | ForEach-Object score) -join ',')) { Fail 'semantic on gives the scores of words only: the model is not used' }
@@ -73,6 +77,21 @@ try {
     if (@($r.notes | Where-Object { $_ -match $case[2] }).Count -ne 1) { Fail "semantic on with a $($case[0]) model: expected one note matching '$($case[2])', got: $($r.notes -join '; ')" }
     if (($r.hits | ConvertTo-Json -Depth 6 -Compress) -ne ($lex.hits | ConvertTo-Json -Depth 6 -Compress)) { Fail "semantic on with a $($case[0]) model changed the hits" }
   }
+  # gated: a strong query never opens the model (a broken or missing file makes no note); a weak one is searched again by words and
+  # meaning (the hits of 'on'), is still reported weak (the stricter flag), and with a missing or broken model keeps the words-only hits and one note
+  $lexW = SemSearch 'off' '' '0' $weakQuery
+  $hybW = SemSearch 'on' '' '0' $weakQuery
+  $gatedW = SemSearch 'gated' '' '0' $weakQuery
+  if (-not $lexW.weak -or $lexW.notes) { Fail "the weak query is not weak by words only: $($lexW | ConvertTo-Json -Depth 6 -Compress)" }
+  if ((($gatedW.hits | ForEach-Object score) -join ',') -ne (($hybW.hits | ForEach-Object score) -join ',') -or (($gatedW.hits | ForEach-Object score) -join ',') -eq (($lexW.hits | ForEach-Object score) -join ',')) { Fail 'gated on a weak query did not give the hits of words and meaning' }
+  if (-not $gatedW.weak -or $gatedW.notes) { Fail "gated on a weak query must stay weak and make no note: $($gatedW | ConvertTo-Json -Depth 6 -Compress)" }
+  Remove-Item Env:OML_SEARCH_SEMANTIC; $env:OML_SEARCH_MODEL = ''; if (-not (Same (Search $weakQuery) $gatedW)) { Fail 'the default is not gated on a weak query' }
+  foreach ($file in $broken, (Join-Path $work 'no-such-model.omlv')) {
+    if (-not (Same (SemSearch 'gated' $file) $lex)) { Fail "gated on a strong query opened the model $file" }
+    $r = SemSearch 'gated' $file '0' $weakQuery
+    if (@($r.notes | Where-Object { $_ -match 'is missing|cannot be read' }).Count -ne 1 -or (($r.hits | ForEach-Object score) -join ',') -ne (($lexW.hits | ForEach-Object score) -join ',')) { Fail "gated on a weak query with the model $file : $($r | ConvertTo-Json -Depth 6 -Compress)" }
+  }
+  if ((SemSearch 'off' $broken '0' $weakQuery).notes) { Fail 'semantic off touched the model for a weak query' }
   # off never loads the model by any route: a broken or missing file makes no note, by the variable and by the profile
   foreach ($file in $broken, (Join-Path $work 'no-such-model.omlv')) {
     $r = SemSearch 'off' $file
@@ -85,6 +104,9 @@ try {
     $env:OML_SEARCH_SEMANTIC = 'on'; $env:OML_SEARCH_MODEL = $broken; $env:OML_SEARCH_CACHE = '0'
     $r = Search $semQuery
     if ($r.notes -or (($r.hits | ConvertTo-Json -Depth 6 -Compress) -ne ($lex.hits | ConvertTo-Json -Depth 6 -Compress))) { Fail "search.semantic off in the profile did not hold against OML_SEARCH_SEMANTIC=on: $($r | ConvertTo-Json -Depth 6 -Compress)" }
+    '{ "search": { "semantic": "gated" } }' | Set-Content -LiteralPath (Join-Path $proj '.oml/oml-config.json') -Encoding utf8
+    $env:OML_SEARCH_SEMANTIC = 'on'; $env:OML_SEARCH_MODEL = ''
+    if (-not (Same (Search $weakQuery) $gatedW)) { Fail 'search.semantic gated in the profile did not hold against OML_SEARCH_SEMANTIC=on' }
     '{ "search": { "semantic": true } }' | Set-Content -LiteralPath (Join-Path $proj '.oml/oml-config.json') -Encoding utf8
     Remove-Item Env:OML_SEARCH_SEMANTIC; $env:OML_SEARCH_MODEL = ''
     $r = Search $semQuery
@@ -97,6 +119,14 @@ try {
     $want = if ($step -eq 'on') { $hyb } else { $lex }
     if (($r | ConvertTo-Json -Depth 6 -Compress) -ne ($want | ConvertTo-Json -Depth 6 -Compress)) { Fail "saved index mixed words-only and hybrid: after '$step' the hits differ from a fresh $step search" }
   }
+  # the gated search's two saved indexes (words-only and words-and-meaning) never replace each other: each state reads its own, in any order
+  $gCache = Join-Path $work 'gated-index.oml2'; Remove-Item "$gCache*" -ErrorAction SilentlyContinue
+  foreach ($step in 'gated', 'off', 'gated', 'on', 'gated', 'off', 'on') {
+    $r = SemSearch $step '' $gCache $weakQuery
+    $want = switch ($step) { 'on' { $hybW } 'off' { $lexW } default { $gatedW } }
+    if (-not (Same $r $want)) { Fail "saved indexes mixed: after '$step' the hits differ from a fresh $step search" }
+  }
+  if (-not (Test-Path "$gCache.hybrid")) { Fail 'gated made no words-and-meaning index file' }
   # the release carries the model: the build output has it (the publish copies it the same way), release.ps1 checks it in bin and in the zip
   $built = Join-Path (Split-Path $Oml -Parent) 'potion-base-8M.omlv'
   if (-not (Test-Path $built)) { Fail "the build output has no potion-base-8M.omlv next to oml.exe" }
@@ -195,6 +225,25 @@ foreach ($set in $sets) {
   $lexm = $table | Where-Object { $_.mode -eq 'full' -and $_.set -eq $set }
   Write-Host ('     hybrid    {0,-6} {1,4} {2,6:P0} {3,6:P0} {4,6:N3} (words only MRR {5:N3})' -f $set, $m.n, $m.top1, $m.top3, $m.mrr, $lexm.mrr)
   if ($set -eq 'blind4' -and $m.mrr -lt 0.70) { Fail "hybrid blind4 MRR $([math]::Round($m.mrr, 3)) fell below 0.70" }
+}
+# gated (the default): the words-only engine first, the hybrid one only for a weak result, whose hybrid answer is returned and stays weak.
+# The rule it was made default under, held-out: blind4 top1, top3 and MRR at least the words-only ones, no other set's MRR down by more than 0.01,
+# and no fewer unanswerable queries flagged weak (a row is weak when the words-only search was: gated, or the hybrid flag says so; a query with no hit at all is not gated).
+# Measured: blind4 .589/.768/.691 -> .607/.804/.707, tune -0.007, held +0.012, blind2, blind3 and commands unchanged, 32 of 385 queries gated.
+$ga = Run 'doc', '--search-bench', $bench, '--mode', 'gated'
+if ($ga.Exit -ne 0) { Fail "bench gated exit $($ga.Exit): $($ga.Text)" }
+$gaOut = $ga.Text | ConvertFrom-Json
+foreach ($set in $sets) {
+  $m = Metrics ($gaOut.results | Where-Object set -eq $set)
+  $lexm = $table | Where-Object { $_.mode -eq 'full' -and $_.set -eq $set }
+  $lexRows = @($lexm.results | Where-Object set -eq $set)
+  $gaRows = @($gaOut.results | Where-Object set -eq $set)
+  $unLex = @($lexRows | Where-Object { -not $_.answerable -and $_.weak }).Count
+  $unGa = @($gaRows | Where-Object { -not $_.answerable -and ($_.gated -or $_.weak) }).Count
+  Write-Host ('     gated     {0,-6} {1,4} {2,6:P0} {3,6:P0} {4,6:N3} (words only MRR {5:N3}; unanswerable weak {6} of {7}, words only {8})' -f $set, $m.n, $m.top1, $m.top3, $m.mrr, $lexm.mrr, $unGa, @($gaRows | Where-Object { -not $_.answerable }).Count, $unLex)
+  if ($set -eq 'blind4' -and ($m.top1 -lt $lexm.top1 -or $m.top3 -lt $lexm.top3 -or $m.mrr -lt $lexm.mrr)) { Fail "gated blind4 (top1 $($m.top1), top3 $($m.top3), MRR $($m.mrr)) is below words only ($($lexm.top1), $($lexm.top3), $($lexm.mrr))" }
+  if ($m.mrr -lt $lexm.mrr - 0.01) { Fail "gated $set MRR $([math]::Round($m.mrr, 3)) is more than 0.01 below words only $([math]::Round($lexm.mrr, 3))" }
+  if ($unGa -lt $unLex) { Fail "gated $set flags $unGa unanswerable queries weak, words only $unLex" }
 }
 $full = @($table | Where-Object mode -eq 'full')
 foreach ($t in $full) {
