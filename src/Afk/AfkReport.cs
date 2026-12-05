@@ -86,7 +86,7 @@ static class AfkReport
             ["gatedCommands"] = gated ?? new JsonArray(),
             ["clean"] = gated is not null && gated.Count == 0,
             ["text"] = gated is null ? "Not checked: there is no usage log (OML_LOG=0), so a gated command could not be looked for."
-                : gated.Count == 0 ? "Nothing was installed, published, pulled or sent to a server or LifeTime: the usage log has no gated command since the run began."
+                : gated.Count == 0 ? "Nothing was installed, published or pulled: the usage log has no gated command since the run began."
                 : $"{gated.Count} gated command(s) ran since the run began (listed). The afk rules forbid them: look at each before you go on.",
         };
 

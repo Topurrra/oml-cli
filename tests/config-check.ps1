@@ -23,7 +23,7 @@ try {
   Require ($r.Exit -eq 0 -and (@($r.Json.presets.name) -join ',') -eq 'careful,solo,devfast,readonly') "presets: $($r.Text)"
   Require ($r.Json.current -eq 'careful') "current of an empty project: $($r.Json.current)"
   foreach ($p in $r.Json.presets) {
-    Require ($p.title -and $p.summary -and @($p.set.PSObject.Properties).Count -eq 11) "preset $($p.name) shape"
+    Require ($p.title -and $p.summary -and @($p.set.PSObject.Properties).Count -eq 9) "preset $($p.name) shape"
     Require (-not (@($p.set.PSObject.Properties.Name) -match '^(ui|checks)\.|^author$')) "preset $($p.name) touches ui, checks or author"
   }
   $keys = @($r.Json.presets[0].set.PSObject.Properties.Name)
@@ -37,7 +37,7 @@ try {
     & $Oml config set ui.targets desktop --dir $d | Out-Null
     $r = Run $d @('config', 'preset', $name)
     Require ($r.Exit -eq 0 -and $r.Json.preset -eq $name -and @($r.Json.locked).Count -eq 0) "preset $name : $($r.Text)"
-    Require (@($r.Json.set.PSObject.Properties).Count + @($r.Json.unchanged).Count -eq 11) "preset $name set + unchanged: $($r.Text)"
+    Require (@($r.Json.set.PSObject.Properties).Count + @($r.Json.unchanged).Count -eq 9) "preset $name set + unchanged: $($r.Text)"
     $cur = Run $d @('config', 'presets')
     Require ($cur.Json.current -eq $name) "current after $name is '$($cur.Json.current)'"
     $file = Get-Content (Join-Path $d '.oml\oml-config.json') -Raw | ConvertFrom-Json
@@ -50,7 +50,7 @@ try {
   }
   # Once more: nothing changes.
   $r = Run (Join-Path $Tmp 'apply-careful') @('config', 'preset', 'careful')
-  Require (@($r.Json.set.PSObject.Properties).Count -eq 0 -and @($r.Json.unchanged).Count -eq 11) "same preset twice: $($r.Text)"
+  Require (@($r.Json.set.PSObject.Properties).Count -eq 0 -and @($r.Json.unchanged).Count -eq 9) "same preset twice: $($r.Text)"
   # One key changed by hand: no preset is current.
   $d = Join-Path $Tmp 'apply-solo'; & $Oml config set autoApprove.publish on --dir $d | Out-Null
   Require ((Run $d @('config', 'presets')).Json.current -eq $null) 'a hand-changed key leaves no current preset'
@@ -82,7 +82,7 @@ try {
   $solo = (Run $c @('config')).Json
   Require ($solo.summary[0] -match 'module itself after a backup' -and $solo.summary[1] -match 'no question' -and $solo.summary[2] -match 'Publish: ask first') "solo summary: $($solo.summary -join ' | ')"
   & $Oml config preset devfast --dir $c | Out-Null
-  Require (((Run $c @('config')).Json.summary[2]) -match 'Publish: no question .*References: no question .*LifeTime steps: ask first') 'devfast summary'
+  Require (((Run $c @('config')).Json.summary[2]) -match 'Publish: no question .*References: no question') 'devfast summary'
   & $Oml config preset readonly --dir $c | Out-Null
   $ro = (Run $c @('config')).Json
   Require ($ro.summary[0] -match 'ask before each apply' -and $ro.summary[1] -match 'the user''s step' -and $ro.summary[2] -match 'Publish: the user''s step') "readonly summary: $($ro.summary -join ' | ')"

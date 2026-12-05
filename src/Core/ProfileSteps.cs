@@ -76,7 +76,7 @@ static class ProfileSteps
         [
             apply,
             install,
-            $"Publish: {Say("publish", "autoApprove.publish")}. References: {Say("references", "autoApprove.references")}. LifeTime steps: {Say("lifetime", "autoApprove.deploy")}.",
+            $"Publish: {Say("publish", "autoApprove.publish")}. References: {Say("references", "autoApprove.references")}.",
             $"Deleting an existing element: {(on("autoApprove.deletes") ? "no question" : "ask first")}. Changing or deleting data: {(on("autoApprove.dataDeletion") ? "no question" : "ask first")}.",
         ];
     }
@@ -105,23 +105,20 @@ static class ProfileSteps
             Expect("publish default", Publish("M"), null);
             Expect("publish default asked", Publish("M", "Ask first."), "Ask first.");
             Expect("references default", References("C"), null);
-            Expect("lifetime default", LifeTime("continue K"), null);
             Expect("long way default", LongWay("M.oml", "s.json"), null);
 
             Set(null, "OML_AUTO_APPROVE_INSTALL", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES", "OML_AUTO_APPROVE_DEPLOY");
             Expect("install on", Install("oml install S.oml M.oml"), "then install without asking: oml install S.oml M.oml (project profile: autoApprove.install).");
             Expect("publish on", Publish("M"), "Publish without asking when the task needs it: oml publish M (project profile: autoApprove.publish).");
             Expect("references on", References("C"), "Refresh references without asking: oml references C (project profile: autoApprove.references).");
-            Expect("lifetime on", LifeTime("continue K"), "Run it without asking: oml lifetime continue K (project profile: autoApprove.deploy).");
             Expect("long way on", LongWay("M.oml", "s.json"),
                 "autoApprove.install is on: next time run oml apply M.oml s.json without a staged path; it backs up, changes and checks the module in one step.");
 
             // A command turned off wins over its autoApprove setting.
-            Set("install,publish,references,lifetime", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES", "OML_AUTO_APPROVE_DEPLOY");
+            Set("install,publish,references", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES", "OML_AUTO_APPROVE_DEPLOY");
             Expect("install off", Install("oml install S.oml M.oml"), "the user installs (project profile: commands.install is off): tell them the command, oml install S.oml M.oml, for after they turn it on (only the user does: oml config set commands.install on).");
             Expect("publish off", Publish("M"), "The user publishes M in Service Studio (project profile: commands.publish is off).");
             Expect("references off", References("C"), "The user refreshes references in Service Studio (project profile: commands.references is off).");
-            Expect("lifetime off", LifeTime("continue K"), "The user does this step in LifeTime (project profile: commands.lifetime is off).");
         }
         finally { foreach (var (n, v) in saved) Environment.SetEnvironmentVariable(n, v); }
         return failures.Count == 0 ? "ok" : string.Join(Environment.NewLine, failures);

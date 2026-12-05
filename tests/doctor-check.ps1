@@ -32,8 +32,8 @@ try {
     Set-Env @{}
     $run = Invoke-Doctor @()
     $report = $run.Text | ConvertFrom-Json
-    Assert ($report.checks.Count -eq 8) "expected 8 checks, got $($report.checks.Count)"
-    $expected = 'serviceStudio,dotnet,model,selfTest,studioMcp,lifeTime,browser,path'
+    Assert ($report.checks.Count -eq 7) "expected 7 checks, got $($report.checks.Count)"
+    $expected = 'serviceStudio,dotnet,model,selfTest,studioMcp,browser,path'
     Assert ((@($report.checks | ForEach-Object { $_.name }) -join ',') -eq $expected) 'check names or order differ'
     foreach ($check in $report.checks) {
         Assert ($check.status -in 'ok','warn','fail','skip') "$($check.name) has status '$($check.status)'"
@@ -54,8 +54,8 @@ try {
         @{ schema = 1; serviceStudio = '11.55.99.1'; installed = $null; checkedAt = '2026-12-01 10:00'; off = @('layoutFlows'); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
         $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
         $w = Get-Check $r 'studioCanary'
-        Assert ($r.checks.Count -eq 9 -and $w.status -eq 'warn' -and $w.detail -match 'layoutFlows' -and $w.fix -match 'oml studio status') "canary record with a tool off: $($r.checks | ConvertTo-Json -Compress)"
-        Assert ((@($r.checks | ForEach-Object { $_.name }) -join ',') -eq 'serviceStudio,dotnet,model,selfTest,studioMcp,studioCanary,lifeTime,browser,path') 'the canary line comes after the MCP line'
+        Assert ($r.checks.Count -eq 8 -and $w.status -eq 'warn' -and $w.detail -match 'layoutFlows' -and $w.fix -match 'oml studio status') "canary record with a tool off: $($r.checks | ConvertTo-Json -Compress)"
+        Assert ((@($r.checks | ForEach-Object { $_.name }) -join ',') -eq 'serviceStudio,dotnet,model,selfTest,studioMcp,studioCanary,browser,path') 'the canary line comes after the MCP line'
         @{ schema = 1; serviceStudio = '11.55.99.1'; installed = '1.0.0.1'; checkedAt = '2026-12-01 10:00'; off = @(); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
         $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
         $installedHere = (Get-Check $r 'serviceStudio').detail
@@ -100,7 +100,7 @@ try {
 
     # 2. --text: one line per check, fix lines indented under them.
     $lines = @((Invoke-Doctor @('--text')).Text -split "\r?\n" | Where-Object { $_.Trim() })
-    Assert (@($lines | Where-Object { $_ -match '^\[' }).Count -eq 8) '--text does not print one line per check'
+    Assert (@($lines | Where-Object { $_ -match '^\[' }).Count -eq 7) '--text does not print one line per check'
     Assert (@($lines | Where-Object { $_ -notmatch '^\[' -and $_ -notmatch '^ {7}\S' }).Count -eq 0) '--text printed a line that is neither a check nor an indented fix'
     Write-Host 'ok   doctor --text lines'
 
@@ -117,24 +117,14 @@ try {
     Assert ($textMissing -match '(?m)^\[fail\] Service Studio not found') 'the failure line is not in --text'
     Write-Host 'ok   missing Service Studio folder fails cleanly'
 
-    # 4. LifeTime: one setting alone is a warning, and the token never appears (stdout or stderr), in either mode.
-    Set-Env @{ OML_LIFETIME_HOST = 'lifetime.example.test' }
-    $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
-    Assert ((Get-Check $r 'lifeTime').status -eq 'warn') 'host without token is not a warning'
+    # 4. LifeTime settings in the environment add no check and print nothing (the feature does not exist).
     $secret = 'doctor-' + [guid]::NewGuid().ToString('N')
-    Set-Env @{ OML_LIFETIME_TOKEN = $secret }
-    $tokenOnly = Invoke-Doctor @()
-    $r = $tokenOnly.Text | ConvertFrom-Json
-    Assert ((Get-Check $r 'lifeTime').status -eq 'warn') 'token without host is not a warning'
+    Set-Env @{ OML_LIFETIME_HOST = 'lifetime.example.test'; OML_LIFETIME_TOKEN = $secret }
     foreach ($mode in @(@(), @('--text'))) {
         $run = Invoke-Doctor $mode
-        Assert (-not $run.Text.Contains($secret) -and -not $run.Error.Contains($secret)) "token leaked in doctor $($mode -join ' ')"
+        Assert (-not $run.Text.Contains($secret) -and -not $run.Error.Contains($secret) -and $run.Text -notmatch '(?i)lifetime') "doctor $($mode -join ' ') names LifeTime or leaks the token"
     }
-    Set-Env @{ OML_LIFETIME_HOST = 'lifetime.example.test'; OML_LIFETIME_TOKEN = $secret }
-    $both = Invoke-Doctor @()
-    Assert ((Get-Check ($both.Text | ConvertFrom-Json) 'lifeTime').status -eq 'ok') 'both settings set is not ok'
-    Assert (-not $both.Text.Contains($secret)) 'token leaked with both settings set'
-    Write-Host 'ok   LifeTime settings warn and never print the token'
+    Write-Host 'ok   doctor has no LifeTime check'
 
     # 5. Service Studio's MCP server not answering: a warning with the optional fix, not a failure.
     $port = (Start-OnFreePorts 'closed Studio MCP port' -Start { } -Ready { $true }).Port

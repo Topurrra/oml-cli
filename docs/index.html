@@ -168,11 +168,6 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
                 <td data-label="oml">36 AI Mentor-like rules, a plain-words review, architecture maps.</td>
               </tr>
               <tr>
-                <th scope="row">Server versions</th>
-                <td data-label="OutSystems MCP">The latest only (Studio 11.55.98+)</td>
-                <td data-label="oml">Pull, compare and check any version, with scores over time.</td>
-              </tr>
-              <tr>
                 <th scope="row">Whole environment</th>
                 <td data-label="OutSystems MCP">One module at a time</td>
                 <td data-label="oml">Every app in one command. Only what changed, next time.</td>
@@ -190,7 +185,7 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
               <tr>
                 <th scope="row">More</th>
                 <td data-label="OutSystems MCP">Any Model API change through C#</td>
-                <td data-label="oml">Reactive migration, LifeTime deploys, project memory, offline docs, test data, mocks, UI skills.</td>
+                <td data-label="oml">Reactive migration, project memory, offline docs, test data, mocks, UI skills.</td>
               </tr>
             </tbody>
           </table>
@@ -338,7 +333,7 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
           </li>
         </ol>
 
-        <p class="note">No <code>.oml</code> file yet? <code>oml pull</code> saves the module open in Service Studio; <code>oml server pull</code> gets the published one. Rather click than type? <code>oml</code> alone opens a menu, <code>oml dashboard</code> a local web page. A slow command? Add <code>--timings</code>.</p>
+        <p class="note">No <code>.oml</code> file yet? <code>oml pull</code> saves the module open in Service Studio; <code>oml studio pull</code> gets any module of the environment. Rather click than type? <code>oml</code> alone opens a menu, <code>oml dashboard</code> a local web page. A slow command? Add <code>--timings</code>.</p>
       </div>
     </section>
 
@@ -368,14 +363,9 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
             <p class="chips"><code>check</code> <code>review</code> <code>architecture</code></p>
           </li>
           <li class="card">
-            <h3>Platform server</h3>
-            <p>Every module and version on the server, Service Studio closed. A daily environment score.</p>
-            <p class="chips"><code>server modules</code> <code>server pull</code> <code>server check</code> <code>review --server</code></p>
-          </li>
-          <li class="card">
-            <h3>Service Studio and LifeTime</h3>
-            <p>Save, 1-Click Publish, Refresh All, tags and deploys. Each one asks first.</p>
-            <p class="chips"><code>pull</code> <code>publish</code> <code>references</code> <code>studio</code> <code>lifetime</code></p>
+            <h3>Service Studio</h3>
+            <p>Save, 1-Click Publish and Refresh All. Each one asks first.</p>
+            <p class="chips"><code>pull</code> <code>publish</code> <code>references</code> <code>studio</code></p>
           </li>
           <li class="card">
             <h3>Migrate to Reactive</h3>
@@ -437,9 +427,7 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
                 <tr><td>Add entities, actions, screens, REST APIs</td><td><code>oml apply M.oml spec.json staged.oml</code></td></tr>
                 <tr><td>Check a module before install</td><td><code>oml check M.oml</code></td></tr>
                 <tr><td>See what changed between two versions</td><td><code>oml review before.oml after.oml</code></td></tr>
-                <tr><td>Compare two published versions on the server</td><td><code>oml review --server &lt;Module&gt; 4 published</code></td></tr>
-                <tr><td>Get a module without opening Service Studio</td><td><code>oml server pull &lt;Module&gt; --out M.oml</code></td></tr>
-                <tr><td>Check the whole environment every evening</td><td><code>oml server check</code></td></tr>
+                <tr><td>Get a module without opening Service Studio</td><td><code>oml studio pull &lt;Module&gt;</code></td></tr>
                 <tr><td>Fix a Service Studio error</td><td><code>oml doc warning &lt;id&gt;</code></td></tr>
                 <tr><td>Move a Traditional Web module to Reactive</td><td><code>oml migrate plan old.oml --name NewModule</code></td></tr>
                 <tr><td>See a screen the way users see it</td><td><code>oml browser page &lt;url&gt;</code></td></tr>
@@ -449,7 +437,6 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
                 <tr><td>Make a screen look better</td><td><code>oml doc better-ui</code></td></tr>
                 <tr><td>Know what to test after a change</td><td><code>oml test scenarios before.oml after.oml</code></td></tr>
                 <tr><td>Publish after review (asks first)</td><td><code>oml publish &lt;Module&gt;</code></td></tr>
-                <tr><td>Deploy with LifeTime (asks first)</td><td><code>oml lifetime tag</code>, <code>oml lifetime deploy</code></td></tr>
                 <tr><td>Run many oml calls in one step</td><td><code>oml code run -f program.py</code></td></tr>
                 <tr><td>Map who calls what across apps</td><td><code>oml map build &lt;project&gt;</code>, then <code>oml map impact &lt;element&gt;</code></td></tr>
                 <tr><td>See every setting, to copy and change</td><td><code>oml config example</code></td></tr>
@@ -521,7 +508,7 @@ oml install staged\Orders.oml modules\Orders.oml</code></pre>
             <p>It asks you before anything that touches a real module or environment.</p>
 
             <h3>Many calls, one program</h3>
-            <p>With <code>oml code</code>, the agent writes one program instead of many tool calls. Reads and staged writes run at once; install, publish, server and LifeTime calls wait for a person. Needs Python 3.9+.</p>
+            <p>With <code>oml code</code>, the agent writes one program instead of many tool calls. Reads and staged writes run at once; install and publish calls wait for a person. Needs Python 3.9+.</p>
           </div>
           <div class="code">
             <div class="code-head"><span>check.py · oml code run --json -f check.py</span><button class="copy" type="button" aria-label="Copy the oml code example">Copy</button></div>
@@ -589,7 +576,7 @@ Stage the result and validate it. Do not install or publish.</code></pre>
               <tbody>
                 <tr><td>Read, write specs, apply, validate, check, review, browser</td><td>Agent</td></tr>
                 <tr><td>Install a staged file</td><td>Agent, after you confirm</td></tr>
-                <tr><td>Publish, Refresh All, server and LifeTime calls</td><td>Agent, after you confirm</td></tr>
+                <tr><td>Publish and Refresh All</td><td>Agent, after you confirm</td></tr>
                 <tr><td>Delete existing elements, change data at risk</td><td>Agent, after you confirm</td></tr>
                 <tr><td>Delete entities or attributes, retype or rename attributes</td><td>You, in Service Studio</td></tr>
                 <tr><td>Final design touches, logic review</td><td>You</td></tr>
@@ -600,7 +587,7 @@ Stage the result and validate it. Do not install or publish.</code></pre>
         <p class="note">Elements made in the same spec stay fully editable. The project profile can skip the question for deletes and data risks (<code>autoApprove.deletes</code>, <code>autoApprove.dataDeletion</code>); entity data is never deleted.</p>
         <details class="all-rules">
           <summary>All 11 production rules</summary>
-          <ol class="rules"><li><span class="badge guidance">Agent guidance</span><div><strong>Everything in the module also exists in production.</strong> Existing entities have data. Existing public elements have consumers in other modules. Treat every change to an existing element as a production change.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Never delete or rebuild entity data.</strong> Do not delete an existing entity (regular or static) or attribute. Do not change an attribute's data type or rename an attribute. Do not delete an entity and create it again, or paste a copied entity (<code>copy</code>): both make a new, empty table. If the user wants one of these, tell them to do it by hand in Service Studio.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Deleting any other existing element needs the user's yes:</strong> actions, screens, blocks, structures and their attributes, static records, parameters, block events, roles, exceptions, site properties, timers, REST methods, processes. <code>oml apply</code> stops with <code>needsApproval</code>. Ask the user. On a clear yes, run the same apply again with <code>--user-approved</code> and a new staged path.</div></li><li><span class="badge">Reported by apply</span><div><strong>Change existing elements in place. Never duplicate them.</strong> You may rename, edit and restructure existing actions, screens, blocks, structures and entities, and change a public element's signature: inputs, outputs, events, public. Never make a copy such as GetOrders2 to avoid a change. <code>oml apply</code> lists each change that breaks the modules using a public element in <code>breaking</code>. Tell the user: those modules must refresh references and fix their callers.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Ask before a change that can lose data</strong> in an existing attribute or entity: a shorter length, fewer decimals, a new mandatory setting, an auto number change, a new identifier or multi-tenant setting. Other settings, such as a longer length, are fine. Before a unique index on an existing entity, ask the user to check for duplicates.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Ask before SQL that changes data:</strong> <code>DELETE</code>, <code>UPDATE</code>, <code>TRUNCATE</code>, <code>DROP</code>, <code>ALTER</code>, <code>MERGE</code>. Read-only SQL and <code>INSERT</code> are fine.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never weaken security.</strong> Do not add the Anonymous role, remove roles from existing screens, or set <code>exposeReadOnly</code> false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns <code>PublicServerAction</code>). Other elements may be public when the design needs it.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Do only what the user asked.</strong> No clean-up, refactoring, renames, or removal of &quot;unused&quot; elements or dependencies unless the user asks.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never open, patch, or rewrite an <code>.oml</code> file</strong> with an editor, patch tool, or script. It is a binary package. Change modules only through <code>oml apply</code>.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never run <code>install</code>, <code>publish</code>, <code>references</code>, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user</strong> for that exact action. The profile's <code>autoApprove.*</code> gives that yes in advance.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Do not invent rules.</strong> If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.</div></li></ol>
+          <ol class="rules"><li><span class="badge guidance">Agent guidance</span><div><strong>Everything in the module also exists in production.</strong> Existing entities have data. Existing public elements have consumers in other modules. Treat every change to an existing element as a production change.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Never delete or rebuild entity data.</strong> Do not delete an existing entity (regular or static) or attribute. Do not change an attribute's data type or rename an attribute. Do not delete an entity and create it again, or paste a copied entity (<code>copy</code>): both make a new, empty table. If the user wants one of these, tell them to do it by hand in Service Studio.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Deleting any other existing element needs the user's yes:</strong> actions, screens, blocks, structures and their attributes, static records, parameters, block events, roles, exceptions, site properties, timers, REST methods, processes. <code>oml apply</code> stops with <code>needsApproval</code>. Ask the user. On a clear yes, run the same apply again with <code>--user-approved</code> and a new staged path.</div></li><li><span class="badge">Reported by apply</span><div><strong>Change existing elements in place. Never duplicate them.</strong> You may rename, edit and restructure existing actions, screens, blocks, structures and entities, and change a public element's signature: inputs, outputs, events, public. Never make a copy such as GetOrders2 to avoid a change. <code>oml apply</code> lists each change that breaks the modules using a public element in <code>breaking</code>. Tell the user: those modules must refresh references and fix their callers.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Ask before a change that can lose data</strong> in an existing attribute or entity: a shorter length, fewer decimals, a new mandatory setting, an auto number change, a new identifier or multi-tenant setting. Other settings, such as a longer length, are fine. Before a unique index on an existing entity, ask the user to check for duplicates.</div></li><li><span class="badge">Enforced by apply</span><div><strong>Ask before SQL that changes data:</strong> <code>DELETE</code>, <code>UPDATE</code>, <code>TRUNCATE</code>, <code>DROP</code>, <code>ALTER</code>, <code>MERGE</code>. Read-only SQL and <code>INSERT</code> are fine.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never weaken security.</strong> Do not add the Anonymous role, remove roles from existing screens, or set <code>exposeReadOnly</code> false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns <code>PublicServerAction</code>). Other elements may be public when the design needs it.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Do only what the user asked.</strong> No clean-up, refactoring, renames, or removal of &quot;unused&quot; elements or dependencies unless the user asks.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never open, patch, or rewrite an <code>.oml</code> file</strong> with an editor, patch tool, or script. It is a binary package. Change modules only through <code>oml apply</code>.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Never run <code>install</code>, <code>publish</code>, or <code>references</code> without a clear yes from the user</strong> for that exact action. The profile's <code>autoApprove.*</code> gives that yes in advance.</div></li><li><span class="badge guidance">Agent guidance</span><div><strong>Do not invent rules.</strong> If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.</div></li></ol>
         </details>
       </div>
     </section>
@@ -615,7 +602,7 @@ Stage the result and validate it. Do not install or publish.</code></pre>
         <div class="see-grid">
           <figure class="shot">
             <img src="dashboard.png" alt="The oml dashboard home page" loading="lazy" decoding="async">
-            <figcaption><code>oml dashboard</code>: setup check, module explorer, architecture pages, server scores, LifeTime, what agents ran, and tools for images and fonts. Local only; it never installs, publishes or deploys.</figcaption>
+            <figcaption><code>oml dashboard</code>: setup check, module explorer, architecture pages, what agents ran, and tools for images and fonts. Local only; it never installs or publishes.</figcaption>
           </figure>
           <div class="card demo">
             <h3>Architecture report</h3>

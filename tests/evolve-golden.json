@@ -21,7 +21,7 @@
         "medianTurns": 2.5
       },
       {
-        "command": "oml lifetime deploy",
+        "command": "oml publish",
         "count": 3,
         "failures": 3,
         "failureRate": 1,
@@ -152,28 +152,28 @@
         ]
       },
       {
-        "command": "oml lifetime deploy",
-        "message": "LifeTime refused token ghp_***yzAB",
+        "command": "oml publish",
+        "message": "Service Studio refused token ghp_***yzAB",
         "count": 3,
         "sessions": 3,
         "evidence": [
           {
             "usage": 9,
             "ts": "2026-10-01T09:20:00Z",
-            "command": "oml lifetime deploy",
-            "error": "LifeTime refused token ghp_***yzAB"
+            "command": "oml publish",
+            "error": "Service Studio refused token ghp_***yzAB"
           },
           {
             "usage": 17,
             "ts": "2026-10-03T10:09:00Z",
-            "command": "oml lifetime deploy",
-            "error": "LifeTime refused token ghp_***yzAB"
+            "command": "oml publish",
+            "error": "Service Studio refused token ghp_***yzAB"
           },
           {
             "usage": 27,
             "ts": "2026-10-05T08:09:00Z",
-            "command": "oml lifetime deploy",
-            "error": "LifeTime refused token ghp_***yzAB"
+            "command": "oml publish",
+            "error": "Service Studio refused token ghp_***yzAB"
           }
         ]
       }

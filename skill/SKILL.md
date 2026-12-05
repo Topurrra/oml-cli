@@ -1,6 +1,6 @@
 ---
 name: outsystems-oml
-description: Use oml for OutSystems 11 modules and .oml files through the installed Service Studio - inspect or change a module (rename, add entities, actions, screens, REST APIs); check performance, security and architecture before install; compare or review two module versions; fix Service Studio errors; migrate Traditional Web to Reactive; publish and deploy with LifeTime. Use the OutSystems MCP for ODC tasks.
+description: Use oml for OutSystems 11 modules and .oml files through the installed Service Studio - inspect or change a module (rename, add entities, actions, screens, REST APIs); check performance, security and architecture before install; compare or review two module versions; fix Service Studio errors; migrate Traditional Web to Reactive; publish through Service Studio. Use the OutSystems MCP for ODC tasks.
 ---
 
 # OutSystems module work
@@ -22,20 +22,19 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 7. **Never weaken security.** Do not add the Anonymous role, remove roles from existing screens, or set `exposeReadOnly` false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns `PublicServerAction`). Other elements may be public when the design needs it.
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
-10. **Never run `install`, `publish`, `references`, or a LifeTime deploy, tag, abort, or continue without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
+10. **Never run `install`, `publish`, or `references` without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
 11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.
 
 Also:
 
 - Change modules only with `oml apply`: to a NEW staged file, or in place (no staged path) when the profile says so.
 - Inspect before you design; reuse existing elements.
-- Confirm with the user before `install`, `publish`, `references`, `lifetime tag|deploy|abort|continue`, and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
+- Confirm with the user before `install`, `publish`, `references` and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
 - Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. Show the candidates and their parameters and ask which to use, even for one match. Use its `Module.Name`; never guess.
 - Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use. Its first call shows an `oml-cli` approval dialog. Do not repeat a blocked publish.
 - A running Service Studio: bring it forward with `oml studio focus`. Never use computer use's `open_application` for it: that opens a second, empty window.
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.
 - Keep credentials out of commands, files, logs and messages.
-- Before a deployment, list the apps and show the user the tags, keys, environments and `isModified`. Never auto-continue an intervention; after a timeout, read the status before you repeat a change.
 - Never claim a command ran or passed unless you saw its output.
 - No comments in `styleSheet`/`javaScript`, only a `/*! */` licence. Long code: `{"file": "x.js"}` (`oml spec file`).
 
@@ -65,7 +64,7 @@ Project profile: a session may start with an "oml project profile" (`.oml/oml-co
    `{ "steps": [ ["inspect","<module.oml>","--own","--only","entities,actions,screens,blocks"], ["describe","<module.oml>","<ElementToChange>","<OtherElement>"] ] }`
    Describe only elements you change or call. Producer files: add `--in <folder|file.oml>`. Another module's element: add a `find` step. New entities, screens or flows without a recipe: add `; oml doc best-practices` to this call.
    `.oml/memory/` exists? Add step `["memory","recall","<task words>","--module","<Module>"]`; at the end, follow its `write` field.
-   User says "that's it for today", "done for today" or "wrap up the day": run `oml memory dream --prepare` and follow its `next`; with `OML_SERVER_HOST` set, also `oml server check`. Recall shows `endOfDay`: tell the user once.
+   User says "that's it for today", "done for today" or "wrap up the day": run `oml memory dream --prepare` and follow its `next`. Recall shows `endOfDay`: tell the user once.
 2. **Write the spec (no doc reads if a recipe fits).** Copy the closest recipe. For a key no recipe shows, run `oml spec <key>` (never read `reference/spec.md` whole). Put ALL requested elements in one spec; generate many similar elements with a small script file (not an inline heredoc: it breaks escaped quotes and `\n`).
 3. **Check, apply and see the result (1 call):**
    `oml spec check <spec.json>; oml apply <source.oml> <spec.json> <new-staged.oml> --describe-created`
@@ -78,7 +77,7 @@ Project profile: a session may start with an "oml project profile" (`.oml/oml-co
 
 Expressions use OutSystems syntax; text literals need escaped quotes (`"\"Text\""`). Parts: `oml apply <source.oml> <part1.json> <part2.json> <new-staged.oml>`.
 
-After the loop: install after a yes (zero validation errors needed; report the backup path and hash), then publish or refresh after a yes, or name the manual Service Studio step. For deployments, confirm the exact change, keep the deployment key and report its final status. Tell the user what to test in the target environment.
+After the loop: install after a yes (zero validation errors needed; report the backup path and hash), then publish or refresh after a yes, or name the manual Service Studio step. Tell the user what to test in the target environment.
 
 ## Find things fast (no Service Studio)
 
@@ -104,8 +103,8 @@ Copy one from `recipes/` and read its header ([README](recipes/README.md)):
 | `oml inspect`, `describe`, `find`, `tree` | Read a module: overview (`--own --only ...`), what an element does, who owns a name, exact paths for `edits`. No name yet: `find --text "<words>"` over one module or `--in <folder>`. |
 | `oml apply`, `spec`, `batch`, `validate`, `install` | Change: staged apply, spec help, many commands at once, check, copy over the target (confirm). |
 | `oml new`, `openapi`, `architecture`, `test bdd` | New module, export OpenAPI, layer report, BDD tests. |
-| `oml studio`, `pull`, `publish`, `references`, `lifetime` | Service Studio and LifeTime. Confirm every change. |
-| `oml check` | AI Mentor-like findings (module, folder, `--team`). |
+| `oml studio`, `pull`, `publish`, `references` | Service Studio. Confirm every change. |
+| `oml check` | AI Mentor-like findings (module, folder). |
 | More | doctor, census, translations, app, extension, templates, font, image, api, widgets. Lead workers: [architect.md](architect.md); `oml agents` |
 
 Output is compact JSON. Exit 0 ok, 1 model or validation failure, 2 usage or setup. `oml --help` lists the commands by area; usage of one command: `oml <command> --help`; every usage line: `oml help --all`. Details: `oml doc commands#<section>` (no section lists them); never read `reference/commands.md` whole.

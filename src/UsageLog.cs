@@ -22,11 +22,9 @@ static class UsageLog
     const int MaxMessage = 200, MaxQuery = 100;
     internal const int KeepText = 64 * 1024;
     static readonly string[] ModuleExtensions = [".oml", ".oap", ".osp", ".xif"];
-    // Commands whose second word is a verb worth telling apart in the summary (`lifetime status` vs `lifetime deploy`).
+    // Commands whose second word is a verb worth telling apart in the summary (`app list` vs `app pack`).
     static readonly Dictionary<string, string[]> Verbs = new()
     {
-        ["lifetime"] = ["environments", "apps", "teams", "team-apps", "download", "tag", "deploy", "status", "abort", "continue"],
-        ["server"] = ["modules", "versions", "pull", "check"],
         ["app"] = ["list", "extract", "pack"], ["extension"] = ["inspect", "new"], ["font"] = ["woff2", "batch"],
         ["image"] = ["batch"], ["spec"] = ["check", "schema"], ["translations"] = ["export"], ["test"] = ["bdd", "data"], ["studio"] = ["open", "start", "setup", "pull"], ["outsystems-docs"] = ["fetch", "update"], ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
         ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["team-rules"] = ["list", "add", "remove"], ["config"] = ["show", "init", "set"],

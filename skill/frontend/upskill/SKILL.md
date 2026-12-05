@@ -47,7 +47,7 @@ Pick the first rung that would have stopped the problem:
 3. **A script.** An `oml batch` steps file, a saved browser script (`oml browser run <script> --save <new.json>`), or an `oml code` program for a chore with fixed inputs.
 4. **A setting or a memory record.** `oml config set <key> <value>` (`oml config example` lists every setting), or `oml memory add "<fact>" --kind trap` for a trap agents keep hitting.
 5. **A team rule.** A company skill (`oml team-rules add <file.md>`) for a procedure the user dictates step by step on different days.
-6. **A scheduled run.** End-of-day `oml server check` or `oml memory dream`, for work that should happen without being asked.
+6. **A scheduled run.** End-of-day `oml memory dream`, for work that should happen without being asked.
 
 A rule already written and still broken moves up a rung. Prefer what the project has over something new, and an unused team rule over a second one for the same job. `oml learn propose` drafts traps and team rules from the same evidence: read its proposals, but never accept, reject or undo one for the user.
 

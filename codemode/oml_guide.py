@@ -17,7 +17,7 @@ _FALLBACK = [
     ("write", "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
               "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "
               "a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>)."),
-    ("gated", "install, publish, references, pull, lifetime, server, review --server."),
+    ("gated", "install, publish, references, pull, apply --user-approved, studio open."),
 ]
 
 _POLICY = {"allow": "runs at once", "ask": "pauses until the user approves", "deny": "denied"}

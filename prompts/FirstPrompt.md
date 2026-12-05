@@ -9,7 +9,7 @@ You are working in an OutSystems 11 project folder made by `oml create`. Read AG
 skill/rules.md for the whole session. Use oml for everything; never open or edit .oml/.oap files directly.
 
 Goal of this session: learn this project and save what you learn. Do not change any module. Never run install, publish,
-references, lifetime or server commands.
+references commands.
 
 modules/ holds the project's modules, grouped into one or more applications (typically one main application plus shared
 components). Do not assume names or counts; find them with the steps below.

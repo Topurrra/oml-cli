@@ -469,16 +469,12 @@ try {
     Set-Location $project
     $r = Studio @('modules') 2
     Assert ($r.setting -eq 'commands.studio' -and $r.error -match 'commands.studio is off') "commands.studio off: $($r | ConvertTo-Json -Compress)"
-    # commands.server is off by default in a project with a profile; its refusal names the oml studio command.
+    # Skipped: oml server and review --server do not exist (see noserver-lib.ps1); they answer as unknown commands and options.
     Set-Content -LiteralPath (Join-Path $project '.oml/oml-config.json') -Value '{"version": 1}'
     $r = (& $Oml server modules --app Orders) | ConvertFrom-Json
-    Assert ($LASTEXITCODE -eq 2 -and $r.setting -eq 'commands.server' -and $r.next -match 'oml studio.*: oml studio modules --app Orders\.') "oml server by default: $($r | ConvertTo-Json -Compress)"
-    $r = (& $Oml server pull Reg --version 3 --out x.oml) | ConvertFrom-Json
-    Assert ($r.next -match ': oml studio pull Reg --version 3 --out x\.oml\.') "oml server pull names oml studio pull: $($r.next)"
-    $r = (& $Oml review --server Reg 1 2) | ConvertFrom-Json
-    Assert ($r.setting -eq 'commands.server' -and $r.next -match 'oml studio pull Reg --version <v1> --out before\.oml') "review --server names oml studio pull: $($r.next)"
+    Assert ($LASTEXITCODE -eq 2 -and $r.error -match "^Unknown command 'server'") "oml server is unknown: $($r | ConvertTo-Json -Compress)"
     Set-Location $Tmp
-    Write-Host 'ok   studio-addin: commands.studio off refuses the oml studio commands; commands.server is off by default and names oml studio'
+    Write-Host 'ok   studio-addin: commands.studio off refuses the oml studio commands; oml server is an unknown command'
 
     # 12. OutSystems applications (src/Data/platform-apps.json): pull --all leaves them out (skipped, with the reason,
     #     exit 0), --app names one and pulls it, marked protected in the manifest and the applications file; pull <Module>

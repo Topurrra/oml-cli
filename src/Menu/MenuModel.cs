@@ -44,15 +44,11 @@ internal static class MenuModel
             new("Review a change", "What changed between two versions of a module: risks and new findings.",
                 [Module("before", "The file before the change"), Module("after", "The file after the change")], a => ["review", a["before"], a["after"]]),
         ]),
-        new("Application", "Many modules at once: architecture, checks, the map, LifeTime", [
+        new("Application", "Many modules at once: architecture, checks, the map", [
             new("Architecture report", "A page of the modules of a folder: who uses whom and the publish order.", [Folder("Folder with the .oml files")], a => ["architecture", "--in", a["folder"]]),
             new("Check a folder", "Rule findings for every module of a folder.", [Folder("Folder with the .oml files")], a => ["check", "--in", a["folder"]]),
             new("Build the application map", "Who calls what across the modules; later answers need no Service Studio.",
                 [Text("project", "Project name"), Folder("Folder with the .oml files")], a => ["map", "build", a["project"], "--in", a["folder"]]),
-            new("LifeTime: environments", "The environments of your LifeTime (needs OML_LIFETIME_HOST and a token).", None, _ => ["lifetime", "environments"]),
-            new("LifeTime: applications", "The applications LifeTime knows.", None, _ => ["lifetime", "apps"]),
-            new("LifeTime: download an application", "Save an application of an environment to a folder.",
-                [Text("app", "Application name"), Text("env", "Environment name"), Folder("Folder to save it in", key: "out")], a => ["lifetime", "download", a["app"], "--env", a["env"], "--out", a["out"]]),
         ]),
         new("Agents", "What AI agents did and learned in this project", [
             new("What agents ran", "Per command: count, failures and median time, from the local usage log.", None, _ => ["learn", "usage"]),
@@ -118,7 +114,6 @@ internal static class MenuModel
     {
         if (a.Length == 0) return "Nothing to run.";
         var refused = a[0] is "install" or "publish" or "references" or "apply" or "tidy" or "batch" or "menu" or "menu-test"
-            || a[0] == "lifetime" && a.Length > 1 && a[1] is "tag" or "deploy" or "abort" or "continue"
             || a[0] == "test" && a.Length > 2 && a[1] == "data" && a[2] is "create" or "update" or "cleanup" or "allow";
         return refused ? $"The menu does not run oml {a[0]} like this: it changes a module, an environment or data. Type it in a shell." : null;
     }

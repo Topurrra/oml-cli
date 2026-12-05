@@ -926,7 +926,7 @@ internal static class TerminalRender
         Check("help groups areas", () =>
         {
             var help = Help(CliUsage.Text, null);
-            return CliUsage.Areas.Length == 12 && help.Contains("Project") && help.Contains("Read a module") && help.Contains("For people") && help.Contains("oml inspect")
+            return CliUsage.Areas.Length == 11 && help.Contains("Project") && help.Contains("Read a module") && help.Contains("For people") && help.Contains("oml inspect")
                 && !help.Contains("Project:");
         });
 

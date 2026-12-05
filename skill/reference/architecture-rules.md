@@ -7,7 +7,7 @@ Layers, allowed references, module kinds and naming. Check a set of modules with
 - End-user: screens and processes for one group of users. It uses Core and Foundation and offers nothing to other modules.
 - Core: business concepts: entities, business rules, business blocks. It knows nothing about screens of end users.
 - Foundation: business-agnostic parts: libraries, themes, UI patterns, connectors to other systems.
-- An application gets the layer of its highest module. The same rules apply between applications. An application is the unit LifeTime deploys.
+- An application gets the layer of its highest module. The same rules apply between applications.
 
 ## Reference rules
 
