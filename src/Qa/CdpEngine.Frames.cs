@@ -235,7 +235,9 @@ sealed partial class CdpEngine
             if (o["x"] is null || o["y"] is null) return Element(o);
             double lx = o["x"]!.GetValue<double>(), ly = o["y"]!.GetValue<double>();
             // Up through every frame to the page. A scroll that the locate started in a frame reaches parents in other processes a
-            // moment later: unless the page is held still, the point is mapped again after a frame until two readings agree.
+            // moment later: unless the page is held still, or every frame shares the page's process (where a scroll reaches the
+            // parents at once), the point is mapped again after a frame until two readings agree.
+            var apart = chain.Any(c => c.Parent.Session is not null) || where.Session is not null;
             async Task<(double X, double Y, JsonNode? Covered)?> Map()
             {
                 var (x, y) = (lx, ly);
@@ -253,7 +255,7 @@ sealed partial class CdpEngine
             try
             {
                 point = await Map();
-                for (var i = 0; i < 4 && !still && point is { } before; i++)
+                for (var i = 0; i < 4 && !still && apart && point is { } before; i++)
                 {
                     await Eval("new Promise(r => requestAnimationFrame(() => setTimeout(() => r(true), 0)))");
                     point = await Map();
