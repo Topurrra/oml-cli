@@ -53,6 +53,7 @@ sealed partial class CdpEngine
     void OnSessionEvent(string session, string method, JsonElement p)
     {
         OnFrameEvent(session, method, p);
+        if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding) { OnRecorded(session, p); return; }
         if (method == "Page.fileChooserOpened")
         {
             if (chooserSession == session && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
@@ -67,6 +68,7 @@ sealed partial class CdpEngine
     void OnFrameEvent(string? session, string method, JsonElement p)
     {
         var s = session ?? "";
+        if (method is "Runtime.executionContextCreated" or "Runtime.executionContextDestroyed" or "Runtime.executionContextsCleared" or "Target.attachedToTarget" or "Target.detachedFromTarget") framesChanged = true;
         switch (method)
         {
             case "Runtime.executionContextCreated":
@@ -114,6 +116,7 @@ sealed partial class CdpEngine
         {
             foreach (var m in new[] { "Runtime.enable", "Page.enable", "Network.enable" }) await Cdp.SendTo(session, m, null, 5_000, quiet: true);
             await Cdp.SendTo(session, "Page.addScriptToEvaluateOnNewDocument", new { source = QaE2e.ClosedShadowHook }, 5_000, quiet: true);
+            if (recording) await InstallRecorder(session, !waiting);
             await Cdp.SendTo(session, "Target.setAutoAttach", AutoAttach(), 5_000, quiet: true);
         }
         catch (CdpException) { }   // the frame went away meanwhile
@@ -162,7 +165,10 @@ sealed partial class CdpEngine
 
     // The frame that the element window.__omlqaFrames[fi] of `parent` holds: null when it has no document oml can reach yet (it is
     // loading, changing, or its process is still starting).
-    async Task<Where?> FrameWhere(Where parent, int fi)
+    async Task<Where?> FrameWhere(Where parent, int fi) => (await FrameOf(parent, fi))?.Where;
+
+    // The same, with the frame's key in `contexts` (its session, "" for the page's own, and its frame id).
+    async Task<(Where Where, (string Session, string Frame) Key)?> FrameOf(Where parent, int fi)
     {
         var r = await Cdp.SendTo(parent.Session, "Runtime.evaluate", Evaluate(parent, $"(window.__omlqaFrames || [])[{fi}]", byValue: false));
         if (!r.GetProperty("result").TryGetProperty("objectId", out var oid)) return null;
@@ -175,8 +181,8 @@ sealed partial class CdpEngine
         }
         finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { } }
         if (frame is null) return null;
-        if (frameSessions.TryGetValue(frame, out var session)) return new Where(session, null);
-        return contexts.TryGetValue((parent.Session ?? "", frame), out var c) ? new Where(parent.Session, c.Id) : null;
+        if (frameSessions.TryGetValue(frame, out var session)) return (new Where(session, null), (session, frame));
+        return contexts.TryGetValue((parent.Session ?? "", frame), out var c) ? (new Where(parent.Session, c.Id), (parent.Session ?? "", frame)) : null;
     }
 
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);

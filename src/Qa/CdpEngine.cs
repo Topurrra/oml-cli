@@ -15,6 +15,7 @@ sealed partial class CdpEngine : IQaEngine
 
     readonly Process? process;     // null when attached to the user's own browser (--attach)
     readonly string? profile;
+    IntPtr desktop;                // the browser's own desktop (tests only, see Start)
     public Cdp Cdp { get; }
     // "127.0.0.1:<port>" when attached to the user's own Chrome: oml drives one new tab there and closes only that tab.
     public string? Attached { get; }
@@ -43,11 +44,26 @@ sealed partial class CdpEngine : IQaEngine
         foreach (var a in args) info.ArgumentList.Add(a);
         if (!headed) info.ArgumentList.Add("--headless=new");
         info.ArgumentList.Add("about:blank");
-        var process = Process.Start(info) ?? throw new QaUsage("Could not start " + exe);
-        process.ErrorDataReceived += (_, _) => { };
-        process.OutputDataReceived += (_, _) => { };
-        process.BeginErrorReadLine();
-        process.BeginOutputReadLine();
+        // Tests only (never documented): OML_TEST_HIDDEN_DESKTOP=1 opens a headed window on a desktop of its own, where nobody sees it.
+        // It can only hide a window: where Windows gives no such desktop the start stops.
+        var hidden = IntPtr.Zero;
+        Process process;
+        if (headed && Environment.GetEnvironmentVariable("OML_TEST_HIDDEN_DESKTOP") == "1")
+        {
+            hidden = Win32.CreateHiddenDesktop(out var desktopName);
+            if (hidden == IntPtr.Zero) throw new QaUsage("OML_TEST_HIDDEN_DESKTOP is set and Windows gave no desktop of its own: the window was not opened.");
+            var pid = Win32.StartOnDesktop(exe, info.ArgumentList, desktopName);
+            if (pid == 0) { Win32.DestroyDesktop(hidden); throw new QaUsage("Could not start " + exe + " on the hidden desktop."); }
+            process = Process.GetProcessById(pid);
+        }
+        else
+        {
+            process = Process.Start(info) ?? throw new QaUsage("Could not start " + exe);
+            process.ErrorDataReceived += (_, _) => { };
+            process.OutputDataReceived += (_, _) => { };
+            process.BeginErrorReadLine();
+            process.BeginOutputReadLine();
+        }
         try
         {
             var port = await DevToolsPort(profile, process);
@@ -56,11 +72,12 @@ sealed partial class CdpEngine : IQaEngine
             var page = targets.EnumerateArray().FirstOrDefault(t => t.GetProperty("type").GetString() == "page");
             if (page.ValueKind != JsonValueKind.Object) throw new QaUsage("The browser started but has no page to drive.");
             var cdp = await Cdp.Connect(new Uri(page.GetProperty("webSocketDebuggerUrl").GetString()!), 10_000);
-            return await Ready(new CdpEngine(process, profile, cdp, headed), width, height);
+            return await Ready(new CdpEngine(process, profile, cdp, headed) { desktop = hidden }, width, height);
         }
         catch
         {
             Kill(process, profile);
+            Win32.DestroyDesktop(hidden);
             throw;
         }
     }
@@ -175,8 +192,7 @@ sealed partial class CdpEngine : IQaEngine
         Network.OnEvent(method, p);
         OnFrameEvent(null, method, p);
         if (method == "Page.fileChooserOpened" && chooserSession is null && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
-        if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding)
-            recorded.Add(p.GetProperty("payload").GetString()!);
+        if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding) OnRecorded(null, p);
         lock (gate)
         {
             if (method == "Runtime.exceptionThrown")
@@ -486,34 +502,6 @@ sealed partial class CdpEngine : IQaEngine
 
     public Task<QaNetwork.CallResult> ReadCall(QaNetwork.Request request) => QaNetwork.Read(Cdp, request);
 
-    // Recording: a pointerdown listener in every document (also after navigations) asks the page helper what was
-    // clicked, before the click acts, and sends it to oml through a DevTools binding.
-    const string RecordBinding = "__omlqaRecord";
-    readonly System.Collections.Concurrent.BlockingCollection<string> recorded = [];
-    bool recording;
-
-    public async Task<JsonElement?> NextClick(CancellationToken cancel)
-    {
-        if (!recording)
-        {
-            var listener = $$"""
-                (() => {
-                  const h = window.__omlqa || (window.__omlqa = {{QaScript.Helper}});
-                  if (window.__omlqaRecording) return;
-                  window.__omlqaRecording = true;
-                  document.addEventListener('pointerdown', ev => { const s = h.recordAt(ev.target); if (s) window.{{RecordBinding}}(JSON.stringify(s)); }, true);
-                })()
-                """;
-            await Cdp.Send("Runtime.addBinding", new { name = RecordBinding });
-            await Cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = listener });
-            await Eval(listener);
-            recording = true;
-        }
-        while (!cancel.IsCancellationRequested && Alive)
-            if (recorded.TryTake(out var payload, 150)) return JsonDocument.Parse(payload).RootElement.Clone();
-        return null;
-    }
-
     static readonly Dictionary<string, (string Code, int Vk)> Keys = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Enter"] = ("Enter", 13), ["Tab"] = ("Tab", 9), ["Escape"] = ("Escape", 27), ["Backspace"] = ("Backspace", 8),
@@ -636,6 +624,7 @@ sealed partial class CdpEngine : IQaEngine
         try { Cdp.Send("Browser.close", null, 2_000).Wait(2_500); } catch (AggregateException) { }
         Cdp.Dispose();
         Kill(process, profile!);
+        Win32.DestroyDesktop(desktop);
     }
 
     static void Kill(Process process, string profile)

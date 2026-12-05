@@ -29,8 +29,10 @@ static class QaRecorder
         var baseUrl = new Uri($"{start.Scheme}://{start.Authority}/{module}/");
         var screen = Screen(start);
         var steps = new JsonArray { new JsonObject { ["open"] = Relative(baseUrl, start), ["expect"] = new JsonObject { ["screen"] = screen } } };
-        var values = Inputs((await browser.Helper("summary")).GetProperty("inputs"));
+        var values = await Look(browser);
         var notes = new List<string>();
+        // The locator of a field inside an iframe by its key (its frame path and place), from the click that went into it.
+        var locators = new Dictionary<string, string>();
         // Fields the person clicked into. Only their changes are recorded: a screen that loads its record late also
         // changes fields, and those are not the person's input.
         var touched = new HashSet<string>();
@@ -43,14 +45,21 @@ static class QaRecorder
             {
                 // Ctrl+C with the window still open: keep what was typed after the last click.
                 if (browser.Alive && stop.IsCancellationRequested)
-                    try { AddChanges(steps, values, Inputs((await browser.Helper("summary")).GetProperty("inputs")), touched, notes); }
+                    try { AddChanges(steps, values, await Look(browser), touched, notes, locators); }
                     catch (Exception e) when (e is QaFailure or CdpException) { }
                 break;
             }
-            AddChanges(steps, values, Inputs(c.GetProperty("inputs")), touched, notes);
+            AddChanges(steps, values, Inputs(c.GetProperty("inputs")), touched, notes, locators);
             values = Inputs(c.GetProperty("inputs"));
-            var target = c.GetProperty("target").GetString()!;
-            if (c.GetProperty("field").GetBoolean()) { touched.Add(target); continue; } // a click into a field only focuses it; its text comes as a fill
+            if (c.TryGetProperty("unnamed", out var unnamed))
+            {
+                notes.Add($"A click inside an iframe was not recorded ({unnamed.GetString()}). Add it by hand with a frame locator, such as frame:#pay >> role:button[name=\"Pay\"].");
+                continue;
+            }
+            var key = c.GetProperty("target").GetString()!;
+            // A click inside an iframe comes with the whole locator (frame path included); a page's own target is the widget Name.
+            var target = c.TryGetProperty("locator", out var loc) && loc.GetString() is { } named ? named : key;
+            if (c.GetProperty("field").GetBoolean()) { touched.Add(key); locators[key] = target; continue; } // a click into a field only focuses it; its text comes as a fill
             var step = new JsonObject { ["click"] = target };
             if (target.Contains("delete", StringComparison.OrdinalIgnoreCase) || target.Contains("remove", StringComparison.OrdinalIgnoreCase)
                 || (c.TryGetProperty("text", out var t) && t.GetString() is { } text && (text.Contains("delete", StringComparison.OrdinalIgnoreCase) || text.Contains("remove", StringComparison.OrdinalIgnoreCase))))
@@ -69,7 +78,7 @@ static class QaRecorder
                 var feedback = (await browser.Helper("feedback")).EnumerateArray().FirstOrDefault();
                 if (feedback.ValueKind == JsonValueKind.Object) expect["feedback"] = feedback.GetProperty("type").GetString();
                 if (expect.Count > 0) step["expect"] = expect;
-                values = Inputs((await browser.Helper("summary")).GetProperty("inputs"));
+                values = await Look(browser);
             }
             catch (Exception e) when (e is QaFailure or CdpException) { } // the window closed, or the screen did not settle: keep the click
         }
@@ -102,15 +111,26 @@ static class QaRecorder
 
     // Fields the person clicked into whose value changed between two looks at the screen: one fill step (texts) and
     // one select step (dropdowns). Other changed fields go to the notes (typed after Tab, or set by the screen).
-    static void AddChanges(JsonArray steps, Dictionary<string, Field> before, Dictionary<string, Field> after, HashSet<string> touched, List<string> notes)
+    // The fields of the page and of every iframe in it as they are now.
+    static async Task<Dictionary<string, Field>> Look(IQaEngine browser)
+    {
+        var map = Inputs((await browser.Helper("summary")).GetProperty("inputs"));
+        var frames = await browser.FrameInputs();
+        if (frames.Count > 0) foreach (var (k, v) in Inputs(JsonDocument.Parse(frames.ToJsonString()).RootElement)) map[k] = v;
+        return map;
+    }
+
+    static void AddChanges(JsonArray steps, Dictionary<string, Field> before, Dictionary<string, Field> after, HashSet<string> touched, List<string> notes, Dictionary<string, string> locators)
     {
         var fill = new JsonObject();
         var select = new JsonObject();
-        foreach (var (target, field) in after)
+        foreach (var (key, field) in after)
         {
-            if (before.TryGetValue(target, out var old) && old.Value == field.Value) continue;
-            if (!before.ContainsKey(target) && field.Value.Length == 0) continue;
-            if (!touched.Remove(target))
+            if (before.TryGetValue(key, out var old) && old.Value == field.Value) continue;
+            if (!before.ContainsKey(key) && field.Value.Length == 0) continue;
+            // A field inside an iframe is named by the locator of the click that went into it.
+            var target = locators.GetValueOrDefault(key, key);
+            if (!touched.Remove(key))
             {
                 var note = $"{target} changed without a click into it and was not recorded (the screen set it, or it was reached with Tab). Add it by hand if you typed it.";
                 if (!notes.Contains(note)) notes.Add(note);

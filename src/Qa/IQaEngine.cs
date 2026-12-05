@@ -46,4 +46,6 @@ interface IQaEngine : IDisposable
     // For `browser record`: the next click a person makes in the window, as the page helper's recordAt answers it (target,
     // text, tag, field, and the inputs as they were just before the click). Null when the window was closed.
     Task<JsonElement?> NextClick(CancellationToken cancel);
+    // For `browser record`: the fields inside iframes ({ target: "<frame path>|<place>", type, value }), none where the engine does not read them.
+    Task<System.Text.Json.Nodes.JsonArray> FrameInputs() => Task.FromResult(new System.Text.Json.Nodes.JsonArray());
 }

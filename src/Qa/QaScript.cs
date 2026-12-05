@@ -237,6 +237,21 @@ static class QaScript
               if (!e || !target(e)) return null;
               return { target: target(e), text: txt(e) || undefined, tag: e.tagName === 'A' ? 'a' : e.matches(FIELDS) ? 'field' : 'button', field: e.matches(FIELDS), inputs: this.summary().inputs };
             },
+            // Recording inside an iframe: what was pressed, as the clickable or field it is (window.__omlqaClicked, for oml to name it
+            // in this frame), and, for a field, its place `i` among the shown fields of the document (frameInputs).
+            recordFrame(el) {
+              const e = el && el.closest && el.closest(CLICKABLE + ',' + FIELDS);
+              if (!e) return null;
+              window.__omlqaClicked = e;
+              const field = e.matches(FIELDS);
+              return { text: txt(e) || undefined, tag: e.tagName === 'A' ? 'a' : field ? 'field' : 'button', field, i: field ? [...document.querySelectorAll(FIELDS)].filter(vis).indexOf(e) : undefined };
+            },
+            frameInputs() {
+              return [...document.querySelectorAll(FIELDS)].filter(vis).map((e, i) => ({
+                i, type: e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' : e.type || 'text',
+                value: e.type === 'password' ? (e.value ? '***' : '') : (e.tagName === 'SELECT' ? (e.selectedOptions[0] || {}).text : e.value) || undefined,
+              }));
+            },
             boxes() {
               const items = [...document.querySelectorAll(CLICKABLE + ',' + FIELDS)].filter(vis)
                 .filter((e, _, all) => !all.some(o => o !== e && o.contains(e) && o.matches('a,button')))
