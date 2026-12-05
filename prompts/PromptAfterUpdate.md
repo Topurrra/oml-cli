@@ -106,10 +106,9 @@ oml was updated. Do not change any module in this session.
   When bare `oml studio` says it is not ready, ask the user to run `oml studio start`; never start or close Service
   Studio yourself.
 - Note: oml 2.2.2: OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI,
-  Charts, Templates, ...) are read only. apply and tidy in place, install, publish, references, lifetime tag and deploy
+  Charts, Templates, ...) are read only. apply and tidy in place, install, publish and references
   refuse their modules (exit 2). Read them freely; put a copy of what you need in the user's own application or a new
   one. Independent Modules is the user's.
-- Note: oml 2.2.2: a command the project turned off (`commands.*`, now also `commands.server` for `oml server` and
-  `review --server`, off by default) is refused however it is called, `--no-profile` too. Tell the user the step to do in Service Studio,
-  LifeTime or the environment. Never turn a `commands.*` setting on or edit `.oml/oml-config.json` yourself: only the
+- Note: oml 2.2.2: a command the project turned off (`commands.*`) is refused however it is called, `--no-profile` too.
+  Tell the user the step to do in Service Studio or the environment. Never turn a `commands.*` setting on or edit `.oml/oml-config.json` yourself: only the
   user does that.

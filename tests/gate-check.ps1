@@ -1,11 +1,10 @@
 # The commands.* switches of the project configuration cannot be got around: with each one off in a temp project, its
 # command is refused (exit 2, {error, setting, next}) through the CLI, the CLI with --no-profile, oml batch, oml mcp (read,
-# write and gated tools), oml code (the gated call comes back denied, not paused) and the dashboard (its server, pull and
+# write and gated tools), oml code (the gated call comes back denied, not paused) and the dashboard (its pull and
 # config endpoints); an agent-style `oml config set commands.<x> on` (or a preset that turns one on) is refused, also with
 # OML_ASK=1, with a made-up --from-dashboard proof and from the Settings page of a dashboard an agent started; a profile
-# that cannot be read refuses the gated commands; with commands.server on, `oml server modules` gets to its usual "no
-# server" outcome. A person's own terminal and a dashboard a person started are not driven here (no terminal). No
-# server, LifeTime or Service Studio is reached: the hosts are empty or a closed port. Throws on the first failure.
+# that cannot be read refuses the gated commands. A person's own terminal and a dashboard a person started are not driven here (no terminal). No
+# Service Studio is reached: the hosts are empty or a closed port. Throws on the first failure.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -24,7 +23,7 @@ try {
   New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml') | Out-Null
   Set-Content (Join-Path $Tmp '.oml\codemode.json') '{}' -Encoding utf8NoBOM
   $config = Join-Path $Tmp '.oml\oml-config.json'
-  $keys = 'install', 'publish', 'references', 'pull', 'lifetime', 'studio', 'migrate', 'server', 'agents', 'upskill'
+  $keys = 'install', 'publish', 'references', 'pull', 'studio', 'migrate', 'agents', 'upskill'
   # Every commands.* off, written as a person would (the file itself), so no `config set` is needed to turn one on again.
   function Set-Commands([bool]$on, [string[]]$only = $keys) {
     $c = [ordered]@{}; foreach ($k in $keys) { $c[$k] = if ($only -contains $k) { $on } else { -not $on } }
@@ -38,10 +37,8 @@ try {
   $cases = @(
     @{ a = @('install', 'S.oml', 'M.oml'); s = 'commands.install' }, @{ a = @('publish', 'M.oml'); s = 'commands.publish' },
     @{ a = @('references', 'M'); s = 'commands.references' }, @{ a = @('pull', 'M', '--out', 'P.oml'); s = 'commands.pull' },
-    @{ a = @('lifetime', 'environments'); s = 'commands.lifetime' }, @{ a = @('lt', 'apps'); s = 'commands.lifetime' },
-    @{ a = @('check', '--team', 'T'); s = 'commands.lifetime' }, @{ a = @('architecture', '--team', 'T'); s = 'commands.lifetime' },
-    @{ a = @('studio', 'tabs'); s = 'commands.studio' }, @{ a = @('migrate', 'plan', 'M.oml'); s = 'commands.migrate' },
-    @{ a = @('server', 'modules'); s = 'commands.server' }, @{ a = @('review', '--server', 'M', '1', '2'); s = 'commands.server' })
+    @{ a = @('studio', 'tabs'); s = 'commands.studio' }, @{ a = @('migrate', 'plan', 'M.oml'); s = 'commands.migrate' })
+  # Skipped (oml server, oml lifetime, review --server and check/architecture --team do not exist; see noserver-lib.ps1): lifetime environments, lt apps, check --team T, architecture --team T, server modules, review --server M 1 2.
   function Run([string[]]$a) {
     $all = & $Oml @a 2>&1; $exit = $LASTEXITCODE
     $o = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Out-String)
@@ -170,8 +167,7 @@ try {
 
   # 1c. --help or -h anywhere only prints the usage, for every command (CommandTable.OnlyHelp): the gate lets it by, and
   # nothing runs, also where -h stands as an option's value (review --server --keep -h, check --team T -h).
-  foreach ($a in @(@('install', '--help'), @('pull', 'M', '-h'), @('lifetime', 'environments', '--help'), @('migrate', '-h'),
-      @('review', '--server', 'M', '3', '4', '--keep', '-h'), @('review', '--server', '-h', '1', '2'), @('check', '--team', 'T', '-h'), @('server', 'pull', 'M', '--help'))) {
+  foreach ($a in @(@('install', '--help'), @('pull', 'M', '-h'), @('migrate', '-h'))) {
     $r = Run $a
     Require ($r.Exit -eq 0 -and $r.Json.setting -eq $null -and $r.Text -notmatch 'is off for this project' -and $r.Text -match "oml $($a[0])") "oml $($a -join ' ') only prints the usage: exit $($r.Exit) $($r.Text)"
   }
@@ -260,8 +256,7 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml\code') | Out-Null
     Set-Content (Join-Path $Tmp '.oml\code\gate.py') -Encoding utf8NoBOM -Value @'
 out = {}
-for name, args in [("publish", ["publish", "M.oml"]), ("lifetime", ["lifetime", "environments"]), ("server", ["server", "modules"]),
-                   ("review", ["review", "--server", "M", "1", "2"]), ("team", ["check", "--team", "T"]), ("lt", ["lt", "apps"])]:
+for name, args in [("publish", ["publish", "M.oml"]),]:
     r = call("oml.gated", {"args": args}, on_error="return")
     out[name] = str(r)
 s = call("oml.read", {"args": ["studio", "tabs"]}, on_error="return")
@@ -280,7 +275,7 @@ return out
     Push-Location $Tmp; try { & $Oml code daemon stop --json 2>&1 | Out-Null } finally { Pop-Location }
     $r = $out.Result | ConvertFrom-Json -Depth 30
     Require ($p.ExitCode -eq 0 -and $r.status -eq 'completed' -and -not $r.pending) "oml code: exit $($p.ExitCode) $($out.Result) $($err.Result)"
-    foreach ($n in 'publish', 'lifetime', 'server', 'review', 'team', 'lt') { Require ($r.result.$n -match 'denied') "oml code $n was not denied: $($r.result.$n)" }
+    foreach ($n in 'publish') { Require ($r.result.$n -match 'denied') "oml code $n was not denied: $($r.result.$n)" }
     Require ($r.result.studio.exit -eq 2 -and (Refused $r.result.studio.output 'commands.studio')) "oml code studio: $($r.result.studio | ConvertTo-Json -Depth 6 -Compress)"
     $policy = (Get-Content (Join-Path $Tmp '.oml\codemode\config.json') -Raw | ConvertFrom-Json).policy
     Require (@($policy.deny | Where-Object { $_.tool -eq 'oml.gated' -and $_.args.'args.0' -eq 'install' }).Count -eq 1) "no deny rule for install: $($policy | ConvertTo-Json -Depth 6 -Compress)"
@@ -293,9 +288,9 @@ return out
   $r = Run @('config', 'set', 'commands.publish', 'on')
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user' -and $r.Json.error -match 'commands\.publish') "agent set commands.publish on: $($r.Text)"
   $env:OML_ASK = '1'
-  $r = Run @('config', 'set', 'commands.server', 'on')
+  $r = Run @('config', 'set', 'commands.pull', 'on')
   $env:OML_ASK = $null
-  Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "OML_ASK=1 set commands.server on: $($r.Text)"
+  Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "OML_ASK=1 set commands.pull on: $($r.Text)"
   $r = Run @('config', 'preset', 'careful')
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "agent preset careful over turned-off commands: $($r.Text)"
   $r = Run @('config', 'set', 'commands.publish', 'on', '--from-dashboard', '00112233445566778899AABBCCDDEEFF')
@@ -332,8 +327,6 @@ return out
     if ($null -eq $Body) { return Invoke-RestMethod "$base/api/$Path" -Headers $headers }
     Invoke-RestMethod "$base/api/$Path" -Method Post -Headers $headers -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Depth 6 -Compress)
   }
-  $r = Api 'server/modules'
-  Require ($r.code -eq 2 -and (Refused $r.output 'commands.server')) "dashboard server/modules: $($r | ConvertTo-Json -Depth 6 -Compress)"
   $r = Api 'pull' @{ module = 'M' }
   Require ($r.code -eq 2 -and (Refused $r.output 'commands.pull')) "dashboard pull (the gate inside Core): $($r | ConvertTo-Json -Depth 6 -Compress)"
   $before = Get-Content $config -Raw
@@ -350,15 +343,12 @@ return out
   $dash = $null
   Write-Host 'ok   gate: the dashboard refuses server and pull (gates inside oml server and Core); one an agent started cannot turn a command on'
 
-  # 7. commands.server on: oml server goes on to its usual "no server" answer (no host set, no user variables).
-  Set-Commands $true
-  $r = Run @('server', 'modules')
-  Require ($r.Exit -ne 0 -and $r.Json.error -and $r.Json.setting -ne 'commands.server' -and $r.Json.error -notmatch 'commands\.server') "server modules with commands.server on: $($r.Text)"
-  Write-Host 'ok   gate: commands.server on lets oml server run (no host: its own message)'
+  # 7. (was: commands.server on lets oml server run.)
+  # Skipped: oml server does not exist.
 
   # 8. A profile that cannot be read never lets a gated command run: breaking the file is no way past a gate.
   Set-Content $config '{ broken' -Encoding utf8NoBOM
-  foreach ($a in @(@('publish', 'M.oml'), @('server', 'modules', '--no-profile'))) {
+  foreach ($a in @(@('publish', 'M.oml'), @('pull', 'M', '--no-profile', '--out', 'P.oml'))) {
     $r = Run $a
     Require ($r.Exit -eq 2 -and $r.Json.error -match 'cannot be read' -and $r.Json.setting -match '^commands\.') "oml $($a -join ' ') with a broken profile: $($r.Text)"
   }

@@ -136,8 +136,10 @@ $r = Receive
 Require ($r.id -eq 32 -and $r.result.isError -eq $true) "args as a string: $($r | ConvertTo-Json -Depth 10 -Compress)"
 $r = Ask 33 'read' @('memory', 'add', 'a fact')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "memory add through read: $($r.result.content[0].text)"
-$r = Ask 34 'read' @('review', '--server', 'M', '1', '2')
-Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated') "review --server through read: $($r.result.content[0].text)"
+foreach ($pair in @(@(9034, 'read', 'lifetime', 'apps'), @(9035, 'gated', 'lifetime', 'apps'), @(9036, 'gated', 'server', 'modules'))) {
+  $r = Ask $pair[0] $pair[1] @($pair[2], $pair[3])
+  Require ($r.result.isError -eq $true -and (Body $r).output.error -match 'not a command of oml mcp') "$($pair[2]) through $($pair[1]) is not a command: $($r.result.content[0].text)"
+}
 Send @{ jsonrpc = '2.0'; id = 35; method = 'tools/call'; params = @{ name = 'admin'; arguments = @{ args = @('inspect') } } }
 $r = Receive
 Require ($r.id -eq 35 -and $r.error.code -eq -32602) "unknown tool: $($r | ConvertTo-Json -Depth 10 -Compress)"
@@ -155,7 +157,7 @@ foreach ($tool in 'read', 'write', 'gated') {
     Require ($r.result.isError -eq $true -and "$($r.result.content[0].text)" -match "person's own act: no tool of oml mcp runs it") "studio permit $($line[2]) through $tool must be refused: $($r.result.content[0].text)"
   }
 }
-Write-Host 'ok   mcp: refused: install and review --server through read (gated), apply --user-approved through write (gated), memory add and studio pull (write), unknown command, bad args, unknown tool'
+Write-Host 'ok   mcp: refused: install through read (gated), apply --user-approved through write (gated), memory add and studio pull (write), unknown command, bad args, unknown tool'
 
 # 5b. Whatever writes a file never runs through read (CommandTable.WritesFile): every file option of a read command, check
 # and architecture --json <file>, architecture itself (architecture.html), app extract and pack. Refused before anything
@@ -191,11 +193,11 @@ $r = Ask ($id++) 'read' @('batch', 'smuggle-default.json')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "batch with openapi through read: $($r.result.content[0].text)"
 # A line that only prints usage writes nothing: read runs it (--help or -h anywhere: the launcher prints the usage of
 # every command before anything runs, CommandTable.OnlyHelp), and the tool of the command still does. That holds for the
-# launcher's own commands too (memory add, review --server, check --team): nothing is added, signed in to or downloaded.
+# launcher's own commands too (memory add): nothing is added.
 foreach ($h in @(@('architecture', '--help'), @('architecture', '--in', 'M.oml', '-h'), @('app', 'extract', '--help'), @('app', 'pack', '-h'),
     @('check', '--init-rules', '--help'), @('openapi', 'M.oml', '--help'), @('test', 'bdd', '--help'), @('test', 'scenarios', 'M.oml', 'Staged.oml', '--help'),
     @('test', 'data', 'module', '--help'), @('describe', 'M.oml', 'Widget', '--code', '--out', 'h.py', '--help'), @('migrate', '--help'),
-    @('memory', 'add', 'a fact', '--help'), @('review', '--server', 'M', '1', '2', '--help'), @('check', '--team', 'T', '--help'), @('map', 'impact', 'X', '--html', 'i.html', '-h'))) {
+    @('memory', 'add', 'a fact', '--help'), @('map', 'impact', 'X', '--html', 'i.html', '-h'))) {
   $r = Ask ($id++) 'read' $h
   Require ($r.result.isError -eq $false -and (Body $r).exit -eq 0 -and "$((Body $r).output)" -match 'oml ') "read must print the help of $($h -join ' '): $($r.result.content[0].text)"
 }

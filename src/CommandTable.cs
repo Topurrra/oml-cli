@@ -19,8 +19,9 @@ internal static class CommandTable
     [
         new("hooks", (_, f) => AgentHooks.Run(Rest(f)), NoTimings: true),
         new("agents", (_, f) => AgentFiles.Run(Rest(f)), NoTimings: true),
-        new("lifetime", (_, f) => LifeTime.Run(Rest(f), Program.RunCore), NoTimings: true, Mcp: "gated"),
-        new("server", (_, f) => ServerApi.Run(Rest(f)), NoTimings: true, Mcp: "gated"),
+        // The platform server and LifeTime commands are off (Features.PlatformServer): never taken here, so Core answers as for any unknown command.
+        new("lifetime", (_, f) => LifeTime.Run(Rest(f), Program.RunCore), _ => Features.PlatformServer, NoTimings: true, Hidden: true),
+        new("server", (_, f) => ServerApi.Run(Rest(f)), _ => Features.PlatformServer, NoTimings: true, Hidden: true),
         new("font", (_, f) => FontAssets.Run(Rest(f)), NoTimings: true),
         new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
@@ -49,10 +50,9 @@ internal static class CommandTable
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
         new("explorer-menu", (_, f) => Setup.Run(Rest(f)), _ => OperatingSystem.IsWindows(), NoTimings: true, Hidden: true),   // menu explorer
-        new("architecture", TeamRun, f => f.Contains("--team"), Mcp: "read", Warm: true),
-        new("check", TeamRun, f => f.Contains("--team"), Mcp: "read", Warm: true),
-        // oml review --server: pulls two versions from the platform server (a login), then Core reviews them.
-        new("review", (_, f) => ServerApi.Review(Rest(f)), f => f.Contains("--server"), Mcp: "read", Warm: true),
+        new("architecture", TeamRun, f => Features.PlatformServer && f.Contains("--team"), Mcp: "read", Warm: true),
+        new("check", TeamRun, f => Features.PlatformServer && f.Contains("--team"), Mcp: "read", Warm: true),
+        new("review", (_, f) => ServerApi.Review(Rest(f)), f => Features.PlatformServer && f.Contains("--server"), Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part inside Service
         // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service
         // Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close) talk to that server (Core).
@@ -104,8 +104,6 @@ internal static class CommandTable
             "spec" => f[1] == "check",                        // the other forms need no Service Studio
             "test" => f[1] is "bdd" or "scenarios",           // test data calls a server
             "query" => !f.Contains("--live"),                 // --live asks Service Studio
-            "check" or "architecture" => !f.Contains("--team"),   // --team downloads from LifeTime
-            "review" => !f.Contains("--server"),              // --server signs in to the platform server
             "batch" => !f.Skip(1).Contains("-"),              // steps from stdin
             _ => true,
         };
@@ -134,7 +132,7 @@ internal static class CommandTable
     }
 
     // The tools of `oml mcp` that may run this command line (normalized, command first); empty when no tool does. The
-    // table's Mcp field, except where a subcommand or option writes, or reaches a server or LifeTime. `batch` is read
+    // table's Mcp field, except where a subcommand or option writes, or reaches Service Studio. `batch` is read
     // or write by its steps; McpServer checks them with this same function. A line that only prints usage
     // (OnlyPrintsHelp) writes nothing: read runs it too, next to the tool that runs the command.
     public static string[] McpTools(string[] a)
@@ -150,8 +148,6 @@ internal static class CommandTable
     static string[] McpToolsOfLine(string[] a)
     {
         var (cmd, sub) = (a.FirstOrDefault() ?? "", a.Length > 1 ? a[1] : "");
-        if (cmd == "review" && a.Contains("--server")) return ["gated"];   // signs in to the platform server
-        if (cmd is "check" or "architecture" && a.Contains("--team")) return ["gated"];   // downloads from LifeTime
         if (cmd == "afk") return sub is "show" or "list" ? ["read"] : ["write"];   // plan, idea, note, verify and report write under .afk
         if (cmd == "memory" && sub is "add" or "retract" or "dream" or "init") return ["write"];
         if (cmd == "map" && sub == "build") return ["write"];   // writes the stored map

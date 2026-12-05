@@ -2,7 +2,7 @@
 
 A short tour of every feature, grouped by job. Each command has more options: `oml <command> --help`, or [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
 
-**Contents:** [I want to...](#i-want-to) · [Start a project](#start-a-project) · [Read a module](#read-a-module) · [Change a module](#change-a-module) · [Check and review](#check-and-review) · [Platform server](#platform-server) · [Service Studio and LifeTime](#service-studio-and-lifetime) · [Migrate to Reactive](#migrate-traditional-web-to-reactive) · [Running app](#look-at-the-running-app) · [Tests, data and mocks](#tests-test-data-and-mocks) · [Whole applications](#whole-applications) · [AI agents](#ai-agents) · [For people](#for-people) · [Packages and assets](#packages-and-assets) · [Setup](#setup-and-diagnostics) · [Safety](#safety) · [Not supported](#not-supported)
+**Contents:** [I want to...](#i-want-to) · [Start a project](#start-a-project) · [Read a module](#read-a-module) · [Change a module](#change-a-module) · [Check and review](#check-and-review) · [Service Studio](#service-studio) · [Migrate to Reactive](#migrate-traditional-web-to-reactive) · [Running app](#look-at-the-running-app) · [Tests, data and mocks](#tests-test-data-and-mocks) · [Whole applications](#whole-applications) · [AI agents](#ai-agents) · [For people](#for-people) · [Packages and assets](#packages-and-assets) · [Setup](#setup-and-diagnostics) · [Safety](#safety) · [Not supported](#not-supported)
 
 ## I want to...
 
@@ -15,18 +15,15 @@ A short tour of every feature, grouped by job. Each command has more options: `o
 | Add entities, actions, screens, REST APIs | `oml apply M.oml spec.json staged.oml` |
 | Check a module before install | `oml check M.oml` |
 | See what changed between two versions | `oml review before.oml after.oml` |
-| Compare two published versions on the server | `oml review --server <Module> 4 published` |
 | Download every application of an environment | `oml studio start`, then `oml studio pull --all --out modules` |
 | Who references a module across the environment | `oml studio consumers <Module>` |
-| Get a module without opening Service Studio | `oml server pull <Module> --out M.oml` (needs the API permission; `commands.server` on) |
-| Check the whole environment every evening | `oml server check` |
+| Get a module without opening Service Studio | `oml studio pull <Module>` |
 | Fix a Service Studio error | `oml doc warning <id>` |
 | Move a Traditional Web module to Reactive | `oml migrate plan old.oml --name NewModule` |
 | See a screen the way users see it | `oml browser page <url>` |
 | Find why a widget looks wrong | `oml browser look <url> <widget>` |
 | Know what to test after a change | `oml test scenarios before.oml after.oml` |
 | Publish after review | `oml publish <Module>` (asks first) |
-| Deploy with LifeTime | `oml lifetime tag`, `oml lifetime deploy` (asks first) |
 | Run many oml calls in one step | `oml code run -f program.py` |
 | Map who calls what across apps | `oml map build <project>` then `oml map impact <element>` |
 
@@ -45,7 +42,7 @@ oml config set checks.browser off    # no browser runs
 oml config set author "Your Name"    # the name Service Studio shows on changes
 ```
 
-Agents ask before install, publish, deploy, deletes and data risks unless the profile turns that off (`autoApprove.*`). Entity data is never deleted.
+Agents ask before install, publish, deletes and data risks unless the profile turns that off (`autoApprove.*`). Entity data is never deleted.
 
 ## Read a module
 
@@ -94,7 +91,7 @@ More:
 
 | Command | What it does |
 |---|---|
-| `check` | 36 AI Mentor-like rules in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap`, an application or a LifeTime team. HTML and JSON reports. |
+| `check` | 36 AI Mentor-like rules in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
 | `check --init-rules` | A team rules file: turn rules on or off, set severities to match your AI Mentor, list ignored elements with a reason. |
 | `check --baseline` | Marks findings `new` or `existing`; with `--fail-on`, only new findings fail CI. |
 | `check --diff` | Findings fixed and introduced by a change. |
@@ -104,20 +101,7 @@ More:
 
 `check` is a subset of AI Mentor from the module file alone, not a replacement. `review` does not find logic bugs; 0 findings does not mean the code is correct.
 
-## Platform server
-
-Reads the platform server directly, with Service Studio closed. It needs the server's REST API permission, which most developers do not have, so it is off by default (`commands.server`); `oml studio` does the same reads through Service Studio's own sign-in. Credentials come from `OML_SERVER_HOST`, `OML_SERVER_USER` and `OML_SERVER_PASSWORD`, set once as Windows user variables.
-
-| Command | What it does |
-|---|---|
-| `server modules`, `server versions` | Every module (or one application's) and each module's versions. |
-| `server pull` | One version of a module (published by default), or `--app` for every module of an application. It never overwrites; a second pull downloads only what changed. |
-| `review --server` | Review two server versions in one step: a number, `published` or `latest`. |
-| `server check` | End-of-day check of every published module: one environment score, per-module better or worse since the last run, history kept. Runs at "that's it for today" with the memory tidy. |
-
-Publish stays in Service Studio. The usual flow is `server pull` → `apply` → review → publish in Service Studio.
-
-## Service Studio and LifeTime
+## Service Studio
 
 | Command | What it does |
 |---|---|
@@ -129,7 +113,6 @@ Publish stays in Service Studio. The usual flow is `server pull` → `apply` →
 | `studio permit` | The person lets their own agent start Service Studio and open files in it on one environment until a time (at most 24 hours; logged; revocable). Only a person at a terminal makes or revokes it; anyone reads it. |
 | `studio apps`, `studio modules`, `studio versions`, `studio consumers`, `studio search`, `studio deps` | The whole environment through Service Studio's own sign-in: applications, modules, versions, who references a module or element (several in one call), public elements, application dependencies. Cached for 5 minutes; `--refresh` reads again. |
 | `studio pull` | One module, or `--app A,B` / `--all` into `<folder>\<App>\<Module>.oml`, four at a time, with a manifest so the next run downloads only what changed. OutSystems' own applications are left out of `--all` unless you name them. |
-| `lifetime` | LifeTime API v2: environments, teams, applications, download an `.oap`, tag, deploy, status, abort, continue. The token stays in environment variables. |
 
 ## Migrate Traditional Web to Reactive
 
@@ -194,7 +177,7 @@ The default load (`SKILL.md` and `rules.md`) is about 3.3k tokens. Optional: a s
 
 | Command | What it does |
 |---|---|
-| `code` | Code mode: one Python program runs many oml calls in parallel and returns only the answer. Reads and staged writes run at once; install, publish, references, pull, server and LifeTime calls pause until a person runs `oml code approve <id>`. Needs Python 3.9+. `.oml/codemode.json` adds other MCP servers, such as a task board. |
+| `code` | Code mode: one Python program runs many oml calls in parallel and returns only the answer. Reads and staged writes run at once; install, publish, references and pull calls pause until a person runs `oml code approve <id>`. Needs Python 3.9+. `.oml/codemode.json` adds other MCP servers, such as a task board. |
 | `mcp` | An MCP server on stdio with three tools: `read`, `write` and `gated`. Service Studio's model loads once: 5 inspects take 13 ms instead of 9.4 s. |
 | `batch` | Several commands in one process. |
 | `--timings` | Milliseconds per phase on any command that loads a module. |
@@ -249,7 +232,7 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 | Command | What it does |
 |---|---|
 | `menu` | Type `oml` in a terminal: everyday tasks in groups, each showing the command it runs, so you learn as you go. Agents never see it. |
-| `dashboard` | A local web page with the same tools: today at a glance (setup, environment score, commands run, programs waiting for approval), module explorer, check and review reports, platform server scores over time with module versions to save or compare, code-mode programs, LifeTime, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes, deploys or approves. |
+| `dashboard` | A local web page with the same tools: today at a glance (setup, environment score, commands run, programs waiting for approval), module explorer, check and review reports, code-mode programs, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes or approves. |
 | `dashboard --change` | An agent's change walkthrough on the dashboard: call stacks, flows, element links, the review, and comments to send back. Idea from [diffmap](https://github.com/tanishqkancharla/diffmap) (MIT). |
 | `menu explorer` | Right-click entries in Windows Explorer: fonts to WOFF2, optimize images, convert to ICO, trace to SVG, OpenAPI and dashboard for `.oml` files, architecture report for folders. No admin rights. |
 
@@ -289,13 +272,13 @@ Agents must assume everything in a module is already in production, with data an
 
 The project profile can save these without the question: `autoApprove.deletes` and `autoApprove.dataDeletion`. Everything else saves: renames, edits, restructures and public signature changes. The report lists what changed in existing elements (`changed`, `approved`) and, in `breaking`, each change that breaks the modules using a public element, with what they must do (refresh references, fix callers). A server action that becomes public gets a warning, and the agent asks you. All 11 rules: [skill/rules.md](skill/rules.md).
 
-OutSystems' own applications are read only: System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates, Sample Data and the rest. oml recognises them with Service Studio's own checks (read from the installed Service Studio, even with Studio closed) and a key list it ships, and refuses with exit 2 to apply or tidy in place, install over, publish, refresh references, tag or deploy them. A staged copy is fine; a change you need goes into your own application or a new one. Independent Modules is yours.
+OutSystems' own applications are read only: System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates, Sample Data and the rest. oml recognises them with Service Studio's own checks (read from the installed Service Studio, even with Studio closed) and a key list it ships, and refuses with exit 2 to apply or tidy in place, install over, publish, or refresh references on them. A staged copy is fine; a change you need goes into your own application or a new one. Independent Modules is yours.
 
 | Step | Who |
 |---|---|
 | Read, write specs, apply, validate, check, review, browser | Agent |
 | Install a staged file | Agent, after you confirm |
-| Publish, Refresh All, server and LifeTime calls | Agent, after you confirm |
+| Publish and Refresh All | Agent, after you confirm |
 | Delete existing elements, change data at risk | Agent, after you confirm |
 | Delete entities or attributes, retype or rename attributes | You, in Service Studio |
 | Final design touches, logic review | You |

@@ -121,7 +121,7 @@ static class DocSearch
         {
             result["weak"] = true;
             result["hint"] = "Weak match: rephrase with OutSystems terms (entity, screen, aggregate, ...) or open the top hits; the docs may not cover this."
-                + (library || folder is not null ? "" : " A platform question (Service Center, LifeTime, servers, errors)? Add --library.");
+                + (library || folder is not null ? "" : " A platform question (Service Center, servers, errors)? Add --library.");
         }
 
         TerminalOutput.PrintNode(result);
@@ -325,15 +325,13 @@ static class DocSearch
             };
         });
 
-    // The words a developer uses for what a command does, when the usage line does not hold them ("deploy to production"
-    // for lifetime). Tuned on the commands set of tests/search-bench.json; the usage text stays short for oml --help.
+    // The words a developer uses for what a command does, when the usage line does not hold them ("get a module into a file"
+    // for pull). Tuned on the commands set of tests/search-bench.json; the usage text stays short for oml --help.
     static readonly Dictionary<string, string> CommandWords = new()
     {
         ["pull"] = "get save download open module from service studio into a file",
         ["publish"] = "publish 1-click deploy module to the server",
         ["references"] = "refresh update references dependencies producers",
-        ["lifetime"] = "lifetime deploy deployment environments production staging tag version application release promote",
-        ["server"] = "list all modules versions history older version on the server without service studio closed",
         ["review"] = "what changed difference compare two versions before after code review diff",
         ["find"] = "which module defines owns where is defined producer consumer search elements by words text description logic all modules across folder",
         ["inspect"] = "overview list entities screens actions blocks contents summary of a module",

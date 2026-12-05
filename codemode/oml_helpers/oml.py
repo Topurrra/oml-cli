@@ -59,7 +59,7 @@ def write(*args):
 
 
 def gated(*args):
-    """install, publish, references, pull, lifetime, server: pauses the program until the user approves.
+    """install, publish, references, pull: pauses the program until the user approves.
     gated("publish", ...) or gated([...])."""
     return out(tools.oml.gated(args=_line(args)))
 

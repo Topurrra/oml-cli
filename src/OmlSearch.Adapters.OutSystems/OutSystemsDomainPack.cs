@@ -170,7 +170,6 @@ public sealed class OutSystemsDomainPack : ISearchDomainPack
         new("Reference rules", "architecture-rules#reference-rules", "cycle upward reference", "circular dependency; circular reference; dependency cycle"),
         // Tools
         new("Publish", "troubleshooting#publish-and-service-studio", "publish", "deploy; compile; release"),
-        new("LifeTime", "troubleshooting#lifetime", "LifeTime deployment", "ci cd; pipeline; promote; production deploy; environments"),
         new("Testing", "testing", "BDDFramework test", "unit test; automated test; test case; tdd; integration test"),
         new("UI check", "ui-checklist#the-loop", "browser page screenshot", "see the ui; visual check; screenshot"),
         new("Mobile and offline", "best-practices#mobile", "Mobile offline sync", "offline mode; native app; pwa; sync data; no internet; without internet; no connection"),

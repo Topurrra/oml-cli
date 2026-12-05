@@ -44,7 +44,7 @@ public static class Program
         return UsageLog.Enabled ? UsageLog.Measure(filtered, () => Dispatch(args, filtered)) : Dispatch(args, filtered);
     }
 
-    internal static readonly string[] TimingsRefused = CommandTable.All.Where(c => c.NoTimings).Select(c => c.Name).ToArray(); // from the table
+    internal static readonly string[] TimingsRefused = CommandTable.All.Where(c => c.NoTimings && (c.Name is not ("lifetime" or "server") || Features.PlatformServer)).Select(c => c.Name).ToArray(); // from the table
     internal static string TimingsRefusal(string command) => $"--timings is not available for {command}.";
     // Output encoding (commands.md, "Output encoding"). A console window gets UTF-16 through WriteConsoleW: every
     // character shows, and the console code page is not changed (.NET never sets code page 1200 on the console).
@@ -107,9 +107,8 @@ public static class Program
         if (CommandTable.OnlyHelp(filtered))
         {
             if (CommandTable.OwnHelpLine(filtered) is { } own) return CommandTable.Find(own)!.Run!(own, own);
-            // lifetime: one line per subcommand, with its options.
             // A subcommand (oml map impact --help) prints only its own lines.
-            TerminalOutput.PrintHelp(CliUsage.ForLine(filtered[0] == "lifetime" ? LifeTime.Usage.Replace(" | ", Environment.NewLine + "oml lifetime ") : CliUsage.For(filtered[0]), filtered), filtered[0]);
+            TerminalOutput.PrintHelp(CliUsage.ForLine(CliUsage.For(filtered[0]), filtered), filtered[0]);
             return 0;
         }
         // qa, test scenarios and the commands a project can turn off (commands.*, ProjectConfig.Gate: --no-profile never
@@ -133,7 +132,7 @@ public static class Program
     internal static string? CheckPreflight(string[] args)
     {
         var team = System.Array.IndexOf(args, "--team");
-        if (team + 1 >= args.Length || args[team + 1].StartsWith("--")) return null; // LifeTime.Architecture reports the missing name
+        if (team + 1 >= args.Length || args[team + 1].StartsWith("--")) return null;
         try { CheckInput.Parse(args.Where((_, i) => i != team && i != team + 1).ToList(), teamPreflight: true); return null; }
         catch (CheckInputError e) { return e.Message; }
     }

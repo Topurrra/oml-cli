@@ -57,8 +57,6 @@
     "publish": false,
     // Agents refresh references (oml references) without asking. Off: ask first.
     "references": false,
-    // Agents run LifeTime tag, deploy, abort and continue without asking. Off: ask first.
-    "deploy": false,
     // Agents delete existing elements (actions, screens, blocks, structures, static records and the like) without asking. Entities and attributes are never deleted. Off: ask first.
     "deletes": false,
     // Agents run what changes or deletes production data without asking: SQL that changes data, a shorter length, fewer decimals or a new mandatory setting on an existing attribute, test data cleanup. Off: ask first.
@@ -74,8 +72,6 @@
     "references": true,
     // oml pull may run. Off: it is refused; the user saves the .oml from Service Studio.
     "pull": true,
-    // oml lifetime may run. Off: it is refused; deployments are done in LifeTime.
-    "lifetime": true,
     // oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused.
     "studio": true,
     // oml migrate may run. Off: it is refused.
@@ -83,9 +79,7 @@
     // oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand.
     "agents": true,
     // oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read.
-    "upskill": true,
-    // oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through oml studio inside Service Studio.
-    "server": false
+    "upskill": true
   },
 
   "agents": {
@@ -153,10 +147,6 @@
   "outsystems": {
     // Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost).
     "mcpServer": "",
-    // The platform server of the DEV environment, such as dev.example.com (https:// is dropped). oml server and the dashboard use it to list and download modules with Service Studio closed; OML_SERVER_HOST wins over it. The login stays in OML_SERVER_USER and OML_SERVER_PASSWORD, never in this file.
-    "serverHost": "",
-    // The LifeTime server, such as lifetime.example.com (https:// is dropped). oml lifetime and the dashboard read environments, applications and deployments there; OML_LIFETIME_HOST wins over it. The token stays in OML_LIFETIME_TOKEN, never in this file.
-    "lifetimeHost": "",
     // Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it.
     "odcMcpServer": ""
   },
@@ -168,9 +158,9 @@
     "maxResultChars": 0,
     // oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it. A whole number from 1048576 to 1073741824.
     "maxValueBytes": 67108864,
-    // oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten).
+    // oml code: a gated call (install, publish, references) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten).
     "requireTerminal": true,
-    // On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps the oml server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses.
+    // On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps oml's tool server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses.
     "daemon": false
   },
 

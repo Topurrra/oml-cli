@@ -170,7 +170,7 @@ static partial class MapCommand
         }
     }
 
-    // --versions: what `oml studio versions <Module>` or `oml server versions <Module>` printed, saved to a file (one
+    // --versions: what `oml studio versions <Module>` printed, saved to a file (one
     // object, or an array of them).
     static List<JsonObject> ReadVersions(string file)
     {
@@ -181,7 +181,7 @@ static partial class MapCommand
         catch (JsonException e) { throw new MapException($"{path} is not valid JSON: {e.Message}", 2); }
         var docs = doc switch { JsonObject o => new List<JsonObject> { o }, JsonArray a => a.OfType<JsonObject>().ToList(), _ => new List<JsonObject>() };
         if (docs.Count == 0 || docs.Any(d => d["versions"] is not JsonArray || S(d["module"]).Length == 0))
-            throw new MapException($"{path} is not a versions list.", 2, "Save what oml studio versions <Module> (or oml server versions <Module>) prints: oml studio versions OrdersCore > orders-versions.json");
+            throw new MapException($"{path} is not a versions list.", 2, "Save what oml studio versions <Module> prints: oml studio versions OrdersCore > orders-versions.json");
         return docs;
     }
 

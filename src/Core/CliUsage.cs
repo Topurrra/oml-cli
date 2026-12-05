@@ -1,7 +1,7 @@
 namespace OmlCli;
 
 // The usage text. No model types: the launcher also compiles this file, so `oml <command> --help` works for the
-// commands it runs itself (lifetime, font, doctor, menu explorer, image, dashboard), even when Service Studio cannot load.
+// commands it runs itself (font, doctor, menu explorer, image, dashboard), even when Service Studio cannot load.
 static class CliUsage
 {
     // The exit code of an exception nothing handled, as the usage text names it (Program.Guard, an oml batch step, oml mcp,
@@ -15,7 +15,7 @@ static class CliUsage
     // areas with the same commands (`oml commands --check` compares them). A command word belongs to one area.
     public const string Text = """
         Project:
-        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--server <host>] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
+        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project> | --global]   (the profile .oml/oml-config.json, or with --global the per-user one: what agents do, skip, ask; presets: work styles; example: all settings)
         oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
@@ -41,7 +41,7 @@ static class CliUsage
         oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)
         oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)
         oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
-        oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]
+        oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]
         oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)
         Change a module:
         oml spec [<key>]   (reference for one spec key; no key lists them. Runs without Service Studio)
@@ -63,13 +63,12 @@ static class CliUsage
         oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)
         oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)
         Quality:
-        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--team <Name>] [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
+        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
         oml check --init-rules [--out <oml-rules.json>]   (team rules file)
         oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)
         oml validate <module.oml> [--warnings]
         oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)
         oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)
-        oml review --server <Module> <v1> <v2> [--keep <folder>] [review options]   (two server versions: a number, published or latest)
         oml team-rules [list]   (your company skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
         oml team-rules add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
         oml team-rules remove <name>   (uninstall one company skill; the source file stays)
@@ -92,11 +91,6 @@ static class CliUsage
         oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all --out <folder>   (a folder: <App>/<Module>.oml and a manifest; a rerun downloads only what changed)
         oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)
         oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed (--since moves only its start); report in .oml/watch; changes nothing)
-        Server and LifeTime:
-        oml server modules [--app <Name>] | versions <Module>   (platform server modules and versions, Studio closed; OML_SERVER_HOST, _USER, _PASSWORD)
-        oml server pull <Module> [--version N] --out <file.oml> | --app <Name> --out <folder>   (one version, default published; or each module of an app)
-        oml server check [--app <Name>]... [--rules <oml-rules.json>] [--out <report.html>]   (end of day: published modules checked, scores vs last run)
-        oml lifetime environments|teams|team-apps|apps|download|tag|deploy|status|abort|continue (LifeTime API v2; run 'oml lifetime' for usage)
         Test:
         oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)
         oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)
@@ -181,7 +175,6 @@ static class CliUsage
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
         Quality: check, validate, review, team-rules (rules and findings; validation; a change before and after; company rules)
         Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
-        Server and LifeTime: server, lifetime (any module version on the server; the LifeTime API)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
         Agents: code, mcp, memory, learn, upskill, afk (Python programs over many oml calls; an MCP server; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)
         Look things up: doc (OutSystems rules by topic, search; cause and fix of a warning; the OutSystems 11 docs)
@@ -255,13 +248,13 @@ static class CliUsage
     {
         ["census"] = "stats", ["meta"] = "header", ["expr"] = "expression", ["api"] = "model-types", ["widgets"] = "widget-types",
         ["setup"] = "explorer-menu", ["run"] = "batch", ["evolve"] = "learn", ["skills"] = "team-rules", ["library"] = "outsystems-docs",
-        ["warn"] = "explain-warning", ["lt"] = "lifetime", ["dif"] = "show-change", ["qa"] = "browser",
+        ["warn"] = "explain-warning", ["dif"] = "show-change", ["qa"] = "browser",
     };
 
     // The new name of a command word, or the word itself.
     public static string NewName(string command) => Aliases.TryGetValue(command, out var name) ? name : command;
 
-    // The arguments with an old command name replaced: `lt` -> `lifetime`, `test scaffold` -> `test bdd`; also the
+    // The arguments with an old command name replaced: `test scaffold` -> `test bdd`; also the
     // command asked about in `oml help <command>`. A merged command's new form becomes the command that runs it
     // (`inspect a.oml --stats` -> `stats a.oml`); with --help it asks for the new form's lines (`help "inspect --stats"`).
     // A copy; the input is not changed.

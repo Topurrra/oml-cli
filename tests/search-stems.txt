@@ -49,7 +49,7 @@ connector: connector, connectors
 consumer: consumer, consumers
 copy: copies, copy
 count: count, counts
-creat: create, created, creates, creating
+creat: create, created, creates
 customer: customer, customers
 cycl: cycle, cycles
 day: day, days

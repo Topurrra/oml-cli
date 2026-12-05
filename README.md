@@ -17,11 +17,10 @@ Agents that change OutSystems modules need to be cheap, fast and safe. Compared 
 | Token use | A 70 KB skill to read first, then one call per read or C# change | A 3.3k-token skill, compact JSON, short `describe` answers, and `oml code`: one program runs many calls and returns only the answer |
 | Parallel agents | One edit session per module: a second agent waits | Each agent has its own file; one command merges the results |
 | Checks and review | Studio's TrueChange messages and Compare-and-Merge | 36 AI Mentor-like rules, a plain-words review of two versions, architecture maps |
-| Server versions | The latest version only (Studio 11.55.98+) | Pull, compare and check any version of any module, with scores over time |
 | Whole environment | One module at a time, opened in Studio | `oml studio pull --all`: every module of every application, one folder per application, only what changed on the next run; consumers and versions across the environment |
-| OutSystems' own apps | Studio's own rules | Read only: oml refuses to change, publish, tag or deploy System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks |
+| OutSystems' own apps | Studio's own rules | Read only: oml refuses to change, or publish System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks |
 | Running app | Not included | Opens screens in a browser and reports what users see, at every width |
-| More | Any Model API change through C# code | Traditional Web to Reactive migration, LifeTime deploys, project memory, offline OutSystems docs search, test data, mocks |
+| More | Any Model API change through C# code | Traditional Web to Reactive migration, project memory, offline OutSystems docs search, test data, mocks |
 
 oml uses Service Studio's MCP server too: for pull, publish, Refresh All and live queries; the ones that change something after you confirm. Its own part inside Service Studio (`oml studio start`) adds the reads across the environment and the bulk download.
 
@@ -89,7 +88,7 @@ found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
 [helpers.oml.out(r)["summary"] for r in found]
 ```
 
-Reads and staged writes run at once. Install, publish, references, pull, server and LifeTime calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
+Reads and staged writes run at once. Install, publish, references and pull calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
 
 Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents).
 
@@ -102,7 +101,7 @@ Agents must assume everything in a module is already in production. `apply` alwa
 
 It prints the manual step instead, for you to do in Service Studio. `apply` saves only after your yes (`needsApproval`, then `--user-approved`): a delete of any other existing element, a shorter length, fewer decimals, a new mandatory setting or identifier, and SQL that changes data (`DELETE`, `UPDATE`, `DROP`, ...). Renames and public signature changes save; the report lists what breaks for the modules that use them. Install, publish and deploy ask a person first. All 11 rules: [skill/rules.md](skill/rules.md).
 
-OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates and the rest) are read only. oml recognises them with Service Studio's own checks, even with Studio closed, and refuses to change, install over, publish, tag or deploy them; a change you need goes into a copy in your own application. Independent Modules is yours.
+OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates and the rest) are read only. oml recognises them with Service Studio's own checks, even with Studio closed, and refuses to change, install over, or publish them; a change you need goes into a copy in your own application. Independent Modules is yours.
 
 ## What it covers
 
@@ -112,8 +111,7 @@ OutSystems' own applications (System Components, Service Center, Users, LifeTime
 | Change a module | `apply`, `validate`, `install`, `new`, `spec`, `translations` |
 | Check and review | `check`, `review`, `architecture` |
 | Whole environment | `studio start`, `studio apps`, `studio modules`, `studio pull --all`, `studio versions`, `studio consumers`, `studio search`, `studio deps` |
-| Service Studio and LifeTime | `pull`, `publish`, `references`, `studio`, `lifetime` |
-| Platform server (off by default; needs the API permission) | `server modules`, `server pull`, `server check`, `review --server` |
+| Service Studio | `pull`, `publish`, `references`, `studio` |
 | Migration | `migrate plan`, `migrate status`, `migrate check` |
 | Running app | `browser page`, `look`, `sweep`, `run`, `record`, `diff` |
 | Tests | `test bdd`, `test scenarios`, `test data` |

@@ -223,7 +223,6 @@ static class EvolveProposals
         "memory" => (Path.Combine("skill", "reference", "memory.md"), "## Use it"),
         "apply" => (Path.Combine("skill", "reference", "troubleshooting.md"), "## Apply and install"),
         "publish" or "studio" or "pull" or "references" => (Path.Combine("skill", "reference", "troubleshooting.md"), "## Publish and Service Studio"),
-        "lifetime" => (Path.Combine("skill", "reference", "troubleshooting.md"), "## LifeTime"),
         "font" or "image" => (Path.Combine("skill", "reference", "troubleshooting.md"), "## Fonts and images"),
         _ => (Path.Combine("skill", "reference", "troubleshooting.md"), "## Lessons from usage logs"),
     };

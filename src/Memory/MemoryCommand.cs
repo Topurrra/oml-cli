@@ -277,7 +277,7 @@ static partial class MemoryCommand
         foreach (var (field, value) in new[] { ("text", text), ("--why", why), ("--tags", string.Join(',', tags)), ("--elements", string.Join(',', elements)), ("--module", module ?? ""), ("--src", src) })
             if (MemorySecrets.Find(value) is { } secret)
                 throw new MemoryException($"The {field} holds what looks like a secret ({secret}). Memory is plain text, so nothing was written. Do not store keys or tokens. Write what it is for instead.", 2,
-                    "For example: \"the LifeTime token is in OML_LIFETIME_TOKEN\".");
+                    "For example: \"the API token is in an environment variable\".");
     }
 
     // A record as a search document (the field mapping of oml memory): title = the text; keys = module, elements, kind,

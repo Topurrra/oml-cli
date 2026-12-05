@@ -10,6 +10,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'server'
+# The platform server and LifeTime commands are off: they must be unknown. The functional cases below are kept, skipped.
+. (Join-Path $PSScriptRoot 'noserver-lib.ps1')
+try { Test-NoServer $Oml $Tmp; Write-Host 'noserver ok' } finally { Remove-TestWorkFolder $Tmp }
+return
+
 try {
 $names = @('OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_INSECURE_LOCALHOST', 'OML_TEST_SERVER_TOKEN', 'OML_SERVER_CACHE', 'OML_AUTHOR', 'OML_SERVER_USER_VARIABLES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
