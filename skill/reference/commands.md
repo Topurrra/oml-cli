@@ -1152,6 +1152,7 @@ oml apply Orders_Tests.oml Orders_Tests.bdd-spec.json Orders_Tests.staged.oml
 `oml browser page <url> --snapshot <file.json>`, then `oml browser diff <before.json> <after.json | url>`
 Every command that writes a screenshot also takes `[--max-width N] [--max-height N]` (see Screenshot size).
 `oml browser raw <CDP method> [<params json | file.json>]`
+`oml browser run <script.json> --strict-cache`, `oml browser do <click|fill|select|check|uncheck|press> <target> [<text>]`, `oml browser recorder [--full] [--testid-attr <attr>] [--out <file.js>]`, `oml browser cache list|show <id>|clear <id>... | --script <file> | --all|save --script <file> --step <n> <recording.json>` (see [Agent steps](#agent-steps))
 
 The agent's browser and computer use for the published app: it looks at and drives the real app, with real data and server actions, like a manual tester. (`oml qa` is the old name and still works.) It opens Edge or Chrome with a new, empty profile, never yours. The profile is deleted at the end. To test an app behind SSO or MFA, attach it to your own Chrome instead (see [Your own Chrome](#your-own-chrome---attach)).
 
@@ -1210,10 +1211,26 @@ A browser script (JSONC):
 | `screenshot` | Saves the page as a PNG in the output folder. |
 | `handoff` | A person does a step, such as log in or an MFA code. See [Hand off to a person](#hand-off-to-a-person). |
 | `raw` | `{ "raw": "Page.reload", "params": { } }`: any DevTools method on oml's page, as `browser raw`. DevTools only. |
+| `act` | `{ "act": "add a todo called milk" }` (optional `"cache": "<name>"`): an agent step, done by you, recorded, then replayed with no agent. See [Agent steps](#agent-steps). DevTools only. |
 
 `expect` keys: `screen`, `url`, `text`, `noText`, `visible`, `hidden`, `value` (`{ "Field": "text" }`), `feedback` (`"success"` or `{ "type", "text" }`), `call` (`"FetchOrders"` or `{ "name", "rows": ">0" }`, DevTools only), `table` (`target`, `rows`, `column`, `match`, `notMatch`), `count` (`{ "target", "is": ">=2" }`), `invalid` (`true`, `false` or a field), `inView` (a target or list, wholly in the window without scrolling), `layout` (`true`, or a list of kinds). Counts take `>`, `>=`, `<`, `<=`, `=`, `!=` or a number. Expectations are retried until they hold or the timeout passes.
 
 **Replay without an agent.** `oml browser run <script.json> --save <new.json>` saves a passing run as a new browser script: the same steps, each action with `maxMs` (three times what it took, at least 2 seconds), and, where a step checked nothing, an `expect` of the screen it ended on and of the first call it made (DevTools only). `maxMs` is a time limit, never a wait: a step that takes longer fails, because the app got slower. A failing run saves nothing, and `--save` never overwrites a file. Anyone can replay the saved file with `oml browser run <new.json>`; an agent is needed only when a replay fails.
+
+### Agent steps
+
+`{ "act": "<instruction>" }` is a step the agent that runs oml does: you are the model; oml calls none and needs no API key. What you do is recorded in `.oml/browser-cache/` of the script's project (one JSON file per key: the script's path, the step's number, the instruction, the route the step starts on with ids as `:id`, and the engine; `"cache": "<name>"` keys on the name instead of path and number, so the step can move or be shared). Commit that folder with the script.
+
+- **With a recording**, `run` replays it: each target is found again by its test id, then role and accessible name, then label, then placeholder (shown text only when nothing else names it). A tier must find exactly one element, never a fuzzy match; none is waited for up to the step timeout; several is stale. Then the step's end anchors must hold: what appeared and went away when it was recorded (list items, status texts, states) and the route it ended on. An effect that does not happen again fails the step (exit 1).
+- **Without one**, `run` stops at the step with **exit 3**: `agent` has the instruction, the `page` (as `browser page` summarises it), the `reason` and the `routes`. Do the step by one route, then run the script again: oml replays what you did and saves it when the next check after the step passes (the step's own `expect`, or a later step's). A step with no check after it is never saved.
+  - (a) **Session:** `oml browser start`, `oml browser run <script>` (it stops at the step in the session's browser), then `oml browser do <action> <target> [<text>]` per action: `click`, `fill`, `select`, `check`, `uncheck`, `press <key> [<target>]`; targets are locators (`role:button[name="Add"]`, `label:Email`, `testid:save`). Each is recorded with its target's role, name, test id, label, placeholder and text.
+  - (b) **Your own browser** (VS Code Copilot, Claude's browser pane, Cursor): run the snippet `oml browser recorder` prints with your JavaScript tool in the app's page, and again after every page load (it keeps the recording in sessionStorage after each action, so a reload loses nothing). Do the step there. Evaluate `JSON.stringify(window.__omlRecording.take())`, write the result to a file, then `oml browser cache save --script <script> --step <n> <file>`. The default snippet is about 9 KB; `--full` embeds e2e's reader (about 100 KB) for names exactly as replay reads them.
+  - (c) **Attach**, only to a DevTools port the user opened for it: `oml browser start --attach <port>`, then as (a).
+- **Secrets:** type a password as `"$env:NAME"` or `"$account:<role>.password"`; the recording keeps the reference. A password field typed by hand is stored as `$env:APP_PASSWORD`, never its value, and no anchor holds a typed secret.
+- **Truncated:** over 50 actions or a typed text over 4096 characters; such a recording never replays. Split the step.
+- **Stale:** a target that matches nothing or several. A normal run sets the recording aside (`<id>.stale.json`) and asks you again (exit 3; run the script once more to start the step from its beginning).
+- **`--strict-cache`** (CI): never stops for an agent; a missing, truncated or stale recording fails the run with **exit 5**, and nothing is written.
+- `oml browser cache list [--dir <project> | --script <file>]` shows recordings (`saved`, `pending`, `waiting`, `truncated`, `stale`), `show <id>` prints one, `clear <id>... | --script <file> | --all` deletes recordings (only inside `.oml/browser-cache`).
 
 Layout findings come from the boxes of the screen's actions and fields. Positions are for checks only; clicks always find the element first.
 

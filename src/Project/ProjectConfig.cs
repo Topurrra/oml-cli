@@ -411,7 +411,7 @@ static class ProjectConfig
         if (v.On("lane.fast"))
             lines.Add("Fast lane: when the task changes only CSS values or texts of existing elements, do it in 2 tool calls (read the sheet or widget; spec check and apply). Report the staged file and the changed lines. No QA, review file, memory step or questions.");
         if (v.Get("browser") == "agent")
-            lines.Add("Browser: look at the app with your own built-in browser tool. Never start Edge, Chrome or Firefox from a shell. Use oml browser only for saved test runs the user asks for.");
+            lines.Add("Browser: look at the app with your own built-in browser tool. Never start Edge, Chrome or Firefox from a shell. Use oml browser only for saved test runs the user asks for. When such a run stops at an act step (exit 3), do the step in your own browser with the snippet oml browser recorder prints, then oml browser cache save, as the run's JSON says.");
         if (v.Get("outsystems.mcpServer") is { Length: > 0 } studioMcp)
             lines.Add($"Service Studio MCP server (O11): {studioMcp}. oml pull, publish, references and studio already use it; call it yourself only for a step oml has no command for.");
         if (Qa.TestAccounts.Roles(v.File is null ? null : Path.GetDirectoryName(Path.GetDirectoryName(v.File))) is { Count: > 0 } roles)
