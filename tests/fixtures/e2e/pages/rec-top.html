@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Recording page</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .at { position: absolute; margin: 0; box-sizing: border-box; }
+  button { width: 100px; height: 30px; }
+  input, select { width: 200px; height: 24px; }
+  iframe { border: 0; width: 430px; height: 170px; }
+</style>
+</head>
+<body>
+  <!-- oml's own page for tests/browser-record-check.ps1: every control at a fixed place, so a test can press it by its coordinates.
+       ?o1= ?s1= ?o2= ?s2= are the server addresses (same origin, same site, same site other origin, other site). -->
+  <button class="at" id="TopSave" style="left:10px;top:10px" onclick="out.textContent = 'saved'">Save top</button>
+  <input class="at" id="TopName" style="left:10px;top:50px" aria-label="Top name">
+  <select class="at" id="TopPlan" style="left:10px;top:90px" aria-label="Top plan"><option>Basic</option><option>Pro</option></select>
+  <input class="at" id="TopPass" type="password" style="left:10px;top:130px" aria-label="Top password">
+  <button class="at" id="Done" style="left:300px;top:10px">Done</button>
+  <button class="at" id="AddFrames" style="left:420px;top:10px" onclick="addFrames()">Add frames</button>
+  <button class="at" id="Renew" style="left:540px;top:10px" onclick="renew()">Renew</button>
+  <p class="at" id="out" role="status" style="left:300px;top:60px">idle</p>
+  <iframe class="at" id="same" name="same" style="left:0;top:210px"></iframe>
+  <iframe class="at" id="site" name="site" style="left:450px;top:210px"></iframe>
+  <iframe class="at" id="apart" name="apart" style="left:0;top:390px"></iframe>
+  <iframe class="at" id="nest" name="nest" style="left:450px;top:390px"></iframe>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const page = 'pages/rec-frame.html';
+    const give = (id, base, inner) => { if (base) document.getElementById(id).src = base + page + (inner ? '?inner=' + encodeURIComponent(inner) : ''); };
+    give('same', q.get('o1'));
+    give('site', q.get('o2'));
+    give('apart', q.get('s2'));
+    give('nest', q.get('s2'), q.get('o1'));
+    // Frames that come later: two inserted by a click (another site, and the same site), and the document of one replaced.
+    function addFrames() {
+      for (const [id, base, top] of [['late', q.get('s2'), 210], ['later', q.get('o2'), 390]]) {
+        const f = document.createElement('iframe');
+        f.id = id; f.name = id; f.className = 'at'; f.style.left = '900px'; f.style.top = top + 'px';
+        document.body.appendChild(f);
+        give(id, base);
+      }
+    }
+    function renew() { document.getElementById('apart').src = q.get('s2') + page + '?again=1'; }
+  </script>
+</body>
+</html>

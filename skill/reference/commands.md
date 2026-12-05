@@ -1316,15 +1316,15 @@ The window comes to the front and oml prints one line on stderr, such as `{"atte
 
 `oml browser record <url>` opens the app in a visible window. Use the app; oml writes a browser script (default `browser-recorded.jsonc`; an existing file is refused).
 
-- Each click on a button or link becomes a `click` step with the widget Name, or `text:<label>` for an element without a Name.
-- Text typed into a field you clicked, and dropdown choices, become `fill` and `select` steps. They are read at the next click.
+- Each click on a button or link becomes a `click` step with the widget Name, or `text:<label>` for an element without a Name. In an iframe of any origin it is `frame:#pay >> role:button[name="Pay"]`.
+- Text typed into a field you clicked (also in an iframe), and dropdown choices, become `fill` and `select` steps.
 - A click that changes the screen gets `expect screen`; one that shows a feedback message gets `expect feedback`.
 - A password field is written as `"$env:APP_PASSWORD"` or `"$account:<role>.password"`, never its value.
 
 **Test accounts.** `.oml/test-accounts.local.json` holds the app's test accounts, one per role: `{ "accounts": [ { "role": "Manager", "username": "...", "password": "..." } ] }`. `oml create` writes it with an empty example and adds it to `.gitignore`; the person fills it in. A browser script logs in with `{ "login": "Manager" }` or fills `$account:` values; oml types the password and never prints it. `oml browser accounts` lists the roles and usernames (no passwords), and the profile names the roles that are ready. Agents never read or write the file: the hook refuses it. An unknown role or one without a username or password stops the run with the roles there are.
 - Fields that changed without a click into them (the screen set them, or Tab) are listed in `notes`, not recorded.
 
-Finish with Ctrl+C in the console (keeps text typed after the last click) or by closing the window. Check the file and add expectations before you run it. With UI Automation, a low-level mouse hook sees your left clicks; only clicks inside the recording window are used.
+Finish with Ctrl+C in the console (keeps text typed after the last click) or by closing the window. With UI Automation, a low-level mouse hook sees your left clicks; only clicks inside the recording window are used.
 
 Use test data on a development environment only. Do not run a browser script that clicks Save or Delete against production.
 

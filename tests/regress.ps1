@@ -430,6 +430,11 @@ Unit 'browser-e2e-check' -Group browser {
   try { & (Join-Path $tests 'browser-e2e-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL browser e2e checks: $_" }
 }
+# browser-record-check: oml browser record end to end in a window on a desktop of its own: clicks, text and choices in the page and in iframes of every kind become a script that replays.
+Unit 'browser-record-check' -Group browser {
+  try { & (Join-Path $tests 'browser-record-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL browser record checks: $_" }
+}
 # browser-shot-check: expect screenshot (baselines, masks, tolerances, clip, target, --update-snapshots, --strict-cache) and the PNG reader and pixel compare of tests/ShotTests.
 Unit 'browser-shot-check' -Group browser {
   try { & (Join-Path $tests 'browser-shot-check.ps1') -Oml $oml -Tmp $tmp }
