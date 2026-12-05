@@ -19,7 +19,7 @@ static class SearchCache
     // The options of oml's docs: the OutSystems domain pack (synonyms, concept links, glossary entries as documents, kind ranks).
     // Hybrid search: the bundled Model2Vec model is the Embedder when search.semantic allows it and the file loads (SemanticModel),
     // else none: the old lexical search, exactly. No network either way.
-    internal static SearchOptions Options => new() { DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
+    internal static SearchOptions Options => new() { DomainPack = OmlDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
 
     static string? File
     {

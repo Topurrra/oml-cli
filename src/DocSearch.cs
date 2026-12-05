@@ -33,7 +33,7 @@ static class DocSearch
 
     // The glossary entries the engine adds to an index of the Corpus (the same documents it searches).
     static IReadOnlyList<SearchDocument> GlossaryEntries() =>
-        OutSystemsDomainPack.Instance.BuildGlossaryDocuments(Corpus.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().ToDocument(), StringComparer.Ordinal));
+        OmlDomainPack.Instance.BuildGlossaryDocuments(Corpus.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().ToDocument(), StringComparer.Ordinal));
 
     static int Fail(string message) { Console.Error.WriteLine(message); return 2; }
 
@@ -371,7 +371,7 @@ static class DocSearch
         OmlCli.LibraryIndex.Get(folders, notes, meaning is null ? LibraryOptions : LibraryOptions with { Embedder = meaning }, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))), hybrid: meaning is not null);
 
     // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OutSystemsDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
+    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OmlDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -481,7 +481,7 @@ static class DocSearch
                 problems.Add($"synonym '{w}' stems to '{stem}', which unrelated words share");
             if (SearchText.IsStopWord(w)) problems.Add($"synonym '{w}' is a stop word");
         }
-        foreach (var rule in OutSystemsDomainPack.Instance.Concepts)
+        foreach (var rule in OmlDomainPack.Instance.Concepts)
             if (!ids.Contains(rule.TargetId)) problems.Add($"glossary entry '{rule.Concept}' opens '{rule.TargetId}', which is not an id of the index");
         foreach (var p in problems) Console.WriteLine(p);
         if (problems.Count == 0) Console.WriteLine($"ok: {Corpus.Count} entries; every heading is indexed, found by its title and opened by its command; every recipe has a header.");
@@ -593,16 +593,16 @@ static class DocSearch
                 var mode = args[++i];
                 if (mode == "gated")
                 {
-                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { ParseOperators = false };
+                    options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { ParseOperators = false };
                     hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion };
                     if (hybridOptions.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode gated.");
                 }
                 else if (mode == "hybrid")
                 {
-                    options = SearchOptions.Mode("full", OutSystemsDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion, ParseOperators = false };
+                    options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion, ParseOperators = false };
                     if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
                 }
-                else options = SearchOptions.Mode(mode, OutSystemsDomainPack.Instance) with { ParseOperators = false };
+                else options = SearchOptions.Mode(mode, OmlDomainPack.Instance) with { ParseOperators = false };
             }
             else if (args[i] == "--set" && i + 1 < args.Length)
             {

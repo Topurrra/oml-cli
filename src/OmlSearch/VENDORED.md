@@ -30,6 +30,10 @@ maintainer-bench switch), `ParseOperators = false` stays on every options object
 `oml doc --search-bench tests/search-bench.json --mode full|gated|hybrid` gives the same rank, weak flag and scores for all 380 queries as the
 exe built before the re-vendor. Index format v4 (older indexes open; oml's caches rebuild when the key changes).
 
+The OutSystems pack of 0090959 has a new concept, "LifeTime" (target troubleshooting#lifetime), for which oml's docs have no heading: inert, but
+`oml doc --search-verify` rejects it, and adding the heading moves 5 benchmark queries. oml's docs searches use `OmlDomainPack`
+(src/Core/OmlDomainPack.cs), the vendored pack without that one concept; the vendored file is unchanged. Search-verify: 713 entries, as before.
+
 Measured on tests/search-bench.json (the engine's new defaults against oml's: gated, potion, Rrf): no combination of {potion, blink} x {Rrf, Linear}
 x {gated, on} passed oml's rule (blind4 top1/top3/MRR all at least today's, no other set's MRR down by more than 0.01, unanswerable weak flags
 not worse), so the default stays gated + potion + Rrf. Linear fusion and the blink-8M model are not bundled. Georgian: doc, library and
