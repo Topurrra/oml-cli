@@ -155,6 +155,8 @@ sealed partial class QaRunner
         {
             var summary = JsonNode.Parse((await browser.Helper("summary")).GetRawText())!.AsObject();
             summary["url"] = await browser.Url();
+            // The iframes, each with the frame locator a browser do target starts with.
+            if (browser is CdpEngine framed && await framed.FrameSummaries() is { Count: > 0 } frames) summary["frames"] = frames;
             page = QaCommand.Prune(summary);
         }
         catch (Exception e) when (e is not QaUsage) { }

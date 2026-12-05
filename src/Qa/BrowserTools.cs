@@ -43,6 +43,8 @@ static class BrowserTools
         if (at.TryGetProperty("ambiguous", out var many))
             return new JsonObject { ["error"] = $"'{target}' matches {at.GetProperty("found").GetInt32()} elements: add #<n> (from 0) to pick one.", ["matches"] = JsonNode.Parse(many.GetRawText()) };
         if (at.TryGetProperty("error", out var bad)) throw new QaFailure(bad.GetString()!);
+        // Its styles and box would be read in another process with its own style sheets: not done.
+        if (engine.LastInOtherOrigin) throw new QaUsage($"look: '{target}' is inside an iframe of another origin, and look reads elements of the page and its same-origin iframes only. oml browser page reads each frame; an expect step checks the element.");
 
         var cdp = engine.Cdp;
         var sheets = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
@@ -193,6 +195,7 @@ static class BrowserTools
             var at = await browser.Helper("locate", target, null, false);
             if (at.GetProperty("found").GetInt32() == 0) throw new QaFailure($"No element matches '{target}' (a widget Name, text:<visible text> or css:<selector>).");
             if (at.TryGetProperty("ambiguous", out _)) throw new QaFailure($"'{target}' matches {at.GetProperty("found").GetInt32()} elements: add #<n> (from 0) to pick one.");
+            if (engine.LastInOtherOrigin) throw new QaUsage($"try: '{target}' is inside an iframe of another origin; try changes the page and its same-origin iframes only.");
             await engine.Eval(append ? $"window.__omlqaLast.insertAdjacentHTML('beforeend', {JsonSerializer.Serialize(markup)})" : $"window.__omlqaLast.innerHTML = {JsonSerializer.Serialize(markup)}");
             done.Add($"{(append ? "append" : "html")}: {target}");
         }

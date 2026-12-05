@@ -11,6 +11,9 @@
 // walk, asks the reader's "node" mode for the elements a step can match (see prefilter), resolves over that list in the
 // page, and answers like QaScript's locate does (found, x, y, visible, disabled, covered, el, kind), so clicks and typing
 // need no change. Same-origin iframes are read in their own window; shadow roots, open and closed, are entered.
+// An iframe from another origin cannot be read from here: at its frame step the answer is a hand-off ({ handoff: { at, fi,
+// hidden } }, the frame element kept in window.__omlqaFrames[fi]), and oml (CdpEngine) resolves the rest of the locator in that
+// frame's own document, from step `at`, then maps the point back with frameAt.
 (readSemantics) => {
   const SOURCE = readSemantics.toString();
   const CLOSED = Symbol.for('e2e.closedShadowRoots');
@@ -45,12 +48,40 @@
   const show = p => p.rx !== undefined ? '/' + p.rx + '/' + (p.flags || '') : JSON.stringify(p.s) + (p.exact ? '' : '~');
 
   const shadowOf = el => el.shadowRoot || (el.ownerDocument.defaultView[CLOSED] && el.ownerDocument.defaultView[CLOSED].get(el)) || null;
+  // An iframe whose document this window may not read (another origin).
+  const crossOrigin = f => { const w = f.contentWindow; if (!w) return false; try { void w.document.documentElement; return false; } catch (e) { return true; } };
+  // An iframe that names a page (src) and still shows its first about:blank document: the page has not come (yet).
+  const loading = f => {
+    const src = f.getAttribute('src');
+    if (src === null || f.hasAttribute('srcdoc') || /^\s*(about:|javascript:|$)/i.test(src)) return false;
+    try { return f.contentWindow.location.href === 'about:blank'; } catch (e) { return false; }
+  };
+  // The content box of a frame element in the viewport of its own document, and that box clipped to the viewport.
+  const contentBox = f => {
+    const b = f.getBoundingClientRect(), s = f.ownerDocument.defaultView.getComputedStyle(f);
+    const pl = parseFloat(s.paddingLeft) || 0, pt = parseFloat(s.paddingTop) || 0, pr = parseFloat(s.paddingRight) || 0, pb = parseFloat(s.paddingBottom) || 0;
+    const x = b.left + f.clientLeft + pl, y = b.top + f.clientTop + pt;
+    return { x, y, w: Math.max(0, f.clientWidth - pl - pr), h: Math.max(0, f.clientHeight - pt - pb) };
+  };
+  // Where a frame element's content starts in this window's viewport (through the same-origin frames that hold it), and the
+  // part of its content box that shows there.
+  const frameOrigin = f => {
+    const c = contentBox(f), w0 = f.ownerDocument.defaultView;
+    let dx = c.x, dy = c.y, l = Math.max(c.x, 0), t = Math.max(c.y, 0), r = Math.min(c.x + c.w, w0.innerWidth), b = Math.min(c.y + c.h, w0.innerHeight);
+    for (let w = w0; w !== window && w.frameElement; w = w.frameElement.ownerDocument.defaultView) {
+      const p = contentBox(w.frameElement), pw = w.frameElement.ownerDocument.defaultView;
+      dx += p.x; dy += p.y; l += p.x; r += p.x; t += p.y; b += p.y;
+      l = Math.max(l, p.x, 0); t = Math.max(t, p.y, 0); r = Math.min(r, p.x + p.w, pw.innerWidth); b = Math.min(b, p.y + p.h, pw.innerHeight);
+    }
+    return { dx, dy, clip: { l, t, r: Math.max(l, r), b: Math.max(t, b) } };
+  };
 
   // One document, read: the nodes in document order, the element behind each, and where each subtree ends.
-  const readDoc = (win, testIdAttribute, parent, frameEl) => {
+  // hidden: the document is in a frame that is hidden in a parent this window cannot read (an iframe of another origin).
+  const readDoc = (win, testIdAttribute, parent, frameEl, hidden) => {
     let doc;
     try { doc = win.document; void doc.documentElement; }
-    catch (e) { fail('the iframe is from another origin; oml reads only iframes of the same origin'); }
+    catch (e) { fail('the iframe is from another origin and cannot be read from this document'); }
     if (!doc.documentElement) return null;
     // The elements in the order the reader's "all" mode lists them (document order; a shadow root's children after the host's
     // own; an iframe, svg, canvas and the like are leaves), found by a plain walk that computes no style. What the reader says
@@ -80,7 +111,7 @@
     const cache = new Array(els.length);
     // What is inside a frame that is hidden (its own visibility, or an ancestor's, or no box) is hidden too: the frame's own document
     // does not know it.
-    const frameHidden = !!parent && (parent.frameHidden || (() => { const k = parent.index().get(frameEl); return k !== undefined && !!parent.node(k).states.hidden; })());
+    const frameHidden = !!hidden || !!parent && (parent.frameHidden || (() => { const k = parent.index().get(frameEl); return k !== undefined && !!parent.node(k).states.hidden; })());
     return { win, doc, els, end, n: els.length, parent, frameEl, frameHidden, byEl: null,
       node(i) {
         if (cache[i]) return cache[i];
@@ -275,10 +306,12 @@
     return out;
   };
   // start: the matches to search in (null: the whole document); used by has, has-not, and, or, which resolve a locator of their own.
-  const resolve = (steps, top, testIdAttribute, byName, start = null) => {
+  // from: the first step to resolve (a hand-off from a parent document resolved the ones before it).
+  const resolve = (steps, top, testIdAttribute, byName, start = null, from = 0) => {
     let doc = top, matches = start, guessed = false;
     const counts = [];
-    for (const step of steps) {
+    for (let k = from; k < steps.length; k++) {
+      const step = steps[k];
       let next;
       switch (step.k) {
         case 'role': case 'label': case 'placeholder': case 'text': case 'display': case 'testid': {
@@ -332,9 +365,17 @@
           if (els.length === 0) { counts.push({ step: step.src, count: 0 }); return { doc, matches: [], counts }; }
           if (els[0].localName !== 'iframe' && els[0].localName !== 'frame') fail('frame ' + JSON.stringify(step.v) + ' is a ' + els[0].localName + ', not an iframe');
           const win = els[0].contentWindow;
+          if (win && crossOrigin(els[0])) {
+            // Another origin: the rest is resolved in the frame's own document (CdpEngine), from the next step.
+            counts.push({ step: step.src, count: 1 });
+            const k2 = doc.index().get(els[0]);
+            return { doc, matches: [], counts, handoff: { at: k + 1, el: els[0], hidden: doc.frameHidden || (k2 !== undefined && !!doc.node(k2).states.hidden) } };
+          }
           const inner = win ? readDoc(win, testIdAttribute, doc, els[0]) : null;
           if (!inner) { counts.push({ step: step.src, count: 0 }); return { doc, matches: [], counts }; }
           counts.push({ step: step.src, count: 1 });
+          // The frame still shows its first, empty document while its page loads (or never comes).
+          if (inner.n <= 3 && loading(els[0])) return { doc, matches: [], counts, loading: step.src + ' has not loaded its page yet (' + els[0].getAttribute('src') + ')' };
           doc = inner; matches = null;
           continue;
         }
@@ -416,20 +457,54 @@
     if (e.localName === 'label') return e.control || e.querySelector(FIELDS);
     return e.isContentEditable || e.matches(FIELDS) ? e : e.querySelector(FIELDS);
   };
+  // The boxes of every shown match of one locator ({ steps, attr }), in viewport pixels of this window (through every same-origin
+  // iframe), read without scrolling; a hand-off at an iframe of another origin (opts: as locate's).
+  const boxes = (spec, opts) => {
+    const o = opts || {};
+    let r;
+    try {
+      const top = readDoc(window, spec.attr, null, null, !!o.hidden);
+      r = resolve(spec.steps, top, spec.attr, true, null, o.from || 0);
+      if (r.guessed && !r.matches.length && !r.ambiguousFrame && !r.handoff) r = resolve(spec.steps, top, spec.attr, false, null, o.from || 0);
+    }
+    catch (e) { if (e && e.omlLocate) return { error: e.message }; throw e; }
+    if (r.ambiguousFrame) return { error: 'the frame locator matches ' + r.frames + ' frames' };
+    if (r.handoff) {
+      const fr = window.__omlqaFrames || (window.__omlqaFrames = []);
+      fr.push(r.handoff.el);
+      return { handoff: { at: r.handoff.at, fi: fr.length - 1, hidden: r.handoff.hidden } };
+    }
+    const off = offsetOf(r.doc), out = [];
+    for (const i of r.matches) {
+      const e = r.doc.el(i);
+      if (!e || !e.isConnected || r.doc.node(i).states.hidden) continue;
+      const b = e.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0) out.push({ x: off.x + b.left, y: off.y + b.top, w: b.width, h: b.height });
+    }
+    return { found: r.matches.length, boxes: out };
+  };
 
   return {
     // The same answer as QaScript's locate, for the steps; nth is the step-level index of a { "target", "nth" } object.
-    locate(steps, wantField, testIdAttribute) {
+    // opts (a hand-off into this frame): from, the first step left; hidden, the frame is hidden in a parent of another origin.
+    locate(steps, wantField, testIdAttribute, opts) {
+      const o = opts || {};
       let r;
       try {
-        const top = readDoc(window, testIdAttribute, null, null);
-        r = resolve(steps, top, testIdAttribute, true);
-        if (r.guessed && !r.matches.length && !r.ambiguousFrame) r = resolve(steps, top, testIdAttribute, false);
+        const top = readDoc(window, testIdAttribute, null, null, !!o.hidden);
+        r = resolve(steps, top, testIdAttribute, true, null, o.from || 0);
+        if (r.guessed && !r.matches.length && !r.ambiguousFrame && !r.handoff) r = resolve(steps, top, testIdAttribute, false, null, o.from || 0);
       }
       catch (e) { if (e && e.omlLocate) return { found: 0, how: 'e2e', error: e.message }; throw e; }
       const { doc, matches } = r;
       const counts = r.counts.map(c => c.step + ': ' + c.count).join(', then ');
       if (r.ambiguousFrame) return { found: r.frames, how: 'e2e', counts, ambiguous: r.ambiguousFrame };
+      if (r.loading) return { found: 0, how: 'e2e', counts, error: r.loading };
+      if (r.handoff) {
+        window.__omlqaFrames = [r.handoff.el];
+        if (!window.__omlqaStill) r.handoff.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return { found: 0, how: 'e2e', counts, handoff: { at: r.handoff.at, fi: 0, hidden: r.handoff.hidden } };
+      }
       if (!matches.length) return { found: 0, how: 'e2e', counts };
       let pick = matches;
       if (wantField) {
@@ -442,7 +517,9 @@
       let e = doc.el(i);
       if (!e || !e.isConnected) return { found: 0, how: 'e2e', counts, error: 'the element went away while it was read' };
       if (wantField) e = fieldOf(e) || e;
-      if (!window.__omlqaStill) e.scrollIntoView({ block: 'center', inline: 'center' });
+      // In a frame of another origin (a hand-off, o.from) only as far as needed: a centring scroll would also move the parents,
+      // which are in other processes and move later than this answer.
+      if (!window.__omlqaStill) e.scrollIntoView(o.from ? { block: 'nearest', inline: 'nearest' } : { block: 'center', inline: 'center' });
       window.__omlqaLast = e;
       let b = e.getBoundingClientRect();
       const own = b.width > 0 && b.height > 0;
@@ -460,24 +537,8 @@
     // and of each mask locator, in viewport pixels of the top window (through every iframe), read without scrolling. A locator
     // that cannot be read (an invalid regular expression) answers { error }; hidden and box-less matches are left out.
     regions(target, masks) {
-      const boxesOf = spec => {
-        let r;
-        try {
-          const top = readDoc(window, spec.attr, null, null);
-          r = resolve(spec.steps, top, spec.attr, true);
-          if (r.guessed && !r.matches.length && !r.ambiguousFrame) r = resolve(spec.steps, top, spec.attr, false);
-        }
-        catch (e) { if (e && e.omlLocate) return { error: e.message }; throw e; }
-        if (r.ambiguousFrame) return { error: 'the frame locator matches ' + r.frames + ' frames' };
-        const off = offsetOf(r.doc), boxes = [];
-        for (const i of r.matches) {
-          const e = r.doc.el(i);
-          if (!e || !e.isConnected || r.doc.node(i).states.hidden) continue;
-          const b = e.getBoundingClientRect();
-          if (b.width > 0 && b.height > 0) boxes.push({ x: off.x + b.left, y: off.y + b.top, w: b.width, h: b.height });
-        }
-        return { found: r.matches.length, boxes };
-      };
+      window.__omlqaFrames = [];
+      const boxesOf = spec => boxes(spec, null);
       const html = document.documentElement, body = document.body || html;
       return {
         scrollX: window.scrollX, scrollY: window.scrollY, width: window.innerWidth, height: window.innerHeight,
@@ -507,11 +568,14 @@
 
     // The nodes a step's effect shows in (QaCache's end anchors): every shown element with an outcome role (announcements,
     // controls, headings, list items, cells) or a test id, with its name, text, value and set states. Password values never.
-    anchors(testIdAttribute) {
+    // prefix: the frame path of this document when oml reads it as an iframe of another origin.
+    anchors(testIdAttribute, prefix) {
       const attr = testIdAttribute || 'data-testid';
-      const out = [];
+      const out = [], cross = [];
+      const fr = window.__omlqaFrames = [];
       // Each document: the top one, then every same-origin iframe in it (an anchor inside a frame says which: "frame": its name, id or
-      // position, nested ones joined with ">"). A frame from another origin is not read; one that is hidden has no anchors.
+      // position, nested ones joined with ">"). A frame from another origin is listed in "cross" (oml reads it in its own document); one
+      // that is hidden has no anchors.
       const collect = (doc, path) => {
         for (let i = 0; i < doc.n && out.length < 400; i++) {
           const e = doc.els[i];
@@ -535,14 +599,77 @@
           if (f.localName !== 'iframe' && f.localName !== 'frame') continue;
           const here = (path ? path + '>' : '') + (f.getAttribute('name') || f.id || String(k));
           k++;
+          if (crossOrigin(f)) {
+            if (!(doc.frameHidden || doc.node(i).states.hidden)) { fr.push(f); cross.push({ fi: fr.length - 1, path: here }); }
+            continue;
+          }
           let inner = null;
           try { inner = f.contentWindow ? readDoc(f.contentWindow, attr, doc, f) : null; } catch (e) { if (!(e && e.omlLocate)) throw e; }
           if (inner) collect(inner, here);
         }
       };
-      collect(readDoc(window, attr, null, null), '');
-      return { url: location.href, anchors: out };
+      collect(readDoc(window, attr, null, null), prefix || '');
+      return cross.length ? { url: location.href, anchors: out, cross } : { url: location.href, anchors: out };
     },
+
+    // The point (x, y) of the frame window.__omlqaFrames[fi] holds, in this window's viewport: where the frame's content starts here
+    // (dx, dy), the part of it that shows (clip), and what covers the point (a hit test through same-origin frames). x null: no hit
+    // test. gone: the frame element left the document.
+    frameAt(fi, x, y) {
+      const f = (window.__omlqaFrames || [])[fi];
+      if (!f || !f.isConnected) return { gone: true };
+      const { dx, dy, clip } = frameOrigin(f);
+      if (x === null || x === undefined) return { dx, dy, clip };
+      const px = x + dx, py = y + dy;
+      if (px < clip.l || px >= clip.r || py < clip.t || py >= clip.b)
+        return { x: px, y: py, dx, dy, clip, covered: Object.assign(describe(f), { outside: 'the point is outside the shown part of the frame' }) };
+      let d = document, lx = px, ly = py, at = null;
+      for (let k = 0; k < 8; k++) {
+        at = deepAt({ doc: d }, lx, ly);
+        if (!at || at === f || (at.localName !== 'iframe' && at.localName !== 'frame') || crossOrigin(at) || !at.contentDocument) break;
+        const c = contentBox(at);
+        lx -= c.x; ly -= c.y; d = at.contentDocument;
+      }
+      return { x: px, y: py, dx, dy, clip, covered: at && at !== f ? describe(at) : undefined };
+    },
+
+    // Whether the frame window.__omlqaFrames[fi] holds the focus of this window (through the same-origin frames between).
+    frameFocused(fi) {
+      const f = (window.__omlqaFrames || [])[fi];
+      for (let e = f; e;) {
+        const d = e.ownerDocument;
+        let a = d.activeElement;
+        const closed = d.defaultView[CLOSED];
+        for (let k = 0; a && a !== e && k < 32; k++) { const s = a.shadowRoot || (closed && closed.get(a)); if (!s || !s.activeElement || s.activeElement === a) break; a = s.activeElement; }
+        if (a !== e) return false;
+        if (d.defaultView === window) return true;
+        e = d.defaultView.frameElement;
+      }
+      return false;
+    },
+
+    // Every iframe of this document and of its same-origin iframes, with a frame locator for each ("frame:#pay >> frame:[name=x]")
+    // and whether it is of another origin (oml reads that one in its own document). The elements stay in window.__omlqaFrames.
+    frames(prefix) {
+      const fr = window.__omlqaFrames = [], out = [];
+      const q = s => '"' + String(s).replace(/["\\]/g, '\\$&') + '"';
+      const visit = (doc, path, depth) => {
+        for (const f of cssAll({ doc }, 'iframe,frame')) {
+          if (fr.length >= 50) return;
+          const sel = f.id ? '#' + CSS.escape(f.id) : f.getAttribute('name') ? f.localName + '[name=' + q(f.getAttribute('name')) + ']'
+            : f.getAttribute('src') ? f.localName + '[src=' + q(f.getAttribute('src')) + ']' : f.localName;
+          const here = (path ? path + ' >> ' : '') + 'frame:' + sel, cross = crossOrigin(f);
+          fr.push(f);
+          out.push({ fi: fr.length - 1, frame: here, cross });
+          if (!cross && f.contentDocument && depth < 4) visit(f.contentDocument, here, depth + 1);
+        }
+      };
+      visit(document, prefix || '', 1);
+      return out;
+    },
+
+    // The boxes of a locator's shown matches (see boxes): what regions does for one locator, from a hand-off into this frame.
+    boxes(spec, opts) { return boxes(spec, opts); },
 
     // What expect checks read of the element the last locate found (window.__omlqaLast), by the reader's own projection: role,
     // accessible name and description, states (checked as 'true' | 'false' | 'mixed' | null), the one attribute asked for, and how
@@ -583,6 +710,8 @@
       const area = Math.max(0, right - left) * Math.max(0, bottom - top);
       const seen = Math.max(0, Math.min(right, clipR) - Math.max(left, clipL)) * Math.max(0, Math.min(bottom, clipB) - Math.max(top, clipT));
       out.viewport = area > 0 ? { share: seen / area, any: seen > 0 } : { share: 0, any: false };
+      // The box and the clip in this window's viewport: oml maps them on through parents of another origin (CdpEngine.Facts).
+      if (window !== window.top) { out.rect = { l: left, t: top, r: right, b: bottom }; out.clip = { l: clipL, t: clipT, r: clipR, b: clipB }; }
       return out;
     },
 

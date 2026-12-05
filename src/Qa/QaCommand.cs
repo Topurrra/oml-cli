@@ -369,6 +369,8 @@ static class QaCommand
             var path = new Uri(now).AbsolutePath.TrimEnd('/');
             var page = new JsonObject { ["url"] = now, ["screen"] = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]), ["engine"] = browser.Mode, ["engineNote"] = engineNote };
             foreach (var (key, value) in summary.ToList()) { summary.Remove(key); page[key] = value; }
+            // Each iframe, same origin or not, read in its own document, with the frame locator that reaches it.
+            if (browser is CdpEngine framed && await framed.FrameSummaries() is { Count: > 0 } frames) page["frames"] = frames;
             page["login"] = await QaRunner.LoginHint(browser);
             var calls = new JsonArray();
             var slow = new JsonArray();

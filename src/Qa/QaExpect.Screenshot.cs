@@ -124,7 +124,7 @@ sealed class QaShotCheck
         if (Passed) return null;   // a capture is dear: once it held, it holds (the other checks of the step are polled on)
         if (!loaded) Load();
         var settles = expected is null || snaps.Update;
-        var g = await b.E2e($"window.__omlE2e.regions({target?.ToJsonString() ?? "null"}, {new JsonArray([.. masks.Select(m => (JsonNode)m.Spec.DeepClone())]).ToJsonString()})");
+        var g = await b.Regions(target, [.. masks.Select(m => m.Spec)]);
         double Num(string key) => g.GetProperty(key).GetDouble();
         double scrollX = Num("scrollX"), scrollY = Num("scrollY");
         // The region the image shows: its corner in viewport pixels and its size in CSS pixels; area: what to ask the browser for.

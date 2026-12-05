@@ -8,7 +8,7 @@ namespace OmlCli.Qa;
 // Chrome that runs with remote debugging (see Attach). Clicks and typing are real
 // input events at the element's position (hit-tested first), so they go through the same path as a person's click,
 // without moving the user's mouse. "Ready" means: the document loaded, no request in flight for a quiet moment.
-sealed class CdpEngine : IQaEngine
+sealed partial class CdpEngine : IQaEngine
 {
     const int QuietMs = 350;      // no network activity for this long after the last request ended
     const int StuckMs = 8_000;    // a request open longer than this (long polling, analytics) no longer holds "ready"
@@ -71,6 +71,7 @@ sealed class CdpEngine : IQaEngine
         foreach (var domain in new[] { "Page.enable", "Network.enable", "Runtime.enable", "Log.enable" }) await browser.Cdp.Send(domain);
         // Closed shadow roots must be recorded before the page's scripts run (every frame, every new document).
         await browser.Cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = QaE2e.ClosedShadowHook });
+        await browser.WatchFrames();
         await browser.Cdp.Send("Emulation.setDeviceMetricsOverride", new { width, height, deviceScaleFactor = 1, mobile = width < 768 });
         return browser;
     }
@@ -172,7 +173,8 @@ sealed class CdpEngine : IQaEngine
     void OnEvent(string method, JsonElement p)
     {
         Network.OnEvent(method, p);
-        if (method == "Page.fileChooserOpened" && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
+        OnFrameEvent(null, method, p);
+        if (method == "Page.fileChooserOpened" && chooserSession is null && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
         if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding)
             recorded.Add(p.GetProperty("payload").GetString()!);
         lock (gate)
@@ -205,7 +207,11 @@ sealed class CdpEngine : IQaEngine
     public QaLog AppLog { get; } = new();
 
     // What expect checks read of the element the last locate found (see locate.js facts); null when it is gone.
-    public Task<JsonElement> Facts(string? attribute) => E2e($"window.__omlE2e.facts('data-testid', {JsonSerializer.Serialize(attribute)})");
+    // In the frame it was found in; its share of the window is mapped through frames of another origin above it.
+    public async Task<JsonElement> Facts(string? attribute) => await MapFacts(await E2eIn(last, $"window.__omlE2e.facts('data-testid', {JsonSerializer.Serialize(attribute)})"));
+
+    // A call on the page library about the element the last locate found (descriptor of window.__omlqaLast), in its frame.
+    public Task<JsonElement> E2eLast(string call) => E2eIn(last, call);
 
     static string First(string? text)
     {
@@ -235,17 +241,14 @@ sealed class CdpEngine : IQaEngine
         {
             var field = method == "locate" && (bool)args[2]!;
             var (steps, attr) = QaLocator.Compile(target, (int?)args[1]);
-            var call = QaE2e.Call(steps, field, attr);
-            var at = await Eval(call);
-            if (at.ValueKind == JsonValueKind.String && at.GetString() == QaE2e.Missing)
-            {
-                await Eval(QaE2e.Install);
-                at = await Eval(call);
-            }
+            var at = await LocateNew(steps, field, attr);
             if (method == "locate") return at;
-            if (at.TryGetProperty("found", out var f) && f.GetInt32() == 1 && !at.TryGetProperty("error", out _)) return await Eval(QaScript.Call("tableOfLast"));
+            if (at.TryGetProperty("found", out var f) && f.GetInt32() == 1 && !at.TryGetProperty("error", out _)) return await EvalIn(last, QaScript.Call("tableOfLast"));
             return at;
         }
+        if (OfLast.Contains(method) && !last.IsTop) return await EvalIn(last, QaScript.Call(method, args));
+        if (method is "locate" or "table") (last, lastChain, LastFrames) = (Where.Top, [], null);
+        else if (method == "still") still = args is [bool on] && on;
         return await Eval(QaScript.Call(method, args));
     }
 
@@ -329,34 +332,38 @@ sealed class CdpEngine : IQaEngine
         if (files.Count == 0)
         {
             // The browser fires no change event for a list emptied through DevTools; a person clearing the input does fire one.
-            await Eval("(() => { const e = window.__omlqaLast; e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+            await EvalIn(last, "(() => { const e = window.__omlqaLast; e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
             return;
         }
-        var node = await Cdp.Send("Runtime.evaluate", new { expression = "window.__omlqaLast" });
+        var node = await Cdp.SendTo(last.Session, "Runtime.evaluate", Evaluate(last, "window.__omlqaLast", byValue: false));
         var objectId = node.GetProperty("result").GetProperty("objectId").GetString();
-        try { await Cdp.Send("DOM.setFileInputFiles", new { files, objectId }); }
-        finally { try { await Cdp.Send("Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { } }
+        try { await Cdp.SendTo(last.Session, "DOM.setFileInputFiles", new { files, objectId }); }
+        finally { try { await Cdp.SendTo(last.Session, "Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { } }
     }
 
     // A control that opens a file chooser: the click is intercepted (Page.fileChooserOpened names the input the chooser would
     // fill) and the files go to that input, so no native dialog ever opens.
     TaskCompletionSource<int>? chooser;
+    // The session the chooser opens in: the page's (null), or that of the out-of-process iframe the control is in.
+    string? chooserSession;
     public async Task ChooseFiles(JsonElement at, IReadOnlyList<string> files, int waitMs)
     {
+        var session = chooserSession = last.Session;
         var opened = chooser = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await Cdp.Send("Page.setInterceptFileChooserDialog", new { enabled = true });
+        await Cdp.SendTo(session, "Page.setInterceptFileChooserDialog", new { enabled = true });
         try
         {
             await Activate(at);
             if (await Task.WhenAny(opened.Task, Task.Delay(Math.Max(1, waitMs))) != opened.Task)
                 throw new QaFailure($"The control opened no file chooser within {waitMs} ms of the click. Target the file input itself (css:input[type=file], label:, testid:) or the control that opens the chooser.");
             Input();
-            await Cdp.Send("DOM.setFileInputFiles", new { files, backendNodeId = opened.Task.Result });
+            await Cdp.SendTo(session, "DOM.setFileInputFiles", new { files, backendNodeId = opened.Task.Result });
         }
         finally
         {
             chooser = null;
-            try { await Cdp.Send("Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { }
+            chooserSession = null;
+            try { await Cdp.SendTo(session, "Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { }
         }
     }
 
@@ -372,7 +379,10 @@ sealed class CdpEngine : IQaEngine
         var first = await target();
         var (fx, fy) = (first.GetProperty("x").GetDouble(), first.GetProperty("y").GetDouble());
         Input();
-        var html = (await Eval(HtmlDrag(x0, y0, fx, fy))).GetString();
+        // Both ends in one iframe of another origin: its drag events are fired in that frame, at its own coordinates.
+        var html = from.TryGetProperty("_in", out var fin) && first.TryGetProperty("_in", out var tin) && fin.GetString() == tin.GetString()
+            ? (await EvalIn(Parse(fin.GetString()!), HtmlDrag(from.GetProperty("_lx").GetDouble(), from.GetProperty("_ly").GetDouble(), first.GetProperty("_lx").GetDouble(), first.GetProperty("_ly").GetDouble()))).GetString()
+            : (await Eval(HtmlDrag(x0, y0, fx, fy))).GetString();
         if (html is "dropped" or "refused")
         {
             // Refused: the app took no drop (dragover was not cancelled). The drag was done; what the screen shows says the rest.
@@ -467,7 +477,7 @@ sealed class CdpEngine : IQaEngine
     {
         Input();
         await Helper("focusLast");
-        if (!(await Helper("focusHeld")).GetBoolean())
+        if (!(await Helper("focusHeld")).GetBoolean() || !await ChainFocused())
             throw new QaFailure("The field does not hold the keyboard after it was focused (a script moved the focus on); nothing was typed.");
         Input();
         if (text.Length == 0) await Press("Backspace");
@@ -547,8 +557,12 @@ sealed class CdpEngine : IQaEngine
         // The caret blinks: a screenshot would catch it on or off. Hidden by a stylesheet for the capture only (no attribute of
         // any element changes, so a framework that is hydrating reads nothing odd), then taken away again.
         var hidden = false;
-        try { hidden = (await Eval(freeze ? HideCaret.Replace("/*FREEZE*/", "freeze(doc);") : HideCaret, 3_000)).ValueKind == JsonValueKind.True; }
+        var hide = freeze ? HideCaret.Replace("/*FREEZE*/", "freeze(doc);") : HideCaret;
+        try { hidden = (await Eval(hide, 3_000)).ValueKind == JsonValueKind.True; }
         catch (Exception e) when (e is CdpException or QaFailure) { }
+        // Iframes of another origin than the page's: the same, in each of them.
+        var others = OtherOrigins();
+        foreach (var w in others) try { await EvalIn(w, hide, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
         try
         {
             var r = await Cdp.Send("Page.captureScreenshot", request, 20_000);
@@ -557,6 +571,7 @@ sealed class CdpEngine : IQaEngine
         finally
         {
             if (hidden) try { await Eval(ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
+            foreach (var w in others) try { await EvalIn(w, ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
         }
     }
 

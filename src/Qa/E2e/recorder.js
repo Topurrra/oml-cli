@@ -128,6 +128,15 @@
     add(t && t !== document.body ? { do: 'press', key: ev.key, target: describe(t) } : { do: 'press', key: ev.key });
   }, true);
   window.addEventListener('pagehide', () => flushField(active()), true);
+  // The keyboard went into an iframe: what is done there is not seen from this page. The recording says which frame (cache save
+  // marks it as not replaying).
+  window.addEventListener('blur', ev => {
+    if (ev.target !== window) return;
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (a && (a.localName === 'iframe' || a.localName === 'frame')) add({ do: 'frame', frame: a.id ? '#' + a.id : a.getAttribute('name') ? a.localName + '[name="' + a.getAttribute('name') + '"]' : a.localName });
+    }, 0);
+  }, true);
 
   window.__omlRecording = {
     on: true,

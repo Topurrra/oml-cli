@@ -182,7 +182,7 @@ static class QaCache
         return a;
     }
 
-    static readonly string[] DescriptorKeys = ["role", "name", "testId", "label", "placeholder", "text", "tag", "type", "secret"];
+    static readonly string[] DescriptorKeys = ["role", "name", "testId", "label", "placeholder", "text", "tag", "type", "secret", "frame"];
 
     static JsonObject Clean(JsonObject t)
     {
@@ -195,21 +195,23 @@ static class QaCache
     static string? Text(JsonObject t, string k) => t[k] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 
     // The locators a target is found again by, in order (e2e's descriptor tiers): the test id; the role with its accessible name;
-    // the label; the placeholder; the shown text only when nothing else names it. Each matches the whole text, never fuzzy.
+    // the label; the placeholder; the shown text only when nothing else names it. Each matches the whole text, never fuzzy. A
+    // target inside iframes ("frame": "frame:#pay >> frame:[name=x]") is looked for in the same frames.
     public static List<string> Tiers(JsonObject t)
     {
-        var list = new List<string>();
-        if (Text(t, "testId") is { } id) list.Add(new JsonObject { ["testid"] = id }.ToJsonString());
-        if (Text(t, "role") is { } role && Text(t, "name") is { } name) list.Add(new JsonObject { ["role"] = role, ["name"] = name, ["exact"] = true }.ToJsonString());
-        if (Text(t, "label") is { } label) list.Add(new JsonObject { ["label"] = label, ["exact"] = true }.ToJsonString());
-        if (Text(t, "placeholder") is { } ph) list.Add(new JsonObject { ["placeholder"] = ph, ["exact"] = true }.ToJsonString());
-        if (list.Count == 0 && Text(t, "text") is { } text) list.Add(new JsonObject { ["shown"] = text, ["exact"] = true }.ToJsonString());
-        return list;
+        var list = new List<JsonObject>();
+        if (Text(t, "testId") is { } id) list.Add(new JsonObject { ["testid"] = id });
+        if (Text(t, "role") is { } role && Text(t, "name") is { } name) list.Add(new JsonObject { ["role"] = role, ["name"] = name, ["exact"] = true });
+        if (Text(t, "label") is { } label) list.Add(new JsonObject { ["label"] = label, ["exact"] = true });
+        if (Text(t, "placeholder") is { } ph) list.Add(new JsonObject { ["placeholder"] = ph, ["exact"] = true });
+        if (list.Count == 0 && Text(t, "text") is { } text) list.Add(new JsonObject { ["shown"] = text, ["exact"] = true });
+        if (Text(t, "frame") is { } frame) foreach (var o in list) o["in"] = frame;
+        return list.Select(o => o.ToJsonString()).ToList();
     }
 
     public static string Show(JsonObject? t) => t is null ? "the page"
-        : Text(t, "testId") is { } id ? $"testid:{id}"
-        : $"{Text(t, "role") ?? Text(t, "tag") ?? "element"}{(Text(t, "name") ?? Text(t, "label") ?? Text(t, "placeholder") ?? Text(t, "text")) switch { null => "", var n => " \"" + n + "\"" }}";
+        : (Text(t, "frame") is { } frame && frame.StartsWith("frame:", StringComparison.Ordinal) ? frame + " >> " : "") + (Text(t, "testId") is { } id ? $"testid:{id}"
+        : $"{Text(t, "role") ?? Text(t, "tag") ?? "element"}{(Text(t, "name") ?? Text(t, "label") ?? Text(t, "placeholder") ?? Text(t, "text")) switch { null => "", var n => " \"" + n + "\"" }}");
 
     // ---- end anchors (e2e's anchors.ts, smaller) ----
 
@@ -296,12 +298,15 @@ static class QaCache
     internal static string States(JsonObject a) => (a["frame"]?.GetValue<string>() is { } f ? $" (in frame {f})" : "") + string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
         + (a["value"]?.GetValue<string>() is { } v ? $" (value \"{v}\")" : "");
 
-    public static async Task<JsonNode?> Snapshot(CdpEngine cdp) => JsonNode.Parse((await cdp.E2e("window.__omlE2e.anchors('data-testid')")).GetRawText());
+    public static async Task<JsonNode?> Snapshot(CdpEngine cdp) => JsonNode.Parse((await cdp.Anchors("data-testid")).GetRawText());
 
+    // What the last located element is, read in the frame it is in; "frame" names the frames the locator went through.
     public static async Task<JsonObject?> Describe(CdpEngine cdp)
     {
-        var d = await cdp.E2e("window.__omlE2e.descriptor(window.__omlqaLast, 'data-testid')");
-        return d.ValueKind == JsonValueKind.Object ? JsonNode.Parse(d.GetRawText()) as JsonObject : null;
+        var d = await cdp.E2eLast("window.__omlE2e.descriptor(window.__omlqaLast, 'data-testid')");
+        if (d.ValueKind != JsonValueKind.Object || JsonNode.Parse(d.GetRawText()) is not JsonObject o) return null;
+        if (cdp.LastFrames is { } frames) o["frame"] = frames;
+        return o;
     }
 
     // ---- `oml browser do` in a session ----
@@ -509,6 +514,13 @@ static class QaCache
             if (item is not JsonObject a) throw new QaUsage($"{recordingFile}: each action is an object such as {{\"do\": \"click\", \"target\": {{...}}}}.");
             if (actions.Count >= MaxActions) { truncated = true; notes.Add($"over {MaxActions} actions: the recording is truncated and never replays."); break; }
             var kind = a["do"]?.GetValue<string>() ?? "";
+            if (kind == "frame")
+            {
+                // The snippet saw the keyboard go into an iframe and nothing of what was done there.
+                truncated = true;
+                notes.Add($"something was done inside the iframe {a["frame"]?.GetValue<string>() ?? "of the page"}, which the snippet does not see (it records the page it runs in): the recording is truncated and never replays. Do this step in a session with oml browser do (it acts inside iframes of any origin).");
+                continue;
+            }
             if (a["tooLong"] is not null) { truncated = true; notes.Add($"a typed text is over {MaxTyped} characters: the recording is truncated and never replays."); }
             var uniques = pending["uniques"] as JsonObject;
             actions.Add(Stored(kind, QaUnique.Map(a["target"], s => QaUnique.Template(s, uniques)) as JsonObject, a["value"]?.GetValue<string>() is { } v ? QaUnique.Template(v, uniques) : null, a["key"]?.GetValue<string>(), a["secret"]?.GetValue<bool>() == true, notes, ref truncated));
