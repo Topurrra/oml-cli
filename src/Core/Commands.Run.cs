@@ -26,8 +26,6 @@ public static partial class Cli
         ["publish"] = "it changes the tenant and needs a person's confirmation",
         ["references"] = "it changes the module in Service Studio and needs a person's confirmation",
         ["pull"] = "it needs a person to approve it in Service Studio",
-        ["lifetime"] = "it changes or reads LifeTime and needs a person's confirmation",
-        ["server"] = "it signs in to the platform server with the user's password; run it as its own command",
         ["batch"] = "batches cannot be nested",
     };
 
@@ -156,7 +154,6 @@ public static partial class Cli
     // `oml dashboard`: one read command with its own output, called from the launcher's single command thread.
     // Modules it only reads stay open for the next call, as in a run. Not logged: these are a person's clicks, not agent turns.
     // The launcher allows only read commands; this refusal is the second lock on the same door.
-    // `check` and `architecture` with --team arrive here already rewritten by the launcher (no --team left).
     static readonly string[] DashboardAllowed = ["describe", "find", "flow", "image", "inspect", "openapi", "architecture", "check", "studio", "pull", "version",
         "review", "tree", "validate", "test bdd", "app list", "app extract", "extension inspect", "templates", "translations export"];
     // A command with subcommands is allowed per subcommand: `app list` yes, `app pack` no; `test bdd` only.
@@ -173,7 +170,7 @@ public static partial class Cli
         Model.TrimShared();
         SelfTest.KeepProcess = true;
         var (code, stdout, stderr, _) = RunStep(step, s =>
-            !DashboardAllows(s) || (s[0] is "architecture" or "check" && s.Contains("--team")) ? Refuse($"'{s[0]}' is not available in the dashboard.")
+            !DashboardAllows(s) ? Refuse($"'{s[0]}' is not available in the dashboard.")
             : s[0] == "image" ? ImageAssets.Run(s[1..])
             : Run(serviceStudioDir, s));
         return [code.ToString(), stdout, stderr];
@@ -207,8 +204,6 @@ public static partial class Cli
             return Refuse($"'{command}' is not supported inside 'oml batch'. Use one of: {string.Join(", ", RunAllowed)}.");
         if (command == "query" && step.Contains("--live"))
             return Refuse("'query --live' is not allowed inside 'oml batch': it reaches Service Studio. Run it as its own command, or drop --live to query the .oml file.");
-        if (command is "architecture" or "check" && step.Contains("--team"))
-            return Refuse($"'{command} --team' is not allowed inside 'oml batch': it reads LifeTime and needs a person's confirmation. Run it as its own command.");
         if (command == "memory" && (step.Length < 2 || !MemoryReads.Contains(step[1])))
             return Refuse($"'memory {(step.Length > 1 ? step[1] : "")}' is not allowed inside 'oml batch': a run may only read memory ({string.Join(", ", MemoryReads)}). Run it as its own command.");
         if (LauncherCommands.Contains(command))

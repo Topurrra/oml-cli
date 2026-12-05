@@ -130,6 +130,8 @@ try {
 
   # 6. oml lifetime tag and deploy: an OutSystems application is refused with exit 2 before any request (the host and
   #    token point at a port nothing listens on, so a request would fail with a connection error instead).
+  # Skipped: oml lifetime does not exist (the old cases stay, switched off).
+  if ($false) {
   $env:OML_LIFETIME_HOST = '127.0.0.1:1'; $env:OML_LIFETIME_TOKEN = 'unused-test-token'
   $one = 'OutSystems UI is an OutSystems application: oml never tags or deploys it\. Do it in LifeTime if you must\.'
   $r = Oml-Json @('lifetime', 'tag', 'OutSystems UI', '--version', '1.0.0')
@@ -147,6 +149,7 @@ try {
   $r = Oml-Json @('lifetime', 'tag', 'MyShop', '--version', '1.0.0')
   Require ($r.Text -notmatch 'OutSystems application') "a user's own application is not refused: $($r.Text)"
   Write-Host 'ok   platform-guard: lifetime tag and deploy refuse OutSystems applications (by name or key, a plan naming several) before any request'
+  }
 } finally {
   Set-Location $cwd
   foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

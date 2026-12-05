@@ -13,14 +13,13 @@ Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` l
 - Keep extra files to a minimum: one change spec and one staged output. Do not leave copies of modules behind; keep the backups oml makes (`.bak`).
 - Never overwrite the source. Run `apply` to a separate, new staged file for each attempt.
 - Never change a module of an OutSystems application (System Components, Users, LifeTime, OutSystems UI, Charts, Templates, ...): oml refuses it. Put a copy of what you need in your own application or a new one.
-- Before `install`, `publish`, `references`, `lifetime deploy|tag|abort|continue`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
+- Before `install`, `publish`, `references`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
 - Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused however it is called: name the manual step instead, and never turn it on or edit the file yourself.
 - Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. Show candidates and parameters. Ask the user which to use, even for one match. Use its approved `Module.Name`.
 - Read `saved`, `problems`, `newErrors`, `reopenNewErrors`, `warnings`, and `newWarnings`. Warnings can mean a wrong model. Each entry may carry a `hint`: the fix. Never install a failed result.
 - Do not retry an unchanged spec. Use the reported failure to change it first.
 - Stop if the automatic self-test fails. Never bypass load, IPP, or license refusals.
 - Keep credentials in process environment variables. Never put them in specs or logs.
-- Before deployment, show the user the tags, keys, environments, and `isModified`. After a timeout, check status before retrying. Never auto-continue an intervention.
 - Never claim a command ran or passed unless you saw its output.
 
 ## Golden rules
@@ -52,6 +51,6 @@ Modules are `.oml` files. An `.oap` is an application package that holds several
 ## Output
 
 Commands print compact JSON by default. Use `--pretty` only for humans. The output is never cut: every list and text comes back whole, in `oml code` too; only a limit you ask for (`--top`, `--limit`) leaves something out, and it says so.
-For packages, extensions, fonts, images, LifeTime and publishing, run `oml <command> --help`, or `oml doc commands` for the sections of the command reference (never read the file whole).
+For packages, extensions, fonts, images and publishing, run `oml <command> --help`, or `oml doc commands` for the sections of the command reference (never read the file whole).
 Exit codes: `0` success; `1` model/validation failure or attention needed; `2` usage/environment failure.
 An apply can return `saved: true` with exit `1` after reopen errors. Check both JSON and exit code.

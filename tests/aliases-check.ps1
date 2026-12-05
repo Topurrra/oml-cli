@@ -1,6 +1,6 @@
-# Old command names (census, meta, expr, api, widgets, setup, run, evolve, skills, library, warn, lt, dif, test scaffold) still
+# Old command names (census, meta, expr, api, widgets, setup, run, evolve, skills, library, warn, dif, test scaffold) still
 # work as hidden aliases of the new names (stats, header, expression, model-types, widget-types, explorer-menu, batch, learn,
-# team-rules, outsystems-docs, explain-warning, lifetime, show-change, test bdd): the same output and exit code, also as a step
+# team-rules, outsystems-docs, explain-warning, show-change, test bdd): the same output and exit code, also as a step
 # of `oml batch`; no old name in `oml --help`, `oml help --all` or the search entries (nine of those new names were since merged into
 # another command, such as `stats` into `inspect --stats`: help names the command they went to; tests/commands-check.ps1); and the usage log records the new name
 # when the old one was typed (older log lines are read under the new names). Needs no network. Throws on the first failure.
@@ -15,7 +15,7 @@ $dir = Join-Path $Tmp ('aliases-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $dir | Out-Null
 $aliases = [ordered]@{
   census = 'stats'; meta = 'header'; expr = 'expression'; api = 'model-types'; widgets = 'widget-types'; setup = 'explorer-menu'
-  run = 'batch'; evolve = 'learn'; skills = 'team-rules'; library = 'outsystems-docs'; warn = 'explain-warning'; lt = 'lifetime'; dif = 'show-change'
+  run = 'batch'; evolve = 'learn'; skills = 'team-rules'; library = 'outsystems-docs'; warn = 'explain-warning'; dif = 'show-change'
 }
 $saved = @{}; foreach ($name in 'OML_LOG', 'OML_SKILLS', 'OML_LIBRARY', 'OML_LIFETIME_HOST', 'OML_LIFETIME_TOKEN') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Lines($file) { if (Test-Path $file) { @(Get-Content $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
@@ -42,8 +42,6 @@ try {
   Same @('expr', '1+1') @('expression', '1+1') 'expr'
   Same @('expr', '1 +') @('expression', '1 +') 'expr (invalid)'
   Same @('warn', 'NoErrorHandlingInFlow') @('explain-warning', 'NoErrorHandlingInFlow') 'warn'
-  Same @('lt') @('lifetime') 'lt (usage)'
-  Same @('lt', '--help') @('lifetime', '--help') 'lt --help'
   Same @('skills') @('team-rules') 'skills'
   Same @('library', 'status') @('outsystems-docs', 'status') 'library status'
   Same @('evolve', '--help') @('learn', '--help') 'evolve --help'
@@ -68,9 +66,9 @@ try {
     Require ($o.results[$i].exitCode -eq 0 -and (($o.results[$i].output | ConvertTo-Json -Compress -Depth 20) -ceq ($n.results[$i].output | ConvertTo-Json -Compress -Depth 20))) "batch step $($i + 1) with an old name differs from the new one"
   }
   $nested = Join-Path $dir 'nested.json'
-  Set-Content $nested (@{ steps = @(@('run', 'x.json'), @('lt', 'environments')) } | ConvertTo-Json -Depth 5 -Compress) -Encoding utf8
+  Set-Content $nested (@{ steps = @(@('run', 'x.json'), @('install', 'a.oml', 'b.oml')) } | ConvertTo-Json -Depth 5 -Compress) -Encoding utf8
   $r = (Call @('batch', $nested, '--continue')).Text | ConvertFrom-Json
-  Require (($r.results[0].output.error -match 'batch') -and ($r.results[0].output.error -notmatch "'run'") -and ($r.results[1].output.error -match 'lifetime')) "refused old-name steps name the new commands: $($r.results.output.error -join ' | ')"
+  Require (($r.results[0].output.error -match 'batch') -and ($r.results[0].output.error -notmatch "'run'") -and ($r.results[1].output.error -match 'install')) "refused old-name steps name the new commands: $($r.results.output.error -join ' | ')"
   Write-Host 'ok   aliases: old names work as batch steps and are refused there under the new names'
 
   # 3. No old name in the help, the full help or the search entries.
@@ -99,7 +97,7 @@ try {
   $ids = @((Call @('doc', '--search-list')).Text -split "`n" | Where-Object { $_ -like 'command:*' } | ForEach-Object { ($_ -split "`t")[0] -replace '~\d+$', '' })
   Require ($ids.Count -ge 30) "the search lists $($ids.Count) command entries"
   foreach ($old in $aliases.Keys) { Require ($ids -notcontains "command:$old") "the search has an entry for the old name '$old'" }
-  foreach ($new in 'inspect --stats', 'inspect --header', 'spec expr', 'lifetime', 'doc library', 'team-rules') { Require ($ids -contains "command:$new") "the search has no entry for '$new'" }
+  foreach ($new in 'inspect --stats', 'inspect --header', 'spec expr', 'doc library', 'team-rules') { Require ($ids -contains "command:$new") "the search has no entry for '$new'" }
   Write-Host 'ok   aliases: no old name in oml --help, oml help --all or the search entries'
 
   # 4. The usage log records the new name when the old one is typed.
@@ -107,28 +105,26 @@ try {
   $env:OML_LOG = $log
   & $Oml expr '1+1' | Out-Null
   & $Oml census $mod | Out-Null
-  & $Oml lt status 2>$null | Out-Null
   & $Oml skills | Out-Null
   & $Oml warn NoErrorHandlingInFlow | Out-Null
   & $Oml test scaffold 2>$null | Out-Null
   & $Oml run $steps | Out-Null
   $env:OML_LOG = '0'
   $cmds = (Lines $log).cmd -join ','
-  Require ($cmds -ceq 'expression,stats,lifetime status,team-rules,explain-warning,test bdd,stats,explain-warning,batch') "the log holds: $cmds"
+  Require ($cmds -ceq 'expression,stats,team-rules,explain-warning,test bdd,stats,explain-warning,batch') "the log holds: $cmds"
   Write-Host 'ok   aliases: the usage log records the new command name'
 
   # 5. Older log lines (written under the old names) are read under the new names.
   $old = Join-Path $dir 'old-usage.jsonl'
   $stamp = '2026-01-01T10:00:00.000Z'
   Set-Content $old @(
-    ('{"ts":"' + $stamp + '","cmd":"lt status","exit":2,"ms":5,"bytes":10}'),
-    ('{"ts":"' + $stamp + '","cmd":"lifetime status","exit":0,"ms":7,"bytes":10}'),
+    ('{"ts":"' + $stamp + '","cmd":"stats","exit":0,"ms":7,"bytes":10}'),
     ('{"ts":"' + $stamp + '","cmd":"census","exit":0,"ms":9,"bytes":10}'),
     ('{"ts":"' + $stamp + '","cmd":"test scaffold","exit":0,"ms":9,"bytes":10}')) -Encoding utf8
   $summary = (Call @('log', 'summary', '--file', $old)).Text | ConvertFrom-Json
   $names = @($summary.commands.command)
-  Require (($names -contains 'lifetime status') -and ($names -contains 'stats') -and ($names -contains 'test bdd') -and ($names -notcontains 'lt status') -and ($names -notcontains 'census')) "log summary names: $($names -join ', ')"
-  Require ((@($summary.commands | Where-Object command -eq 'lifetime status')[0].count) -eq 2) 'old and new log lines of one command are grouped'
+  Require (($names -contains 'stats') -and ($names -contains 'test bdd') -and ($names -notcontains 'census')) "log summary names: $($names -join ', ')"
+  Require ((@($summary.commands | Where-Object command -eq 'stats')[0].count) -eq 2) 'old and new log lines of one command are grouped'
   Write-Host 'ok   aliases: older log lines are grouped under the new names'
 } finally {
   foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

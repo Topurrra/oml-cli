@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace OmlCli;
 
 // The `oml check` rule catalog and its input checks (arguments, outputs, rules file, baseline). No model types:
-// the launcher compiles this file too, so `oml check --team` can refuse bad input before it downloads anything.
+// the launcher compiles this file too.
 // Severities are oml's own defaults: the OutSystems docs publish no severity per pattern.
 // aiMentorName is the AI Mentor / Architecture Dashboard pattern name only where the meaning is the same; never a guess.
 static class CheckCatalog
@@ -144,7 +144,7 @@ static class CheckInput
     internal sealed record Request(List<string> Sources, List<string> Apps, string? TeamLabel, string? Layers, string? Html, string? Json,
         string? RulesPath, string? BaselinePath, string? FailOn, string? InitRules, Settings Settings, Dictionary<string, int>? Baseline, bool Flat = true);
 
-    // args[0] is "check". teamPreflight: the launcher's check before a --team download (no input module yet).
+    // args[0] is "check". teamPreflight: the launcher's check (no input module yet).
     public static Request Parse(IReadOnlyList<string> args, bool teamPreflight = false)
     {
         var sources = new List<string>();
@@ -163,7 +163,7 @@ static class CheckInput
             if (!option.StartsWith("--") && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json" or "--fail-on" or "--team-label")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
-                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --team <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, or --init-rules [--out <oml-rules.json>].");
+                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, or --init-rules [--out <oml-rules.json>].");
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);

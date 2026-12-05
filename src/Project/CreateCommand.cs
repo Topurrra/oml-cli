@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
-// `oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"] [--server <host>]
+// `oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"]
 // [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]`; `oml create --ask` asks a person for each
 // of these (Ask). A path (C:\work\orders) is the parent folder and the name; missing
 // folders are created. a project that is ready to work in, from one command. The output's `ready` list has one row per
@@ -44,7 +44,7 @@ static class CreateCommand
         // Options but no name (oml create --in X): the name is missing, not "--in".
         if (args[0].StartsWith("--")) { Console.WriteLine(CliUsage.For("create")); Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value."); return 2; }
         var name = args[0];
-        string? parent = null, author = null, server = null, hooks = null;
+        string? parent = null, author = null, hooks = null;
         // A path: its last part is the name, the rest is the parent folder.
         if (name.IndexOfAny(['/', '\\', ':']) >= 0)
         {
@@ -64,7 +64,6 @@ static class CreateCommand
                 case "--dir" when i + 1 < args.Length: parent = args[++i]; break;
                 case "--in" when i + 1 < args.Length: inputs.Add(Path.GetFullPath(args[++i])); break;
                 case "--author" when i + 1 < args.Length: author = args[++i]; break;
-                case "--server" when i + 1 < args.Length: server = args[++i]; break;
                 case "--hooks" when i + 1 < args.Length: hooks = args[++i].ToLowerInvariant(); break;
                 case "--no-skill": skill = false; break;
                 case "--no-hooks": break; // hooks are opt-in now: oml hooks install
@@ -78,8 +77,6 @@ static class CreateCommand
             return Fail($"--author: {badAuthor}");
         if (hooks is not null && hooks is not ("claude" or "copilot" or "codex" or "gemini" or "all" or "none"))
             return Fail($"--hooks {hooks}: use claude, copilot, codex, gemini, all or none.");
-        if (server is not null && ProjectConfig.Normalize(ProjectConfig.Find("outsystems.serverHost")!, server, out server) is { } badServer)
-            return Fail($"--server: {badServer}");
         foreach (var input in inputs)
             if (!Directory.Exists(input) && !(File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml"))
                 return Fail($"--in {input}: not a folder, .oap or .oml file.");
@@ -105,7 +102,6 @@ static class CreateCommand
         // The project profile with every default, for the person to edit (oml config set, or the file).
         var profile = new ProjectConfig.Values();
         if (author is { Length: > 0 }) profile.Put("author", author);
-        if (server is { Length: > 0 }) profile.Put("outsystems.serverHost", server);
         ProjectConfig.Save(root, profile);
         created.Add(".oml/oml-config.json");
         RecentProjects.Add(root); // the dashboard's Settings page offers it in its project picker
@@ -208,7 +204,7 @@ static class CreateCommand
             Step("hooks", code == 0 ? "done" : "failed", code == 0 ? string.Join(", ", files) : output?["error"]?.ToString(), code == 0 ? null : $"oml hooks install --dir {root} --agent {hooks}");
         }
 
-        // The setup check: what on this machine still stops the work (Service Studio, its MCP server, LifeTime variables).
+        // The setup check: what on this machine still stops the work (Service Studio, its MCP server).
         if (doctor)
         {
             var (_, report) = Captured(() => Doctor.Run([]));
@@ -232,14 +228,13 @@ static class CreateCommand
                 "oml team-rules add <file.md>   (your team's own rules)",
                 "oml agents install --agent claude|copilot|codex|gemini|qwen|cursor   (optional specialist agents for big work: oml-data, oml-logic, oml-ui, oml-review; the conductor reads skill/architect.md)",
                 hooks is null or "none" ? "oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)" : null,
-                server is { Length: > 0 } ? null : "oml config set outsystems.serverHost <host>   (the platform server: list and download modules with Service Studio closed)",
                 "fill .oml/test-accounts.local.json   (a test account of your app per role: browser scripts log in with {\"login\": \"<role>\"})",
                 "oml browser start --headed   (log in to the app once; later browser runs keep the login)",
                 "oml menu explorer   (right-click entries in Windows Explorer, once per machine)",
             }.OfType<string>().ToArray(),
             next = inputs.Count > 0
                 ? new[] { $"cd {root}", "oml map overview", "Start your agent in this folder and give it a task." }
-                : new[] { $"cd {root}", "Put the project's .oap or .oml files in modules/ (oml lifetime download can fetch them).", $"oml map build {name} --in modules", "Start your agent in this folder and give it a task." },
+                : new[] { $"cd {root}", "Put the project's .oap or .oml files in modules/ (saved with oml pull or oml studio pull).", $"oml map build {name} --in modules", "Start your agent in this folder and give it a task." },
         });
         return 0;
     }
@@ -281,8 +276,6 @@ static class CreateCommand
         }
         var author = Line("Your name, shown in Service Studio as creator of what oml makes (Enter: later)", Environment.GetEnvironmentVariable("OML_AUTHOR") ?? "");
         if (author is null) return null;
-        var server = Line("Platform server of DEV, such as dev.example.com (Enter: none)", Environment.GetEnvironmentVariable("OML_SERVER_HOST") ?? "");
-        if (server is null) return null;
         Console.WriteLine("  Agents: 1 Claude Code   2 GitHub Copilot (VS Code, app, CLI)   3 Codex   4 Gemini CLI   5 Cursor   6 all of them   0 none");
         string? hooks;
         while (true)
@@ -296,7 +289,6 @@ static class CreateCommand
         var args = new List<string> { name!, "--dir", parent };
         if (input.Length > 0) args.AddRange(["--in", input]);
         if (author.Length > 0) args.AddRange(["--author", author]);
-        if (server.Length > 0) args.AddRange(["--server", server]);
         if (hooks != "none") args.AddRange(["--hooks", hooks]);
         string Quote(string a) => a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a;
         Console.WriteLine(C("  The same as: ", TerminalColors.Dim) + "oml create " + string.Join(" ", args.Select(Quote)));
@@ -399,7 +391,7 @@ static class CreateCommand
 
         | Folder | For |
         |---|---|
-        | `modules/` | The project's `.oap` and `.oml` files, as downloaded (`oml lifetime download`) or saved (`oml pull`). Never edited. An `.oap` holds several modules and no module command reads it: `oml create` puts its modules next to it as `.oml` files (`modules/<package>/`); for a later download, `oml app extract modules/<App>.oap modules/<App>`. |
+        | `modules/` | The project's `.oap` and `.oml` files, as saved (`oml pull`, `oml studio pull`). Never edited. An `.oap` holds several modules and no module command reads it: `oml create` puts its modules next to it as `.oml` files (`modules/<package>/`); for a later download, `oml app extract modules/<App>.oap modules/<App>`. |
         | `staged/` | The agent's staged copies (`oml apply` writes here), installed only after your yes. With `autoApprove.install` on, agents change the module itself instead, after a backup next to it (`<file>.<time>.bak`). |
         | `specs/` | Change specs (JSON). |
         | `browser/` | Browser scripts and saved replays (`oml browser run <file> --save <replay>`). |

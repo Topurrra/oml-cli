@@ -42,9 +42,7 @@ pwsh -NoProfile -File tests/regress.ps1          # full suite, about 12 minutes;
 
 `-Smoke` builds the fixtures once and runs only the quick units: a few apply fixtures (`logic`, `service`, `web`, `datamodel`, `edits`), then the `names`, `edits`, `inspect`, `turns`, `validate`, `parsers`, `encoding`, `hooks`, `spec`, `doc`, `evolve` and `log` checks (the list is `$smokeUnits` in `tests/regress.ps1`). It prints its time on the last line (`smoke tier: total 132s ...`). Use it while you work; run the full suite before you commit a change to a command's output or an apply fixture. `release.ps1` always runs the full suite.
 `-Throttle N` sets how many checks run at once (default 4).
-It applies JSON fixtures, checks saved models, tests LifeTime against a local mock, and runs the self-test.
-LifeTime tests do not contact a real server.
-Run a real LifeTime smoke test before relying on deployment behavior.
+It applies JSON fixtures, checks saved models and runs the self-test.
 
 ### How the suite runs
 
@@ -52,7 +50,7 @@ Run a real LifeTime smoke test before relying on deployment behavior.
 
 1. Setup, one at a time: it builds the blank modules (`r0`, `s0`, `w0`) and the producer module in `tmp/base`.
 2. Parallel lane: up to `-Throttle` units at once. Each unit runs in its own `pwsh` process with its own work folder `tmp/<unit>` (a copy of `tmp/base`) and its own `TEMP`. A unit can wait for other units (`-After`). A unit that makes `out-*.oml` files that others read publishes them into `tmp/base` (`-Publish`).
-3. Alone lane, one at a time, after the parallel lane: `lifetime-check` (local port, mock server, `OML_LIFETIME_*` variables), `doctor-check` (sets `OML_*` variables, reads machine-wide state), `log-check` (writes the default usage log), `test-scaffold-check`, `architecture-page-check`, `check-page-check`, `review-page-check`, `image-check` and `dashboard-check` (headless browser with timeouts, flaky under load; `image-check` also times a 1024 px trace; the dashboard check also binds a local port), `setup-check` (writes to HKCU under a throwaway key and compares real `HKCU\Software\Classes` keys before and after) and `selftest` (long, heavy, records the build as checked; its `selftest-check.ps1` removes the build from its own record file (`OML_SELFTEST_RECORD`, so other `oml` processes are not affected) and starts `oml dashboard` on a free port).
+3. Alone lane, one at a time, after the parallel lane: `doctor-check` (sets `OML_*` variables, reads machine-wide state), `log-check` (writes the default usage log), `test-scaffold-check`, `architecture-page-check`, `check-page-check`, `review-page-check`, `image-check` and `dashboard-check` (headless browser with timeouts, flaky under load; `image-check` also times a 1024 px trace; the dashboard check also binds a local port), `setup-check` (writes to HKCU under a throwaway key and compares real `HKCU\Software\Classes` keys before and after) and `selftest` (long, heavy, records the build as checked; its `selftest-check.ps1` removes the build from its own record file (`OML_SELFTEST_RECORD`, so other `oml` processes are not affected) and starts `oml dashboard` on a free port).
 
 Output is printed per unit in the order of the list in the script, with the unit's time. Read the exit code and every `FAIL` line.
 
@@ -159,11 +157,11 @@ The `web/` folder:
 
 Keep every file under 400 lines. Embedded files must be plain ASCII (`encoding-check`). A new subfolder needs its own `EmbeddedResource` line in `src/OmlCli.csproj`.
 
-How a command runs: `Oml(...)` queues it on one worker thread. Launcher commands (`doctor`, `spec`, `font`, `lifetime`, `log`) run with `Console.Out` captured; model commands go through `Cli.Capture` in Core (`src/Core/Commands.Run.cs`), which is `oml batch`'s step runner with modules kept open between calls. Core refuses any command that is not on its `DashboardAllowed` list, as a second lock behind the API.
+How a command runs: `Oml(...)` queues it on one worker thread. Launcher commands (`doctor`, `spec`, `font`, `log`) run with `Console.Out` captured; model commands go through `Cli.Capture` in Core (`src/Core/Commands.Run.cs`), which is `oml batch`'s step runner with modules kept open between calls. Core refuses any command that is not on its `DashboardAllowed` list, as a second lock behind the API.
 
 To add a page:
 
-1. If it needs the server, add a case to the `switch` in `DashboardApi.Api` and a handler that checks its input (`ModuleFile`, `UserPath`, `ElementName`) and calls `Oml(...)`. Only read commands; never add `install`, `publish`, `references`, `apply`, `batch` or a LifeTime write. Outputs a person keeps go to `NewWorkFolder(...)`; intermediate files go to a temporary folder that the handler deletes.
+1. If it needs the server, add a case to the `switch` in `DashboardApi.Api` and a handler that checks its input (`ModuleFile`, `UserPath`, `ElementName`) and calls `Oml(...)`. Only read commands; never add `install`, `publish`, `references`, `apply`, or `batch`. Outputs a person keeps go to `NewWorkFolder(...)`; intermediate files go to a temporary folder that the handler deletes.
 2. Add `web/pages/<id>.js` that exports the page object, and register it in `web/pages/index.js`. Build elements with `h()`, run actions with `task(...)`, and show each command with `cli(data.cli)`. Show every image and `/view/` page with `viewer({...})`.
 3. Add the id to a group in `web/nav.js`, and an icon path under the same id in `ICONS` (`web/core/dom.js`).
 4. Add a check to `tests/dashboard-check.ps1`, build, run `$env:OML_KEEP_TEST_TMP = 1; tests/dashboard-check.ps1` and look at the screenshots in the `tmp/dashboard-<id>/` folder it keeps, and run the suite.
@@ -228,11 +226,11 @@ GitHub Pages serves `docs/` from `main`. Configure Settings → Pages → Deploy
 
 | Folder or file | Contents |
 |---|---|
-| `src/` | C# launcher, LifeTime client, project files, and shared version settings. |
+| `src/` | C# launcher, project files, and shared version settings. |
 | `src/Dashboard/` | `oml dashboard`: the local web server, its API and the embedded page (`web/`). |
 | `src/Memory/` | `oml memory` (launcher only): `MemoryFormat.cs` (the 850-byte record and the hash chain), `MemoryStore.cs` (log, lock, repair, the `memory.idx` cache), `MemorySecrets.cs`, `MemoryContradiction.cs` (ports of voli's firewall and classifier), `MemoryCommand.cs`, `MemoryBench.cs`. |
 | `src/Core/` | Typed model host, spec builders, inspection, validation, architecture, self-test, and CLI commands. |
-| `tests/` | JSON fixtures, PowerShell regression checks, and the LifeTime mock. |
+| `tests/` | JSON fixtures, and PowerShell regression checks. |
 | `skill/` | The agent skill: `SKILL.md` (on demand), `AGENTS.md` (always-on instructions for any agent; keep its rules and its "Writing to the user" block the same as `rules.md` and `SKILL.md`, `doc-check` compares them), `rules.md`, `recipes/`, and `reference/`. |
 | `docs/` | The website, served by GitHub Pages. |
 | `licenses/` and `THIRD-PARTY-NOTICES.md` | Licenses of adapted third-party code. |

@@ -20,9 +20,8 @@ The request names the target. Accepted targets:
 
 - **A staged copy:** `<source.oml>` and `<staged.oml>` from an `oml apply`. The usual case.
 - **Two exports** from Service Studio, as two `.oml` files of the same module.
-- **Two server versions:** `oml review --server <Module> <v1> <v2>` (version numbers from `oml server versions <Module>`, or `published` and `latest`). It signs in to the server, so ask the user first.
 
-With no target, look for the newest staged file next to its source and offer it. Never guess a pair. With nothing to compare, say so and offer: the newest staged copy, two versions on the server, or a whole-screen review by `better-interface` (not a change review). Never report a review of nothing as `Approve`.
+With no target, look for the newest staged file next to its source and offer it. Never guess a pair. With nothing to compare, say so and offer: the newest staged copy, or a whole-screen review by `better-interface` (not a change review). Never report a review of nothing as `Approve`.
 
 ## 2. List what changed
 

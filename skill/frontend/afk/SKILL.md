@@ -14,7 +14,7 @@ The person runs this skill when they finish a session, not overnight and not on 
 
 The person comes back to choices, not to clean-up. The 11 rules hold in full, and this run adds:
 
-- Never `install`, `publish`, `references` or a LifeTime step, even when the profile auto-approves them: nobody is watching. Never `oml review --server`, `oml server pull` or `oml studio open`. `oml afk report` checks the usage log for them and says so on its first line.
+- Never `install`, `publish`, or `references`, even when the profile auto-approves them: nobody is watching. Never `oml studio open`. `oml afk report` checks the usage log for them and says so on its first line.
 - Every change is a NEW staged file from the original source: `oml apply <Module>.oml <idea>.json .afk/<date>/<Module>.<n>-<idea>.oml`. One idea per staged file, each applying to the source on its own; the report names any idea that needs another. `oml afk idea` refuses a staged file outside the run folder.
 - Never edit the source `.oml`, a file the person has open, another module or a platform application (read only).
 - Browser work is read-only on DEV: `oml browser page`, `look`, `sweep`, `try` (nothing saved). Never run a browser script that clicks Save, Delete or anything that writes data.

@@ -316,7 +316,7 @@ internal static class CodeMode
     static JsonObject Defaults(string root, string folder, bool mcp, ProjectConfig.Concern settings)
     {
         // The runtime starts a server with a short list of host variables. oml needs its own settings (OML_*: Service
-        // Studio's folder and port, the platform server, the usage log), .NET's (DOTNET_*) and the Windows folders.
+        // Studio's folder and port, the usage log), .NET's (DOTNET_*) and the Windows folders.
         // A variable is passed as a ${NAME} reference: its value is read when the server starts and never written here.
         var env = new JsonObject { ["OML_EXE"] = "${OML_EXE}" };
         var secrets = new JsonArray();
@@ -415,9 +415,7 @@ internal static class CodeMode
         }
     }
 
-    // The deny rules of the gated tool for each commands.* setting that is off: the command word (and its old name), and
-    // the options that reach the server or LifeTime (review --server, check and architecture --team), matched on the
-    // whole argument list as compact JSON. The read and write tools need none: oml itself refuses there with the setting.
+    // The deny rules of the gated tool for each commands.* setting that is off: the command word. The read and write tools need none: oml itself refuses there with the setting.
     static void DenyTurnedOff(JsonObject policy, ProjectConfig.Concern settings)
     {
         var rules = new List<JsonNode>();
@@ -426,8 +424,6 @@ internal static class CodeMode
         {
             var word = key["commands.".Length..];
             if (word != "migrate") rules.Add(Rule("args.0", word));
-            if (word == "lifetime") rules.AddRange([Rule("args.0", "lt"), Rule("args", "[[]\"check\",*\"--team\"*"), Rule("args", "[[]\"architecture\",*\"--team\"*")]);
-            if (word == "server") rules.Add(Rule("args", "[[]\"review\",*\"--server\"*"));
         }
         var deny = policy["deny"] as JsonArray ?? new JsonArray();
         foreach (var rule in rules) if (!deny.Any(e => JsonNode.DeepEquals(e, rule))) deny.Add(rule);

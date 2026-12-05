@@ -162,7 +162,7 @@ try {
 
     # Read endpoints.
     $doctor = Api 'doctor'
-    Require ($doctor.code -in 0, 1 -and @($doctor.output.checks).Count -eq 8 -and $doctor.cli -eq 'oml doctor' -and $doctor.checkedAt) 'doctor endpoint'
+    Require ($doctor.code -in 0, 1 -and @($doctor.output.checks).Count -eq 7 -and $doctor.cli -eq 'oml doctor' -and $doctor.checkedAt) 'doctor endpoint'
     # Home must not reach Service Studio on every load: the result is kept for the run until "Check again" (fresh=1).
     Require ($doctor.run -ge 1 -and (Api 'doctor').run -eq $doctor.run) 'doctor must answer from the kept result'
     Require ((Api 'doctor?fresh=1').run -gt $doctor.run) 'doctor?fresh=1 must run doctor again'

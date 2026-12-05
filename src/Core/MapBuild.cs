@@ -56,7 +56,7 @@ static class MapBuild
         if (sources.Count == 0)
         {
             sources = (previous?["inputs"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
-            if (sources.Count == 0) throw new CliError($"The map '{project}' has no inputs yet. Give --in <folder of the project's .oap files> (download them with oml lifetime download).", 2);
+            if (sources.Count == 0) throw new CliError($"The map '{project}' has no inputs yet. Give --in <folder of the project's .oap files>.", 2);
             if (apps.Count == 0) apps = (previous?["apps"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
         }
         sources = sources.Select(Path.GetFullPath).ToList();

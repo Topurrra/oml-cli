@@ -150,11 +150,11 @@ internal static class McpServer
         {
             "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
                       + $"what writes a file by default ({defaults}), any file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>), "
-                      + "review --server, check or architecture --team, test data allow/create/update/cleanup. A batch here may only have read steps." + result,
+                      + "test data allow/create/update/cleanup. A batch here may only have read steps." + result,
             "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
                        + $"what writes a file by default ({defaults}), and a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>). "
                        + "A batch goes here when a step writes (apply). apply --user-approved is gated. browser runs in a child process. Nothing here starts a server (dashboard and mcp run in a terminal)." + result,
-            _ => $"Run a command that needs a person's approval first: {commands}, apply --user-approved, review --server, check or architecture --team, "
+            _ => $"Run a command that needs a person's approval first: {commands}, apply --user-approved, "
                  + "test data allow/create/update/cleanup. Runs in a child oml process." + result,
         };
     }
@@ -338,10 +338,10 @@ internal static class McpServer
         return Wrong(Name(args), useTool, tool);
     }
 
-    // The command, its subcommand and the option that decides the tool, without paths: "memory add", "review --server".
+    // The command, its subcommand and the option that decides the tool, without paths: "memory add".
     static string Name(string[] args) =>
         string.Join(' ', new[] { args[0], args.Length > 1 && args[1].Length > 0 && args[1].All(c => c is >= 'a' and <= 'z' or '-') && !args[1].StartsWith('-') ? args[1] : null }
-            .Concat(args.Where(a => a is "--server" or "--team")).Where(a => a is not null));
+            .Where(a => a is not null));
 
     static string Wrong(string what, string right, string tool) =>
         $"'{what}' runs with the {right} tool, not {tool}{(right == "gated" ? ": it needs a person's approval" : right == "write" ? ": it writes files" : "")}. Call {right} with the same args.";
@@ -383,8 +383,7 @@ internal static class McpServer
         return (null, null, copy, temp);
     }
 
-    // In a child oml process: every gated command (it may wait minutes for a person, Service Studio or the network, and
-    // server and review --server get the person's OML_SERVER_* variables for that call only); browser (its session lives
+    // In a child oml process: every gated command (it may wait minutes for a person, Service Studio or the network); browser (its session lives
     // on between commands, and a handoff waits for Enter on stdin); doctor (doctor --selftest runs the self-test without
     // the time limit of this server, and doctor checks the setup of a fresh process).
     static bool InChild(string tool, string[] args) => tool == "gated" || args[0] is "browser" or "doctor";
@@ -449,7 +448,6 @@ internal static class McpServer
             info.Environment["OML_OUTPUT"] = "json";
             // A gated call runs only after the person's approval: that is the one call that may open Service Studio (StudioLaunch).
             if (approved) info.Environment[StudioLaunch.ApprovedVariable] = "1"; else info.Environment.Remove(StudioLaunch.ApprovedVariable);
-            if (args[0] == "server" || args[0] == "review" && args.Contains("--server")) AddServerVariables(info.Environment);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start oml.");
             process.StandardInput.Close();   // nothing to read: a command that waits for stdin ends at once
             var stdout = process.StandardOutput.ReadToEndAsync();
@@ -461,15 +459,6 @@ internal static class McpServer
         {
             return Envelope(2, JsonOutput.Serialize(new { error = $"Could not run oml in a child process: {e.Message}" }), "");
         }
-    }
-
-    // A client may start this server with a small environment. The person's Windows user variables (HKCU\Environment)
-    // fill the OML_SERVER_* names that are missing, for this child only. The values are never logged or printed.
-    static void AddServerVariables(IDictionary<string, string?> environment)
-    {
-        foreach (var name in new[] { "OML_SERVER_HOST", "OML_SERVER_USER", "OML_SERVER_PASSWORD" })
-            if (string.IsNullOrEmpty(environment.TryGetValue(name, out var set) ? set : null) && ServerApi.Variable(name) is { } value)
-                environment[name] = value;
     }
 
     static JsonObject Envelope(int code, string stdout, string stderr)

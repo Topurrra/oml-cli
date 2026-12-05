@@ -2,7 +2,7 @@
 
 oml lets any AI agent (Claude Code, Codex, Cursor, Copilot, Gemini and others) build, check and test OutSystems 11 apps safely. The agent runs `oml`; you decide what changes and what ships.
 
-> **The one rule to remember:** agents never change your real module or an environment by themselves. They work on a staged copy and ask you before `install`, `publish` or a deployment. If you allow install without asking (`autoApprove.install`), they change the module directly, after a backup, and only with no new errors.
+> **The one rule to remember:** agents never change your real module or an environment by themselves. They work on a staged copy and ask you before `install` or `publish`. If you allow install without asking (`autoApprove.install`), they change the module directly, after a backup, and only with no new errors.
 
 ---
 
@@ -81,7 +81,7 @@ Agents cannot see what was saved. `oml test data module` builds a small dev-only
 The agent saves decisions, your answers and traps with `oml memory`, so the next session does not ask again. `oml learn report` shows where agents lose time; `oml learn propose` suggests fixes that **you** accept or reject.
 
 ### Releases and environments
-`oml pull`, `oml publish` and `oml references` work through Service Studio. `oml lifetime` downloads apps and deploys through LifeTime. All of them need your clear yes.
+`oml pull`, `oml publish` and `oml references` work through Service Studio. All of them need your clear yes.
 
 ---
 
@@ -122,6 +122,6 @@ Every command prints JSON; add `--pretty` to read it yourself.
 The production rules are in [skill/rules.md](skill/rules.md). In short:
 - **No data loss:** never delete entities or attributes, retype or rename attributes, or rebuild an entity; ask before other deletes, data-risk changes and data-changing SQL; report public signature changes as breaking; never weaken security.
 - **No `.oml` file edits by hand:** only through `oml apply`, to a new staged file.
-- **No install, publish or deploy without your yes.**
+- **No install or publish without your yes.**
 
 `oml apply` enforces the main rules itself and tells you the manual step when it refuses.

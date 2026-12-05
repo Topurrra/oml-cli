@@ -81,12 +81,12 @@ try {
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'gamma'))) 'bad input creates nothing'
   Write-Host 'ok   create: refuses a folder with files, a bad name and a bad input (and creates nothing)'
 
-  # A path is the parent folder and the name; missing folders are made. --server keeps only the host, --hooks installs one agent's hooks.
+  # A path is the parent folder and the name; missing folders are made. --hooks installs one agent's hooks; --server is an unknown option.
   $deep = Join-Path $Tmp 'deep\er'
-  $r = Json create (Join-Path $deep 'gamma') --server 'https://dev.example.com/Orders' --hooks copilot --no-library --no-doctor
+  $r = Json create (Join-Path $deep 'gamma') --hooks copilot --no-library --no-doctor
   $gamma = Join-Path $deep 'gamma'
   Require ($LASTEXITCODE -eq 0 -and $r.folder -eq $gamma -and (Test-Path (Join-Path $gamma '.github\hooks\oml.json'))) "create <path> --hooks copilot: $($r | ConvertTo-Json -Compress)"
-  Require ((Get-Content (Join-Path $gamma '.oml\oml-config.json') -Raw | ConvertFrom-Json).outsystems.serverHost -eq 'dev.example.com') 'create --server keeps the host'
+  Require (-not ((Get-Content (Join-Path $gamma '.oml\oml-config.json') -Raw) -match 'serverHost')) 'create writes no server setting'
   Require (@($r.ready | Where-Object { $_.step -eq 'hooks' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.optional | Where-Object { $_ -like 'oml hooks install*' -or $_ -like '*serverHost*' }).Count -eq 0) "create hooks step and optional: $($r | ConvertTo-Json -Compress)"
   $r = Json create (Join-Path $Tmp 'Upper')
   Require ($LASTEXITCODE -eq 2 -and $r.hint -eq 'Use upper.') "a path with an upper-case name: $($r | ConvertTo-Json -Compress)"
@@ -105,7 +105,7 @@ try {
   $env:OML_ASK = '1'
   try { $out = "eps`n$Tmp`n`n`n`n0`nn`n" | & $Oml create 2>&1 | Out-String } finally { $env:OML_ASK = $null }
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'eps'))) "create asked, answered no: $out"
-  Write-Host 'ok   create: a path makes missing folders, --server, --hooks, and the questions for a person (no creates nothing)'
+  Write-Host 'ok   create: a path makes missing folders, --hooks, and the questions for a person (no creates nothing)'
 } finally {
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestWorkFolder $Tmp

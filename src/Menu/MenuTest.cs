@@ -62,14 +62,14 @@ internal static class MenuTest
                     {
                         var line = MenuModel.Line(args!);
                         Check(names.Contains(args![0]), $"{task.Title}: {args[0]} is not a command ({line})");
-                        var usage = string.Join("\n", MenuModel.UsageLines().Where(l => l == "oml " + args[0] || l.StartsWith("oml " + args[0] + " "))) + (args[0] == "lifetime" ? LifeTime.Usage : ""); // lifetime lists its options in its own text
+                        var usage = string.Join("\n", MenuModel.UsageLines().Where(l => l == "oml " + args[0] || l.StartsWith("oml " + args[0] + " ")));
                         foreach (var option in args.Where(a => a.StartsWith("--")))
                             Check(usage.Contains(option), $"{task.Title}: {option} is not in the usage of {args[0]} ({line})");
                         Check(MenuModel.Refusal(args) is null, $"{task.Title}: asks for a yes, so it must not be in the menu ({line})");
                     }
                 Check(MenuModel.Groups.SelectMany(g => g.Tasks).All(t => t.Needs is null || MenuModel.Offered(t) == MenuModel.UsageLines().Any(l => l.StartsWith("oml " + t.Needs))), "Needs follows the usage text");
                 Check(MenuModel.Words("describe \"a b.oml\" X") is ["describe", "a b.oml", "X"], "Words keeps quoted parts together");
-                Check(MenuModel.Refusal(["install", "a.oml", "b.oml"]) is not null && MenuModel.Refusal(["lifetime", "deploy", "A"]) is not null && MenuModel.Refusal(["lifetime", "apps"]) is null, "Refusal");
+                Check(MenuModel.Refusal(["install", "a.oml", "b.oml"]) is not null && MenuModel.Refusal(["describe", "a.oml", "X"]) is null, "Refusal");
             });
 
             // 2. Filtering finds a task by a word of its description (and the words of a query all have to match).

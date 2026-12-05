@@ -52,19 +52,16 @@ static class ProjectConfig
         new("autoApprove.install", "bool", "false", null, "Agents change modules without asking: oml apply writes the module itself (a backup first, no new errors) instead of a staged copy plus oml install. Off: a staged copy, and install after the user's yes."),
         new("autoApprove.publish", "bool", "false", null, "Agents run oml publish without asking. Off: ask first."),
         new("autoApprove.references", "bool", "false", null, "Agents refresh references (oml references) without asking. Off: ask first."),
-        new("autoApprove.deploy", "bool", "false", null, "Agents run LifeTime tag, deploy, abort and continue without asking. Off: ask first."),
         new("autoApprove.deletes", "bool", "false", null, "Agents delete existing elements (actions, screens, blocks, structures, static records and the like) without asking. Entities and attributes are never deleted. Off: ask first."),
         new("autoApprove.dataDeletion", "bool", "false", null, "Agents run what changes or deletes production data without asking: SQL that changes data, a shorter length, fewer decimals or a new mandatory setting on an existing attribute, test data cleanup. Off: ask first."),
         new("commands.install", "bool", "true", null, "oml install may run. Off: it is refused, and agents leave the install to the user."),
         new("commands.publish", "bool", "true", null, "oml publish may run. Off: it is refused, and agents name the publish step for the user."),
         new("commands.references", "bool", "true", null, "oml references may run. Off: it is refused; references are refreshed in Service Studio."),
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
-        new("commands.lifetime", "bool", "true", null, "oml lifetime may run. Off: it is refused; deployments are done in LifeTime."),
         new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
         new("commands.agents", "bool", "true", null, "oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand."),
         new("commands.upskill", "bool", "true", null, "oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read."),
-        new("commands.server", "bool", "false", null, "oml server may run (modules, versions, pull, check, review --server): it signs in to the platform server's REST API with OML_SERVER_USER and OML_SERVER_PASSWORD, a permission most developers lack. Off (the default): it is refused; oml studio modules, versions and pull read the same through oml studio inside Service Studio."),
         .. AgentModelSettings(),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),
         new("migrate.serverStore", "bool", "true", null, "oml migrate keeps session variables that server logic writes (or sensitive, or records) in a server store (entity SessionValue). Off: they stay manual."),
@@ -76,14 +73,12 @@ static class ProjectConfig
         new("app.devUrl", "text", "", null, "Base URL of the app in DEV, such as https://dev.example.com/Orders."),
         new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project; empty means not set. The variable OML_AUTHOR wins over it.", Max: 100),
         new("outsystems.mcpServer", "url-local", "", null, "Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost)."),
-        new("outsystems.serverHost", "text", "", null, "The platform server of the DEV environment, such as dev.example.com (https:// is dropped). oml server and the dashboard use it to list and download modules with Service Studio closed; OML_SERVER_HOST wins over it. The login stays in OML_SERVER_USER and OML_SERVER_PASSWORD, never in this file.", Max: 255),
-        new("outsystems.lifetimeHost", "text", "", null, "The LifeTime server, such as lifetime.example.com (https:// is dropped). oml lifetime and the dashboard read environments, applications and deployments there; OML_LIFETIME_HOST wins over it. The token stays in OML_LIFETIME_TOKEN, never in this file.", Max: 255),
         new("outsystems.odcMcpServer", "url", "", null, "Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it."),
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
         new("code.maxResultChars", "number", "0", null, "oml code: 0 (the default) gives the agent a program's whole result and printed output; a number cuts both there and says so (limits.max_result_chars). .oml/codemode.json wins over it.", Max: 1_000_000, Min: 0),
         new("code.maxValueBytes", "number", "67108864", null, "oml code: the largest value or tool result a program may hold, in bytes (limits.max_value_bytes; the default is 64 MB, a large module's inspect is several MB). .oml/codemode.json wins over it.", Max: 1_073_741_824, Min: 1_048_576),
-        new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references, LifeTime) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten)."),
-        new("code.daemon", "bool", "false", null, "On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps the oml server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses."),
+        new("code.requireTerminal", "bool", "true", null, "oml code: a gated call (install, publish, references) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten)."),
+        new("code.daemon", "bool", "false", null, "On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps oml's tool server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses."),
         new("memory.recall", "bool", "true", null, "Agents recall project memory at the start of a task."),
         new("memory.write", "bool", "true", null, "Agents save what they learned at the end of a task."),
         new("memory.reminder", "bool", "true", null, "The end-of-turn hook reminds an agent that changed something and saved nothing (costs one turn)."),
@@ -130,12 +125,15 @@ static class ProjectConfig
     // Where it is read: the new name, else the older one while it is the only one there.
     internal static string ReadPathIn(string root) => !File.Exists(PathIn(root)) && File.Exists(LegacyPathIn(root)) ? LegacyPathIn(root) : PathIn(root);
 
+    // Keys of settings oml no longer has: read from an old file and ignored without a word.
+    static readonly HashSet<string> Dropped = new(StringComparer.OrdinalIgnoreCase)
+        { "autoApprove.deploy", "ask.deploy", "commands.lifetime", "commands.server", "outsystems.serverHost", "outsystems.lifetimeHost" };
+
     // Settings that were renamed or replaced: the message a file that still has them gets.
     static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ask.install"] = "replaced by autoApprove.install (true: agents install without asking).",
         ["ask.publish"] = "replaced by autoApprove.publish and autoApprove.references (true: agents do it without asking).",
-        ["ask.deploy"] = "replaced by autoApprove.deploy (true: agents run LifeTime steps without asking).",
         ["ask.dataDeletion"] = "replaced by autoApprove.dataDeletion (true: agents delete data without asking).",
         ["output.cap"] = "removed: oml never cuts what it returns (only an explicit --top, --limit, --max-chars or --depth leaves something out, and says so).",
     };
@@ -187,6 +185,7 @@ static class ProjectConfig
             var key = prefix + name;
             if (key == "version") continue;
             if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values); continue; }
+            if (Dropped.Contains(key)) continue;
             if (Replaced.TryGetValue(key, out var replaced)) { values.Problems.Add($"{key}: {replaced} (ignored)"); continue; }
             if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); continue; }
             var text = node switch
@@ -207,8 +206,6 @@ static class ProjectConfig
     internal static string? Normalize(Setting s, string text, out string value, bool fromFile = false)
     {
         value = text.Trim();
-        // A pasted address of the platform server keeps only its host.
-        if (s.Key is "outsystems.serverHost" or "outsystems.lifetimeHost" && value.Length > 0) { if (value.Contains("://")) value = value[(value.IndexOf("://") + 3)..]; value = value.Split('/')[0]; }
         switch (s.Kind)
         {
             case "bool":
@@ -253,23 +250,23 @@ static class ProjectConfig
 
     static string Flag(bool on) => on ? "true" : "false";
 
-    static (string Key, string Value)[] Style(bool apply, bool install, bool publish, bool references, bool deploy, bool commands) =>
+    static (string Key, string Value)[] Style(bool apply, bool install, bool publish, bool references, bool commands) =>
     [
         ("autoApprove.apply", Flag(apply)), ("autoApprove.install", Flag(install)), ("autoApprove.publish", Flag(publish)), ("autoApprove.references", Flag(references)),
-        ("autoApprove.deploy", Flag(deploy)), ("autoApprove.deletes", "false"), ("autoApprove.dataDeletion", "false"),
-        ("commands.install", Flag(commands)), ("commands.publish", Flag(commands)), ("commands.references", Flag(commands)), ("commands.lifetime", Flag(commands)),
+        ("autoApprove.deletes", "false"), ("autoApprove.dataDeletion", "false"),
+        ("commands.install", Flag(commands)), ("commands.publish", Flag(commands)), ("commands.references", Flag(commands)),
     ];
 
     internal static readonly Preset[] Presets =
     [
-        new("careful", "Careful", "The defaults: apply writes a staged copy, and agents ask before install, publish, references, LifeTime steps, deletes and data deletion.",
-            Style(true, false, false, false, false, true)),
-        new("solo", "Solo", "One developer on their own DEV: apply changes the module itself after a backup and install needs no question; agents still ask before publish, references, LifeTime steps, deletes and data deletion.",
-            Style(true, true, false, false, false, true)),
-        new("devfast", "Dev fast", "Solo, plus publish and reference refresh without asking (a personal DEV environment); agents still ask before LifeTime steps, deletes and data deletion.",
-            Style(true, true, true, true, false, true)),
-        new("readonly", "Read only", "Agents read and suggest only: install, publish, references and LifeTime commands are off and refused, and apply asks first.",
-            Style(false, false, false, false, false, false)),
+        new("careful", "Careful", "The defaults: apply writes a staged copy, and agents ask before install, publish, references, deletes and data deletion.",
+            Style(true, false, false, false, true)),
+        new("solo", "Solo", "One developer on their own DEV: apply changes the module itself after a backup and install needs no question; agents still ask before publish, references, deletes and data deletion.",
+            Style(true, true, false, false, true)),
+        new("devfast", "Dev fast", "Solo, plus publish and reference refresh without asking (a personal DEV environment); agents still ask before deletes and data deletion.",
+            Style(true, true, true, true, true)),
+        new("readonly", "Read only", "Agents read and suggest only: install, publish and references commands are off and refused, and apply asks first.",
+            Style(false, false, false, false, false)),
     ];
 
     // The preset whose keys all match the project's values; null when none does.
@@ -317,7 +314,7 @@ static class ProjectConfig
     // The warning a setting's new value earns, or null.
     internal static string? Warning(Setting setting, string value) =>
         setting.Key == "code.requireTerminal" && value == "false"
-            ? "code.requireTerminal is off: agents can now approve their own gated calls (install, publish, references, LifeTime) in oml code."
+            ? "code.requireTerminal is off: agents can now approve their own gated calls (install, publish, references) in oml code."
             : null;
 
     // The lines an agent follows. Only what differs from the default work is said, so a default project costs
@@ -368,8 +365,6 @@ static class ProjectConfig
             lines.Add($"Service Studio MCP server (O11): {studioMcp}. oml pull, publish, references and studio already use it; call it yourself only for a step oml has no command for.");
         if (Qa.TestAccounts.Roles(v.File is null ? null : Path.GetDirectoryName(Path.GetDirectoryName(v.File))) is { Count: > 0 } roles)
             lines.Add($"Test accounts of the app, by role: {Join(roles)}. In a browser script log in with {{\"login\": \"<role>\"}}, or fill \"$account:<role>.username\" and \"$account:<role>.password\". Never read .oml/test-accounts.local.json and never ask for a password.");
-        if (ServerHost(v) is { Length: > 0 } serverHost && v.On("commands.server"))
-            lines.Add($"Platform server: {serverHost}. oml server lists, downloads and checks modules there with Service Studio closed.");
         if (v.Get("outsystems.odcMcpServer") is { Length: > 0 } odcMcp)
             lines.Add($"OutSystems MCP server (ODC): {odcMcp}. Use it for ODC apps as skill/reference/odc.md says; ask before publish and deploy there too.");
         if (!v.On("code.use")) lines.Add("Do not use oml code; chain commands and use oml batch.");
@@ -380,7 +375,7 @@ static class ProjectConfig
 
         var off = Commands.Where(c => !v.On(c.Key)).Select(c => c.Command).ToList();
         if (off.Count > 0)
-            lines.Add($"Commands turned off for this project: {Join(off)}. They are refused, however they are called (--no-profile, oml mcp, oml code, oml batch). Do not run or offer them, and never turn them on yourself; name the step for the user to do in Service Studio or LifeTime.");
+            lines.Add($"Commands turned off for this project: {Join(off)}. They are refused, however they are called (--no-profile, oml mcp, oml code, oml batch). Do not run or offer them, and never turn them on yourself; name the step for the user to do in Service Studio.");
         if (!v.On("apply.autoLayout")) lines.Add("oml apply keeps the layout of flows that already exist. Do not add tidyFlows unless the user asks.");
         var migrate = new List<string>();
         if (!v.On("migrate.serverStore")) migrate.Add("no server store for session variables (they stay manual)");
@@ -398,7 +393,7 @@ static class ProjectConfig
     static readonly (string Key, string Command)[] Commands =
     [
         ("commands.install", "oml install"), ("commands.publish", "oml publish"), ("commands.references", "oml references"), ("commands.pull", "oml pull"),
-        ("commands.lifetime", "oml lifetime"), ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.server", "oml server"), ("commands.agents", "oml agents"), ("commands.upskill", "oml upskill"),
+        ("commands.studio", "oml studio"), ("commands.migrate", "oml migrate"), ("commands.agents", "oml agents"), ("commands.upskill", "oml upskill"),
     ];
 
     // agents.models.<harness>.<tier>: the model id oml agents install writes into that harness's agent files for a tier (cheap
@@ -420,7 +415,7 @@ static class ProjectConfig
         (string Key, string Step, string? Command)[] steps =
         [
             ("autoApprove.install", "install", "commands.install"), ("autoApprove.publish", "publish", "commands.publish"),
-            ("autoApprove.references", "reference refresh", "commands.references"), ("autoApprove.deploy", "LifeTime steps (tag, deploy, abort, continue)", "commands.lifetime"),
+            ("autoApprove.references", "reference refresh", "commands.references"),
             ("autoApprove.deletes", "deleting an existing element", null),
             ("autoApprove.dataDeletion", "anything that changes or deletes production data", null),
         ];
@@ -488,13 +483,12 @@ static class ProjectConfig
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DATA", c.AllOn("autoApprove.dataDeletion") ? "1" : null);
         // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as install does).
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL", c.AllOn("autoApprove.install") && c.AllOn("commands.install") ? "1" : null);
-        // Core and lifetime read them in ProfileSteps: the next step of a command says what this project wants for publish,
-        // references and LifeTime (run without asking, ask, or the user's step when the command is off).
+        // Core reads them in ProfileSteps: the next step of a command says what this project wants for publish and
+        // references (run without asking, ask, or the user's step when the command is off).
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
         Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DEPLOY", c.AllOn("autoApprove.deploy") && c.AllOn("commands.lifetime") ? "1" : null);
         // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply), so the switch reaches it here too.
-        var off = new[] { "install", "publish", "references", "lifetime", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
+        var off = new[] { "install", "publish", "references", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
         Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off.Count > 0 ? string.Join(",", off) : null);
         if (Environment.GetEnvironmentVariable("OML_STUDIO_URL") is { Length: > 0 } || Environment.GetEnvironmentVariable("OML_STUDIO_PORT") is { Length: > 0 }) return;
         if (v.Get("outsystems.mcpServer") is not { Length: > 0 } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
@@ -508,14 +502,11 @@ static class ProjectConfig
     internal sealed record GateRefusal(string Error, string Setting, string Next);
 
     // The setting that guards these arguments (command first: commands.*, and docs.library for the library search), with the command as an agent types it; null
-    // when none does. review --server signs in to the platform server (oml server); check and architecture with --team
-    // download through LifeTime (oml lifetime).
+    // when none does.
     internal static (string Key, string Command)? GateOf(string[] args)
     {
         if (args.Length == 0) return null;
         var name = CliUsage.NewName(args[0]);
-        if (name == "review" && args.Contains("--server")) return ("commands.server", "oml review --server");
-        if (name is "check" or "architecture" && args.Contains("--team")) return ("commands.lifetime", $"oml {name} --team");
         if (name == "watch") return ("commands.studio", "oml watch");   // downloads through oml studio, as studio pull does
         // docs.library is not a command but a switch with the same rule (a setting turned off never runs, by any route): the library search.
         if (name == "doc" && args.Contains("--library") && args.Contains("--search")) return ("docs.library", "oml doc --search --library");
@@ -525,7 +516,7 @@ static class ProjectConfig
 
     // The one gate of commands.*. Every route asks it (the launcher's dispatch, which oml mcp, oml code, the menu and
     // a warm worker's sender go through; Core's Cli.Run, which oml batch steps and the dashboard reach; the entries of
-    // oml server, lifetime, migrate and review --server), so a route nobody listed is still refused. --no-profile never
+    // oml migrate), so a route nobody listed is still refused. --no-profile never
     // passes it, and neither does --help: only the launcher lets a line by that just prints its usage (Adjust, with
     // CommandTable.OnlyHelp, the predicate the launcher and Core print the usage by). Only the user turns a command on (TurnOnRefusal).
     // It fails closed: every project the line could concern is checked (Concern), and the first that has the switch off,
@@ -539,14 +530,12 @@ static class ProjectConfig
         // A profile that cannot be read cannot say the command is on, so it does not run (breaking the file is no way past a gate).
         if (v.Error is not null)
             return new GateRefusal($"The project profile {v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
-                "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio, LifeTime or the environment's own pages. An agent must not change this file.");
-        var instead = gate.Key == "commands.server" && v.On("commands.studio") ? StudioInstead(args) : null;
+                "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio or the environment's own pages. An agent must not change this file.");
         if (gate.Key == "docs.library")
             return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run: the downloaded OutSystems docs are not searched.", gate.Key,
                 "Search oml's own docs without --library (oml doc --search \"<words>\"), or ask the user. Only the user turns it on (oml config set docs.library on); an agent must not change this setting.");
         return new GateRefusal($"{gate.Key} is off for this project ({v.File}), so {gate.Command} is not run.", gate.Key,
-            (instead is null ? "" : $"The same through oml studio inside Service Studio (Service Studio's own sign-in, no server login): {instead}. ")
-            + $"Do this step in Service Studio, LifeTime or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
+            $"Do this step in Service Studio or the environment's own pages, or ask the user. Only the user turns it on (oml config set {gate.Key} on); an agent must not change this setting.");
     }
 
     // The folder this oml process was started in (Program.Main sets it; a warm worker leaves it null, as it runs in the
@@ -631,28 +620,6 @@ static class ProjectConfig
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return new Concern(GateFolders(args, start).Select(Load).Where(v => seen.Add(v.File ?? "")).ToList());
-    }
-
-    // The oml studio command that reads what this oml server (or review --server) command reads, through oml studio.
-    static string? StudioInstead(string[] args)
-    {
-        string? Opt(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        if (args[0] == "review")
-        {
-            var rest = args.Skip(1).Where(a => !a.StartsWith("--")).ToArray();
-            var module = rest.Length > 0 ? rest[0] : "<Module>";
-            return $"oml studio pull {module} --version <v1> --out before.oml, oml studio pull {module} --version <v2> --out after.oml, then oml review before.oml after.oml";
-        }
-        var sub = args.Length > 1 ? args[1] : "";
-        return sub switch
-        {
-            "modules" => "oml studio modules" + (Opt("--app") is { } app ? " --app " + app : ""),
-            "versions" when args.Length > 2 => "oml studio versions " + args[2],
-            "pull" when args.Length > 2 && args[2] != "--app" => "oml studio " + string.Join(" ", args.Skip(1)),
-            "pull" => $"oml studio pull --app {Opt("--app") ?? "<Name>"} --out {Opt("--out") ?? "<folder>"}",
-            "check" => $"oml studio pull --app {Opt("--app") ?? "<Name>"} --out <folder>, then oml check --in <folder>",
-            _ => "oml studio modules | versions <Module> | pull",
-        };
     }
 
     static object GateOutput(GateRefusal r) => new { error = r.Error, setting = r.Setting, next = r.Next };

@@ -25,7 +25,7 @@ One `oml code` program (`oml code instructions` says what each read returns):
 
 ## Never
 - Write specs, run apply, edit a module, write memory.
-- Run install, publish, references, pull, lifetime, server or studio.
+- Run install, publish, references, pull or studio.
 
 ## Report
 End with one JSON line and nothing after it:

@@ -3,7 +3,7 @@
 # --show, dashboard --change, map mock) gives the same output and exit code as its old name, also as a step of `oml batch`
 # and through `oml mcp` (same tool); the old name keeps its own --help, the new form's --help prints its new lines; words
 # that were already answers stay answers (`oml doc warning` alone is the warnings topic, `oml spec widgets` a spec key);
-# `oml help` lists the 12 areas in order and `oml help --all` has them as headings, with no line for an old name; the search
+# `oml help` lists the 11 areas in order and `oml help --all` has them as headings, with no line for an old name; the search
 # has an entry per new form. Needs no network and no Service Studio window; selftest itself is not run (minutes).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -96,8 +96,8 @@ foreach ($old in $helps.Keys) {
 }
 Write-Host 'ok   commands: oml <old> --help keeps the old lines; oml <new form> --help prints the new lines'
 
-# 4. The overview: the 12 areas in order, every command word once; oml help --all: the same areas as headings.
-$areas = 'Project', 'Read a module', 'The whole system', 'Change a module', 'Quality', 'Service Studio', 'Server and LifeTime', 'Test', 'Agents', 'Look things up', 'Other files', 'For people'
+# 4. The overview: the 11 areas in order, every command word once; oml help --all: the same areas as headings.
+$areas = 'Project', 'Read a module', 'The whole system', 'Change a module', 'Quality', 'Service Studio', 'Test', 'Agents', 'Look things up', 'Other files', 'For people'
 $overview = (Call @('help')).Text
 Require ($overview -ceq (Call @('--help')).Text) 'oml help and oml --help differ'
 $named = @(); $listed = @()

@@ -47,7 +47,7 @@ $worker = Read-Lf (Join-Path $src '_worker.md')
 # 530 and 880 (from 500 and 850): the 2.4.0 Haiku runs' lines (expected Unused*, no inline batch JSON, find's No match, apply's next steps)
 Require ((Tokens $worker) -le 530 * 1.15) "_worker.md is $(Tokens $worker) tokens; budget 530 (+15%)"
 Require ($worker -notmatch '[^\x00-\x7F]') '_worker.md has a non-ASCII character'
-Require ($worker -match 'Never: install, publish, references, pull, lifetime, server or studio') '_worker.md lacks the gate line'
+Require ($worker -match 'Never: install, publish, references, pull or studio') '_worker.md lacks the gate line'
 Require ($worker -match 'Rules 3, 4, 7, 8' -and $worker -match 'never Name2 \(rule 4\)' -and $worker -match 'an existing name') '_worker.md lacks the rules line or the name-clash stop'
 Require ($worker -match '"status":"done\|blocked\|failed"' -and $worker -match '## Report') '_worker.md lacks the report contract with status'
 # the brief story (2.4.0 Haiku run): the brief is the filled text in the task, never a path; a prose task is filled in, blocked
@@ -164,7 +164,7 @@ foreach ($h in $allAgents.Keys) {
       if ($h -eq 'copilot') { Require ($head -notmatch "'edit'") 'copilot review has edit' }
       if ($h -eq 'cursor') { Require ($head -match 'readonly: true') 'cursor review is not readonly' }
     } else {
-      Require ($mk.Rest -match 'Never: install, publish, references, pull, lifetime, server or studio commands') "$h/$role lacks the worker block"
+      Require ($mk.Rest -match 'Never: install, publish, references, pull or studio commands') "$h/$role lacks the worker block"
     }
     # the rendered body is within the 880-token budget for a worker
     if ($role -in $writers) { Require ((Tokens (($mk.Rest -split '(?m)^## Scope', 2)[1])) -le 880 * 1.15) "$h/$role rendered body is over 880 tokens" }

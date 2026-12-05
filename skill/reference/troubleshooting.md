@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Symptoms of oml itself (apply, install, publish, LifeTime, fonts and images), then of the published app. Validation messages: `oml doc warning <id>`. Model API host failures: [model-api.md](model-api.md) section 17.
+Symptoms of oml itself (apply, install, publish, fonts and images), then of the published app. Validation messages: `oml doc warning <id>`. Model API host failures: [model-api.md](model-api.md) section 17.
 
 ## Apply and install
 
@@ -39,23 +39,11 @@ Symptoms of oml itself (apply, install, publish, LifeTime, fonts and images), th
 |---|---|---|
 | Publish fails with "Invalid compiler output. Object reference not set to an instance of an object" | On 11.55.92, generic Identifier types on Id caused this failure. | Use LongIntegerType for entity Id and IntegerType for static Id. Current CLI uses these types. |
 | File-based publish refuses an open module | Open copy would be published instead of the file. | Close that copy, or explicitly select the open module by name. |
-| Publish fails with "A concurrent publication was detected" (and the output has a version 0 `warning`) | A copy from `oml server pull` or an `.oap`, not opened from the server. | Close its tab unsaved; open it from the server (`oml studio open <Module> --environment <host>` on Service Studio 11.55.99+, after a yes; else the user's Open from Environment); `oml pull`, apply again, install, publish. |
+| Publish fails with "A concurrent publication was detected" (and the output has a version 0 `warning`) | A copy from an `.oap`, not opened from the server. | Close its tab unsaved; open it from the server (`oml studio open <Module> --environment <host>` on Service Studio 11.55.99+, after a yes; else the user's Open from Environment); `oml pull`, apply again, install, publish. |
 | Publish refuses: several open modules with one name | Two environments; Service Studio names modules, not servers. | Close all copies but one. |
 | Flow canvas shows old labels after a merge | The open canvas does not redraw. | Open another element and come back. |
 | Publish status Blocked (`warning` names it) | Automatic merge and publish approval is missing. | Do not retry. Ask the user to enable automatic merge and publish in the MCP Server approval dialog, or to publish there. |
 | Save passes but publish fails | Compilation and runtime validation are separate. | Fix the typed model or dependency; test in the target environment. |
-
-## LifeTime
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| LifeTime credentials missing or HTTP 401/403 | Environment values or service-account permissions are wrong. | Set credentials securely and check permissions. Server error bodies are not echoed because they may reflect the token. |
-| LifeTime HTTPS or redirect failure | Certificate, connection, or redirect refusal. | Fix the endpoint or certificate. Never use test HTTP settings for real LifeTime. |
-| Start/request failure after plan creation | Operation may already have happened. | Use the reported key with status before creating another plan. |
-| needs_user_intervention, including deployment_prepared | Human decision required. | Read messages and confirm before continue or abort. |
-| latest excludes untagged changes | BaseApplicationVersionKey points to a tag. | Review isModified and create a confirmed tag first. |
-| Deployment creation returns a bare text key | Pipeline v2 accepts non-JSON POST responses. | Preserve that key before starting; report it even if start fails. |
-| LifeTime polling timeout | Plan still runs. | Read status before any new mutation. |
 
 ## Fonts and images
 

@@ -45,7 +45,7 @@ try {
   & $Oml describe $mod 'NoSuchThing' | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: describe should fail'
   & $Oml inspect (Join-Path $secretFolder 'Missing.oml') | Out-Null
   & $Oml spec check (Join-Path $PSScriptRoot 'datamodel.json') | Out-Null
-  & $Oml lifetime environments | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: lt should fail without a host'
+  & $Oml lifetime environments | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: an unknown command fails'
   & $Oml bogus-command 2>$null | Out-Null
   $steps = Join-Path $dir 'steps.json'
   Set-Content $steps (@{ steps = @(@('inspect', $mod, '--own'), @('install', 'a.oml', 'b.oml'), @('validate', $mod)) } | ConvertTo-Json -Depth 5 -Compress) -Encoding utf8
@@ -53,7 +53,7 @@ try {
   $rows = Lines $log
   # version, inspect, describe, inspect (missing), spec check, lt environments, bogus-command, run + 3 steps = 11
   Require ($rows.Count -eq 11) "log: expected 11 lines, got $($rows.Count): $(($rows.cmd) -join ', ')"
-  Require ((($rows.cmd) -join ',') -ceq 'version,inspect,describe,inspect,spec check,lifetime environments,bogus-command,inspect,install,validate,batch') `
+  Require ((($rows.cmd) -join ',') -ceq 'version,inspect,describe,inspect,spec check,lifetime,bogus-command,inspect,install,validate,batch') `
     "log: command names are $(($rows.cmd) -join ',')"
   foreach ($row in $rows) {
     Require ($row.ts -and $row.exit -ge 0 -and $row.ms -ge 0 -and $row.bytes -ge 0) "log: line shape: $($row | ConvertTo-Json -Compress)"
@@ -62,7 +62,7 @@ try {
   Require ($rows[1].module -ceq 'LogApp.oml' -and $rows[1].bytes -ge 3) 'log: module file name and output size'
   Require ($rows[2].exit -eq 2 -and $rows[2].error -match 'NoSuchThing' -and $rows[2].error.Length -le 200) 'log: failure message'
   Require ($rows[3].error -ceq 'File not found: Missing.oml' -and $rows[3].module -ceq 'Missing.oml') "log: folders must be removed from messages: '$($rows[3].error)'"
-  Require ($rows[5].exit -eq 2 -and $rows[5].error -match 'OML_LIFETIME_HOST') 'log: lt failure'
+  Require ($rows[5].exit -eq 2 -and $rows[5].error -match 'Unknown command') 'log: unknown command failure'
   Require ($rows[6].exit -eq 2 -and $rows[6].error) 'log: unknown command failure'
   Require (($rows[7..9] | Where-Object { $_.run -eq $true }).Count -eq 3 -and -not $rows[10].run) 'log: run steps are marked, the run line is not'
   Require ($rows[8].exit -eq 2 -and $rows[8].error -match 'not allowed') 'log: refused run step'
