@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Report frame</title></head>
+<body>
+  <!-- oml's own page for end anchors inside a same-origin iframe (tests/browser-cache-check.ps1): the buttons change the frame's content. -->
+  <h1>Reports</h1>
+  <p><button id="load">Load report</button> <button id="clear">Clear report</button></p>
+  <iframe name="report" id="report" style="width:420px;height:120px" srcdoc="<h2>Report</h2><p role=status id=s>Waiting</p>"></iframe>
+  <script>
+    const doc = () => document.getElementById('report').contentDocument;
+    document.getElementById('load').addEventListener('click', () => { const s = doc().getElementById('s'); if (s) s.textContent = 'Report ready'; });
+    document.getElementById('clear').addEventListener('click', () => { const s = doc().getElementById('s'); if (s) s.remove(); });
+  </script>
+</body>
+</html>

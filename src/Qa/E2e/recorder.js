@@ -135,5 +135,5 @@
     take() { const r = load(); save({ version: 1, start: location.href, actions: [] }); return r; },
     clear() { save({ version: 1, start: location.href, actions: [] }); return 'cleared'; },
   };
-  return 'oml recorder: on, ' + load().actions.length + ' action(s) so far. Run this again after each page load; read with JSON.stringify(window.__omlRecording.take()).';
+  return 'oml recorder: on, ' + load().actions.length + ' action(s) so far. Run this again after each page load; read with JSON.stringify(window.__omlRecording.take()). The first time in a step, run window.__omlRecording.clear() once: an earlier step\'s last actions may still be in sessionStorage.';
 })()

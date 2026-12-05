@@ -35,7 +35,7 @@ sealed partial class QaRunner
             throw new QaUsage("act: an agent step needs the DevTools engine (oml finds its targets again by role and name); this run uses UI Automation. Run with --engine cdp.");
         if (cache is null) throw new QaUsage("act: agent steps run in oml browser run <script>.");
         var name = step.TryGetProperty("cache", out var c) ? c.GetString() : null;
-        var route = QaCache.Route(await browser.Url(), cache.BaseUrl);
+        var route = QaUnique.TemplateCurrent(QaCache.Route(await browser.Url(), cache.BaseUrl));
         var key = cache.Key(n, instruction, name, route, browser.Mode);
         var savedFile = cache.SavedFile(key);
         var saved = QaCache.Read(savedFile);
@@ -101,10 +101,11 @@ sealed partial class QaRunner
         foreach (var a in QaCache.Actions(recording).OfType<JsonObject>())
         {
             i++;
+            NextTarget();
             var kind = a["do"]?.GetValue<string>() ?? "";
-            var target = a["target"] as JsonObject;
+            var target = QaUnique.Map(a["target"], QaUnique.Fill) as JsonObject;
             var at = target is null ? null : await Relocate(target, kind is "fill" or "select", i);
-            var text = a["value"]?.GetValue<string>();
+            var text = a["value"]?.GetValue<string>() is { } raw ? QaUnique.Fill(raw) : null;
             if (text is not null && (text.StartsWith("$env:", StringComparison.Ordinal) || text.StartsWith("$account:", StringComparison.Ordinal)))
                 secrets.Add(Value(JsonSerializer.SerializeToElement(text)).Text);
             JsonElement J(JsonNode node) => JsonSerializer.SerializeToElement(node);
@@ -162,7 +163,8 @@ sealed partial class QaRunner
         var session = QaCache.InSession;
         return new JsonObject
         {
-            ["step"] = n, ["instruction"] = instruction, ["reason"] = reason, ["key"] = QaCache.Id(key), ["page"] = page,
+            ["step"] = n, ["instruction"] = QaUnique.Expand(instruction), ["reason"] = reason, ["key"] = QaCache.Id(key), ["page"] = page,
+            ["uniques"] = QaUnique.Used(),
             ["do"] = midStep
                 ? $"The page is part way through the step. Run {again} again: it stops at the start of step {n}; then do the step by one of the routes below."
                 : $"Do this step yourself (you are the model; oml calls none), by one route below. oml records what you do; then run {again} again: oml replays it and saves the recording when the next check passes. Next time the step replays with no agent.",
@@ -171,7 +173,7 @@ sealed partial class QaRunner
                 ["session"] = session
                     ? $"oml browser do <action> <target> [<text>] now, one per action (click, fill, select, check, uncheck, press <key> [<target>]), in this session's browser, which is at the start of step {n}; targets are locators such as role:button[name=\"Add\"], label:Todo, testid:save. oml records each. Then {again}."
                     : $"oml browser start (headless Edge), then {again} (it stops here again, in the session's browser), then oml browser do <action> <target> [<text>] per action (click, fill, select, check, uncheck, press <key> [<target>]). oml records each. Then {again}.",
-                ["ownBrowser"] = $"In your own built-in browser: run the snippet that oml browser recorder prints with your JavaScript tool in the app's page, and again after every page load; do the step there; evaluate JSON.stringify(window.__omlRecording.take()) and write it to a file; then oml browser cache save --script {script} --step {n} <file>, then {again}.",
+                ["ownBrowser"] = $"In your own built-in browser: run the snippet that oml browser recorder prints with your JavaScript tool in the app's page (then window.__omlRecording.clear() once), and again after every page load; do the step there; evaluate JSON.stringify(window.__omlRecording.take()) and write it to a file; then oml browser cache save --script {script} --step {n} <file>, then {again}.",
                 ["attach"] = "Only for a DevTools port the user opened for this: oml browser start --attach <port>, then as the session route.",
             },
             ["secrets"] = "Type a password only as \"$env:NAME\" or \"$account:<role>.password\" (browser do fill <target> \"$env:NAME\"); a recording never stores a secret's value.",
@@ -191,6 +193,7 @@ sealed partial class QaRunner
         Pending = null;
         if (!p.Moved && browser is CdpEngine cdp) p.End = await QaCache.Snapshot(cdp);
         var r = (JsonObject)p.Recording.DeepClone();
+        r.Remove("uniques");
         r["anchors"] = QaCache.Delta(p.Start, p.End, cache!.BaseUrl, p.Secrets);
         r["saved"] = DateTime.Now.ToString("s");
         var file = cache.SavedFile(r["key"]!.GetValue<string>());

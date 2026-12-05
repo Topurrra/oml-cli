@@ -287,7 +287,8 @@ static class QaCommand
             JsonObject? agent = null;
             var agentStrict = false;
             var cacheNotes = new JsonArray();
-            foreach (var step in steps.EnumerateArray())
+            QaUnique.NewRun();
+            foreach (var step in QaUnique.Expand(steps).EnumerateArray())
             {
                 n++;
                 if ((failed > 0 && !keepGoing) || agent is not null) { results.Add(new JsonObject { ["n"] = n, ["skipped"] = true }); continue; }

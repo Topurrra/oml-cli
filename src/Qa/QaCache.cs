@@ -139,7 +139,7 @@ static class QaCache
     public static JsonObject Stub(Context c, string key, int step, string instruction, string? name, string route, string engine) => new()
     {
         ["version"] = 1, ["key"] = key, ["script"] = c.Rel, ["step"] = step, ["cache"] = name, ["instruction"] = instruction,
-        ["startRoute"] = route, ["engine"] = engine, ["source"] = null, ["recorded"] = null, ["truncated"] = false, ["actions"] = new JsonArray(),
+        ["startRoute"] = route, ["engine"] = engine, ["source"] = null, ["recorded"] = null, ["truncated"] = false, ["uniques"] = QaUnique.Used(), ["actions"] = new JsonArray(),
     };
 
     // ---- one action as it is stored ----
@@ -251,8 +251,11 @@ static class QaCache
     // that holds a secret value, and the route it ended on.
     public static JsonObject Delta(JsonNode? start, JsonNode? end, Uri? baseUrl, IReadOnlyCollection<string> secrets)
     {
-        var before = Count(start);
-        var after = Count(end);
+        // A run-unique value (QaUnique) is a slot in the file, so anchors that hold it are stable, not volatile, and replay with the next value.
+        static JsonNode? Slots(JsonNode? s) => s is null || QaUnique.Used() is null ? s
+            : new JsonObject { ["url"] = s["url"]?.DeepClone(), ["anchors"] = QaUnique.Map(s["anchors"], QaUnique.TemplateCurrent) };
+        var before = Count(Slots(start));
+        var after = Count(Slots(end));
         JsonArray Side(Dictionary<string, (JsonObject Anchor, int Count, int Order)> from, Dictionary<string, (JsonObject Anchor, int Count, int Order)> other)
         {
             var list = from.Where(p => p.Value.Count > (other.TryGetValue(p.Key, out var o) ? o.Count : 0) && !HasSecret(p.Value.Anchor, secrets))
@@ -264,7 +267,7 @@ static class QaCache
         {
             ["appeared"] = Side(after, before),
             ["vanished"] = Side(before, after),
-            ["endRoute"] = Route(end?["url"]?.GetValue<string>() ?? "", baseUrl),
+            ["endRoute"] = QaUnique.TemplateCurrent(Route(end?["url"]?.GetValue<string>() ?? "", baseUrl)),
         };
     }
 
@@ -274,6 +277,7 @@ static class QaCache
     public static List<string> Unmet(JsonObject anchors, JsonNode? start, JsonNode? now, Uri? baseUrl)
     {
         var problems = new List<string>();
+        anchors = (JsonObject)QaUnique.Map(anchors, QaUnique.Fill)!;
         var s = Count(start);
         var n = Count(now);
         var appeared = (anchors["appeared"] as JsonArray ?? []).OfType<JsonObject>().ToList();
@@ -289,7 +293,7 @@ static class QaCache
         return problems;
     }
 
-    internal static string States(JsonObject a) => string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
+    internal static string States(JsonObject a) => (a["frame"]?.GetValue<string>() is { } f ? $" (in frame {f})" : "") + string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
         + (a["value"]?.GetValue<string>() is { } v ? $" (value \"{v}\")" : "");
 
     public static async Task<JsonNode?> Snapshot(CdpEngine cdp) => JsonNode.Parse((await cdp.E2e("window.__omlE2e.anchors('data-testid')")).GetRawText());
@@ -348,7 +352,8 @@ static class QaCache
             else if (target is not null && described is null) notes.Add("the target was not described (it left the page before oml read it); this action is not recorded. Do the step again from its start.");
             else
             {
-                try { actions.Add(Stored(kind, described, value, key, password, notes, ref truncated)); }
+                var uniques = pending["uniques"] as JsonObject;
+                try { actions.Add(Stored(kind, QaUnique.Map(described, s => QaUnique.Template(s, uniques)) as JsonObject, value is null ? null : QaUnique.Template(value, uniques), key, password, notes, ref truncated)); }
                 catch (QaUsage e) { notes.Add(e.Message + " This action is not recorded."); }
             }
             pending["truncated"] = truncated;
@@ -505,7 +510,8 @@ static class QaCache
             if (actions.Count >= MaxActions) { truncated = true; notes.Add($"over {MaxActions} actions: the recording is truncated and never replays."); break; }
             var kind = a["do"]?.GetValue<string>() ?? "";
             if (a["tooLong"] is not null) { truncated = true; notes.Add($"a typed text is over {MaxTyped} characters: the recording is truncated and never replays."); }
-            actions.Add(Stored(kind, a["target"] as JsonObject, a["value"]?.GetValue<string>(), a["key"]?.GetValue<string>(), a["secret"]?.GetValue<bool>() == true, notes, ref truncated));
+            var uniques = pending["uniques"] as JsonObject;
+            actions.Add(Stored(kind, QaUnique.Map(a["target"], s => QaUnique.Template(s, uniques)) as JsonObject, a["value"]?.GetValue<string>() is { } v ? QaUnique.Template(v, uniques) : null, a["key"]?.GetValue<string>(), a["secret"]?.GetValue<bool>() == true, notes, ref truncated));
             if (a["tooLong"] is not null) actions[^1]!["value"] = null;
         }
         pending["actions"] = actions;
