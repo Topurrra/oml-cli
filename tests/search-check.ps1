@@ -429,6 +429,14 @@ try {
   $o = (Run 'doc', '--search', 'pelican', '--in', $big).Text | ConvertFrom-Json
   if ($o.hits[0].title -ne 'Small' -or @($o.notes | Where-Object { $_ -match '64 MB' }).Count -ne 1) { Fail "--in size cap: $($o | ConvertTo-Json -Compress -Depth 4)" }
   [IO.Directory]::Delete((Join-Path $docs 'loop')) # the link only, so no later clean-up walks the loop
+  # Georgian (engine script analysis, on by default): the singular of a word finds a file that has only its plural; written with code points so the script stays ASCII
+  $kaWord = [string]::new([char[]](0x10E8, 0x10D4, 0x10E2, 0x10E7, 0x10DD, 0x10D1, 0x10D8, 0x10DC, 0x10D4, 0x10D1, 0x10D0))
+  $kaPlural = [string]::new([char[]](0x10E8, 0x10D4, 0x10E2, 0x10E7, 0x10DD, 0x10D1, 0x10D8, 0x10DC, 0x10D4, 0x10D1, 0x10D4, 0x10D1, 0x10D8))
+  $ka = Join-Path $work 'ka-docs'; New-Item -ItemType Directory -Force $ka | Out-Null
+  Set-Content (Join-Path $ka 'ka.md') "# $kaPlural`n`n$kaPlural on the screen." -Encoding utf8
+  Set-Content (Join-Path $ka 'en.md') "# Cache`n`nThe cache is cleared after each save." -Encoding utf8
+  $o = (Run 'doc', '--search', $kaWord, '--in', $ka).Text | ConvertFrom-Json
+  if (@($o.hits).Count -lt 1 -or $o.hits[0].open -ne 'ka-docs/ka.md') { Fail "--in Georgian: $($o | ConvertTo-Json -Compress -Depth 4)" }
   Write-Host "ok   --in: junction loop skipped, binary file noted, long heading whole, 64 MB cap noted ($($watch.ElapsedMilliseconds) ms)"
 } finally { Pop-Location }
 
