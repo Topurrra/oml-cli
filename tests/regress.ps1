@@ -430,6 +430,11 @@ Unit 'browser-e2e-check' -Group browser {
   try { & (Join-Path $tests 'browser-e2e-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL browser e2e checks: $_" }
 }
+# browser-cache-check: agent steps ({"act": ...}) recorded by browser do and by the recorder snippet, replayed with no agent, --strict-cache, secrets, stale, truncation.
+Unit 'browser-cache-check' -Group browser {
+  try { & (Join-Path $tests 'browser-cache-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL browser cache checks: $_" }
+}
 # log-check also appends to and trims the person's default usage log (OML_LOG=1), so it runs alone.
 Unit 'aliases-check' -Group usagelog {
   try { & (Join-Path $tests 'aliases-check.ps1') -Oml $oml -Tmp $tmp }

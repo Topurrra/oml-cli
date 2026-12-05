@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Todos</title></head>
+<body>
+  <!-- oml's own page for the recording cache of agent steps (tests/browser-cache-check.ps1). setMode('rename') renames the Add
+       button (a stale recording); setMode('noop') makes Add do nothing (anchors that do not happen). -->
+  <h1>Todos</h1>
+  <p><label for="new">New todo</label> <input id="new" placeholder="What needs doing?"></p>
+  <p><button id="add" data-testid="add-todo">Add</button></p>
+  <p><label for="pw">Password</label> <input id="pw" type="password"></p>
+  <ul id="list"></ul>
+  <p role="status" id="count">0 items</p>
+  <script>
+    let mode = 'normal';
+    const add = document.getElementById('add'), input = document.getElementById('new'), list = document.getElementById('list'), count = document.getElementById('count');
+    function setMode(m) {
+      mode = m;
+      if (m === 'rename') { add.textContent = 'Create'; add.dataset.testid = 'create-todo'; }
+      return mode;
+    }
+    function addTodo() {
+      if (mode === 'noop') return;
+      const t = input.value.trim();
+      if (!t) return;
+      const li = document.createElement('li');
+      li.textContent = t;
+      list.appendChild(li);
+      input.value = '';
+      count.textContent = list.children.length + (list.children.length === 1 ? ' item' : ' items');
+    }
+    add.addEventListener('click', addTodo);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') addTodo(); });
+  </script>
+</body>
+</html>
