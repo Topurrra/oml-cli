@@ -90,6 +90,11 @@ internal static class OdfParser
             ctx.Notices.Add($"{ctx.DeletedChangesCount} deleted tracked change(s) omitted.");
         }
 
+        if (ctx.HiddenTextCount > 0 && ctx.OmitHidden)
+        {
+            ctx.Notices.Add($"{ctx.HiddenTextCount} hidden text run(s) omitted; pass --hidden to include.");
+        }
+
         return new Document
         {
             Metadata = meta,

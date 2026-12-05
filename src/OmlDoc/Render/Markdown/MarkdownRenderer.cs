@@ -453,6 +453,14 @@ public static class MarkdownRenderer
         }
     }
 
+    /// A decimal item whose label is only its own number ("3", "3)"): Markdown's "3." says the same.
+    private static bool IsPlainDecimalLabel(List list, ulong n, string label, Ctx rc)
+    {
+        if (!rc.Options.OrderedDecimalLists || list.Marker != MarkerKind.Decimal) return false;
+        string own = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return label == own || (label.Length == own.Length + 1 && label.StartsWith(own, StringComparison.Ordinal) && label[^1] == ')');
+    }
+
     private static bool AppendList(List list, Ctx rc, StringBuilder outSb)
     {
         if (list.Items.Count == 0) return false;
@@ -463,7 +471,7 @@ public static class MarkdownRenderer
         {
             var item = list.Items[i];
             ulong n = list.Start > ulong.MaxValue - (ulong)i ? ulong.MaxValue : list.Start + (ulong)i;
-            string marker = item.MarkerLabel is { } label
+            string marker = item.MarkerLabel is { } label && !IsPlainDecimalLabel(list, n, label, rc)
                 ? $"- {EscapeMarkerLabel(label, InlineContext.Block)} "
                 : list.Marker switch
                 {

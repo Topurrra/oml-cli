@@ -16,6 +16,7 @@ public sealed record ConvertOptions
         IncludeFormulas = false,
         EmitDeletedChangeNotice = false,
         IncludeFrontMatter = false,
+        OrderedDecimalLists = false,
     };
 
     /// Append [colspan=N] / [rowspan=M] markers on spanning GFM cells.
@@ -41,6 +42,11 @@ public sealed record ConvertOptions
 
     /// Emit YAML front matter when document metadata is present.
     public bool IncludeFrontMatter { get; init; } = true;
+
+    /// A decimal list whose source number text is only the number ("1", "1)") is written as a Markdown ordered
+    /// list ("1."), not as bullets that carry the label. Letters, romans and composite numbers ("1.1") keep
+    /// their label either way.
+    public bool OrderedDecimalLists { get; init; } = true;
 
     /// Record Block.Source (part, page, bbox, range, index) on top-level blocks. Off by default;
     /// the Markdown is identical either way.

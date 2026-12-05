@@ -31,6 +31,9 @@ internal static class OdfText
             if (!elem.Is(Ns.Text, "p")) run.Flush(blocks);
             switch (elem.Local)
             {
+                case "h" or "p" when ctx.OmitHidden && IsParagraphHidden(elem, ctx):
+                    if (elem.Children.Count > 0) ctx.HiddenTextCount++;
+                    return;
                 case "h":
                 {
                     byte level = ParseU8(elem.Attr(Ns.Text, "outline-level")) ?? 1;
@@ -248,6 +251,10 @@ internal static class OdfText
         return $"{label ?? lvl.Marker.Label(value)} ";
     }
 
+    /// A paragraph or heading whose paragraph style sets `text:display="none"`.
+    private static bool IsParagraphHidden(XmlElement elem, OdfCtx ctx) =>
+        ctx.Styles.IsTextHidden("paragraph", elem.Attr(Ns.Text, "style-name"));
+
     /// Inline content of a paragraph plus block attachments (text boxes) that
     /// were anchored in it.
     private static (List<Inline> Inlines, List<Block> Boxes) ParseInlineContent(XmlElement elem, OdfCtx ctx)
@@ -287,6 +294,11 @@ internal static class OdfText
                 {
                     case "span":
                     {
+                        if (ctx.OmitHidden && ctx.Styles.IsTextHidden("text", child.Attr(Ns.Text, "style-name")))
+                        {
+                            if (child.Children.Count > 0) ctx.HiddenTextCount++;
+                            continue;
+                        }
                         var merged = child.Attr(Ns.Text, "style-name") is { } name
                             ? delta.Merge(ctx.Styles.Delta("text", name))
                             : delta;
@@ -535,6 +547,12 @@ internal sealed class OdfCtx(OdfStyles styles, Package pkg, AssetSink assets, Co
     public List<Note> Notes { get; } = [];
     public List<string> Notices { get; } = [];
     public int DeletedChangesCount { get; set; }
+
+    /// Hidden text (`text:display="none"`) left out: the count for the notice.
+    public int HiddenTextCount { get; set; }
+
+    /// True when hidden text is omitted: the v3 default; --hidden and --anydoc-compat keep it.
+    public bool OmitHidden => !Options.IncludeHidden && Options.EmitHiddenNotice;
 
     /// Continuation counters per (list style, depth): the next number a
     /// `text:continue-numbering` list resumes at.

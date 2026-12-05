@@ -65,6 +65,10 @@ internal static class PptxParser
         public MasterInfo? Master { get; init; }
         public bool Charts { get; init; }
 
+        /// True when shapes marked hidden (`cNvPr hidden="1"`) are left out; HiddenShapes[0] counts them.
+        public bool OmitHidden { get; init; }
+        public int[] HiddenShapes { get; init; } = new int[1];
+
         /// Per-text-body list instance ids, unique document-wide.
         public required Counter InstanceCounter { get; init; }
 
@@ -203,6 +207,7 @@ internal static class PptxParser
             }
 
             bool checkHidden = opts.IncludeHidden || opts.EmitHiddenNotice;
+            var hiddenShapes = new int[1];
             for (int slideIndex = 0; slideIndex < slidePaths.Count; slideIndex++)
             {
                 string slidePath = slidePaths[slideIndex];
@@ -251,6 +256,8 @@ internal static class PptxParser
                     Layout = layout,
                     Master = master,
                     Charts = opts.Charts,
+                    OmitHidden = !opts.IncludeHidden && opts.EmitHiddenNotice,
+                    HiddenShapes = hiddenShapes,
                     InstanceCounter = instanceCounter,
                     SlideAnchors = slideAnchors,
                 };
@@ -321,6 +328,10 @@ internal static class PptxParser
             if (hiddenSlides > 0 && !opts.IncludeHidden && opts.EmitHiddenNotice)
             {
                 doc.Notices.Add($"{hiddenSlides} hidden slide(s) omitted; pass --hidden to include.");
+            }
+            if (hiddenShapes[0] > 0)
+            {
+                doc.Notices.Add($"{hiddenShapes[0]} hidden shape(s) omitted; pass --hidden to include.");
             }
             return doc;
         }
@@ -441,6 +452,16 @@ internal static class PptxParser
         }
     }
 
+    /// A shape whose non-visual properties (`p:nvSpPr/p:cNvPr` and its siblings) say hidden="1".
+    private static bool IsHiddenShape(XmlElement shape)
+    {
+        foreach (var nv in shape.ChildElems())
+        {
+            return nv.Ns == Ns.P && nv.Find(Ns.P, "cNvPr")?.AttrUnqualified("hidden") is "1" or "true";
+        }
+        return false;
+    }
+
     private static void ParseShapes(XmlElement parent, SlideCtx ctx, List<Block> blocks, List<int>? shapeStarts = null)
     {
         foreach (var child in parent.ChildElems())
@@ -453,6 +474,11 @@ internal static class PptxParser
                 continue;
             }
             if (child.Ns != Ns.P) continue;
+            if (ctx.OmitHidden && child.Local is "sp" or "cxnSp" or "grpSp" or "graphicFrame" or "pic" && IsHiddenShape(child))
+            {
+                Interlocked.Increment(ref ctx.HiddenShapes[0]);
+                continue;
+            }
             switch (child.Local)
             {
                 // Connector shapes carry the same p:txBody as plain shapes.
@@ -604,8 +630,21 @@ internal static class PptxParser
     private static List<Inline> ParseParaInlines(XmlElement p, SlideCtx ctx, Style baseStyle)
     {
         var outp = new List<Inline>();
+        AddParaInlines(p, ctx, baseStyle, outp);
+        return outp;
+    }
+
+    private static void AddParaInlines(XmlElement p, SlideCtx ctx, Style baseStyle, List<Inline> outp)
+    {
         foreach (var child in p.ChildElems())
         {
+            // PowerPoint stores equations as a14:m inside mc:AlternateContent/Choice (the Fallback is a picture).
+            if (child.Is(Ns.Mc, "AlternateContent"))
+            {
+                if (Mc.AlternateBranch(child, SupportedNs) is { } branch)
+                    AddParaInlines(branch, ctx, baseStyle, outp);
+                continue;
+            }
             if (child.Is(Ns.A14, "m"))
             {
                 var para = child.Find(Ns.M, "oMathPara") ?? child;
@@ -639,7 +678,6 @@ internal static class PptxParser
                     break;
             }
         }
-        return outp;
     }
 
     private static void ParseGraphicFrame(XmlElement frame, SlideCtx ctx, List<Block> blocks)

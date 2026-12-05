@@ -117,7 +117,7 @@ internal static class Anchors
                         for (int j = itemBlocks.Count - 1; j >= 0; j--) stack.Push(itemBlocks[j]);
                     }
                     break;
-                case Block.TableBlock tb when !skipPlainTables || !tb.Table.IsPlainTextOnly:
+                case Block.TableBlock tb when !skipPlainTables || !tb.Table.IsPlainTextOnly || tb.Table.HasLinks:
                     for (int r = tb.Table.Grid.Count - 1; r >= 0; r--)
                     {
                         var row = tb.Table.Grid[r];

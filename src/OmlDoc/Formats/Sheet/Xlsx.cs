@@ -23,13 +23,17 @@ internal static class Xlsx
 
     internal readonly record struct CellComment(uint Row, uint Col, string CellRef, string Author, string Text);
 
+    /// A cell hyperlink (`hyperlinks/hyperlink`): the region it covers and where it points.
+    internal readonly record struct CellLink(uint R1, uint C1, uint R2, uint C2, LinkTarget Target);
+
     private readonly record struct LoadedSheet(
         string Name,
         string Part,
         bool IsHidden,
         byte[]? XmlBytes,
         Dictionary<(uint Row, uint Col), List<Checkbox>> Checkboxes,
-        List<CellComment> Comments);
+        List<CellComment> Comments,
+        List<CellLink> Links);
 
     private readonly record struct ProcessedSheet(
         string Name,
@@ -51,9 +55,30 @@ internal static class Xlsx
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown: false, opts);
 
         var doc = new Document { Metadata = meta };
+        var assets = new AssetSink();
+        var drawings = SheetDrawingBlocks(pkg, sheets, opts, assets, out int hiddenShapes);
         AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, SheetCharts(pkg, sheets, opts),
-            opts.Provenance ? sheets.ConvertAll(s => s.Part) : null);
+            opts.Provenance ? sheets.ConvertAll(s => s.Part) : null, drawings, hiddenShapes);
+        doc.Assets = assets.Assets;
         return doc;
+    }
+
+    /// Per-sheet blocks for pictures (alt text) and text boxes drawn on the sheet, null when no sheet has any.
+    /// `hiddenShapes` counts hidden objects left out.
+    private static List<Block>?[]? SheetDrawingBlocks(
+        Package.Package pkg, List<LoadedSheet> sheets, ConvertOptions opts, AssetSink assets, out int hiddenShapes)
+    {
+        hiddenShapes = 0;
+        bool omitHidden = !opts.IncludeHidden && opts.EmitHiddenNotice;
+        List<Block>?[]? all = null;
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (sheets[i].XmlBytes is null) continue;
+            var blocks = SheetDrawings.Blocks(pkg, sheets[i].Part, assets, omitHidden, ref hiddenShapes);
+            if (blocks is null) continue;
+            (all ??= new List<Block>?[sheets.Count])[i] = blocks;
+        }
+        return all;
     }
 
     public static string ToMarkdown(Package.Package pkg, string wbPart, ConvertOptions? options = null)
@@ -61,11 +86,11 @@ internal static class Xlsx
         var opts = options ?? ConvertOptions.Default;
         var (sheets, hiddenSheetNames, shared, styles, date1904, meta) = LoadWorkbookMeta(pkg, wbPart, opts);
         bool hasCommentsOrHeaders = false;
-        if (opts.IncludeComments || opts.IncludeHeadersAndFooters)
         {
             for (int i = 0; i < sheets.Count; i++)
             {
-                if ((opts.IncludeComments && sheets[i].Comments.Count > 0) ||
+                if (sheets[i].Links.Count > 0 ||
+                    (opts.IncludeComments && sheets[i].Comments.Count > 0) ||
                     (opts.IncludeHeadersAndFooters && sheets[i].XmlBytes is { } b && b.AsSpan().IndexOf("headerFooter"u8) >= 0))
                 {
                     hasCommentsOrHeaders = true;
@@ -75,13 +100,14 @@ internal static class Xlsx
         }
         bool multiSheet = sheets.Count > 1;
         var charts = SheetCharts(pkg, sheets, opts);
-        bool directMarkdown = !hasCommentsOrHeaders && charts is null;
+        var drawings = SheetDrawingBlocks(pkg, sheets, opts, new AssetSink(), out int hiddenShapes);
+        bool directMarkdown = !hasCommentsOrHeaders && charts is null && drawings is null && hiddenShapes == 0;
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown, opts);
 
         if (!directMarkdown)
         {
             var doc = new Document { Metadata = meta };
-            AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts);
+            AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts, null, drawings, hiddenShapes);
             return MarkdownRenderer.Render(doc, opts);
         }
 
@@ -157,13 +183,17 @@ internal static class Xlsx
         ProcessedSheet[] results,
         ConvertOptions opts,
         List<Block>?[]? charts = null,
-        List<string>? sheetParts = null)
+        List<string>? sheetParts = null,
+        List<Block>?[]? drawings = null,
+        int hiddenShapes = 0)
     {
         int failed = 0;
         ulong slots = 0;
         int totalHiddenRows = 0;
         int totalHiddenCols = 0;
         var allHeaderSections = new List<IReadOnlyList<Block>>();
+        bool anyLinks = false;
+        foreach (var r in results) anyLinks |= r.Table is { HasLinks: true };
 
         for (int i = 0; i < results.Length; i++)
         {
@@ -175,7 +205,7 @@ internal static class Xlsx
             {
                 foreach (var sec in res.HeaderFooterSections) allHeaderSections.Add(sec);
             }
-            if (res.Table is null && charts?[i] is not { Count: > 0 }) continue;
+            if (res.Table is null && charts?[i] is not { Count: > 0 } && drawings?[i] is not { Count: > 0 }) continue;
             if (res.Table is not null)
             {
                 slots = SaturatingAdd(slots, res.SlotsUsed);
@@ -186,10 +216,14 @@ internal static class Xlsx
             if (multiSheet || res.IsHidden)
             {
                 string heading = res.IsHidden ? $"{res.Name} (hidden)" : res.Name;
-                doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
+                // With internal cell links the heading is their target (`location="Sheet2!A1"`).
+                doc.Blocks.Add(anyLinks
+                    ? new Block.Heading(2, res.Name, [Inline.Plain(heading)])
+                    : Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
             if (res.Table is not null) doc.Blocks.Add(new Block.TableBlock(res.Table));
             if (charts?[i] is { } sheetCharts) doc.Blocks.AddRange(sheetCharts);
+            if (drawings?[i] is { } sheetDrawings) doc.Blocks.AddRange(sheetDrawings);
             if (opts.Provenance)
                 ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, sheetParts?[i], i + 1);
             if (res.Table is null) continue;
@@ -204,6 +238,7 @@ internal static class Xlsx
             doc.HeadersAndFooters = HeadersFooters.Deduplicate(allHeaderSections, opts);
         }
         doc.Notices.AddRange(BuildHiddenNotices(hiddenSheetNames, totalHiddenRows, totalHiddenCols, opts));
+        if (hiddenShapes > 0) doc.Notices.Add($"{hiddenShapes} hidden shape(s) omitted; pass --hidden to include.");
     }
 
     internal static List<string> BuildHiddenNotices(
@@ -286,7 +321,8 @@ internal static class Xlsx
                     pkg.ReleasePart(part);
                     var checkboxes = Controls.ReadVmlCheckboxes(pkg, part);
                     var comments = opts.IncludeComments ? ReadCommentsForSheet(pkg, part) : [];
-                    loaded.Add(new LoadedSheet(name, part, isHidden, wsBytes, checkboxes, comments));
+                    var links = ReadLinks(pkg, part, wsBytes);
+                    loaded.Add(new LoadedSheet(name, part, isHidden, wsBytes, checkboxes, comments, links));
                 }
                 catch (ConvertException e) when (!e.IsFatal)
                 {
@@ -371,6 +407,7 @@ internal static class Xlsx
         {
             if (directMarkdown &&
                 sheet.Comments.Count == 0 &&
+                sheet.Links.Count == 0 &&
                 (!opts.EmitSpanMarkers || fast.Merges.Count == 0) &&
                 XlsxFast.TryRenderSheetMarkdownDirect(fast, sheet.Checkboxes, ref localSlots, out var mdSb))
             {
@@ -378,6 +415,7 @@ internal static class Xlsx
             }
             var contentFast = XlsxFast.ToSheetContent(fast, sheet.Checkboxes);
             contentFast.Comments = sheet.Comments;
+            contentFast.Links = sheet.Links;
             var sheetNotes = new List<Note>();
             var tableFast = BuildTable(contentFast, opts, sheetIdx, sheetNotes, ref localSlots, out int hrFast, out int hcFast);
             return ToProcessed(sheet.Name, sheet.IsHidden, localSlots, tableFast, directMarkdown, opts, hrFast, hcFast, sheetNotes, []);
@@ -402,6 +440,7 @@ internal static class Xlsx
         var content = ReadSheet(wsElem, shared, styles, date1904, opts.IncludeFormulas);
         content.Checkboxes = sheet.Checkboxes;
         content.Comments = sheet.Comments;
+        content.Links = sheet.Links;
         var hfSections = opts.IncludeHeadersAndFooters ? ReadHeaderFooterSections(wsElem) : [];
         var notes = new List<Note>();
         var table = BuildTable(content, opts, sheetIdx, notes, ref localSlots, out int hr, out int hc);
@@ -534,6 +573,7 @@ internal static class Xlsx
         public Dictionary<(uint Row, uint Col), string> Cells = [];
         public Dictionary<(uint Row, uint Col), List<Checkbox>> Checkboxes = [];
         public List<CellComment> Comments = [];
+        public List<CellLink> Links = [];
         public HashSet<uint> HiddenRows = [];
         public List<(uint Min, uint Max)> HiddenCols = [];
         public List<(uint R1, uint C1, uint R2, uint C2)> Merges = [];
@@ -597,6 +637,96 @@ internal static class Xlsx
             }
         }
         return outp;
+    }
+
+    /// The sheet's `hyperlinks` block, read without parsing the sheet data: the element is cut out of the part
+    /// bytes and parsed under the worksheet root's start tag (which carries the namespace declarations).
+    private static List<CellLink> ReadLinks(Package.Package pkg, string sheetPart, byte[]? xml)
+    {
+        if (xml is null) return [];
+        var span = xml.AsSpan();
+        int from = 0, open = -1, nameAt = -1;
+        while (open < 0)
+        {
+            int hit = span[from..].IndexOf("hyperlinks"u8);
+            if (hit < 0) return [];
+            hit += from;
+            from = hit + 10;
+            int lt = hit - 1;
+            while (lt >= 0 && span[lt] != '<' && span[lt] != '>' && span[lt] != ' ') lt--;
+            if (lt < 0 || span[lt] != '<' || from >= span.Length || span[from] is not ((byte)'>' or (byte)' ' or (byte)'/')) continue;
+            open = lt;
+            nameAt = hit;
+        }
+        // Root start tag: the first element that is not a declaration or comment.
+        int root = 0;
+        while (true)
+        {
+            int lt = span[root..].IndexOf((byte)'<');
+            if (lt < 0) return [];
+            root += lt;
+            if (root + 1 < span.Length && span[root + 1] is (byte)'?' or (byte)'!') { root++; continue; }
+            break;
+        }
+        int rootEnd = span[root..].IndexOf((byte)'>');
+        if (rootEnd < 0 || root + rootEnd >= open) return [];
+        rootEnd += root;
+        if (span[rootEnd - 1] == '/') return [];
+        int nameEnd = root + 1;
+        while (nameEnd < rootEnd && span[nameEnd] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) nameEnd++;
+        var rootName = span[(root + 1)..nameEnd];
+        string prefix = Encoding.UTF8.GetString(span[(open + 1)..nameAt]);
+        var closeTag = Encoding.UTF8.GetBytes($"</{prefix}hyperlinks>");
+        int close = span[open..].IndexOf(closeTag);
+        if (close < 0) return [];
+        close += open + closeTag.Length;
+        var wrapped = new List<byte>(rootEnd - root + 1 + close - open + rootName.Length + 3);
+        wrapped.AddRange(span[root..(rootEnd + 1)].ToArray());
+        wrapped.AddRange(span[open..close].ToArray());
+        wrapped.AddRange("</"u8.ToArray());
+        wrapped.AddRange(rootName.ToArray());
+        wrapped.Add((byte)'>');
+
+        var links = new List<CellLink>();
+        try
+        {
+            var tree = XmlParser.ParseXml(wrapped.ToArray());
+            var block = tree.Find(Ns.Sml, "worksheet")?.Find(Ns.Sml, "hyperlinks");
+            if (block is null) return [];
+            string relsPart = Relationships.RelsPartFor(sheetPart);
+            var rels = pkg.HasPart(relsPart) ? Relationships.ReadRels(pkg, relsPart) : null;
+            foreach (var h in block.FindAll(Ns.Sml, "hyperlink"))
+            {
+                if (h.AttrUnqualified("ref") is not { } reference || ParseRegion(reference) is not { } region) continue;
+                LinkTarget? target = null;
+                if (h.AttrQualified(Ns.R, "id") is { } rid && rels?.Get(rid) is { } rel)
+                {
+                    target = Fields.ClassifyRelTarget(rel.Mode == TargetMode.External, rel.Target);
+                    if (h.AttrUnqualified("location") is { Length: > 0 } frag && target is LinkTarget.External ext && !ext.Url.Contains('#'))
+                        target = new LinkTarget.External($"{ext.Url}#{frag}");
+                }
+                else if (h.AttrUnqualified("location") is { Length: > 0 } location)
+                {
+                    // "Sheet2!A1" or "'My Sheet'!A1": the target is the sheet (its heading); a defined name has no target here.
+                    int bang = location.LastIndexOf('!');
+                    if (bang > 0)
+                    {
+                        string sheetName = location[..bang];
+                        if (sheetName.Length > 1 && sheetName[0] == '\'' && sheetName[^1] == '\'')
+                            sheetName = sheetName[1..^1].Replace("''", "'");
+                        target = new LinkTarget.Anchor(sheetName);
+                    }
+                }
+                if (target is null or { IsEmpty: true }) continue;
+                links.Add(new CellLink(region.R1, region.C1, region.R2, region.C2, target));
+            }
+        }
+        catch (ConvertException e) when (!e.IsFatal)
+        {
+            Log.Warn($"skipping hyperlinks of {sheetPart}: {e.Message}");
+            return [];
+        }
+        return links;
     }
 
     private static List<CellComment> ReadCommentsForSheet(Package.Package pkg, string sheetPart)
@@ -882,6 +1012,30 @@ internal static class Xlsx
         }
         foreach (var (at, text) in sheet.Cells) cells[at] = [Inline.Plain(text)];
 
+        // Cell hyperlinks wrap the cell's content; a comment marker added below stays outside the link.
+        bool linked = false;
+        foreach (var link in sheet.Links)
+        {
+            if (link.R1 == link.R2 && link.C1 == link.C2)
+            {
+                if (cells.TryGetValue((link.R1, link.C1), out var one) && !Inline.AreEmpty(one))
+                {
+                    cells[(link.R1, link.C1)] = [new Inline.Link(one, link.Target)];
+                    linked = true;
+                }
+                continue;
+            }
+            foreach (var at in cells.Keys.ToList())
+            {
+                if (at.Row < link.R1 || at.Row > link.R2 || at.Col < link.C1 || at.Col > link.C2) continue;
+                if (cells[at] is { } inl && !Inline.AreEmpty(inl) && !(inl.Count == 1 && inl[0] is Inline.Link))
+                {
+                    cells[at] = [new Inline.Link(inl, link.Target)];
+                    linked = true;
+                }
+            }
+        }
+
         if (opts.IncludeComments && sheet.Comments.Count > 0)
         {
             for (int ci = 0; ci < sheet.Comments.Count; ci++)
@@ -999,6 +1153,7 @@ internal static class Xlsx
         var table = builder.Finish(TableKind.Data);
         if (table.Grid.Count == 0) return null;
         table.IsPlainTextOnly = true;
+        table.HasLinks = linked;
         if (opts.Provenance) table.SourceRange = ProvenanceFill.A1Range(br1, bc1, br2, bc2);
         table.HeaderRows = Header.ResolveHeaderRows(table, 0);
         return table;

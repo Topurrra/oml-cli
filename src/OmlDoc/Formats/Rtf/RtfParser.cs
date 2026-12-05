@@ -56,6 +56,8 @@ internal sealed class RtfParser
         public BlockStyle? Block;
         public Style StyleBase;
         public bool Suppress;
+        /// `\v`: hidden text.
+        public bool Hidden;
         public bool InInfo;
         public Capture Capture;
         public NoteKind? Note;
@@ -442,6 +444,8 @@ internal sealed class RtfParser
     private readonly TextDecoder _decoder;
     private readonly ConvertOptions _options;
     private bool _recovered;
+    private int _hiddenRuns;
+    private bool _inHiddenRun;
 
     private List<Inline> _inlines = [];
     private readonly List<Block> _blocks = [];
@@ -657,9 +661,14 @@ internal sealed class RtfParser
                 FlushPending();
                 _state.TextStyle = _state.TextStyle with { Strike = on };
                 break;
+            case "v":
+                FlushPending();
+                _state.Hidden = on;
+                break;
             case "plain":
                 FlushPending();
                 _state.TextStyle = Style.Plain;
+                _state.Hidden = false;
                 break;
             case "s":
             {
@@ -1003,6 +1012,14 @@ internal sealed class RtfParser
                 _dest.SubjectSb.Append(text);
                 break;
             case Capture.None:
+                if (_state.Hidden && !_options.IncludeHidden && _options.EmitHiddenNotice)
+                {
+                    // Hidden text is left out like hidden sheets and slides; one count per hidden run.
+                    if (!_state.Suppress && !_inHiddenRun) _hiddenRuns++;
+                    _inHiddenRun = true;
+                    break;
+                }
+                _inHiddenRun = false;
                 if (!_state.Suppress) _inlines.Add(new Inline.Text(text, _state.TextStyle));
                 break;
         }
@@ -1193,7 +1210,7 @@ internal sealed class RtfParser
         var hf = _options.IncludeHeadersAndFooters && _dest.HeaderFooterSections.Count > 0
             ? HeadersFooters.Deduplicate(_dest.HeaderFooterSections, _options)
             : [];
-        return new Document
+        var doc = new Document
         {
             Metadata = meta,
             Blocks = _blocks,
@@ -1201,5 +1218,7 @@ internal sealed class RtfParser
             Notes = _dest.Notes,
             Assets = _assets.Assets,
         };
+        if (_hiddenRuns > 0) doc.Notices.Add($"{_hiddenRuns} hidden text run(s) omitted; pass --hidden to include.");
+        return doc;
     }
 }

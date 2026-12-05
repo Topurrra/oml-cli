@@ -118,6 +118,25 @@ internal sealed class OdfStyles
         return null;
     }
 
+    /// True when a style (or the nearest ancestor that says) sets `text:display="none"`:
+    /// the text it styles is hidden. `true` and `condition` show the text.
+    public bool IsTextHidden(string family, string? styleName)
+    {
+        if (string.IsNullOrEmpty(styleName)) return false;
+        string? cursor = Key(family, styleName);
+        var visited = new HashSet<string>();
+        while (cursor is not null && visited.Add(cursor) && _raw.TryGetValue(cursor, out var entry))
+        {
+            if (entry.Def.Find(Ns.Style, "text-properties") is { } tp &&
+                tp.Attr(Ns.Text, "display") is { } disp)
+            {
+                return disp == "none";
+            }
+            cursor = entry.Parent;
+        }
+        return false;
+    }
+
     public bool IsTableHidden(string? styleName)
     {
         if (string.IsNullOrEmpty(styleName)) return false;

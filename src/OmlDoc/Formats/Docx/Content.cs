@@ -19,6 +19,12 @@ internal sealed class Ctx
     public HashSet<string>? CommentIds { get; init; }
     public int DeletedChangesCount;
 
+    /// Hidden text runs left out (shared by every part's context): the count for the notice.
+    public int[] HiddenRuns { get; init; } = new int[1];
+
+    /// True when hidden text is omitted: the v3 default; --hidden and --anydoc-compat keep it.
+    public bool OmitHidden => !Options.IncludeHidden && Options.EmitHiddenNotice;
+
     /// The same document-wide dependencies scoped to another package part
     /// (notes parts): only the relationships and base path change.
     public Ctx ForPart(Relationships rels, string basePart) => new()
@@ -32,6 +38,7 @@ internal sealed class Ctx
         Assets = Assets,
         Options = Options,
         CommentIds = CommentIds,
+        HiddenRuns = HiddenRuns,
     };
 
     public (string Path, byte[] Bytes)? RelPart(string relId) =>
@@ -55,6 +62,9 @@ internal abstract record ParaKind
     public sealed record Styled(BlockStyle Style) : ParaKind;
 
     public sealed record Plain() : ParaKind;
+
+    /// A paragraph whose runs are all hidden text, left out whole (no empty bullet, no empty line).
+    public sealed record Skipped() : ParaKind;
 }
 
 /// Block runs a following paragraph may extend: a list being built, and a
@@ -153,6 +163,8 @@ internal static class Content
     {
         switch (kind)
         {
+            case ParaKind.Skipped:
+                break;
             case ParaKind.ListItem item:
             {
                 runs.Styled.Flush(blocks);
@@ -275,7 +287,9 @@ internal static class Content
 
         var walker = new InlineWalker(ctx, paragraphLevel);
         walker.Walk(p);
-        return (kind, walker.Finish());
+        var pieces = walker.Finish();
+        if (walker.HidAny && pieces.Count == 0) return (new ParaKind.Skipped(), pieces);
+        return (kind, pieces);
     }
 
     /// Resolve a paragraph's effective numbering per ECMA-376: the direct
@@ -573,6 +587,7 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                     var target = HyperlinkLinkTarget(child);
                     var inner = new InlineWalker(ctx, baseStyle);
                     inner.Walk(child);
+                    HidAny |= inner.HidAny;
                     var (content, attachments) = Content.SplitPieces(inner.Finish());
                     // An empty label still keeps a resolved target: the
                     // renderer shows the URL as the link text.
@@ -586,6 +601,7 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
                     var instr = child.Attr(Ns.W, "instr") ?? "";
                     var inner = new InlineWalker(ctx, baseStyle);
                     inner.Walk(child);
+                    HidAny |= inner.HidAny;
                     var (content, attachments) = Content.SplitPieces(inner.Finish());
                     PushFieldResult(instr, content);
                     PushBlocks(attachments);
@@ -623,11 +639,22 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
         return link.Attr(Ns.W, "anchor") is { } anchor ? new LinkTarget.Anchor(anchor) : null;
     }
 
+    /// True when this walker (or a nested one) left a hidden run out.
+    public bool HidAny { get; private set; }
+
     private void WalkRun(XmlElement run)
     {
         var style = baseStyle;
         if (run.Find(Ns.W, "rPr") is { } rpr)
         {
+            // w:vanish / w:specVanish: hidden text, left out like hidden sheets and slides.
+            if (ctx.OmitHidden &&
+                (Styles.OnOff(rpr, "vanish") == true || Styles.OnOff(rpr, "specVanish") == true))
+            {
+                HidAny = true;
+                if (run.Find(Ns.W, "t") is not null) Interlocked.Increment(ref ctx.HiddenRuns[0]);
+                return;
+            }
             // Character-style chain: another toggle layer over the
             // paragraph-level value. Direct formatting is absolute.
             var charParity = rpr.Find(Ns.W, "rStyle")?.Attr(Ns.W, "val") is { } id

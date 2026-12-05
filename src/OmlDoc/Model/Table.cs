@@ -62,6 +62,9 @@ public sealed class Table
     public TableKind Kind { get; set; }
     internal bool IsPlainTextOnly { get; set; }
 
+    /// A plain-text table whose cells hold links (xlsx cell hyperlinks): anchor targets in it count.
+    internal bool HasLinks { get; set; }
+
     /// Spreadsheet cell range of the grid ("A1:D20"); set only when Provenance is on.
     internal string? SourceRange { get; set; }
 

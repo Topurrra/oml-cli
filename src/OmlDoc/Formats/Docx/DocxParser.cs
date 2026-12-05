@@ -181,6 +181,10 @@ internal static class DocxParser
             {
                 doc.Notices.Add($"{baseCtx.DeletedChangesCount} deleted tracked change(s) omitted.");
             }
+            if (baseCtx.OmitHidden && baseCtx.HiddenRuns[0] > 0)
+            {
+                doc.Notices.Add($"{baseCtx.HiddenRuns[0]} hidden text run(s) omitted; pass --hidden to include.");
+            }
             return doc;
         }
     }

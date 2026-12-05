@@ -28,6 +28,7 @@ internal static class DocxFast
                 !ctx.Numbering.HasOrderedLevels() &&
                 (!ctx.Options.IncludeComments || ctx.CommentIds is not { Count: > 0 }) &&
                 (!ctx.Options.EmitDeletedChangeNotice || mainBytes.AsSpan().IndexOf("w:del"u8) < 0) &&
+                (!ctx.OmitHidden || mainBytes.AsSpan().IndexOf("anish"u8) < 0) &&
                 mainBytes.AsSpan().IndexOf("drawing"u8) < 0 &&
                 mainBytes.AsSpan().IndexOf("pict"u8) < 0 &&
                 mainBytes.AsSpan().IndexOf("object"u8) < 0 &&

@@ -3,7 +3,9 @@
 Documents to GitHub-Flavored Markdown for `oml doc read` and `oml doc --search --in`.
 
 - Source: `C:/Users/user/Desktop/ForOmlCli/parser/src/OmlDoc` (the owner's C# / .NET parser, OmlDoc 3.0.0: `Converter.ParserVersion = "3.0.0"`; 20 formats; its own corpus derives from Firecrawl's `anydoc`, MIT)
-- Commit: 6bcf1a8 (ParserVersion 3.2.0: P3 opt-in output - provenance, chunking, NDJSON, chart data - with default Markdown and JSON
+- Commit: 9e7ca66 (ParserVersion 3.3.0, office fidelity: hidden text runs omitted by default with a one-line notice like hidden
+  sheets and slides, pptx equations as LaTeX, xlsx cell hyperlinks, xlsx pictures and text boxes after the sheet, plain decimal
+  list levels as ordered items; PDF and --anydoc-compat output unchanged). Before that: 6bcf1a8 (ParserVersion 3.2.0: P3 opt-in output - provenance, chunking, NDJSON, chart data - with default Markdown and JSON
   byte-identical to 3.1.0; oml does not expose the new options yet). Before that: ed1aa40 = 05f2aba (P2: PDF columns read in order, real tables from rulings or alignment, headings as #, repeated page furniture
   dropped, formula text kept, outlined-text PDFs answer needsOcr; office output byte-identical) + ParserVersion 3.1.0 (feedback item 46:
   the version now changes whenever output can). oml's doc cache keys on the version and the OmlDoc build (DocRead.cs).
