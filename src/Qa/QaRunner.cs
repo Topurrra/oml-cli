@@ -11,7 +11,7 @@ namespace OmlCli.Qa;
 // capture: also report the screen each step ended on, for `browser run --save`. person: how a handoff step reaches the
 // person who logs in (see QaHandoff).
 // cache: the recording cache of agent steps ("act", see QaRunner.Act.cs and QaCache); null where a script cannot have them.
-sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string shotDir, bool capture = false, QaShot.Limit shots = default, QaHandoff? person = null, QaCache.Context? cache = null)
+sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string shotDir, bool capture = false, QaShot.Limit shots = default, QaHandoff? person = null, QaCache.Context? cache = null, QaSnapshots? snapshots = null)
 {
     static readonly string[] Actions = ["open", "click", "fill", "select", "press", "wait", "screenshot", "handoff", "raw", "login", "check", "uncheck", "upload", "drag", "act", "expect"];
     const int HandoffMs = 300_000;   // a handoff waits 5 minutes unless the step gives "timeout"
@@ -31,6 +31,8 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         var seq = browser.Network.Seq;
         var (exceptions, console) = browser.ErrorCounts();
         var notes = new JsonArray();
+        stepNotes = notes;
+        stepSnapshots = new JsonArray();
         var logMark = browser is CdpEngine traced ? traced.AppLog.Mark : 0;
         landed.Clear();
         var soft = new JsonArray();
@@ -106,6 +108,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         }
         browser.OperationLimitMs = stepLimit = 0;
         if (notes.Count > 0) result["notes"] = notes;
+        if (stepSnapshots.Count > 0) result["snapshots"] = stepSnapshots;
         result["ms"] = clock.ElapsedMilliseconds;
         if (Trace is not null) await Trace.Record(browser, n, result, landed, logMark, seq, evidence: (result["ok"]!.GetValue<bool>() == false && result["agent"] is null) || soft.Count > 0);
         return result;
@@ -506,15 +509,39 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         var checks = QaExpect.Flatten(expect).Select(c => c with { Soft = c.Soft || stepSoft }).ToList();
         if (browser.Mode == "uia" && checks.Any(c => c.Key == "call"))
             throw new QaFailure("expect call: needs the DevTools engine to see the network; this run uses UI Automation. Check what the screen shows instead (table, text, count).");
+        // Screenshot checks keep what they saw between polls, so each is one object for the whole step.
+        var shots = checks.Where(c => c.Key == "screenshot").ToDictionary(c => c, c => QaExpect.Screenshot(snapshots, browser, c.Value));
+        Task<string?> Evaluate(QaCheck c) => shots.TryGetValue(c, out var shot) ? shot.Poll() : QaExpect.Evaluate(browser, c, seq);
+        // What a screenshot check says in the report: its entry and, when it wrote a baseline, the note. A failed one also writes its files.
+        async Task<string> Finish(QaCheck c)
+        {
+            var shot = shots[c];
+            var text = shot.Passed ? "" : await shot.Report();
+            if (shot.Note is { } note) stepNotes!.Add(note);
+            stepSnapshots!.Add(shot.Entry);
+            return text;
+        }
         var hard = checks.Where(c => !c.Soft).ToList();
         if (hard.Count > 0)
-            await Until(async () =>
+        {
+            try
             {
-                var failed = new List<string>();
-                foreach (var c in hard)
-                    if (await QaExpect.Evaluate(browser, c, seq) is { } problem) failed.Add(problem);
-                return failed.Count == 0 ? null : string.Join("; ", failed);
-            });
+                await Until(async () =>
+                {
+                    var failed = new List<string>();
+                    foreach (var c in hard)
+                        if (await Evaluate(c) is { } problem) failed.Add(problem);
+                    return failed.Count == 0 ? null : string.Join("; ", failed);
+                });
+            }
+            catch (QaFailure e) when (hard.Any(c => shots.ContainsKey(c)))
+            {
+                var files = "";
+                foreach (var c in hard.Where(c => shots.ContainsKey(c))) files += await Finish(c);
+                throw new QaFailure(e.Message + files);
+            }
+            foreach (var c in hard.Where(c => shots.ContainsKey(c))) await Finish(c);
+        }
         // Soft checks: each is polled to the timeout like a hard one, together, and one that holds once stays passed.
         var pending = checks.Where(c => c.Soft).ToList();
         if (pending.Count == 0) return;
@@ -527,18 +554,22 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
                 {
                     string? problem;
                     // A check that can never hold (two matches, a locator that is not valid) fails at once, soft or not.
-                    try { problem = await QaExpect.Evaluate(browser, c, seq); }
-                    catch (QaFailure f) { kept.Add(f.Message); pending.Remove(c); continue; }
-                    if (problem is null) pending.Remove(c); else last[c] = problem;
+                    try { problem = await Evaluate(c); }
+                    catch (QaFailure f) { kept.Add(f.Message + (shots.ContainsKey(c) ? await Finish(c) : "")); pending.Remove(c); continue; }
+                    if (problem is null) { pending.Remove(c); if (shots.ContainsKey(c)) await Finish(c); }
+                    else last[c] = problem;
                 }
                 return pending.Count == 0 ? null : string.Join("; ", pending.Select(c => last.GetValueOrDefault(c, "not checked")));
             });
         }
         catch (QaFailure)
         {
-            foreach (var c in pending) kept.Add($"{last.GetValueOrDefault(c, "not checked")} (after {timeoutMs} ms)");
+            foreach (var c in pending) kept.Add($"{last.GetValueOrDefault(c, "not checked")} (after {timeoutMs} ms)" + (shots.ContainsKey(c) ? await Finish(c) : ""));
         }
     }
+
+    // What a check that keeps notes and a report of its own adds to the step being run.
+    JsonArray? stepNotes, stepSnapshots;
 
     async Task<JsonArray> Calls(int seq)
     {

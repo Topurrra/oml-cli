@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -40,6 +41,7 @@ sealed class QaTrace(string script, Uri? baseUrl)
     readonly List<JsonObject> steps = [];
     readonly List<(int Step, string Kind, string Text)> log = [];
     JsonNode? previous;
+    readonly List<string> files = [];   // the actual and diff images of failed screenshot checks, copied next to trace.md
     JsonObject? failure;
     int logDropped;
 
@@ -88,6 +90,13 @@ sealed class QaTrace(string script, Uri? baseUrl)
         else if (evidence && failure is null)
             failure = new JsonObject { ["n"] = n, ["error"] = step["error"]?.GetValue<string>() ?? (step["soft"] as JsonArray)?.FirstOrDefault()?.GetValue<string>(), ["screenshot"] = result["screenshot"]?.GetValue<string>() };
         if (result["notes"] is JsonArray notes) step["notes"] = notes.DeepClone();
+        if (result["snapshots"] is JsonArray snapshots)
+        {
+            step["snapshots"] = snapshots.DeepClone();
+            foreach (var s in snapshots.OfType<JsonObject>())
+                foreach (var key in new[] { "actual", "diff" })
+                    if (s[key]?.GetValue<string>() is { } f) files.Add(f);
+        }
         steps.Add(step);
     }
 
@@ -121,6 +130,10 @@ sealed class QaTrace(string script, Uri? baseUrl)
             if (soft is not null) foreach (var m in soft) sb.AppendLine($"   - soft failure: {m!.GetValue<string>().Replace("\n", "\n     ")}");
             if (s["notes"] is JsonArray notes) foreach (var m in notes) sb.AppendLine($"   - note: {m!.GetValue<string>()}");
             if (s["note"] is { } note) sb.AppendLine($"   - {note.GetValue<string>()}");
+            if (s["snapshots"] is JsonArray snaps)
+                foreach (var m in snaps.OfType<JsonObject>())
+                    sb.AppendLine($"   - screenshot {JsonSerializer.Serialize(m["name"]?.GetValue<string>())}: {m["status"]?.GetValue<string>()}; baseline {m["baseline"]?.GetValue<string>()}"
+                        + (m["actual"] is { } act ? $"; actual: {Path.GetFileName(act.GetValue<string>())}" : "") + (m["diff"] is { } dif ? $"; diff: {Path.GetFileName(dif.GetValue<string>())}" : "") + (m["actual"] is not null ? " (next to this file)" : ""));
         }
         if (failure is not null)
         {
@@ -178,6 +191,9 @@ sealed class QaTrace(string script, Uri? baseUrl)
         Directory.CreateDirectory(folder);
         if (failure?["screenshot"]?.GetValue<string>() is { } shot && File.Exists(shot) && !string.Equals(Path.GetDirectoryName(Path.GetFullPath(shot)), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase))
             File.Copy(shot, Path.Combine(folder, Path.GetFileName(shot)), overwrite: true);
+        foreach (var f in files.Distinct())
+            if (File.Exists(f) && !string.Equals(Path.GetDirectoryName(Path.GetFullPath(f)), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase))
+                File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), overwrite: true);
         var file = Path.Combine(folder, "trace.md");
         File.WriteAllText(file, markdown);
         return Path.GetFullPath(file);

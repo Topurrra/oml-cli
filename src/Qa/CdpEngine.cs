@@ -524,7 +524,11 @@ sealed class CdpEngine : IQaEngine
 
     // The window, or an area of the page in CSS pixels (look's element), shrunk to the limit after capture. (A clip scale would
     // skip the shrink, but its result depends on the device pixel ratio and on the zoom a phone emulation applies.)
-    public async Task<QaShot.Shot> Capture(string file, QaShot.Limit limit, (double X, double Y, double Width, double Height)? area)
+    public async Task<QaShot.Shot> Capture(string file, QaShot.Limit limit, (double X, double Y, double Width, double Height)? area) =>
+        await QaShot.Write(file, await CapturePng(area), limit);
+
+    // The browser's own PNG bytes, the caret hidden: the viewport, or the area of the page (CSS pixels from the page's corner).
+    public async Task<byte[]> CapturePng((double X, double Y, double Width, double Height)? area)
     {
         object request = area is { } a
             ? new { format = "png", captureBeyondViewport = true, clip = new { x = a.X, y = a.Y, width = a.Width, height = a.Height, scale = 1 } }
@@ -537,7 +541,7 @@ sealed class CdpEngine : IQaEngine
         try
         {
             var r = await Cdp.Send("Page.captureScreenshot", request, 20_000);
-            return await QaShot.Write(file, Convert.FromBase64String(r.GetProperty("data").GetString()!), limit);
+            return Convert.FromBase64String(r.GetProperty("data").GetString()!);
         }
         finally
         {

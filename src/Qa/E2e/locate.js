@@ -405,6 +405,36 @@
         el: describeNode(doc, i), kind: e.localName === 'select' ? 'select' : e.type || undefined };
     },
 
+    // expect screenshot (QaExpect.Screenshot.cs): where the page is and the boxes of every shown match of the target (one is wanted)
+    // and of each mask locator, in viewport pixels of the top window (through every iframe), read without scrolling. A locator
+    // that cannot be read (an invalid regular expression) answers { error }; hidden and box-less matches are left out.
+    regions(target, masks) {
+      const boxesOf = spec => {
+        let r;
+        try {
+          const top = readDoc(window, spec.attr, null, null);
+          r = resolve(spec.steps, top, spec.attr, true);
+          if (r.guessed && !r.matches.length && !r.ambiguousFrame) r = resolve(spec.steps, top, spec.attr, false);
+        }
+        catch (e) { if (e && e.omlLocate) return { error: e.message }; throw e; }
+        if (r.ambiguousFrame) return { error: 'the frame locator matches ' + r.frames + ' frames' };
+        const off = offsetOf(r.doc), boxes = [];
+        for (const i of r.matches) {
+          const e = r.doc.el(i);
+          if (!e || !e.isConnected || r.doc.node(i).states.hidden) continue;
+          const b = e.getBoundingClientRect();
+          if (b.width > 0 && b.height > 0) boxes.push({ x: off.x + b.left, y: off.y + b.top, w: b.width, h: b.height });
+        }
+        return { found: r.matches.length, boxes };
+      };
+      const html = document.documentElement, body = document.body || html;
+      return {
+        scrollX: window.scrollX, scrollY: window.scrollY, width: window.innerWidth, height: window.innerHeight,
+        pageWidth: Math.max(html.scrollWidth, body.scrollWidth), pageHeight: Math.max(html.scrollHeight, body.scrollHeight),
+        target: target ? boxesOf(target) : null, masks: masks.map(boxesOf),
+      };
+    },
+
     // The recording cache (QaCache.cs): what an element is, by the reader's own projection, so a replay finds it again by the
     // same rules a locator uses (test id, role and accessible name, label, placeholder, shown text). A password field's value
     // is never read. null when the element is gone.

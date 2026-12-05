@@ -1143,7 +1143,7 @@ oml apply Orders_Tests.oml Orders_Tests.bdd-spec.json Orders_Tests.staged.oml
 ## Browser
 
 `oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--engine auto|cdp|uia] [--no-session]`
-`oml browser run <script.json> [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>]`
+`oml browser run <script.json> [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]`
 `oml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]`
 `oml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port> | <ws url>]]` and `oml browser stop`
 `oml browser look <url> <target> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>]`
@@ -1222,6 +1222,8 @@ All retry to the step timeout. Several matches fail at once; none is waited for,
 `not`: `{ "not": { "enabled": "...", "text": { "target", "equals" } } }` inverts every check inside. Takes the checks above, `url`, `screen`, `count`, `text` with a target (otherwise `noText`, `hidden`).
 
 **Soft checks**: `"soft": true` on the step, or `{ "expect": { "soft": { ... } } }` for some checks. A failure is kept, the run goes on, and the list ends with one failed step `soft checks` naming each (`N. step S (...)`). Exit 1.
+
+**Screenshots** (DevTools): `{ "expect": { "screenshot": { "name": "home", "target", "mask": [targets], "maskColor": "#ff00ff", "clip": {x,y,width,height}, "fullPage", "threshold": 0.2, "maxDiffPixels", "maxDiffPixelRatio" } } }`, only `name` required. The window (or the one `target`) is captured again until it matches `<script>-snapshots/<name>-cdp-win.png` or the timeout passes; every shown match of a mask is painted over in both. No baseline: two equal captures, then it is written and `notes` say so (look at it, commit it). `--update-snapshots` rewrites a different one; `--strict-cache` fails a missing one and writes nothing. A failure writes `<name>-actual.png` and `<name>-diff.png` in `--out` (copied next to trace.md) and names them. No `not`.
 
 **CI and debugging**
 - `--trace on|off|retain-on-failure` (default last): `trace.md` next to `--out`, else in `<project>/.oml/browser-runs/<time>/`, on a failure, a pass only after a retry, or exit 5. Per step: the element it landed on (role, name), what appeared and vanished; then the console (200 errors and warnings, 100 other lines; the rest counted with their steps), exceptions, failed requests; at the first failure the screenshot and the screen as a tree. Typed secrets show as `***`. About one page read per step; `off` skips it. UI Automation: steps only.

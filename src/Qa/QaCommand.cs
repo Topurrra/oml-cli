@@ -127,7 +127,7 @@ static class QaCommand
 
     public static readonly string[] Valued = ["--base-url", "--width", "--height", "--timeout", "--out", "--screenshot", "--engine", "--save", "--style-conflicts",
         "--state", "--theme", "--widths", "--snapshot", "--css", "--html", "--append", "--js", "--max-width", "--max-height", "--retries", "--trace", "--junit"];
-    static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache"];
+    static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache", "--update-snapshots"];
 
     public static Settings Options(string[] args)
     {
@@ -280,7 +280,8 @@ static class QaCommand
             QaCache.Awaiting = null;
             var cache = new QaCache.Context(file, baseUrl, o.Has("--strict-cache"));
             var trace = traceMode == "off" ? null : new QaTrace(Path.GetFullPath(file), baseUrl);
-            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache) { Trace = trace };
+            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache,
+                snapshots: new QaSnapshots(Path.GetFullPath(file), Path.GetFullPath(outDir), o.Has("--update-snapshots"), o.Has("--strict-cache"))) { Trace = trace };
             var results = new JsonArray();
             int passed = 0, failed = 0, n = 0;
             JsonObject? agent = null;

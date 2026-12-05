@@ -9,7 +9,7 @@ static partial class QaExpect
 {
     public static readonly string[] Keys = ["screen", "url", "text", "noText", "visible", "hidden", "value", "feedback", "call", "table", "count", "invalid", "inView", "layout",
         "enabled", "disabled", "editable", "checked", "selected", "expanded", "focused", "attached", "detached", "inViewport", "empty", "attribute", "accessibleName", "accessibleDescription", "role",
-        "not", "soft"];
+        "screenshot", "not", "soft"];
 
     public static async Task<string?> Check(IQaEngine b, string key, JsonElement v, int seq) => key switch
     {
@@ -29,6 +29,7 @@ static partial class QaExpect
         "invalid" => await Invalid(b, v),
         "inView" => await InView(b, v),
         "layout" => await Layout(b, v),
+        "screenshot" => throw new QaUsage("expect screenshot: only a script run by browser run has baselines."),   // the runner holds its checks (QaRunner.Expect)
         _ => $"unknown expectation {key}",
     };
 
