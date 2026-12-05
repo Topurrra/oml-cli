@@ -43,6 +43,7 @@ public static partial class Cli
         var worst = 0;
         int? stoppedAfter = null;
         Model.ShareModules = true;
+        if (Environment.GetEnvironmentVariable("OML_NO_CHAIN") != "1") foreach (var output in ChainedOutputs(steps)) Model.DeferOutputs.Add(output);
         try
         {
             for (var i = 0; i < steps.Count; i++)
@@ -64,6 +65,11 @@ public static partial class Cli
                 // A usage or environment problem (2), or a crashed step (4): what follows may depend on it.
                 if ((code is 2 or CrashExit) && !keepGoing && i < steps.Count - 1) { stoppedAfter = i + 1; break; }
             }
+            Model.FlushPending();
+            // A staged output the next step took from memory was never written: say so on its step.
+            for (var i = 0; i < results.Count; i++)
+                if (ApplyPaths(steps[i]) is { Count: >= 3 } paths && FullPathOrNull(paths[^1]) is { } made && Model.Held.Contains(made))
+                    results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or set OML_NO_CHAIN=1, to have the file";
         }
         finally { Model.EndSharing(); }
 
@@ -71,6 +77,42 @@ public static partial class Cli
         if (stoppedAfter is { } stopped) envelope["stoppedAfterStep"] = stopped;
         TerminalOutput.PrintNodeRaw(envelope);
         return worst;
+    }
+
+    // The positional arguments of an apply step (no flags and no flag values), or null when the step is not an apply.
+    static List<string>? ApplyPaths(string[] step)
+    {
+        if (step.Length < 4 || step[0] != "apply") return null;
+        var paths = new List<string>();
+        for (var i = 1; i < step.Length; i++)
+        {
+            if (step[i] is "--describe" or "--report") i++;
+            else if (!step[i].StartsWith("--")) paths.Add(step[i]);
+        }
+        return paths;
+    }
+
+    static string? FullPathOrNull(string path)
+    {
+        try { return Path.GetFullPath(path); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    // Staged outputs that only the next step reads: `apply A spec1 B` followed by `apply B spec2 C`, with B named nowhere else.
+    // Those are not written between the two steps (Model.Hold); the last output of a chain, and any output another step
+    // names, is written as always. A step that is not a plain staged apply (in place, or with a missing spec) ends a chain.
+    static HashSet<string> ChainedOutputs(List<string[]> steps)
+    {
+        var chained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i + 1 < steps.Count; i++)
+        {
+            if (ApplyPaths(steps[i]) is not { Count: >= 3 } first || ApplyPaths(steps[i + 1]) is not { Count: >= 3 } next) continue;
+            if (first[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || first[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase)) continue;
+            if (next[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || next[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase)) continue;
+            if (FullPathOrNull(first[^1]) is not { } output || FullPathOrNull(next[0]) != output) continue;
+            // Named exactly twice in the whole run: as this step's output and as the next step's source.
+            if (steps.Sum(s => s.Skip(1).Count(a => FullPathOrNull(a) == output)) == 2) chained.Add(output);
+        }
+        return chained;
     }
 
     // {"steps": [["inspect","App.oml"], ...]} from a file, or from stdin with "-".

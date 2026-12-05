@@ -221,6 +221,7 @@ static class Model
     // the copy is the same as a fresh load.
     public static IESpace Take(string path, string phase = "load")
     {
+        if (TakePending(path) is { } held) return held;
         var info = new FileInfo(path);
         var i = ShareModules && info.Exists
             ? shared.FindIndex(s => string.Equals(s.path, info.FullName, StringComparison.OrdinalIgnoreCase)
@@ -261,7 +262,42 @@ static class Model
     // A shared module stays open for the next command; any other module is closed now.
     public static void Release(IESpace module)
     {
-        if (!shared.Any(s => ReferenceEquals(s.module, module))) Timings.Measure("close", module.Dispose);
+        if (!shared.Any(s => ReferenceEquals(s.module, module)) && !pending.Any(p => ReferenceEquals(p.Value.module, module))) Timings.Measure("close", module.Dispose);
+    }
+
+    // Chained steps of one `oml batch` (apply A -> B, then apply B -> C): the staged output B that only the next step
+    // reads is not written. Its module stays open (a pending output) and the next apply takes it; B is written, with its
+    // staged record, only if no step took it (the chain broke), when the run ends. DeferOutputs is set by the run.
+    public static readonly HashSet<string> DeferOutputs = new(StringComparer.OrdinalIgnoreCase);
+    // Outputs the next step took from memory: these files are never written.
+    public static readonly HashSet<string> Held = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, (IESpace module, string source)> pending = new(StringComparer.OrdinalIgnoreCase);
+
+    public static bool ShouldDefer(string output) => ShareModules && DeferOutputs.Contains(Path.GetFullPath(output));
+
+    public static void Hold(string output, string source, IESpace module) => pending[Path.GetFullPath(output)] = (module, source);
+
+    static IESpace? TakePending(string path)
+    {
+        if (pending.Count == 0 || !pending.Remove(Path.GetFullPath(path), out var held)) return null;
+        Held.Add(Path.GetFullPath(path));
+        return held.module;
+    }
+
+    // The run ends: an output nobody took is written as an ordinary staged output.
+    public static void FlushPending()
+    {
+        foreach (var (path, held) in pending.ToArray())
+        {
+            pending.Remove(path);
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                Save(held.module, path);
+                StagedRecords.Record(path, held.source);
+            }
+            finally { held.module.Dispose(); }
+        }
     }
 
     // Between commands of one `oml batch`: close the oldest shared modules beyond the keep limit.
@@ -275,6 +311,10 @@ static class Model
         ShareModules = false;
         foreach (var s in shared) s.module.Dispose();
         shared.Clear();
+        foreach (var p in pending.Values) p.module.Dispose();
+        pending.Clear();
+        DeferOutputs.Clear();
+        Held.Clear();
     }
 
     // A module file: <name>.oml, or a backup that install, apply in place and publish leave (<name>.oml.<time>.bak).

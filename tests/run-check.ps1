@@ -116,4 +116,77 @@ foreach ($bad in @('{}', '{ "steps": [] }', '{ "steps": [ "inspect" ] }', '{ "st
 }
 $text = & $Oml batch (Join-Path $dir 'missing.json'); Require ($LASTEXITCODE -eq 2 -and ($text -join '') -match 'Cannot read') 'run: missing steps file'
 Write-Host 'ok   run: bad steps files refused with exit code 2'
+
+# A chain of staged applies (apply A -> B, apply B -> C ...): the outputs only the next step reads are held open, not written,
+# and the result is the same as with every file written (OML_NO_CHAIN=1): same step outputs, same final module, same exit codes.
+function Chain-Specs([string]$Folder, [int]$Count, [bool]$WithAction) {
+  New-Item -ItemType Directory -Force $Folder | Out-Null
+  for ($i = 1; $i -le $Count; $i++) {
+    $entity = '{ "name": "ChainE' + $i + '", "attributes": [ { "name": "Label", "type": "Text" } ] }'
+    $action = if ($WithAction -and $i % 2 -eq 0) { ', "serverActions": [ { "name": "ChainA' + $i + '", "flow": [] } ]' } else { '' }
+    Set-Content (Join-Path $Folder "c$i.json") ('{ "entities": [ ' + $entity + ' ]' + $action + ' }') -Encoding utf8
+  }
+}
+function Chain-Steps([string]$Folder, [int]$Count, [string]$Source) {
+  $steps = @(); $prev = $Source
+  for ($i = 1; $i -le $Count; $i++) { $out = Join-Path $Folder "o$i.oml"; $steps += , @('apply', $prev, (Join-Path $Folder "c$i.json"), $out); $prev = $out }
+  $steps
+}
+# A step result as text, without the time and with the folder replaced, to compare two runs.
+function Step-Text($result, [string]$Folder) {
+  $copy = $result | ConvertTo-Json -Depth 50 | ConvertFrom-Json
+  $copy.PSObject.Properties.Remove('ms'); $copy.PSObject.Properties.Remove('staged not written')
+  ($copy | ConvertTo-Json -Depth 50 -Compress).Replace($Folder.Replace('\', '\\'), 'D')
+}
+function Final-Text([string]$File, [string]$Folder) { ((& $Oml inspect $File) -join "`n").Replace($Folder.Replace('\', '\\'), 'D').Replace($Folder, 'D') }
+
+foreach ($mixed in $false, $true) {
+  $on = Join-Path $dir "chain-on-$mixed"; $off = Join-Path $dir "chain-off-$mixed"
+  Chain-Specs $on 4 $mixed; Chain-Specs $off 4 $mixed
+  $a = Run-Steps (Chain-Steps $on 4 $mod)
+  $env:OML_NO_CHAIN = '1'
+  try { $b = Run-Steps (Chain-Steps $off 4 $mod) } finally { Remove-Item Env:OML_NO_CHAIN }
+  Require ($a.Code -eq 0 -and $b.Code -eq 0 -and $a.Json.results.Count -eq 4 -and $b.Json.results.Count -eq 4) "run chain: exit codes $($a.Code) $($b.Code)"
+  for ($i = 0; $i -lt 4; $i++) {
+    Require ((Step-Text $a.Json.results[$i] $on) -ceq (Step-Text $b.Json.results[$i] $off)) "run chain (mixed $mixed): step $($i + 1) differs from the unchained run`n$(Step-Text $a.Json.results[$i] $on)`n$(Step-Text $b.Json.results[$i] $off)"
+    Require ($a.Json.results[$i].output.saved -eq $true -and $a.Json.results[$i].exitCode -eq 0) "run chain: step $($i + 1) not saved"
+  }
+  Require (@(Get-ChildItem $on -Filter 'o*.oml').Count -eq 1 -and (Test-Path (Join-Path $on 'o4.oml'))) "run chain: only the last output must be a file, got: $((Get-ChildItem $on -Filter 'o*.oml').Name -join ', ')"
+  Require (@(Get-ChildItem $off -Filter 'o*.oml').Count -eq 4) 'run chain: with OML_NO_CHAIN=1 every output must be a file'
+  Require ($a.Json.results[0].'staged not written' -and $a.Json.results[2].'staged not written' -and -not $a.Json.results[3].'staged not written' -and -not $b.Json.results[0].'staged not written') 'run chain: the held outputs are marked on their steps, the last is not'
+  # The keys in a module are new on every run, so the files are compared by what oml reads from them, not by their bytes.
+  Require ((Final-Text (Join-Path $on 'o4.oml') $on) -ceq (Final-Text (Join-Path $off 'o4.oml') $off)) "run chain (mixed $mixed): the last module differs from the unchained one"
+  Require ((((& $Oml inspect (Join-Path $on 'o4.oml') --own) -join '') -match 'ChainE4') -and (((& $Oml inspect (Join-Path $on 'o4.oml') --own) -join '') -match 'ChainE1')) 'run chain: the last module lacks an entity of an earlier step'
+}
+Write-Host 'ok   run: a chain of staged applies gives the same step outputs and the same last module as with every file written; only the last file is written'
+
+# A named output is a file: step 2 reads o1, and a validate step names it too, so o1 is written as always.
+$named = Join-Path $dir 'chain-named'; Chain-Specs $named 3 $false
+$steps = @(Chain-Steps $named 3 $mod); $steps += , @('validate', (Join-Path $named 'o1.oml'))
+$n = Run-Steps $steps
+Require ($n.Code -eq 0 -and $n.Json.results[3].exitCode -eq 0 -and (Test-Path (Join-Path $named 'o1.oml')) -and -not (Test-Path (Join-Path $named 'o2.oml')) -and (Test-Path (Join-Path $named 'o3.oml'))) "run chain: an output another step names must be written: exit $($n.Code), files $((Get-ChildItem $named -Filter 'o*.oml').Name -join ', ')"
+Require (-not $n.Json.results[0].'staged not written' -and $n.Json.results[1].'staged not written') 'run chain: only o2 is held (o1 is named by the validate step)'
+Write-Host 'ok   run: an output that another step names is written; the rest of the chain is held'
+
+# A step that does not apply (a bad spec key) stops nothing it should not: no file for the failing step, the held output the
+# failing step never read is written, the earlier held one is not, and the exit code is the step's own.
+$broken = Join-Path $dir 'chain-broken'; Chain-Specs $broken 3 $false
+Set-Content (Join-Path $broken 'c3.json') '{ "entitiez": [] }' -Encoding utf8
+$f = Run-Steps (Chain-Steps $broken 3 $mod)
+Require ($f.Code -eq 1 -and $f.Json.results[0].exitCode -eq 0 -and $f.Json.results[1].exitCode -eq 0 -and $f.Json.results[2].exitCode -eq 1 -and $f.Json.results[2].output.saved -eq $false) "run chain: failing last step: exit $($f.Code)"
+Require (-not (Test-Path (Join-Path $broken 'o3.oml')) -and (Test-Path (Join-Path $broken 'o2.oml')) -and -not (Test-Path (Join-Path $broken 'o1.oml'))) "run chain: after a failing spec only o2 is a file: $((Get-ChildItem $broken -Filter 'o*.oml').Name -join ', ')"
+# A step that fails after it took the held module (the build refuses an unknown type): nothing of the chain is written.
+$refused = Join-Path $dir 'chain-refused'; Chain-Specs $refused 3 $false
+Set-Content (Join-Path $refused 'c3.json') '{ "entities": [ { "name": "Bad", "attributes": [ { "name": "X", "type": "NoSuchType" } ] } ] }' -Encoding utf8
+$g = Run-Steps (Chain-Steps $refused 3 $mod)
+Require ($g.Code -eq 1 -and $g.Json.results[2].output.saved -eq $false -and $g.Json.results[0].exitCode -eq 0) "run chain: refused last step: exit $($g.Code)"
+Require (@(Get-ChildItem $refused -Filter 'o*.oml' -ErrorAction SilentlyContinue).Count -eq 0) "run chain: a refused step in a chain wrote a file: $((Get-ChildItem $refused -Filter 'o*.oml').Name -join ', ')"
+Require ((& $Oml inspect $mod --own | ConvertFrom-Json).name -eq 'RunApp' -and -not (Test-Path (Join-Path $refused 'o3.oml'))) 'run chain: the source changed'
+Write-Host 'ok   run: a failing step in a chain writes nothing of its own; a held output nobody took is written; a refused build after a held output writes no file'
+
+# Apply steps that are not a chain are untouched: same source twice, and an output replaced by a later step.
+$plain = Join-Path $dir 'chain-plain'; Chain-Specs $plain 2 $false
+$p = Run-Steps @(@('apply', $mod, (Join-Path $plain 'c1.json'), (Join-Path $plain 'o1.oml')), @('apply', $mod, (Join-Path $plain 'c2.json'), (Join-Path $plain 'o2.oml')))
+Require ($p.Code -eq 0 -and (Test-Path (Join-Path $plain 'o1.oml')) -and (Test-Path (Join-Path $plain 'o2.oml')) -and -not $p.Json.results[0].'staged not written') 'run chain: two applies from one source are two files'
+Write-Host 'ok   run: applies that do not chain write every file'
 } finally { Remove-TestWorkFolder $Tmp }
