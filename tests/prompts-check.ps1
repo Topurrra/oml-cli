@@ -52,7 +52,9 @@ $stale = '(?<!prompts/)(?<![\w.-])(FirstPrompt|PromptAfterUpdate)\.md'
 foreach ($f in $files) {
   $full = Join-Path $repo $f
   if (-not (Test-Path $full -PathType Leaf)) { continue }
-  $text = [regex]::Replace((Get-Content -Raw -LiteralPath $full -Encoding utf8), '\[([^\]]*)\]\(([^)]*)\)', '$2')   # a link counts by its target, not its text
+  $raw = Get-Content -Raw -LiteralPath $full -Encoding utf8
+  if ($null -eq $raw) { continue }   # an empty file (a test page such as tests/fixtures/e2e/assets/empty.html) names nothing
+  $text = [regex]::Replace($raw, '\[([^\]]*)\]\(([^)]*)\)', '$2')   # a link counts by its target, not its text
   $m = [regex]::Match($text, $stale)
   Require (-not $m.Success) "$f names the old root path of $($m.Value): use prompts/$($m.Value)"
 }
