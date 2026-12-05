@@ -1,0 +1,88 @@
+{
+  "about": "Strictness: a locator that acts on one element fails at once when several match, and says how many. Ported from e2e's closed-shadow strictness cases and the locator-frame ambiguity tests.",
+  "cases": [
+    {
+      "name": "strict: click on three matches names the count",
+      "from": "closed-shadow-locators.test.ts: finds a node once ... so counts stay strict",
+      "html": "<button>Twin</button><button>Twin</button><button>Twin</button>",
+      "steps": [
+        { "click": "role:button[name=\"Twin\"]" }
+      ],
+      "fail": "3 elements match"
+    },
+    {
+      "name": "strict: text read on two matches names the count",
+      "from": "locator strictness: toHaveText on a locator with two matches",
+      "html": "<span>1</span><span>2</span>",
+      "steps": [
+        { "expect": { "text": { "target": "{\"css\":\"span\"}", "equals": "1" } } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "strict: fill on two inputs names the count",
+      "from": "locator strictness: fill on a locator with two matches",
+      "html": "<input placeholder=Name><input placeholder=Name>",
+      "steps": [
+        { "fill": { "placeholder:Name": "x" } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "strict: a closed-root twin and a light twin are 2 matches, not 3",
+      "from": "closed-shadow-locators.test.ts: a node is found once, so counts stay strict",
+      "html": "<x-a></x-a><button>Twin</button><script>document.querySelector('x-a').attachShadow({ mode: 'closed' }).innerHTML = '<button>Twin</button>';</script>",
+      "steps": [
+        { "click": "role:button[name=\"Twin\"]" }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "strict: narrowing with nth and filters makes it exact",
+      "from": "closed-shadow-locators.test.ts: positions and filters narrow the matches",
+      "html": "<button>Twin</button><button>Twin</button><button>Other</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Twin\"]", "is": "=2" } } },
+        { "click": "role:button[name=\"Twin\"] >> nth:1" },
+        { "click": "role:button >> has-text:Other" },
+        { "expect": { "count": { "target": "css:button >> has-not-text:Twin", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "strict: count with an exact number that is wrong says what was found",
+      "from": "toHaveCount mismatch",
+      "html": "<span>1</span><span>2</span>",
+      "steps": [
+        { "expect": { "count": { "target": "{\"css\":\"span\"}", "is": "=3" } } }
+      ],
+      "fail": "[Cc]ount|2"
+    },
+    {
+      "name": "strict: a frame step with two matching iframes names the count",
+      "from": "locator-frame.e2e.ts: frame locator ambiguity",
+      "html": "<iframe srcdoc='<b>1</b>'></iframe><iframe srcdoc='<b>2</b>'></iframe>",
+      "steps": [
+        { "click": "frame:iframe >> css:b" }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "strict: an inner chain step with two matches names the count",
+      "from": "locator strictness through a chain (css:.card >> role:button)",
+      "html": "<div class=card><button>A</button><button>B</button></div>",
+      "steps": [
+        { "click": "css:.card >> role:button" }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "strict: zero matches fails with no element matches",
+      "from": "locator strictness: nothing matches",
+      "html": "<p>nothing</p>",
+      "steps": [
+        { "click": "role:button[name=\"Missing\"]" }
+      ],
+      "fail": "no element matches"
+    }
+  ]
+}

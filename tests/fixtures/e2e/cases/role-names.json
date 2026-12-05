@@ -1,0 +1,238 @@
+{
+  "about": "Accessible names and name matching (exact, substring, regex). Ported from selectors-role.e2e.ts and e2e's read-node-names.test.ts.",
+  "cases": [
+    {
+      "name": "name: exact, folded whitespace, substring, regex (without the aria-hidden buttons)",
+      "from": "selectors-role.e2e.ts: should support name (aria-hidden rows are in role-pending.json)",
+      "html": "<style>div[role=button] { min-width: 1px; min-height: 1px }</style><div role=button aria-label=' Hello '></div><div role=button aria-label='Hallo'></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Hello\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": { "role": "button", "name": " \n Hello ", "exact": true }, "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Hello]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=all]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=/^H[ae]llo$/]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button[name=/h.*o/i]", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "name: an exact name does not match a longer name, a substring does",
+      "from": "selectors-role.e2e.ts: should support name (exact false versus true)",
+      "html": "<button>Save</button><button>Save all</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Save\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Save]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button[name=/^save$/i]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=SAVE]", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "output element is a status named by its label",
+      "from": "selectors-role.e2e.ts: should support output accessible name",
+      "html": "<label>Output1<output>output</output></label>",
+      "steps": [
+        { "expect": { "visible": "role:status[name=Output1]" } }
+      ]
+    },
+    {
+      "name": "a chained role search does not match the scope element itself",
+      "from": "selectors-role.e2e.ts: should not match scope by default",
+      "html": "<ul><li aria-label='Parent list'>Parent list<ul><li>child 1</li><li>child 2</li></ul></li></ul>",
+      "steps": [
+        { "expect": { "count": { "target": "role:listitem[name=\"Parent list\"] >> role:listitem", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:listitem[name=\"Parent list\"] >> role:listitem >> first", "equals": "child 1" } } },
+        { "expect": { "text": { "target": "role:listitem[name=\"Parent list\"] >> role:listitem >> last", "equals": "child 2" } } }
+      ]
+    },
+    {
+      "name": "placeholder names, in HTML-AAM order: label, title, placeholder, aria-placeholder",
+      "from": "read-node-names.test.ts: names text controls by placeholder in HTML-AAM order",
+      "html": "<input type=search placeholder='Search products'><textarea placeholder='Leave a note'></textarea><label for=email>Email</label><input id=email type=email placeholder='you@example.test'><input type=text title='Promo code' placeholder='Enter code'><input type=text aria-placeholder=Amount><input type=checkbox placeholder='Not a text control'>",
+      "steps": [
+        { "expect": { "count": { "target": "role:searchbox[name=\"Search products\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Leave a note\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Email\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"you@example.test\"]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Promo code\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Enter code\"]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Amount\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:checkbox[name=\"Not a text control\"]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "a control is named from its descendants: alt, aria-label, content, title",
+      "from": "read-node-names.test.ts: names a control from its descendants the way the role selector does",
+      "html": "<button id=b1><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Search'></button><button><svg aria-label=Close width=10 height=10></svg></button><button><span><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Deep'></span></button><button><span aria-label=Inner><b>Bold</b></span></button><button><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Mixed'>Go</button><button><div>A</div><div>B</div></button><button><span title=Settings></span></button><button><span title=Tip>Visible</span></button><a href='#'><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Home'></a><input type=image src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Send'>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Search\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Close\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Deep\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Inner\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"MixedGo\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"A B\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Settings\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Visible\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"Home\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Send\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "hidden descendants stay out of a name",
+      "from": "read-node-names.test.ts: names a control from its descendants (hidden row)",
+      "html": "<button><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Hidden' style='display:none'><span aria-hidden=true>x</span><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Kept'></button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Kept\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Hidden]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "an embedded control inside a name is read by its value",
+      "from": "read-node-names.test.ts: reads an embedded control by its value",
+      "html": "<button>Flash the screen <input value=3> times</button><button>Find <input type=search value=q> now</button><button>Note <textarea>hi</textarea> end</button><button>Name <input aria-label=ignored value=v> end</button><button>Pick <select><option>A</option><option selected>B</option></select> now</button><div role=button>Choose <select><option>X</option><option>Y</option></select> now</div><div role=button>Many <select multiple><option selected>P</option><option selected>Q</option></select> now</div><button>Vol <input type=range min=0 max=10 value=4> end</button><button>Bass <input type=range aria-valuetext=four min=0 max=10 value=4> end</button><div role=button>Count <input type=number value=7> end</div><div role=button>Load <progress value=30 max=100></progress> end</div><div role=button>Agree <input type=checkbox> end</div><div role=button>Gain <input value=zz style='display:none'> end</div><div role=button>Level <input value=zz aria-hidden=true> end</div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Flash the screen 3 times\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Find q now\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Note hi end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Name v end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Pick B now\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Choose X now\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Many P Q now\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Vol 4 end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Bass four end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Count 7 end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Load 30 end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Agree end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Gain end\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Level end\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "a label's embedded control: for-label reads its value, a control in its own label is not in the name",
+      "from": "read-node-names.test.ts: reads an embedded control by its value (label rows)",
+      "html": "<label for=qty>Qty <input value=5> items</label><input id=qty><label>Inside <input value=9></label><span id=count>Count <input value=2> rows</span><button aria-labelledby=count>z</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox[name=\"Qty 5 items\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Inside\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Count 2 rows\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "getByLabel reads the label text without the embedded control's value",
+      "from": "read-node-names.test.ts: keeps an embedded control's value out of label text",
+      "html": "<label for=qty>Qty <input value=5> items</label><input id=qty>",
+      "steps": [
+        { "expect": { "count": { "target": "label:\"Qty items\"", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "a secure field's value is never part of a name",
+      "from": "read-node-names.test.ts: keeps a secure field's value out of every name",
+      "html": "<button>Unlock <input type=password value=hunter2> now</button><label for=pin>PIN <input type=password value=hunter2> field</label><input id=pin>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Unlock now\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"PIN field\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "noscript fallback markup stays out of names",
+      "from": "read-node-names.test.ts: leaves noscript fallback markup out of names and label text",
+      "html": "<a href='#'><img alt=''><noscript><img src='shoe.jpg' alt='Running shoe'></noscript>Running shoe</a><button><noscript>Enable JavaScript</noscript>Buy</button><span id=coupon>Coupon<noscript> code</noscript></span><input aria-labelledby=coupon><label for=q>Search<noscript> (needs JavaScript)</noscript></label><input id=q>",
+      "steps": [
+        { "expect": { "count": { "target": "role:link[name=\"Running shoe\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Buy\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Coupon\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Search\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "label:\"Search\"", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "aria-labelledby beats aria-label, either beats a label element",
+      "from": "read-node-names.test.ts: reads aria-labelledby before aria-label, and either before a label element",
+      "html": "<span id=heading>Shipping address</span><input aria-labelledby=heading aria-label=Address><label for=named>Label text</label><input id=named aria-label='Aria text'><span id=first>First</span><span id=second><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Pic'></span><button aria-labelledby='first second'>x</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox[name=\"Shipping address\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Aria text\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"First Pic\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Address\"]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "a hidden aria-labelledby target is read whole, hidden parts of a shown one are dropped",
+      "from": "read-node-names.test.ts: reads a referenced target whole when it is hidden",
+      "html": "<button aria-labelledby=l1 aria-label=Delete><span id=l1 hidden>Delete account</span></button><button aria-labelledby=l2 aria-label=Delete><span id=l2 aria-hidden=true>Remove account</span></button><button aria-labelledby=l3>x</button><div hidden><span id=l3>Deep <i style='display:none'>gone</i>label</span></div><button aria-labelledby=l4>x</button><span id=l4>Shown <i style='display:none'>gone</i></span><button aria-labelledby=l5>x</button><span id=l5 aria-label='Own label'>Text</span>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Delete account\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Remove account\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Deep gone label\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Shown\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Own label\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "aria-labelledby resolves the id inside the element's own shadow tree",
+      "from": "read-node-names.test.ts: resolves an aria-labelledby id in the element's own shadow tree",
+      "html": "<span id=l>Outside</span><x-host></x-host><script>const root = document.querySelector('x-host').attachShadow({ mode: 'open' }); root.innerHTML = '<span id=\"l\">Inside</span><button aria-labelledby=\"l\">x</button>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Inside\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Outside\"]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "descendant references in a name: svg title, two ids, cycles and self-reference",
+      "from": "read-node-names.test.ts: follows a descendant reference in a name from content",
+      "html": "<button><svg aria-labelledby=t1 width=10 height=10><title id=t1>Close</title></svg>Icon</button><button><svg width=10 height=10><title>Svg title</title></svg></button><button><span aria-labelledby='p1 p2'></span></button><span id=p1>One</span><span id=p2>Two</span><button><span id=c1 aria-labelledby=c2>A</span><span id=c2 aria-labelledby=c1>B</span></button><button id=me aria-labelledby=me>Self</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"CloseIcon\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Svg title\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"One Two\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"B\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Self\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "names from content only for roles named from content, status and similar roles are skipped",
+      "from": "read-node-names.test.ts: reads a descendant's content only when its role is named from content or is text or structure",
+      "html": "<div role=tablist><button role=tab aria-selected=true>Inbox <span role=status>3</span></button></div><button><span role=img>*</span> Party</button><a href='#'><figure><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Cat'><figcaption>A cat</figcaption></figure></a><a href='#' title='Open story'><article>Story</article></a><a href='#'><address>1 Main St</address></a><a href='#'><p>Read <strong>more</strong></p><ul><li>about it</li></ul></a><button aria-labelledby=reference>x</button><span id=reference>Sent <span role=status>4</span></span>",
+      "steps": [
+        { "expect": { "count": { "target": "role:tab[name=\"Inbox\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Party\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"A cat\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"Open story\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"1 Main St\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"Read more about it\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Sent 4\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "names from content for aria checkbox, radio, switch, cells, slotted shadow buttons, reset and submit inputs",
+      "from": "read-node-names.test.ts: names every role accname allows from content, a shadow tree included",
+      "html": "<div role=checkbox aria-checked=false>Remember me</div><span role=radio aria-checked=true>Monthly</span><div role=switch aria-checked=false>Dark mode</div><table><tr><th>Price</th><th scope=row>Ada</th><td>42</td></tr></table><div role=grid><div role=row><div role=gridcell>A1</div></div></div><x-button role=button tabindex=0><span slot=icon>*</span></x-button><x-label role=button tabindex=0>Slotted</x-label><input type=reset value=Clear><input type=reset><input type=submit><button>Plain</button><input type=submit value=Send><script>document.querySelector('x-button').attachShadow({ mode: 'open' }).innerHTML = '<slot name=\"icon\"></slot><span>Custom</span>'; document.querySelector('x-label').attachShadow({ mode: 'open' }).innerHTML = '<b>[</b><slot></slot><b>]</b>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:checkbox[name=\"Remember me\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:radio[name=\"Monthly\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:switch[name=\"Dark mode\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:columnheader[name=\"Price\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowheader[name=\"Ada\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:cell[name=\"42\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:row[name=\"A1\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:gridcell[name=\"A1\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"* Custom\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"[ Slotted ]\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Clear\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Reset\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Submit\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Plain\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Send\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "a contenteditable host is named by aria-placeholder, editor placeholder or aria-labelledby",
+      "from": "read-node-roles.test.ts: reports the host as a textbox named by aria-label, aria-placeholder, or the editor placeholder",
+      "html": "<div contenteditable aria-placeholder='Write here'><p><br></p></div><div contenteditable class='ql-editor ql-blank' data-placeholder='Compose a message'><p><br></p></div><span id=notes-label>Notes</span><div contenteditable aria-labelledby=notes-label><p class='is-empty is-editor-empty' data-placeholder='Write something'><br></p></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox[name=\"Write here\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Compose a message\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Notes\"]", "is": "=1" } } }
+      ]
+    }
+  ]
+}

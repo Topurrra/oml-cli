@@ -1,0 +1,53 @@
+{
+  "about": "Text matching: comments in text, the innermost element whose own text matches. Ported from Playwright's selectors-text.spec.ts through e2e's apps/testbed/tests/selectors-text.e2e.ts. A getAttribute('id') read becomes a text read or a count under an id.",
+  "cases": [
+    {
+      "name": "comments inside the text are ignored",
+      "from": "selectors-text.e2e.ts: text-is() should ignore comments",
+      "html": "<div id=me>hel<!-- comment -->lo\n    <!-- comment -->\n    world</div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> has-text:\"hello world\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:#me >> has-text:\"hello world\"", "is": "=1" } } },
+        { "expect": { "text": { "target": "shown:\"hello world\"", "equals": "hello world" } } }
+      ]
+    },
+    {
+      "name": "full node text: a div with a child span is one text",
+      "from": "selectors-text.e2e.ts: hasText and internal:text should match full node text in strict mode (first page)",
+      "html": "<div id=div1>hello<span>world</span></div>\n<div id=div2>hello</div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:\"helloworld\"", "equals": "helloworld" } } },
+        { "expect": { "count": { "target": "css:#div1 >> has-text:\"helloworld\"", "is": "=1" } } },
+        { "expect": { "text": { "target": "shown:\"hello\"", "equals": "hello" } } },
+        { "expect": { "count": { "target": "css:#div2 >> has-text:\"hello\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:/^helloworld$/", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:div >> has-text:/^helloworld$/", "equals": "helloworld" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:/^hello$/", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:div >> has-text:/^hello$/", "equals": "hello" } } }
+      ]
+    },
+    {
+      "name": "full node text: two spans say hello, the div with a text node says helloworld",
+      "from": "selectors-text.e2e.ts: hasText and internal:text should match full node text in strict mode (second page)",
+      "html": "<div id=div1><span id=span1>hello</span>world</div>\n<div id=div2><span id=span2>hello</span></div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:\"helloworld\"", "equals": "helloworld" } } },
+        { "expect": { "count": { "target": "shown:\"hello\"", "is": "=2" } } },
+        { "expect": { "text": { "target": "shown:\"hello\" >> nth:0", "equals": "hello" } } },
+        { "expect": { "count": { "target": "css:#div1 >> shown:\"hello\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:#div2 >> shown:\"hello\"", "is": "=1" } } },
+        { "expect": { "text": { "target": "shown:\"hello\" >> nth:1", "equals": "hello" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:/^helloworld$/", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "full node text: two shown 'hello' elements are not one match",
+      "from": "selectors-text.e2e.ts: hasText and internal:text should match full node text in strict mode (strictness)",
+      "html": "<div id=div1><span id=span1>hello</span>world</div>\n<div id=div2><span id=span2>hello</span></div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:\"hello\"", "equals": "hello" } } }
+      ],
+      "fail": "2 elements match"
+    }
+  ]
+}

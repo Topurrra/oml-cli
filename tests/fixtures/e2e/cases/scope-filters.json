@@ -1,0 +1,103 @@
+{
+  "about": "has-text, has-not-text, nth, first and last, and the JSON object form. Ported from e2e's closed-shadow-locators.test.ts filter cases and the locator tests' filter and nth uses.",
+  "cases": [
+    {
+      "name": "filters: has-text keeps the rows that hold the text",
+      "from": "selectors-frame.e2e.ts / locator-frame.e2e.ts: locator('button').filter({ hasText })",
+      "html": "<ul><li>Hello iframe</li><li>Hello nested iframe</li><li>Other</li></ul>",
+      "steps": [
+        { "expect": { "count": { "target": "css:li >> has-text:Hello", "is": "=2" } } },
+        { "expect": { "text": { "target": "css:li >> has-text:nested", "equals": "Hello nested iframe" } } },
+        { "expect": { "count": { "target": "css:li >> has-text:\"Hello iframe\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:li >> has-text:/^other$/i", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "filters: has-not-text drops the rows that hold the text",
+      "from": "closed-shadow-locators.test.ts: excludes button text with string and RegExp filters",
+      "html": "<button>Twin</button><button>Submit</button><button>Twin</button><button>Sidecar</button>",
+      "steps": [
+        { "expect": { "count": { "target": "css:button >> has-not-text:twin", "is": "=2" } } },
+        { "expect": { "count": { "target": "css:button >> has-not-text:/^Twin$/i", "is": "=2" } } },
+        { "expect": { "text": { "target": "css:button >> has-not-text:Twin >> first", "equals": "Submit" } } },
+        { "expect": { "text": { "target": "css:button >> has-not-text:Twin >> last", "equals": "Sidecar" } } }
+      ]
+    },
+    {
+      "name": "filters: has-text and has-not-text on the same text leave nothing",
+      "from": "closed-shadow-locators.test.ts: hasText and hasNotText of the same text give []",
+      "html": "<button>Twin</button><button>Submit</button>",
+      "steps": [
+        { "expect": { "count": { "target": "css:button >> has-text:Twin >> has-not-text:Twin", "is": "=0" } } },
+        { "expect": { "count": { "target": "css:button >> has-text:Twin >> has-not-text:Submit", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "filters: has-text looks at the whole subtree, case-insensitively",
+      "from": "closed-shadow-locators.test.ts: reads hasText as Playwright does (inside the root text is ordinary text)",
+      "html": "<div class=card><span>Ana</span><b>Admin</b></div><div class=card><span>Bo</span></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:.card >> has-text:admin", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:.card >> has-not-text:admin", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:.card >> has-text:ana >> css:b", "equals": "Admin" } } }
+      ]
+    },
+    {
+      "name": "nth: first, last and nth by index",
+      "from": "closed-shadow-locators.test.ts: a position counts matches in order (index 1, last, first); selectors-frame.e2e.ts: locator('span').nth(1)",
+      "html": "<ul><li>a</li><li>b</li><li>c</li></ul>",
+      "steps": [
+        { "expect": { "text": { "target": "css:li >> first", "equals": "a" } } },
+        { "expect": { "text": { "target": "css:li >> nth:1", "equals": "b" } } },
+        { "expect": { "text": { "target": "css:li >> last", "equals": "c" } } },
+        { "expect": { "text": { "target": "css:li >> nth:0", "equals": "a" } } }
+      ]
+    },
+    {
+      "name": "nth: a chain picks inside each step",
+      "from": "locator chains: css:.row >> has-text:Ana >> role:button >> nth:1",
+      "html": "<div class=row>Ana <button>Edit</button><button>Delete</button></div><div class=row>Bo <button>Edit</button><button>Delete</button></div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:.row >> has-text:Ana >> role:button >> nth:1", "equals": "Delete" } } },
+        { "expect": { "text": { "target": "css:.row >> has-text:Bo >> role:button >> first", "equals": "Edit" } } },
+        { "expect": { "count": { "target": "css:.row >> role:button", "is": "=4" } } }
+      ]
+    },
+    {
+      "name": "nth: the JSON object form with in, hasText, hasNotText and nth",
+      "from": "JSON locator form: {\"role\", \"in\", \"hasText\", \"hasNotText\", \"nth\"}",
+      "html": "<div class=row>Ana <button>Edit</button><button>Delete</button></div><div class=row>Bo <button>Edit</button><button>Delete</button></div>",
+      "steps": [
+        { "expect": { "text": { "target": "{\"role\":\"button\",\"in\":{\"css\":\".row\",\"hasText\":\"Bo\"},\"nth\":\"last\"}", "equals": "Delete" } } },
+        { "expect": { "count": { "target": "{\"css\":\".row\",\"hasNotText\":\"Ana\"}", "is": "=1" } } },
+        { "expect": { "count": { "target": "{\"css\":\".row\",\"hasText\":{\"regex\":\"^ana\",\"flags\":\"i\"}}", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "filters: the JSON frame field enters the iframe",
+      "from": "JSON locator form: {\"frame\", \"css\"}",
+      "html": "<iframe srcdoc='<span>1</span><span>2</span>'></iframe>",
+      "steps": [
+        { "expect": { "count": { "target": "{\"frame\":\"iframe\",\"css\":\"span\"}", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "nth: an index past the last match",
+      "from": "nth beyond the matches (e2e strictness: no element matches)",
+      "html": "<ul><li>a</li><li>b</li></ul>",
+      "steps": [
+        { "click": "css:li >> nth:5" }
+      ],
+      "fail": "no element matches"
+    },
+    {
+      "name": "filters: has-text that matches nothing",
+      "from": "filter with no hit: no element matches",
+      "html": "<ul><li>a</li><li>b</li></ul>",
+      "steps": [
+        { "click": "css:li >> has-text:zzz" }
+      ],
+      "fail": "no element matches"
+    }
+  ]
+}

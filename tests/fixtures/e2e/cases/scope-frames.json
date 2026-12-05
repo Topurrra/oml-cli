@@ -1,0 +1,123 @@
+{
+  "about": "Same-origin iframes: the frame: step, nested frames, hidden frames, missing frames, ambiguity. Ported from Playwright's locator-frame.spec.ts and selectors-frame.spec.ts (through e2e's locator-frame.e2e.ts and selectors-frame.e2e.ts) and frame-hierarchy.",
+  "cases": [
+    {
+      "name": "frame: button in an iframe",
+      "from": "locator-frame.e2e.ts: should work for iframe",
+      "html": "<iframe srcdoc='<div><button data-testid=buttonId>Hello iframe</button></div><span>1</span><span>2</span>'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:iframe >> css:button", "equals": "Hello iframe" } } },
+        { "expect": { "visible": "frame:iframe >> role:button" } }
+      ]
+    },
+    {
+      "name": "frame: nested iframe",
+      "from": "locator-frame.e2e.ts: should work for nested iframe",
+      "html": "<iframe srcdoc='<div><button>Hello iframe</button><iframe srcdoc=&quot;<button>Hello nested iframe</button>&quot;></iframe></div>'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:iframe >> css:button", "equals": "Hello iframe" } } },
+        { "expect": { "text": { "target": "frame:iframe >> frame:iframe >> css:button", "equals": "Hello nested iframe" } } }
+      ]
+    },
+    {
+      "name": "frame: count and nth of spans inside the frame",
+      "from": "locator-frame.e2e.ts: should work for $ and $$; selectors-frame.e2e.ts: should work for $$eval",
+      "html": "<iframe srcdoc='<button>Hello iframe</button><span>1</span><span>2</span>'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:iframe >> css:button", "equals": "Hello iframe" } } },
+        { "expect": { "count": { "target": "frame:iframe >> css:span", "is": "=2" } } },
+        { "expect": { "text": { "target": "frame:iframe >> css:span >> nth:0", "equals": "1" } } },
+        { "expect": { "text": { "target": "frame:iframe >> css:span >> nth:1", "equals": "2" } } },
+        { "expect": { "count": { "target": "frame:iframe >> role:button", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "frame: role, text, test id, label, placeholder inside the frame",
+      "from": "locator-frame.e2e.ts: getBy coverage (role, text, test id, label, placeholder)",
+      "html": "<iframe srcdoc='<div><button data-testid=buttonId>Hello iframe</button></div><label for=target>Name</label><input id=target type=text placeholder=Placeholder>'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:iframe >> role:button", "equals": "Hello iframe" } } },
+        { "expect": { "text": { "target": "frame:iframe >> shown:Hello", "equals": "Hello iframe" } } },
+        { "expect": { "text": { "target": "frame:iframe >> testid:buttonId", "equals": "Hello iframe" } } },
+        { "expect": { "value": { "frame:iframe >> label:Name": "" } } },
+        { "expect": { "value": { "frame:iframe >> placeholder:Placeholder": "" } } }
+      ]
+    },
+    {
+      "name": "frame: click and fill act inside the frame",
+      "from": "locator-frame.e2e.ts: should work for iframe (tap); should click in lazy iframe",
+      "html": "<iframe srcdoc='<button onclick=this.textContent=1>Hello iframe</button><input id=t>'></iframe>",
+      "steps": [
+        { "click": "frame:iframe >> css:button" },
+        { "expect": { "text": { "target": "frame:iframe >> css:button", "equals": "1" } } },
+        { "fill": { "frame:iframe >> css:#t": "typed" } },
+        { "expect": { "value": { "frame:iframe >> css:#t": "typed" } } }
+      ]
+    },
+    {
+      "name": "frame: a visible override inside a hidden parent is visible",
+      "from": "locator-frame.e2e.ts: should treat elements inside hidden iframe as hidden (visible-override)",
+      "html": "<div style='visibility: hidden'><iframe name=visible-override style='visibility: visible' srcdoc='<button>Visible override</button>'></iframe></div>",
+      "steps": [
+        { "expect": { "visible": "frame:[name=visible-override] >> css:button" } }
+      ]
+    },
+    {
+      "name": "frame: a page without the frame has no match, hidden and count 0",
+      "from": "locator-frame.e2e.ts: should not wait for frame / 2 / 3; selectors-frame.e2e.ts: $ should not wait for frame",
+      "html": "<p>no frame here</p>",
+      "steps": [
+        { "expect": { "count": { "target": "frame:iframe >> css:span", "is": "=0" } } },
+        { "expect": { "hidden": "frame:iframe >> css:span" } },
+        { "expect": { "count": { "target": "frame:iframe >> css:canvas", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "frame: two frames by name, nested frames by name",
+      "from": "frame-hierarchy.e2e.ts (nested-frames page, frames by name)",
+      "page": "assets/frames/nested-frames.html",
+      "steps": [
+        { "expect": { "text": { "target": "frame:[name=aframe] >> css:div", "equals": "Hi, I'm frame" } } },
+        { "expect": { "text": { "target": "frame:[name=\"2frames\"] >> frame:[name=uno] >> css:div", "equals": "Hi, I'm frame" } } },
+        { "expect": { "text": { "target": "frame:[name=\"2frames\"] >> frame:[name=dos] >> css:div", "equals": "Hi, I'm frame" } } },
+        { "expect": { "count": { "target": "frame:[name=\"2frames\"] >> css:iframe", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "frame: an iframe inside a shadow root",
+      "from": "grid-iframe-in-shadow.html fixture (frame in an open shadow root)",
+      "page": "assets/grid-iframe-in-shadow.html",
+      "steps": [
+        { "expect": { "count": { "target": "frame:iframe >> css:.box", "is": "=200" } } }
+      ]
+    },
+    {
+      "name": "frame: two frames match the frame step",
+      "from": "selectors-frame.e2e.ts (strictness of the frame locator)",
+      "page": "assets/frames/two-frames.html",
+      "steps": [
+        { "click": "frame:iframe >> css:div" }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "frame: the frame is not there",
+      "from": "locator-frame.e2e.ts: wait for hidden should succeed when frame is not in dom (attached state fails)",
+      "html": "<p>no frame here</p>",
+      "steps": [
+        { "click": "frame:iframe >> css:button" }
+      ],
+      "fail": "no element matches"
+    },
+    {
+      "name": "frame: the frame is there, the element is not",
+      "from": "selectors-frame.e2e.ts: waitForSelector in a frame that lacks the element",
+      "html": "<iframe srcdoc='<button>Only button</button>'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:iframe >> css:button", "equals": "Only button" } } },
+        { "click": "frame:iframe >> css:canvas" }
+      ],
+      "fail": "no element matches"
+    }
+  ]
+}

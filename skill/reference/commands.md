@@ -1166,6 +1166,15 @@ The agent's browser and computer use for the published app: it looks at and driv
 
 Targets are OutSystems names. A widget's Name is the last part of its DOM id (`b2-b3-SaveButton` is `SaveButton`). Other targets: `text:<label>` (a button, link or field label), `css:<selector>` (DevTools only), and `Name#N` for the Nth match.
 
+**Locators (DevTools engine only).** Beside the OutSystems targets, any page can be addressed by what a person sees (e2e's reader: ARIA roles, accessible names, states, visibility, open and closed shadow roots, same-origin iframes). Chain steps with ` >> `; each step searches inside what the one before found:
+
+- `role:button[name="Save"]`, `role:checkbox[name=/agree/i][checked]`, `role:heading[level=2]`; options `[name=...]`, `[checked]` `[disabled]` `[selected]` `[expanded]` `[pressed]` (each also `=true` or `=false`), `[level=N]`. `role:img` is `role:image`.
+- `label:Email`, `placeholder:Search`, `testid:submit` (`data-testid`; `testid[attr=data-qa]:x`), `shown:Welcome` (the innermost element showing that text), `display:ana@x.com` (a field's value), `xpath://li[2]`, `css:.card`.
+- Text values: `"quoted"` is the whole text (whitespace folded), `/re/i` a regular expression, bare is a case-insensitive substring (`testid` is always whole).
+- Filters and picks: `has-text:Ana`, `has-not-text:Ana`, `visible`, `nth:N` (from 0), `first`, `last`. Frames: `frame:#pay >> role:button[name=Pay]`.
+- As JSON, in any target: `{"role": "button", "name": "Save", "exact": true, "checked": true}`, `{"label": "Email"}`, `{"css": ".row", "hasText": "Ana", "nth": 1}`, `{"frame": "#pay", "role": "button"}`, `{"in": "css:.card", "testid": "x"}`; a text is a string or `{"regex": "...", "flags": "i"}`.
+- Strict: no match is retried until the step timeout; more than one match fails at once and lists every candidate and how many each step found. `press` takes `{"key": "Enter", "target": ...}`; `expect` `text` takes `{"target": ..., "equals"|"contains"|"matches": ...}`. A bare `css:<selector>` and `text:<label>` stay the old forms; inside a chain `css:` and `text:` use the new ones. Same-origin iframes only. Closed shadow roots are seen on pages oml opened itself.
+
 A browser script (JSONC):
 
 ```jsonc

@@ -1,5 +1,5 @@
 {
-  "about": "Role detection and the role locator's options. Ported from Playwright's selectors-role.spec.ts through e2e's apps/testbed/tests/selectors-role.e2e.ts.",
+  "about": "Role detection and the role locator's options. Ported from Playwright's selectors-role.spec.ts through e2e's apps/testbed/tests/selectors-role.e2e.ts, and from e2e's packages/web/tests/integration/read-node-roles.test.ts.",
   "cases": [
     {
       "name": "roles: button, listbox, combobox, heading, group, dialog, no menuitem",
@@ -24,6 +24,233 @@
         { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=2" } } },
         { "expect": { "count": { "target": "role:checkbox[checked=false]", "is": "=3" } } },
         { "expect": { "text": { "target": "role:checkbox[checked] >> nth:1", "equals": "Hi" } } }
+      ]
+    },
+    {
+      "name": "heading level: h1, h3 and aria-level",
+      "from": "selectors-role.e2e.ts: should support level",
+      "html": "<h1>Hello</h1><h3>Hi</h3><div role=heading aria-level=5>Bye</div>",
+      "steps": [
+        { "expect": { "text": { "target": "role:heading[level=1]", "equals": "Hello" } } },
+        { "expect": { "text": { "target": "role:heading[level=3]", "equals": "Hi" } } },
+        { "expect": { "text": { "target": "role:heading[level=5]", "equals": "Bye" } } },
+        { "expect": { "count": { "target": "role:heading[level=2]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "hidden elements never match a role, unless a nearer child shows again",
+      "from": "selectors-role.e2e.ts: should filter hidden, unless explicitly asked for",
+      "html": "<button>Hi</button><button hidden>Hello</button><button aria-hidden=true>Yay</button><button aria-hidden=false>Nay</button><button style='visibility:hidden'>Bye</button><div style='visibility:hidden'><button>Oh</button></div><div style='visibility:hidden'><button style='visibility:visible'>Still here</button></div><button style='display:none'>Never</button><div id=host1></div><div id=host2 style='display:none'></div><input name=one><details><summary>Open form</summary><label>Label <input name=two></label></details><select><option style='visibility:hidden'>One</option><option style='display:none'>Two</option><option>Three</option></select><script>function addButton(host, text) { const root = host.attachShadow({ mode: 'open' }); const button = document.createElement('button'); button.textContent = text; root.appendChild(button); } addButton(document.getElementById('host1'), 'Shadow1'); addButton(document.getElementById('host2'), 'Shadow2');</script>",
+      "steps": [
+        { "expect": { "visible": ["role:button[name=\"Hi\"]", "role:button[name=\"Nay\"]", "role:button[name=\"Still here\"]", "role:button[name=\"Shadow1\"]"] } },
+        { "expect": { "count": { "target": "role:button[name=Hello]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Yay]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Bye]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Oh]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Never]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Shadow2]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:textbox", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "hidden: a shadow tree whose slot shows nothing hides its buttons",
+      "from": "selectors-role.e2e.ts: hidden with shadow dom slots",
+      "html": "<div make-hidden><button>hidden1</button></div><div make-hidden><span><button>hidden2</button></span></div><div><button>visible1</button></div><div><span><button>visible2</button></span></div><script>for (const div of document.querySelectorAll('div')) { const hidden = div.hasAttribute('make-hidden'); div.attachShadow({ mode: 'open' }).innerHTML = hidden ? 'nothing to see here' : '<slot></slot>'; }</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:button >> first", "equals": "visible1" } } },
+        { "expect": { "text": { "target": "role:button >> last", "equals": "visible2" } } }
+      ]
+    },
+    {
+      "name": "role attribute: the first recognized token wins, native semantics are the fallback",
+      "from": "read-node-roles.test.ts: uses the first recognized role token and falls back to native semantics",
+      "html": "<button role='unknown button'>Save</button><button role='unknown widget'>Submit</button><a href='/next' role='unknown button link'>Continue</a><div role='unknown img' aria-label='Chart' style='width:10px;height:10px'></div><table role='unknown grid'><tr><td>Cell</td></tr></table>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=3" } } },
+        { "expect": { "text": { "target": "role:button[name=Save]", "equals": "Save" } } },
+        { "expect": { "text": { "target": "role:button[name=Submit]", "equals": "Submit" } } },
+        { "expect": { "text": { "target": "role:button[name=Continue]", "equals": "Continue" } } },
+        { "expect": { "count": { "target": "role:link", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Chart\"]", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:gridcell", "equals": "Cell" } } }
+      ]
+    },
+    {
+      "name": "role attribute: a no-break space inside the token list is not a separator",
+      "from": "read-node-roles.test.ts: uses the first recognized role token (nbsp row)",
+      "html": "<div role='unknown&nbsp;button' aria-label='Not a role' style='width:10px;height:10px'></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Not]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "img: img element, role=img on div and svg; alt empty is decoration",
+      "from": "read-node-roles.test.ts: reports ARIA img as image, alongside the img element",
+      "html": "<img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Logo' width=10 height=10><div role=img aria-label=Chart style='width:10px;height:10px'></div><svg role=img aria-label=Icon width=10 height=10></svg><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='' width=10 height=10>",
+      "steps": [
+        { "expect": { "count": { "target": "role:image", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Logo\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Chart\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Icon\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "inline svg: an image named by title child or aria-label, aria-hidden is dropped",
+      "from": "read-node-roles.test.ts: reports an inline svg as an image, named by its title child",
+      "html": "<svg viewBox='0 0 24 24' width=24 height=24 id=bare><path d='M2 3 L22 12 L2 21 Z'/></svg><svg width=10 height=10><title>Close</title></svg><svg width=10 height=10 aria-label=Labelled><title>Ignored</title></svg><svg width=10 height=10 role=presentation><title>Decor</title></svg><a href='/home'><svg width=10 height=10 role=none><title>Home</title></svg></a>",
+      "steps": [
+        { "expect": { "count": { "target": "role:image", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Close\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Labelled\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:image[name=Ignored]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:image[name=Decor]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:link[name=\"Home\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "presentational role: a focusable control or a global aria attribute contradicts it",
+      "from": "read-node-roles.test.ts: ignores a presentational role a focusable control or a global ARIA attribute contradicts",
+      "html": "<style>[data-t]:empty { min-width: 1px; min-height: 1px }</style><button role=none>Delete</button><a href='/home' role=presentation>Home</a><h2 role=none tabindex='&#160;0'>Nbsp</h2><h2 role=none tabindex=-1>Negative</h2><h2 role=none tabindex='0junk'>Junk</h2><button role=none disabled>Disabled</button><fieldset disabled><button role=none>In fieldset</button></fieldset><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='' tabindex=0 width=10 height=10 data-t=focusable><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='' aria-label='Named decoration' width=10 height=10><img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='' width=10 height=10 id=decorative>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Delete\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=\"Home\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:heading", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:heading[name=Nbsp]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:heading[name=Negative]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:heading[name=Junk]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:image", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:image[name=\"Named decoration\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "HTML semantics: landmarks, forms, groups, figure, separator, lists",
+      "from": "read-node-roles.test.ts: derives the vocabulary roles from HTML semantics the way HTML-AAM does",
+      "html": "<header>Site</header><nav>Nav</nav><main><article><header>Post</header></article><section aria-label=Pricing>Sec</section><section>Unnamed</section><form aria-label='Sign in'><input aria-label=User></form><form><input aria-label=Query></form><fieldset><legend>Notifications</legend></fieldset><details><summary>More</summary>Body</details><figure><figcaption>Figure one</figcaption></figure><hr><menu><li>Cut</li></menu><input type=number aria-label=Quantity value=2><address>Somewhere</address></main><aside>Related</aside><footer>Legal</footer>",
+      "steps": [
+        { "expect": { "count": { "target": "role:banner", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:banner", "equals": "Site" } } },
+        { "expect": { "count": { "target": "role:navigation", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:main", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:article", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:region", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:region[name=\"Pricing\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:form", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:form[name=\"Sign in\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:group[name=\"Notifications\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:group", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:figure[name=\"Figure one\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:separator", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:list >> role:listitem", "equals": "Cut" } } },
+        { "expect": { "count": { "target": "role:spinbutton[name=\"Quantity\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:complementary", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:contentinfo", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "HTML semantics: table, rowgroups, column and row headers, cells",
+      "from": "read-node-roles.test.ts: derives the vocabulary roles from HTML semantics (table part)",
+      "html": "<table><caption>Scores</caption><thead><tr><th>Name</th></tr></thead><tbody><tr><th scope=row>Ada</th><td>1</td></tr></tbody></table>",
+      "steps": [
+        { "expect": { "count": { "target": "role:table[name=\"Scores\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowgroup", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:columnheader", "equals": "Name" } } },
+        { "expect": { "text": { "target": "role:rowheader", "equals": "Ada" } } },
+        { "expect": { "text": { "target": "role:cell", "equals": "1" } } }
+      ]
+    },
+    {
+      "name": "row headers are inferred from data-cell neighbours, explicit scopes win",
+      "from": "read-node-roles.test.ts: infers row headers from data-cell neighbors and respects explicit scopes",
+      "html": "<table><tr><th>Item</th><td>Value</td></tr></table><table><tr><td>Value</td><th>Last</th></tr></table><table><tr><th>Column</th><th>Value</th></tr></table><table><tr><th scope=col>Scoped column</th><td>Value</td></tr></table><table><tr><th scope=row>Scoped row</th><th>Value</th></tr></table><table><tr><th>Empty data</th><td></td></tr></table><table><tr><th>Child data</th><td><input aria-label=Value></td></tr></table>",
+      "steps": [
+        { "expect": { "count": { "target": "role:rowheader", "is": "=4" } } },
+        { "expect": { "count": { "target": "role:rowheader[name=\"Item\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowheader[name=\"Last\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowheader[name=\"Scoped row\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowheader[name=\"Child data\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:columnheader[name=\"Column\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:columnheader[name=\"Scoped column\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:columnheader[name=\"Empty data\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "presentational table and list drop the roles of their rows, cells and items",
+      "from": "read-node-roles.test.ts: drops the roles of rows, cells, and list items under a presentational table or list",
+      "html": "<table role=presentation><tbody><tr><td>Billing</td><th>Head</th></tr></tbody></table><table role=none><tr><td>Free</td></tr></table><table role=presentation><tr role=row><td>Explicit</td></tr></table><table role=presentation aria-live=polite><tr><td>Live</td></tr></table><table role=none tabindex=0><tr><td>Focusable</td></tr></table><ul role=none><li>Home</li><li role=listitem>Docs</li></ul><ol role=presentation><li>Step<ul><li>Nested</li></ul></li></ol><div role=presentation><li>Stray</li></div><table role=none aria-label=Labelled><tr><td>Labelled</td></tr></table>",
+      "steps": [
+        { "expect": { "count": { "target": "role:row", "is": "=4" } } },
+        { "expect": { "count": { "target": "role:cell", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:cell[name=\"Live\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:cell[name=\"Labelled\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:columnheader", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:rowheader", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:listitem", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:listitem[name=\"Docs\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:listitem[name=\"Nested\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:listitem[name=\"Stray\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "composite widget roles pass through from role attributes",
+      "from": "read-node-roles.test.ts: passes the composite widget roles through from role attributes",
+      "html": "<style>div[role] { min-width: 1px; min-height: 1px }</style><div role=tablist aria-label=Filter><button role=tab aria-selected=true>All</button></div><div role=tabpanel aria-label='All items'>p</div><div role=toolbar aria-label=Formatting><button aria-pressed=true>Bold</button></div><div role=menubar><div role=menuitem>File</div></div><div role=menu aria-label=View><div role=menuitemcheckbox aria-checked=true>Show grid</div><div role=menuitemradio aria-checked=false>Compact</div></div><div role=tree aria-label=Files><div role=treeitem aria-expanded=false>src</div></div><div role=grid aria-label=Sheet><div role=rowgroup><div role=row><div role=rowheader>1</div><div role=gridcell>A1</div></div></div></div><div role=radiogroup aria-label=Plan>g</div><div role=tooltip>Saves the draft</div><div role=separator style='height:5px'></div><div role=progressbar aria-label=Upload aria-valuenow=40></div><div role=spinbutton aria-label=Quantity aria-valuenow=2></div><div role=meter aria-label=Disk aria-valuenow=50></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:tablist[name=\"Filter\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:tab[name=\"All\"][selected]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:tabpanel[name=\"All items\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:toolbar[name=\"Formatting\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Bold\"][pressed]", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:menubar >> role:menuitem", "equals": "File" } } },
+        { "expect": { "count": { "target": "role:menu[name=\"View\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:menuitemcheckbox[name=\"Show grid\"][checked]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:menuitemradio[name=\"Compact\"][checked=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:tree[name=\"Files\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:treeitem[name=\"src\"][expanded=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:grid[name=\"Sheet\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:rowgroup", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:row", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:rowheader", "equals": "1" } } },
+        { "expect": { "text": { "target": "role:gridcell", "equals": "A1" } } },
+        { "expect": { "count": { "target": "role:radiogroup[name=\"Plan\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:tooltip[name=\"Saves the draft\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:separator", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:progressbar[name=\"Upload\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:spinbutton[name=\"Quantity\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:meter[name=\"Disk\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "contenteditable host is a textbox named by aria-label or role=textbox",
+      "from": "read-node-roles.test.ts: reports the host as a textbox named by aria-label (and getByRole textbox Message)",
+      "html": "<div contenteditable aria-label=Notes><p>Hello</p><p>World</p></div><div contenteditable role=textbox aria-label=Message><p>Hi</p></div><div contenteditable><p>Bare</p></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox[name=\"Message\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Notes\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "an editing host is a textbox whatever its tag, a native control keeps its role",
+      "from": "read-node-roles.test.ts: makes an editing host a textbox whatever role its tag carries",
+      "html": "<h2 contenteditable>Title</h2><ul><li contenteditable>Item</li></ul><button contenteditable>Save</button><a href='#' contenteditable>Home</a><select contenteditable><option>a</option></select>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:heading", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:button[name=Save]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:link[name=Home]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:combobox", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "a presentational role inside an editing host applies, no heading",
+      "from": "read-node-roles.test.ts: applies a presentational role inside an editing host",
+      "html": "<div contenteditable aria-label=Editor><h2 role=presentation>Title</h2></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:heading", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Editor\"]", "is": "=1" } } }
       ]
     }
   ]

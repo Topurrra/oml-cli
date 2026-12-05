@@ -1,0 +1,223 @@
+{
+  "about": "Locator queries: first/last/nth, chaining, filtering by text, strictness. Ported from Playwright's locator-query.spec.ts, locator-convenience.spec.ts and locator-list.spec.ts through e2e's apps/testbed/tests/locator-query.e2e.ts, locator-convenience.e2e.ts and locator-list.e2e.ts. A nested .locator(css) is a chain, filter({ hasText }) is has-text, hasNotText is has-not-text.",
+  "cases": [
+    {
+      "name": "first and last narrow what the next step searches",
+      "from": "locator-query.e2e.ts: should respect first() and last()",
+      "html": "<section><div><p>A</p></div><div><p>A</p><p>A</p></div><div><p>A</p><p>A</p><p>A</p></div></section>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> css:p", "is": "=6" } } },
+        { "expect": { "count": { "target": "css:div >> first >> css:p", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> last >> css:p", "is": "=3" } } },
+        { "expect": { "count": { "target": "css:div >> first >> shown:A", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> last >> shown:A", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "nth narrows what the next step searches",
+      "from": "locator-query.e2e.ts: should respect nth()",
+      "html": "<section><div><p>A</p></div><div><p>A</p><p>A</p></div><div><p>A</p><p>A</p><p>A</p></div></section>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> css:p >> nth:0", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> nth:1 >> css:p", "is": "=2" } } },
+        { "expect": { "count": { "target": "css:div >> nth:2 >> css:p", "is": "=3" } } },
+        { "expect": { "count": { "target": "css:div >> nth:1 >> shown:A", "is": "=2" } } },
+        { "expect": { "count": { "target": "css:div >> nth:2 >> shown:A", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "filter by text",
+      "from": "locator-query.e2e.ts: should filter by text",
+      "html": "<div>Foobar</div><div>Bar</div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:Foo", "equals": "Foobar" } } }
+      ]
+    },
+    {
+      "name": "filter by text that is split over a child",
+      "from": "locator-query.e2e.ts: should filter by text 2",
+      "html": "<div>foo <span>hello world</span> bar</div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:hello world", "equals": "foo hello world bar" } } }
+      ]
+    },
+    {
+      "name": "filter by regex",
+      "from": "locator-query.e2e.ts: should filter by regex",
+      "html": "<div>Foobar</div><div>Bar</div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:/Foo.*/", "equals": "Foobar" } } }
+      ]
+    },
+    {
+      "name": "filter by text with quotes, and strictness when the quotes are not in the text",
+      "from": "locator-query.e2e.ts: should filter by text with quotes",
+      "html": "<div>Hello \"world\"</div><div>Hello world</div>",
+      "steps": [
+        { "expect": { "text": { "target": { "css": "div", "hasText": "Hello \"world\"" }, "equals": "Hello \"world\"" } } },
+        { "expect": { "text": { "target": "css:div >> has-text:Hello \"world\"", "equals": "Hello \"world\"" } } }
+      ]
+    },
+    {
+      "name": "filter by regex with quotes",
+      "from": "locator-query.e2e.ts: should filter by regex with quotes",
+      "html": "<div>Hello \"world\"</div><div>Hello world</div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:/Hello \"world\"/", "equals": "Hello \"world\"" } } }
+      ]
+    },
+    {
+      "name": "filter by regex with a single quote, then find the span inside",
+      "from": "locator-query.e2e.ts: should filter by regex with a single quote (first page)",
+      "html": "<button>let's let's<span>hello</span></button>",
+      "steps": [
+        { "expect": { "text": { "target": "css:button >> has-text:/let's/i >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "css:button >> has-text:/'s/i >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": { "css": "button", "hasText": { "regex": "let['abc]s", "flags": "i" } }, "contains": "let's" } } },
+        { "expect": { "text": { "target": "css:button >> has-text:/let's let's/i >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/let's/i] >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/'s/i] >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/let's let's/i] >> shown:hello", "equals": "hello" } } },
+        { "expect": { "hidden": "css:button >> has-text:/let\\\\'s/i" } },
+        { "expect": { "hidden": "role:button[name=/let\\\\'s/i]" } }
+      ]
+    },
+    {
+      "name": "filter by regex with a backslash and a single quote",
+      "from": "locator-query.e2e.ts: should filter by regex with a single quote (second page)",
+      "html": "<button>let\\'s let\\'s<span>hello</span></button>",
+      "steps": [
+        { "expect": { "hidden": "css:button >> has-text:/let's/i" } },
+        { "expect": { "hidden": "role:button[name=/let's/i]" } },
+        { "expect": { "text": { "target": "css:button >> has-text:/let\\\\'s/i >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/let\\\\'s/i] >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "css:button >> has-text:/let\\\\'s let\\\\'s/i >> shown:hello", "equals": "hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/let\\\\'s let\\\\'s/i] >> shown:hello", "equals": "hello" } } }
+      ]
+    },
+    {
+      "name": "filter by regex with a single quote and the u flag",
+      "from": "locator-query.e2e.ts: should filter by regex with a single quote (third page)",
+      "html": "<button>let's hello</button>",
+      "steps": [
+        { "expect": { "text": { "target": "css:button >> has-text:/let's/iu", "equals": "let's hello" } } },
+        { "expect": { "text": { "target": "role:button[name=/let's/iu]", "equals": "let's hello" } } }
+      ]
+    },
+    {
+      "name": "filter by regex and regexp flags",
+      "from": "locator-query.e2e.ts: should filter by regex and regexp flags",
+      "html": "<div>Hello \"world\"</div><div>Hello world</div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:/hElLo \"world\"/i", "equals": "Hello \"world\"" } } }
+      ]
+    },
+    {
+      "name": "filter by case-insensitive regex of a child's text",
+      "from": "locator-query.e2e.ts: should filter by case-insensitive regex in a child",
+      "html": "<div class=\"test\"><h5>Title Text</h5></div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:/^title text$/i", "equals": "Title Text" } } }
+      ]
+    },
+    {
+      "name": "filter by case-insensitive regex over several children",
+      "from": "locator-query.e2e.ts: should filter by case-insensitive regex in multiple children",
+      "html": "<div class=\"test\"><h5>Title</h5> <h2><i>Text</i></h2></div>",
+      "steps": [
+        { "expect": { "text": { "target": "css:div >> has-text:/^title text$/i", "equals": "Title Text" } } },
+        { "expect": { "count": { "target": "css:div.test >> has-text:/^title text$/i", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "filter chains: hasText, hasNotText and the two together",
+      "from": "locator-query.e2e.ts: should support locator.filter (the text parts)",
+      "html": "<section><div><span>hello</span></div><div><span>world</span></div></section>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> has-text:hello", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:hello >> has-text:hello", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:hello >> has-text:world", "is": "=0" } } },
+        { "expect": { "count": { "target": "css:section >> has-text:hello >> has-text:world", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-text:hello >> shown:hello", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-not-text:hello", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> has-not-text:foo", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "filter by an inner element (has:) leaves two divs, a text filter picks one",
+      "from": "locator-query.e2e.ts: should support has:locator (reduced: oml filters by text, not by locator)",
+      "html": "<div><span>hello</span></div><div><span>world</span></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> has-text:world", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:div >> has-text:world", "equals": "world" } } },
+        { "expect": { "text": { "target": "css:div >> has-text:hello", "equals": "hello" } } },
+        { "expect": { "count": { "target": "css:div >> css:span", "is": "=2" } } },
+        { "expect": { "count": { "target": "css:div", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "alias methods: css, role inside css, role alone",
+      "from": "locator-query.e2e.ts: alias methods coverage",
+      "html": "<div><button>Submit</button></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> css:button", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> role:button", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "list: the texts of all matches in order (locator.all / allTextContents)",
+      "from": "locator-list.e2e.ts: locator.all should work; locator-convenience.e2e.ts: allTextContents should work",
+      "html": "<div><p>A</p><p>B</p><p>C</p></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> css:p", "is": "=3" } } },
+        { "expect": { "text": { "target": "css:div >> css:p >> nth:0", "equals": "A" } } },
+        { "expect": { "text": { "target": "css:div >> css:p >> nth:1", "equals": "B" } } },
+        { "expect": { "text": { "target": "css:div >> css:p >> nth:2", "equals": "C" } } }
+      ]
+    },
+    {
+      "name": "list: three divs, one text read of all of them fails as more than one match",
+      "from": "locator-convenience.e2e.ts: allTextContents should work (the strict read)",
+      "html": "<div>A</div><div>B</div><div>C</div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> css:p", "is": "=0" } } },
+        { "expect": { "text": { "target": { "css": "div" }, "equals": "A" } } }
+      ],
+      "fail": "3 elements match"
+    },
+    {
+      "name": "input values: select, textarea, input",
+      "from": "locator-convenience.e2e.ts: inputValue should work",
+      "page": "assets/dom.html",
+      "steps": [
+        { "select": { "css:#select": "foo" } },
+        { "expect": { "value": { "css:#select": "foo" } } },
+        { "fill": { "css:#textarea": "text value" } },
+        { "expect": { "value": { "css:#textarea": "text value" } } },
+        { "fill": { "css:#input": "input value" } },
+        { "expect": { "value": { "css:#input": "input value" } } }
+      ]
+    },
+    {
+      "name": "input value of an element that is not a control is an error",
+      "from": "locator-convenience.e2e.ts: inputValue should work (the #inner error)",
+      "page": "assets/dom.html",
+      "steps": [
+        { "expect": { "value": { "css:#inner": "Text" } } }
+      ],
+      "fail": "."
+    },
+    {
+      "name": "disabled button and enabled button, found by their text",
+      "from": "locator-convenience.e2e.ts: isEnabled and isDisabled should work",
+      "html": "<button disabled>button1</button><button>button2</button><div>div</div>",
+      "steps": [
+        { "expect": { "text": { "target": "role:button[disabled]", "equals": "button1" } } },
+        { "expect": { "count": { "target": "role:button[disabled=false]", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:button[disabled=false]", "equals": "button2" } } },
+        { "expect": { "count": { "target": "role:button[disabled]", "is": "=1" } } }
+      ]
+    }
+  ]
+}

@@ -102,7 +102,8 @@
     switch (step.k) {
       case 'role': {
         const name = step.name ? matcher(step.name) : null;
-        return x => (x.role || '') === step.role && (!name || name(x.name || '')) && !x.states.hidden
+        const want = step.role === 'img' ? 'image' : step.role;   // the reader says image; Playwright's spelling is img
+        return x => (x.role || '') === want &&(!name || name(x.name || '')) && !x.states.hidden
           && STATE_KEYS.every(k => step[k] === undefined || (x.states[k] ?? false) === step[k]) && (step.level === undefined || x.level === step.level);
       }
       case 'label': { const t = matcher(step.v); return x => (x.name != null && t(x.name)) || (x.labels != null && x.labels.some(t)); }
@@ -179,7 +180,7 @@
     if (e.id) d.id = e.id;
     const role = e.getAttribute && e.getAttribute('role');
     if (role) d.role = role;
-    const t = (e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+    const t = String(e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
     if (t) d.text = t;
     return d;
   };

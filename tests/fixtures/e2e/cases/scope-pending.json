@@ -1,0 +1,72 @@
+{
+  "about": "Cases oml does not pass yet (a known difference from e2e). Not run; each carries a known field.",
+  "cases": [
+    {
+      "name": "frame: elements inside a frame hidden by its own visibility are hidden",
+      "from": "locator-frame.e2e.ts: should treat elements inside hidden iframe as hidden (name=hidden)",
+      "known": "frame:[name=hidden] >> css:button on <iframe style='visibility: hidden' srcdoc='<button>Hidden</button>'>: oml answers 'is visible'; e2e/Playwright say hidden (the frame's own visibility: hidden hides what is inside). The ancestor-hidden and nested cases pass in scope-frames.json.",
+      "html": "<iframe name=hidden style='visibility: hidden' srcdoc='<button>Hidden</button>'></iframe>",
+      "steps": [
+        { "expect": { "hidden": "frame:[name=hidden] >> css:button" } }
+      ]
+    },
+    {
+      "name": "frame: elements inside a frame hidden by an ancestor are hidden",
+      "from": "locator-frame.e2e.ts: should treat elements inside hidden iframe as hidden (hidden-parent)",
+      "known": "frame:[name=hidden-parent] >> css:button where the iframe sits in <div style='visibility: hidden'>: oml answers 'is visible'; e2e/Playwright say hidden. oml's reader of the frame's document does not carry the visibility of the frame element and its ancestors into the frame.",
+      "html": "<div style='visibility: hidden'><iframe name=hidden-parent srcdoc='<button>Hidden parent</button>'></iframe></div>",
+      "steps": [
+        { "expect": { "hidden": "frame:[name=hidden-parent] >> css:button" } }
+      ]
+    },
+    {
+      "name": "frame: elements inside a nested hidden frame are hidden",
+      "from": "locator-frame.e2e.ts: should treat elements inside hidden iframe as hidden (outer >> inner)",
+      "known": "frame:[name=outer] >> frame:[name=inner] >> css:button where outer is style='visibility: hidden': oml answers 'is visible'; e2e/Playwright say hidden. Same cause as the one-frame case.",
+      "html": "<iframe name=outer style='visibility: hidden' srcdoc='<iframe name=inner srcdoc=&quot;<button>Nested</button>&quot;></iframe>'></iframe>",
+      "steps": [
+        { "expect": { "hidden": "frame:[name=outer] >> frame:[name=inner] >> css:button" } }
+      ]
+    },
+    {
+      "name": "closed shadow root: shown skips a display:none twin (visible flag)",
+      "from": "closed-shadow-locators.test.ts: applies the visible flag and the hidden exclusion of a role query inside the root",
+      "known": "shown:SHADOW-42 and shown:\"Access code hint: SHADOW-42\" over a visible <p> and a display:none <p> with the same text: oml answers '2 elements match' (shown does not drop hidden nodes, the text kind has no hidden test); e2e's byText(..., visible=true) gives only the visible one. Also shown:code hint (loose) gives 2.",
+      "html": "<x-access></x-access><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<p data-testid=hint>Access code hint: SHADOW-42</p><p data-testid=hint-ghost style=\"display:none\">Access code hint: SHADOW-42</p>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "shown:\"Access code hint: SHADOW-42\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "shown:SHADOW-42", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: twins, light DOM first then the closed root, nth and last",
+      "from": "closed-shadow-locators.test.ts: finds a node once ... a position counts light-DOM matches first, then a closed root's in its order",
+      "known": "role:button[name=\"Twin\"] >> nth:1 with the host before a light button: oml shows \"B\" (document order: A, B, L); e2e counts the light-DOM match first (L, A, B), so nth:1 is A and last is B. last in oml is L.",
+      "html": "<x-access></x-access><button aria-label=Twin>L</button><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<button aria-label=Twin>A</button><button aria-label=Twin>B</button>';</script>",
+      "steps": [
+        { "expect": { "text": { "target": "role:button[name=\"Twin\"] >> nth:1", "equals": "A" } } },
+        { "expect": { "text": { "target": "role:button[name=\"Twin\"] >> last", "equals": "B" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: match order lists light DOM first, the root after",
+      "from": "closed-shadow-locators.test.ts: match order across one closed root",
+      "known": "role:button >> first with the host before the light button: oml shows \"Alpha\" (the closed root's button, document order); e2e's locator gives Beta first (light DOM as one root, the closed root as the next), so first is Beta and last is Alpha.",
+      "html": "<x-host></x-host><button>Beta</button><script>document.querySelector('x-host').attachShadow({ mode: 'closed' }).innerHTML = '<button>Alpha</button>';</script>",
+      "steps": [
+        { "expect": { "text": { "target": "role:button >> first", "equals": "Beta" } } },
+        { "expect": { "text": { "target": "role:button >> last", "equals": "Alpha" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: has-text on the host ignores text inside the root",
+      "from": "closed-shadow-locators.test.ts: reads hasText / hasNotText as Playwright does, so text inside a closed root does not count toward the host",
+      "known": "css:x-access >> has-text:SHADOW-42 where SHADOW-42 is only inside the host's closed root: oml answers 1 match (the host's subtree includes the root's text); e2e/Playwright give 0, and has-not-text:SHADOW-42 gives 1 for the host (oml 0).",
+      "html": "<x-access></x-access><script>document.querySelector('x-access').attachShadow({ mode: 'closed' }).innerHTML = '<p data-testid=hint>Access code hint: SHADOW-42</p>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "css:x-access >> has-text:SHADOW-42", "is": "=0" } } },
+        { "expect": { "count": { "target": "css:x-access >> has-not-text:SHADOW-42", "is": "=1" } } }
+      ]
+    }
+  ]
+}

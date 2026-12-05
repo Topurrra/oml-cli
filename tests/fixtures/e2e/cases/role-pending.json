@@ -1,0 +1,120 @@
+{
+  "about": "Role cases oml does not pass yet (not run by the runner: a *-pending.json file). Each has a 'known' field with what oml answers instead. Same format as the other case files.",
+  "cases": [
+    {
+      "name": "aria-hidden=true buttons never match a role",
+      "from": "selectors-role.e2e.ts: should filter hidden, unless explicitly asked for (button count)",
+      "known": "oml answers 5 for role:button: the aria-hidden=true button 'Yay' still matches role:button (its text name is dropped, so role:button[name=Yay] finds 0). Playwright and e2e answer 4.",
+      "html": "<button>Hi</button><button hidden>Hello</button><button aria-hidden=true>Yay</button><button aria-hidden=false>Nay</button><button style='visibility:hidden'>Bye</button><div style='visibility:hidden'><button>Oh</button></div><div style='visibility:hidden'><button style='visibility:visible'>Still here</button></div><button style='display:none'>Never</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=4" } } }
+      ]
+    },
+    {
+      "name": "name: aria-hidden buttons with an aria-label do not match, even by exact name",
+      "from": "selectors-role.e2e.ts: should support name (the three aria-hidden rows)",
+      "known": "oml answers 2 for role:button[name=\"Hello\"]: the aria-hidden=true button with aria-label Hello keeps its name and matches. Playwright and e2e answer 1 (' Hello ' only).",
+      "html": "<style>div[role=button] { min-width: 1px; min-height: 1px }</style><div role=button aria-label=' Hello '></div><div role=button aria-label='Hello' aria-hidden=true></div><div role=button aria-label='123' aria-hidden=true></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Hello\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=123]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "an aria-hidden svg is not an image",
+      "from": "read-node-roles.test.ts: reports an inline svg as an image (decorative row); selectors-role getByRole('img')",
+      "known": "oml answers 4 for role:image where the 4th is the svg with aria-hidden=true (no name, role image). Playwright and e2e answer 3.",
+      "html": "<svg width=10 height=10><title>Close</title></svg><svg width=10 height=10 aria-label=Labelled></svg><svg width=10 height=10 aria-hidden=true></svg>",
+      "steps": [
+        { "expect": { "count": { "target": "role:image", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "role:img is Playwright's name for the image role",
+      "from": "read-node-roles.test.ts and read-node-names.test.ts use getByRole('img')",
+      "known": "oml's role vocabulary spells it role:image; role:img answers 0 elements (role:image finds the same three). Playwright's getByRole('img') finds them.",
+      "html": "<img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Logo' width=10 height=10><div role=img aria-label=Chart style='width:10px;height:10px'></div><svg role=img aria-label=Icon width=10 height=10></svg>",
+      "steps": [
+        { "expect": { "count": { "target": "role:img", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "options of a closed select are options (selected)",
+      "from": "selectors-role.e2e.ts: should support selected",
+      "known": "oml finds no native <option> of a closed <select> with role:option: role:option[selected] answers 1 (only the aria option) where Playwright answers 2 (Hello, Hi).",
+      "html": "<select><option>Hi</option><option selected>Hello</option></select><div><div role=option aria-selected=true>Hi</div><div role=option aria-selected=false>Hello</div></div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:option[selected]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:option[selected=false]", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "options of a closed select are options (disabled optgroup and option)",
+      "from": "selectors-role.e2e.ts: should support disabled (option rows)",
+      "known": "oml answers 0 for role:option[disabled]; the native options of a closed select are not found. Playwright answers 2 (one, three).",
+      "html": "<select><optgroup disabled><option>one</option></optgroup><optgroup><option>two</option></optgroup><option disabled>three</option></select>",
+      "steps": [
+        { "expect": { "count": { "target": "role:option[disabled]", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:option[disabled=false]", "equals": "two" } } },
+        { "expect": { "count": { "target": "role:option", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "options of a closed select: visibility hidden and display none options are dropped",
+      "from": "selectors-role.e2e.ts: should filter hidden (option rows)",
+      "known": "oml answers 0 for role:option; the visible option 'Three' is not found either. Playwright answers One and Three.",
+      "html": "<select><option style='visibility:hidden'>One</option><option style='display:none'>Two</option><option>Three</option></select>",
+      "steps": [
+        { "expect": { "count": { "target": "role:option", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:option[name=Three]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "option name with a no-break space in front of the text",
+      "from": "selectors-role.e2e.ts: should support option name with html whitespace",
+      "known": "oml answers 0 for role:option[name=HTML] (the option of a closed select is not found). Playwright answers 1.",
+      "html": "<select><option value=html>&nbsp;HTML</option></select>",
+      "steps": [
+        { "expect": { "count": { "target": "role:option[name=HTML]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "checked=false does not include an indeterminate checkbox",
+      "from": "selectors-role.e2e.ts: should support checked (unchecked rows)",
+      "known": "oml answers 4 for role:checkbox[checked=false] (the indeterminate native checkbox counts as unchecked). Playwright and e2e answer 3.",
+      "html": "<input type=checkbox><input type=checkbox checked><input type=checkbox id=ind><div role=checkbox aria-checked=true>Hi</div><div role=checkbox aria-checked=false>Hello</div><div role=checkbox>Unknown</div><script>document.getElementById('ind').indeterminate = true;</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:checkbox[checked=false]", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "pressed=false does not include aria-pressed=mixed",
+      "from": "selectors-role.e2e.ts: should support pressed",
+      "known": "oml answers 3 for role:button[pressed=false] (Hi, Bye and the mixed button). Playwright and e2e answer 2 (Hi, Bye).",
+      "html": "<button>Hi</button><button aria-pressed=true>Hello</button><button aria-pressed=false>Bye</button><button aria-pressed=mixed>Mixed</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[pressed=false]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button[name=Mixed][pressed=false]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "expanded=false does not include an element without aria-expanded",
+      "from": "selectors-role.e2e.ts: should support expanded",
+      "known": "oml answers 2 for role:treeitem[expanded=false] (the item with no aria-expanded counts as not expanded). Playwright and e2e answer 1 (Bye).",
+      "html": "<div role=treeitem>Hi</div><div role=treeitem aria-expanded=true>Hello</div><div role=treeitem aria-expanded=false>Bye</div>",
+      "steps": [
+        { "expect": { "text": { "target": "role:treeitem[expanded=false]", "equals": "Bye" } } }
+      ]
+    },
+    {
+      "name": "progress and meter elements are found by role and named",
+      "from": "read-node-roles.test.ts: derives the vocabulary roles from HTML semantics (progress and meter)",
+      "known": "role:progressbar and role:meter on native <progress> and <meter> elements fail with 'Page script failed: TypeError: (e.innerText || e.value || e.getAttribute(...) || \"\").replace is not a function' (the element's value is a number, not a string). Seen on role:progressbar, role:progressbar[name=Upload] and role:meter.",
+      "html": "<progress value=3 max=10 aria-label=Upload></progress><meter value=0.5 aria-label=Disk></meter>",
+      "steps": [
+        { "expect": { "count": { "target": "role:progressbar[name=\"Upload\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:meter[name=\"Disk\"]", "is": "=1" } } }
+      ]
+    }
+  ]
+}

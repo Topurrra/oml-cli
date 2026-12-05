@@ -1,0 +1,156 @@
+{
+  "about": "Visible and hidden: boxes, display, visibility, details, display: contents, content-visibility, options, and the visible step. Ported from Playwright's locator-is-visible.spec.ts (through e2e's locator-is-visible.e2e.ts) and e2e's visibility.test.ts. A bare css: locator is the old form (visible elements only), so these use the JSON form {\"css\": ...}.",
+  "cases": [
+    {
+      "name": "visible: text div is visible, empty span is hidden, no such element is hidden",
+      "from": "locator-is-visible.e2e.ts: isVisible and isHidden should work",
+      "html": "<div>Hi</div><span></span>",
+      "steps": [
+        { "expect": { "visible": "{\"css\":\"div\"}" } },
+        { "expect": { "hidden": "{\"css\":\"span\"}" } },
+        { "expect": { "hidden": "{\"css\":\"no-such-element\"}" } }
+      ]
+    },
+    {
+      "name": "visible: opacity 0 is visible",
+      "from": "locator-is-visible.e2e.ts: isVisible should be true for opacity:0",
+      "html": "<div style='opacity:0'>Hi</div>",
+      "steps": [ { "expect": { "visible": "{\"css\":\"div\"}" } } ]
+    },
+    {
+      "name": "visible: an element outside the view is visible",
+      "from": "locator-is-visible.e2e.ts: isVisible should be true for element outside view",
+      "html": "<div style='position: absolute; left: -1000px'>Hi</div>",
+      "steps": [ { "expect": { "visible": "{\"css\":\"div\"}" } } ]
+    },
+    {
+      "name": "visible: details closed hides the list, summary stays visible",
+      "from": "locator-is-visible.e2e.ts: isVisible and isHidden should work with details",
+      "html": "<details><summary>click to open</summary><ul><li>hidden item 1</li><li>hidden item 2</li><li>hidden item 3</li></ul></details>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"ul\"}" } },
+        { "expect": { "visible": "{\"css\":\"summary\"}" } }
+      ]
+    },
+    {
+      "name": "visible: nested details",
+      "from": "locator-is-visible.e2e.ts: isVisible and isHidden should work with nested details",
+      "html": "<details><summary>outer</summary><details open><summary>inner</summary><button>hidden button</button></details></details>",
+      "steps": [
+        { "expect": { "visible": "css:summary >> has-text:outer" } },
+        { "expect": { "hidden": "css:summary >> has-text:inner" } },
+        { "expect": { "hidden": "{\"css\":\"button\"}" } },
+        { "expect": { "count": { "target": "role:button", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "visible: list box options",
+      "from": "locator-is-visible.e2e.ts: isVisible and isHidden should work with list box options",
+      "html": "<select multiple><option>visible 1</option><optgroup label=group><option>visible 2</option></optgroup><option hidden>hidden 1</option><optgroup label='hidden group' style='display:none'><option>hidden 2</option></optgroup></select><select size=3><option>visible 3</option></select><select multiple style='display:none'><option>hidden 3</option></select>",
+      "steps": [
+        { "expect": { "visible": "role:option[name=\"visible 1\"]" } },
+        { "expect": { "visible": "role:option[name=\"visible 2\"]" } },
+        { "expect": { "visible": "role:option[name=\"visible 3\"]" } },
+        { "expect": { "hidden": "css:option >> has-text:hidden 1" } },
+        { "expect": { "hidden": "css:option >> has-text:hidden 2" } },
+        { "expect": { "hidden": "css:option >> has-text:hidden 3" } }
+      ]
+    },
+    {
+      "name": "visible: empty span inside a button and inside a role=button",
+      "from": "locator-is-visible.e2e.ts: isVisible inside a button / inside a role=button",
+      "html": "<button><span></span>a button</button><div role=button><span></span>a role button</div>",
+      "steps": [
+        { "expect": { "hidden": "css:button >> css:span" } },
+        { "expect": { "visible": "{\"css\":\"button\"}" } },
+        { "expect": { "hidden": "css:div[role=button] >> css:span" } },
+        { "expect": { "visible": "{\"css\":\"div[role=button]\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: svg, zero-size box, sized box",
+      "from": "visibility.test.ts: visibility agrees with Playwright (svg, zero size, sized)",
+      "html": "<svg id=svg-hidden width=40 height=40 style='visibility:hidden'><rect width=40 height=40></rect></svg><svg id=svg-shown width=40 height=40 role=img aria-label=Logo><rect width=40 height=40></rect></svg><div id=zero style='width:0;height:0;overflow:hidden'><button>Clipped</button></div><div id=sized style='width:40px;height:40px;overflow:hidden'><button>Shown</button></div>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#svg-hidden\"}" } },
+        { "expect": { "visible": "{\"css\":\"#svg-shown\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#zero\"}" } },
+        { "expect": { "visible": "{\"css\":\"#zero button\"}" } },
+        { "expect": { "visible": "{\"css\":\"#sized\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: details closed, open, and nested",
+      "from": "visibility.test.ts: a button inside closed details / open details / nested",
+      "html": "<details id=closed><summary>More</summary><button id=in-closed>Inside closed</button></details><details id=open open><summary>More</summary><button id=in-open>Inside open</button></details><details><summary>Outer</summary><details id=nested open><summary>Inner</summary><button id=in-nested>Nested</button></details></details>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#in-closed\"}" } },
+        { "expect": { "visible": "{\"css\":\"#closed summary\"}" } },
+        { "expect": { "visible": "{\"css\":\"#in-open\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#nested\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#nested summary\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#in-nested\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: display: contents",
+      "from": "visibility.test.ts: display: contents elements (empty, hidden child, painted child, bare text, visibility)",
+      "html": "<div id=contents-empty style='display:contents'></div><div id=contents-hidden-child style='display:contents'><span style='display:none'>gone</span></div><div id=contents-painted style='display:contents'><button>Painted</button></div><div id=contents-text style='display:contents'>bare text</div><div id=contents-hidden-element style='display:contents;visibility:hidden'><span>hidden span</span></div><div id=contents-shown-child style='display:contents;visibility:hidden'><span style='visibility:visible'>shown span</span></div>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#contents-empty\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#contents-hidden-child\"}" } },
+        { "expect": { "visible": "{\"css\":\"#contents-painted\"}" } },
+        { "expect": { "visible": "{\"css\":\"#contents-text\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#contents-hidden-element\"}" } },
+        { "expect": { "visible": "{\"css\":\"#contents-shown-child\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: aria-hidden still paints, visibility: hidden parent with a visible child",
+      "from": "visibility.test.ts: an aria-hidden spinner that paints; a visibility: hidden parent; a child that sets visibility: visible",
+      "html": "<div id=spinner aria-hidden=true style='width:40px;height:40px;background:#888'>spinning</div><div aria-hidden=true><button id=under-aria-hidden>Decorative</button></div><div id=vis-parent style='visibility:hidden'><button id=vis-child style='visibility:visible'>Shown child</button></div>",
+      "steps": [
+        { "expect": { "visible": "{\"css\":\"#spinner\"}" } },
+        { "expect": { "visible": "{\"css\":\"#under-aria-hidden\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#vis-parent\"}" } },
+        { "expect": { "visible": "{\"css\":\"#vis-child\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: content-visibility hidden keeps the box, skips its contents",
+      "from": "visibility.test.ts: a content-visibility: hidden element, which keeps its box; a button content-visibility: hidden skips; slotted under a skipped host",
+      "html": "<div id=skipping style='content-visibility:hidden;width:50px;height:50px'><button id=skipped>Skipped</button></div><skip-host id=skipping-host style='content-visibility:hidden;display:block;width:50px;height:50px'><button id=skipped-slotted>Slotted</button></skip-host><script>customElements.define('skip-host', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<div><slot></slot></div>'; } });</script>",
+      "steps": [
+        { "expect": { "visible": "{\"css\":\"#skipping\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#skipped\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#skipped-slotted\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: the visible step keeps only the shown matches",
+      "from": "locator-misc-2 (should combine visible with other selectors; should support visible()), adapted: the visible step",
+      "html": "<button>one</button><button style='display:none'>two</button><button>three</button><button style='visibility:hidden'>four</button>",
+      "steps": [
+        { "expect": { "count": { "target": "{\"css\":\"button\"}", "is": "=4" } } },
+        { "expect": { "count": { "target": "css:button >> visible", "is": "=2" } } },
+        { "expect": { "text": { "target": "css:button >> visible >> last", "equals": "three" } } }
+      ]
+    },
+    {
+      "name": "visibility: a fieldset with content-visibility hidden skips its contents",
+      "from": "visibility-shadow.test.ts: reads an inline fieldset with content-visibility: hidden as skipping what is in it",
+      "html": "<fieldset id=cv-fieldset style='display:inline;content-visibility:hidden'>Loose fieldset text<button id=cv-fieldset-inline>Inline fieldset button</button></fieldset>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#cv-fieldset-inline\"}" } }
+      ]
+    },
+    {
+      "name": "visibility: a table row with content-visibility hidden",
+      "from": "visibility-shadow.test.ts: a button in a table row with content-visibility: hidden (reads not hidden in the list)",
+      "html": "<table><tr style='content-visibility:hidden'><td><button id=cv-tr>Row button</button></td></tr></table>",
+      "steps": [
+        { "expect": { "visible": "{\"css\":\"#cv-tr\"}" } }
+      ]
+    }
+  ]
+}

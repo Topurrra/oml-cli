@@ -1,0 +1,53 @@
+{
+  "about": "Cases of the find-* files that oml does not pass yet (a known difference from e2e / Playwright). Not run.",
+  "cases": [
+    {
+      "name": "has-text regex /^hello$/ on a div whose text is hello plus a text node",
+      "from": "selectors-text.e2e.ts: hasText and internal:text should match full node text in strict mode (second page, last line)",
+      "known": "css:div >> has-text:/^hello$/ answers '2 elements match' in oml for <div id=div1><span id=span1>hello</span>world</div><div id=div2><span id=span2>hello</span></div>; e2e/Playwright answer 1 (div2). The same locator with /^helloworld$/ answers 1, so div1 also counts as matching /^hello$/ (probably because a descendant's text matches).",
+      "html": "<div id=div1><span id=span1>hello</span>world</div>\n<div id=div2><span id=span2>hello</span></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div >> has-text:/^hello$/", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "label: matches only labels, not the accessible name of buttons or placeholders (regex, with g and y flags)",
+      "from": "selectors-get-by.e2e.ts: locators should not be affected by global and sticky regex flags (the getByLabel lines)",
+      "known": "e2e's getByLabel(/foo/) finds the 3 labelled inputs. oml's label:/foo/ answers 9 elements: it also counts the 3 buttons named foo and the 3 inputs with placeholder foo, because label: matches the accessible name as well as labels.",
+      "html": "<div>foo</div><div>foo</div><div>foo</div>\n<label>foo<input></label><label>foo<input></label><label>foo<input></label>\n<button>foo</button><button>foo</button><button>foo</button>\n<input placeholder=foo><input placeholder=foo><input placeholder=foo>",
+      "steps": [
+        { "expect": { "count": { "target": "label:/foo/", "is": "=3" } } },
+        { "expect": { "count": { "target": "label:/foo/g", "is": "=3" } } },
+        { "expect": { "count": { "target": "label:/foo/y", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "strictness: expect visible on two matches fails",
+      "from": "locator-query.e2e.ts: should throw on due to strictness (isVisible on two divs throws)",
+      "known": "oml's expect visible passes when 2 elements match (it did not fail for {\"css\":\"div\"} on two divs); e2e's isVisible throws on a strict violation. expect text and count do fail with 'N elements match'.",
+      "html": "<div>A</div><div>B</div>",
+      "steps": [
+        { "expect": { "visible": { "css": "div" } } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "filter by regex with special symbols across block elements",
+      "from": "locator-query.e2e.ts: should filter by regex with special symbols",
+      "known": "css:div.test >> has-text:/^first\\/\".*\"second\\\\$/si matches 0 elements in oml. Playwright's text joins the h5 and h2 text with no separator (first/\"and\"second\\); oml reads rendered text, so there is probably a space or break between the blocks. Not yet confirmed which.",
+      "html": "<div class=\"test\"><h5>First/\"and\"</h5><h2><i>Second\\</i></h2></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:div.test >> has-text:/^first\\/\".*\"second\\\\$/si", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "text steps search inside the root: shown: under #span1 finds the span itself",
+      "from": "selectors-text.e2e.ts: hasText and internal:text should match full node text in strict mode (nth(0) is span1) with Playwright's match-root-after->> behaviour",
+      "known": "css:#span1 >> shown:\"hello\" matches 0 elements in oml: a shown: step searches the descendants of what came before, not the element itself. Playwright's text engine after >> includes the root (its 'should match root after >>' test).",
+      "html": "<div id=div1><span id=span1>hello</span>world</div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:#span1 >> shown:\"hello\"", "is": "=1" } } }
+      ]
+    }
+  ]
+}

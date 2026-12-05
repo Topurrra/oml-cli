@@ -1,0 +1,149 @@
+{
+  "about": "Shadow DOM, open and closed: every locator kind enters shadow roots; closed roots are recorded before page scripts run. Ported from e2e's closed-shadow-locators.test.ts, visibility-shadow.test.ts and the shadow.html fixture.",
+  "cases": [
+    {
+      "name": "open shadow root on body: role, shown text and click",
+      "from": "shadow.html fixture (open root on body)",
+      "page": "assets/shadow.html",
+      "steps": [
+        { "expect": { "text": { "target": "role:button", "equals": "Click" } } },
+        { "expect": { "text": { "target": "role:heading", "equals": "Hellow Shadow DOM v1" } } },
+        { "expect": { "visible": "shown:Hellow Shadow" } },
+        { "click": "role:button[name=Click]" }
+      ]
+    },
+    {
+      "name": "closed shadow root: every query kind finds the node",
+      "from": "closed-shadow-locators.test.ts: resolves every query kind to the node the observed tree names",
+      "html": "<x-access></x-access><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<label>Nickname <input name=nickname value=ada></label><input data-testid=code placeholder=\"Access code\"><button data-testid=submit>Submit</button><p data-testid=hint>Access code hint: SHADOW-42</p>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Submit\"]", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:button[name=\"Submit\"]", "equals": "Submit" } } },
+        { "expect": { "count": { "target": "placeholder:Access code", "is": "=1" } } },
+        { "expect": { "value": { "label:Nickname": "ada" } } },
+        { "expect": { "value": { "label:nick": "ada" } } },
+        { "expect": { "count": { "target": "shown:\"Access code hint: SHADOW-42\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "shown:code hint", "is": "=1" } } },
+        { "expect": { "count": { "target": "display:ada", "is": "=1" } } },
+        { "expect": { "count": { "target": "testid:code", "is": "=1" } } },
+        { "expect": { "count": { "target": "testid:hint", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: css sees the hidden twin of a node, visible and hidden tell them apart",
+      "from": "closed-shadow-locators.test.ts: applies the visible flag and the hidden exclusion of a role query inside the root",
+      "html": "<x-access></x-access><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<p data-testid=hint>Access code hint: SHADOW-42</p><p data-testid=hint-ghost style=\"display:none\">Access code hint: SHADOW-42</p>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "{\"css\":\"p\"}", "is": "=2" } } },
+        { "expect": { "visible": "testid:hint" } },
+        { "expect": { "hidden": "testid:hint-ghost" } }
+      ]
+    },
+    {
+      "name": "closed shadow root: roots nested either way round",
+      "from": "closed-shadow-locators.test.ts: reaches roots nested either way round: open inside closed, closed inside open",
+      "html": "<x-closed></x-closed><x-open></x-open><script>const c = document.querySelector('x-closed').attachShadow({ mode: 'closed' }); c.innerHTML = '<section aria-label=Advanced><div id=inner></div></section>'; c.querySelector('#inner').attachShadow({ mode: 'open' }).innerHTML = '<button>Open inside closed</button>'; const o = document.querySelector('x-open').attachShadow({ mode: 'open' }); o.innerHTML = '<div id=deep></div><button>Sidecar</button>'; o.querySelector('#deep').attachShadow({ mode: 'closed' }).innerHTML = '<button>Closed inside open</button>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=3" } } },
+        { "expect": { "text": { "target": "shown:Open inside closed", "equals": "Open inside closed" } } },
+        { "expect": { "text": { "target": "shown:Closed inside open", "equals": "Closed inside open" } } },
+        { "expect": { "text": { "target": "shown:Sidecar", "equals": "Sidecar" } } },
+        { "expect": { "count": { "target": "role:region[name=Advanced] >> role:button", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: twins are found once each, light DOM first, then nth and last",
+      "from": "closed-shadow-locators.test.ts: finds a node once, whether Playwright or the closed-root path reaches it, so counts stay strict",
+      "html": "<x-access></x-access><button aria-label=Twin>L</button><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<button aria-label=Twin>A</button><button aria-label=Twin>B</button>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Twin\"]", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Twin\"] >> has-text:A", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: match order lists light DOM first, the root after",
+      "from": "closed-shadow-locators.test.ts: match order across one closed root (lists light-DOM matches first)",
+      "html": "<x-host></x-host><button>Beta</button><script>document.querySelector('x-host').attachShadow({ mode: 'closed' }).innerHTML = '<button>Alpha</button>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: has-text and has-not-text inside the root read its text as ordinary text",
+      "from": "closed-shadow-locators.test.ts: reads hasText / hasNotText as Playwright does",
+      "html": "<x-access></x-access><script>document.querySelector('x-access').attachShadow({ mode: 'closed' }).innerHTML = '<p data-testid=hint>Access code hint: SHADOW-42</p>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "testid:hint >> has-text:SHADOW-42", "is": "=1" } } },
+        { "expect": { "count": { "target": "testid:hint >> has-not-text:SHADOW-42", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: has-not-text with a string and a regular expression across roots",
+      "from": "closed-shadow-locators.test.ts: excludes button text with string and RegExp filters across roots",
+      "html": "<button>Twin</button><x-a></x-a><script>document.querySelector('x-a').attachShadow({ mode: 'closed' }).innerHTML = '<button>Submit</button><button>Twin</button><button>Sidecar</button>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button >> has-not-text:twin", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button >> has-not-text:/^Twin$/i", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button >> has-text:Twin >> has-not-text:Twin", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: aria-labelledby names the control inside its own tree",
+      "from": "closed-shadow-locators.test.ts: matches a label an aria-labelledby id names in the control's own tree",
+      "html": "<x-pin></x-pin><script>document.querySelector('x-pin').attachShadow({ mode: 'closed' }).innerHTML = '<span id=pin-label>PIN</span><input data-testid=pin aria-labelledby=pin-label>';</script>",
+      "steps": [
+        { "expect": { "count": { "target": "label:\"PIN\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "label:pin", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"PIN\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "closed shadow root: fill, click and read the nodes located inside",
+      "from": "closed-shadow-locators.test.ts: fills, presses, taps, and reads the nodes it located",
+      "html": "<x-access></x-access><p id=status>idle</p><script>const root = document.querySelector('x-access').attachShadow({ mode: 'closed' }); root.innerHTML = '<input data-testid=code placeholder=\"Access code\"><button>Submit</button>'; root.querySelector('button').addEventListener('click', () => { document.getElementById('status').textContent = root.querySelector('input').value === 'SHADOW-42' ? 'granted' : 'denied'; });</script>",
+      "steps": [
+        { "fill": { "placeholder:Access code": "WRONG-1" } },
+        { "expect": { "value": { "testid:code": "WRONG-1" } } },
+        { "click": "role:button[name=Submit]" },
+        { "expect": { "text": { "target": "css:#status", "equals": "denied" } } },
+        { "fill": { "placeholder:Access code": "SHADOW-42" } },
+        { "click": "role:button[name=Submit]" },
+        { "expect": { "text": { "target": "css:#status", "equals": "granted" } } },
+        { "expect": { "count": { "target": "display:SHADOW-42", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "open shadow: unslotted content is hidden, slotted content is visible",
+      "from": "locator-is-visible.e2e.ts: isVisible and isHidden should work with unslotted content",
+      "html": "<div id=unslotted><span>hidden 1</span><div><span>hidden 2</span></div></div><div id=slotted><span>visible</span></div><script>unslotted.attachShadow({ mode: 'open' }).innerHTML = 'nothing to see here'; slotted.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';</script>",
+      "steps": [
+        { "expect": { "hidden": "css:span >> has-text:hidden 1" } },
+        { "expect": { "hidden": "css:span >> has-text:hidden 2" } },
+        { "expect": { "visible": "css:span >> has-text:visible" } }
+      ]
+    },
+    {
+      "name": "shadow visibility: slotted into or inside closed details, summary slot",
+      "from": "visibility-shadow.test.ts: visibility across shadow boundaries, in the flat tree",
+      "html": "<details><summary>Shadow</summary><x-host></x-host></details><x-acc><button id=slotted>Slotted</button></x-acc><x-sum><button id=in-summary-slot slot=s>In summary slot</button><button id=in-body-slot>In body slot</button></x-sum><details open><summary>Open</summary><x-open-host></x-open-host></details><x-cvc><button id=cv-closed>Closed slotted</button></x-cvc><script>const define = (name, mode, html) => customElements.define(name, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode }).innerHTML = html; } }); define('x-host', 'open', '<button id=shadow-in-closed>Shadow</button>'); define('x-acc', 'open', '<details><summary>Acc</summary><slot></slot></details>'); define('x-sum', 'open', '<details><summary><slot name=s></slot></summary><slot></slot></details>'); define('x-open-host', 'open', '<button id=shadow-in-open>In open</button>'); define('x-cvc', 'closed', '<div style=\"content-visibility:hidden;width:200px;height:40px\"><slot></slot></div>');</script>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#shadow-in-closed\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#slotted\"}" } },
+        { "expect": { "visible": "{\"css\":\"#in-summary-slot\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#in-body-slot\"}" } },
+        { "expect": { "visible": "{\"css\":\"#shadow-in-open\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#cv-closed\"}" } }
+      ]
+    },
+    {
+      "name": "shadow visibility: a closed root slotting into closed details",
+      "from": "visibility-shadow.test.ts: a button slotted into closed details in a closed root",
+      "html": "<x-acc-closed><button id=slotted-closed>Slotted closed</button></x-acc-closed><x-sum-closed><button id=closed-summary-slot slot=s>Closed summary slot</button><button id=closed-body-slot>Closed body slot</button></x-sum-closed><script>const define = (name, mode, html) => customElements.define(name, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode }).innerHTML = html; } }); define('x-acc-closed', 'closed', '<details><summary>Acc</summary><slot></slot></details>'); define('x-sum-closed', 'closed', '<details><summary><slot name=s></slot></summary><slot></slot></details>');</script>",
+      "steps": [
+        { "expect": { "hidden": "{\"css\":\"#slotted-closed\"}" } },
+        { "expect": { "visible": "{\"css\":\"#closed-summary-slot\"}" } },
+        { "expect": { "hidden": "{\"css\":\"#closed-body-slot\"}" } }
+      ]
+    }
+  ]
+}

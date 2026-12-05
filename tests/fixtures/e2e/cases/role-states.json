@@ -1,0 +1,132 @@
+{
+  "about": "Role states: selected, checked, pressed, expanded, disabled (own, aria, fieldset, ancestor). Ported from selectors-role.e2e.ts and read-node-states.test.ts. Playwright's testids are replaced by unique button names.",
+  "cases": [
+    {
+      "name": "selected: aria options (the native options of a closed select are in role-pending.json)",
+      "from": "selectors-role.e2e.ts: should support selected (aria half)",
+      "html": "<div><div role=option aria-selected=true>Hi</div><div role=option aria-selected=false>Hello</div></div>",
+      "steps": [
+        { "expect": { "text": { "target": "role:option[selected]", "equals": "Hi" } } },
+        { "expect": { "text": { "target": "role:option[selected=false]", "equals": "Hello" } } },
+        { "expect": { "count": { "target": "role:option", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "checked: with an indeterminate checkbox, all six match and two are checked",
+      "from": "selectors-role.e2e.ts: should support checked (indeterminate, total count; checked=false is in role-pending.json)",
+      "html": "<input type=checkbox><input type=checkbox checked><input type=checkbox id=ind><div role=checkbox aria-checked=true>Hi</div><div role=checkbox aria-checked=false>Hello</div><div role=checkbox>Unknown</div><script>document.getElementById('ind').indeterminate = true;</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:checkbox", "is": "=6" } } },
+        { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:checkbox[checked] >> nth:1", "equals": "Hi" } } },
+        { "expect": { "text": { "target": "role:checkbox[checked=false] >> last", "equals": "Unknown" } } }
+      ]
+    },
+    {
+      "name": "pressed: true, false and none (the mixed button is in role-pending.json)",
+      "from": "selectors-role.e2e.ts: should support pressed",
+      "html": "<button>Hi</button><button aria-pressed=true>Hello</button><button aria-pressed=false>Bye</button><button aria-pressed=mixed>Mixed</button>",
+      "steps": [
+        { "expect": { "text": { "target": "role:button[pressed]", "equals": "Hello" } } },
+        { "expect": { "count": { "target": "role:button[name=Hi][pressed=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Bye][pressed=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button", "is": "=4" } } }
+      ]
+    },
+    {
+      "name": "expanded: true, false and none",
+      "from": "selectors-role.e2e.ts: should support expanded",
+      "html": "<div role=treeitem>Hi</div><div role=treeitem aria-expanded=true>Hello</div><div role=treeitem aria-expanded=false>Bye</div>",
+      "steps": [
+        { "expect": { "count": { "target": "role:treeitem", "is": "=3" } } },
+        { "expect": { "text": { "target": "role:treeitem[expanded]", "equals": "Hello" } } },
+        { "expect": { "text": { "target": "role:treeitem[name=Bye][expanded=false]", "equals": "Bye" } } },
+        { "expect": { "count": { "target": "css:[role=treeitem]:not([aria-expanded])", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "disabled: attribute, aria-disabled, disabled fieldset, disabled optgroup and option",
+      "from": "selectors-role.e2e.ts: should support disabled",
+      "html": "<button>Hi</button><button disabled>Bye</button><button aria-disabled=true>Hello</button><button aria-disabled=false>Oh</button><fieldset disabled><button>Yay</button></fieldset>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[disabled]", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:button[name=Bye][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Hello][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Yay][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[disabled=false]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button[name=Hi][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=Oh][disabled=false]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "disabled is inherited from an aria-disabled ancestor by a button",
+      "from": "selectors-role.e2e.ts: should inherit disabled from the ancestor (button)",
+      "html": "<span aria-disabled=true><button>Click me!</button></span>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Click me!\"][disabled]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "disabled is not inherited by a heading",
+      "from": "selectors-role.e2e.ts: should inherit disabled from the ancestor (heading)",
+      "html": "<span aria-disabled=true><h1>Heading</h1></span>",
+      "steps": [
+        { "expect": { "count": { "target": "role:heading[disabled]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:heading[disabled=false]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "disabled fieldset: first legend is exempt, a second legend and a nested fieldset are not",
+      "from": "selectors-role.e2e.ts: should support disabled fieldset (testids replaced by names)",
+      "html": "<fieldset disabled><input aria-label=field><button>inside</button><legend><button>legend one</button></legend></fieldset><fieldset disabled><legend><div><button>nested legend</button></div></legend></fieldset><fieldset disabled><div></div><legend><button>first legend</button></legend><legend><button>second legend</button></legend></fieldset><fieldset disabled><fieldset><button>deep</button></fieldset></fieldset>",
+      "steps": [
+        { "expect": { "count": { "target": "role:textbox[name=field][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=inside][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"legend one\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"nested legend\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"first legend\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"second legend\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=deep][disabled]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "disabled fieldset covers input, button, select and textarea but not a legend action",
+      "from": "read-node-states.test.ts: inherits from a disabled fieldset, except inside its first legend",
+      "html": "<fieldset disabled><legend>Billing <button>Edit</button></legend><label>Card <input></label><button>Pay</button><select aria-label=Pick><option>One</option></select><textarea aria-label=Note></textarea><legend>Second <button>Not exempt</button></legend></fieldset><fieldset><legend>Shipping</legend><button>Ship</button></fieldset><button disabled>Own</button><button>Enabled</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Edit\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Card\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Pay\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:combobox[name=\"Pick\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:textbox[name=\"Note\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Not exempt\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Ship\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Own\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Enabled\"][disabled=false]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "nested fieldsets: an inner legend frees nothing from an outer disabled fieldset",
+      "from": "read-node-states.test.ts: follows nested fieldsets",
+      "html": "<fieldset disabled><legend>Outer</legend><fieldset><legend>Inner <button>Still fenced</button></legend><button>Fenced twice</button></fieldset></fieldset><fieldset><legend>Outer open</legend><fieldset disabled><legend>Inner closed <button>Free</button></legend><button>Fenced</button></fieldset></fieldset>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Still fenced\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Fenced twice\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Free\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Fenced\"][disabled]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "aria-disabled inherits across a shadow root until aria-disabled=false cuts the chain",
+      "from": "read-node-states.test.ts: inherits aria-disabled from an ancestor, across a shadow root",
+      "html": "<div aria-disabled=true><button>Save</button><div role=group aria-disabled=false><button>Cancel</button></div><x-host></x-host></div><div role=toolbar aria-disabled=true><button>Bold</button></div><button>Outside</button><script>const root = document.querySelector('x-host').attachShadow({ mode: 'open' }); const button = document.createElement('button'); button.textContent = 'Shadow'; root.appendChild(button);</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=\"Save\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Cancel\"][disabled=false]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Shadow\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Bold\"][disabled]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=\"Outside\"][disabled=false]", "is": "=1" } } }
+      ]
+    }
+  ]
+}

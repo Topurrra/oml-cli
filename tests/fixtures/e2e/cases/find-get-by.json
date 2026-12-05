@@ -1,0 +1,274 @@
+{
+  "about": "getByTestId, getByText, getByLabel, getByPlaceholder, getByRole name matching. Ported from Playwright's selectors-get-by.spec.ts through e2e's apps/testbed/tests/selectors-get-by.e2e.ts. A form that is exact in e2e is quoted here; Playwright's default substring match is a bare value. Attribute reads (id) become value reads of inputs that carry a value.",
+  "cases": [
+    {
+      "name": "testid: whole text, also inside a css chain",
+      "from": "selectors-get-by.e2e.ts: getByTestId should work",
+      "html": "<div><div data-testid=\"Hello\">Hello world</div></div>",
+      "steps": [
+        { "expect": { "text": { "target": "testid:Hello", "equals": "Hello world" } } },
+        { "expect": { "text": { "target": "css:div >> testid:Hello", "equals": "Hello world" } } },
+        { "expect": { "count": { "target": "testid:Hell", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "testid with a quote in it (string and JSON form)",
+      "from": "selectors-get-by.e2e.ts: getByTestId should escape id",
+      "html": "<div><div data-testid='He\"llo'>Hello world</div></div>",
+      "steps": [
+        { "expect": { "text": { "target": "testid:He\"llo", "equals": "Hello world" } } },
+        { "expect": { "text": { "target": { "testid": "He\"llo" }, "equals": "Hello world" } } }
+      ]
+    },
+    {
+      "name": "testid as a regex",
+      "from": "selectors-get-by.e2e.ts: getByTestId should work for regex",
+      "html": "<div><div data-testid=\"Hello\">Hello world</div></div>",
+      "steps": [
+        { "expect": { "text": { "target": "testid:/He[l]*o/", "equals": "Hello world" } } }
+      ]
+    },
+    {
+      "name": "shown text: substring, regex, regex on a part",
+      "from": "selectors-get-by.e2e.ts: getByText should work",
+      "html": "<div>yo</div><div>ya</div><div>\nye  </div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:ye", "equals": "ye" } } },
+        { "expect": { "text": { "target": "shown:/ye/", "equals": "ye" } } },
+        { "expect": { "text": { "target": "shown:/e/", "equals": "ye" } } }
+      ]
+    },
+    {
+      "name": "shown text: whole-text match folds whitespace, so two divs match 'ye'",
+      "from": "selectors-get-by.e2e.ts: getByText should work (first())",
+      "html": "<div> ye </div><div>ye</div>",
+      "steps": [
+        { "expect": { "count": { "target": "shown:\"ye\"", "is": "=2" } } },
+        { "expect": { "text": { "target": "shown:\"ye\" >> first", "equals": "ye" } } },
+        { "expect": { "text": { "target": "shown:\"ye\"", "equals": "ye" } } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "shown text: whole text picks the one div, bare text matches both",
+      "from": "selectors-get-by.e2e.ts: getByText should work (Hello world / Hello)",
+      "html": "<div>Hello world</div><div>Hello</div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:\"Hello\"", "equals": "Hello" } } },
+        { "expect": { "count": { "target": "shown:Hello", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "shown text: a bare substring that two elements have is not one match",
+      "from": "selectors-get-by.e2e.ts: getByText should work (non-exact strictness)",
+      "html": "<div>Hello world</div><div>Hello</div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:Hello", "contains": "Hello" } } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "shown text: nothing matches",
+      "from": "selectors-get-by.e2e.ts: getByText should work (no match)",
+      "html": "<div>yo</div><div>ya</div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:nothing here", "contains": "x" } } }
+      ],
+      "fail": "no element matches"
+    },
+    {
+      "name": "label with for=: the label text is found and so is the input",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work",
+      "html": "<div><label for=target>Name</label><input id=target type=text value=THE-INPUT></div>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:Name", "equals": "Name" } } },
+        { "expect": { "value": { "label:Name": "THE-INPUT" } } },
+        { "expect": { "value": { "css:div >> label:Name": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "label text split over nested elements: exact, regex, substring and misses",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with nested elements",
+      "html": "<label for=target>Last <span>Name</span></label><input id=target type=text value=THE-INPUT>",
+      "steps": [
+        { "expect": { "value": { "label:last name": "THE-INPUT" } } },
+        { "expect": { "value": { "label:st na": "THE-INPUT" } } },
+        { "expect": { "value": { "label:Name": "THE-INPUT" } } },
+        { "expect": { "value": { "label:\"Last Name\"": "THE-INPUT" } } },
+        { "expect": { "value": { "label:/Last\\s+name/i": "THE-INPUT" } } },
+        { "expect": { "count": { "target": "label:\"Last\"", "is": "=0" } } },
+        { "expect": { "count": { "target": "label:\"last name\"", "is": "=0" } } },
+        { "expect": { "count": { "target": "label:\"Name\"", "is": "=0" } } },
+        { "expect": { "count": { "target": "label:what?", "is": "=0" } } },
+        { "expect": { "count": { "target": "label:/last name/", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "label: an input with two labels answers to both",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with multiply-labelled input",
+      "html": "<label for=target>Name</label><input id=target type=text value=THE-INPUT><label for=target>First or Last</label>",
+      "steps": [
+        { "expect": { "value": { "label:Name": "THE-INPUT" } } },
+        { "expect": { "value": { "label:First or Last": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "label around a button and an input: the button is the labelled control",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with ancestor label and multiple controls",
+      "html": "<label>Name<button id=target>Click me</button><input type=text></label>",
+      "steps": [
+        { "expect": { "text": { "target": "label:Name", "equals": "Click me" } } }
+      ]
+    },
+    {
+      "name": "label for= wins over an ancestor label (the control inside is not the target)",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with ancestor label and for",
+      "html": "<label for=target>Name<input type=text id=nontarget value=NON-TARGET></label><input type=text id=target value=THE-TARGET>",
+      "steps": [
+        { "expect": { "value": { "label:Name": "THE-TARGET" } } }
+      ]
+    },
+    {
+      "name": "label via aria-labelledby",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with aria-labelledby",
+      "html": "<label id=name-label>Name</label><button aria-labelledby=name-label>Click me</button>",
+      "steps": [
+        { "expect": { "text": { "target": "label:Name", "equals": "Click me" } } }
+      ]
+    },
+    {
+      "name": "label: aria-labelledby beats the native label",
+      "from": "selectors-get-by.e2e.ts: getByLabel should prioritize aria-labelledby over native label",
+      "html": "<label id=name-label>Name</label><label>Wrong<button aria-labelledby=name-label>Click me</button></label>",
+      "steps": [
+        { "expect": { "text": { "target": "label:Name", "equals": "Click me" } } }
+      ]
+    },
+    {
+      "name": "label via aria-label",
+      "from": "selectors-get-by.e2e.ts: getByLabel should work with aria-label",
+      "html": "<input id=target aria-label=\"Name\" value=THE-INPUT>",
+      "steps": [
+        { "expect": { "value": { "label:Name": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "label: an empty aria-label is ignored",
+      "from": "selectors-get-by.e2e.ts: getByLabel should ignore empty aria-label",
+      "html": "<label for=target>Last Name</label><input id=target type=text aria-label value=THE-INPUT>",
+      "steps": [
+        { "expect": { "value": { "label:Last Name": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "label: aria-labelledby beats aria-label",
+      "from": "selectors-get-by.e2e.ts: getByLabel should prioritize aria-labelledby over aria-label",
+      "html": "<label id=other-label>Other</label><input id=target aria-label=\"Name\" aria-labelledby=other-label value=THE-INPUT>",
+      "steps": [
+        { "expect": { "value": { "label:Other": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "placeholder: substring, whole text, regex, inside a css chain",
+      "from": "selectors-get-by.e2e.ts: getByPlaceholder should work",
+      "html": "<div><input placeholder='Hello'><input placeholder='Hello World'></div>",
+      "steps": [
+        { "expect": { "count": { "target": "placeholder:hello", "is": "=2" } } },
+        { "expect": { "count": { "target": "placeholder:\"Hello\"", "is": "=1" } } },
+        { "expect": { "count": { "target": "placeholder:/wor/i", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:div >> placeholder:hello", "is": "=2" } } }
+      ]
+    },
+    {
+      "name": "placeholder: two matches fail at once",
+      "from": "selectors-get-by.e2e.ts: getByPlaceholder should work (strictness)",
+      "html": "<div><input placeholder='Hello'><input placeholder='Hello World'></div>",
+      "steps": [
+        { "fill": { "placeholder:hello": "x" } }
+      ],
+      "fail": "2 elements match"
+    },
+    {
+      "name": "escaping: a quote and a line break in the label, placeholder and text",
+      "from": "selectors-get-by.e2e.ts: getBy escaping (first page; attributes are in the markup, no evaluate)",
+      "html": "<label id=label for=control>Hello my\nwo\"rld</label><input id=control placeholder=\"hello my&#10;wo&quot;rld\" value=THE-INPUT>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:hello my wo\"rld", "contains": "wo\"rld" } } },
+        { "expect": { "text": { "target": "shown:hello       my     wo\"rld", "contains": "wo\"rld" } } },
+        { "expect": { "value": { "label:hello my wo\"rld": "THE-INPUT" } } },
+        { "expect": { "value": { "placeholder:hello my wo\"rld": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "escaping: a line break without a quote",
+      "from": "selectors-get-by.e2e.ts: getBy escaping (second page)",
+      "html": "<label id=label for=control>Hello my\nworld</label><input id=control placeholder=\"hello my&#10;world\" value=THE-INPUT>",
+      "steps": [
+        { "expect": { "text": { "target": "shown:hello my world", "contains": "world" } } },
+        { "expect": { "text": { "target": "shown:hello        my    world", "contains": "world" } } },
+        { "expect": { "value": { "label:hello my world": "THE-INPUT" } } },
+        { "expect": { "value": { "placeholder:hello my world": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "escaping: >> inside the text (JSON object form and a regex)",
+      "from": "selectors-get-by.e2e.ts: getBy escaping (third page)",
+      "html": "<label for=target>foo &gt;&gt; bar</label><input id=target placeholder=\"foo &gt;&gt; bar\" value=THE-INPUT>",
+      "steps": [
+        { "expect": { "text": { "target": { "shown": "foo >> bar" }, "equals": "foo >> bar" } } },
+        { "expect": { "text": { "target": "css:label", "equals": "foo >> bar" } } },
+        { "expect": { "text": { "target": "shown:/foo >> bar/", "equals": "foo >> bar" } } },
+        { "expect": { "value": { "{\"label\":\"foo >> bar\"}": "THE-INPUT" } } },
+        { "expect": { "value": { "label:/foo >> bar/": "THE-INPUT" } } },
+        { "expect": { "value": { "{\"placeholder\":\"foo >> bar\"}": "THE-INPUT" } } },
+        { "expect": { "value": { "placeholder:/foo >> bar/": "THE-INPUT" } } }
+      ]
+    },
+    {
+      "name": "role name: lists, substring, whitespace folding, exact, no match",
+      "from": "selectors-get-by.e2e.ts: getByRole escaping",
+      "html": "<a href=\"https://playwright.dev\">issues 123</a>\n<a href=\"https://playwright.dev\">he llo 56</a>\n<button>Click me</button>",
+      "steps": [
+        { "expect": { "text": { "target": "role:button", "equals": "Click me" } } },
+        { "expect": { "count": { "target": "role:link", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:link >> nth:0", "equals": "issues 123" } } },
+        { "expect": { "text": { "target": "role:link >> nth:1", "equals": "he llo 56" } } },
+        { "expect": { "text": { "target": "role:link[name=\"issues 123\"]", "equals": "issues 123" } } },
+        { "expect": { "text": { "target": "role:link[name=sues]", "equals": "issues 123" } } },
+        { "expect": { "text": { "target": { "role": "link", "name": "  he    \n  llo " }, "equals": "he llo 56" } } },
+        { "expect": { "count": { "target": "role:button[name=issues]", "is": "=0" } } },
+        { "expect": { "count": { "target": "role:link[name=\"sues\"]", "is": "=0" } } },
+        { "expect": { "text": { "target": { "role": "link", "name": "   he \n llo 56 ", "exact": true }, "equals": "he llo 56" } } },
+        { "expect": { "text": { "target": "role:button[name=\"Click me\"]", "equals": "Click me" } } },
+        { "expect": { "count": { "target": { "role": "button", "name": "Click \\me", "exact": true }, "is": "=0" } } },
+        { "expect": { "count": { "target": { "role": "button", "name": "Click \\\\me", "exact": true }, "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "role name as a regex with the v flag",
+      "from": "selectors-get-by.e2e.ts: getByRole should accept regexp with v flag",
+      "html": "<button>Click me</button><button>Submit</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=/Click me/v]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=/click me/iv]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button[name=/Missing/v]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "regex flags g and y do not change the matches",
+      "from": "selectors-get-by.e2e.ts: locators should not be affected by global and sticky regex flags",
+      "html": "<div>foo</div><div>foo</div><div>foo</div>\n<label>foo<input></label><label>foo<input></label><label>foo<input></label>\n<button>foo</button><button>foo</button><button>foo</button>\n<input placeholder=foo><input placeholder=foo><input placeholder=foo>",
+      "steps": [
+        { "expect": { "count": { "target": "shown:/foo/", "is": "=9" } } },
+        { "expect": { "count": { "target": "shown:/foo/g", "is": "=9" } } },
+        { "expect": { "count": { "target": "shown:/foo/y", "is": "=9" } } },
+        { "expect": { "count": { "target": "role:button[name=/foo/]", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:button[name=/foo/g]", "is": "=3" } } },
+        { "expect": { "count": { "target": "role:button[name=/foo/y]", "is": "=3" } } },
+        { "expect": { "count": { "target": "placeholder:/foo/", "is": "=3" } } },
+        { "expect": { "count": { "target": "placeholder:/foo/g", "is": "=3" } } },
+        { "expect": { "count": { "target": "placeholder:/foo/y", "is": "=3" } } }
+      ]
+    }
+  ]
+}

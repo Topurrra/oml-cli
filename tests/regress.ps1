@@ -425,6 +425,11 @@ Unit 'qa-attach-check' -Group browser {
   try { & (Join-Path $tests 'qa-attach-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL qa attach checks: $_" }
 }
+# browser-e2e-check: oml browser's role, label, testid, text, frame and shadow locators on pages served from 127.0.0.1 (cases ported from e2e and Playwright).
+Unit 'browser-e2e-check' -Group browser {
+  try { & (Join-Path $tests 'browser-e2e-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL browser e2e checks: $_" }
+}
 # log-check also appends to and trims the person's default usage log (OML_LOG=1), so it runs alone.
 Unit 'aliases-check' -Group usagelog {
   try { & (Join-Path $tests 'aliases-check.ps1') -Oml $oml -Tmp $tmp }
