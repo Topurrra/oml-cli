@@ -94,6 +94,12 @@ foreach ($old in $helps.Keys) {
     Require ($words[0] -eq 'oml' -and $words[1] -eq $form[0] -and @($form | Where-Object { $words -notcontains $_ }).Count -eq 0) "oml $($form -join ' ') --help prints a line of another form: $line"
   }
 }
+$ver = Call @('version')
+foreach ($flag in '--version', '-v') {
+  $v = Call @($flag)
+  Require ($v.Exit -eq 0 -and $ver.Exit -eq 0 -and $v.Text -ceq $ver.Text -and $v.Text) "oml $flag differs from oml version: exit $($v.Exit), $($v.Text) | $($ver.Text)"
+}
+Write-Host 'ok   commands: oml --version and -v print what oml version prints'
 Write-Host 'ok   commands: oml <old> --help keeps the old lines; oml <new form> --help prints the new lines'
 
 # 4. The overview: the 11 areas in order, every command word once; oml help --all: the same areas as headings.
