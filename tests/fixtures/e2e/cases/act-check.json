@@ -1,0 +1,102 @@
+{
+  "about": "check and uncheck: one click, then the state is read until it shows (an app that commits it late), a control that left the page counts as done, a box drawn by its label is clicked through the label. From e2e 745b353b7 (poll the checked state), baa32c680 (a control the click replaces) and 12c6c0192 (check through the label).",
+  "cases": [
+    {
+      "name": "check and uncheck a native checkbox",
+      "from": "oml: check",
+      "html": "<input type=checkbox id=c aria-label=Agree>",
+      "steps": [
+        { "check": "role:checkbox[name=Agree]" },
+        { "expect": { "count": { "target": "role:checkbox[name=Agree][checked]", "is": "=1" } } },
+        { "check": "role:checkbox[name=Agree]" },
+        { "uncheck": "role:checkbox[name=Agree]" },
+        { "expect": { "count": { "target": "role:checkbox[name=Agree][checked]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "a control that commits its state 400 ms after the click passes once it shows",
+      "from": "e2e 745b353b7: poll the checked state until the action deadline",
+      "html": "<div id=sw role=checkbox aria-checked=false tabindex=0 aria-label=Late style='width:40px;height:20px;border:1px solid' onclick=\"setTimeout(() => sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true'), 400)\">sw</div>",
+      "steps": [
+        { "check": "role:checkbox[name=Late]" },
+        { "expect": { "count": { "target": "role:checkbox[name=Late][checked]", "is": "=1" } } },
+        { "uncheck": "role:checkbox[name=Late]" },
+        { "expect": { "count": { "target": "role:checkbox[name=Late][checked]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "a control that never changes fails when the timeout ends",
+      "from": "e2e 745b353b7",
+      "html": "<div id=sw role=checkbox aria-checked=false tabindex=0 aria-label=Stuck style='width:40px;height:20px;border:1px solid'>sw</div>",
+      "fail": "checked state did not become true",
+      "steps": [
+        { "check": "role:checkbox[name=Stuck]" }
+      ]
+    },
+    {
+      "name": "a custom control the click removes counts as done",
+      "from": "e2e baa32c680: a check whose control the click replaces passes",
+      "html": "<div id=pick role=checkbox aria-checked=false tabindex=0 aria-label=Pick style='width:40px;height:20px;border:1px solid' onclick=\"this.replaceWith(document.createTextNode('picked'))\">x</div>",
+      "steps": [
+        { "check": "role:checkbox[name=Pick]" },
+        { "expect": { "text": "picked" } }
+      ]
+    },
+    {
+      "name": "a native box the app cancels and removes fails: it left unchecked",
+      "from": "e2e baa32c680: a control gone later in its old state fails",
+      "html": "<input type=checkbox id=c aria-label=Cancelled onclick=\"event.preventDefault(); this.remove()\">",
+      "fail": "left the control unchecked",
+      "steps": [
+        { "check": "role:checkbox[name=Cancelled]" }
+      ]
+    },
+    {
+      "name": "a radio button cannot be unchecked",
+      "from": "e2e actions.ts setChecked",
+      "html": "<input type=radio name=g checked aria-label=One><input type=radio name=g aria-label=Two>",
+      "fail": "radio button cannot be cleared",
+      "steps": [
+        { "uncheck": "role:radio[name=One]" }
+      ]
+    },
+    {
+      "name": "check on a button that has no checked state fails",
+      "from": "e2e actions.ts setChecked",
+      "html": "<button>Go</button>",
+      "fail": "not a checkbox, radio button or switch",
+      "steps": [
+        { "check": "role:button[name=Go]" }
+      ]
+    },
+    {
+      "name": "a checkbox drawn by its label has no box and is checked through the label",
+      "from": "e2e 12c6c0192: list a checkbox its own label draws over no box",
+      "html": "<input type=checkbox id=c style='display:none'><label for=c style='display:inline-block;padding:4px'>Agree to terms</label>",
+      "steps": [
+        { "check": "role:checkbox[name=\"Agree to terms\"]" },
+        { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=1" } } },
+        { "uncheck": "role:checkbox[name=\"Agree to terms\"]" },
+        { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "a checkbox hidden under its label's styled parts is checked by a click on the label",
+      "from": "e2e 12c6c0192 (Element Plus: the input under the label's spans)",
+      "html": "<label><span style='display:inline-block;position:relative;width:16px;height:16px'><input type=checkbox style='position:absolute;left:0;top:0;width:16px;height:16px;margin:0;opacity:0'><span style='display:block;width:14px;height:14px;border:1px solid'></span></span><span> Large</span></label>",
+      "steps": [
+        { "check": "role:checkbox[name=Large]" },
+        { "expect": { "count": { "target": "role:checkbox[checked]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "a boxless checkbox whose label holds a link is not drawn by the label: it is not found",
+      "from": "e2e 12c6c0192 / read-semantics isDrawnByLabel: a label that holds a control does not count",
+      "html": "<input type=checkbox id=c style='display:none'><label for=c style='display:inline-block'><a href='#went'>Terms</a></label>",
+      "fail": "no element matches",
+      "steps": [
+        { "check": "role:checkbox" }
+      ]
+    }
+  ]
+}

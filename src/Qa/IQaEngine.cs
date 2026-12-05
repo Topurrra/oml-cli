@@ -24,6 +24,17 @@ interface IQaEngine : IDisposable
     // Replace the text of the field the last locate found.
     Task Type(string text);
     Task Press(string key);
+    // How long one call to the browser may take, in ms (0: its own limit). The runner sets it to what is left of a step's
+    // timeout, so a page that hangs (a script that never ends, an open dialog) fails the step at its own timeout. Also
+    // the first call that times out stops all input of that step (BeginStep clears it): nothing is sent after a timeout fired.
+    int OperationLimitMs { set; }
+    void BeginStep();
+    // DevTools engine only (UI Automation answers with a usage error): the file input the last locate found takes the files
+    // (none clears it); a click at `at` on a control that opens a file chooser, and the chooser takes the files; a drag from
+    // `from` that measures its target again after the press.
+    Task SetFiles(IReadOnlyList<string> files);
+    Task ChooseFiles(JsonElement at, IReadOnlyList<string> files, int waitMs);
+    Task Drag(JsonElement from, Func<Task<JsonElement>> target);
     // A PNG of the page, shrunk to fit the limit (QaShot).
     Task<QaShot.Shot> Screenshot(string file, QaShot.Limit limit);
     Task<string> Url();

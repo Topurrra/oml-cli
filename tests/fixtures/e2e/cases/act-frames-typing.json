@@ -1,0 +1,73 @@
+{
+  "about": "Actions where the input has to land exactly: a click inside an iframe (the frame's margin, border and padding added to the point), a fill that replaces the text of a field inside an iframe, a click on an element drawn through a slot, and characters that are not on the US keyboard (typed as text). From e2e's bidi actions (the frame offset), 8cec56d3c (replace in an iframe), 5c1839c70 (characters off the US layout) and the hit test through slots.",
+  "cases": [
+    {
+      "name": "a click inside an iframe lands at the frame's offset (margin, border, padding)",
+      "from": "oml: frame offset in the click point; e2e bidi actionablePoint (offsetOf)",
+      "html": "<style>iframe { margin: 40px 0 0 70px; border: 7px solid #888; padding: 5px; width: 300px; height: 120px }</style><iframe srcdoc=\"<button style='margin:30px' onclick=go()>Go</button><div id=out>none</div><script>function go(){out.textContent='clicked'}</script>\"></iframe>",
+      "steps": [
+        { "click": "frame:iframe >> role:button[name=Go]" },
+        { "expect": { "text": { "target": "frame:iframe >> css:#out", "equals": "clicked" } } }
+      ]
+    },
+    {
+      "name": "fill replaces the text of a field inside an iframe",
+      "from": "e2e 8cec56d3c: clear a field inside an iframe when typing with replace",
+      "html": "<iframe srcdoc=\"<input value='old text' oninput=out.textContent=this.value><div id=out></div>\"></iframe>",
+      "steps": [
+        { "fill": { "frame:iframe >> role:textbox": "new é ქართული" } },
+        { "expect": { "value": { "frame:iframe >> role:textbox": "new é ქართული" } } },
+        { "expect": { "text": { "target": "frame:iframe >> css:#out", "equals": "new é ქართული" } } }
+      ]
+    },
+    {
+      "name": "fill replaces the text of an editor (contenteditable) too",
+      "from": "oml: focusLast selects the contents of an editing host",
+      "html": "<div id=ed contenteditable=true role=textbox aria-label=Notes>old notes</div>",
+      "steps": [
+        { "fill": { "css:#ed": "fresh" } },
+        { "expect": { "text": { "target": "css:#ed", "equals": "fresh" } } }
+      ]
+    },
+    {
+      "name": "press types one character that has no key on the US layout, as text",
+      "from": "e2e 5c1839c70: press a character that is not on the US keyboard",
+      "html": "<input id=a><div id=log></div><script>a.addEventListener('keydown', e => log.textContent += '[' + e.key + ']')</script>",
+      "steps": [
+        { "click": "css:#a" },
+        { "press": "é" },
+        { "press": "ქ" },
+        { "press": "😊" },
+        { "expect": { "value": { "css:#a": "éქ😊" } } },
+        { "expect": { "text": { "target": "css:#log", "equals": "[é][ქ][😊]" } } }
+      ]
+    },
+    {
+      "name": "fill types any characters, an emoji too",
+      "from": "e2e 5c1839c70",
+      "html": "<input id=a>",
+      "steps": [
+        { "fill": { "css:#a": "x😊y éქ" } },
+        { "expect": { "value": { "css:#a": "x😊y éქ" } } }
+      ]
+    },
+    {
+      "name": "a button whose label is slotted from the light DOM is clicked through the slot",
+      "from": "e2e node-ops hitTest: walk up from the hit through slots, parents and shadow hosts",
+      "html": "<script>customElements.define('x-btn', class extends HTMLElement { constructor() { super(); const r = this.attachShadow({ mode: 'open' }); r.innerHTML = '<button><slot></slot></button>'; r.querySelector('button').onclick = () => { document.getElementById('out').textContent = 'slot clicked' } } })</script><x-btn><span>Label</span></x-btn><div id=out></div>",
+      "steps": [
+        { "click": "role:button" },
+        { "expect": { "text": { "target": "css:#out", "equals": "slot clicked" } } }
+      ]
+    },
+    {
+      "name": "a covered button is not clicked",
+      "from": "oml: hit test",
+      "html": "<button id=b onclick=\"out.textContent='clicked'\">Go</button><div style='position:fixed;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,.1)'></div><div id=out>none</div>",
+      "fail": "covered by",
+      "steps": [
+        { "click": "role:button[name=Go]" }
+      ]
+    }
+  ]
+}

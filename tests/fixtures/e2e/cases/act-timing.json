@@ -1,0 +1,69 @@
+{
+  "about": "When the runner looks and when it acts: the poll schedule (20 ms, 50 ms, then every 100 ms from the start), no action that starts after its timeout, a locator that turns ambiguous or moves between the read and the input (read again just before the input), a page that hangs fails the step at the step's timeout, and the text caret hidden in screenshots. From e2e time.ts (pollDelay, ReadWindow), engine.ts (performUntil, lateAction), 432e9bff7, 08f1edbb8, c83b86f49 and 8ce2c6533.",
+  "cases": [
+    {
+      "name": "a wait that finds nothing reads at 20 ms, 50 ms, then every 100 ms, the last one at its timeout",
+      "from": "e2e time.ts pollDelay: EARLY_READS_MS 20, 50 then POLL_INTERVAL_MS 100",
+      "html": "<div id=out>idle</div><script>const t = []; const orig = document.querySelectorAll.bind(document); document.querySelectorAll = function (s) { if (s === '#never') { t.push(performance.now()); const g = t.slice(1).map((x, i) => x - t[i]), span = t[t.length - 1] - t[0], bad = []; if (g.length < 2) bad.push('too few reads'); else { if (g[0] < 12 || g[0] > 80) bad.push('first gap ' + Math.round(g[0])); if (g[1] < 12 || g[1] > 110) bad.push('second gap ' + Math.round(g[1])); if (g[2] < 10 || g[2] > 110) bad.push('third gap ' + Math.round(g[2])); for (const x of g.slice(3)) if (x < 60 || x > 180) bad.push('gap ' + Math.round(x)); } if (span < 1300 || span > 1800) bad.push('span ' + Math.round(span)); out.textContent = bad.length ? 'bad: ' + bad.join(', ') : 'schedule ok'; } return orig(s); };</script>",
+      "fail": "no widget named",
+      "failAt": 1,
+      "steps": [
+        { "click": "css:#never" },
+        { "expect": { "text": "schedule ok" } }
+      ]
+    },
+    {
+      "name": "an element found only after the timeout ran out is not clicked",
+      "from": "e2e engine.ts performUntil: a resolve that ends after the deadline throws lateAction",
+      "html": "<button onclick=\"out.textContent = 'clicks: 1'\">Go</button><div id=ov style='position:fixed;left:0;top:0;width:100%;height:100%'></div><div id=out>clicks: 0</div><script>let calls = 0; const scroll = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (o) { scroll.call(this, o); calls++; const end = performance.now() + 700; while (performance.now() < end) { } if (calls === 2) ov.remove(); };</script>",
+      "fail": "nothing was sent",
+      "failAt": 1,
+      "steps": [
+        { "click": "role:button[name=Go]" },
+        { "expect": { "text": "clicks: 0" } }
+      ]
+    },
+    {
+      "name": "a locator that gains a second match between the read and the click fails and clicks nothing",
+      "from": "e2e 432e9bff7: re-resolve a locator that turns ambiguous before its action runs",
+      "html": "<button onclick=\"out.textContent = 'clicks: 1'\">Go</button><div id=out>clicks: 0</div><script>let n = 0; const at = Document.prototype.elementFromPoint; Document.prototype.elementFromPoint = function (x, y) { const hit = at.call(this, x, y); if (++n === 1) { const b = document.createElement('button'); b.textContent = 'Go'; document.body.insertBefore(b, out); } return hit; };</script>",
+      "fail": "must find exactly one",
+      "failAt": 1,
+      "steps": [
+        { "click": "role:button[name=Go]" },
+        { "expect": { "text": "clicks: 0" } }
+      ]
+    },
+    {
+      "name": "a button that moves between the read and the click is clicked where it is now",
+      "from": "e2e 432e9bff7: the locator resolves again before the action",
+      "html": "<button onclick=\"out.textContent = 'clicks: 1'\" style='margin-top:20px'>Go</button><div id=out>clicks: 0</div><script>let n = 0; const at = Document.prototype.elementFromPoint; Document.prototype.elementFromPoint = function (x, y) { const hit = at.call(this, x, y); if (++n === 1) { const s = document.createElement('div'); s.style.height = '300px'; document.body.insertBefore(s, document.body.firstChild); } return hit; };</script>",
+      "steps": [
+        { "click": "role:button[name=Go]" },
+        { "expect": { "text": "clicks: 1" } }
+      ]
+    },
+    {
+      "name": "a click whose handler hangs the page fails at the step's timeout",
+      "from": "e2e c83b86f49: an operation on a hung page fails at its own timeout",
+      "html": "<button onclick=\"const e = performance.now() + 4000; while (performance.now() < e) { } out.textContent = 'done'\">Busy</button><div id=out></div>",
+      "fail": "did not answer within 1500 ms",
+      "maxMs": 7000,
+      "steps": [
+        { "click": "role:button[name=Busy]" }
+      ]
+    },
+    {
+      "name": "a screenshot hides the text caret while it is taken and gives it back",
+      "from": "e2e 8ce2c6533: hide the screenshot caret with a stylesheet",
+      "html": "<input id=a value=hello><div id=seen></div><div id=now></div><script>const colors = new Set(); const read = () => { const c = getComputedStyle(a).caretColor; colors.add(c); seen.textContent = 'seen: ' + [...colors].join(' | '); now.textContent = 'now: ' + c; requestAnimationFrame(read); }; read();</script>",
+      "steps": [
+        { "click": "css:#a" },
+        { "screenshot": "caret" },
+        { "wait": 300 },
+        { "expect": { "text": "rgba(0, 0, 0, 0)" } },
+        { "expect": { "text": "now: rgb(0, 0, 0)" } }
+      ]
+    }
+  ]
+}

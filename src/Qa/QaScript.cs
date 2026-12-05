@@ -151,7 +151,45 @@ static class QaScript
               if (!e) return false;
               e.focus();
               if (e.select) e.select();
+              // An editor (contenteditable) has no select(): its text is selected in its own document, which may be an iframe's.
+              else if (e.isContentEditable) { const s = e.ownerDocument.getSelection(); if (s) s.selectAllChildren(e); }
               return true;
+            },
+            // Whether the located element still holds the keyboard (or a part of it does): an app's focus handler can send focus
+            // on, and text typed then would go to another field. Looks through shadow roots and into same-origin iframes.
+            focusHeld() {
+              const e = window.__omlqaLast;
+              if (!e || !e.isConnected) return false;
+              // In an iframe, the frame itself must hold the focus of its parent document, all the way up.
+              for (let w = e.ownerDocument.defaultView; w && w.frameElement; w = w.frameElement.ownerDocument.defaultView)
+                if (w.frameElement.ownerDocument.activeElement !== w.frameElement) return false;
+              let a = e.ownerDocument.activeElement;
+              const closed = e.ownerDocument.defaultView[Symbol.for('e2e.closedShadowRoots')];
+              for (let k = 0; a && k < 32; k++) {
+                if (a === e || e.contains(a)) return true;
+                const root = a.shadowRoot || (closed && closed.get(a));
+                const inner = root && root.activeElement;
+                if (inner && inner !== a) { a = inner; continue; }
+                break;
+              }
+              return !!(a && (a === e || e.contains(a)));
+            },
+            // The checked state of the located element: a checkbox's or radio's own, else aria-checked (true / false / mixed as null);
+            // null when it has none. gone: the element left the document; a native box then still says what it held.
+            stateOfLast() {
+              const e = window.__omlqaLast;
+              if (!e) return { state: null, gone: true, native: false };
+              const native = e.localName === 'input' && (e.type === 'checkbox' || e.type === 'radio');
+              const aria = e.getAttribute('aria-checked');
+              const state = native ? e.checked : aria === 'true' ? true : aria === 'false' ? false : null;
+              return { state, gone: !e.isConnected, native, radio: native && e.type === 'radio' };
+            },
+            // The element a file input is: null when the located element is none; else whether it takes several files.
+            fileInputOfLast() {
+              let e = window.__omlqaLast;
+              // A label of a file input stands for it (a styled "Choose file" label over a hidden input).
+              if (e && e.localName === 'label' && e.control && e.control.localName === 'input' && e.control.type === 'file') e = window.__omlqaLast = e.control;
+              return e && e.localName === 'input' && e.type === 'file' ? { multiple: e.multiple, disabled: e.disabled } : null;
             },
             valueOfLast() { const e = window.__omlqaLast; return e ? (e.isContentEditable ? e.innerText : e.value) : null; },
             textOfLast() { const e = window.__omlqaLast; return e ? (e.innerText ?? e.textContent ?? '') : null; },

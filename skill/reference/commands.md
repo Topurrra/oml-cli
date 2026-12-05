@@ -1175,6 +1175,8 @@ Targets are OutSystems names. A widget's Name is the last part of its DOM id (`b
 - As JSON, in any target: `{"role": "button", "name": "Save", "exact": true, "checked": true}`, `{"label": "Email"}`, `{"css": ".row", "hasText": "Ana", "nth": 1}`, `{"frame": "#pay", "role": "button"}`, `{"in": "css:.card", "testid": "x"}`; a text is a string or `{"regex": "...", "flags": "i"}`.
 - Strict: no match is retried until the step timeout; more than one match fails at once and lists every candidate and how many each step found. `press` takes `{"key": "Enter", "target": ...}`; `expect` `text` takes `{"target": ..., "equals"|"contains"|"matches": ...}`. A bare `css:<selector>` and `text:<label>` stay the old forms; inside a chain `css:` and `text:` use the new ones. Same-origin iframes only. Closed shadow roots are seen on pages oml opened itself.
 
+When a step looks for its target it reads the page at 20 ms, 50 ms, then every 100 ms from the start (the last read at the timeout, none after it); an action never starts after its timeout ran out, and the target is read once more just before the input (a locator that turned ambiguous, or an element that moved, in between is resolved again). A page that hangs (a script that never ends, an open dialog) fails the step at its timeout, and nothing is sent after a call timed out. A screenshot hides the text caret while it is taken. The new-form locators read only the elements a step can match.
+
 A browser script (JSONC):
 
 ```jsonc
@@ -1200,7 +1202,10 @@ A browser script (JSONC):
 | `fill` | Types into fields, checks the value, and types again once if the screen resets it. `"$env:NAME"` reads a variable, and `"$account:<role>.username"` / `"$account:<role>.password"` a test account, so secrets are not in the file or the report. |
 | `login` | `"<role>"`: logs in on the login page with that role's test account: the first text field, the password field, then Enter. |
 | `select` | Picks a dropdown option by its text. |
-| `press` | A key: Enter, Tab, Escape, arrows, Space, Backspace, Delete. DevTools only. |
+| `press` | A key: Enter, Tab, Escape, arrows, Space, Backspace, Delete, or one character such as `é`, `ქ` or `😊` (typed as itself). DevTools only. |
+| `check`, `uncheck` | `{ "check": <target> }`: a checkbox, radio button or switch (a native input, or an element with `aria-checked`) is clicked once if it is not in the wanted state, then its state is read until it shows, up to the timeout (an app may commit it late). A control gone by the first read counts as done; one that leaves later fails. A box drawn by its label (no box of its own) is clicked through the label. A radio button cannot be unchecked. DevTools only. |
+| `upload` | `{ "upload": { "target": <target>, "files": ["a.pdf", "b.png"] } }`: a file input (found even when hidden behind a styled button, or through its `<label>`) takes the files; any other target is clicked and the file chooser it opens takes them. Paths are relative to the folder oml runs in (use full paths with a browser session, which runs elsewhere) and must be files that exist (a missing file or a folder stops the run); oml reads none of them. `"files": []` clears the input. DevTools only. |
+| `drag` | `{ "drag": { "from": <target>, "to": <target> } }`: a `draggable` element gets the drag events a person's drag fires; any other drag (and one whose app cancels `dragstart`) is the pointer: press, three moves, release. The target is measured again after the press. DevTools only. |
 | `wait` | Milliseconds, or a text to wait for. |
 | `screenshot` | Saves the page as a PNG in the output folder. |
 | `handoff` | A person does a step, such as log in or an MFA code. See [Hand off to a person](#hand-off-to-a-person). |
@@ -1225,7 +1230,7 @@ Two engines. `--engine auto` (default) picks one:
 | Engine | How | Limits |
 |---|---|---|
 | `cdp` | DevTools: real input events, the DOM, the network and JavaScript errors. Headless unless `--headed`. | Needs remote debugging. A `RemoteDebuggingAllowed = 0` policy blocks it. |
-| `uia` | Windows UI Automation over a normal browser window. Chromium shows DOM ids as automation ids, so widget Names work. The window is placed left of all monitors unless `--headed`. | No `call`, JavaScript errors, `press` or `css:`. Ready means "the screen stopped changing", not "the network is idle". Each `open` opens a new window, which takes the keyboard focus for a moment. |
+| `uia` | Windows UI Automation over a normal browser window. Chromium shows DOM ids as automation ids, so widget Names work. Unless `--headed` the window opens on a desktop of its own that you never see (nothing on your screen, no focus taken); where Windows gives no such desktop, the run stops and says so. | No `call`, JavaScript errors, `press`, `check`, `upload`, `drag`, `css:` or the role, label and other new locator forms. Ready means "the screen stopped changing", not "the network is idle". Each `open` opens a new window (with `--headed`, it takes the keyboard focus for a moment). |
 
 `auto` reads the Edge or Chrome policy and uses `uia` when remote debugging is off. `oml doctor` shows which engine `oml browser` uses. oml reads the policy only; it never changes it.
 

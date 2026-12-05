@@ -172,6 +172,7 @@ sealed class CdpEngine : IQaEngine
     void OnEvent(string method, JsonElement p)
     {
         Network.OnEvent(method, p);
+        if (method == "Page.fileChooserOpened" && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
         if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding)
             recorded.Add(p.GetProperty("payload").GetString()!);
         lock (gate)
@@ -274,16 +275,164 @@ sealed class CdpEngine : IQaEngine
     // A real mouse click at the element's centre, after locate scrolled it into view and hit-tested it.
     public async Task Activate(JsonElement at)
     {
+        // x and y are in the page's viewport: a locate inside an iframe has already added the frame's offset.
         var (x, y) = (at.GetProperty("x").GetDouble(), at.GetProperty("y").GetDouble());
+        Input();
         await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseMoved", x, y });
-        await Cdp.Send("Input.dispatchMouseEvent", new { type = "mousePressed", x, y, button = "left", clickCount = 1 });
+        Input();
+        try { await Cdp.Send("Input.dispatchMouseEvent", new { type = "mousePressed", x, y, button = "left", clickCount = 1 }); }
+        catch (CdpException)
+        {
+            // A press is always released, even after a timeout fired: a button held down would stay down for the next step.
+            try { await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, 1_000); } catch (CdpException) { }
+            throw;
+        }
         await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 });
     }
 
-    // Focus and select the field's text, then type over it (an empty text deletes it), as a person would.
+    // The file input the last locate found takes the files (an empty list clears it). The chosen files are the paths given; the
+    // browser reads them when the page's form is sent, oml reads none of them.
+    public async Task SetFiles(IReadOnlyList<string> files)
+    {
+        var input = await Helper("fileInputOfLast");
+        if (input.ValueKind != JsonValueKind.Object) throw new QaFailure("The element is not a file input (<input type=file>).");
+        if (input.GetProperty("disabled").GetBoolean()) throw new QaFailure("The file input is disabled.");
+        if (files.Count > 1 && !input.GetProperty("multiple").GetBoolean()) throw new QaFailure($"The file input takes one file ({files.Count} given): it has no \"multiple\".");
+        Input();
+        if (files.Count == 0)
+        {
+            // The browser fires no change event for a list emptied through DevTools; a person clearing the input does fire one.
+            await Eval("(() => { const e = window.__omlqaLast; e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+            return;
+        }
+        var node = await Cdp.Send("Runtime.evaluate", new { expression = "window.__omlqaLast" });
+        var objectId = node.GetProperty("result").GetProperty("objectId").GetString();
+        try { await Cdp.Send("DOM.setFileInputFiles", new { files, objectId }); }
+        finally { try { await Cdp.Send("Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { } }
+    }
+
+    // A control that opens a file chooser: the click is intercepted (Page.fileChooserOpened names the input the chooser would
+    // fill) and the files go to that input, so no native dialog ever opens.
+    TaskCompletionSource<int>? chooser;
+    public async Task ChooseFiles(JsonElement at, IReadOnlyList<string> files, int waitMs)
+    {
+        var opened = chooser = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Cdp.Send("Page.setInterceptFileChooserDialog", new { enabled = true });
+        try
+        {
+            await Activate(at);
+            if (await Task.WhenAny(opened.Task, Task.Delay(Math.Max(1, waitMs))) != opened.Task)
+                throw new QaFailure($"The control opened no file chooser within {waitMs} ms of the click. Target the file input itself (css:input[type=file], label:, testid:) or the control that opens the chooser.");
+            Input();
+            await Cdp.Send("DOM.setFileInputFiles", new { files, backendNodeId = opened.Task.Result });
+        }
+        finally
+        {
+            chooser = null;
+            try { await Cdp.Send("Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { }
+        }
+    }
+
+    // A drag: the pointer moves to the element, an element that can be dragged (draggable) gets the drag events a person's drag
+    // fires, and any other drag is the pointer's: press, move through two points between, release. The target is measured again
+    // after the press (an app may rearrange on it: a list lifting the item) and the button is released whatever happens.
+    // An app that cancels dragstart follows the pointer itself, so the pointer drags then too.
+    public async Task Drag(JsonElement from, Func<Task<JsonElement>> target)
+    {
+        var (x0, y0) = (from.GetProperty("x").GetDouble(), from.GetProperty("y").GetDouble());
+        Input();
+        await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseMoved", x = x0, y = y0 });
+        var first = await target();
+        var (fx, fy) = (first.GetProperty("x").GetDouble(), first.GetProperty("y").GetDouble());
+        Input();
+        var html = (await Eval(HtmlDrag(x0, y0, fx, fy))).GetString();
+        if (html is "dropped" or "refused")
+        {
+            // Refused: the app took no drop (dragover was not cancelled). The drag was done; what the screen shows says the rest.
+            await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseMoved", x = fx, y = fy });
+            return;
+        }
+        Input();
+        await Cdp.Send("Input.dispatchMouseEvent", new { type = "mousePressed", x = x0, y = y0, button = "left", buttons = 1, clickCount = 1 });
+        var (x, y) = (x0, y0);
+        try
+        {
+            JsonElement to;
+            try { to = await target(); }
+            catch (QaFailure e) { throw new QaFailure($"The drop target is gone or ambiguous, and the source was already pressed (released again, nothing dropped): {e.Message}"); }
+            var (tx, ty) = (to.GetProperty("x").GetDouble(), to.GetProperty("y").GetDouble());
+            const int steps = 3;
+            for (var i = 1; i <= steps; i++)
+            {
+                Input();
+                (x, y) = (x0 + (tx - x0) * i / steps, y0 + (ty - y0) * i / steps);
+                await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseMoved", x, y, button = "left", buttons = 1 });
+            }
+        }
+        finally
+        {
+            await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", buttons = 0, clickCount = 1 });
+        }
+    }
+
+    // After e2e's page library (htmlDrag): none (nothing draggable at the start), cancelled (the app cancelled dragstart),
+    // dropped, refused (the element under the target took no drop).
+    static string HtmlDrag(double fromX, double fromY, double toX, double toY)
+    {
+        static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var (fx, fy, tx, ty) = (N(fromX), N(fromY), N(toX), N(toY));
+        return $$"""
+        (() => {
+          const CLOSED = Symbol.for('e2e.closedShadowRoots');
+          const deepAt = (x, y) => {
+            let at = document.elementFromPoint(x, y);
+            for (let k = 0; at && k < 32; k++) {
+              const s = at.shadowRoot || (window[CLOSED] && window[CLOSED].get(at)), inner = s && s.elementFromPoint(x, y);
+              if (!inner || inner === at) break;
+              at = inner;
+            }
+            return at;
+          };
+          let source = deepAt({{fx}}, {{fy}});
+          if (!source || source.localName === 'iframe') return 'none';
+          while (source && source.draggable !== true) { const root = source.getRootNode(); source = source.parentElement || (root instanceof ShadowRoot ? root.host : null); }
+          if (!source) return 'none';
+          const data = new DataTransfer();
+          const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, composed: true, cancelable: type !== 'dragleave' && type !== 'dragend', clientX: x, clientY: y, screenX: x, screenY: y, dataTransfer: data }));
+          if (!fire(source, 'dragstart', {{fx}}, {{fy}})) return 'cancelled';
+          fire(source, 'drag', {{tx}}, {{ty}});
+          const target = deepAt({{tx}}, {{ty}});
+          let result = 'refused';
+          if (target) {
+            fire(target, 'dragenter', {{tx}}, {{ty}});
+            if (!fire(target, 'dragover', {{tx}}, {{ty}})) { fire(target, 'drop', {{tx}}, {{ty}}); result = 'dropped'; } else fire(target, 'dragleave', {{tx}}, {{ty}});
+          }
+          fire(source, 'dragend', {{tx}}, {{ty}});
+          return result;
+        })()
+        """;
+    }
+
+    public int OperationLimitMs { set => Cdp.Limit = value; }
+    public void BeginStep() => Cdp.TimedOut = false;
+
+    // After a call timed out in this step nothing more reaches the page: the step has failed, and what it would still send
+    // (the rest of a click, the text of a fill) must not act on an app the step no longer waits for.
+    void Input()
+    {
+        if (Cdp.TimedOut) throw new QaFailure("Nothing was sent to the page: an earlier call of this step got no answer in time.");
+    }
+
+    // Focus and select the field's text, then type over it (an empty text deletes it), as a person would. Text goes only to
+    // the field that still holds the keyboard (an app's focus handler can send it on), by insertion, so any character works:
+    // é, ქართული, an emoji.
     public async Task Type(string text)
     {
+        Input();
         await Helper("focusLast");
+        if (!(await Helper("focusHeld")).GetBoolean())
+            throw new QaFailure("The field does not hold the keyboard after it was focused (a script moved the focus on); nothing was typed.");
+        Input();
         if (text.Length == 0) await Press("Backspace");
         else await Cdp.Send("Input.insertText", new { text });
     }
@@ -327,7 +476,17 @@ sealed class CdpEngine : IQaEngine
 
     public async Task Press(string key)
     {
-        if (!Keys.TryGetValue(key, out var k)) throw new QaUsage($"press: unknown key {key}. Known: {string.Join(", ", Keys.Keys)}.");
+        if (!Keys.TryGetValue(key, out var k))
+        {
+            // One printable character that is no named key (é, ქ, 😊, a): typed as itself, as a key press of no physical key. Chromium
+            // takes the character in a key event's text, and the page sees keydown, the text, input and keyup.
+            if (key.EnumerateRunes().Count() != 1 || char.IsControl(key, 0)) throw new QaUsage($"press: unknown key {key}. Known: {string.Join(", ", Keys.Keys)}, or one character such as é.");
+            Input();
+            await Cdp.Send("Input.dispatchKeyEvent", new { type = "keyDown", key, text = key, unmodifiedText = key });
+            await Cdp.Send("Input.dispatchKeyEvent", new { type = "keyUp", key });
+            return;
+        }
+        Input();
         var name = key.Equals("Space", StringComparison.OrdinalIgnoreCase) ? " " : k.Code;
         var text = k.Vk == 13 ? "\r" : k.Vk == 32 ? " " : null;
         await Cdp.Send("Input.dispatchKeyEvent", new { type = text is null ? "rawKeyDown" : "keyDown", key = name, code = k.Code, windowsVirtualKeyCode = k.Vk, text });
@@ -343,9 +502,54 @@ sealed class CdpEngine : IQaEngine
         object request = area is { } a
             ? new { format = "png", captureBeyondViewport = true, clip = new { x = a.X, y = a.Y, width = a.Width, height = a.Height, scale = 1 } }
             : new { format = "png" };
-        var r = await Cdp.Send("Page.captureScreenshot", request, 20_000);
-        return await QaShot.Write(file, Convert.FromBase64String(r.GetProperty("data").GetString()!), limit);
+        // The caret blinks: a screenshot would catch it on or off. Hidden by a stylesheet for the capture only (no attribute of
+        // any element changes, so a framework that is hydrating reads nothing odd), then taken away again.
+        var hidden = false;
+        try { hidden = (await Eval(HideCaret, 3_000)).ValueKind == JsonValueKind.True; }
+        catch (Exception e) when (e is CdpException or QaFailure) { }
+        try
+        {
+            var r = await Cdp.Send("Page.captureScreenshot", request, 20_000);
+            return await QaShot.Write(file, Convert.FromBase64String(r.GetProperty("data").GetString()!), limit);
+        }
+        finally
+        {
+            if (hidden) try { await Eval(ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
+        }
     }
+
+    // An adopted stylesheet in the document, every same-origin iframe and every shadow root (open or closed, through the record
+    // QaE2e.ClosedShadowHook keeps); the second script takes it out again.
+    const string HideCaret = """
+        (() => {
+          const CLOSED = Symbol.for('e2e.closedShadowRoots');
+          const given = [];
+          const adopt = root => {
+            try { const sheet = new ((root.ownerDocument || root).defaultView || window).CSSStyleSheet(); sheet.replaceSync('*, *::before, *::after { caret-color: transparent !important; }'); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; given.push([root, sheet]); } catch (e) { }
+          };
+          const walk = (doc, view) => {
+            adopt(doc);
+            const visit = scope => {
+              for (const e of scope.querySelectorAll('*')) {
+                const s = e.shadowRoot || (view[CLOSED] && view[CLOSED].get(e));
+                if (s) { adopt(s); visit(s); }
+                if (e.localName === 'iframe') { try { if (e.contentDocument) walk(e.contentDocument, e.contentWindow); } catch (x) { } }
+              }
+            };
+            visit(doc);
+          };
+          walk(document, window);
+          window.__omlqaCaret = given;
+          return true;
+        })()
+        """;
+    const string ShowCaret = """
+        (() => {
+          for (const [root, sheet] of window.__omlqaCaret || []) { try { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s !== sheet); } catch (e) { } }
+          window.__omlqaCaret = undefined;
+          return true;
+        })()
+        """;
 
     public async Task<string> Url() => (await Eval("location.href")).GetString() ?? "";
 

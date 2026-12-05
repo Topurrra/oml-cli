@@ -12,7 +12,7 @@ namespace OmlCli.Qa;
 // person who logs in (see QaHandoff).
 sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string shotDir, bool capture = false, QaShot.Limit shots = default, QaHandoff? person = null)
 {
-    static readonly string[] Actions = ["open", "click", "fill", "select", "press", "wait", "screenshot", "handoff", "raw", "login", "expect"];
+    static readonly string[] Actions = ["open", "click", "fill", "select", "press", "wait", "screenshot", "handoff", "raw", "login", "check", "uncheck", "upload", "drag", "expect"];
     const int HandoffMs = 300_000;   // a handoff waits 5 minutes unless the step gives "timeout"
     // Words that make a click destructive. Such a click needs "allowDestructive": true in its step.
     // No word boundaries: widget names run words together (DeleteButton, BtnRemoveUser).
@@ -30,6 +30,10 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
         var seq = browser.Network.Seq;
         var (exceptions, console) = browser.ErrorCounts();
         var notes = new JsonArray();
+        // One call to the browser may take as long as the step's timeout (a page that hangs fails the step then), except where
+        // a call is long on purpose: opening, a screenshot, a handoff.
+        browser.BeginStep();
+        browser.OperationLimitMs = stepLimit = action is "open" or "screenshot" or "handoff" or "raw" or "login" ? 0 : timeoutMs;
         try
         {
             var value = step.GetProperty(action);
@@ -41,13 +45,16 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
                 case "login": await Login(value, notes); break;
                 case "select": await Select(value); break;
                 case "press": await Press(value); break;
+                case "check": case "uncheck": await Check(value, action == "check"); break;
+                case "upload": await Upload(value); break;
+                case "drag": await Drag(value); break;
                 case "wait": await Wait(value); break;
                 case "screenshot": await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-{Safe(value.GetString() ?? "shot")}.png"), shots, result); break;
                 case "handoff": result["handoff"] = await Handoff(value, step); break;
                 case "raw": result["raw"] = await Raw(value, step); break;
             }
             // Opening also covers the browser's cold start and the app's first load: at least 30 seconds.
-            if (action is "open" or "click" or "fill" or "select" or "press" or "handoff" or "login") result["readyMs"] = await browser.WaitReady(action == "open" ? Math.Max(timeoutMs, 30_000) : timeoutMs);
+            if (action is "open" or "click" or "fill" or "select" or "press" or "handoff" or "login" or "check" or "uncheck" or "upload" or "drag") result["readyMs"] = await browser.WaitReady(action == "open" ? Math.Max(timeoutMs, 30_000) : timeoutMs);
             // A time limit from a saved run: slower than it means the app got slower, not that the test should wait longer.
             if (step.TryGetProperty("maxMs", out var max) && max.TryGetInt64(out var limit) && clock.ElapsedMilliseconds > limit)
                 throw new QaFailure($"{action} took {clock.ElapsedMilliseconds} ms; the limit is {limit} ms (maxMs). The app is slower than when the file was saved.");
@@ -66,11 +73,16 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
         catch (Exception e) when (e is not QaUsage)
         {
             result["ok"] = false;
-            result["error"] = e is QaFailure ? e.Message : $"{e.GetType().Name}: {e.Message}";
+            result["error"] = e is QaFailure ? e.Message
+                : e is CdpTimeout hung ? $"{action}: the page did not answer within {hung.WaitedMs} ms: a script that never ends, or a dialog (alert, confirm) waiting for an answer, holds it. {hung.Message}"
+                : $"{e.GetType().Name}: {e.Message}";
+            // What a failure looks like is read with short calls: a page that hung would otherwise hold the report for as long again.
+            browser.OperationLimitMs = stepLimit = 5_000;
             try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-failed.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { }
             try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { }
             if (action != "handoff" && await LoginHint(browser) is { } login) result["hint"] = login;
         }
+        browser.OperationLimitMs = stepLimit = 0;
         if (notes.Count > 0) result["notes"] = notes;
         result["ms"] = clock.ElapsedMilliseconds;
         return result;
@@ -188,6 +200,81 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
         await browser.Press(value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new QaUsage("press: give a key such as \"Enter\", or {\"key\": \"Enter\", \"target\": <target>}."));
     }
 
+    // {"check": <target>} / {"uncheck": <target>}: a checkbox, radio button or switch (a native input, or a control with
+    // aria-checked) is clicked once if it is not in the wanted state, and then its state is read until it shows, up to the timeout:
+    // an app that commits the state after a request or a timer shows it late. A control that left the page by the first read
+    // took the click (an app that swaps a picked radio for its summary, or navigates on change) and counts as done; one that
+    // leaves later, or a native box that left in the old state, fails. A box drawn by its label (an input with no box of its
+    // own) is clicked through the label.
+    async Task Check(JsonElement value, bool want)
+    {
+        var verb = want ? "check" : "uncheck";
+        if (browser.Mode != "cdp") throw new QaUsage($"{verb}: needs the DevTools engine (the checked state is read from the page); this run uses UI Automation. Use click.");
+        var (target, nth) = Target(value);
+        var at = await Locate(target, nth, field: false, actionable: true);
+        var state = await browser.Helper("stateOfLast");
+        if (state.GetProperty("state").ValueKind == JsonValueKind.Null) throw new QaFailure($"{verb} {target}: it is not a checkbox, radio button or switch (an input of those types, or an element with aria-checked).");
+        if (state.GetProperty("state").GetBoolean() == want) return;
+        if (!want && state.GetProperty("radio").GetBoolean()) throw new QaFailure($"uncheck {target}: a radio button cannot be cleared; check another radio button of its group.");
+        await browser.Activate(at);
+        var read = false;
+        await Until(async () =>
+        {
+            var now = await browser.Helper("stateOfLast");
+            if (now.GetProperty("gone").GetBoolean())
+            {
+                if (read) return $"{verb} {target}: the control left the page after the click, before it showed the new state";
+                // Gone at the first read: the click did its work. A native box says what it held when it left.
+                if (now.GetProperty("native").GetBoolean() && now.GetProperty("state").ValueKind != JsonValueKind.Null && now.GetProperty("state").GetBoolean() != want)
+                    throw new QaFailure($"{verb} {target}: the click left the control {(want ? "unchecked" : "checked")} and it left the page.");
+                return null;
+            }
+            read = true;
+            return now.GetProperty("state").ValueKind != JsonValueKind.Null && now.GetProperty("state").GetBoolean() == want ? null : $"{verb} {target}: clicked, but its checked state did not become {want.ToString().ToLowerInvariant()}";
+        });
+    }
+
+    // {"upload": {"target": <a target>, "files": ["a.pdf", ...]}}: a file input (found even when it is hidden behind a styled
+    // button) takes the files; any other target is clicked, and the file chooser it opens takes them. Paths are relative to the
+    // folder oml runs in. They must be files that exist; oml reads none of them, the browser reads them when the page sends them.
+    // "files": [] clears the input.
+    async Task Upload(JsonElement value)
+    {
+        if (browser.Mode != "cdp") throw new QaUsage("upload: needs the DevTools engine (a file chooser); this run uses UI Automation. Run with --engine cdp.");
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("target", out _) || !value.TryGetProperty("files", out var list))
+            throw new QaUsage("upload: give {\"target\": <a target>, \"files\": [\"path\", ...]}.");
+        var files = (list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(f => f.GetString()) : [list.GetString()])
+            .Select(f => FileAt(f ?? throw new QaUsage("upload: \"files\" is a list of paths."))).ToList();
+        var (target, nth) = Target(value);
+        await Locate(target, nth, field: false, actionable: false);
+        if ((await browser.Helper("fileInputOfLast")).ValueKind == JsonValueKind.Object) { await browser.SetFiles(files); return; }
+        if (files.Count == 0) throw new QaFailure($"upload {target}: it is not a file input, and there is no chooser to clear.");
+        var at = await Locate(target, nth, field: false, actionable: true);
+        await browser.ChooseFiles(at, files, timeoutMs);
+    }
+
+    // The full path of a file that exists (not a folder). A usage error when it does not: the script is wrong, not the page.
+    static string FileAt(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (Directory.Exists(full)) throw new QaUsage($"upload: {full} is a folder; give the files themselves.");
+        if (!File.Exists(full)) throw new QaUsage($"upload: no file at {full}.");
+        return full;
+    }
+
+    // {"drag": {"from": <target>, "to": <target>}}: press on the first, move through two points between, release on the second.
+    // The second is measured again after the press, since an app may rearrange on it.
+    async Task Drag(JsonElement value)
+    {
+        if (browser.Mode != "cdp") throw new QaUsage("drag: needs the DevTools engine (a pointer); this run uses UI Automation. Run with --engine cdp.");
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("from", out var from) || !value.TryGetProperty("to", out var to))
+            throw new QaUsage("drag: give {\"from\": <target>, \"to\": <target>}.");
+        var (source, sourceNth) = Target(from);
+        var (drop, dropNth) = Target(to);
+        var at = await Locate(source, sourceNth, field: false, actionable: true);
+        await browser.Drag(at, () => Locate(drop, dropNth, field: false, actionable: true, enabled: false));
+    }
+
     async Task Wait(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Number) { await Task.Delay(Math.Clamp(value.GetInt32(), 0, 60_000)); return; }
@@ -285,10 +372,32 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
     }
 
     // Finds the target, waiting for it to appear and (for an action) to be visible, enabled and not covered.
-    async Task<JsonElement> Locate(string target, int? nth, bool field, bool actionable)
+    // For an action the answer is read twice, the second time just before the input: a screen that moves or gains a duplicate
+    // between the two (a transition showing the old page and the new together) is found out then, and the target is resolved
+    // again, where one read would click at a place that is not there any more. Two matches still fail, a duplicate that went
+    // away lets the action run. An action never starts after its timeout ran out. enabled: false for a target that only
+    // receives (a drop target).
+    async Task<JsonElement> Locate(string target, int? nth, bool field, bool actionable, bool enabled = true)
     {
         JsonElement at = default;
-        await Until(async () =>
+        for (var attempt = 0; ; attempt++)
+        {
+            var took = await Until(async () => { var read = await Resolve(target, nth, field, actionable, enabled); at = read.At; return read.Problem; });
+            if (!actionable) return at;
+            if (took > timeoutMs) throw new QaFailure($"{target}: found {took} ms after it was first looked for, past the timeout of {timeoutMs} ms, so nothing was sent. Raise \"timeout\", or find out why the screen is slow.");
+            // UI Automation reads are slow and act through patterns, not at a point: no second read there.
+            if (browser.Mode != "cdp") return at;
+            var (again, problem) = await Resolve(target, nth, field, actionable, enabled);
+            if (problem is null) return again;
+            if (attempt >= 2) throw new QaFailure(problem + " (the element changed between the read and the input)");
+        }
+    }
+
+    // One read of the target: the page's answer and what is wrong with it (null: nothing). Ambiguity and a broken locator throw.
+    async Task<(JsonElement At, string? Problem)> Resolve(string target, int? nth, bool field, bool actionable, bool enabled)
+    {
+        JsonElement at = default;
+        var problem = await ((Func<Task<string?>>)(async () =>
         {
             at = await browser.Helper("locate", target, nth, field);
             // A locator of the new kind (role:, label:, ... or a JSON object): the page said what it found per step. More than
@@ -306,25 +415,48 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
             if (at.GetProperty("found").GetInt32() == 0) return $"no widget named {target} and no {(field ? "field labelled" : "button or link with the text")} {Quote(target)} on the screen";
             if (!actionable) return null;
             if (!at.GetProperty("visible").GetBoolean()) return $"{target} is not visible";
-            if (at.GetProperty("disabled").GetBoolean()) return $"{target} is disabled";
+            if (enabled && at.GetProperty("disabled").GetBoolean()) return $"{target} is disabled";
             if (at.TryGetProperty("covered", out var c)) return $"{target} is covered by {c}";
             return null;
-        });
-        return at;
+        }))();
+        return (at, problem);
     }
 
-    // Retries the check until it returns null (holds) or the timeout passes; then fails with its last answer.
-    async Task Until(Func<Task<string?>> check)
+    // The pause before a wait's next read, `elapsed` ms after the wait began: until the next time on its timeline (20 ms, 50 ms,
+    // then every 100 ms from the start) that is at least 10 ms away, never longer than 100 ms. Most waits end within a frame or
+    // two of the first miss (a render, a request settling); a late state is seen no later than with a read every 100 ms.
+    internal static int PollDelay(long elapsed)
+    {
+        var earliest = elapsed + 10;
+        var next = earliest <= 20 ? 20 : earliest <= 50 ? 50 : (long)Math.Ceiling(earliest / 100.0) * 100;
+        return (int)Math.Min(next - elapsed, 100);
+    }
+
+    // Retries the check until it returns null (holds) or the timeout passes; then fails with its last answer. Returns when it held,
+    // in ms from the start. No sleep runs past the deadline, so the last read starts at it. Each read may take what is left of the
+    // time plus the longest read so far, so a page that hangs fails the wait at its own timeout, not at the browser call's.
+    async Task<long> Until(Func<Task<string?>> check)
     {
         var clock = Stopwatch.StartNew();
-        while (true)
+        long slowest = 0;
+        try
         {
-            var problem = await check();
-            if (problem is null) return;
-            if (clock.ElapsedMilliseconds > timeoutMs) throw new QaFailure(problem + $" (after {timeoutMs} ms)");
-            await Task.Delay(100);
+            while (true)
+            {
+                var began = clock.ElapsedMilliseconds;
+                browser.OperationLimitMs = (int)Math.Max(1_000, timeoutMs - began + slowest);
+                var problem = await check();
+                var now = clock.ElapsedMilliseconds;
+                if (problem is null) return now;
+                slowest = Math.Max(slowest, now - began);
+                if (now >= timeoutMs) throw new QaFailure(problem + $" (after {timeoutMs} ms)");
+                await Task.Delay((int)Math.Min(PollDelay(now), timeoutMs - now));
+            }
         }
+        finally { browser.OperationLimitMs = stepLimit; }
     }
+
+    int stepLimit;
 
     async Task Expect(JsonElement expect, int seq)
     {

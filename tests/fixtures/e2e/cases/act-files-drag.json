@@ -1,0 +1,88 @@
+{
+  "about": "upload (a file input, even a hidden one; a button or label that opens the file chooser) and drag (HTML drag events for a draggable element, the pointer for any other, the target measured again after the press, the pointer when the app cancels dragstart). Files are in tests/fixtures/e2e/files ({fixtures} in a step is that folder's parent). From e2e 85e92f91f (upload buttons that open file choosers), bidi actions.ts (setInputFiles, drag) and cb99963f5.",
+  "cases": [
+    {
+      "name": "upload sets the files of a hidden file input",
+      "from": "e2e bidi setInputFiles",
+      "html": "<input type=file id=f style='display:none' onchange=\"out.textContent = [...this.files].map(f => f.name).join(',')\"><div id=out></div>",
+      "steps": [
+        { "upload": { "target": "css:#f", "files": ["{fixtures}/files/hello.txt"] } },
+        { "expect": { "text": { "target": "css:#out", "equals": "hello.txt" } } }
+      ]
+    },
+    {
+      "name": "upload takes several files into an input with multiple, and clears it with an empty list",
+      "from": "e2e bidi setInputFiles (several, none)",
+      "html": "<input type=file id=f multiple onchange=\"out.textContent = this.files.length + ' files'\"><div id=out></div>",
+      "steps": [
+        { "upload": { "target": "css:#f", "files": ["{fixtures}/files/hello.txt", "{fixtures}/files/second.txt"] } },
+        { "expect": { "text": { "target": "css:#out", "equals": "2 files" } } },
+        { "upload": { "target": "css:#f", "files": [] } },
+        { "expect": { "text": { "target": "css:#out", "equals": "0 files" } } }
+      ]
+    },
+    {
+      "name": "upload refuses two files for an input without multiple",
+      "from": "e2e bidi setInputFiles: takesFiles",
+      "html": "<input type=file id=f>",
+      "fail": "takes one file",
+      "steps": [
+        { "upload": { "target": "css:#f", "files": ["{fixtures}/files/hello.txt", "{fixtures}/files/second.txt"] } }
+      ]
+    },
+    {
+      "name": "upload through a button that opens the file chooser",
+      "from": "e2e 85e92f91f: support upload buttons that open file choosers",
+      "html": "<button onclick=\"f.click()\">Pick a file</button><input type=file id=f hidden onchange=\"out.textContent = [...this.files].map(f => f.name).join(',')\"><div id=out></div>",
+      "steps": [
+        { "upload": { "target": "role:button[name=\"Pick a file\"]", "files": ["{fixtures}/files/second.txt"] } },
+        { "expect": { "text": { "target": "css:#out", "equals": "second.txt" } } }
+      ]
+    },
+    {
+      "name": "upload through the label of a hidden file input",
+      "from": "oml: a label stands for its file input",
+      "html": "<label for=f>Choose a file</label><input type=file id=f hidden onchange=\"out.textContent = [...this.files].map(f => f.name).join(',')\"><div id=out></div>",
+      "steps": [
+        { "upload": { "target": "css:label", "files": ["{fixtures}/files/hello.txt"] } },
+        { "expect": { "text": { "target": "css:#out", "equals": "hello.txt" } } }
+      ]
+    },
+    {
+      "name": "upload through a control that opens no chooser fails",
+      "from": "e2e bidi chooseFiles: ACTION_FAILED when no chooser opens",
+      "html": "<button>Nothing happens</button>",
+      "fail": "opened no file chooser",
+      "steps": [
+        { "upload": { "target": "role:button[name=\"Nothing happens\"]", "files": ["{fixtures}/files/hello.txt"] } }
+      ]
+    },
+    {
+      "name": "drag: a draggable element gets the drag events and the drop lands",
+      "from": "e2e bidi dragTo (html drag)",
+      "html": "<div id=card draggable=true style='width:80px;height:40px;background:#cde' ondragstart=\"event.dataTransfer.setData('text', 'card')\">Card</div><div id=zone ondragover='event.preventDefault()' ondrop=\"out.textContent = 'dropped ' + event.dataTransfer.getData('text')\" style='margin-top:60px;width:200px;height:80px;border:1px solid'>Zone</div><div id=out></div>",
+      "steps": [
+        { "drag": { "from": "css:#card", "to": "css:#zone" } },
+        { "expect": { "text": { "target": "css:#out", "equals": "dropped card" } } }
+      ]
+    },
+    {
+      "name": "drag: the pointer presses, moves at least twice, and the target is measured again after the press",
+      "from": "e2e bidi drag: measured again after the press, two moves between",
+      "html": "<div id=item style='width:80px;height:40px;background:#cde'>Item</div><div id=zone style='margin-top:60px;width:200px;height:80px;border:1px solid'>Zone</div><div id=out>waiting</div><script>let down = false, moves = 0; item.addEventListener('pointerdown', () => { down = true; zone.style.marginTop = '200px'; }); document.addEventListener('pointermove', () => { if (down) moves++; }); document.addEventListener('pointerup', e => { if (!down) return; down = false; const hit = document.elementFromPoint(e.clientX, e.clientY); out.textContent = hit === zone ? (moves >= 3 ? 'pointer drop ok' : 'few moves ' + moves) : 'missed: ' + (hit && (hit.id || hit.tagName)); });</script>",
+      "steps": [
+        { "drag": { "from": "css:#item", "to": "css:#zone" } },
+        { "expect": { "text": { "target": "css:#out", "equals": "pointer drop ok" } } }
+      ]
+    },
+    {
+      "name": "drag: an app that cancels dragstart is dragged with the pointer",
+      "from": "e2e cb99963f5: drag with the pointer when the app cancels dragstart",
+      "html": "<div id=item draggable=true ondragstart='event.preventDefault()' style='width:80px;height:40px;background:#cde'>Item</div><div id=zone style='margin-top:60px;width:200px;height:80px;border:1px solid'>Zone</div><div id=out>waiting</div><script>let down = false, moves = 0; item.addEventListener('pointerdown', () => { down = true; zone.style.marginTop = '200px'; }); document.addEventListener('pointermove', () => { if (down) moves++; }); document.addEventListener('pointerup', e => { if (!down) return; down = false; const hit = document.elementFromPoint(e.clientX, e.clientY); out.textContent = hit === zone ? (moves >= 3 ? 'pointer drop ok' : 'few moves ' + moves) : 'missed: ' + (hit && (hit.id || hit.tagName)); });</script>",
+      "steps": [
+        { "drag": { "from": "css:#item", "to": "css:#zone" } },
+        { "expect": { "text": { "target": "css:#out", "equals": "pointer drop ok" } } }
+      ]
+    }
+  ]
+}

@@ -45,11 +45,21 @@ sealed class Cdp : IDisposable
         await sendLock.WaitAsync();
         try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, stop.Token); }
         finally { sendLock.Release(); }
-        var done = await Task.WhenAny(reply.Task, Task.Delay(timeoutMs));
+        var wait = Limit > 0 ? Math.Min(timeoutMs, Limit) : timeoutMs;
+        var done = await Task.WhenAny(reply.Task, Task.Delay(wait));
         pending.TryRemove(id, out _);
-        if (done != reply.Task) throw new CdpException($"{method}: no answer from the browser in {timeoutMs} ms.");
+        if (done != reply.Task)
+        {
+            TimedOut = true;
+            throw new CdpTimeout($"{method}: no answer from the browser in {wait} ms.", wait);
+        }
         return await reply.Task;
     }
+
+    // How long one Send may wait at most, in ms (0: its own limit): the runner keeps it to what is left of a step's timeout.
+    public volatile int Limit;
+    // Set when a Send got no answer in time; the engine sends no more input until the next step (BeginStep).
+    public volatile bool TimedOut;
 
     async Task ReadLoop()
     {
@@ -103,4 +113,10 @@ sealed class Cdp : IDisposable
     }
 }
 
-sealed class CdpException(string message) : Exception(message);
+class CdpException(string message) : Exception(message);
+
+// The browser did not answer a call in time: the page hangs (a script that never ends, a dialog that waits for a click).
+sealed class CdpTimeout(string message, int waitedMs) : CdpException(message)
+{
+    public int WaitedMs { get; } = waitedMs;
+}
