@@ -1,0 +1,165 @@
+{
+  "about": "The expect matchers that read one element's states (from e2e's locator matchers toBeEnabled, toBeDisabled, toBeEditable, toBeChecked, toBeSelected, toBeExpanded, toBeFocused, toBeAttached, toBeInViewport, toBeEmpty), each polled to the step timeout, with \"not\". A check that cannot judge the element keeps waiting.",
+  "cases": [
+    {
+      "name": "enabled and disabled, and their negations",
+      "from": "e2e toBeEnabled / toBeDisabled",
+      "html": "<button>On</button><button disabled>Off</button><button aria-disabled=true>Aria</button>",
+      "steps": [
+        { "expect": { "enabled": "role:button[name=On]", "disabled": "role:button[name=Off]" } },
+        { "expect": { "not": { "enabled": "role:button[name=Off]", "disabled": "role:button[name=On]" } } },
+        { "expect": { "enabled": { "target": "role:button[name=On]" }, "disabled": ["role:button[name=Off]", "role:button[name=Aria]"] } }
+      ]
+    },
+    {
+      "name": "enabled waits for a button that enables itself late; not enabled waits for one that disables itself late",
+      "from": "e2e pollReads: the condition is read until it holds (or, negated, until it does not)",
+      "html": "<button id=late disabled>Late</button><button id=soon>Soon</button><script>setTimeout(() => late.disabled = false, 400); setTimeout(() => soon.disabled = true, 400)</script>",
+      "steps": [
+        { "expect": { "enabled": "role:button[name=Late]", "not": { "enabled": "role:button[name=Soon]" } } }
+      ]
+    },
+    {
+      "name": "enabled fails on a disabled button, saying what it saw",
+      "from": "e2e toBeEnabled failure message",
+      "html": "<button disabled>Off</button>",
+      "steps": [ { "expect": { "enabled": "role:button[name=Off]" } } ],
+      "fail": "role:button\\[name=Off\\]: expected enabled, observed states: disabled"
+    },
+    {
+      "name": "not disabled fails on a disabled button",
+      "from": "e2e negated matcher",
+      "html": "<button disabled>Off</button>",
+      "steps": [ { "expect": { "not": { "disabled": "role:button[name=Off]" } } } ],
+      "fail": "expected not disabled, observed states: disabled"
+    },
+    {
+      "name": "two buttons with one name: the check fails at once (strict), it does not wait",
+      "from": "e2e strictness",
+      "html": "<button>Save</button><button>Save</button>",
+      "steps": [ { "expect": { "enabled": "role:button[name=Save]" } } ],
+      "fail": "2 elements match",
+      "maxMs": 900
+    },
+    {
+      "name": "editable: a text field is, read-only and disabled ones are not, a heading cannot be judged",
+      "from": "e2e toBeEditable",
+      "html": "<input aria-label=Open><input aria-label=Ro readonly><input aria-label=Dis disabled>",
+      "steps": [
+        { "expect": { "editable": "role:textbox[name=Open]", "not": { "editable": ["role:textbox[name=Ro]", "role:textbox[name=Dis]"] } } }
+      ]
+    },
+    {
+      "name": "editable on a heading keeps waiting and fails saying it has no read-only state, even negated",
+      "from": "e2e evaluableNode: a node that cannot answer is not a pass",
+      "html": "<h1>Title</h1>",
+      "steps": [ { "expect": { "not": { "editable": "role:heading" } } } ],
+      "fail": "has no read-only state"
+    },
+    {
+      "name": "checked: native, aria, mixed, and unchecked",
+      "from": "e2e toBeChecked, with mixed",
+      "html": "<input type=checkbox id=a checked aria-label=A><input type=checkbox id=b aria-label=B><input type=checkbox id=c aria-label=C><div role=checkbox aria-checked=mixed aria-label=D tabindex=0>D</div><div role=checkbox aria-checked=true aria-label=E tabindex=0>E</div><script>c.indeterminate = true</script>",
+      "steps": [
+        { "expect": { "checked": "role:checkbox[name=A]" } },
+        { "expect": { "checked": { "target": "role:checkbox[name=A]" } } },
+        { "expect": { "checked": { "target": "role:checkbox[name=B]", "is": false } } },
+        { "expect": { "checked": { "target": "role:checkbox[name=C]", "is": "mixed" } } },
+        { "expect": { "checked": { "target": "role:checkbox[name=D]", "is": "mixed" } } },
+        { "expect": { "checked": { "target": "role:checkbox[name=E]", "is": true } } },
+        { "expect": { "not": { "checked": "role:checkbox[name=B]" } } },
+        { "expect": { "not": { "checked": { "target": "role:checkbox[name=C]" } } } },
+        { "expect": { "not": { "checked": { "target": "role:checkbox[name=C]", "is": false } } } }
+      ]
+    },
+    {
+      "name": "checked follows a state that changes after the check starts",
+      "from": "e2e pollReads",
+      "html": "<input type=checkbox id=a aria-label=A><script>setTimeout(() => a.checked = true, 400)</script>",
+      "steps": [ { "expect": { "checked": "role:checkbox[name=A]" } } ]
+    },
+    {
+      "name": "checked fails on an unchecked box and says so",
+      "from": "e2e toBeChecked failure message",
+      "html": "<input type=checkbox aria-label=A>",
+      "steps": [ { "expect": { "checked": "role:checkbox[name=A]" } } ],
+      "fail": "expected checked, observed unchecked"
+    },
+    {
+      "name": "selected, expanded and focused",
+      "from": "e2e toBeSelected / toBeExpanded / toBeFocused",
+      "html": "<div role=tablist><div role=tab aria-selected=true tabindex=0>One</div><div role=tab aria-selected=false tabindex=0>Two</div></div><button aria-expanded=true>Menu</button><button aria-expanded=false>Other</button><input aria-label=Name id=n><script>n.focus()</script>",
+      "steps": [
+        { "expect": { "selected": "role:tab[name=One]", "expanded": "role:button[name=Menu]", "focused": "role:textbox[name=Name]" } },
+        { "expect": { "not": { "selected": "role:tab[name=Two]", "expanded": "role:button[name=Other]", "focused": "role:button[name=Menu]" } } }
+      ]
+    },
+    {
+      "name": "attached and detached: a node that leaves is waited for, a node that was never there is detached",
+      "from": "e2e toBeAttached",
+      "html": "<p id=gone>Gone soon</p><p>Stays</p><script>setTimeout(() => gone.remove(), 400)</script>",
+      "steps": [
+        { "expect": { "attached": "shown:Stays", "detached": "shown:Never there" } },
+        { "expect": { "detached": "shown:Gone soon", "not": { "attached": "shown:Gone soon", "detached": "shown:Stays" } } }
+      ]
+    },
+    {
+      "name": "attached fails when there is no element",
+      "from": "e2e toBeAttached failure message",
+      "html": "<p>Here</p>",
+      "steps": [ { "expect": { "attached": "shown:Nowhere" } } ],
+      "fail": "expected attached, observed no element"
+    },
+    {
+      "name": "inViewport reads the box without scrolling the page; ratio is the share of the box inside",
+      "from": "e2e toBeInViewport",
+      "html": "<h1>Top</h1><div style='height:3000px'></div><p id=far>Far away</p><div style='position:fixed;top:-25px;left:0;width:100px;height:50px;background:#ccc' id=half>Half</div>",
+      "steps": [
+        { "expect": { "inViewport": "role:heading[name=Top]", "not": { "inViewport": "shown:Far away" } } },
+        { "expect": { "not": { "inViewport": "shown:Far away" } } },
+        { "expect": { "inViewport": { "target": "css:#half", "ratio": 0.5 }, "not": { "inViewport": { "target": "css:#half", "ratio": 0.9 } } } }
+      ]
+    },
+    {
+      "name": "inViewport fails for an element below the fold, saying it is outside",
+      "from": "e2e toBeInViewport failure message",
+      "html": "<div style='height:3000px'></div><p>Far away</p>",
+      "steps": [ { "expect": { "inViewport": "shown:Far away" } } ],
+      "fail": "expected inside the viewport, observed outside the viewport"
+    },
+    {
+      "name": "empty: an empty field, a filled one, and a field that fills late",
+      "from": "e2e toBeEmpty",
+      "html": "<input aria-label=A><input aria-label=B value=x><input aria-label=C id=c value=x><script>setTimeout(() => c.value = '', 400)</script>",
+      "steps": [
+        { "expect": { "empty": ["role:textbox[name=A]", "role:textbox[name=C]"], "not": { "empty": "role:textbox[name=B]" } } }
+      ]
+    },
+    {
+      "name": "empty on a password field is refused, not read as empty",
+      "from": "e2e denySecureRead",
+      "html": "<input type=password aria-label=Secret>",
+      "steps": [ { "expect": { "empty": "label:Secret" } } ],
+      "fail": "emptiness of a secure \\(password\\) field is refused",
+      "maxMs": 900
+    },
+    {
+      "name": "the attributes and the value of a password field are refused, also in the old value and text forms; its accessible name is not",
+      "from": "e2e denySecureRead",
+      "html": "<input type=password aria-label=Secret value=abc>",
+      "steps": [
+        { "expect": { "accessibleName": { "target": "label:Secret", "equals": "Secret" } } },
+        { "expect": { "attribute": { "target": "label:Secret", "name": "type" } } }
+      ],
+      "fail": "attributes of a secure \\(password\\) field is refused",
+      "failAt": 2
+    },
+    {
+      "name": "the old value check on a password field is refused",
+      "from": "e2e denySecureRead",
+      "html": "<input type=password aria-label=Secret value=abc>",
+      "steps": [ { "expect": { "value": { "label:Secret": "abc" } } } ],
+      "fail": "value of a secure \\(password\\) field is refused"
+    }
+  ]
+}

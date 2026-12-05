@@ -289,7 +289,7 @@ static class QaCache
         return problems;
     }
 
-    static string States(JsonObject a) => string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
+    internal static string States(JsonObject a) => string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
         + (a["value"]?.GetValue<string>() is { } v ? $" (value \"{v}\")" : "");
 
     public static async Task<JsonNode?> Snapshot(CdpEngine cdp) => JsonNode.Parse((await cdp.E2e("window.__omlE2e.anchors('data-testid')")).GetRawText());

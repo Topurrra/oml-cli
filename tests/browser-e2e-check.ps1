@@ -34,12 +34,20 @@ try {
     param($port, $root)
     $types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.json' = 'application/json'; '.txt' = 'text/plain; charset=utf-8' }
     $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $hits = @{}
     while ($l.IsListening) {
       $c = $l.GetContext()
       try {
         $rel = [Uri]::UnescapeDataString($c.Request.Url.AbsolutePath).TrimStart('/')
         $file = [IO.Path]::GetFullPath((Join-Path $root $rel))
         if ($rel -eq 'favicon.ico') { $c.Response.StatusCode = 204 }
+        elseif ($rel -like 'flaky/*') {
+          # A page that is wrong the first time it is asked for and right after (a test that needs a retry to pass).
+          $hits[$rel] = 1 + [int]$hits[$rel]
+          $bytes = [Text.Encoding]::UTF8.GetBytes($(if ($hits[$rel] -eq 1) { '<!doctype html><title>t</title><h1>Loading</h1>' } else { '<!doctype html><title>t</title><h1>Ready</h1>' }))
+          $c.Response.ContentType = 'text/html; charset=utf-8'
+          $c.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
         elseif ($rel -eq 'content') {
           # Playwright's page.setContent: /content?html=<base64url of the body's HTML>
           $b64 = ($c.Request.QueryString['html'] -replace '-', '+' -replace '_', '/'); $b64 += '=' * ((4 - $b64.Length % 4) % 4)
@@ -107,6 +115,119 @@ try {
     Write-Host ("ok   browser e2e {0}: {1} cases run" -f $file.BaseName, $def.cases.Count)
   }
   Require ($failures.Count -eq 0) ("$($failures.Count) of $total cases failed:`n  " + ($failures -join "`n  "))
+
+  # The run features: soft checks, trace.md, --retries, --junit. Each runs a small script against this server's pages.
+  # (OML_E2E_FEATURES=1 runs this part also when OML_E2E_CASES narrows the case files.)
+  if (-not $env:OML_E2E_CASES -or $env:OML_E2E_FEATURES) {
+    $page = { param($html) 'content?html=' + ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$html)).TrimEnd('=').Replace('+', '-').Replace('/', '_')) }
+    $run = {
+      param($name, $steps, [string[]]$more = @(), [int]$timeout = 1000)
+      $file = Join-Path $Tmp "$name.run.json"
+      (@{ baseUrl = $base; timeout = $timeout; steps = $steps } | ConvertTo-Json -Depth 30) | Set-Content $file
+      $text = (& $Oml browser run $file --no-session @more 2>&1) -join "`n"
+      $code = $LASTEXITCODE
+      $json = try { $text | ConvertFrom-Json } catch { $null }
+      [pscustomobject]@{ Code = $code; Text = $text; Json = $json; File = $file }
+    }
+
+    # Soft checks: failures are collected, the steps after them run, and the list ends with one failure that names them all.
+    $soft = & $run 'soft' @(
+      @{ open = (& $page '<button disabled>Off</button><h1>Title</h1>') },
+      @{ expect = @{ enabled = 'role:button[name=Off]' }; soft = $true },
+      @{ expect = @{ text = 'Title'; soft = @{ role = @{ target = 'role:heading'; is = 'link' } } } },
+      @{ expect = @{ text = 'Title' } },
+      @{ expect = @{ not = @{ disabled = 'role:button[name=Off]' } }; soft = $true }
+    ) @('--out', (Join-Path $Tmp 'soft'), '--timeout', '300')
+    Require ($soft.Code -eq 1) "soft: exit code $($soft.Code), expected 1: $($soft.Text)"
+    $s = $soft.Json.steps
+    Require ($s.Count -eq 6) "soft: $($s.Count) steps reported, expected the 5 steps and the one soft failure"
+    Require (@($s[1..4] | Where-Object { -not $_.ok }).Count -eq 0) 'soft: a step with only soft failures failed itself'
+    Require ($s[1].soft.Count -eq 1 -and $s[2].soft.Count -eq 1 -and -not $s[3].soft -and $s[4].soft.Count -eq 1) "soft: wrong steps carry soft failures: $($soft.Text)"
+    Require ((-not $s[5].ok) -and $s[5].error -match '^3 soft checks failed:' -and $s[5].error -match '1\. step 2 ' -and $s[5].error -match '2\. step 3 ' -and $s[5].error -match '3\. step 5 ' -and $s[5].error -match 'expected not disabled') "soft: the last step does not list the soft failures: $($s[5].error)"
+    Require ($soft.Json.failed -eq 1 -and $soft.Json.passed -eq 5) "soft: counts $($soft.Json.passed) passed, $($soft.Json.failed) failed"
+    Write-Host 'ok   browser e2e: soft checks are collected (step flag, nested, per key), the run goes on, one failure lists them all, exit 1'
+
+    # trace.md: the failing step with the node it landed on, what changed on the screen, the app log, a screenshot and the screen as a tree.
+    $secret = 'pw-' + [guid]::NewGuid().ToString('N')
+    $env:E2E_TRACE_SECRET = $secret
+    $form = '<h1>Form</h1><label>Password <input type=password id=p></label><button id=save>Save</button><div id=out></div>' +
+      '<script>console.warn("careful now"); console.log("page ready");' +
+      'save.onclick = () => { console.log("typed " + p.value); console.error("save failed hard"); fetch("/missing-api").then(() => {}); out.innerHTML = "<p role=alert>Saved?</p>"; };</script>'
+    $traced = & $run 'trace' @(
+      @{ open = (& $page $form) },
+      @{ fill = @{ 'label:Password' = '$env:E2E_TRACE_SECRET' } },
+      @{ click = 'role:button[name=Save]' }
+    ) @('--out', (Join-Path $Tmp 'trace'), '--timeout', '1500')
+    Require ($traced.Code -eq 1 -and $traced.Json.trace) "trace: exit $($traced.Code), no trace in the report: $($traced.Text)"
+    Require ($traced.Json.trace -eq (Join-Path (Join-Path $Tmp 'trace') 'trace.md')) "trace: trace.md is not next to --out: $($traced.Json.trace)"
+    $md = Get-Content -LiteralPath $traced.Json.trace -Raw
+    foreach ($want in @('# Browser trace: trace.run.json', '- result: failed', '3. click role:button[name=Save] - FAILED', 'landed on: button "Save"', 'landed on: textbox "Password"',
+        'appeared: alert "Saved?"', '[error] save failed hard', '[warning] careful now', '[log] page ready', '[request] GET', '/missing-api HTTP 404', '## The failure, at step 3',
+        '- button "Save"', '- alert "Saved?"', '(secret field)', 'request failed')) {
+      Require ($md.Contains($want)) "trace: trace.md has no '$want':`n$md"
+    }
+    Require (-not $md.Contains($secret)) 'trace: the typed secret is in trace.md'
+    Require ($md.Contains('typed ***')) 'trace: the secret in an app log line was not replaced'
+    $shot = Get-ChildItem (Join-Path $Tmp 'trace') -Filter 'step-3-failed.png' -ErrorAction SilentlyContinue
+    Require ($shot -and $md.Contains('step-3-failed.png')) 'trace: the failing step has no screenshot next to trace.md'
+    Require (-not $traced.Text.Contains($secret)) 'trace: the secret is in the report'
+    $env:E2E_TRACE_SECRET = $null
+    Write-Host 'ok   browser e2e: trace.md has the steps, the node each landed on, what appeared, the app log, a screenshot and the tree, and never the typed secret'
+
+    # --trace: retain-on-failure (the default) writes nothing for a run that passed, `on` writes one, `off` writes none even on failure;
+    # with no --out the trace goes to <project>/.oml/browser-runs/<time>.
+    $okSteps = @(@{ open = (& $page '<h1>Fine</h1>') }, @{ expect = @{ text = 'Fine' } })
+    $quiet = & $run 'quiet' $okSteps @('--out', (Join-Path $Tmp 'quiet'))
+    Require ($quiet.Code -eq 0 -and -not $quiet.Json.trace -and -not (Test-Path (Join-Path $Tmp 'quiet/trace.md'))) 'trace: a passing run wrote a trace by default'
+    $on = & $run 'ton' $okSteps @('--out', (Join-Path $Tmp 'ton'), '--trace', 'on')
+    Require ($on.Code -eq 0 -and $on.Json.trace -and (Get-Content $on.Json.trace -Raw).Contains('- result: passed')) 'trace: --trace on did not write a trace of a passing run'
+    $off = & $run 'toff' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--out', (Join-Path $Tmp 'toff'), '--trace', 'off')
+    Require ($off.Code -eq 1 -and -not $off.Json.trace -and -not (Test-Path (Join-Path $Tmp 'toff/trace.md'))) 'trace: --trace off wrote a trace'
+    $inProject = & $run 'tproject' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--timeout', '300')
+    Require ($inProject.Code -eq 1 -and $inProject.Json.trace -and $inProject.Json.trace.StartsWith((Join-Path $Tmp '.oml/browser-runs').Replace('/', '\'), 'OrdinalIgnoreCase') -and (Test-Path $inProject.Json.trace)) "trace: the default place is not <project>/.oml/browser-runs/<time>: $($inProject.Json.trace)"
+    $bad = & $run 'tbad' $okSteps @('--trace', 'sometimes')
+    Require ($bad.Code -eq 2 -and $bad.Text -match '--trace takes on, off or retain-on-failure') "trace: a bad --trace value gave: $($bad.Text)"
+    Write-Host 'ok   browser e2e: --trace on | off | retain-on-failure, and the default folder'
+
+    # --retries: a failed script runs again from the start in a fresh page; a pass after a failure is "flaky". Usage errors and a strict-cache miss are not retried.
+    $flakySteps = { param($n) @(@{ open = "flaky/$n" }, @{ expect = @{ text = 'Ready' } }) }
+    $none = & $run 'noretry' (& $flakySteps 'none') @('--timeout', '400')
+    Require ($none.Code -eq 1 -and -not $none.Json.attempts) "retries: without --retries the first failure is final (exit $($none.Code))"
+    $flaky = & $run 'flaky' (& $flakySteps 'a') @('--retries', '2', '--timeout', '400', '--out', (Join-Path $Tmp 'flaky'), '--junit', (Join-Path $Tmp 'flaky.xml'))
+    Require ($flaky.Code -eq 0 -and $flaky.Json.flaky -eq $true -and $flaky.Json.attempts -eq 2 -and $flaky.Json.earlierAttempts[0].failed -match 'step 2') "retries: a pass on the second attempt is not reported flaky: exit $($flaky.Code) $($flaky.Text)"
+    Require ($flaky.Json.trace -and (Get-Content $flaky.Json.trace -Raw) -match 'result: flaky' -and (Get-Content $flaky.Json.trace -Raw) -match 'earlier attempt: attempt 1 failed') 'retries: a flaky run keeps a trace that says so'
+    $stays = & $run 'stays' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--retries', '2', '--timeout', '300')
+    Require ($stays.Code -eq 1 -and $stays.Json.attempts -eq 3 -and -not $stays.Json.flaky -and $stays.Json.earlierAttempts.Count -eq 2) "retries: a failure that stays is retried twice and fails: $($stays.Text)"
+    $usage = & $run 'usage' @(@{ open = (& $page '<h1>x</h1>') }, @{ bogus = 1 }) @('--retries', '3')
+    Require ($usage.Code -eq 2 -and $usage.Text -match 'no action') "retries: a usage error is not retried: $($usage.Text)"
+    $tooMany = & $run 'toomany' $okSteps @('--retries', '11')
+    Require ($tooMany.Code -eq 2 -and $tooMany.Text -match '--retries takes a number from 0 to 10') "retries: 11 retries are refused: $($tooMany.Text)"
+    $strict = & $run 'strict' @(@{ open = (& $page '<h1>x</h1>') }, @{ act = 'do something nobody recorded' }) @('--retries', '2', '--strict-cache')
+    Require ($strict.Code -eq 5 -and $strict.Json.attempts -eq 1) "retries: a strict-cache miss was retried or had another exit code: exit $($strict.Code) $($strict.Text)"
+    Write-Host 'ok   browser e2e: --retries reruns from the start, reports flaky, and never retries a usage error or a strict-cache miss'
+
+    # --junit: a testsuite with one testcase per step, failures, skipped steps, and a flaky mark.
+    $junitFile = Join-Path $Tmp 'run.xml'
+    $j = & $run 'junit' @(@{ open = (& $page '<h1>Title</h1><p>a &amp; b</p>') }, @{ expect = @{ text = 'Title' } }, @{ expect = @{ text = 'missing <thing>' } }, @{ click = 'nowhere' }) @('--junit', $junitFile, '--timeout', '300')
+    Require ($j.Code -eq 1 -and $j.Json.junit -eq $junitFile -and (Test-Path $junitFile)) "junit: no file: $($j.Text)"
+    $xml = [xml](Get-Content -LiteralPath $junitFile -Raw)
+    $suite = $xml.testsuites.testsuite
+    Require ($suite.tests -eq '4' -and $suite.failures -eq '1' -and $suite.skipped -eq '1') "junit: counts $($suite.tests)/$($suite.failures)/$($suite.skipped) are not 4/1/1"
+    $cases = @($suite.testcase)
+    Require ($cases[0].classname -eq 'junit.run' -and $cases[0].name -like '1. open *' -and -not $cases[0].failure) 'junit: first testcase'
+    Require ($cases[2].failure.message -match 'not on the screen: "missing' -and $cases[2].failure.'#text' -match 'after 300 ms' -and $cases[2].failure.type -eq 'step') "junit: the failed step has no failure with its message: $($cases[2].failure.message)"
+    Require ($cases[3].skipped) 'junit: the step after the failure is not skipped'
+    $fx = [xml](Get-Content -LiteralPath (Join-Path $Tmp 'flaky.xml') -Raw)
+    Require (($fx.testsuites.testsuite.properties.property | Where-Object name -eq 'flaky').value -eq 'true' -and @($fx.testsuites.testsuite.testcase)[1].flakyFailure) 'junit: a flaky run has no flaky property or flakyFailure'
+    Write-Host 'ok   browser e2e: --junit writes one testcase per step with failures, skips and the flaky mark'
+
+    # The new checks refuse what they do not know: an unknown option, and "not" on a check that has no inverse.
+    $u1 = & $run 'u1' @(@{ open = (& $page '<button>x</button>') }, @{ expect = @{ enabled = @{ target = 'role:button'; bogus = 1 } } })
+    Require ($u1.Code -eq 2 -and $u1.Text -match 'unknown option bogus') "expect: an unknown option gave: $($u1.Text)"
+    $u2 = & $run 'u2' @(@{ open = (& $page '<button>x</button>') }, @{ expect = @{ not = @{ visible = 'role:button' } } })
+    Require ($u2.Code -eq 2 -and $u2.Json.error -match '"not" takes') "expect: not on visible gave: $($u2.Text)"
+    Write-Host 'ok   browser e2e: unknown options and a "not" with no inverse are usage errors'
+  }
   # The UI Automation engine opens its browser window on a desktop of its own: it works there (open, read, click, screenshot), and no
   # new browser window shows up on the user's desktop while it runs. MainWindowHandle is the window of a process on this desktop.
   $uiaRun = Join-Path $Tmp 'uia.run.json'

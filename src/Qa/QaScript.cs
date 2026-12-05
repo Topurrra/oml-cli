@@ -138,7 +138,7 @@ static class QaScript
               if (pool.length > 1 && nth == null) return { found: pool.length, how, ambiguous: pool.map(desc) };
               const e = pool[nth ?? 0];
               if (!e) return { found: pool.length, how, error: `#${nth} is out of range: ${pool.length} match` };
-              e.scrollIntoView({ block: 'center', inline: 'center' });
+              if (!window.__omlqaStill) e.scrollIntoView({ block: 'center', inline: 'center' });
               window.__omlqaLast = e;
               const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
               const hit = document.elementFromPoint(x, y);
@@ -176,6 +176,9 @@ static class QaScript
             },
             // The checked state of the located element: a checkbox's or radio's own, else aria-checked (true / false / mixed as null);
             // null when it has none. gone: the element left the document; a native box then still says what it held.
+            // expect checks read an element without moving the page (inViewport): locate scrolls only while this is off.
+            secureOfLast() { const e = window.__omlqaLast; return !!(e && e.matches && e.matches('input[type="password" i]')); },
+            still(on) { window.__omlqaStill = !!on; return true; },
             stateOfLast() {
               const e = window.__omlqaLast;
               if (!e) return { state: null, gone: true, native: false };

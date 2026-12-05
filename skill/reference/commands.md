@@ -1143,7 +1143,7 @@ oml apply Orders_Tests.oml Orders_Tests.bdd-spec.json Orders_Tests.staged.oml
 ## Browser
 
 `oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--engine auto|cdp|uia] [--no-session]`
-`oml browser run <script.json> [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session]`
+`oml browser run <script.json> [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>]`
 `oml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]`
 `oml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port> | <ws url>]]` and `oml browser stop`
 `oml browser look <url> <target> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>]`
@@ -1214,6 +1214,19 @@ A browser script (JSONC):
 | `act` | `{ "act": "add a todo called milk" }` (optional `"cache": "<name>"`): an agent step, done by you, recorded, then replayed with no agent. See [Agent steps](#agent-steps). DevTools only. |
 
 `expect` keys: `screen`, `url`, `text`, `noText`, `visible`, `hidden`, `value` (`{ "Field": "text" }`), `feedback` (`"success"` or `{ "type", "text" }`), `call` (`"FetchOrders"` or `{ "name", "rows": ">0" }`, DevTools only), `table` (`target`, `rows`, `column`, `match`, `notMatch`), `count` (`{ "target", "is": ">=2" }`), `invalid` (`true`, `false` or a field), `inView` (a target or list, wholly in the window without scrolling), `layout` (`true`, or a list of kinds). Counts take `>`, `>=`, `<`, `<=`, `=`, `!=` or a number. Expectations are retried until they hold or the timeout passes.
+
+**Checks on one element** (DevTools only). Each value is a target, or `{ "target", ...options }`:
+`enabled` `disabled` `editable` `selected` `expanded` `focused` `attached` `detached` `empty` (a target or a list); `checked` (`{ "target", "is": true|false|"mixed" }`); `inViewport` (`{ "target", "ratio": 0.5 }`: any part of the box in the window, without scrolling; `inView` stays the whole box); `attribute` (`name`, `value` or `matches`; none: present); `accessibleName`, `accessibleDescription` (`equals`, `contains` or `matches`); `role` (`"is"`).
+All retry to the step timeout. Several matches fail at once; none is waited for, except by `attached`, `detached`, `inViewport`; a check that cannot judge (`editable` on a heading) keeps waiting. A password field's value, attributes and emptiness are refused (also by the old `value` and `text` with a target), never read as empty.
+
+`not`: `{ "not": { "enabled": "...", "text": { "target", "equals" } } }` inverts every check inside. Takes the checks above, `url`, `screen`, `count`, `text` with a target (otherwise `noText`, `hidden`).
+
+**Soft checks**: `"soft": true` on the step, or `{ "expect": { "soft": { ... } } }` for some checks. A failure is kept, the run goes on, and the list ends with one failed step `soft checks` naming each (`N. step S (...)`). Exit 1.
+
+**CI and debugging**
+- `--trace on|off|retain-on-failure` (default last): `trace.md` next to `--out`, else in `<project>/.oml/browser-runs/<time>/`, on a failure, a pass only after a retry, or exit 5. Per step: the element it landed on (role, name), what appeared and vanished; then the console (200 errors and warnings, 100 other lines; the rest counted with their steps), exceptions, failed requests; at the first failure the screenshot and the screen as a tree. Typed secrets show as `***`. About one page read per step; `off` skips it. UI Automation: steps only.
+- `--retries N` (0 to 10): a run with a failed step starts again in a fresh page. The report has `attempts`, `earlierAttempts`, `"flaky": true` after a pass that followed a failure. Not retried: exit 2, 3 and 5.
+- `--junit <file>`: JUnit XML, one `testcase` per step (`N. <step>`), `failure`, `skipped` after one, a last testcase for soft failures; after a retry `flaky=true` and `flakyFailure`.
 
 **Replay without an agent.** `oml browser run <script.json> --save <new.json>` saves a passing run as a new browser script: the same steps, each action with `maxMs` (three times what it took, at least 2 seconds), and, where a step checked nothing, an `expect` of the screen it ended on and of the first call it made (DevTools only). `maxMs` is a time limit, never a wait: a step that takes longer fails, because the app got slower. A failing run saves nothing, and `--save` never overwrites a file. Anyone can replay the saved file with `oml browser run <new.json>`; an agent is needed only when a replay fails.
 

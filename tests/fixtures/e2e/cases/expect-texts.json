@@ -1,0 +1,109 @@
+{
+  "about": "The expect matchers that read an element's attribute, accessible name, accessible description and role (from e2e's toHaveAttribute, toHaveAccessibleName, toHaveRole), and \"not\" on text, count, url. All polled to the step timeout.",
+  "cases": [
+    {
+      "name": "attribute: present, equal, matching, absent, and negated",
+      "from": "e2e toHaveAttribute",
+      "html": "<div role=status aria-live=polite data-qa=' a   b ' id=s>Saved</div>",
+      "steps": [
+        { "expect": { "attribute": { "target": "role:status", "name": "aria-live" } } },
+        { "expect": { "attribute": { "target": "role:status", "name": "aria-live", "value": "polite" } } },
+        { "expect": { "attribute": { "target": "role:status", "name": "aria-live", "matches": "^pol" } } },
+        { "expect": { "attribute": { "target": "role:status", "name": "data-qa", "value": "a b" } } },
+        { "expect": { "not": { "attribute": { "target": "role:status", "name": "aria-live", "value": "assertive" } } } },
+        { "expect": { "not": { "attribute": { "target": "role:status", "name": "data-missing" } } } }
+      ]
+    },
+    {
+      "name": "attribute waits for a value that arrives late",
+      "from": "e2e pollReads",
+      "html": "<div role=status id=s>Saved</div><script>setTimeout(() => s.setAttribute('aria-live', 'polite'), 400)</script>",
+      "steps": [ { "expect": { "attribute": { "target": "role:status", "name": "aria-live", "value": "polite" } } } ]
+    },
+    {
+      "name": "attribute fails on another value, showing the value it saw",
+      "from": "e2e toHaveAttribute failure message",
+      "html": "<div role=status aria-live=off>Saved</div>",
+      "steps": [ { "expect": { "attribute": { "target": "role:status", "name": "aria-live", "value": "polite" } } } ],
+      "fail": "expected attribute \"aria-live\" \"polite\", observed attribute \"aria-live\" \"off\""
+    },
+    {
+      "name": "attribute fails when it is absent",
+      "from": "e2e toHaveAttribute failure message",
+      "html": "<div role=status>Saved</div>",
+      "steps": [ { "expect": { "attribute": { "target": "role:status", "name": "aria-live" } } } ],
+      "fail": "observed attribute \"aria-live\" absent"
+    },
+    {
+      "name": "accessibleName: equals, contains, matches, and negated",
+      "from": "e2e toHaveAccessibleName",
+      "html": "<button aria-label='Save   the  form'>x</button><input aria-label=Email>",
+      "steps": [
+        { "expect": { "accessibleName": { "target": "role:button", "equals": "Save the form" } } },
+        { "expect": { "accessibleName": { "target": "role:button", "contains": "THE FORM" } } },
+        { "expect": { "accessibleName": { "target": "role:button", "matches": "^Save\\b.*form$" } } },
+        { "expect": { "accessibleName": { "target": "label:Email", "equals": "Email" } } },
+        { "expect": { "not": { "accessibleName": { "target": "role:button", "equals": "Save" } } } }
+      ]
+    },
+    {
+      "name": "accessibleName fails with the name it saw",
+      "from": "e2e toHaveAccessibleName failure message",
+      "html": "<button aria-label=Send>x</button>",
+      "steps": [ { "expect": { "accessibleName": { "target": "role:button", "equals": "Save" } } } ],
+      "fail": "expected accessible name \"Save\", observed accessible name \"Send\""
+    },
+    {
+      "name": "accessibleDescription: aria-describedby, aria-description, none",
+      "from": "oml (e2e has no accessible description matcher)",
+      "html": "<input aria-label=Pw aria-describedby='h1 h2'><span id=h1>At least</span> <span id=h2>8 characters</span><input aria-label=Other aria-description='Plain note'><input aria-label=Bare>",
+      "steps": [
+        { "expect": { "accessibleDescription": { "target": "label:Pw", "equals": "At least 8 characters" } } },
+        { "expect": { "accessibleDescription": { "target": "label:Other", "contains": "note" } } },
+        { "expect": { "accessibleDescription": { "target": "label:Bare", "equals": "" } } },
+        { "expect": { "not": { "accessibleDescription": { "target": "label:Bare", "contains": "x" } } } }
+      ]
+    },
+    {
+      "name": "role: the role the reader gives, negated",
+      "from": "e2e toHaveRole",
+      "html": "<div role=navigation id=nav>Menu</div><button>Go</button><h2>Title</h2>",
+      "steps": [
+        { "expect": { "role": { "target": "css:#nav", "is": "navigation" } } },
+        { "expect": { "role": { "target": "role:button", "is": "button" } } },
+        { "expect": { "role": { "target": "shown:Title", "is": "heading" } } },
+        { "expect": { "not": { "role": { "target": "css:#nav", "is": "button" } } } }
+      ]
+    },
+    {
+      "name": "role fails with the role it saw",
+      "from": "e2e toHaveRole failure message",
+      "html": "<button>Go</button>",
+      "steps": [ { "expect": { "role": { "target": "role:button", "is": "link" } } } ],
+      "fail": "expected role \"link\", observed role \"button\""
+    },
+    {
+      "name": "not on the text of an element, on count and on url",
+      "from": "e2e negated toHaveText / toHaveCount",
+      "html": "<h1>Welcome</h1><ul><li>a</li><li>b</li></ul>",
+      "steps": [
+        { "expect": { "not": { "text": { "target": "role:heading", "equals": "Goodbye" }, "count": { "target": "css:li", "is": "=3" }, "url": "nowhere-on-this-page" } } },
+        { "expect": { "text": { "target": "role:heading", "equals": "Welcome" } } }
+      ]
+    },
+    {
+      "name": "not text fails when the text is what it should not be",
+      "from": "e2e negated toHaveText failure",
+      "html": "<h1>Welcome</h1>",
+      "steps": [ { "expect": { "not": { "text": { "target": "role:heading", "equals": "Welcome" } } } } ],
+      "fail": "which is what it should not show"
+    },
+    {
+      "name": "not text on an element that is not there keeps waiting and fails saying so",
+      "from": "e2e evaluable node",
+      "html": "<p>Nothing</p>",
+      "steps": [ { "expect": { "not": { "text": { "target": "role:heading", "equals": "x" } } } } ],
+      "fail": "no element matches role:heading"
+    }
+  ]
+}

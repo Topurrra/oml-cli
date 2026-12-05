@@ -112,7 +112,7 @@ static class QaSession
         if (sent[0] is "run" or "diff") sent[1] = Path.GetFullPath(sent[1]);
         if (sent[0] is "raw" && sent.Length > 2 && !sent[2].TrimStart().StartsWith('{')) sent[2] = Path.GetFullPath(sent[2]);
         for (var i = 2; i < sent.Length - 1; i++)
-            if (sent[i] is "--out" or "--screenshot" or "--snapshot" or "--js") sent[i + 1] = Path.GetFullPath(sent[i + 1]);
+            if (sent[i] is "--out" or "--screenshot" or "--snapshot" or "--js" or "--junit") sent[i + 1] = Path.GetFullPath(sent[i + 1]);
             else if (sent[i] is "--css" && File.Exists(sent[i + 1])) sent[i + 1] = Path.GetFullPath(sent[i + 1]);
             else if (sent[i] is "--html" or "--append" && sent[i + 1].IndexOf('=') is var eq and > 0)
                 sent[i + 1] = sent[i + 1][..(eq + 1)] + Path.GetFullPath(sent[i + 1][(eq + 1)..]);

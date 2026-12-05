@@ -126,7 +126,7 @@ static class QaCommand
     }
 
     public static readonly string[] Valued = ["--base-url", "--width", "--height", "--timeout", "--out", "--screenshot", "--engine", "--save", "--style-conflicts",
-        "--state", "--theme", "--widths", "--snapshot", "--css", "--html", "--append", "--js", "--max-width", "--max-height"];
+        "--state", "--theme", "--widths", "--snapshot", "--css", "--html", "--append", "--js", "--max-width", "--max-height", "--retries", "--trace", "--junit"];
     static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache"];
 
     public static Settings Options(string[] args)
@@ -219,18 +219,68 @@ static class QaCommand
         var timeout = o.Int("--timeout", root.TryGetProperty("timeout", out var t) ? t.GetInt32() : 15_000);
         var outDir = o.Get("--out") ?? Path.Combine(Path.GetTempPath(), "oml-browser", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         var keepGoing = o.Has("--continue");
+        var retries = o.Get("--retries") is { } rt ? int.TryParse(rt, out var rn) && rn is >= 0 and <= 10 ? rn : throw new QaUsage("--retries takes a number from 0 to 10.") : 0;
+        var traceMode = o.Get("--trace") ?? "retain-on-failure";
+        if (traceMode is not ("on" or "off" or "retain-on-failure")) throw new QaUsage("--trace takes on, off or retain-on-failure (the default).");
+        var junit = o.Get("--junit") is { } jf ? Path.GetFullPath(jf) : null;
+        if (junit is not null && Directory.Exists(junit)) throw new QaUsage($"--junit: {junit} is a folder; give a file name such as junit.xml.");
 
         var clock = Stopwatch.StartNew();
+        var earlier = new List<QaJunit.Earlier>();
+        Attempted done;
+        for (var attempt = 1; ; attempt++)
+        {
+            done = await Once(attempt);
+            // A failed step is run again from the start, in a fresh page. A script that stops for an agent (3), a strict-cache miss (5)
+            // and a usage error (thrown) are not failures of the app: not retried.
+            if (done.Code != 1 || attempt > retries) break;
+            earlier.Add(new QaJunit.Earlier(attempt, done.Results));
+        }
+        var final = done.Report;
+        var flaky = done.Code == 0 && earlier.Count > 0;
+        if (retries > 0)
+        {
+            final["attempts"] = earlier.Count + 1;
+            if (flaky) final["flaky"] = true;
+            if (earlier.Count > 0) final["earlierAttempts"] = new JsonArray([.. earlier.Select(e => (JsonNode)new JsonObject { ["attempt"] = e.Attempt, ["failed"] = FirstFailure(e.Steps) })]);
+        }
+        final["ms"] = clock.ElapsedMilliseconds;
+        // trace.md: with --trace on, or when a step failed (or passed only on a retry): next to --out, else in <project>/.oml/browser-runs/<time>.
+        if (done.Trace is { } kept && (traceMode == "on" || traceMode == "retain-on-failure" && (done.Code == 1 || done.Code == QaCache.StrictExit || flaky)))
+        {
+            var folder = o.Has("--out") ? outDir : Path.Combine(QaCache.RootFor(file), ".oml", "browser-runs", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var outcome = flaky ? "flaky: failed, then passed on a retry" : done.Code == 0 ? "passed" : "failed";
+            final["trace"] = kept.Write(folder, kept.Render(outcome, earlier.Count + 1, earlier.Count + 1, earlier.Select(e => $"attempt {e.Attempt} failed: {FirstFailure(e.Steps)}").ToList(), done.Mode, done.Secrets));
+        }
+        if (junit is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(junit)!);
+            await File.WriteAllTextAsync(junit, QaJunit.Build(file, done.Results, clock.ElapsedMilliseconds, earlier, flaky, done.Secrets));
+            final["junit"] = junit;
+        }
+        if (o.Has("--out"))
+        {
+            Directory.CreateDirectory(outDir);
+            var written = Path.Combine(outDir, "browser-report.json");
+            await File.WriteAllTextAsync(written, final.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            final["report"] = Path.GetFullPath(written);
+        }
+        return (done.Code, Prune(final));
+
+        async Task<Attempted> Once(int attempt)
+        {
         var (browser, engineNote) = shared ?? await Engine(o, width, height);
         try
         {
+            if (attempt > 1 && shared is not null) await browser.Navigate("about:blank");
             var save = o.Get("--save") is { } s ? Path.GetFullPath(s) : null;
             if (save is not null && (File.Exists(save) || string.Equals(save, Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)))
                 throw new QaUsage($"--save: {save} exists. Save to a new file; the file you ran stays as it is.");
             // Agent steps ({"act": ...}): their recordings live in the script's project (QaCache).
             QaCache.Awaiting = null;
             var cache = new QaCache.Context(file, baseUrl, o.Has("--strict-cache"));
-            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache);
+            var trace = traceMode == "off" ? null : new QaTrace(Path.GetFullPath(file), baseUrl);
+            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache) { Trace = trace };
             var results = new JsonArray();
             int passed = 0, failed = 0, n = 0;
             JsonObject? agent = null;
@@ -261,6 +311,17 @@ static class QaCommand
             }
             if (runner.Pending is { } left)
                 cacheNotes.Add($"The new recording of step {left.Step} was not saved: no check after it passed. Add an expect to the agent step or a step after it; a recording is saved only when a check proves the step worked.");
+            // Soft checks that failed: the steps went on, and the list ends with one failure that names them all.
+            if (runner.SoftFailures.Count > 0)
+            {
+                n++; failed++;
+                var count = runner.SoftFailures.Count;
+                results.Add(new JsonObject
+                {
+                    ["n"] = n, ["do"] = "soft checks", ["ok"] = false, ["ms"] = 0,
+                    ["error"] = $"{count} soft check{(count == 1 ? "" : "s")} failed:\n" + string.Join("\n", runner.SoftFailures.Select((m, i) => $"{i + 1}. {m}")),
+                });
+            }
             var report = new JsonObject
             {
                 ["ok"] = failed == 0, ["passed"] = passed, ["failed"] = failed, ["skipped"] = n - passed - failed,
@@ -277,17 +338,17 @@ static class QaCommand
                     report["replay"] = $"oml browser run {save}";
                 }
             }
-            if (o.Has("--out"))
-            {
-                Directory.CreateDirectory(outDir);
-                var path = Path.Combine(outDir, "browser-report.json");
-                await File.WriteAllTextAsync(path, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                report["report"] = Path.GetFullPath(path);
-            }
-            return (agent is not null ? agentStrict ? QaCache.StrictExit : QaCache.AgentExit : failed == 0 ? 0 : 1, Prune(report));
+            return new Attempted(agent is not null ? agentStrict ? QaCache.StrictExit : QaCache.AgentExit : failed == 0 ? 0 : 1, report, results, trace, runner.Secrets, browser.Mode);
         }
         finally { if (shared is null) browser.Dispose(); }
+        }
     }
+
+    // One run of a script's steps (an attempt, with --retries): its exit code, report, step results, trace and the secrets it typed.
+    sealed record Attempted(int Code, JsonObject Report, JsonArray Results, QaTrace? Trace, List<string> Secrets, string Mode);
+
+    static string FirstFailure(JsonArray steps) =>
+        steps.OfType<JsonObject>().FirstOrDefault(s => s["ok"]?.GetValue<bool>() == false) is { } s ? $"step {s["n"]} ({s["do"]}): {s["error"]?.GetValue<string>()?.Split('\n')[0]}" : "no failed step";
 
     static async Task<(int, JsonObject)> Page(string url, Settings o, (IQaEngine Engine, string? Note)? shared)
     {

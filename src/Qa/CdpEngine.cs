@@ -182,13 +182,30 @@ sealed class CdpEngine : IQaEngine
                 var d = p.GetProperty("exceptionDetails");
                 var text = d.TryGetProperty("exception", out var ex) && ex.TryGetProperty("description", out var de) ? de.GetString() : d.GetProperty("text").GetString();
                 exceptions.Add(First(text));
+                AppLog.Add("exception", text);
             }
-            else if (method == "Runtime.consoleAPICalled" && p.GetProperty("type").GetString() == "error")
-                console.Add(First(string.Join(" ", p.GetProperty("args").EnumerateArray().Select(a => a.TryGetProperty("value", out var v) ? v.ToString() : a.TryGetProperty("description", out var d) ? d.GetString() : ""))));
-            else if (method == "Log.entryAdded" && p.GetProperty("entry").GetProperty("level").GetString() == "error")
-                console.Add(First(p.GetProperty("entry").GetProperty("text").GetString()));
+            else if (method == "Runtime.consoleAPICalled")
+            {
+                var type = p.GetProperty("type").GetString() ?? "log";
+                var text = string.Join(" ", p.GetProperty("args").EnumerateArray().Select(a => a.TryGetProperty("value", out var v) ? v.ToString() : a.TryGetProperty("description", out var d) ? d.GetString() : ""));
+                if (type == "error") console.Add(First(text));
+                AppLog.Add(type, text);
+            }
+            else if (method == "Log.entryAdded")
+            {
+                var entry = p.GetProperty("entry");
+                var level = entry.GetProperty("level").GetString();
+                if (level == "error") console.Add(First(entry.GetProperty("text").GetString()));
+                AppLog.Add(level ?? "info", entry.GetProperty("text").GetString());
+            }
         }
     }
+
+    // Everything the page wrote to its console, with its exceptions, for trace.md (QaTrace). The runner's own checks use the lists above.
+    public QaLog AppLog { get; } = new();
+
+    // What expect checks read of the element the last locate found (see locate.js facts); null when it is gone.
+    public Task<JsonElement> Facts(string? attribute) => E2e($"window.__omlE2e.facts('data-testid', {JsonSerializer.Serialize(attribute)})");
 
     static string First(string? text)
     {

@@ -5,12 +5,15 @@ namespace OmlCli.Qa;
 
 // The expectations a step can hold. Each check returns null when it holds, or what is wrong in plain words.
 // The runner retries them all until they hold or the step's timeout passes.
-static class QaExpect
+static partial class QaExpect
 {
-    public static readonly string[] Keys = ["screen", "url", "text", "noText", "visible", "hidden", "value", "feedback", "call", "table", "count", "invalid", "inView", "layout"];
+    public static readonly string[] Keys = ["screen", "url", "text", "noText", "visible", "hidden", "value", "feedback", "call", "table", "count", "invalid", "inView", "layout",
+        "enabled", "disabled", "editable", "checked", "selected", "expanded", "focused", "attached", "detached", "inViewport", "empty", "attribute", "accessibleName", "accessibleDescription", "role",
+        "not", "soft"];
 
     public static async Task<string?> Check(IQaEngine b, string key, JsonElement v, int seq) => key switch
     {
+        _ when ElementKeys.Contains(key) => await Element(b, key, v, negated: false),
         "screen" => await Screen(b, v.GetString()!),
         "url" => (await b.Url()).Contains(v.GetString()!, StringComparison.OrdinalIgnoreCase) ? null : $"the URL is {await b.Url()}, not one with {v.GetString()}",
         "text" when v.ValueKind == JsonValueKind.Object => await ElementText(b, v),
@@ -93,12 +96,25 @@ static class QaExpect
         if (at.TryGetProperty("how", out var how) && how.GetString() == "e2e" && (at.TryGetProperty("error", out _) || at.GetProperty("found").GetInt32() != 1 || at.TryGetProperty("ambiguous", out _))) return QaE2e.Explain(target, at);
         if (at.GetProperty("found").GetInt32() == 0) return $"no element {target}";
         if (at.TryGetProperty("ambiguous", out _)) return $"{target} matches several elements";
+        await RefuseSecret(b, target, "text");
         var now = (await b.Helper("textOfLast")).GetString() ?? "";
-        var norm = Regex.Replace(now, @"\s+", " ").Trim();
+        return TextProblem(target, Regex.Replace(now, @"\s+", " ").Trim(), v);
+    }
+
+    // equals, contains (any case) and matches (a regular expression) of an expect object, against a text already folded to one line.
+    static string? TextProblem(string target, string norm, JsonElement v)
+    {
         if (v.TryGetProperty("equals", out var eq) && norm != Regex.Replace(eq.ToString(), @"\s+", " ").Trim()) return $"{target} shows {QaRunner.Quote(norm)}, not {QaRunner.Quote(eq.ToString())}";
         if (v.TryGetProperty("contains", out var co) && !norm.Contains(Regex.Replace(co.ToString(), @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)) return $"{target} shows {QaRunner.Quote(norm)}, which has no {QaRunner.Quote(co.ToString())}";
         if (v.TryGetProperty("matches", out var ma) && !Regex.IsMatch(norm, ma.GetString()!)) return $"{target} shows {QaRunner.Quote(norm)}, which does not match {ma.GetString()}";
         return null;
+    }
+
+    // A secure (password) field's value and text are never read by a check: refused, not read as empty (as e2e does).
+    static async Task RefuseSecret(IQaEngine b, string target, string what)
+    {
+        if (b.Mode == "cdp" && (await b.Helper("secureOfLast")).ValueKind == JsonValueKind.True)
+            throw new QaFailure($"{target}: reading the {what} of a secure (password) field is refused; oml never reads one. Check what the screen shows instead (the field's accessible name, or that the form was accepted).");
     }
 
     static async Task<string?> Values(IQaEngine b, JsonElement v)
@@ -109,6 +125,7 @@ static class QaExpect
             if (Broken(at, p.Name) is { } broken) throw new QaFailure(broken);
             if (at.TryGetProperty("ambiguous", out _) && at.TryGetProperty("how", out _)) return QaE2e.Explain(p.Name, at);
             if (at.GetProperty("found").GetInt32() == 0) return $"no field {p.Name}";
+            await RefuseSecret(b, p.Name, "value");
             var now = (await b.Helper("valueOfLast")).ToString();
             if (now != p.Value.ToString()) return $"{p.Name} is {QaRunner.Quote(now)}, not {QaRunner.Quote(p.Value.ToString())}";
         }

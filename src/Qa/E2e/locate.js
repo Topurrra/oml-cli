@@ -343,7 +343,7 @@
     if (e.localName !== 'input' || (e.type !== 'checkbox' && e.type !== 'radio') || !e.labels) return null;
     for (const l of e.labels) {
       if (l.checkVisibility && !l.checkVisibility({ visibilityProperty: true })) continue;
-      l.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (!window.__omlqaStill) l.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const b = l.getBoundingClientRect();
       if (b.width > 0 && b.height > 0) return b;
     }
@@ -391,7 +391,7 @@
       let e = doc.el(i);
       if (!e || !e.isConnected) return { found: 0, how: 'e2e', counts, error: 'the element went away while it was read' };
       if (wantField) e = fieldOf(e) || e;
-      e.scrollIntoView({ block: 'center', inline: 'center' });
+      if (!window.__omlqaStill) e.scrollIntoView({ block: 'center', inline: 'center' });
       window.__omlqaLast = e;
       let b = e.getBoundingClientRect();
       const own = b.width > 0 && b.height > 0;
@@ -445,6 +445,77 @@
         out.push(a);
       }
       return { url: location.href, anchors: out };
+    },
+
+    // What expect checks read of the element the last locate found (window.__omlqaLast), by the reader's own projection: role,
+    // accessible name and description, states (checked as 'true' | 'false' | 'mixed' | null), the one attribute asked for, and how
+    // much of its box is inside the window. A secure (password) field is flagged and its value, text and attributes are not read.
+    // null when the element is gone.
+    facts(testIdAttribute, attrName) {
+      const e = window.__omlqaLast;
+      if (!e || !e.isConnected) return null;
+      const win = e.ownerDocument.defaultView;
+      const x = readerOf(win)(e, { testIdAttribute: testIdAttribute || 'data-testid', secureFieldSelector: 'input[type="password" i]', mode: { kind: 'node' } });
+      const st = x.states || {};
+      const secure = !!st.secure;
+      const native = e.localName === 'input' && (e.type === 'checkbox' || e.type === 'radio');
+      const aria = e.getAttribute('aria-checked');
+      const mixed = native ? e.type === 'checkbox' && e.indeterminate : aria === 'mixed';
+      const checked = mixed ? 'mixed' : st.checked === true ? 'true' : st.checked === false ? 'false' : null;
+      const out = { role: x.role || null, name: x.name ? norm(x.name) : '', secure, hidden: !!st.hidden,
+        disabled: !!st.disabled, checked, selected: st.selected, expanded: st.expanded, focused: !!st.focused, readonly: st.readonly };
+      // The description: what aria-describedby points at, else aria-description.
+      const ids = (e.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      const root = e.getRootNode();
+      const parts = ids.map(id => root.getElementById ? root.getElementById(id) : null).filter(Boolean).map(d => norm(d.textContent || ''));
+      out.description = parts.length ? parts.join(' ') : norm(e.getAttribute('aria-description') || '');
+      if (!secure) {
+        out.empty = st.empty;
+        if (attrName) out.attribute = e.getAttribute(attrName);
+      }
+      // The share of the box inside the window, through every iframe that holds it.
+      let r = e.getBoundingClientRect();
+      let left = r.left, top = r.top, right = r.right, bottom = r.bottom, clipL = 0, clipT = 0, clipR = win.innerWidth, clipB = win.innerHeight;
+      for (let w = win; w.frameElement; w = w.frameElement.ownerDocument.defaultView) {
+        const f = w.frameElement, b = f.getBoundingClientRect(), s = f.ownerDocument.defaultView.getComputedStyle(f);
+        const dx = b.left + f.clientLeft + (parseFloat(s.paddingLeft) || 0), dy = b.top + f.clientTop + (parseFloat(s.paddingTop) || 0);
+        left += dx; right += dx; top += dy; bottom += dy; clipL += dx; clipT += dy; clipR += dx; clipB += dy;
+        const pw = f.ownerDocument.defaultView;
+        clipL = Math.max(clipL, 0); clipT = Math.max(clipT, 0); clipR = Math.min(clipR, pw.innerWidth); clipB = Math.min(clipB, pw.innerHeight);
+      }
+      const area = Math.max(0, right - left) * Math.max(0, bottom - top);
+      const seen = Math.max(0, Math.min(right, clipR) - Math.max(left, clipL)) * Math.max(0, Math.min(bottom, clipB) - Math.max(top, clipT));
+      out.viewport = area > 0 ? { share: seen / area, any: seen > 0 } : { share: 0, any: false };
+      return out;
+    },
+
+    // The screen as an indented list of its elements with a role, a name or a test id, one line each (hidden ones left out), for
+    // trace.md. Password values never. total: how many such elements the page has; the list stops at max lines.
+    tree(testIdAttribute, max) {
+      const attr = testIdAttribute || 'data-testid';
+      const doc = readDoc(window, attr, null, null);
+      const KEEP = new Set([...ANCHOR_TAGS, 'main', 'nav', 'header', 'footer', 'aside', 'form', 'table', 'ul', 'ol', 'fieldset', 'article', 'label']);
+      const lines = [];
+      let total = 0;
+      const ends = [];
+      for (let i = 0; i < doc.n; i++) {
+        while (ends.length && ends[ends.length - 1] <= i) ends.pop();
+        const e = doc.els[i];
+        if (!(e.hasAttribute('role') || e.hasAttribute(attr) || KEEP.has(e.localName))) continue;
+        const x = doc.node(i);
+        if (x.states.hidden || !(x.role || x.testId)) continue;
+        total++;
+        ends.push(doc.end[i]);
+        if (lines.length >= max) continue;
+        let line = '  '.repeat(ends.length - 1) + '- ' + (x.role || e.localName);
+        if (x.name) line += ' "' + norm(x.name).slice(0, 120) + '"';
+        if (x.testId) line += ' [testid=' + x.testId + ']';
+        for (const s of ['checked', 'selected', 'expanded', 'pressed', 'disabled', 'focused']) if (x.states[s] === true) line += ' [' + s + ']';
+        if (!x.states.secure && x.value != null && String(x.value) !== '' && /^(textbox|searchbox|combobox|spinbutton|slider)$/.test(x.role || '')) line += ' value="' + norm(x.value).slice(0, 120) + '"';
+        else if (x.states.secure) line += ' (secret field)';
+        lines.push(line);
+      }
+      return { url: location.href, total, lines };
     },
   };
 }

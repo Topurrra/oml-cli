@@ -31,6 +31,11 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         var seq = browser.Network.Seq;
         var (exceptions, console) = browser.ErrorCounts();
         var notes = new JsonArray();
+        var logMark = browser is CdpEngine traced ? traced.AppLog.Mark : 0;
+        landed.Clear();
+        var soft = new JsonArray();
+        var stepSoft = step.TryGetProperty("soft", out var sf) && sf.ValueKind is JsonValueKind.True or JsonValueKind.False ? sf.GetBoolean()
+            : step.TryGetProperty("soft", out _) ? throw new QaUsage($"step {n}: \"soft\" is true or false.") : false;
         // One call to the browser may take as long as the step's timeout (a page that hangs fails the step then), except where
         // a call is long on purpose: opening, a screenshot, a handoff.
         browser.BeginStep();
@@ -61,7 +66,14 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             if (step.TryGetProperty("maxMs", out var max) && max.TryGetInt64(out var limit) && clock.ElapsedMilliseconds > limit)
                 throw new QaFailure($"{action} took {clock.ElapsedMilliseconds} ms; the limit is {limit} ms (maxMs). The app is slower than when the file was saved.");
             if (capture && action is not ("wait" or "screenshot")) { var path = new Uri(await browser.Url()).AbsolutePath.TrimEnd('/'); result["screen"] = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]); }
-            if (step.TryGetProperty("expect", out var expect)) await Expect(expect, seq);
+            if (step.TryGetProperty("expect", out var expect)) await Expect(expect, seq, stepSoft, soft);
+            if (soft.Count > 0)
+            {
+                result["soft"] = soft;
+                foreach (var m in soft) SoftFailures.Add($"step {n} ({result["do"]!.GetValue<string>()}): {m!.GetValue<string>()}");
+                // The screen as it was when the check failed, for the trace.
+                if (Trace is not null) { browser.OperationLimitMs = stepLimit = 5_000; try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-soft.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { } }
+            }
             // What happens on a login page while a person logs in (an identity provider's scripts) is not the app under test.
             var allowErrors = action is "handoff" or "login" || step.TryGetProperty("allowErrors", out var ae) && ae.GetBoolean();
             var calls = await Calls(seq);
@@ -95,8 +107,17 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         browser.OperationLimitMs = stepLimit = 0;
         if (notes.Count > 0) result["notes"] = notes;
         result["ms"] = clock.ElapsedMilliseconds;
+        if (Trace is not null) await Trace.Record(browser, n, result, landed, logMark, seq, evidence: (result["ok"]!.GetValue<bool>() == false && result["agent"] is null) || soft.Count > 0);
         return result;
     }
+
+    // trace.md (null: no trace, --trace off). The elements actions landed on in the step being run, for the trace.
+    public QaTrace? Trace { get; init; }
+    readonly List<JsonObject> landed = [];
+    // Texts the script typed as secrets: no trace or report shows them.
+    public List<string> Secrets { get; } = [];
+    // The soft checks that failed so far, one line each (the run reports them all at its end).
+    public List<string> SoftFailures { get; } = [];
 
     // Returns the network sequence the step's problems count from: after a retry, the first 404 is not one.
     async Task<int> Open(JsonElement value, int seq, JsonArray notes)
@@ -144,6 +165,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         foreach (var field in value.EnumerateObject())
         {
             var (text, secret) = Value(field.Value);
+            if (secret) Secrets.Add(text);
             var (target, nth) = Target(field.Name);
             var at = await Locate(target, nth, field: true, actionable: true);
             if (at.TryGetProperty("kind", out var kind) && kind.GetString() == "select") { await Choose(target, text); continue; }
@@ -402,6 +424,9 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             {
                 // `browser do`: what the target is, read before the input changes or removes it (QaCache.Do).
                 if (DescribeNext && browser is CdpEngine cdp) { DescribeNext = false; Described = await QaCache.Describe(cdp); }
+                // The trace says what each action landed on, read before the input changes or removes it.
+                if (Trace is not null && browser is CdpEngine traced)
+                    try { if (await QaCache.Describe(traced) is { } d) landed.Add(d); } catch (Exception x) when (x is not QaUsage) { }
                 return again;
             }
             if (attempt >= 2) throw new QaFailure(problem + " (the element changed between the read and the input)");
@@ -473,20 +498,46 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
 
     int stepLimit;
 
-    async Task Expect(JsonElement expect, int seq)
+    // The step's checks, polled until they hold or the timeout passes. A hard check that does not hold fails the step. A soft one
+    // (the step's "soft": true, or a check inside {"soft": {...}}) is kept in `kept`, and the run goes on.
+    async Task Expect(JsonElement expect, int seq, bool stepSoft, JsonArray kept)
     {
         if (expect.ValueKind != JsonValueKind.Object) throw new QaUsage("expect: give an object, such as {\"text\": \"Saved\"}.");
-        foreach (var p in expect.EnumerateObject())
-            if (!QaExpect.Keys.Contains(p.Name)) throw new QaUsage($"expect: unknown key {p.Name}. Known: {string.Join(", ", QaExpect.Keys)}.");
-        if (browser.Mode == "uia" && expect.TryGetProperty("call", out _))
+        var checks = QaExpect.Flatten(expect).Select(c => c with { Soft = c.Soft || stepSoft }).ToList();
+        if (browser.Mode == "uia" && checks.Any(c => c.Key == "call"))
             throw new QaFailure("expect call: needs the DevTools engine to see the network; this run uses UI Automation. Check what the screen shows instead (table, text, count).");
-        await Until(async () =>
+        var hard = checks.Where(c => !c.Soft).ToList();
+        if (hard.Count > 0)
+            await Until(async () =>
+            {
+                var failed = new List<string>();
+                foreach (var c in hard)
+                    if (await QaExpect.Evaluate(browser, c, seq) is { } problem) failed.Add(problem);
+                return failed.Count == 0 ? null : string.Join("; ", failed);
+            });
+        // Soft checks: each is polled to the timeout like a hard one, together, and one that holds once stays passed.
+        var pending = checks.Where(c => c.Soft).ToList();
+        if (pending.Count == 0) return;
+        var last = new Dictionary<QaCheck, string>();
+        try
         {
-            var failed = new List<string>();
-            foreach (var p in expect.EnumerateObject())
-                if (await QaExpect.Check(browser, p.Name, p.Value, seq) is { } problem) failed.Add(problem);
-            return failed.Count == 0 ? null : string.Join("; ", failed);
-        });
+            await Until(async () =>
+            {
+                foreach (var c in pending.ToList())
+                {
+                    string? problem;
+                    // A check that can never hold (two matches, a locator that is not valid) fails at once, soft or not.
+                    try { problem = await QaExpect.Evaluate(browser, c, seq); }
+                    catch (QaFailure f) { kept.Add(f.Message); pending.Remove(c); continue; }
+                    if (problem is null) pending.Remove(c); else last[c] = problem;
+                }
+                return pending.Count == 0 ? null : string.Join("; ", pending.Select(c => last.GetValueOrDefault(c, "not checked")));
+            });
+        }
+        catch (QaFailure)
+        {
+            foreach (var c in pending) kept.Add($"{last.GetValueOrDefault(c, "not checked")} (after {timeoutMs} ms)");
+        }
     }
 
     async Task<JsonArray> Calls(int seq)

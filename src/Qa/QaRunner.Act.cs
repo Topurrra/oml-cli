@@ -79,6 +79,7 @@ sealed partial class QaRunner
                 throw new QaAgentNeeded(await AskPayload(n, instruction, key, "the new recording does not replay: " + stale.Message + " It was removed.", midStep: true), strict: false);
             }
             await browser.WaitReady(timeoutMs);
+            Secrets.AddRange(secrets);
             Pending = new Candidate(pendingFile, pending, n, start, await QaCache.Snapshot(cdp), secrets);
             result["cache"] = "replayed a new recording; oml saves it when the next check passes";
             return;
