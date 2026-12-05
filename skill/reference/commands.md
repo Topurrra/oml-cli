@@ -74,6 +74,7 @@ oml memory traps [--command "<command>"] [--module <Name>] [--top N]   (live tra
 oml memory pack "<question>" [--module <Name>]   (packed records, lossy)
 oml memory graph <Entity>   (records sharing it)
 oml memory dream --prepare [<folder>] | --import <ops.json> | --status   (end-of-day tidy: a packet, then checked ops)
+oml context <Module | file.oml> [--task "<words>"] [--budget N] [--dir <folder>] [--project <map>]   (what to know before touching a module, in a token budget: computed facts from the map, remembered records, one LEFT OUT line; read only; see Context)
 oml batch <steps.json> [--continue]   (several commands in one process, so Service Studio loads once; "-" reads the steps from stdin)
 oml mcp   (MCP server on stdio: tools read, write, gated; Service Studio loads once)
 oml code run [-f <program.py> | -] [--arg <name>=<value>]... [--detach] [--json]   (a Python program calls oml many times, in parallel, and returns only what it needs; exit 3: waits for approval)
@@ -1445,6 +1446,20 @@ Writers take an exclusive lock on `.lock` while the engine is open (the system r
 **Recall quality.** `tests/memory-bench.json` has 40 invented records and two sets of questions. The tune set (34 questions, 10 without an answer) was written first; the blind set (26 questions, 6 without an answer) was written in one go before any run against it, and nothing is tuned on it. 2.2.2, then now. Tune: right record first for 22 of 24 answerable questions, top 3 for 23, MRR 0.95; now first for 23, top 3 for 24, MRR 0.98. Blind: first for 19 of 20, top 3 for 19, MRR 0.96; now first for 18, top 3 for 19, MRR 0.92. All 16 unanswerable questions are flagged weak, as before; so are 3 of 24 answerable tune questions (5 before) and 3 of 20 blind ones (4 before). `oml memory bench --quality <fixture.json> [--details]` prints these numbers for any fixture; the records go into a store of their own in a temporary folder, which is deleted.
 
 **oml memory bench** `<new folder> --records N [--runs R]` is for maintainers (`tests/memory-check.ps1` runs it at 1k and 10k records, and at 100k with `-Speed`): it writes a synthetic store of N records into a new folder (one write of every frame, as an import does) and prints the timings as JSON, with the engine's index rebuilt (`rebuild`) and kept (`cached`). `bench --quality <fixture.json>` scores recall on a fixture and writes no store of yours; a fixture record over the limits of `add` or with a secret is refused. Neither is listed in `oml help --all`.
+
+## Context
+
+`oml context <Module> [--task "<words>"] [--budget N]` gives what to know before touching one module, in one answer inside a token budget (`context.budget`, default 300; 1 token = 4 characters). It is always available. Two kinds of fact, kept apart: COMPUTED (from the stored application map: what the module holds, what it references, data nobody writes or reads, public actions and who calls them, REST it exposes or calls, screens, same names in other modules) and REMEMBERED (live memory records of the module and the project-wide ones: traps first, then what `--task` finds, then decisions, preferences, facts; `T#10` is trap 10). Lines are telegraphic. What the budget leaves out is named in one `LEFT OUT` line with the command that gives it (`oml memory show <id>`, `oml map brief --module <Name>`); the header and that line are always there (`over` says a budget is too small for them). With no map or no memory store it still answers and says what it used; `memory.recall` off gives no record. The answer is `{module, budget, tokens, used, leftOut, context}`.
+
+`oml context --session` is the project line (modules, what they reference, the 3 newest traps) that the session-start hook gives; it needs `context.session`.
+
+Three switches let the same text ride along on its own. All are off by default and absolute when off (a switch that is off never runs, by any route; `oml context --session` says so):
+
+- `context.session`: the session-start hook adds the project line after the profile.
+- `context.firstTouch`: the first command in a session that names a module file (`inspect`, `describe`, `find`, `tree`, `flow`, `check`, `validate`, `query`, `export`, `openapi`, `stats`, `header`, `apply`, `tidy`, `review`) carries a `context` field with that module's pack, once per module per session (a session is the agent's own session variable, else 30 minutes without a command; the marker is `.oml/context-session.json`).
+- `context.onError`: a failed command carries a `context` field with the memory traps that match it.
+
+Only the user turns a switch on (`oml config set context.firstTouch on`). Turning one on holds back the output of the commands above until they end, to add the field.
 
 ## Create a project
 
