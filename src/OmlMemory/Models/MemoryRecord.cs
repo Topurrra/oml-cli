@@ -36,5 +36,12 @@ public sealed class MemoryRecord
     public string Text { get; set; } = "";
     public string Why { get; set; } = "";
 
+    /// <summary>
+    /// Explicit stable id that never changes when the record is exported, merged or renumbered.
+    /// Empty means "use the deterministic content-derived id" (see <c>StableRecordIds</c>); it is only
+    /// stored in the WAL when it differs from the derived one (for example a duplicate-suffixed id).
+    /// </summary>
+    public string StableId { get; set; } = "";
+
     public string Id => Seq.ToString(CultureInfo.InvariantCulture);
 }

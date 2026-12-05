@@ -22,7 +22,9 @@ public sealed class MemoryWalStore
     public readonly string WalPath;
     public readonly string LockPath;
     public string SnapshotPath => Path.Combine(MemoryDir, "memory.snap");
+    public string GraphPath => Path.Combine(MemoryDir, "memory.graph");
     public long CurrentLength => File.Exists(WalPath) ? new FileInfo(WalPath).Length : 0;
+    public long CurrentMtimeTicks => File.Exists(WalPath) ? File.GetLastWriteTimeUtc(WalPath).Ticks : 0;
 
     private MemoryWalStore(string rootDir)
     {
@@ -63,22 +65,158 @@ public sealed class MemoryWalStore
             return existing;
         }
 
-        var wal = Create(folder);
         importedFromLegacy = 0;
 
         if (LegacyMemoryStore.Open(folder) is { } legacy)
         {
-            var (records, _, _, _) = legacy.Scan();
-            if (records.Count > 0)
+            var (records, problems, total, _) = legacy.Scan();
+            if (total > 0)
             {
-                var prev = new byte[HashBytes];
-                wal.AppendBatch(records, ref prev);
-                importedFromLegacy = records.Count;
+                try
+                {
+                    InstallAtomically(folder, LegacyToWalRecords(records, problems, total), overwrite: false);
+                    importedFromLegacy = records.Count;
+                }
+                catch (MemoryException) when (Open(folder) is not null)
+                {
+                    // another process finished the same import first: use its WAL
+                }
+
+                return Open(folder) ?? Create(folder);
             }
         }
 
-        return wal;
+        return Create(folder);
     }
+
+    /// <summary>
+    /// Prepares the memory folder (no WAL is created) so the lock file can be taken before a WAL exists.
+    /// </summary>
+    internal static MemoryWalStore Prepare(string folder)
+    {
+        var store = new MemoryWalStore(folder);
+        Directory.CreateDirectory(store.MemoryDir);
+        return store;
+    }
+
+    /// <summary>Test seam: called with a stage name while a WAL is installed; may throw to simulate a crash.</summary>
+    [ThreadStatic]
+    internal static Action<string>? InstallHook;
+
+    /// <summary>
+    /// Writes a complete hash-chained WAL for <paramref name="records"/> to a temp file in the same folder,
+    /// flushes it to disk and moves it into place atomically, holding the WAL lock. Either no memory.wal
+    /// or a complete one exists afterwards; a second concurrent import fails with a clear error.
+    /// </summary>
+    internal static void InstallAtomically(string folder, IReadOnlyList<MemoryRecord> records, bool overwrite)
+    {
+        var store = Prepare(folder);
+        store.WithLock(() =>
+        {
+            if (File.Exists(store.WalPath) && !overwrite)
+            {
+                throw new MemoryException($"WAL store already exists at '{store.WalPath}'.", 1, "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+            }
+
+            var temp = store.WalPath + ".import-" + Guid.NewGuid().ToString("N")[..12] + ".tmp";
+            try
+            {
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 65536))
+                {
+                    var hdr = new byte[HeaderBytes];
+                    Magic.CopyTo(hdr, 0);
+                    BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(8), FormatVersion);
+                    fs.Write(hdr);
+                    var prev = new byte[HashBytes];
+                    foreach (var r in records)
+                    {
+                        var payload = EncodePayload(r);
+                        var chainHash = ComputeChainHash(prev, payload);
+                        r.Hash = ToHex(chainHash);
+                        fs.Write(BuildFrame(payload, chainHash));
+                        prev = chainHash;
+                    }
+
+                    fs.Flush(true);
+                }
+
+                InstallHook?.Invoke("temp-written");
+
+                if (overwrite)
+                {
+                    // Stale caches go first: a crash after this point leaves the old WAL with no cache, which is rebuilt.
+                    if (File.Exists(store.SnapshotPath)) File.Delete(store.SnapshotPath);
+                    if (File.Exists(store.GraphPath)) File.Delete(store.GraphPath);
+                    var searchDir = Path.Combine(store.MemoryDir, "search");
+                    if (Directory.Exists(searchDir)) Directory.Delete(searchDir, recursive: true);
+                }
+
+                InstallHook?.Invoke("before-move");
+
+                try
+                {
+                    File.Move(temp, store.WalPath, overwrite);
+                }
+                catch (IOException) when (!overwrite && File.Exists(store.WalPath))
+                {
+                    throw new MemoryException($"WAL store already exists at '{store.WalPath}'.", 1, "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+                }
+            }
+            finally
+            {
+                if (File.Exists(temp))
+                {
+                    try { File.Delete(temp); } catch { /* ignore */ }
+                }
+            }
+
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// Turns a legacy scan into WAL records for every place 0..total-1: readable records keep their number,
+    /// every unreadable one (also trailing ones) becomes a non-live tombstone that says why.
+    /// </summary>
+    internal static List<MemoryRecord> LegacyToWalRecords(List<MemoryRecord> records, List<LegacyMemoryStore.Problem> problems, int total)
+    {
+        var bySeq = new Dictionary<int, MemoryRecord>(records.Count);
+        foreach (var r in records) bySeq[r.Seq] = r;
+        var reasons = new Dictionary<int, string>();
+        foreach (var p in problems) reasons.TryAdd(p.Id, p.What);
+
+        var fallbackTs = records.Count > 0 ? records[0].TimestampUtc : LegacyLogFormat.NowIso();
+        var lastTs = fallbackTs;
+        var result = new List<MemoryRecord>(total);
+        for (var i = 0; i < total; i++)
+        {
+            if (bySeq.TryGetValue(i, out var rec))
+            {
+                result.Add(rec);
+                lastTs = rec.TimestampUtc;
+                continue;
+            }
+
+            var what = reasons.TryGetValue(i, out var w) ? w.Replace('\r', ' ').Replace('\n', ' ') : "unreadable";
+            result.Add(new MemoryRecord
+            {
+                Seq = i,
+                TimestampUtc = lastTs,
+                Kind = MemoryKinds.Retract,
+                Confidence = 0,
+                Supersedes = -1,
+                Source = "import",
+                Method = LegacyTombstoneMethod,
+                Text = $"Legacy record #{i} omitted (failed integrity check)",
+                Why = $"legacy record {i} failed its integrity check: {what}",
+            });
+        }
+
+        return result;
+    }
+
+    /// <summary>Method value of a placeholder written for an unreadable legacy record.</summary>
+    internal const string LegacyTombstoneMethod = "legacy-corrupt";
 
     public T WithLock<T>(Func<T> body)
     {
@@ -105,27 +243,36 @@ public sealed class MemoryWalStore
 
     public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes, byte[] LastHash) Scan()
     {
+        var d = ScanDetailed();
+        return (d.Records, d.Problems, d.Total, d.TailBytes, d.LastHash);
+    }
+
+    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes, byte[] LastHash, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead) ScanDetailed()
+    {
         var records = new List<MemoryRecord>();
         var problems = new List<(int Seq, string Reason)>();
         var prevHash = new byte[HashBytes];
+        var prevOfLastHash = new byte[HashBytes];
+        long lastFrameOffset = -1;
+        var framesRead = 0;
 
         if (!File.Exists(WalPath))
         {
-            return (records, problems, 0, 0, prevHash);
+            return (records, problems, 0, 0, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         var buf = File.ReadAllBytes(WalPath);
         if (buf.Length < HeaderBytes || !buf.AsSpan(0, 8).SequenceEqual(Magic))
         {
             problems.Add((0, "unreadable WAL header"));
-            return (records, problems, 0, buf.Length, prevHash);
+            return (records, problems, 0, buf.Length, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         var ver = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(8, 4));
         if (ver != FormatVersion)
         {
             problems.Add((0, $"unsupported WAL version {ver}"));
-            return (records, problems, 0, buf.Length - HeaderBytes, prevHash);
+            return (records, problems, 0, buf.Length - HeaderBytes, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         var pos = HeaderBytes;
@@ -149,6 +296,10 @@ public sealed class MemoryWalStore
             {
                 break;
             }
+
+            lastFrameOffset = pos;
+            prevOfLastHash = (byte[])prevHash.Clone();
+            framesRead++;
 
             var computedHash = ComputeChainHash(prevHash, payloadSpan);
             MemoryRecord? record;
@@ -189,7 +340,7 @@ public sealed class MemoryWalStore
         }
 
         long tailBytes = buf.Length - pos;
-        return (records, problems, expectedSeq, tailBytes, prevHash);
+        return (records, problems, expectedSeq, tailBytes, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
     }
 
     public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes, byte[] LastHash, long ValidEndOffset) ScanFrom(
@@ -197,13 +348,25 @@ public sealed class MemoryWalStore
         int startSeq,
         ReadOnlySpan<byte> startPrevHash)
     {
+        var d = ScanFromDetailed(startOffset, startSeq, startPrevHash);
+        return (d.Records, d.Problems, d.EndSeq, d.TailBytes, d.LastHash, d.ValidEndOffset);
+    }
+
+    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes, byte[] LastHash, long ValidEndOffset, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead) ScanFromDetailed(
+        long startOffset,
+        int startSeq,
+        ReadOnlySpan<byte> startPrevHash)
+    {
         var records = new List<MemoryRecord>();
         var problems = new List<(int Seq, string Reason)>();
         var prevHash = startPrevHash.Length == HashBytes ? startPrevHash.ToArray() : new byte[HashBytes];
+        var prevOfLastHash = new byte[HashBytes];
+        long lastFrameOffset = -1;
+        var framesRead = 0;
 
         if (!File.Exists(WalPath))
         {
-            return (records, problems, startSeq, 0, prevHash, 0);
+            return (records, problems, startSeq, 0, prevHash, 0, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -216,7 +379,7 @@ public sealed class MemoryWalStore
         var rem = (int)(totalLen - startOffset);
         if (rem == 0)
         {
-            return (records, problems, startSeq, 0, prevHash, startOffset);
+            return (records, problems, startSeq, 0, prevHash, startOffset, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         fs.Seek(startOffset, SeekOrigin.Begin);
@@ -242,6 +405,10 @@ public sealed class MemoryWalStore
                 break;
             }
 
+            lastFrameOffset = startOffset + pos;
+            prevOfLastHash = (byte[])prevHash.Clone();
+            framesRead++;
+
             var computedHash = ComputeChainHash(prevHash, payloadSpan);
             MemoryRecord? record;
             try
@@ -281,12 +448,95 @@ public sealed class MemoryWalStore
         }
 
         long tailBytes = buf.Length - pos;
-        return (records, problems, expectedSeq, tailBytes, prevHash, startOffset + pos);
+        return (records, problems, expectedSeq, tailBytes, prevHash, startOffset + pos, lastFrameOffset, prevOfLastHash, framesRead);
 
-        (List<MemoryRecord>, List<(int Seq, string Reason)>, int, long, byte[], long) ScanFullForTailCompat()
+        (List<MemoryRecord>, List<(int Seq, string Reason)>, int, long, byte[], long, long, byte[], int) ScanFullForTailCompat()
         {
-            var full = Scan();
-            return (full.Records, full.Problems, full.Total, full.TailBytes, full.LastHash, totalLen - full.TailBytes);
+            var full = ScanDetailed();
+            return (full.Records, full.Problems, full.Total, full.TailBytes, full.LastHash, totalLen - full.TailBytes, full.LastFrameOffset, full.PrevOfLastHash, full.FramesRead);
+        }
+    }
+
+    internal bool VerifyFrameAt(
+        long frameOffset,
+        long expectedEndOffset,
+        int expectedLastSeq,
+        ReadOnlySpan<byte> expectedPrevHash,
+        ReadOnlySpan<byte> expectedHash,
+        out int framesRead)
+    {
+        framesRead = 0;
+        if (!File.Exists(WalPath))
+        {
+            return false;
+        }
+
+        if (frameOffset < 0)
+        {
+            Span<byte> zeroHash = stackalloc byte[HashBytes];
+            zeroHash.Clear();
+            return expectedEndOffset == HeaderBytes
+                && expectedLastSeq < 0
+                && CurrentLength >= HeaderBytes
+                && expectedHash.Length == HashBytes
+                && expectedHash.SequenceEqual(zeroHash);
+        }
+
+        if (frameOffset < HeaderBytes || expectedPrevHash.Length != HashBytes || expectedHash.Length != HashBytes)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (expectedEndOffset > fs.Length || frameOffset + 4 > expectedEndOffset)
+            {
+                return false;
+            }
+
+            fs.Seek(frameOffset, SeekOrigin.Begin);
+            Span<byte> lenBuf = stackalloc byte[4];
+            fs.ReadExactly(lenBuf);
+            var payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
+            var frameLenLong = 4L + payloadLen + HashBytes + 4L;
+            if (payloadLen == 0 || payloadLen > 16 * 1024 * 1024 || frameOffset + frameLenLong != expectedEndOffset)
+            {
+                return false;
+            }
+
+            var rest = new byte[payloadLen + HashBytes + 4];
+            fs.ReadExactly(rest);
+            framesRead = 1;
+
+            var payloadSpan = rest.AsSpan(0, (int)payloadLen);
+            var storedHash = rest.AsSpan((int)payloadLen, HashBytes);
+            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(rest.AsSpan((int)payloadLen + HashBytes, 4));
+            if (trailerLen != payloadLen || !storedHash.SequenceEqual(expectedHash))
+            {
+                return false;
+            }
+
+            var computedHash = ComputeChainHash(expectedPrevHash, payloadSpan);
+            if (!computedHash.AsSpan().SequenceEqual(storedHash))
+            {
+                return false;
+            }
+
+            if (expectedLastSeq >= 0)
+            {
+                var rec = DecodePayload(payloadSpan);
+                if (rec.Seq != expectedLastSeq)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -343,33 +593,47 @@ public sealed class MemoryWalStore
 
     public byte[] Append(MemoryRecord record, ReadOnlySpan<byte> prevHash, bool flushToDisk = false)
     {
+        var (chainHash, _, _) = AppendTracked(record, prevHash, flushToDisk);
+        return chainHash;
+    }
+
+    internal (byte[] ChainHash, long FrameOffset, byte[] PrevHash) AppendTracked(MemoryRecord record, ReadOnlySpan<byte> prevHash, bool flushToDisk = false)
+    {
         if (prevHash.Length != HashBytes)
         {
             throw new ArgumentException($"Previous hash must be {HashBytes} bytes.", nameof(prevHash));
         }
 
+        var prevCopy = prevHash.ToArray();
         var payload = EncodePayload(record);
-        var chainHash = ComputeChainHash(prevHash, payload);
+        var chainHash = ComputeChainHash(prevCopy, payload);
         record.Hash = ToHex(chainHash);
 
         var frame = BuildFrame(payload, chainHash);
         using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-        fs.Seek(0, SeekOrigin.End);
+        var frameOffset = fs.Seek(0, SeekOrigin.End);
         fs.Write(frame);
         fs.Flush(flushToDisk);
-        return chainHash;
+        return (chainHash, frameOffset, prevCopy);
     }
 
     public void AppendBatch(IReadOnlyList<MemoryRecord> records, ref byte[] prevHash, bool flushToDisk = true)
     {
-        if (records.Count == 0) return;
+        _ = AppendBatchTracked(records, ref prevHash, flushToDisk);
+    }
+
+    internal (long LastFrameOffset, byte[] PrevOfLastHash) AppendBatchTracked(IReadOnlyList<MemoryRecord> records, ref byte[] prevHash, bool flushToDisk = true)
+    {
+        long lastFrameOffset = -1;
+        var prevOfLastHash = new byte[HashBytes];
+        if (records.Count == 0) return (lastFrameOffset, prevOfLastHash);
         if (prevHash.Length != HashBytes)
         {
             throw new ArgumentException($"Previous hash must be {HashBytes} bytes.", nameof(prevHash));
         }
 
         using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 65536);
-        fs.Seek(0, SeekOrigin.End);
+        var pos = fs.Seek(0, SeekOrigin.End);
 
         foreach (var r in records)
         {
@@ -377,11 +641,15 @@ public sealed class MemoryWalStore
             var chainHash = ComputeChainHash(prevHash, payload);
             r.Hash = ToHex(chainHash);
             var frame = BuildFrame(payload, chainHash);
+            lastFrameOffset = pos;
+            prevOfLastHash = (byte[])prevHash.Clone();
             fs.Write(frame);
+            pos += frame.Length;
             prevHash = chainHash;
         }
 
         fs.Flush(flushToDisk);
+        return (lastFrameOffset, prevOfLastHash);
     }
 
     private static byte[] BuildFrame(byte[] payload, byte[] chainHash)
@@ -433,14 +701,18 @@ public sealed class MemoryWalStore
 
         w.Write(r.Text);
         w.Write(r.Why);
+
+        // Optional trailer (added after format version 1 shipped, no version bump needed): the explicit
+        // stable id, written only when set. Frames without it are byte-identical to the old format, and
+        // old readers stop after Why, so both directions stay compatible.
+        if (r.StableId.Length > 0) w.Write(r.StableId);
         w.Flush();
         return ms.ToArray();
     }
 
     internal static MemoryRecord DecodePayload(ReadOnlySpan<byte> payload)
     {
-        using var ms = new MemoryStream(payload.ToArray());
-        using var r = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true);
+        var r = new SpanBinaryReader(payload);
 
         var seq = r.ReadInt32();
         var ts = r.ReadString();
@@ -454,12 +726,12 @@ public sealed class MemoryWalStore
 
         var entCount = r.ReadInt32();
         if (entCount < 0 || entCount > 10_000) throw new InvalidDataException("Invalid entities count.");
-        var entities = new string[entCount];
+        var entities = entCount == 0 ? [] : new string[entCount];
         for (var i = 0; i < entCount; i++) entities[i] = r.ReadString();
 
         var tagCount = r.ReadInt32();
         if (tagCount < 0 || tagCount > 10_000) throw new InvalidDataException("Invalid tags count.");
-        var tags = new string[tagCount];
+        var tags = tagCount == 0 ? [] : new string[tagCount];
         for (var i = 0; i < tagCount; i++) tags[i] = r.ReadString();
 
         DateTime? validFrom = r.ReadBoolean() ? new DateTime(r.ReadInt64(), DateTimeKind.Utc) : null;
@@ -467,6 +739,7 @@ public sealed class MemoryWalStore
 
         var text = r.ReadString();
         var why = r.ReadString();
+        var stableId = r.AtEnd ? "" : r.ReadString();
 
         return new MemoryRecord
         {
@@ -485,7 +758,64 @@ public sealed class MemoryWalStore
             ValidUntil = validUntil,
             Text = text,
             Why = why,
+            StableId = stableId,
         };
+    }
+
+    private ref struct SpanBinaryReader(ReadOnlySpan<byte> data)
+    {
+        private ReadOnlySpan<byte> _data = data;
+        private int _pos = 0;
+
+        public readonly bool AtEnd => _pos >= _data.Length;
+
+        public int ReadInt32()
+        {
+            if (_pos + 4 > _data.Length) throw new EndOfStreamException();
+            var val = BinaryPrimitives.ReadInt32LittleEndian(_data.Slice(_pos, 4));
+            _pos += 4;
+            return val;
+        }
+
+        public long ReadInt64()
+        {
+            if (_pos + 8 > _data.Length) throw new EndOfStreamException();
+            var val = BinaryPrimitives.ReadInt64LittleEndian(_data.Slice(_pos, 8));
+            _pos += 8;
+            return val;
+        }
+
+        public byte ReadByte()
+        {
+            if (_pos >= _data.Length) throw new EndOfStreamException();
+            return _data[_pos++];
+        }
+
+        public bool ReadBoolean() => ReadByte() != 0;
+
+        public string ReadString()
+        {
+            var len = Read7BitEncodedInt();
+            if (len < 0 || _pos + len > _data.Length) throw new EndOfStreamException();
+            if (len == 0) return "";
+            var s = Encoding.UTF8.GetString(_data.Slice(_pos, len));
+            _pos += len;
+            return s;
+        }
+
+        private int Read7BitEncodedInt()
+        {
+            uint result = 0;
+            byte b;
+            for (var shift = 0; shift < 35; shift += 7)
+            {
+                b = ReadByte();
+                result |= (uint)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0) return checked((int)result);
+            }
+
+            throw new FormatException("Invalid 7-bit encoded integer.");
+        }
     }
 
     private static string ToHex(ReadOnlySpan<byte> bytes) =>

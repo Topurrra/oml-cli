@@ -8,40 +8,60 @@ namespace OmlMemory.Security;
 /// DB URLs with passwords, high-entropy strings, Luhn credit card numbers, and SSA-valid SSNs).
 /// Fails closed if any pattern exceeds its timeout.
 /// </summary>
-public sealed class DefaultSecretRedactor : IRedactionProvider
+public sealed partial class DefaultSecretRedactor : IRedactionProvider
 {
     public static readonly DefaultSecretRedactor Instance = new();
 
-    private static readonly (string Kind, string Pattern)[] Patterns =
+    // Source-generated (same patterns, options and 2 s timeout as before) so a cold process does not parse and
+    // build 20 interpreted regexes on its first Add or Recall; ReadyToRun/NativeAOT precompile the generated code.
+    private const RegexOptions Ci = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
+    private const int TimeoutMs = 2000;
+
+    [GeneratedRegex(@"\b(AKIA|ASIA)[A-Z0-9]{16}\b", Ci, TimeoutMs)] private static partial Regex AwsKeyRx();
+    [GeneratedRegex(@"\bgh[opusr]_[A-Za-z0-9]{36,}", Ci, TimeoutMs)] private static partial Regex GithubTokenRx();
+    [GeneratedRegex(@"\bgithub_pat_[A-Za-z0-9_]{30,}", Ci, TimeoutMs)] private static partial Regex GithubPatRx();
+    [GeneratedRegex(@"\bxox[abprs]-[A-Za-z0-9-]{10,}", Ci, TimeoutMs)] private static partial Regex SlackTokenRx();
+    [GeneratedRegex(@"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+", Ci, TimeoutMs)] private static partial Regex SlackWebhookRx();
+    [GeneratedRegex(@"\b(sk|rk)_(live|test)_[A-Za-z0-9]{24,}", Ci, TimeoutMs)] private static partial Regex StripeKeyRx();
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", Ci, TimeoutMs)] private static partial Regex JwtRx();
+    [GeneratedRegex(@"-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----", Ci, TimeoutMs)] private static partial Regex PrivateKeyRx();
+    [GeneratedRegex(@"\b(postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|amqp|sqlserver)://[^\s:/]+:[^\s@]+@[^\s/]+", Ci, TimeoutMs)] private static partial Regex DbUrlRx();
+    [GeneratedRegex(@"\b0x[a-fA-F0-9]{64}\b", Ci, TimeoutMs)] private static partial Regex EthKeyRx();
+    [GeneratedRegex(@"\bsk-ant-[A-Za-z0-9_\-]{20,}", Ci, TimeoutMs)] private static partial Regex AnthropicKeyRx();
+    [GeneratedRegex(@"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}", Ci, TimeoutMs)] private static partial Regex OpenAiKeyRx();
+    [GeneratedRegex(@"\bnpm_[A-Za-z0-9]{36,}", Ci, TimeoutMs)] private static partial Regex NpmTokenRx();
+    [GeneratedRegex(@"\bBearer\s+[A-Za-z0-9._~+/=-]{16,}", Ci, TimeoutMs)] private static partial Regex BearerRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex PasswordValueRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)\s+is\s+[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex PasswordPhraseRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:secret|token|api[_-]?key|account[_-]?key|access[_-]?key|client[_-]?secret|connection[_ -]?string|aws_secret_access_key)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex SecretValueRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex LongTokenRx();
+    [GeneratedRegex(@"\b(?:\d[ -]?){11,18}\d\b", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex CardRx();
+    [GeneratedRegex(@"\b(\d{3})-(\d{2})-(\d{4})\b", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex SsnRx();
+
+    private static readonly (string Kind, Regex Rx)[] Compiled =
     [
-        ("aws access key", @"\b(AKIA|ASIA)[A-Z0-9]{16}\b"),
-        ("github token", @"\bgh[opusr]_[A-Za-z0-9]{36,}"),
-        ("github fine-grained token", @"\bgithub_pat_[A-Za-z0-9_]{30,}"),
-        ("slack token", @"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-        ("slack webhook", @"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+"),
-        ("stripe key", @"\b(sk|rk)_(live|test)_[A-Za-z0-9]{24,}"),
-        ("JWT", @"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
-        ("private key", @"-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----"),
-        ("database url with password", @"\b(postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|amqp|sqlserver)://[^\s:/]+:[^\s@]+@[^\s/]+"),
-        ("ethereum private key", @"\b0x[a-fA-F0-9]{64}\b"),
-        ("anthropic key", @"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
-        ("openai key", @"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}"),
-        ("npm token", @"\bnpm_[A-Za-z0-9]{36,}"),
-        ("bearer token", @"\bBearer\s+[A-Za-z0-9._~+/=-]{16,}"),
-        ("password value", @"(?<![A-Za-z0-9])(?:password|passwd|pwd)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}"),
-        ("password phrase", @"(?<![A-Za-z0-9])(?:password|passwd|pwd)\s+is\s+[""']?[^\s""';]{6,}"),
-        ("secret value", @"(?<![A-Za-z0-9])(?:secret|token|api[_-]?key|account[_-]?key|access[_-]?key|client[_-]?secret|connection[_ -]?string|aws_secret_access_key)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}"),
+        ("aws access key", AwsKeyRx()),
+        ("github token", GithubTokenRx()),
+        ("github fine-grained token", GithubPatRx()),
+        ("slack token", SlackTokenRx()),
+        ("slack webhook", SlackWebhookRx()),
+        ("stripe key", StripeKeyRx()),
+        ("JWT", JwtRx()),
+        ("private key", PrivateKeyRx()),
+        ("database url with password", DbUrlRx()),
+        ("ethereum private key", EthKeyRx()),
+        ("anthropic key", AnthropicKeyRx()),
+        ("openai key", OpenAiKeyRx()),
+        ("npm token", NpmTokenRx()),
+        ("bearer token", BearerRx()),
+        ("password value", PasswordValueRx()),
+        ("password phrase", PasswordPhraseRx()),
+        ("secret value", SecretValueRx()),
     ];
 
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(2);
-
-    private static readonly (string Kind, Regex Rx)[] Compiled = Patterns
-        .Select(static p => (p.Kind, new Regex(p.Pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, RegexTimeout)))
-        .ToArray();
-
-    private static readonly Regex LongToken = new(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant, RegexTimeout);
-    private static readonly Regex Card = new(@"\b(?:\d[ -]?){11,18}\d\b", RegexOptions.CultureInvariant, RegexTimeout);
-    private static readonly Regex Ssn = new(@"\b(\d{3})-(\d{2})-(\d{4})\b", RegexOptions.CultureInvariant, RegexTimeout);
+    private static readonly Regex LongToken = LongTokenRx();
+    private static readonly Regex Card = CardRx();
+    private static readonly Regex Ssn = SsnRx();
 
     private DefaultSecretRedactor() { }
 
@@ -69,7 +89,8 @@ public sealed class DefaultSecretRedactor : IRedactionProvider
             foreach (Match m in LongToken.Matches(text))
             {
                 var digits = m.Value.Count(char.IsAsciiDigit);
-                if (digits > 0 && m.Value.Any(char.IsAsciiLetter) && digits * 10 >= m.Value.Length)
+                if (digits > 0 && m.Value.Any(char.IsAsciiLetter) && digits * 10 >= m.Value.Length
+                    && !LooksLikeFilePath(text, m) && !LooksLikeLabelledHash(text, m))
                 {
                     found.Add(new RedactionFinding("long token", m.Index, m.Index + m.Length));
                 }
@@ -142,6 +163,60 @@ public sealed class DefaultSecretRedactor : IRedactionProvider
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// A path or file name such as <c>bench/results/coldbench_before_a448f79.json</c>: the token is joined by '/' or '_'
+    /// in short segments and is followed by a dot and a short alphabetic extension. Random secrets have no such shape.
+    /// </summary>
+    private static bool LooksLikeFilePath(string text, Match m)
+    {
+        var end = m.Index + m.Length;
+        if (end + 2 >= text.Length || text[end] != '.') return false;
+
+        var ext = 0;
+        while (end + 1 + ext < text.Length && char.IsAsciiLetterOrDigit(text[end + 1 + ext])) ext++;
+        if (ext is < 1 or > 8 || !char.IsAsciiLetter(text[end + 1])) return false;
+
+        var v = m.Value;
+        if (v.IndexOfAny(['/', '_']) < 0) return false;
+        var segLen = 0;
+        foreach (var c in v)
+        {
+            if (c is '/' or '_')
+            {
+                segLen = 0;
+            }
+            else if (++segLen > 20)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A lowercase hex digest (git commit, SHA, MD5) that the surrounding words label as one. A bare hex string with no
+    /// such label stays refused, because it looks exactly like a hex API key.
+    /// </summary>
+    private static bool LooksLikeLabelledHash(string text, Match m)
+    {
+        var v = m.Value;
+        if (v.Length > 64) return false;
+        foreach (var c in v)
+        {
+            if (!(char.IsAsciiDigit(c) || (c >= 'a' && c <= 'f'))) return false;
+        }
+
+        var from = Math.Max(0, m.Index - 32);
+        var before = text.AsSpan(from, m.Index - from);
+        foreach (var label in (ReadOnlySpan<string>)["commit", "sha", "hash", "revision", "checksum", "digest"])
+        {
+            if (before.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        }
+
+        return false;
     }
 
     private static bool ValueLooksSecret(string kind, string match)

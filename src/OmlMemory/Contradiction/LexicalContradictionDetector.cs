@@ -29,9 +29,47 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
     private LexicalContradictionDetector() { }
 
-    public ContradictionRelation Classify(string newerText, string olderText)
+    public ContradictionRelation Classify(string newerText, string olderText) =>
+        Classify(new PreparedText(newerText), new PreparedText(olderText));
+
+    /// <summary>
+    /// A text tokenized once for repeated pairwise <see cref="Classify(PreparedText, PreparedText)"/> calls
+    /// (recall deduplication compares every candidate with every kept one). Same result as the string overload.
+    /// </summary>
+    internal sealed class PreparedText
     {
-        var (ta, tb) = (Tokens(newerText), Tokens(olderText));
+        private int _negation = -1;
+
+        internal PreparedText(string text)
+        {
+            Text = text;
+            TokenSet = Tokens(text);
+        }
+
+        internal string Text { get; }
+
+        internal HashSet<string> TokenSet { get; }
+
+        internal bool Negation
+        {
+            get
+            {
+                var n = _negation;
+                if (n < 0)
+                {
+                    // Benign race: the value is a pure function of Text.
+                    n = HasNegation(Text.ToLowerInvariant()) ? 1 : 0;
+                    _negation = n;
+                }
+
+                return n == 1;
+            }
+        }
+    }
+
+    internal static ContradictionRelation Classify(PreparedText newer, PreparedText older)
+    {
+        var (ta, tb) = (newer.TokenSet, older.TokenSet);
         var overlap = Overlap(ta, tb);
         var sameSubject = overlap >= MinSubjectOverlap;
         if (!sameSubject && ta.Count(tb.Contains) < 2)
@@ -52,7 +90,7 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             return ContradictionRelation.Neutral;
         }
 
-        if (HasNegation(newerText.ToLowerInvariant()) != HasNegation(olderText.ToLowerInvariant()))
+        if (newer.Negation != older.Negation)
         {
             return ContradictionRelation.Contradiction;
         }

@@ -491,7 +491,7 @@ $r = Mem 'recall', 'Legacy bad record two about invoices', '--dir', $bad
 Require (@($r.Json.hits | Where-Object { $_.id -eq 1 }).Count -eq 0) "recall never returns a tombstone: $($r.Text)"
 $r = Mem 'retract', '1', '--why', 'checked', '--dir', $bad
 Require ($r.Exit -eq 1) "a tombstone cannot be retracted (it is a retraction already): $($r.Text)"
-# the last record of memory.log failing its check: the engine's import stops at the last record that read, so oml fills the places after it, and the next record does not take the number of the lost one
+# the last record of memory.log failing its check: the engine's import (ImportLegacy) fills the places after it too, and the next record does not take the number of the lost one
 $badTail = NewLegacyProject 'legacy-bad-tail' @(
   @{ kind = 'fact'; module = 'Orders'; text = 'Legacy tail record one about invoices'; why = ''; elements = ''; tags = '' },
   @{ kind = 'fact'; module = 'Orders'; text = 'Legacy tail record two about invoices'; why = ''; elements = ''; tags = '' },

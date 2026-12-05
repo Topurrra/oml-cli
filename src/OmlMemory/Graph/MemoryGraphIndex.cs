@@ -5,6 +5,14 @@ namespace OmlMemory.Graph;
 
 public sealed record GraphNeighbor(string Entity, int Hops, int[] SupportingSeqs, double Score);
 
+/// <summary>One spreading-activation result (record sequence and raw score).</summary>
+internal sealed class GraphActivation(int seq, double score)
+{
+    public int Seq { get; } = seq;
+
+    public double Score { get; } = score;
+}
+
 /// <summary>
 /// In-memory typed bi-temporal entity &amp; co-occurrence graph updated incrementally with the WAL.
 /// Supports 2-hop hub-damped Personalized PageRank / Spreading Activation and temporal edge filtering.
@@ -22,6 +30,92 @@ public sealed partial class MemoryGraphIndex
     private static partial Regex EntityIdentifierRegex();
 
     public int EntityCount => _entityToRecords.Count;
+    public IReadOnlyCollection<string> KnownEntityNames => _canonicalNames.Keys;
+
+    public static bool HasAnyMatchingEntity(string query, IReadOnlySet<string> knownEntities)
+    {
+        if (string.IsNullOrWhiteSpace(query) || knownEntities.Count == 0)
+        {
+            return false;
+        }
+
+        bool CheckToken(string token)
+        {
+            if (token.Length < 2) return false;
+            var clean = token.Trim().Trim('.', ',', ':', ';', '!', '?', '(', ')', '[', ']', '"', '\'');
+            if (clean.Length < 2) return false;
+
+            if (knownEntities.Contains(clean))
+            {
+                return true;
+            }
+
+            var sep = clean.LastIndexOfAny(['/', '.']);
+            if (sep >= 0 && sep + 1 < clean.Length)
+            {
+                var suffix = clean[(sep + 1)..];
+                if (knownEntities.Contains(suffix))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (Match m in EntityIdentifierRegex().Matches(query))
+        {
+            if (CheckToken(m.Value)) return true;
+        }
+
+        foreach (var tok in query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (CheckToken(tok)) return true;
+        }
+
+        return false;
+    }
+
+    internal List<(int Seq, string[] Entities)> ExportCompact()
+    {
+        var list = new List<(int Seq, string[] Entities)>(_recordToEntities.Count);
+        foreach (var (seq, ents) in _recordToEntities)
+        {
+            list.Add((seq, ents));
+        }
+
+        return list;
+    }
+
+    internal void LoadCompact(IReadOnlyList<(int Seq, string[] Entities)> entries)
+    {
+        Clear();
+        foreach (var (seq, entities) in entries)
+        {
+            if (entities.Length == 0) continue;
+
+            _recordToEntities[seq] = entities;
+            foreach (var e in entities)
+            {
+                _canonicalNames.TryAdd(e, e);
+                if (!_entityToRecords.TryGetValue(e, out var set))
+                {
+                    _entityToRecords[e] = set = [];
+                }
+
+                set.Add(seq);
+            }
+
+            for (var i = 0; i < entities.Length; i++)
+            {
+                for (var j = i + 1; j < entities.Length; j++)
+                {
+                    AddEdge(entities[i], entities[j], seq);
+                    AddEdge(entities[j], entities[i], seq);
+                }
+            }
+        }
+    }
 
     public void Clear()
     {
@@ -77,18 +171,28 @@ public sealed partial class MemoryGraphIndex
 
     public void IndexRecord(MemoryRecord r)
     {
-        if (_recordToEntities.ContainsKey(r.Seq))
+        var entities = ExtractEntities(r);
+        IndexRecordWithEntities(r.Seq, entities);
+    }
+
+    internal void IndexRecordPreExtracted(int seq, string[] entities)
+    {
+        IndexRecordWithEntities(seq, entities);
+    }
+
+    private void IndexRecordWithEntities(int seq, string[] entities)
+    {
+        if (_recordToEntities.ContainsKey(seq))
         {
-            RemoveRecord(r.Seq);
+            RemoveRecord(seq);
         }
 
-        var entities = ExtractEntities(r);
         if (entities.Length == 0)
         {
             return;
         }
 
-        _recordToEntities[r.Seq] = entities;
+        _recordToEntities[seq] = entities;
         foreach (var e in entities)
         {
             _canonicalNames.TryAdd(e, e);
@@ -97,15 +201,15 @@ public sealed partial class MemoryGraphIndex
                 _entityToRecords[e] = set = [];
             }
 
-            set.Add(r.Seq);
+            set.Add(seq);
         }
 
         for (var i = 0; i < entities.Length; i++)
         {
             for (var j = i + 1; j < entities.Length; j++)
             {
-                AddEdge(entities[i], entities[j], r.Seq);
-                AddEdge(entities[j], entities[i], r.Seq);
+                AddEdge(entities[i], entities[j], seq);
+                AddEdge(entities[j], entities[i], seq);
             }
         }
     }
@@ -260,14 +364,52 @@ public sealed partial class MemoryGraphIndex
         bool trapIntent,
         double damping = 0.65)
     {
-        var entityScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var ranked = SpreadActivationRanked(seedEntities, seedRecords, getLiveRecord, trapIntent, damping);
+        var result = new Dictionary<int, double>(ranked.Count);
+        foreach (var a in ranked)
+        {
+            result.Add(a.Seq, a.Score);
+        }
+
+        return result;
+    }
+
+    /// <summary>A mutable score accumulator: keeps dictionary values a reference type, so the cold path reuses
+    /// shared generic code instead of JIT-compiling value-type instantiations.</summary>
+    private sealed class ScoreCell
+    {
+        public double Value;
+    }
+
+    /// <summary>
+    /// Same scores and order as <see cref="SpreadActivation"/> (top 24 positive scores, highest first, ties in
+    /// activation order), returned as a list so callers avoid dictionary and LINQ instantiations over doubles.
+    /// </summary>
+    internal List<GraphActivation> SpreadActivationRanked(
+        IReadOnlyList<string> seedEntities,
+        IReadOnlyList<int> seedRecords,
+        Func<int, MemoryRecord?> getLiveRecord,
+        bool trapIntent,
+        double damping = 0.65)
+    {
+        var entityScores = new Dictionary<string, ScoreCell>(StringComparer.OrdinalIgnoreCase);
         var directSeeds = new HashSet<string>(seedEntities, StringComparer.OrdinalIgnoreCase);
+
+        static void AddTo<TKey>(Dictionary<TKey, ScoreCell> map, TKey key, double delta) where TKey : notnull
+        {
+            if (!map.TryGetValue(key, out var cell))
+            {
+                map[key] = cell = new ScoreCell();
+            }
+
+            cell.Value += delta;
+        }
 
         foreach (var e in seedEntities)
         {
             if (_entityToRecords.ContainsKey(e))
             {
-                entityScores[e] = entityScores.GetValueOrDefault(e) + 1.0;
+                AddTo(entityScores, e, 1.0);
             }
         }
 
@@ -277,21 +419,23 @@ public sealed partial class MemoryGraphIndex
             foreach (var e in ents)
             {
                 if (directSeeds.Contains(e)) continue;
-                entityScores[e] = entityScores.GetValueOrDefault(e) + 0.55;
+                AddTo(entityScores, e, 0.55);
             }
         }
 
         if (entityScores.Count == 0)
         {
-            return new Dictionary<int, double>();
+            return [];
         }
 
-        var recordScores = new Dictionary<int, double>();
-        var hop1Entities = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var recordScores = new Dictionary<int, ScoreCell>();
+        var hop1Entities = new Dictionary<string, ScoreCell>(StringComparer.OrdinalIgnoreCase);
 
         // Hop 1: activate directly attached live records + propagate along live temporal edges
-        foreach (var (e, score) in entityScores)
+        foreach (var entry in entityScores)
         {
+            var e = entry.Key;
+            var score = entry.Value.Value;
             if (!_entityToRecords.TryGetValue(e, out var recSeqs)) continue;
             var degree = Math.Max(1, recSeqs.Count);
             var damp = 1.0 / Math.Sqrt(degree);
@@ -303,7 +447,7 @@ public sealed partial class MemoryGraphIndex
                 if (rec is null) continue;
 
                 var kindMult = trapIntent && rec.Kind == MemoryKinds.Trap ? 1.5 : 1.0;
-                recordScores[seq] = recordScores.GetValueOrDefault(seq) + score * damp * 0.45 * kindMult;
+                AddTo(recordScores, seq, score * damp * 0.45 * kindMult);
                 if (++activated >= MaxEntityDegreeExpansion) break;
             }
 
@@ -323,15 +467,17 @@ public sealed partial class MemoryGraphIndex
                     }
 
                     if (!hasLiveEdge) continue;
-                    hop1Entities[nbr] = hop1Entities.GetValueOrDefault(nbr) + score * damping * damp;
+                    AddTo(hop1Entities, nbr, score * damping * damp);
                     if (++expanded >= MaxEntityDegreeExpansion) break;
                 }
             }
         }
 
         // Hop 2: activate downstream records reachable through neighbor entities
-        foreach (var (e2, score2) in hop1Entities)
+        foreach (var hop1 in hop1Entities)
         {
+            var e2 = hop1.Key;
+            var score2 = hop1.Value.Value;
             if (directSeeds.Contains(e2)) continue;
             if (!_entityToRecords.TryGetValue(e2, out var recSeqs2)) continue;
 
@@ -348,16 +494,34 @@ public sealed partial class MemoryGraphIndex
                 var bridgeBonus = touchesDirectSeed ? 0.40 : 1.15;
                 var kindMult = trapIntent && rec.Kind == MemoryKinds.Trap ? 2.0 : 1.0;
 
-                recordScores[seq] = recordScores.GetValueOrDefault(seq) + score2 * damp2 * 0.85 * bridgeBonus * kindMult;
+                AddTo(recordScores, seq, score2 * damp2 * 0.85 * bridgeBonus * kindMult);
                 if (++activated >= MaxEntityDegreeExpansion) break;
             }
         }
 
-        return recordScores
-            .Where(static kv => kv.Value > 0)
-            .OrderByDescending(static kv => kv.Value)
-            .Take(24)
-            .ToDictionary(static kv => kv.Key, static kv => kv.Value);
+        // Top 24 positive scores, highest first; equal scores keep activation (insertion) order, exactly like the
+        // stable OrderByDescending(...).Take(24) this replaces.
+        const int TopActivations = 24;
+        var top = new List<GraphActivation>(TopActivations + 1);
+        foreach (var entry in recordScores)
+        {
+            var v = entry.Value.Value;
+            if (!(v > 0)) continue;
+            var pos = top.Count;
+            while (pos > 0 && top[pos - 1].Score.CompareTo(v) < 0)
+            {
+                pos--;
+            }
+
+            if (pos >= TopActivations) continue;
+            top.Insert(pos, new GraphActivation(entry.Key, v));
+            if (top.Count > TopActivations)
+            {
+                top.RemoveAt(TopActivations);
+            }
+        }
+
+        return top;
     }
 
     private void AddEdge(string a, string b, int seq)

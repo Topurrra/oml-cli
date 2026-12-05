@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
 using OmlMemory.Graph;
@@ -36,26 +37,50 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private IncrementalSearchStore? _search;
     private readonly object _searchInitLock = new();
     private readonly object _graphLock = new();
+    private readonly object _hydrateLock = new();
 
     private readonly List<MemoryRecord> _allRecords = [];
     private readonly Dictionary<int, MemoryRecord> _bySeq = [];
     private readonly Dictionary<int, (int By, string ByKind)> _replaced = [];
     private readonly Dictionary<int, MemoryRecord> _liveBySeq = [];
     private readonly Dictionary<string, HashSet<int>> _liveByScope = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _liveCountByScope = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, string[]> _snapPreEntities = [];
     private readonly Dictionary<(string ScopeLower, string NormText), int> _dedupIndex = [];
     private readonly List<MemoryRecord> _liveTraps = [];
+    private readonly HashSet<int> _liveTrapSeqs = [];
+    private readonly HashSet<string> _hydratedScopes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<MemoryRecord> _tailAppendedRecords = [];
     private readonly List<(int Seq, string Reason)> _problems = [];
+    private readonly HashSet<string> _knownEntityNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly MemoryGraphIndex _graph = new();
 
+    private SnapshotMetadata? _snapMeta;
+    private SnapshotRecordIndex? _snapRecIndex;
+    private SafeFileHandle? _snapHandle;
+    private bool _lazyFromSnap;
+    private bool _hasValidSnapFile;
+    private int _totalRecordCount;
+    private int _totalLiveCount;
+    private int _unflushedTailCount;
+
     private byte[] _lastHash = new byte[16];
+    private byte[] _prevOfLastHash = new byte[16];
+    private long _lastFrameOffset = -1;
     private long _tailBytes;
     private int _badCount;
     private int _firstBad = -1;
     private int _nextExpectedSeq;
     private int _lastSyncedSeq = -1;
     private bool _graphBuilt;
+    private bool _graphDirty;
     private bool _snapshotDirty;
+    private bool _forceSearchRebuild;
     private bool _disposed;
+
+    internal int LastOpenWalFramesRead { get; private set; }
+    internal int GraphLoadOrBuildCount { get; private set; }
+    internal int SnapshotRecordsHydratedCount { get; private set; }
 
     [GeneratedRegex(@"^[\p{L}\p{N}_.\-]+$")]
     private static partial Regex NameFormRegex();
@@ -85,6 +110,9 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     public string SearchStoreDir => _searchDir;
     public int ImportedFromLegacyCount { get; }
 
+    private int RecordCountUnlocked => _lazyFromSnap ? _totalRecordCount : _allRecords.Count;
+    private int LiveCountUnlocked => _lazyFromSnap ? _totalLiveCount : _liveBySeq.Count;
+
     public int RecordCount
     {
         get
@@ -93,7 +121,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterReadLock();
             try
             {
-                return _allRecords.Count;
+                return RecordCountUnlocked;
             }
             finally
             {
@@ -110,7 +138,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterReadLock();
             try
             {
-                return _liveBySeq.Count;
+                return LiveCountUnlocked;
             }
             finally
             {
@@ -149,8 +177,9 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterWriteLock();
         try
         {
-            if (_search is null && (_allRecords.Count > 0 || Directory.Exists(_searchDir)))
+            if (_search is null && (_totalRecordCount > 0 || Directory.Exists(_searchDir)))
             {
+                EnsureAllRecordsLoaded();
                 _ = EnsureSearchSynced();
             }
 
@@ -163,6 +192,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             if (_snapshotDirty)
             {
                 SaveSnapshot();
+            }
+
+            if (_graphDirty && Volatile.Read(ref _graphBuilt))
+            {
+                SaveGraphCache();
             }
         }
         finally
@@ -177,10 +211,15 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterWriteLock();
         try
         {
+            EnsureAllRecordsLoaded();
             var s = EnsureSearchSynced();
             s.Compact();
             SaveSyncMeta();
             SaveSnapshot();
+            if (_graphDirty && Volatile.Read(ref _graphBuilt))
+            {
+                SaveGraphCache();
+            }
         }
         finally
         {
@@ -256,12 +295,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
                 if (supersedes >= 0)
                 {
-                    if (!_bySeq.TryGetValue(supersedes, out target))
+                    target = GetRecordBySeq(supersedes);
+                    if (target is null)
                     {
                         throw new MemoryException($"No record {supersedes} to supersede.", 1);
                     }
 
-                    if (target.Kind == MemoryKinds.Retract)
+                    if (target.Kind == MemoryKinds.Retract && !IsLegacyTombstone(target))
                     {
                         throw new MemoryException($"Record {supersedes} is a retraction. Nothing to supersede.", 1);
                     }
@@ -272,11 +312,23 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     }
                 }
 
-                var resolvedKind = cleanKind ?? target?.Kind ?? MemoryKinds.Fact;
+                var resolvedKind = cleanKind ?? (target is not null && !IsLegacyTombstone(target) ? target.Kind : MemoryKinds.Fact);
                 var resolvedScope = cleanScope ?? "";
 
+                if (_lazyFromSnap)
+                {
+                    if (resolvedScope.Length > 0)
+                    {
+                        EnsureScopeHydrated(resolvedScope);
+                    }
+                    else
+                    {
+                        EnsureAllRecordsLoaded();
+                    }
+                }
+
                 if (target is null && _dedupIndex.TryGetValue((resolvedScope.ToLowerInvariant(), NormText(cleanText)), out var existingSeq) &&
-                    _liveBySeq.TryGetValue(existingSeq, out var same) &&
+                    GetLiveRecord(existingSeq) is { } same &&
                     IsLiveAt(same, now))
                 {
                     return new MemoryAddResult(
@@ -296,7 +348,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     ? []
                     : FindSimilar(resolvedScope, cleanText, supersedes, clashes, now);
 
-                var seq = _allRecords.Count > 0 ? Math.Max(_allRecords.Count, _allRecords[^1].Seq + 1) : 0;
+                var seq = _nextExpectedSeq;
                 var record = new MemoryRecord
                 {
                     Seq = seq,
@@ -316,9 +368,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     Why = cleanWhy,
                 };
 
-                _lastHash = _wal.Append(record, _lastHash);
+                (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(record, _lastHash);
                 _nextExpectedSeq = record.Seq + 1;
                 _snapshotDirty = true;
+                _unflushedTailCount++;
                 ApplyRecordToState(record, updateSearchIndex: true);
                 if (_search is not null)
                 {
@@ -364,12 +417,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             {
                 _wal.RepairTail();
 
-                if (!_bySeq.TryGetValue(seq, out var target))
+                var target = GetRecordBySeq(seq);
+                if (target is null)
                 {
                     throw new MemoryException($"Record {seq} not found.", 1);
                 }
 
-                if (target.Kind == MemoryKinds.Retract)
+                if (target.Kind == MemoryKinds.Retract && !IsLegacyTombstone(target))
                 {
                     throw new MemoryException($"Record {seq} is itself a retraction.", 1);
                 }
@@ -379,7 +433,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     throw new MemoryException($"Record {seq} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.", 1);
                 }
 
-                var nextSeq = _allRecords.Count > 0 ? Math.Max(_allRecords.Count, _allRecords[^1].Seq + 1) : 0;
+                var nextSeq = _nextExpectedSeq;
                 var rec = new MemoryRecord
                 {
                     Seq = nextSeq,
@@ -397,9 +451,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     Why = cleanWhy,
                 };
 
-                _lastHash = _wal.Append(rec, _lastHash);
+                (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(rec, _lastHash);
                 _nextExpectedSeq = rec.Seq + 1;
                 _snapshotDirty = true;
+                _unflushedTailCount++;
                 ApplyRecordToState(rec, updateSearchIndex: true);
                 if (_search is not null)
                 {
@@ -435,7 +490,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterReadLock();
         try
         {
-            if (_liveBySeq.Count == 0)
+            if (RecordCountUnlocked == 0 || LiveCountUnlocked == 0)
             {
                 sw.Stop();
                 return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice);
@@ -443,9 +498,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (scope is not null)
             {
-                var hasScoped = _liveByScope.TryGetValue(scope, out var sSet) && sSet.Count > 0;
-                var hasGlobal = _liveByScope.TryGetValue("", out var gSet) && gSet.Count > 0;
-                if (!hasScoped && !hasGlobal)
+                if (!HasLiveInScope(scope) && !HasLiveInScope(""))
                 {
                     sw.Stop();
                     var emptyWarn = _badCount == 0
@@ -453,7 +506,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                         : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";
                     return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
                 }
+
+                return RecallScopedCore(query, scope, kind, top, at, sw);
             }
+
+            EnsureAllRecordsLoaded();
 
             bool Filter(SearchDocument doc)
             {
@@ -472,11 +529,6 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     return false;
                 }
 
-                if (scope is not null && rec.Scope.Length > 0 && !string.Equals(rec.Scope, scope, StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-
                 if (kind is not null && !string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
@@ -488,7 +540,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
             var search = EnsureSearchSynced();
             var sr = search.Search(query, candidateTop, Filter);
-            var maxSeq = Math.Max(1, _allRecords.Count - 1);
+            var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
             var scored = new List<(MemoryRecord Record, double Score, string Snippet)>(sr.Hits.Count);
             foreach (var hit in sr.Hits)
@@ -510,7 +562,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             }
 
             var graphActivated = false;
-            if (_options.EnableGraphRecall)
+            if (_options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames))
             {
                 EnsureGraphBuilt();
                 if (_graph.EntityCount > 0)
@@ -573,39 +625,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
 
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates)
-            var kept = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(scored.Count);
-            foreach (var item in scored.OrderByDescending(static s => s.Record.Seq))
-            {
-                var newer = kept.FirstOrDefault(k =>
-                    SameScope(k.Record, item.Record) &&
-                    _options.ContradictionDetector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
-                    _options.ContradictionDetector.Classify(k.Record.Text, item.Record.Text) == ContradictionRelation.Contradiction);
-
-                if (newer.Record is not null)
-                {
-                    newer.Overrides.Add(item.Record.Seq);
-                    continue;
-                }
-
-                var itemScore = item.Score;
-                for (var ki = 0; ki < kept.Count; ki++)
-                {
-                    var k = kept[ki];
-                    if (SameScope(k.Record, item.Record) &&
-                        _options.ContradictionDetector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
-                        IsSameSlotUpdate(k.Record, item.Record))
-                    {
-                        if (k.Score <= itemScore * 1.08)
-                        {
-                            kept[ki] = (k.Record, itemScore * 1.08, k.Snippet, k.Overrides);
-                        }
-
-                        itemScore *= 0.88;
-                    }
-                }
-
-                kept.Add((item.Record, itemScore, item.Snippet, []));
-            }
+            var kept = ResolveOverrides(scored);
 
             var finalHits = kept
                 .OrderByDescending(static k => k.Score)
@@ -655,6 +675,237 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
     }
 
+    private MemoryRecallResult RecallScopedCore(
+        string query,
+        string scope,
+        string? kind,
+        int top,
+        DateTime at,
+        Stopwatch sw)
+    {
+        EnsureScopeHydrated(scope);
+
+        var scopedAllLive = new List<MemoryRecord>();
+        var scopedMap = new Dictionary<int, MemoryRecord>();
+        var scopedKindFiltered = new List<MemoryRecord>();
+
+        foreach (var rec in EnumerateLiveInScopeAndGlobal(scope))
+        {
+            if (!IsLiveAt(rec, at)) continue;
+            scopedAllLive.Add(rec);
+            scopedMap[rec.Seq] = rec;
+            if (kind is null || string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase))
+            {
+                scopedKindFiltered.Add(rec);
+            }
+        }
+
+        if (scopedKindFiltered.Count == 0)
+        {
+            sw.Stop();
+            var emptyWarn = _badCount == 0
+                ? null
+                : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";
+            return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
+        }
+
+        var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
+        var searchOpts = BuildSearchOptions(_options);
+        var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
+
+        // Candidates are classes (not value tuples) and sorted by our own code: on a cold ReadyToRun process this
+        // avoids JIT-compiling List/LINQ/sort instantiations over value tuples, which cost more than the work.
+        List<OverrideCandidate> scored;
+        bool lexicalWeak;
+        if (searchOpts.Embedder is null && searchOpts.DomainPack.Concepts.Count == 0)
+        {
+            var (rawScored, rawWeak) = ScoreScopedDirect(query, scopedKindFiltered, candidateTop, searchOpts);
+            lexicalWeak = rawWeak;
+            scored = new List<OverrideCandidate>(rawScored.Count);
+            foreach (var match in rawScored)
+            {
+                var rec = match.Rec;
+                var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
+                var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
+                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text));
+            }
+        }
+        else
+        {
+            var scopedDocs = scopedKindFiltered.Select(ToSearchDocument).ToList();
+            using ISearchEngine scopedSearch = searchOpts.Embedder is null
+                ? new BaselineSearchIndex(scopedDocs, searchOpts)
+                : SegmentSearchIndex.Build(scopedDocs, searchOpts);
+
+            var sr = scopedSearch.Search(query, candidateTop);
+            lexicalWeak = sr.Weak;
+            scored = new List<OverrideCandidate>(sr.Hits.Count);
+            foreach (var hit in sr.Hits)
+            {
+                if (!int.TryParse(hit.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                {
+                    continue;
+                }
+
+                if (!scopedMap.TryGetValue(id, out var rec))
+                {
+                    continue;
+                }
+
+                var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
+                var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
+                var adjusted = hit.Score * recencyFactor * confFactor;
+                scored.Add(new OverrideCandidate(rec, adjusted, hit.Snippet));
+            }
+        }
+
+        var graphActivated = false;
+        if (_options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames))
+        {
+            var scopedGraph = new MemoryGraphIndex();
+            foreach (var rec in scopedAllLive)
+            {
+                if (_snapPreEntities.TryGetValue(rec.Seq, out var preEnts))
+                {
+                    scopedGraph.IndexRecordPreExtracted(rec.Seq, preEnts);
+                }
+                else
+                {
+                    scopedGraph.IndexRecord(rec);
+                }
+            }
+
+            if (scopedGraph.EntityCount > 0)
+            {
+                var queryEntities = scopedGraph.ExtractQueryEntities(query);
+                if (queryEntities.Count > 0)
+                {
+                    var seedRecs = new List<int>(3);
+                    for (var si = 0; si < scored.Count && si < 3; si++)
+                    {
+                        seedRecs.Add(scored[si].Record.Seq);
+                    }
+
+                    var trapIntent = HasTrapIntent(query);
+                    var graphScores = scopedGraph.SpreadActivationRanked(
+                        queryEntities,
+                        seedRecs,
+                        seq => scopedMap.TryGetValue(seq, out var rec) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+                        trapIntent);
+
+                    if (graphScores.Count > 0)
+                    {
+                        var anchor = 1.0;
+                        if (scored.Count > 0)
+                        {
+                            anchor = scored[0].Score;
+                            for (var si = 1; si < scored.Count; si++)
+                            {
+                                if (scored[si].Score > anchor) anchor = scored[si].Score;
+                            }
+                        }
+
+                        // Ranked highest first, so the first score is the maximum (as Values.Max() was).
+                        var maxGraph = Math.Max(1e-9, graphScores[0].Score);
+                        var bySeqIdx = new Dictionary<int, int>(scored.Count);
+                        for (var si = 0; si < scored.Count; si++)
+                        {
+                            bySeqIdx[scored[si].Record.Seq] = si;
+                        }
+
+                        foreach (var activation in graphScores)
+                        {
+                            var gSeq = activation.Seq;
+                            var gRaw = activation.Score;
+                            if (!scopedMap.TryGetValue(gSeq, out var gRec) || !MatchesScopeKind(gRec, scope, kind))
+                            {
+                                continue;
+                            }
+
+                            var normG = (gRaw / maxGraph) * anchor;
+                            var recency = 1.0 + 0.02 * ((double)gRec.Seq / maxSeq);
+                            var conf = 0.96 + 0.04 * (Math.Clamp(gRec.Confidence, 0, 100) / 100.0);
+                            var injectMult = trapIntent && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
+                            var graphCandidateScore = normG * injectMult * recency * conf;
+
+                            if (bySeqIdx.TryGetValue(gSeq, out var existingIdx))
+                            {
+                                var cur = scored[existingIdx];
+                                var boosted = cur.Score + 0.15 * normG;
+                                if (graphCandidateScore > boosted)
+                                {
+                                    boosted = graphCandidateScore;
+                                    graphActivated = true;
+                                }
+
+                                cur.Score = boosted;
+                            }
+                            else
+                            {
+                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text));
+                                graphActivated = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        var kept = ResolveOverrideCandidates(scored);
+
+        var finalHits = BuildFinalHits(kept, top);
+
+        var weak = !graphActivated && ComputeWeakFromLexicalFlag(query, finalHits, lexicalWeak);
+
+        var traps = new List<MemoryRecord>();
+        if (kind is null or MemoryKinds.Trap)
+        {
+            var shownIds = new HashSet<int>();
+            foreach (var h in finalHits)
+            {
+                shownIds.Add(h.Record.Seq);
+            }
+
+            foreach (var h in finalHits)
+            {
+                foreach (var o in h.Overrides)
+                {
+                    shownIds.Add(o);
+                }
+            }
+
+            var scopeTraps = new List<MemoryRecord>();
+            foreach (var r in scopedAllLive)
+            {
+                if (r.Kind == MemoryKinds.Trap) scopeTraps.Add(r);
+            }
+
+            // Newest first; at most TrapsShown + shownIds.Count are ever looked at (each shown id skips one).
+            var newestTraps = TopSorted(scopeTraps, TrapsShown + shownIds.Count, static (a, b) => b.Seq.CompareTo(a.Seq));
+            foreach (var t in newestTraps)
+            {
+                if (traps.Count >= TrapsShown) break;
+                if (shownIds.Contains(t.Seq)) continue;
+                traps.Add(MaskRecord(t, _options.Redactor));
+            }
+        }
+
+        var warning = _badCount == 0
+            ? null
+            : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";
+
+        sw.Stop();
+        return new MemoryRecallResult(
+            query,
+            finalHits,
+            traps,
+            weak,
+            scopedAllLive.Count,
+            Math.Round(sw.Elapsed.TotalMilliseconds, 3),
+            PromptInjectionNotice,
+            warning);
+    }
+
     public IReadOnlyList<(MemoryRecord Record, string Status)> List(string? scope = null, string? kind = null, bool includeAll = false, int top = 200)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -662,6 +913,20 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         try
         {
             var now = DateTime.UtcNow;
+            if (!includeAll && scope is not null)
+            {
+                EnsureScopeHydrated(scope);
+                return EnumerateLiveInScopeAndGlobal(scope)
+                    .Where(r =>
+                        IsLiveAt(r, now) &&
+                        (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase)))
+                    .OrderByDescending(static r => r.Seq)
+                    .Take(top)
+                    .Select(r => (MaskRecord(r, _options.Redactor), "live"))
+                    .ToList();
+            }
+
+            EnsureAllRecordsLoaded();
             if (includeAll)
             {
                 return _allRecords
@@ -676,7 +941,6 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             return _liveBySeq.Values
                 .Where(r =>
                     IsLiveAt(r, now) &&
-                    (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
                     (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(static r => r.Seq)
                 .Take(top)
@@ -695,7 +959,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterReadLock();
         try
         {
-            if (!_bySeq.TryGetValue(seq, out var rec))
+            var rec = GetRecordBySeq(seq);
+            if (rec is null)
             {
                 return null;
             }
@@ -714,6 +979,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterReadLock();
         try
         {
+            EnsureAllRecordsLoaded();
             if (!_bySeq.ContainsKey(seq))
             {
                 throw new MemoryException($"Record {seq} not found or failed integrity verification.", 1);
@@ -760,6 +1026,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterReadLock();
         try
         {
+            EnsureAllRecordsLoaded();
             var (_, problems, total, tailBytes, _) = _wal.Scan();
             var now = DateTime.UtcNow;
             var liveNowCount = _liveBySeq.Values.Count(r => IsLiveAt(r, now));
@@ -790,9 +1057,34 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         try
         {
             var now = DateTime.UtcNow;
-            var traps = _liveTraps
-                .Where(r => IsLiveAt(r, now) && (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
-                .ToList();
+            List<MemoryRecord> traps;
+            if (_lazyFromSnap)
+            {
+                if (scope is not null)
+                {
+                    EnsureScopeHydrated(scope);
+                    traps = EnumerateLiveInScopeAndGlobal(scope)
+                        .Where(r => r.Kind == MemoryKinds.Trap && IsLiveAt(r, now))
+                        .ToList();
+                }
+                else
+                {
+                    traps = new List<MemoryRecord>(_liveTrapSeqs.Count);
+                    foreach (var tSeq in _liveTrapSeqs)
+                    {
+                        if (GetLiveRecord(tSeq) is { } tr && IsLiveAt(tr, now))
+                        {
+                            traps.Add(tr);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                traps = _liveTraps
+                    .Where(r => IsLiveAt(r, now) && (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+            }
 
             if (traps.Count == 0) return [];
 
@@ -844,9 +1136,14 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         try
         {
-            if (_snapshotDirty)
+            if (_snapshotDirty && (!_hasValidSnapFile || _unflushedTailCount >= 64 || _badCount > 0 || _tailBytes > 0))
             {
                 SaveSnapshot();
+            }
+
+            if (_graphDirty && Volatile.Read(ref _graphBuilt))
+            {
+                SaveGraphCache();
             }
 
             if (_options.FlushOnDispose && _search is not null)
@@ -860,93 +1157,417 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             // Dispose must not throw
         }
 
+        CloseSnapHandle();
         _search?.Dispose();
         _rwLock.Dispose();
     }
 
     private void LoadAndSync()
     {
+        LastOpenWalFramesRead = 0;
         var walLen = _wal.CurrentLength;
-        if (MemorySnapshotCodec.TryRead(_wal.SnapshotPath, out var snap))
+        var walMtime = _wal.CurrentMtimeTicks;
+        if (MemorySnapshotCodec.TryOpenMetadata(_wal.SnapshotPath, out var meta, out var snapHandle))
         {
-            if (walLen == snap.WalLength)
+            // Chain-head verification rationale (Item A):
+            // Each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively back to
+            // frame 0. An attacker who edits an earlier frame and recomputes every following hash alters
+            // the final frame's hash (LastHash), while an un-rechained in-place edit changes the WAL
+            // mtime (or fails full chain verification on scan). Reading ONLY the boundary frame at
+            // LastFrameOffset lets Open() verify integrity with a single frame read on untouched stores
+            // (and single-frame verification before tail scanning on appends) while falling back to a
+            // full verified scan whenever any mismatch is detected.
+            if (walLen == meta.WalLength && walMtime == meta.WalMtimeTicks)
             {
-                HydrateFromSnapshot(snap);
-                return;
+                var expectedEnd = walLen - meta.TailBytes;
+                var expectedSeq = meta.BadCount == 0 ? meta.NextSeq - 1 : -1;
+                if (_wal.VerifyFrameAt(meta.LastFrameOffset, expectedEnd, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads))
+                {
+                    LastOpenWalFramesRead = boundaryReads;
+                    HydrateFromSnapshotMetadata(meta, snapHandle!);
+                    return;
+                }
             }
 
-            if (walLen > snap.WalLength && snap.TailBytes == 0 && snap.BadCount == 0 && snap.WalLength >= 12)
+            if (walLen > meta.WalLength && meta.TailBytes == 0 && meta.BadCount == 0 && meta.WalLength >= 12)
             {
-                HydrateFromSnapshot(snap);
-                var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _) =
-                    _wal.ScanFrom(snap.WalLength, snap.NextSeq, snap.LastHash);
-                _problems.AddRange(tailProbs);
-                _badCount += tailProbs.Count;
-                if (_firstBad < 0 && tailProbs.Count > 0)
+                var expectedSeq = meta.NextSeq - 1;
+                if (_wal.VerifyFrameAt(meta.LastFrameOffset, meta.WalLength, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads))
                 {
-                    _firstBad = tailProbs[0].Seq;
+                    HydrateFromSnapshotMetadata(meta, snapHandle!);
+                    var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _, tailLastOffset, tailPrevOfLast, tailReads) =
+                        _wal.ScanFromDetailed(meta.WalLength, meta.NextSeq, meta.LastHash);
+                    LastOpenWalFramesRead = boundaryReads + tailReads;
+                    _problems.AddRange(tailProbs);
+                    _badCount += tailProbs.Count;
+                    if (_firstBad < 0 && tailProbs.Count > 0)
+                    {
+                        _firstBad = tailProbs[0].Seq;
+                    }
+
+                    _tailBytes = tailBytes;
+                    _lastHash = tailHash;
+                    if (tailLastOffset >= 0)
+                    {
+                        _lastFrameOffset = tailLastOffset;
+                        _prevOfLastHash = tailPrevOfLast;
+                    }
+
+                    _nextExpectedSeq = endSeq;
+
+                    foreach (var r in tailRecs)
+                    {
+                        ApplyRecordToState(r, updateSearchIndex: false, extractEntities: true);
+                    }
+
+                    _unflushedTailCount += tailRecs.Count;
+                    if (tailProbs.Count > 0)
+                    {
+                        _forceSearchRebuild = true;
+                    }
+
+                    if (tailRecs.Count >= 64 || tailProbs.Count > 0 || _tailBytes > 0)
+                    {
+                        SaveSnapshot();
+                    }
+                    else
+                    {
+                        _snapshotDirty = true;
+                    }
+
+                    return;
                 }
-
-                _tailBytes = tailBytes;
-                _lastHash = tailHash;
-                _nextExpectedSeq = endSeq;
-
-                foreach (var r in tailRecs)
-                {
-                    ApplyRecordToState(r, updateSearchIndex: false);
-                }
-
-                SaveSnapshot();
-                return;
             }
+
+            snapHandle?.Dispose();
+            _forceSearchRebuild = true;
         }
 
-        var (records, problems, total, scanTailBytes, lastHash) = _wal.Scan();
+        var (records, problems, total, scanTailBytes, lastHash, lastFrameOffset, prevOfLastHash, fullReads) = _wal.ScanDetailed();
+        LastOpenWalFramesRead = fullReads;
         _problems.AddRange(problems);
         _badCount = problems.Count;
         _firstBad = problems.Count > 0 ? problems[0].Seq : -1;
         _tailBytes = scanTailBytes;
         _lastHash = lastHash;
+        _lastFrameOffset = lastFrameOffset;
+        _prevOfLastHash = prevOfLastHash;
         _nextExpectedSeq = total;
+        _lazyFromSnap = false;
 
         foreach (var r in records)
         {
-            ApplyRecordToState(r, updateSearchIndex: false);
+            ApplyRecordToState(r, updateSearchIndex: false, extractEntities: true);
         }
 
         SaveSnapshot();
     }
 
-    private void HydrateFromSnapshot(SnapshotState snap)
+    private void HydrateFromSnapshotMetadata(SnapshotMetadata meta, SafeFileHandle handle)
     {
-        _problems.AddRange(snap.Problems);
-        _badCount = snap.BadCount;
-        _firstBad = snap.FirstBad;
-        _tailBytes = snap.TailBytes;
-        _lastHash = snap.LastHash;
-        _nextExpectedSeq = snap.NextSeq;
+        _snapMeta = meta;
+        _snapRecIndex = null;
+        _snapHandle = handle;
+        _lazyFromSnap = true;
+        _hasValidSnapFile = true;
 
-        foreach (var r in snap.Records)
+        _problems.AddRange(meta.Problems);
+        _badCount = meta.BadCount;
+        _firstBad = meta.FirstBad;
+        _tailBytes = meta.TailBytes;
+        _lastHash = meta.LastHash;
+        _lastFrameOffset = meta.LastFrameOffset;
+        _prevOfLastHash = meta.PrevOfLastHash;
+        _nextExpectedSeq = meta.NextSeq;
+        _totalRecordCount = meta.RecordCount;
+        _totalLiveCount = meta.LiveCount;
+
+        foreach (var e in meta.KnownEntities)
         {
-            ApplyRecordToState(r, updateSearchIndex: false);
+            _knownEntityNames.Add(e);
+        }
+
+        foreach (var (seq, by) in meta.Replaced)
+        {
+            _replaced[seq] = by;
+        }
+
+        foreach (var tSeq in meta.TrapSeqs)
+        {
+            _liveTrapSeqs.Add(tSeq);
+        }
+
+        foreach (var (scope, info) in meta.ScopeDirectory)
+        {
+            if (info.LiveCount > 0)
+            {
+                _liveCountByScope[scope] = info.LiveCount;
+            }
+        }
+    }
+
+    private void CloseSnapHandle()
+    {
+        if (_snapHandle is { } h)
+        {
+            _snapHandle = null;
+            if (!h.IsClosed)
+            {
+                h.Dispose();
+            }
+        }
+    }
+
+    private MemoryRecord? GetRecordBySeq(int seq)
+    {
+        lock (_hydrateLock)
+        {
+            if (_bySeq.TryGetValue(seq, out var cached))
+            {
+                return cached;
+            }
+
+            if (!_lazyFromSnap || _snapMeta is null || _snapHandle is null || _snapHandle.IsInvalid)
+            {
+                return null;
+            }
+
+            var recIndex = MemorySnapshotCodec.EnsureRecordIndexLoaded(_snapHandle, _snapMeta, ref _snapRecIndex);
+            if (!recIndex.TryLookupSlot(seq, out var relOff, out var blobLen))
+            {
+                return null;
+            }
+
+            var rec = MemorySnapshotCodec.ReadRecordAt(_snapHandle, _snapMeta.DataOffset, relOff, blobLen);
+            SnapshotRecordsHydratedCount++;
+            _bySeq[seq] = rec;
+            return rec;
+        }
+    }
+
+    private MemoryRecord? GetLiveRecord(int seq)
+    {
+        if (_replaced.ContainsKey(seq))
+        {
+            return null;
+        }
+
+        lock (_hydrateLock)
+        {
+            if (_liveBySeq.TryGetValue(seq, out var live))
+            {
+                return live;
+            }
+
+            var rec = GetRecordBySeq(seq);
+            if (rec is null || rec.Kind == MemoryKinds.Retract || _replaced.ContainsKey(seq))
+            {
+                return null;
+            }
+
+            _liveBySeq[seq] = rec;
+            _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
+            if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+            {
+                _liveTraps.Add(rec);
+            }
+
+            return rec;
+        }
+    }
+
+    private void EnsureScopeHydrated(string scope)
+    {
+        if (!_lazyFromSnap)
+        {
+            return;
+        }
+
+        lock (_hydrateLock)
+        {
+            if (!_lazyFromSnap || _snapMeta is null || _snapHandle is null || _snapHandle.IsInvalid)
+            {
+                return;
+            }
+
+            var needGlobal = !_hydratedScopes.Contains("");
+            var needScope = scope.Length > 0 && !_hydratedScopes.Contains(scope);
+            if (!needGlobal && !needScope)
+            {
+                return;
+            }
+
+            var loaded = new List<MemoryRecord>();
+            if (needGlobal && _snapMeta.ScopeDirectory.TryGetValue("", out var gChunk))
+            {
+                MemorySnapshotCodec.ReadScopeChunk(_snapHandle, _snapMeta, gChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var gh);
+                SnapshotRecordsHydratedCount += gh;
+            }
+
+            if (needScope && _snapMeta.ScopeDirectory.TryGetValue(scope, out var sChunk))
+            {
+                MemorySnapshotCodec.ReadScopeChunk(_snapHandle, _snapMeta, sChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var sh);
+                SnapshotRecordsHydratedCount += sh;
+            }
+
+            foreach (var rec in loaded)
+            {
+                if (rec.Kind != MemoryKinds.Retract && !_replaced.ContainsKey(rec.Seq))
+                {
+                    if (!_liveByScope.TryGetValue(rec.Scope, out var scopeSet))
+                    {
+                        _liveByScope[rec.Scope] = scopeSet = [];
+                    }
+
+                    scopeSet.Add(rec.Seq);
+                    if (_liveBySeq.TryAdd(rec.Seq, rec))
+                    {
+                        _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
+                        if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+                        {
+                            _liveTraps.Add(rec);
+                        }
+                    }
+                }
+            }
+
+            _hydratedScopes.Add("");
+            if (scope.Length > 0)
+            {
+                _hydratedScopes.Add(scope);
+            }
+        }
+    }
+
+    private void EnsureAllRecordsLoaded()
+    {
+        if (!_lazyFromSnap)
+        {
+            return;
+        }
+
+        lock (_hydrateLock)
+        {
+            if (!_lazyFromSnap)
+            {
+                return;
+            }
+
+            if (_snapMeta is { } meta && _snapHandle is { } handle && !handle.IsInvalid)
+            {
+                var allSnap = MemorySnapshotCodec.ReadAllRecords(handle, meta, ref _snapRecIndex, _bySeq, out var newlyHydrated);
+                SnapshotRecordsHydratedCount += newlyHydrated;
+                foreach (var rec in allSnap)
+                {
+                    _bySeq.TryAdd(rec.Seq, rec);
+                    if (rec.Kind != MemoryKinds.Retract && !_replaced.ContainsKey(rec.Seq))
+                    {
+                        if (!_liveByScope.TryGetValue(rec.Scope, out var scopeSet))
+                        {
+                            _liveByScope[rec.Scope] = scopeSet = [];
+                        }
+
+                        scopeSet.Add(rec.Seq);
+                        if (_liveBySeq.TryAdd(rec.Seq, rec))
+                        {
+                            _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
+                            if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+                            {
+                                _liveTraps.Add(rec);
+                            }
+                        }
+                    }
+                }
+            }
+
+            _allRecords.Clear();
+            foreach (var kv in _bySeq.OrderBy(static p => p.Key))
+            {
+                _allRecords.Add(kv.Value);
+            }
+
+            _tailAppendedRecords.Clear();
+            _lazyFromSnap = false;
+            CloseSnapHandle();
+        }
+    }
+
+    private bool HasLiveInScope(string scope) =>
+        _liveCountByScope.TryGetValue(scope, out var cnt) && cnt > 0;
+
+    private IEnumerable<MemoryRecord> EnumerateLiveInScopeAndGlobal(string scope)
+    {
+        if (_liveByScope.TryGetValue(scope, out var sSet))
+        {
+            foreach (var seq in sSet)
+            {
+                if (_liveBySeq.TryGetValue(seq, out var r)) yield return r;
+            }
+        }
+
+        if (scope.Length > 0 && _liveByScope.TryGetValue("", out var gSet))
+        {
+            foreach (var seq in gSet)
+            {
+                if (_liveBySeq.TryGetValue(seq, out var r)) yield return r;
+            }
         }
     }
 
     private void SaveSnapshot()
     {
+        EnsureAllRecordsLoaded();
+        CloseSnapHandle();
+
+        if (Volatile.Read(ref _graphBuilt))
+        {
+            _knownEntityNames.Clear();
+            foreach (var e in _graph.KnownEntityNames)
+            {
+                _knownEntityNames.Add(e);
+            }
+        }
+
         var snap = new SnapshotState
         {
             WalLength = _wal.CurrentLength,
+            WalMtimeTicks = _wal.CurrentMtimeTicks,
+            LastFrameOffset = _lastFrameOffset,
+            PrevOfLastHash = _prevOfLastHash.Length == 16 ? _prevOfLastHash : new byte[16],
             LastHash = _lastHash.Length == 16 ? _lastHash : new byte[16],
             NextSeq = _nextExpectedSeq,
             BadCount = _badCount,
             FirstBad = _firstBad,
             TailBytes = _tailBytes,
             Problems = _problems.ToList(),
+            KnownEntities = _knownEntityNames.ToArray(),
+            Replaced = new Dictionary<int, (int By, string ByKind)>(_replaced),
+            TrapSeqs = _liveTrapSeqs.Order().ToArray(),
             Records = _allRecords.ToList(),
         };
         MemorySnapshotCodec.WriteAtomic(_wal.SnapshotPath, snap);
+        _hasValidSnapFile = true;
+        _unflushedTailCount = 0;
         _snapshotDirty = false;
+    }
+
+    private void SaveGraphCache()
+    {
+        if (_badCount != 0)
+        {
+            return;
+        }
+
+        var state = new GraphSnapshotState
+        {
+            WalLength = _wal.CurrentLength,
+            WalMtimeTicks = _wal.CurrentMtimeTicks,
+            LastHash = _lastHash.Length == 16 ? _lastHash : new byte[16],
+            NextSeq = _nextExpectedSeq,
+            Records = _graph.ExportCompact(),
+        };
+        MemoryGraphCodec.WriteAtomic(_wal.GraphPath, state);
+        _graphDirty = false;
     }
 
     private IncrementalSearchStore EnsureSearchSynced()
@@ -973,6 +1594,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             var maxAllSeq = _allRecords.Count > 0 ? _allRecords[^1].Seq : -1;
 
             var needFullRebuild =
+                _forceSearchRebuild ||
                 !string.Equals(syncedModelId, curModelId, StringComparison.Ordinal) ||
                 (_allRecords.Count > 0 && syncedSeq < 0) ||
                 (maxAllSeq >= 0 && syncedSeq > maxAllSeq) ||
@@ -980,6 +1602,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (needFullRebuild)
             {
+                _forceSearchRebuild = false;
                 search.Dispose();
                 if (Directory.Exists(_searchDir))
                 {
@@ -993,8 +1616,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 if (_liveBySeq.Count > 0)
                 {
                     var docs = _liveBySeq.Values.Select(ToSearchDocument).ToList();
-                    search.UpsertBatch(docs);
-                    search.Flush();
+                    search.BulkUpsert(docs);
                 }
 
                 _lastSyncedSeq = maxAllSeq;
@@ -1013,8 +1635,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 }
 
                 if (toDelete.Count > 0) search.DeleteBatch(toDelete);
-                if (batch.Count > 0) search.UpsertBatch(batch);
-                search.Flush();
+                if (batch.Count > 0) search.BulkUpsert(batch);
+                else search.Flush();
                 _lastSyncedSeq = maxAllSeq;
                 Volatile.Write(ref _search, search);
                 SaveSyncMeta();
@@ -1043,28 +1665,103 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 return;
             }
 
-            foreach (var rec in _liveBySeq.Values)
+            GraphLoadOrBuildCount++;
+            var curWalLen = _wal.CurrentLength;
+            var curWalMtime = _wal.CurrentMtimeTicks;
+            var loaded = false;
+            var needSave = false;
+
+            if (_badCount == 0 && MemoryGraphCodec.TryRead(_wal.GraphPath, out var gs))
             {
-                _graph.IndexRecord(rec);
+                if (gs.WalLength == curWalLen &&
+                    gs.WalMtimeTicks == curWalMtime &&
+                    gs.LastHash.AsSpan().SequenceEqual(_lastHash) &&
+                    gs.NextSeq == _nextExpectedSeq)
+                {
+                    _graph.LoadCompact(gs.Records);
+                    loaded = true;
+                }
+                else if (gs.WalLength > 12 &&
+                         gs.WalLength <= curWalLen &&
+                         gs.NextSeq > 0 &&
+                         gs.NextSeq <= _nextExpectedSeq &&
+                         GetRecordBySeq(gs.NextSeq - 1) is { } boundaryRec &&
+                         string.Equals(boundaryRec.Hash, Convert.ToHexString(gs.LastHash).ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    _graph.LoadCompact(gs.Records);
+                    if (_lazyFromSnap && gs.NextSeq < (_nextExpectedSeq - _tailAppendedRecords.Count))
+                    {
+                        EnsureAllRecordsLoaded();
+                    }
+
+                    var tailSource = _lazyFromSnap ? _tailAppendedRecords : _allRecords;
+                    foreach (var r in tailSource)
+                    {
+                        if (r.Seq < gs.NextSeq) continue;
+                        if (r.Supersedes >= 0) _graph.RemoveRecord(r.Supersedes);
+                        if (!_replaced.ContainsKey(r.Seq) && r.Kind != MemoryKinds.Retract) _graph.IndexRecord(r);
+                    }
+
+                    loaded = true;
+                    needSave = true;
+                }
+            }
+
+            if (!loaded)
+            {
+                EnsureAllRecordsLoaded();
+                foreach (var rec in _liveBySeq.Values)
+                {
+                    _graph.IndexRecord(rec);
+                }
+
+                needSave = _badCount == 0;
+            }
+
+            _knownEntityNames.Clear();
+            foreach (var e in _graph.KnownEntityNames)
+            {
+                _knownEntityNames.Add(e);
+            }
+
+            if (needSave)
+            {
+                SaveGraphCache();
             }
 
             Volatile.Write(ref _graphBuilt, true);
         }
     }
 
-    private void ApplyRecordToState(MemoryRecord r, bool updateSearchIndex)
+    private void ApplyRecordToState(MemoryRecord r, bool updateSearchIndex, bool extractEntities = true)
     {
-        _allRecords.Add(r);
+        if (_lazyFromSnap)
+        {
+            _tailAppendedRecords.Add(r);
+        }
+        else
+        {
+            _allRecords.Add(r);
+        }
+
+        _totalRecordCount++;
         _bySeq[r.Seq] = r;
 
         if (r.Supersedes >= 0)
         {
             _replaced[r.Supersedes] = (r.Seq, r.Kind);
+            _liveTrapSeqs.Remove(r.Supersedes);
             if (_liveBySeq.Remove(r.Supersedes, out var superseded))
             {
                 if (_liveByScope.TryGetValue(superseded.Scope, out var oldScopeSet))
                 {
                     oldScopeSet.Remove(superseded.Seq);
+                }
+
+                if (_liveCountByScope.TryGetValue(superseded.Scope, out var curCnt) && curCnt > 0)
+                {
+                    _liveCountByScope[superseded.Scope] = curCnt - 1;
+                    _totalLiveCount--;
                 }
 
                 if (superseded.Kind == MemoryKinds.Trap)
@@ -1075,6 +1772,19 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 if (_dedupIndex.TryGetValue((superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)), out var dseq) && dseq == superseded.Seq)
                 {
                     _dedupIndex.Remove((superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)));
+                }
+            }
+            else if (_lazyFromSnap && GetRecordBySeq(r.Supersedes) is { } lazySup)
+            {
+                if (_liveByScope.TryGetValue(lazySup.Scope, out var oldScopeSet))
+                {
+                    oldScopeSet.Remove(lazySup.Seq);
+                }
+
+                if (_liveCountByScope.TryGetValue(lazySup.Scope, out var curCnt) && curCnt > 0)
+                {
+                    _liveCountByScope[lazySup.Scope] = curCnt - 1;
+                    _totalLiveCount--;
                 }
             }
 
@@ -1088,6 +1798,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 lock (_graphLock)
                 {
                     _graph.RemoveRecord(r.Supersedes);
+                    _graphDirty = true;
                 }
             }
         }
@@ -1099,12 +1810,26 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             {
                 _liveByScope[r.Scope] = scopeSet = [];
             }
-            scopeSet.Add(r.Seq);
+
+            if (scopeSet.Add(r.Seq))
+            {
+                _liveCountByScope[r.Scope] = _liveCountByScope.GetValueOrDefault(r.Scope) + 1;
+                _totalLiveCount++;
+            }
 
             _dedupIndex[(r.Scope.ToLowerInvariant(), NormText(r.Text))] = r.Seq;
             if (r.Kind == MemoryKinds.Trap)
             {
                 _liveTraps.Add(r);
+                _liveTrapSeqs.Add(r.Seq);
+            }
+
+            if (extractEntities)
+            {
+                foreach (var e in MemoryGraphIndex.ExtractEntities(r))
+                {
+                    _knownEntityNames.Add(e);
+                }
             }
 
             if (updateSearchIndex && _search is { } sUp)
@@ -1117,6 +1842,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 lock (_graphLock)
                 {
                     _graph.IndexRecord(r);
+                    _graphDirty = true;
                 }
             }
         }
@@ -1130,17 +1856,19 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         DateTime? validUntil,
         DateTime now)
     {
-        if (_liveBySeq.Count == 0) return [];
-        if (scope.Length > 0 &&
-            (!_liveByScope.TryGetValue(scope, out var sSet) || sSet.Count == 0) &&
-            (!_liveByScope.TryGetValue("", out var gSet) || gSet.Count == 0))
+        if (LiveCountUnlocked == 0) return [];
+        if (scope.Length > 0 && !HasLiveInScope(scope) && !HasLiveInScope(""))
         {
             return [];
         }
 
+        var useSearch = _options.FastContradictionCheck &&
+            (Volatile.Read(ref _search) is not null || (scope.Length == 0 && _totalLiveCount > 1500));
+
         IEnumerable<MemoryRecord> candidates;
-        if (_options.FastContradictionCheck && _liveBySeq.Count > 32)
+        if (useSearch)
         {
+            EnsureAllRecordsLoaded();
             var search = EnsureSearchSynced();
             var sr = search.Search(text, top: 8, filter: doc =>
                 int.TryParse(doc.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
@@ -1154,13 +1882,20 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 .Select(h => int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && _liveBySeq.TryGetValue(id, out var r) ? r : null)
                 .OfType<MemoryRecord>();
         }
+        else if (scope.Length > 0)
+        {
+            candidates = EnumerateLiveInScopeAndGlobal(scope).Where(r =>
+                r.Seq != supersedes &&
+                r.Kind is not (MemoryKinds.Log or MemoryKinds.Answer) &&
+                IsLiveAt(r, now));
+        }
         else
         {
+            EnsureAllRecordsLoaded();
             candidates = _liveBySeq.Values.Where(r =>
                 r.Seq != supersedes &&
                 r.Kind is not (MemoryKinds.Log or MemoryKinds.Answer) &&
-                IsLiveAt(r, now) &&
-                (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
+                IsLiveAt(r, now));
         }
 
         return candidates
@@ -1178,19 +1913,20 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         DateTime now)
     {
         var mine = TextAnalyzer.Terms(text).ToHashSet(StringComparer.Ordinal);
-        if (mine.Count < 3 || _liveBySeq.Count == 0) return [];
-        if (scope.Length > 0 &&
-            (!_liveByScope.TryGetValue(scope, out var sSet) || sSet.Count == 0) &&
-            (!_liveByScope.TryGetValue("", out var gSet) || gSet.Count == 0))
+        if (mine.Count < 3 || LiveCountUnlocked == 0) return [];
+        if (scope.Length > 0 && !HasLiveInScope(scope) && !HasLiveInScope(""))
         {
             return [];
         }
 
         var clashSeqs = clashes.Count == 0 ? null : clashes.Select(static c => c.Seq).ToHashSet();
+        var useSearch = _options.FastContradictionCheck &&
+            (Volatile.Read(ref _search) is not null || (scope.Length == 0 && _totalLiveCount > 1500));
 
         IEnumerable<MemoryRecord> pool;
-        if (_options.FastContradictionCheck && _liveBySeq.Count > 32)
+        if (useSearch)
         {
+            EnsureAllRecordsLoaded();
             var search = EnsureSearchSynced();
             var sr = search.Search(text, top: 8, filter: doc =>
                 int.TryParse(doc.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
@@ -1205,14 +1941,22 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 .Select(h => int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && _liveBySeq.TryGetValue(id, out var r) ? r : null)
                 .OfType<MemoryRecord>();
         }
+        else if (scope.Length > 0)
+        {
+            pool = EnumerateLiveInScopeAndGlobal(scope).Where(r =>
+                r.Seq != supersedes &&
+                (clashSeqs is null || !clashSeqs.Contains(r.Seq)) &&
+                r.Kind != MemoryKinds.Log &&
+                IsLiveAt(r, now));
+        }
         else
         {
+            EnsureAllRecordsLoaded();
             pool = _liveBySeq.Values.Where(r =>
                 r.Seq != supersedes &&
                 (clashSeqs is null || !clashSeqs.Contains(r.Seq)) &&
                 r.Kind != MemoryKinds.Log &&
-                IsLiveAt(r, now) &&
-                (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
+                IsLiveAt(r, now));
         }
 
         return pool
@@ -1227,7 +1971,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             .ToList();
     }
 
-    private bool ComputeWeak(string query, List<MemoryHit> hits, SearchResult sr)
+    private bool ComputeWeakFromLexicalFlag(string query, List<MemoryHit> hits, bool lexicalWeak)
     {
         if (hits.Count == 0) return true;
 
@@ -1249,12 +1993,229 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var docText = BuildEmbeddableText(topRec);
                 embedder.Embed(docText.AsSpan(), dVec);
                 var cos = DotFloat(qVec, dVec);
-                return cos < _options.SemanticStrongThreshold;
+                // A fused score alone is not evidence. Semantic similarity decides when the hit shares no query
+                // term (pure paraphrase) or when lexical overlap is substantial. A hit that shares only a stray
+                // word or two while missing nearly every other query term is a topical lure (same "warehouse",
+                // different subject): there the lexical side disagrees, so the semantic score must clear a higher bar.
+                var need = _options.SemanticStrongThreshold;
+                if (lexicalCov > 0 && lexicalCov < _options.LexicalAgreementFloor)
+                {
+                    need += _options.LexicalDisagreementMargin;
+                }
+
+                return cos < need;
             }
         }
 
-        return sr.Weak;
+        return lexicalWeak;
     }
+
+    /// <summary>One scoped BM25F candidate (a class, so the cold path uses shared generic code).</summary>
+    private sealed class ScopedMatch(MemoryRecord rec, int[] tf0, int[] tf1, int[] tf2, int len0, int len1, int len2, double exactBonus, int matchedDistinct)
+    {
+        public MemoryRecord Rec { get; } = rec;
+        public int[] Tf0 { get; } = tf0;
+        public int[] Tf1 { get; } = tf1;
+        public int[] Tf2 { get; } = tf2;
+        public int Len0 { get; } = len0;
+        public int Len1 { get; } = len1;
+        public int Len2 { get; } = len2;
+        public double ExactBonus { get; } = exactBonus;
+        public int MatchedDistinct { get; } = matchedDistinct;
+        public double Score { get; set; }
+    }
+
+    private static (List<ScopedMatch> Hits, bool Weak) ScoreScopedDirect(
+        string query,
+        IReadOnlyList<MemoryRecord> candidates,
+        int candidateTop,
+        SearchOptions opts)
+    {
+        var qTokens = TextAnalyzer.Tokens(query, opts.Normalize);
+        if (qTokens.Count == 0 || candidates.Count == 0)
+        {
+            return ([], true);
+        }
+
+        var qStems = new List<string>(qTokens.Count);
+        var qSeen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (_, norm) in qTokens)
+        {
+            if (qSeen.Add(norm)) qStems.Add(norm);
+        }
+
+        var m = qStems.Count;
+        if (m == 0) return ([], true);
+
+        var qLookup = m > 6 ? new Dictionary<string, int>(m, StringComparer.Ordinal) : null;
+        if (qLookup is not null)
+        {
+            for (var i = 0; i < m; i++) qLookup[qStems[i]] = i;
+        }
+
+        var qLower = opts.Exact ? query.Trim().ToLowerInvariant() : "";
+        var qRawWords = opts.Exact && m > 1
+            ? TextAnalyzer.Words(query).Select(static w => w.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray()
+            : [];
+
+        var df = new int[m];
+        long sumLen0 = 0, sumLen1 = 0, sumLen2 = 0;
+        var matched = new List<ScopedMatch>(Math.Min(candidates.Count, 128));
+
+        var scratchTf0 = new int[m];
+        var scratchTf1 = new int[m];
+        var scratchTf2 = new int[m];
+        var matchedFlag = new bool[m];
+
+        void CountField(string text, int[] dest, ref int totalLen)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var toks = TextAnalyzer.Tokens(text, opts.Normalize);
+            totalLen += toks.Count;
+            foreach (var (_, norm) in toks)
+            {
+                var qi = -1;
+                if (qLookup is not null)
+                {
+                    if (!qLookup.TryGetValue(norm, out qi)) continue;
+                }
+                else
+                {
+                    for (var k = 0; k < m; k++)
+                    {
+                        if (string.Equals(qStems[k], norm, StringComparison.Ordinal))
+                        {
+                            qi = k;
+                            break;
+                        }
+                    }
+
+                    if (qi < 0) continue;
+                }
+
+                dest[qi]++;
+                matchedFlag[qi] = true;
+            }
+        }
+
+        foreach (var rec in candidates)
+        {
+            Array.Clear(scratchTf0);
+            Array.Clear(scratchTf1);
+            Array.Clear(scratchTf2);
+            Array.Clear(matchedFlag);
+
+            int l0 = 0, l1 = 0, l2 = 0;
+            if (opts.Fields)
+            {
+                CountField(rec.Text, scratchTf0, ref l0);
+                CountField(rec.Scope, scratchTf1, ref l1);
+                foreach (var e in rec.Entities) CountField(e, scratchTf1, ref l1);
+                CountField(rec.Kind, scratchTf1, ref l1);
+                foreach (var t in rec.Tags) CountField(t, scratchTf1, ref l1);
+                CountField(rec.Why, scratchTf2, ref l2);
+            }
+            else
+            {
+                CountField(rec.Text, scratchTf0, ref l0);
+                CountField(rec.Scope, scratchTf0, ref l0);
+                foreach (var e in rec.Entities) CountField(e, scratchTf0, ref l0);
+                CountField(rec.Kind, scratchTf0, ref l0);
+                foreach (var t in rec.Tags) CountField(t, scratchTf0, ref l0);
+                CountField(rec.Why, scratchTf0, ref l0);
+            }
+
+            sumLen0 += l0;
+            sumLen1 += l1;
+            sumLen2 += l2;
+
+            var distinctHit = 0;
+            for (var qi = 0; qi < m; qi++)
+            {
+                if (matchedFlag[qi])
+                {
+                    df[qi]++;
+                    distinctHit++;
+                }
+            }
+
+            if (distinctHit == 0) continue;
+
+            double exactBonus = 0;
+            if (opts.Exact && qLower.Length > 0)
+            {
+                if (rec.Text.Contains(qLower, StringComparison.OrdinalIgnoreCase) ||
+                    rec.Why.Contains(qLower, StringComparison.OrdinalIgnoreCase) ||
+                    rec.Scope.Contains(qLower, StringComparison.OrdinalIgnoreCase))
+                {
+                    exactBonus += opts.ExactQuery;
+                }
+
+                if (qRawWords.Length > 0)
+                {
+                    var exactWordsHit = 0;
+                    foreach (var w in qRawWords)
+                    {
+                        if (rec.Text.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                            rec.Scope.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                            rec.Entities.Any(e => e.Equals(w, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            exactWordsHit++;
+                        }
+                    }
+
+                    exactBonus += exactWordsHit * opts.ExactWord;
+                }
+            }
+
+            matched.Add(new ScopedMatch(rec, (int[])scratchTf0.Clone(), (int[])scratchTf1.Clone(), (int[])scratchTf2.Clone(), l0, l1, l2, exactBonus, distinctHit));
+        }
+
+        if (matched.Count == 0) return ([], true);
+
+        double n = candidates.Count;
+        var avg0 = Math.Max(1.0, sumLen0 / n);
+        var avg1 = Math.Max(1.0, sumLen1 / n);
+        var avg2 = Math.Max(1.0, sumLen2 / n);
+        var idf = new double[m];
+        for (var qi = 0; qi < m; qi++)
+        {
+            idf[qi] = Math.Log(1.0 + (n - df[qi] + 0.5) / (df[qi] + 0.5));
+        }
+
+        var k1 = opts.K1;
+        foreach (var c in matched)
+        {
+            var score = c.ExactBonus;
+            for (var qi = 0; qi < m; qi++)
+            {
+                double normTf = 0;
+                if (c.Tf0[qi] > 0) normTf += opts.TitleWeight * c.Tf0[qi] / (1.0 - opts.TitleB + opts.TitleB * (c.Len0 / avg0));
+                if (c.Tf1[qi] > 0) normTf += opts.KeysWeight * c.Tf1[qi] / (1.0 - opts.KeysB + opts.KeysB * (c.Len1 / avg1));
+                if (c.Tf2[qi] > 0) normTf += opts.BodyWeight * c.Tf2[qi] / (1.0 - opts.BodyB + opts.BodyB * (c.Len2 / avg2));
+                if (normTf > 0)
+                {
+                    score += idf[qi] * ((normTf * (k1 + 1.0)) / (normTf + k1));
+                }
+            }
+
+            c.Score = score;
+        }
+
+        // Same items and order as OrderByDescending(Score).ThenBy(Seq).Take(candidateTop).
+        var topHits = TopSorted(matched, candidateTop, static (a, b) =>
+        {
+            var c = b.Score.CompareTo(a.Score);
+            return c != 0 ? c : a.Rec.Seq.CompareTo(b.Rec.Seq);
+        });
+
+        var topCov = topHits[0].MatchedDistinct / (double)m;
+        var weak = topHits[0].Score < opts.WeakScore && topCov < opts.WeakCoverage;
+        return (topHits, weak);
+    }
+
+    private bool ComputeWeak(string query, List<MemoryHit> hits, SearchResult sr) =>
+        ComputeWeakFromLexicalFlag(query, hits, sr.Weak);
 
     private static double ComputeLexicalCoverage(string query, MemoryRecord rec)
     {
@@ -1415,8 +2376,165 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private static bool SameScope(MemoryRecord a, MemoryRecord b) =>
         a.Scope.Length == 0 || b.Scope.Length == 0 || string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSameSlotUpdate(MemoryRecord newer, MemoryRecord older)
+    /// <summary>
+    /// One candidate in contradiction/slot-update resolution; caches the per-record text analysis so the
+    /// pairwise comparisons tokenize each record once instead of once per pair.
+    /// </summary>
+    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet)
     {
+        private LexicalContradictionDetector.PreparedText? _prepared;
+        private HashSet<string>? _terms;
+
+        public MemoryRecord Record { get; } = record;
+
+        public double Score { get; set; } = score;
+
+        public string Snippet { get; } = snippet;
+
+        public List<int> Overrides { get; } = [];
+
+        public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= new LexicalContradictionDetector.PreparedText(Record.Text);
+
+        public HashSet<string> Terms => _terms ??= TextAnalyzer.Terms(Record.Text).ToHashSet(StringComparer.Ordinal);
+    }
+
+    // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates).
+    private List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)> ResolveOverrides(
+        List<(MemoryRecord Record, double Score, string Snippet)> scored)
+    {
+        var candidates = new List<OverrideCandidate>(scored.Count);
+        foreach (var s in scored)
+        {
+            candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet));
+        }
+
+        var kept = ResolveOverrideCandidates(candidates);
+        var result = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(kept.Count);
+        foreach (var k in kept)
+        {
+            result.Add((k.Record, k.Score, k.Snippet, k.Overrides));
+        }
+
+        return result;
+    }
+
+    /// <summary>Stable insertion sort (small lists only); our own code so ReadyToRun precompiles it.</summary>
+    internal static void InsertionSort<T>(T[] items, Comparison<T> compare)
+    {
+        for (var i = 1; i < items.Length; i++)
+        {
+            var x = items[i];
+            var j = i - 1;
+            while (j >= 0 && compare(items[j], x) > 0)
+            {
+                items[j + 1] = items[j];
+                j--;
+            }
+
+            items[j + 1] = x;
+        }
+    }
+
+    /// <summary>
+    /// The first <paramref name="top"/> items of a stable sort by <paramref name="compare"/>, in order, in O(n*top):
+    /// the same items and order as OrderBy(...).Take(top).
+    /// </summary>
+    internal static List<T> TopSorted<T>(IReadOnlyList<T> items, int top, Comparison<T> compare)
+    {
+        var best = new List<T>(Math.Min(items.Count, top) + 1);
+        if (top <= 0) return best;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var x = items[i];
+            var pos = best.Count;
+            while (pos > 0 && compare(best[pos - 1], x) > 0)
+            {
+                pos--;
+            }
+
+            if (pos >= top) continue;
+            best.Insert(pos, x);
+            if (best.Count > top)
+            {
+                best.RemoveAt(top);
+            }
+        }
+
+        return best;
+    }
+
+    private List<MemoryHit> BuildFinalHits(List<OverrideCandidate> kept, int top)
+    {
+        var ordered = TopSorted(kept, top, static (a, b) =>
+        {
+            var c = b.Score.CompareTo(a.Score);
+            return c != 0 ? c : b.Record.Seq.CompareTo(a.Record.Seq);
+        });
+        var hits = new List<MemoryHit>(ordered.Count);
+        foreach (var k in ordered)
+        {
+            hits.Add(new MemoryHit(MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(), _options.Redactor.Mask(k.Snippet)));
+        }
+
+        return hits;
+    }
+
+    private List<OverrideCandidate> ResolveOverrideCandidates(List<OverrideCandidate> candidates)
+    {
+        var detector = _options.ContradictionDetector;
+        var lexical = ReferenceEquals(detector, LexicalContradictionDetector.Instance);
+        var bySeqDesc = candidates.ToArray();
+        InsertionSort(bySeqDesc, static (a, b) => b.Record.Seq.CompareTo(a.Record.Seq));
+        var kept = new List<OverrideCandidate>(bySeqDesc.Length);
+        foreach (var item in bySeqDesc)
+        {
+            OverrideCandidate? newer = null;
+            foreach (var k in kept)
+            {
+                if (SameScope(k.Record, item.Record) &&
+                    detector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
+                    (lexical
+                        ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
+                        : detector.Classify(k.Record.Text, item.Record.Text)) == ContradictionRelation.Contradiction)
+                {
+                    newer = k;
+                    break;
+                }
+            }
+
+            if (newer is not null)
+            {
+                newer.Overrides.Add(item.Record.Seq);
+                continue;
+            }
+
+            var itemScore = item.Score;
+            foreach (var k in kept)
+            {
+                if (SameScope(k.Record, item.Record) &&
+                    detector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
+                    IsSameSlotUpdate(k, item))
+                {
+                    if (k.Score <= itemScore * 1.08)
+                    {
+                        k.Score = itemScore * 1.08;
+                    }
+
+                    itemScore *= 0.88;
+                }
+            }
+
+            item.Score = itemScore;
+            kept.Add(item);
+        }
+
+        return kept;
+    }
+
+    private static bool IsSameSlotUpdate(OverrideCandidate newerCand, OverrideCandidate olderCand)
+    {
+        var newer = newerCand.Record;
+        var older = olderCand.Record;
         if (newer.Entities.Length == 0 || older.Entities.Length == 0)
         {
             return false;
@@ -1428,8 +2546,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             return false;
         }
 
-        var aTerms = TextAnalyzer.Terms(newer.Text).ToHashSet(StringComparer.Ordinal);
-        var bTerms = TextAnalyzer.Terms(older.Text).ToHashSet(StringComparer.Ordinal);
+        var aTerms = newerCand.Terms;
+        var bTerms = olderCand.Terms;
         if (aTerms.Count < 2 || bTerms.Count < 2)
         {
             return false;
@@ -1462,7 +2580,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         try
         {
             EnsureGraphBuilt();
-            return _graph.GetNeighbors(entity, seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at), maxDepth);
+            return _graph.GetNeighbors(entity, seq => GetLiveRecord(seq) is { } rec && IsLiveAt(rec, at), maxDepth);
         }
         finally
         {
@@ -1480,6 +2598,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterWriteLock();
             try
             {
+                EnsureAllRecordsLoaded();
                 var now = DateTime.UtcNow;
                 var candidates = _liveBySeq.Values
                     .Where(r => IsLiveAt(r, now) &&
@@ -1549,7 +2668,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
                     if (!options.DryRun)
                     {
-                        var nextSeq = _allRecords.Count > 0 ? Math.Max(_allRecords.Count, _allRecords[^1].Seq + 1) : 0;
+                        var nextSeq = _nextExpectedSeq;
                         var canonical = new MemoryRecord
                         {
                             Seq = nextSeq,
@@ -1569,7 +2688,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                             Why = mergedWhy,
                         };
 
-                        _lastHash = _wal.Append(canonical, _lastHash);
+                        (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(canonical, _lastHash);
                         _nextExpectedSeq = canonical.Seq + 1;
                         _snapshotDirty = true;
                         ApplyRecordToState(canonical, updateSearchIndex: true);
@@ -1580,7 +2699,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                         for (var ci = 0; ci < cluster.Count - 1; ci++)
                         {
                             var old = cluster[ci];
-                            var rSeq = _allRecords[^1].Seq + 1;
+                            var rSeq = _nextExpectedSeq;
                             var retractRec = new MemoryRecord
                             {
                                 Seq = rSeq,
@@ -1598,7 +2717,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                                 Why = "Merged redundant memories into #" + canonicalSeq,
                             };
 
-                            _lastHash = _wal.Append(retractRec, _lastHash);
+                            (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(retractRec, _lastHash);
                             _nextExpectedSeq = retractRec.Seq + 1;
                             _snapshotDirty = true;
                             ApplyRecordToState(retractRec, updateSearchIndex: true);
@@ -1673,6 +2792,13 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         return false;
     }
 
+    /// <summary>
+    /// A placeholder written for an unreadable legacy record. It is not live, but a person may acknowledge it
+    /// with <see cref="Retract"/> or annotate/replace it with <c>Add(supersedes: seq)</c> (for example the recovered text).
+    /// </summary>
+    private static bool IsLegacyTombstone(MemoryRecord r) =>
+        string.Equals(r.Method, MemoryWalStore.LegacyTombstoneMethod, StringComparison.Ordinal);
+
     private static MemoryRecord MaskRecord(MemoryRecord r, IRedactionProvider redactor) => new()
     {
         Seq = r.Seq,
@@ -1691,6 +2817,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         Hash = r.Hash,
         Text = redactor.Mask(r.Text),
         Why = redactor.Mask(r.Why),
+        StableId = r.StableId,
     };
 
     /// <summary>
@@ -1709,59 +2836,23 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             throw new MemoryException($"WAL store already exists at '{walPath}'.", 1, "Pass overwriteExistingWal: true to replace it.");
         }
 
-        if (overwriteExistingWal)
-        {
-            if (File.Exists(walPath)) File.Delete(walPath);
-            var snapPath = Path.Combine(Path.GetDirectoryName(walPath)!, "memory.snap");
-            if (File.Exists(snapPath)) File.Delete(snapPath);
-        }
-
         var (records, rawProblems, total, tailBytes) = legacy.Scan();
         var probs = rawProblems.Select(static p => new LegacyImportProblem(p.Id, p.What)).ToList();
 
-        var wal = MemoryWalStore.Create(full);
-        var prev = new byte[16];
-        var toWrite = new List<MemoryRecord>(total);
-        var expectedSeq = 0;
+        // Every place 0..total-1 gets a frame (unreadable ones become tombstones that carry the reason),
+        // so a new record can never reuse the number of a lost one, trailing places included.
+        var toWrite = MemoryWalStore.LegacyToWalRecords(records, rawProblems, total);
 
-        foreach (var rec in records)
-        {
-            // Fill any gap created by a corrupted legacy entry with a non-live tombstone placeholder
-            // so surviving valid records keep their exact original Seq numbers.
-            while (expectedSeq < rec.Seq)
-            {
-                toWrite.Add(new MemoryRecord
-                {
-                    Seq = expectedSeq,
-                    TimestampUtc = rec.TimestampUtc,
-                    Kind = MemoryKinds.Retract,
-                    Confidence = 0,
-                    Supersedes = -1,
-                    Source = "import",
-                    Method = "legacy-corrupt",
-                    Text = $"Legacy record #{expectedSeq} omitted (failed integrity check)",
-                    Why = "legacy-corrupt",
-                });
-                expectedSeq++;
-            }
-
-            if (rec.Seq == expectedSeq)
-            {
-                toWrite.Add(rec);
-                expectedSeq++;
-            }
-        }
-
-        if (toWrite.Count > 0)
-        {
-            wal.AppendBatch(toWrite, ref prev);
-        }
+        // Temp file + fsync + atomic move under the WAL lock: no memory.wal, or a complete one.
+        MemoryWalStore.InstallAtomically(full, toWrite, overwriteExistingWal);
 
         return new LegacyImportResult(records.Count, total, probs, tailBytes);
     }
 
     /// <summary>
-    /// Exports valid memory records to a git-mergeable JSONL file (one compact JSON line per record, UTF-8 no BOM).
+    /// Exports every frame (tombstones included) to a git-mergeable JSONL file (one compact JSON line per record,
+    /// UTF-8 no BOM). Each line has a stable <c>id</c> and, when it replaces or retracts a record, a
+    /// <c>supersedesId</c>; <c>seq</c>/<c>supersedes</c> are the local numbers at export time.
     /// </summary>
     public int ExportJsonl(string path)
     {
@@ -1772,8 +2863,9 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         _rwLock.EnterReadLock();
         try
         {
+            EnsureAllRecordsLoaded();
+            // Every frame is exported, legacy-corrupt tombstones included, so numbering and links survive.
             snapshot = _allRecords
-                .Where(static r => !string.Equals(r.Method, "legacy-corrupt", StringComparison.Ordinal))
                 .OrderBy(static r => r.Seq)
                 .ToList();
         }
@@ -1790,13 +2882,22 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var count = 0;
         try
         {
-            using (var ms = new MemoryStream(Math.Max(256, snapshot.Count * 160)))
+            var ids = StableRecordIds.AssignUnique(snapshot);
+            var idBySeq = new Dictionary<int, string>(snapshot.Count);
+            for (var i = 0; i < snapshot.Count; i++) idBySeq[snapshot[i].Seq] = ids[i];
+
+            using (var ms = new MemoryStream(Math.Max(256, snapshot.Count * 200)))
             {
-                foreach (var r in snapshot)
+                for (var ri = 0; ri < snapshot.Count; ri++)
                 {
+                    var r = snapshot[ri];
                     using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = false }))
                     {
                         w.WriteStartObject();
+                        // "id" and "supersedesId" are the stable references; "seq" and "supersedes" are the
+                        // local numbers at export time, kept for readers of the old format and for humans.
+                        w.WriteString("id", ids[ri]);
+                        if (r.Supersedes >= 0 && idBySeq.TryGetValue(r.Supersedes, out var supId)) w.WriteString("supersedesId", supId);
                         w.WriteNumber("seq", r.Seq);
                         w.WriteString("timestampUtc", r.TimestampUtc);
                         w.WriteString("kind", r.Kind);
@@ -1844,13 +2945,34 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     public static int ImportJsonl(string jsonlPath, string targetDirectory, bool overwriteExistingWal = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(jsonlPath);
-        ArgumentException.ThrowIfNullOrEmpty(targetDirectory);
+        return ImportJsonlCore([jsonlPath], targetDirectory, overwriteExistingWal, mergeByTimestamp: false);
+    }
 
-        var fullJsonl = Path.GetFullPath(jsonlPath);
-        if (!File.Exists(fullJsonl))
-        {
-            throw new MemoryException($"JSONL file not found: {fullJsonl}.", 1);
-        }
+    /// <summary>
+    /// Merges the JSONL exports of several branches into one fresh WAL: the union by stable id (the first copy
+    /// of an id wins), ordered by timestamp, with local record numbers assigned on import and every
+    /// reference remapped. Returns the number of records written.
+    /// </summary>
+    public static int MergeJsonl(IReadOnlyList<string> jsonlPaths, string targetDirectory, bool overwriteExistingWal = false)
+    {
+        ArgumentNullException.ThrowIfNull(jsonlPaths);
+        if (jsonlPaths.Count == 0) throw new MemoryException("Give at least one JSONL file to merge.", 2);
+        return ImportJsonlCore(jsonlPaths, targetDirectory, overwriteExistingWal, mergeByTimestamp: true);
+    }
+
+    private sealed class JsonlLine
+    {
+        public required MemoryRecord Record { get; init; }
+        public required string Id { get; init; }
+        public string? SupersedesId { get; init; }
+        public int File { get; init; }
+        public int Position { get; init; }
+        public int NewSeq { get; set; } = -1;
+    }
+
+    private static int ImportJsonlCore(IReadOnlyList<string> jsonlPaths, string targetDirectory, bool overwriteExistingWal, bool mergeByTimestamp)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(targetDirectory);
 
         var fullDir = Path.GetFullPath(targetDirectory);
         var walPath = MemoryWalStore.WalPathOf(fullDir);
@@ -1859,17 +2981,90 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             throw new MemoryException($"WAL store already exists at '{walPath}'.", 1, "Pass overwriteExistingWal: true to replace it.");
         }
 
-        if (overwriteExistingWal)
+        // Parse everything first: a bad file must not destroy an existing store.
+        var lines = new List<JsonlLine>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var fi = 0; fi < jsonlPaths.Count; fi++)
         {
-            if (File.Exists(walPath)) File.Delete(walPath);
-            var memDir = Path.GetDirectoryName(walPath)!;
-            var snapPath = Path.Combine(memDir, "memory.snap");
-            if (File.Exists(snapPath)) File.Delete(snapPath);
-            var searchDir = Path.Combine(memDir, "search");
-            if (Directory.Exists(searchDir)) Directory.Delete(searchDir, recursive: true);
+            var fullJsonl = Path.GetFullPath(jsonlPaths[fi]);
+            if (!File.Exists(fullJsonl))
+            {
+                throw new MemoryException($"JSONL file not found: {fullJsonl}.", 1);
+            }
+
+            foreach (var line in ParseJsonlFile(fullJsonl, fi))
+            {
+                if (seenIds.Add(line.Id)) lines.Add(line);
+            }
         }
 
+        // Order: a single file keeps its own order; a merge orders by timestamp (ties: file, then position).
+        var ordered = mergeByTimestamp
+            ? lines.OrderBy(static l => l.Record.TimestampUtc, StringComparer.Ordinal).ThenBy(static l => l.File).ThenBy(static l => l.Position).ToList()
+            : lines;
+
+        // A record must come after the record it replaces: pull a target forward when timestamps (clock skew) disagree.
+        var byId = new Dictionary<string, JsonlLine>(lines.Count, StringComparer.Ordinal);
+        foreach (var l in lines) byId[l.Id] = l;
+        var emitted = new List<JsonlLine>(lines.Count);
+        var state = new Dictionary<JsonlLine, byte>(); // 1 = visiting, 2 = done
+        foreach (var l in ordered) Emit(l);
+
+        void Emit(JsonlLine start)
+        {
+            // iterative walk up the supersedes chain to avoid deep recursion on long chains
+            var stack = new Stack<JsonlLine>();
+            var cur = start;
+            while (true)
+            {
+                if (state.TryGetValue(cur, out var st) && st != 0)
+                {
+                    break;
+                }
+
+                state[cur] = 1;
+                stack.Push(cur);
+                if (cur.SupersedesId is { } sid && byId.TryGetValue(sid, out var target) && !state.ContainsKey(target))
+                {
+                    cur = target;
+                    continue;
+                }
+
+                break;
+            }
+
+            while (stack.Count > 0)
+            {
+                var done = stack.Pop();
+                state[done] = 2;
+                done.NewSeq = emitted.Count;
+                emitted.Add(done);
+            }
+        }
+
+        var records = new List<MemoryRecord>(emitted.Count);
+        foreach (var l in emitted)
+        {
+            var r = l.Record;
+            r.Seq = l.NewSeq;
+            // an unresolved reference, a self reference or a cycle is dropped instead of pointing at a wrong record
+            r.Supersedes = l.SupersedesId is { } sid && byId.TryGetValue(sid, out var t) && t.NewSeq >= 0 && t.NewSeq < l.NewSeq ? t.NewSeq : -1;
+            // keep the id in the WAL only when it differs from the content-derived one
+            r.StableId = string.Equals(l.Id, StableRecordIds.Derive(r), StringComparison.Ordinal) ? "" : l.Id;
+            records.Add(r);
+        }
+
+        MemoryWalStore.InstallAtomically(fullDir, records, overwriteExistingWal);
+        return records.Count;
+    }
+
+    private static List<JsonlLine> ParseJsonlFile(string fullJsonl, int fileIndex)
+    {
         var parsed = new List<MemoryRecord>();
+        var explicitIds = new List<string?>();
+        var supIds = new List<string?>();
+        var oldSeqs = new List<int>();
+        var oldSupersedes = new List<int>();
         foreach (var rawLine in File.ReadLines(fullJsonl, new UTF8Encoding(false)))
         {
             if (string.IsNullOrWhiteSpace(rawLine)) continue;
@@ -1897,6 +3092,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 ? DateTime.Parse(vuEl.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal)
                 : null;
 
+            explicitIds.Add(root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : null);
+            supIds.Add(root.TryGetProperty("supersedesId", out var sidEl) && sidEl.ValueKind == JsonValueKind.String ? sidEl.GetString() : null);
+            oldSeqs.Add(root.TryGetProperty("seq", out var seqEl) && seqEl.ValueKind == JsonValueKind.Number ? seqEl.GetInt32() : parsed.Count);
+            oldSupersedes.Add(root.TryGetProperty("supersedes", out var supEl) && supEl.ValueKind == JsonValueKind.Number ? supEl.GetInt32() : -1);
+
             parsed.Add(new MemoryRecord
             {
                 Seq = root.TryGetProperty("seq", out var sqEl) ? sqEl.GetInt32() : parsed.Count,
@@ -1917,38 +3117,21 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             });
         }
 
-        // Preserve exact Seq if strictly contiguous 0..N-1; otherwise sort chronologically and assign 0..N-1
-        var isContiguous = parsed.Count > 0;
+        // Stable ids: the stored "id" when the line has one (new format), else the content-derived id (old
+        // format). Old files reference by local number, so map each line's old number to its id first.
+        var ids = StableRecordIds.AssignUnique(parsed, explicitIds);
+        var idByOldSeq = new Dictionary<int, string>(parsed.Count);
+        for (var i = 0; i < parsed.Count; i++) idByOldSeq.TryAdd(oldSeqs[i], ids[i]);
+
+        var result = new List<JsonlLine>(parsed.Count);
         for (var i = 0; i < parsed.Count; i++)
         {
-            if (parsed[i].Seq != i || parsed[i].Supersedes >= i)
-            {
-                isContiguous = false;
-                break;
-            }
+            var supId = supIds[i];
+            if (supId is null && oldSupersedes[i] >= 0 && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq)) supId = viaSeq;
+            result.Add(new JsonlLine { Record = parsed[i], Id = ids[i], SupersedesId = supId, File = fileIndex, Position = i });
         }
 
-        if (!isContiguous && parsed.Count > 0)
-        {
-            parsed = parsed
-                .OrderBy(static r => r.TimestampUtc, StringComparer.Ordinal)
-                .ThenBy(static r => r.Seq)
-                .ToList();
-            for (var i = 0; i < parsed.Count; i++)
-            {
-                parsed[i].Seq = i;
-                if (parsed[i].Supersedes >= i) parsed[i].Supersedes = -1;
-            }
-        }
-
-        var wal = MemoryWalStore.Create(fullDir);
-        var prev = new byte[16];
-        if (parsed.Count > 0)
-        {
-            wal.AppendBatch(parsed, ref prev);
-        }
-
-        return parsed.Count;
+        return result;
     }
 
     private static string NormText(string s) =>

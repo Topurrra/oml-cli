@@ -122,16 +122,7 @@ sealed class MemStore : IDisposable
                 // The engine's public import keeps every place of memory.log: a record that failed its check is not imported and a
                 // tombstone (a retraction with the method legacy-corrupt) takes its place, so the records after it keep their numbers.
                 var result = OmlMemoryEngine.ImportLegacy(temp);
-                // Places after the last record that read are not filled by the import: fill them too, so a record written later does not
-                // take the number of one that memory.log still has.
                 var imported = MemoryWalStore.Open(temp)!;
-                var (inWal, _, count, _, last) = imported.Scan();
-                if (count < result.TotalLegacyRecords)
-                {
-                    var tail = new List<MemoryRecord>();
-                    for (var n = count; n < result.TotalLegacyRecords; n++) tail.Add(Tombstone(n, inWal.Count > 0 ? inWal[^1].TimestampUtc : MemoryFormat.Now()));
-                    imported.AppendBatch(tail, ref last);
-                }
                 File.Move(imported.WalPath, WalPath);
                 Imported = result.ImportedCount;
                 Skipped = result.TotalLegacyRecords - result.ImportedCount;
@@ -152,10 +143,6 @@ sealed class MemStore : IDisposable
         // brings them up to date when it opens and when it closes. Other commands (and hooks) wait for the lock, as writers did for
         // memory.log's; it is released when this command ends.
         engineLock ??= TakeLock(EngineLockPath);
-        // The engine opens from its snapshot and trusts it: it does not check the chain behind it. When oml's own scan of the file found a
-        // record that fails its check (Load), the snapshot and the index may hold what the file held before the edit, so they are
-        // dropped and the engine reads the whole file once more, ignoring the bad records as a full scan does.
-        if (distrustSnapshot) DropEngineCaches();
         return Guard(() => OmlMemoryEngine.Open(Folder, Options));
     }
 
@@ -210,7 +197,6 @@ sealed class MemStore : IDisposable
         if (Directory.Exists(IndexPath)) Directory.Delete(IndexPath, recursive: true);
     }
 
-    bool distrustSnapshot;
     string SnapshotPath => Path.Combine(Dir, "memory.snap");
 
     // An engine error is an oml error: the same message, exit code and hint.
@@ -311,7 +297,6 @@ sealed class MemStore : IDisposable
     public MemState Load(bool useIndex)
     {
         var (records, problems, total, _) = Scan();
-        if (problems.Count > 0 && engine is null) distrustSnapshot = true;
         var state = new MemState { Total = total, Peak = total, Bad = problems.Count, FirstBad = problems.Count > 0 ? problems[0].Id : -1, IndexStatus = Directory.Exists(IndexPath) ? "hit" : "off" };
         foreach (var r in records)
             if (r.Sup >= 0) state.Replaced[r.Sup] = (r.Seq, r.Kind);
@@ -324,14 +309,8 @@ sealed class MemStore : IDisposable
 
     // The engine's record as oml's: module = scope, elements = entities. A retraction keeps its reason as its text (the engine
     // writes "retracted <id>" there and the reason in why; 2.2.2 stored the reason as the text).
-    // The tombstone the engine's legacy import (or the tail of it, here) puts where memory.log lost a record.
+    // The tombstone the engine's legacy import puts where memory.log lost a record.
     internal const string LegacyCorrupt = "legacy-corrupt";
-    static MemoryRecord Tombstone(int seq, string ts) => new()
-    {
-        Seq = seq, TimestampUtc = ts, Kind = MemoryKinds.Retract, Confidence = 0, Supersedes = -1, Source = "import", Method = LegacyCorrupt,
-        Text = $"Legacy record #{seq} omitted (failed integrity check)", Why = LegacyCorrupt,
-    };
-
     public static MemRecord Of(MemoryRecord r) => r.Method == LegacyCorrupt ? new()
     {
         Seq = r.Seq, Ts = r.TimestampUtc, Kind = r.Kind, Conf = r.Confidence, Sup = r.Supersedes, Src = r.Source, Method = r.Method, Module = "", Tags = [], Elements = [], Hash = r.Hash,
