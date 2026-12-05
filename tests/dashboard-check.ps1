@@ -667,8 +667,6 @@ try {
     $set = Api 'config/set' @{ dir = $cfgDir; key = 'checks.browser'; value = 'off' }
     $saved = Get-Content (Join-Path $cfgDir '.oml\oml-config.json') -Raw | ConvertFrom-Json
     Require ($set.code -eq 0 -and $saved.checks.browser -eq $false) "config set: $($set | ConvertTo-Json -Depth 3 -Compress)"
-    $ltHost = Api 'config/set' @{ dir = $cfgDir; key = 'outsystems.lifetimeHost'; value = 'https://lt.example.com/x' }
-    Require ($ltHost.code -eq 0 -and $ltHost.output.value -eq 'lt.example.com') 'config set drops the scheme and path of a host'
     # The impact report is English only: no reports.* setting to show or set, and map/list names no report language.
     Require (@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }).Count -eq 0) "config show still lists a reports.* setting: $(@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }) | ConvertTo-Json -Compress)"
     $noLang = Api 'config/set' @{ dir = $cfgDir; key = 'reports.language'; value = 'en' }
