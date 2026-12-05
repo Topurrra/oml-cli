@@ -112,6 +112,7 @@ public static class ParallelSegmentBuilder
         // v2/v3 segments never carried script handling, so keep them exactly as they were.
         var mode = formatVersion >= 4 ? options.Analyzer : AnalyzerMode.None;
         var hasMetadata = formatVersion >= 4 && effectiveDocs.Any(static d => d.Metadata.Count > 0);
+        var hasLex = formatVersion >= 4 && effectiveDocs.Any(static d => d.LexicalKeys.Length > 0);
         var dop = maxDegreeOfParallelism is { } m && m > 0
             ? m
             : Math.Min(Environment.ProcessorCount, Math.Max(1, docCount / 256));
@@ -127,7 +128,7 @@ public static class ParallelSegmentBuilder
 
         if (shardCount == 1)
         {
-            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata);
+            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata, hasLex);
         }
         else
         {
@@ -136,7 +137,7 @@ public static class ParallelSegmentBuilder
                 var start = s * chunkSize;
                 var count = Math.Min(chunkSize, docCount - start);
                 shards[s] = count > 0
-                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata)
+                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata, hasLex)
                     : EmptyShard(s, start);
             });
         }
@@ -688,7 +689,8 @@ public static class ParallelSegmentBuilder
                     | (vectorDim > 0 ? SegmentHeader.FlagHasVectors : 0)
                     | ((mode & AnalyzerMode.Scripts) != 0 ? SegmentHeader.FlagScripts : 0)
                     | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
-                    | (hasMetadata ? SegmentHeader.FlagHasMetadata : 0);
+                    | (hasMetadata ? SegmentHeader.FlagHasMetadata : 0)
+                    | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0);
 
         var header = new SegmentHeader
         {
@@ -806,7 +808,8 @@ public static class ParallelSegmentBuilder
         int count,
         SearchOptions options,
         AnalyzerMode mode,
-        bool hasMetadata)
+        bool hasMetadata,
+        bool hasLex)
     {
         var blobs = new byte[count][];
         var lenTitle = new int[count];
@@ -827,11 +830,11 @@ public static class ParallelSegmentBuilder
             var doc = docs[docId];
 
             blobWriter.Clear();
-            EncodeDocBlob(blobWriter, doc, hasMetadata);
+            EncodeDocBlob(blobWriter, doc, hasMetadata, hasLex);
             blobs[i] = blobWriter.WrittenSpan.ToArray();
 
-            string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.Keys + "\n" + doc.Body;
-            string f1 = options.Fields ? doc.Keys : "";
+            string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body;
+            string f1 = options.Fields ? doc.IndexedKeys : "";
             string f2 = options.Fields ? doc.Body : "";
 
             lenTitle[i] = TokenizeField(f0, 0, 0, options.Normalize, mode, docTermData, accumPool, vocab);
@@ -1047,7 +1050,7 @@ public static class ParallelSegmentBuilder
         }
     }
 
-    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata)
+    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata, bool hasLex)
     {
         WriteStr(w, doc.Id);
         WriteStr(w, doc.Kind);
@@ -1072,7 +1075,23 @@ public static class ParallelSegmentBuilder
 
         // v4 optional trailer: count, then (key, value) pairs sorted by key (deterministic). Absent when empty, so a
         // document without metadata encodes to exactly the v3 bytes.
-        if (hasMetadata && doc.Metadata.Count > 0)
+        if (hasLex)
+        {
+            // With lexical keys the trailer is always present: metadata count (may be 0), pairs, then the string.
+            var n = hasMetadata ? doc.Metadata.Count : 0;
+            Varint.WriteUInt32(w, (uint)n);
+            if (n > 0)
+            {
+                foreach (var kv in doc.Metadata.Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value)).OrderBy(static p => p.Key, StringComparer.Ordinal))
+                {
+                    WriteStr(w, kv.Key);
+                    WriteStr(w, kv.Value ?? "");
+                }
+            }
+
+            WriteStr(w, doc.LexicalKeys);
+        }
+        else if (hasMetadata && doc.Metadata.Count > 0)
         {
             var pairs = doc.Metadata
                 .Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value))
@@ -1161,7 +1180,7 @@ public static class ParallelSegmentBuilder
         w.Advance(len);
     }
 
-    internal static SearchDocument DecodeDocBlob(ReadOnlySpan<byte> blob)
+    internal static SearchDocument DecodeDocBlob(ReadOnlySpan<byte> blob, bool hasLex = false)
     {
         var off = 0;
         var id = ReadStr(blob, ref off);
@@ -1184,7 +1203,34 @@ public static class ParallelSegmentBuilder
 
         var ticks = BinaryPrimitives.ReadInt64LittleEndian(blob[off..]);
         DateTimeOffset? ts = ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
-        var metadata = ReadMetadata(blob, off + 8);
+        IReadOnlyDictionary<string, string> metadata;
+        var lexKeys = "";
+        if (hasLex)
+        {
+            var moff = off + 8;
+            var count = (int)Varint.ReadUInt32(blob, ref moff);
+            if (count == 0)
+            {
+                metadata = SearchDocument.EmptyMetadata;
+            }
+            else
+            {
+                var dict = new Dictionary<string, string>(count, StringComparer.Ordinal);
+                for (var i = 0; i < count; i++)
+                {
+                    var k = ReadStr(blob, ref moff);
+                    dict[k] = ReadStr(blob, ref moff);
+                }
+
+                metadata = dict;
+            }
+
+            lexKeys = ReadStr(blob, ref moff);
+        }
+        else
+        {
+            metadata = ReadMetadata(blob, off + 8);
+        }
 
         return new SearchDocument
         {
@@ -1193,6 +1239,7 @@ public static class ParallelSegmentBuilder
             Title = title,
             Open = open,
             Keys = keys,
+            LexicalKeys = lexKeys,
             Body = body,
             Shown = shown,
             Parent = parent.Length == 0 ? null : parent,

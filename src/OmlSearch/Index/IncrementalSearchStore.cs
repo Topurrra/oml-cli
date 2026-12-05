@@ -898,8 +898,8 @@ public sealed class IncrementalSearchStore : ISearchEngine
         }
 
         var fields = _options.Fields
-            ? new[] { doc.Title, doc.Keys, doc.Body }
-            : new[] { doc.Title + "\n" + doc.Keys + "\n" + doc.Body };
+            ? new[] { doc.Title, doc.IndexedKeys, doc.Body }
+            : new[] { doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body };
         var docTerms = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in fields)
         {

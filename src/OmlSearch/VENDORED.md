@@ -1,6 +1,6 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 1c8e1d9 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems):
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 75582ff (src\OmlSearch and src\OmlSearch.Adapters.OutSystems; 75582ff = 1c8e1d9 plus HfTokenizer 30aac7b plus `SearchOptions.Analyzer` public and `SearchDocument.LexicalKeys`, unused by oml: index bytes unchanged; the Semantic\Model2Vec\HfTokenizer.cs line below is now part of the source). Earlier base:
 0090959 plus f06ea83 (the one-argument `TextAnalyzer.Stem` overload kept, so `.Select(TextAnalyzer.Stem)` in OmlMemory compiles) and
 1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`), plus `Semantic/Model2Vec/HfTokenizer.cs` from 30aac7b (88fa9d6's fix with a vectorised pre-check, so clean text costs nothing: noncharacters
 and lone surrogates become U+FFFD before normalizing: one U+FFFE in a document used to fail the whole embedding index build).

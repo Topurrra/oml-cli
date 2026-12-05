@@ -603,7 +603,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             }
 
             var graphActivated = false;
-            if (_options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames))
+            var graphByQuery = _options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames);
+            if (graphByQuery)
             {
                 EnsureGraphBuilt();
                 if (_graph.EntityCount > 0)
@@ -665,6 +666,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 }
             }
         }
+
+            if (_options.ExpandViaEntities && _options.EnableGraphRecall && !graphByQuery && scored.Count > 0)
+            {
+                ExpandAlongEntities(scored, at, scope, kind, maxSeq);
+            }
 
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates)
             var kept = ResolveOverrides(scored, query, at);
@@ -773,7 +779,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var rec = match.Rec;
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
-                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text));
+                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text, Mode));
             }
         }
         else
@@ -801,7 +807,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
                 var adjusted = hit.Score * recencyFactor * confFactor;
-                scored.Add(new OverrideCandidate(rec, adjusted, hit.Snippet));
+                scored.Add(new OverrideCandidate(rec, adjusted, hit.Snippet, Mode));
             }
         }
 
@@ -897,7 +903,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                             }
                             else
                             {
-                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text));
+                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text, Mode));
                                 graphActivated = true;
                             }
                         }
@@ -1145,10 +1151,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             if (traps.Count == 0) return [];
 
             var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var w in TextAnalyzer.Words(command))
+            var cmdMode = Mode;
+            foreach (var w in TextAnalyzer.Words(command, cmdMode))
             {
-                names.Add(TextAnalyzer.Norm(w));
-                foreach (var part in w.Split('.')) names.Add(TextAnalyzer.Norm(part));
+                names.Add(TextAnalyzer.Norm(w, cmdMode));
+                foreach (var part in w.Split('.')) names.Add(TextAnalyzer.Norm(part, cmdMode));
             }
 
             var cmdWords = TrapTerms(command);
@@ -1161,7 +1168,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
                 var matchedEntities = t.Entities
                     .Select(static e => e[(e.LastIndexOfAny(['/', '.']) + 1)..])
-                    .Where(e => e.Length > 0 && names.Contains(TextAnalyzer.Norm(e)))
+                    .Where(e => e.Length > 0 && names.Contains(TextAnalyzer.Norm(e, cmdMode)))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
 
@@ -2096,7 +2103,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         List<MemoryRecord> clashes,
         DateTime now)
     {
-        var mine = TextAnalyzer.Terms(text).ToHashSet(StringComparer.Ordinal);
+        var mode = Mode;
+        var mine = TextAnalyzer.Terms(text, true, mode).ToHashSet(StringComparer.Ordinal);
         if (mine.Count < 3 || LiveCountUnlocked == 0) return [];
         if (scope.Length > 0 && !HasLiveInScope(scope) && !HasLiveInScope(""))
         {
@@ -2144,7 +2152,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
 
         return pool
-            .Select(r => (Record: r, Terms: TextAnalyzer.Terms(r.Text).ToHashSet(StringComparer.Ordinal)))
+            .Select(r => (Record: r, Terms: TextAnalyzer.Terms(r.Text, true, mode).ToHashSet(StringComparer.Ordinal)))
             .Where(static x => x.Terms.Count >= 3)
             .Select(x => (x.Record, Share: x.Terms.Count(mine.Contains) / (double)x.Terms.Union(mine).Count()))
             .Where(static x => x.Share >= SimilarShare)
@@ -2160,7 +2168,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         if (hits.Count == 0) return true;
 
         var topRec = hits[0].Record;
-        var lexicalCov = ComputeLexicalCoverage(query, topRec);
+        var lexicalCov = ComputeLexicalCoverage(query, topRec, Mode);
         if (lexicalCov >= _options.SearchOptions.WeakCoverage)
         {
             return false;
@@ -2222,7 +2230,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         int candidateTop,
         SearchOptions opts)
     {
-        var qTokens = TextAnalyzer.Tokens(query, opts.Normalize);
+        var mode = opts.Analyzer;
+        var qTokens = TextAnalyzer.Tokens(query, opts.Normalize, mode);
         if (qTokens.Count == 0 || candidates.Count == 0)
         {
             return ([], true);
@@ -2246,7 +2255,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         var qLower = opts.Exact ? query.Trim().ToLowerInvariant() : "";
         var qRawWords = opts.Exact && m > 1
-            ? TextAnalyzer.Words(query).Select(static w => w.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray()
+            ? TextAnalyzer.Words(query, mode).Select(static w => w.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray()
             : [];
 
         var df = new int[m];
@@ -2286,17 +2295,17 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             var count = 0;
             foreach (var part in parts)
             {
-                var lower = part.ToLowerInvariant();
+                var lower = TextAnalyzer.Lower(part, mode);
                 if (TextAnalyzer.IsStopWord(lower)) continue;
                 count++;
-                var qi = FindQueryStem(TextAnalyzer.Stem(lower));
+                var qi = FindQueryStem(TextAnalyzer.Stem(lower, mode));
                 if (qi >= 0) queryIdx.Add(qi);
             }
 
             if (parts.Count > 1)
             {
                 count++;
-                var qi = FindQueryStem(TextAnalyzer.Stem(TextAnalyzer.Norm(word)));
+                var qi = FindQueryStem(TextAnalyzer.Stem(TextAnalyzer.Norm(word, mode), mode));
                 if (qi >= 0) queryIdx.Add(qi);
             }
 
@@ -2312,6 +2321,29 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 {
                     wordCache = new Dictionary<string, WordMatch>(256, StringComparer.Ordinal);
                     wordLookup = wordCache.GetAlternateLookup<ReadOnlySpan<char>>();
+                }
+
+                // Text with letters the script rules act on (Greek and beyond: CJK, Georgian) takes the analyzer's own word
+                // scan; Latin and Cyrillic text keeps the span fast path below, which gives the same words.
+                if (mode != AnalyzerMode.None && text.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
+                {
+                    foreach (var w in TextAnalyzer.Words(text, mode))
+                    {
+                        if (!wordCache.TryGetValue(w, out var wmScript))
+                        {
+                            wmScript = AnalyzeWord(w);
+                            wordCache[w] = wmScript;
+                        }
+
+                        totalLen += wmScript.Count;
+                        foreach (var qi in wmScript.QueryIdx)
+                        {
+                            dest[qi]++;
+                            matchedFlag[qi] = true;
+                        }
+                    }
+
+                    return;
                 }
 
                 // Word boundaries exactly as TextAnalyzer.Words.
@@ -2349,7 +2381,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 return;
             }
 
-            var toks = TextAnalyzer.Tokens(text, opts.Normalize);
+            var toks = TextAnalyzer.Tokens(text, opts.Normalize, mode);
             totalLen += toks.Count;
             foreach (var (_, norm) in toks)
             {
@@ -2496,23 +2528,23 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private bool ComputeWeak(string query, List<MemoryHit> hits, SearchResult sr) =>
         ComputeWeakFromLexicalFlag(query, hits, sr.Weak);
 
-    private static double ComputeLexicalCoverage(string query, MemoryRecord rec)
+    private static double ComputeLexicalCoverage(string query, MemoryRecord rec, AnalyzerMode mode)
     {
-        var qTerms = TextAnalyzer.Terms(query).ToArray();
+        var qTerms = TextAnalyzer.Terms(query, true, mode).ToArray();
         if (qTerms.Length == 0)
         {
-            qTerms = TextAnalyzer.Words(query).Select(TextAnalyzer.Norm).Where(static w => w.Length > 0).ToArray();
+            qTerms = TextAnalyzer.Words(query, mode).Select(w => TextAnalyzer.Norm(w, mode)).Where(static w => w.Length > 0).ToArray();
         }
 
         if (qTerms.Length == 0) return 0.0;
 
         var docTerms = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var t in TextAnalyzer.Terms(rec.Text)) docTerms.Add(t);
-        foreach (var t in TextAnalyzer.Terms(rec.Why)) docTerms.Add(t);
-        foreach (var t in TextAnalyzer.Terms(rec.Scope)) docTerms.Add(t);
+        foreach (var t in TextAnalyzer.Terms(rec.Text, true, mode)) docTerms.Add(t);
+        foreach (var t in TextAnalyzer.Terms(rec.Why, true, mode)) docTerms.Add(t);
+        foreach (var t in TextAnalyzer.Terms(rec.Scope, true, mode)) docTerms.Add(t);
         foreach (var e in rec.Entities)
         {
-            foreach (var t in TextAnalyzer.Terms(e)) docTerms.Add(t);
+            foreach (var t in TextAnalyzer.Terms(e, true, mode)) docTerms.Add(t);
         }
 
         var matched = qTerms.Count(docTerms.Contains);
@@ -2557,6 +2589,51 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         return sum;
     }
 
+    /// <summary>
+    /// Query expansion along entity links, for a query that names no known entity: the entities of the best hits seed the
+    /// graph's activation, and the records it reaches that the direct pass did not find join the list, scored below the
+    /// best direct hit by <see cref="MemoryOptions.ExpansionWeight"/>. Records already found keep their score.
+    /// </summary>
+    private void ExpandAlongEntities(
+        List<(MemoryRecord Record, double Score, string Snippet)> scored,
+        DateTime at,
+        string? scope,
+        string? kind,
+        int maxSeq)
+    {
+        EnsureGraphBuilt();
+        if (_graph.EntityCount == 0) return;
+
+        var seeds = scored
+            .OrderByDescending(static s => s.Score)
+            .Take(Math.Max(1, _options.ExpansionSeeds))
+            .Select(static s => s.Record.Seq)
+            .ToList();
+        var anchor = scored.Max(static s => s.Score);
+        var activation = _graph.SpreadActivation(
+            [],
+            seeds,
+            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+            trapIntent: false);
+        if (activation.Count == 0) return;
+
+        var have = new HashSet<int>(scored.Select(static s => s.Record.Seq));
+        var maxGraph = Math.Max(1e-9, activation.Values.Max());
+        var added = 0;
+        foreach (var (seq, raw) in activation.OrderByDescending(static kv => kv.Value).ThenByDescending(static kv => kv.Key))
+        {
+            if (added >= _options.ExpansionMax) break;
+            if (have.Contains(seq) || !_liveBySeq.TryGetValue(seq, out var rec)) continue;
+            var recency = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
+            var conf = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
+            scored.Add((rec, anchor * _options.ExpansionWeight * (raw / maxGraph) * recency * conf, rec.Text));
+            added++;
+        }
+    }
+
+    /// <summary>How this engine's search index analyzes text; memory's own matching (overlap, coverage, contradiction) follows it.</summary>
+    private AnalyzerMode Mode => _options.SearchOptions.Analyzer;
+
     private SearchOptions BuildSearchOptions(MemoryOptions options) =>
         options.SearchOptions with { Reranker = null };
 
@@ -2564,7 +2641,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     // settings (or by an older exe, which wrote no extraction stamp) is re-indexed once.
     private string CurrentModelId() =>
         (_options.SearchOptions.Embedder?.ModelId ?? "") +
-        (_options.ExtractAtAdd ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture) + (_options.IndexEntities ? "e" : "") : "") +
+        (_options.ExtractAtAdd ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture) + (_options.IndexEntities ? "e" : "") + (_options.ExtractedKeysLexicalOnly ? "l" : "") : "") +
         (_options.IndexFacts ? "|f" + _options.FactMinChars.ToString(CultureInfo.InvariantCulture) : "");
 
     private (int Seq, string ModelId) ReadSyncMeta()
@@ -2629,8 +2706,18 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     }
 
     /// <summary>The persistent-index document of a record: <see cref="ToSearchDocument(MemoryRecord, string)"/> plus the extracted entity and date keys.</summary>
-    private SearchDocument IndexDocument(MemoryRecord r) =>
-        ToSearchDocument(r, _options.ExtractAtAdd ? ExtractedKeys(r) : "");
+    private SearchDocument IndexDocument(MemoryRecord r)
+    {
+        if (!_options.ExtractAtAdd) return ToSearchDocument(r, "");
+        var keys = ExtractedKeys(r);
+        if (!_options.ExtractedKeysLexicalOnly) return ToSearchDocument(r, keys);
+        var doc = ToSearchDocument(r, "");
+        return keys.Length == 0 ? doc : new SearchDocument
+        {
+            Id = doc.Id, Kind = doc.Kind, Title = doc.Title, Open = doc.Open, TitleIsName = doc.TitleIsName, Keys = doc.Keys,
+            LexicalKeys = keys, Body = doc.Body, Shown = doc.Shown, Names = doc.Names, Tags = doc.Tags, TimestampUtc = doc.TimestampUtc,
+        };
+    }
 
     /// <summary>
     /// Entities and date tokens found in the record's text (see <see cref="TextExtractor"/>), dates resolved against the
@@ -2720,7 +2807,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     /// One candidate in contradiction/slot-update resolution; caches the per-record text analysis so the
     /// pairwise comparisons tokenize each record once instead of once per pair.
     /// </summary>
-    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet)
+    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet, AnalyzerMode mode = AnalyzerMode.None)
     {
         private LexicalContradictionDetector.PreparedText? _prepared;
         private HashSet<string>? _terms;
@@ -2735,7 +2822,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= new LexicalContradictionDetector.PreparedText(Record.Text);
 
-        public HashSet<string> Terms => _terms ??= TextAnalyzer.Terms(Record.Text).ToHashSet(StringComparer.Ordinal);
+        public HashSet<string> Terms => _terms ??= TextAnalyzer.Terms(Record.Text, true, mode).ToHashSet(StringComparer.Ordinal);
     }
 
     // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates).
@@ -2745,7 +2832,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var candidates = new List<OverrideCandidate>(scored.Count);
         foreach (var s in scored)
         {
-            candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet));
+            candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet, Mode));
         }
 
         ApplyTimeIntent(candidates, query, at);

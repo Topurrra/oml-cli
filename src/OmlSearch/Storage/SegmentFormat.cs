@@ -81,7 +81,15 @@ internal readonly struct SegmentHeader
         ((Flags & FlagScripts) != 0 ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
         ((Flags & FlagFoldDiacritics) != 0 ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
 
+    /// <summary>
+    /// At least one stored document has <see cref="Models.SearchDocument.LexicalKeys"/>: every blob then ends with a
+    /// metadata count (possibly 0) and the lexical keys string. Readers that predate it ignore the trailer.
+    /// </summary>
+    public const int FlagHasLexicalKeys = 1 << 8;
+
     public bool HasMetadata => (Flags & FlagHasMetadata) != 0;
+
+    public bool HasLexicalKeys => (Flags & FlagHasLexicalKeys) != 0;
 
     public uint MagicValue { get; init; }
     public int Version { get; init; }

@@ -1835,8 +1835,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
         if (own.Count == 0) return 0;
 
         var fields = _options.Fields
-            ? new[] { doc.Title, doc.Keys, doc.Body }
-            : new[] { doc.Title + "\n" + doc.Keys + "\n" + doc.Body };
+            ? new[] { doc.Title, doc.IndexedKeys, doc.Body }
+            : new[] { doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body };
 
         var docTerms = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in fields)
@@ -1854,8 +1854,8 @@ public sealed class SegmentSearchIndex : ISearchEngine
     {
         if (queryTerms.Count == 0) return [];
         var fields = useFields
-            ? new[] { doc.Title, doc.Keys, doc.Body }
-            : new[] { doc.Title + "\n" + doc.Keys + "\n" + doc.Body, "", "" };
+            ? new[] { doc.Title, doc.IndexedKeys, doc.Body }
+            : new[] { doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body, "", "" };
 
         var list = new List<int>(3);
         for (var f = 0; f < 3; f++)
@@ -2101,7 +2101,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         var blobOff = BinaryPrimitives.ReadInt64LittleEndian(span[metaOff..]);
         var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
-        return ParallelSegmentBuilder.DecodeDocBlob(span.Slice(blobBase, blobLen));
+        return ParallelSegmentBuilder.DecodeDocBlob(span.Slice(blobBase, blobLen), _header.HasLexicalKeys);
     }
 
     private string DecodeDocId(ReadOnlySpan<byte> span, int docId)

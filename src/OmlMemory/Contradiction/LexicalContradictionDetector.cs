@@ -1,3 +1,5 @@
+using OmlSearch.Text;
+
 namespace OmlMemory.Contradiction;
 
 /// <summary>
@@ -123,8 +125,44 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         !(aUntil is { } au && bFrom is { } bf && au <= bf) &&
         !(bUntil is { } bu && aFrom is { } af && bu <= af);
 
-    private static HashSet<string> Tokens(string s) =>
-        Words(s).Where(static t => t.Length >= 2).Select(static t => t.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// The lower-cased words of a text. Latin and Cyrillic words are exactly what they always were. With the script
+    /// rules of <see cref="TextAnalyzer"/> (<see cref="AnalyzerMode.Scripts"/>): CJK runs become overlapping character
+    /// bigrams (a lone character stays one token), Georgian words fold Mtavruli and lose a case suffix, Greek final
+    /// sigma folds to sigma, so a changed claim in those scripts is compared like an English one.
+    /// </summary>
+    private static HashSet<string> Tokens(string s)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var w in Words(s))
+        {
+            if (!w.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
+            {
+                if (w.Length >= 2) set.Add(w.ToLowerInvariant());
+                continue;
+            }
+
+            var i = 0;
+            while (i < w.Length)
+            {
+                var j = i;
+                var cjk = ScriptText.IsCjk(w[i]);
+                while (j < w.Length && ScriptText.IsCjk(w[j]) == cjk) j++;
+                if (!cjk) AddScriptWord(set, w[i..j]);
+                else if (j - i == 1) set.Add(w.Substring(i, 1));
+                else for (var k = i; k < j - 1; k++) set.Add(w.Substring(k, 2));
+                i = j;
+            }
+        }
+
+        return set;
+    }
+
+    private static void AddScriptWord(HashSet<string> set, string word)
+    {
+        if (word.Length < 2) return;
+        set.Add(TextAnalyzer.Stem(TextAnalyzer.Lower(word, AnalyzerMode.Scripts), AnalyzerMode.Scripts));
+    }
 
     /// <summary>
     /// The runs of letters and digits (what the regex <c>[\p{L}\p{N}]+</c> matched: letter and number categories,

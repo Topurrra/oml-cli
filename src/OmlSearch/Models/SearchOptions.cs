@@ -45,7 +45,8 @@ public sealed record SearchOptions
     /// </summary>
     public bool FoldDiacritics { get; init; }
 
-    internal Text.AnalyzerMode Analyzer =>
+    /// <summary>The analyzer mode these options index and query with, for hosts that tokenize text the same way.</summary>
+    public Text.AnalyzerMode Analyzer =>
         (ScriptAware ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
         (FoldDiacritics ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
 

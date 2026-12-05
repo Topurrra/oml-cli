@@ -31,6 +31,8 @@ public sealed record MemoryOptions
     public bool ExtractAtAdd { get; init; }
     /// <summary>With <see cref="ExtractAtAdd"/>: whether the extracted entities (capitalised spans, quoted names, code identifiers, e-mail addresses, URL hosts) go into the keys too. Measured neutral to slightly negative.</summary>
     public bool IndexEntities { get; init; }
+    /// <summary>With <see cref="ExtractAtAdd"/>: index the extracted keys for BM25 only (<see cref="SearchDocument.LexicalKeys"/>), so they never enter the embedded text.</summary>
+    public bool ExtractedKeysLexicalOnly { get; init; }
     /// <summary>
     /// Also index every record of at least <see cref="FactMinChars"/> characters as atomic facts (sentence groups) that
     /// point back at the record. Costs index size and ingest time; off by default.
@@ -51,6 +53,18 @@ public sealed record MemoryOptions
     public double TimeWindowPenalty { get; init; } = 0.9;
     /// <summary>Largest extra multiplier (0.1 = 10 percent) the newest (or oldest) candidate gets over the other end.</summary>
     public double TimeRecencyStrength { get; init; } = 0.1;
+    /// <summary>
+    /// Query expansion along entity links: for a query that names no known entity, the entities of the best direct hits
+    /// seed the entity graph and the records it reaches join the result below the best direct hit. Off by default so
+    /// library hosts keep the old ranking; the omlmemory CLI decides (see RESULTS.md, M4).
+    /// </summary>
+    public bool ExpandViaEntities { get; init; }
+    /// <summary>How many of the best direct hits seed the expansion.</summary>
+    public int ExpansionSeeds { get; init; } = 2;
+    /// <summary>Score of an expanded record relative to the best direct hit (times its graph activation, 0 to 1).</summary>
+    public double ExpansionWeight { get; init; } = 0.5;
+    /// <summary>Most records one query can add through the expansion.</summary>
+    public int ExpansionMax { get; init; } = 3;
     public bool FlushOnDispose { get; init; } = true;
     public bool FastContradictionCheck { get; init; } = true;
     public bool EnableGraphRecall { get; init; } = true;
