@@ -55,8 +55,7 @@ team together: maps have schema 5 and older maps read as stale until `oml map bu
   dashboard.
 - **`oml code` on OmlCodeMode:** the owner's C# code-mode host runs `run`, `get`, `approve`, `reject`, `cancel` and
   `wait` inside oml, and `show`, `executions` and `verify` too. Programs, helpers, approval, records and JSON stay as
-  before and results are never cut. Its policy engine matches the Python one on all 667 cases of a test table. Measured
-  against the Python host: 20 parallel reads 511 to 274 ms, `show` 283 to 86 ms.
+  before and results are never cut. Its policy engine matches the Python one on all 667 cases of a test table.
 - **`oml map` schema 5:** expression, JavaScript and outside-flow uses are counted, so `unusedPublic` no longer lists
   actions that are used.
 - **Small-model help:** an unknown option names the closest real one, `oml find <Name>` without a module searches the
