@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The screenshot compare of oml browser (expect screenshot) without the rest of oml: the PNG reader and writer and the pixel
+       compare are plain C# files, compiled in here as they are. Run by tests/browser-shot-check.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Core\ScreenshotSize.cs" Link="ScreenshotSize.cs" />
+    <Compile Include="..\..\src\Qa\QaPng.cs" Link="QaPng.cs" />
+    <Compile Include="..\..\src\Qa\QaPixelMatch.cs" Link="QaPixelMatch.cs" />
+  </ItemGroup>
+</Project>

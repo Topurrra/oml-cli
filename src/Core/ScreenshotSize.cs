@@ -80,7 +80,7 @@ public static class ScreenshotSize
     public static byte[]? Decode(byte[] png)
     {
         var (width, height) = PngSize(png);
-        if (width <= 0 || height <= 0 || png[24] != 8 || png[25] is not (2 or 6) || png[28] != 0) return null;
+        if (width <= 0 || height <= 0 || png.Length < 29 || png[24] != 8 || png[25] is not (2 or 6) || png[28] != 0) return null;
         var bpp = png[25] == 6 ? 4 : 3;
         var data = new MemoryStream();
         for (var at = 8; at + 12 <= png.Length;)
@@ -127,18 +127,37 @@ public static class ScreenshotSize
         return rgba;
     }
 
-    // RGBA pixels as an 8-bit RGB PNG (a screenshot is opaque), filter 0 on every row.
-    public static byte[] Encode(byte[] rgba, int width, int height)
+    // RGBA pixels as an 8-bit RGB PNG (a screenshot is opaque), filter 0 on every row. The options are for the screenshot baselines
+    // of oml browser (QaPng): filter 1 to 4 uses that filter on every row, 5 picks per row the filter with the smallest sum of
+    // absolute differences (as libpng does); alpha writes RGBA (type 6) instead of RGB; level is the deflate level.
+    public static byte[] Encode(byte[] rgba, int width, int height, int filter = 0, bool alpha = false, CompressionLevel level = CompressionLevel.Fastest)
     {
+        var bpp = alpha ? 4 : 3;
+        var stride = width * bpp;
         var raw = new MemoryStream();
-        using (var z = new ZLibStream(raw, CompressionLevel.Fastest, leaveOpen: true))
+        using (var z = new ZLibStream(raw, level, leaveOpen: true))
         {
-            var row = new byte[1 + width * 3];
+            byte[] line = new byte[stride], previous = new byte[stride], best = new byte[1 + stride], trial = new byte[1 + stride];
             for (var y = 0; y < height; y++)
             {
-                for (int x = 0, s = y * width * 4, d = 1; x < width; x++, s += 4, d += 3)
-                    (row[d], row[d + 1], row[d + 2]) = (rgba[s], rgba[s + 1], rgba[s + 2]);
-                z.Write(row);
+                if (alpha) Buffer.BlockCopy(rgba, y * stride, line, 0, stride);
+                else
+                    for (int x = 0, s = y * width * 4, d = 0; x < width; x++, s += 4, d += 3)
+                        (line[d], line[d + 1], line[d + 2]) = (rgba[s], rgba[s + 1], rgba[s + 2]);
+                if (filter <= 4) Filter(filter, line, previous, bpp, best);
+                else
+                {
+                    var lowest = long.MaxValue;
+                    for (var f = 0; f <= 4; f++)
+                    {
+                        Filter(f, line, previous, bpp, trial);
+                        long sum = 0;
+                        for (var i = 1; i < trial.Length; i++) sum += trial[i] < 128 ? trial[i] : 256 - trial[i];
+                        if (sum < lowest) { lowest = sum; (best, trial) = (trial, best); }
+                    }
+                }
+                z.Write(best);
+                (previous, line) = (line, previous);
             }
         }
         var png = new MemoryStream();
@@ -146,11 +165,25 @@ public static class ScreenshotSize
         var header = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(header, width);
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
-        (header[8], header[9]) = (8, 2);
+        (header[8], header[9]) = (8, alpha ? (byte)6 : (byte)2);
         Chunk(png, "IHDR"u8, header);
         Chunk(png, "IDAT"u8, raw.ToArray());
         Chunk(png, "IEND"u8, []);
         return png.ToArray();
+    }
+
+    // One row filtered into out (out[0] is the filter type), after the PNG specification's filters 0 (none) to 4 (Paeth).
+    static void Filter(int type, byte[] line, byte[] previous, int bpp, byte[] output)
+    {
+        output[0] = (byte)type;
+        for (var i = 0; i < line.Length; i++)
+        {
+            int a = i >= bpp ? line[i - bpp] : 0, b = previous[i], c = i >= bpp ? previous[i - bpp] : 0;
+            var p = a + b - c;
+            int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+            var predicted = type switch { 1 => a, 2 => b, 3 => (a + b) / 2, 4 => pa <= pb && pa <= pc ? a : pb <= pc ? b : c, _ => 0 };
+            output[1 + i] = (byte)(line[i] - predicted);
+        }
     }
 
     static void Chunk(Stream s, ReadOnlySpan<byte> type, byte[] data)
