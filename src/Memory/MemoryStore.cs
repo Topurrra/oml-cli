@@ -110,7 +110,7 @@ sealed class MemStore : IDisposable
         return HoldLock(() =>
         {
             if (MemoryWalStore.Open(Folder) is { } made) return made;
-            if (!File.Exists(LogPath)) { sealable = true; return MemoryWalStore.Create(Folder); }
+            if (!File.Exists(LogPath)) return MemoryWalStore.Create(Folder);
             // The import is made in a folder of its own and moved into place whole: a command that dies half way leaves no memory.wal
             // that holds some of the records, and memory.log is only read.
             var temp = Path.Combine(Dir, ".import-" + Guid.NewGuid().ToString("N"));
@@ -126,7 +126,6 @@ sealed class MemStore : IDisposable
                 File.Move(imported.WalPath, WalPath);
                 Imported = result.ImportedCount;
                 Skipped = result.TotalLegacyRecords - result.ImportedCount;
-                sealable = true;   // the file was made by the engine just now
             }
             finally { try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             return MemoryWalStore.Open(Folder)!;
@@ -210,60 +209,11 @@ sealed class MemStore : IDisposable
     public void Dispose()
     {
         engine?.Dispose(); engine = null;
-        // After the engine closed (its files are written) and before the lock goes: the file is stamped as oml left it.
-        if (sealable && engineLock is not null) WriteSeal();
         engineLock?.Dispose(); engineLock = null;
     }
 
-    // ---- the seal: what oml last saw of memory.wal ------------------------------------------------------------------------
-    // The engine checks its snapshot against the end of the chain, and when the file only grew since the snapshot it trusts the
-    // part before that (measured: an in-place edit of an earlier record is then not seen, and the record is still returned).
-    // So oml keeps a mark of its own, memory.seal: the length and write time of memory.wal after the last command of oml that
-    // left it checked (a write on a file that was sealed or scanned clean, the import, the creation). Open with the mark
-    // matching: only oml has written since, every write checked by the engine, and recall needs no scan of the file. A file that
-    // changed some other way, or has no mark yet, is scanned whole by the command (see Trusted) and sealed again when clean.
-
-    string SealPath => Path.Combine(Dir, "memory.seal");
-    bool sealable;       // this command may stamp the file: it was sealed or scanned clean before this command wrote, or made it
-    bool? trusted;
-
-    (long Length, long Ticks) Stat() { var f = new FileInfo(WalPath); return f.Exists ? (f.Length, f.LastWriteTimeUtc.Ticks) : (-1, 0); }
-
-    bool SealMatches()
-    {
-        try
-        {
-            var parts = File.ReadAllText(SealPath).Split(' ');
-            return parts.Length == 2 && long.TryParse(parts[0], out var len) && long.TryParse(parts[1], out var ticks) && Stat() == (len, ticks) && len >= 0;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    // True when the file is as oml's last command left it. Takes the lock first, so no other oml is mid-write.
-    public bool Trusted
-    {
-        get
-        {
-            if (trusted is { } t) return t;
-            _ = Wal;
-            engineLock ??= TakeLock(EngineLockPath);
-            var matches = SealMatches();
-            trusted = matches;
-            if (matches) sealable = true;
-            return matches;
-        }
-    }
-
-    void WriteSeal()
-    {
-        try
-        {
-            var (len, ticks) = Stat();
-            if (len < 0 || SealMatches()) return;
-            File.WriteAllText(SealPath, $"{len} {ticks}");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the next command scans and seals */ }
-    }
+    // memory.seal in the folder is the engine's (64 bytes: it vouches for a memory.wal that only grew since the snapshot). oml
+    // neither reads nor writes it; the engine treats a file of any other form, an old oml seal included, as missing.
 
     // Runs `body` while holding the writers' lock (an exclusive open of .lock, released by the system if the process dies).
     T HoldLock<T>(Func<T> body)
@@ -292,7 +242,6 @@ sealed class MemStore : IDisposable
     (List<MemRecord> Records, List<Problem> Problems, int Total, long TailBytes) ScanNow()
     {
         var (records, problems, total, tail, _) = Wal.Scan();
-        if (problems.Count == 0 && tail == 0) sealable = true;   // clean now: a command that writes may stamp the file
         return (records.Select(Of).ToList(), problems.Select(p => new Problem(p.Seq, p.Reason)).ToList(), total, tail);
     }
 
@@ -329,7 +278,7 @@ sealed class MemStore : IDisposable
     {
         _ = Wal;
         RequireReadableHeader();
-        if (!Trusted) _ = Scan();   // a file oml did not leave (or has no mark yet) is checked once before it is written, so it can be sealed
+        // No scan of the file: the engine verifies it when it opens (a grown file is trusted only by its own seal) and writes after that.
         var result = Use(e => e.Add(text, kind, module, elements, tags, why, supersedes, conf, src, validFrom, validUntil));
         Invalidate();
         return result;

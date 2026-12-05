@@ -304,6 +304,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterWriteLock();
             try
             {
+                var sealOk = BeginOwnWrite();
                 var repaired = _wal.RepairTail();
                 if (repaired is not null)
                 {
@@ -390,6 +391,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 };
 
                 (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(record, _lastHash);
+                SealOwnWrite(sealOk);
                 _nextExpectedSeq = record.Seq + 1;
                 _snapshotDirty = true;
                 _unflushedTailCount++;
@@ -436,6 +438,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterWriteLock();
             try
             {
+                var sealOk = BeginOwnWrite();
                 _wal.RepairTail();
 
                 var target = GetRecordBySeq(seq);
@@ -473,6 +476,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 };
 
                 (_lastHash, _lastFrameOffset, _prevOfLastHash) = _wal.AppendTracked(rec, _lastHash);
+                SealOwnWrite(sealOk);
                 _nextExpectedSeq = rec.Seq + 1;
                 _snapshotDirty = true;
                 _unflushedTailCount++;
@@ -1288,19 +1292,30 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 if (_wal.VerifyFrameAt(meta.LastFrameOffset, expectedEnd, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads))
                 {
                     LastOpenWalFramesRead = boundaryReads;
+                    _trustLen = walLen;
+                    _trustMtime = walMtime;
                     HydrateFromSnapshotMetadata(meta, snapHandle!);
                     return;
                 }
             }
 
-            if (walLen > meta.WalLength && meta.TailBytes == 0 && meta.BadCount == 0 && meta.WalLength >= 12)
+            // Growth since the snapshot (item 45): the tail is scanned and the prefix trusted ONLY when the WAL's length
+            // and mtime equal the seal this engine (or another engine, under the WAL lock) wrote after its last append,
+            // i.e. the growth was ours. A same-size in-place edit of an earlier frame changes the mtime, so it fails
+            // this test and falls through to the full verified scan below. The threat model is at WalSeal in MemoryWalStore.
+            if (walLen > meta.WalLength && meta.TailBytes == 0 && meta.BadCount == 0 && meta.WalLength >= 12
+                && _wal.TryReadSeal(out var seal) && seal.Length == walLen && seal.MtimeTicks == walMtime)
             {
                 var expectedSeq = meta.NextSeq - 1;
-                if (_wal.VerifyFrameAt(meta.LastFrameOffset, meta.WalLength, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads))
+                if (_wal.VerifyFrameAt(meta.LastFrameOffset, meta.WalLength, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads)
+                    && _wal.ScanFromDetailed(meta.WalLength, meta.NextSeq, meta.LastHash) is var tailScan
+                    && tailScan.LastFrameOffset == seal.LastFrameOffset
+                    && tailScan.LastHash.AsSpan().SequenceEqual(seal.LastHash))
                 {
+                    var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _, tailLastOffset, tailPrevOfLast, tailReads) = tailScan;
+                    _trustLen = walLen;
+                    _trustMtime = walMtime;
                     HydrateFromSnapshotMetadata(meta, snapHandle!);
-                    var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _, tailLastOffset, tailPrevOfLast, tailReads) =
-                        _wal.ScanFromDetailed(meta.WalLength, meta.NextSeq, meta.LastHash);
                     LastOpenWalFramesRead = boundaryReads + tailReads;
                     _problems.AddRange(tailProbs);
                     _badCount += tailProbs.Count;
@@ -1364,7 +1379,50 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             ApplyRecordToState(r, updateSearchIndex: false, extractEntities: true);
         }
 
+        // The state now comes from a fully verified scan of the WAL as it was when this open began, so that WAL
+        // state is sealed. If the file changed meanwhile the stat no longer matches and the next open scans again.
+        if (walLen > 0)
+        {
+            _trustLen = walLen;
+            _trustMtime = walMtime;
+        }
+
         SaveSnapshot();
+        if (walLen > 0)
+        {
+            _wal.WriteSeal(walLen, walMtime, _lastFrameOffset, _lastHash);
+        }
+    }
+
+    // Seal bookkeeping for this engine's own WAL writes (item 45). The engine only seals when the WAL is exactly the
+    // verified state it last knew: checked under the WAL lock just before it writes, so a file edited behind its back
+    // is never sealed over.
+    private long _trustLen = -1;
+    private long _trustMtime;
+
+    private bool BeginOwnWrite()
+    {
+        if (_trustLen < 0)
+        {
+            return false;
+        }
+
+        _wal.CurrentStat(out var len, out var mtime);
+        return len == _trustLen && mtime == _trustMtime;
+    }
+
+    private void SealOwnWrite(bool trusted)
+    {
+        if (!trusted)
+        {
+            _trustLen = -1;
+            return;
+        }
+
+        _wal.CurrentStat(out var len, out var mtime);
+        _wal.WriteSeal(len, mtime, _lastFrameOffset, _lastHash);
+        _trustLen = len;
+        _trustMtime = mtime;
     }
 
     private void HydrateFromSnapshotMetadata(SnapshotMetadata meta, SafeFileHandle handle)
@@ -1634,8 +1692,12 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         var snap = new SnapshotState
         {
-            WalLength = _wal.CurrentLength,
-            WalMtimeTicks = _wal.CurrentMtimeTicks,
+            // The snapshot is stamped with the WAL state this engine VERIFIED or wrote itself (item 45), never with a
+            // fresh stat: a WAL edited behind this engine's back must not be blessed by a snapshot written from
+            // the older in-memory state. With no trusted stat the mtime is -1, which never matches, so the next open
+            // scans the WAL in full.
+            WalLength = _trustLen >= 0 ? _trustLen : _wal.CurrentLength,
+            WalMtimeTicks = _trustLen >= 0 ? _trustMtime : -1,
             LastFrameOffset = _lastFrameOffset,
             PrevOfLastHash = _prevOfLastHash.Length == 16 ? _prevOfLastHash : new byte[16],
             LastHash = _lastHash.Length == 16 ? _lastHash : new byte[16],
@@ -2797,6 +2859,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _rwLock.EnterWriteLock();
             try
             {
+                var sealOk = BeginOwnWrite();
+                var seqBefore = _nextExpectedSeq;
                 EnsureAllRecordsLoaded();
                 var now = DateTime.UtcNow;
                 var candidates = _liveBySeq.Values
@@ -2930,6 +2994,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     }
 
                     reported.Add(new ConsolidationCluster(canonicalSeq, cluster.Select(static r => r.Seq).ToArray(), scope, cleanMerged));
+                }
+
+                if (_nextExpectedSeq != seqBefore)
+                {
+                    SealOwnWrite(sealOk);
                 }
 
                 if (!options.DryRun && reported.Count > 0)

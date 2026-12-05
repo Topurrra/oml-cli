@@ -391,24 +391,17 @@ static partial class MemoryCommand
         var kind = CheckKind(o);
         var top = ParseTop(o, DefaultTop, MaxTop);
         var store = OpenStore(folder);
-        // No scan of the whole file here: the engine checked its snapshot against the end of the chain when it opened (a file that
-        // changed is read whole and every record that fails its check is dropped), and it returns only records it holds as intact,
-        // the count of those that failed, and the live traps of the module. A wider pool than asked, so usefulness and newer
-        // records can change the order.
+        // No scan of the whole file here: the engine verifies the file when it opens (a snapshot is trusted only when the file is as
+        // the engine sealed it; any other change is read whole and every record that fails its check is dropped), and it returns only
+        // records it holds as intact, the count of those that failed, and the live traps of the module. A wider pool than asked, so
+        // usefulness and newer records can change the order.
         var wide = Math.Min(top * 3, MaxTop);
-        // A file that is not as oml's last command left it (edited outside oml, or no seal yet) is scanned whole, as before: what the
-        // engine returns is then kept only when the scan holds it as intact and live, and the warning is the scan's.
-        var scanned = store.Trusted ? null : store.Load(useIndex: false);
-        var liveSeqs = scanned?.LiveNow().Select(r => r.Seq).ToHashSet();
-        bool Keep(OmlMemory.Models.MemoryRecord r) => liveSeqs is null || liveSeqs.Contains(r.Seq);
         var engineResult = store.Use(e => e.Recall(query, module, kind, wide));
-        var kept = engineResult.Hits.Where(h => Keep(h.Record)).ToList();
-        var raw = kept.Select(h => (MemStore.Of(h.Record), h.Score)).ToList();
-        var folded = kept.Where(h => h.Overrides.Length > 0).ToDictionary(h => h.Record.Seq, h => h.Overrides);
+        var raw = engineResult.Hits.Select(h => (MemStore.Of(h.Record), h.Score)).ToList();
+        var folded = engineResult.Hits.Where(h => h.Overrides.Length > 0).ToDictionary(h => h.Record.Seq, h => h.Overrides);
         var weak = engineResult.Weak;
         // The engine counts the live records of the module and the repo-wide ones; with --kind only those of the kind count.
-        var searched = scanned is not null ? Filtered(scanned.LiveNow(), module, kind).Count
-            : kind is null ? engineResult.TotalSearched : store.Use(e => e.List(module, kind, false, int.MaxValue).Count);
+        var searched = kind is null ? engineResult.TotalSearched : store.Use(e => e.List(module, kind, false, int.MaxValue).Count);
         var (use, logStart) = Usage();
         var includeStale = o.Flags.Contains("--include-stale");
         var (hits, stale) = Learned(raw, use, logStart, includeStale, top, folded);
@@ -426,9 +419,8 @@ static partial class MemoryCommand
             bool Fresh(MemRecord t) => !shown.Contains(t.Seq) && (includeStale || !Evidence.Stale(t, use.GetValueOrDefault(t.Seq), logStart, Evidence.Now));
             // The engine's newest live traps of the module, as oml's. When some of them are stale, older ones may take their place:
             // only then are all the live traps of the module read.
-            var traps = scanned is not null ? Filtered(scanned.LiveNow(), module, "trap").Where(Fresh).OrderByDescending(t => t.Seq).Take(TrapsShown).ToList()
-                : engineResult.Traps.Select(MemStore.Of).Where(Fresh).Take(TrapsShown).ToList();
-            if (scanned is null && ((traps.Count < TrapsShown && engineResult.Traps.Count >= TrapsShown) || engineResult.Hits.Any(h => h.Record.Kind == "trap" && !shown.Contains(h.Record.Seq))))
+            var traps = engineResult.Traps.Select(MemStore.Of).Where(Fresh).Take(TrapsShown).ToList();
+            if ((traps.Count < TrapsShown && engineResult.Traps.Count >= TrapsShown) || engineResult.Hits.Any(h => h.Record.Kind == "trap" && !shown.Contains(h.Record.Seq)))
                 traps = store.Use(e => e.List(module, "trap", false, int.MaxValue)).Select(x => MemStore.Of(x.Record)).Where(Fresh).OrderByDescending(t => t.Seq).Take(TrapsShown).ToList();
             if (traps.Count > 0) result["traps"] = traps.Select(t => Brief(t)).ToArray();
         }
@@ -445,8 +437,7 @@ static partial class MemoryCommand
         }
         // The engine counted the records that failed their check when it opened (and says so in its result).
         // A store with no live record returns early without that count: only then is the file scanned, to keep the warning.
-        if (scanned is not null) { if (TamperWarning(scanned) is { } w) result["warning"] = w; }
-        else if (engineResult.Warning is { } engineWarning) result["warning"] = engineWarning + " memory.log was changed outside oml. Run: oml memory doctor";
+        if (engineResult.Warning is { } engineWarning) result["warning"] = engineWarning + " memory.log was changed outside oml. Run: oml memory doctor";
         else if (engineResult.TotalSearched == 0 && hits.Count == 0 && TamperWarning(store.Load(useIndex: false)) is { } scanWarning) result["warning"] = scanWarning;
         if (EndOfDayNudge(store, store.Count) is { } nudge) result["endOfDay"] = nudge;
         Print(result);

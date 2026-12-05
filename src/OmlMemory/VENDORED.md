@@ -1,6 +1,6 @@
 # OmlMemory, vendored
 
-Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD 9a5ab5c (src\OmlMemory and src\OmlMemory.Adapters.OutSystems).
+Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD 684c058 (src\OmlMemory and src\OmlMemory.Adapters.OutSystems).
 Port guide: ForOmlCli\memory\PORTING.md. It needs OmlSearch (src\OmlSearch, b3ab556).
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
@@ -16,10 +16,11 @@ own and moves memory.wal into place whole (ImportLegacy writes where it is told)
 Workarounds of the a448f79 port that 0542c4d makes unnecessary, removed: dropping memory.snap and the index when oml's own scan finds a bad record
 (38: open verifies the chain head, a tampered record is not trusted) and the tombstones oml appended after the last record that read (42: ImportLegacy
 fills those places, atomically). memory-check's tamper and import cases (a lost last record included) pass without them.
-Recall no longer scans memory.wal when `memory.seal` (length and write time left by oml's last command) matches the file: the engine's open check trusts
-the part of the file before its snapshot when the file only grew (an in-place edit of an earlier record was not seen, and the record was returned: engine
-finding, to report). A file that does not match is scanned whole and what the engine returns is kept only if the scan holds it intact and live.
-Still oml's own: the full scan of memory.wal in doctor, show, list, history, pack, graph, handoff, traps, dream and the replaced/superseded views, and in recall on an unsealed file.
+memory.seal is the engine's (684c058, item 45: 64 bytes, magic OMLSEAL1, written under the WAL lock after each of its own writes; a grown file is
+trusted only when length, write time, last frame offset and hash match it, else a full verified scan). oml neither reads nor writes it, and its own seal
+(a text file of the same name) is removed: an old text seal is read by the engine as missing, then replaced. recall and add rely on the engine's check alone.
+Still oml's own: the full scan of memory.wal in doctor, show, list, history, pack, graph, handoff, traps, dream, the replaced/superseded views, retract and
+add --supersedes (they need every record, the chain problems or the torn-tail report, which the engine's open does not return).
 Not vendored: tests, bench, the standalone CLI, `OutSystemsRedactionProvider` is compiled but not used (oml's own rules are).
 
 Merge verdict (2.4.0 work, measured): see the commit message. Not ready: recall --module is slower than the 2.2.2 store from 3,000 records, and blind MRR is lower.
