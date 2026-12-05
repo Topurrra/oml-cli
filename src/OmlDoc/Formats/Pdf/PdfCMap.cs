@@ -75,7 +75,7 @@ internal sealed class PdfCMap
                             if (src.Kind == PdfKind.Bytes && dst.Kind == PdfKind.Bytes && src.BytesVal.Length is >= 1 and <= 4)
                             {
                                 ulong code = BytesToCode(src.BytesVal);
-                                string u = DecodeUtf16BeTarget(dst.BytesVal);
+                                string u = CollapseDoubledSymbol(DecodeUtf16BeTarget(dst.BytesVal));
                                 singles.Add((code, src.BytesVal.Length, u));
                                 lengths.Add(src.BytesVal.Length);
                             }
@@ -146,6 +146,28 @@ internal sealed class PdfCMap
             cmap.Set(code, blen, str);
 
         return cmap;
+    }
+
+    /// Some producers (Word's math fonts) map one glyph to the same symbol twice, e.g. U+1D707 U+1D707 for a
+    /// single italic mu. A real ligature never repeats one non-Latin symbol, so the pair becomes one. Latin
+    /// letters stay as they are: "ff" is a genuine ligature.
+    internal static string CollapseDoubledSymbol(string u)
+    {
+        if (u.Length is not (2 or 4)) return u;
+        int half = u.Length / 2;
+        if (!u.AsSpan(0, half).SequenceEqual(u.AsSpan(half))) return u;
+        int cp;
+        if (half == 1)
+        {
+            if (char.IsSurrogate(u[0]) || char.IsWhiteSpace(u[0])) return u;
+            cp = u[0];
+        }
+        else
+        {
+            if (!char.IsSurrogatePair(u[0], u[1])) return u;
+            cp = char.ConvertToUtf32(u[0], u[1]);
+        }
+        return cp > 0x24F ? u[..half] : u;
     }
 
     private void Set(ulong code, int byteLen, string value)

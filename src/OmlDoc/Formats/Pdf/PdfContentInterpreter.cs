@@ -12,7 +12,9 @@ internal readonly record struct PdfTextRun(
     bool Struck,
     string Text,
     double SpaceEm,
-    double[]? CharXs = null);
+    double[]? CharXs = null,
+    byte Dir = 0,
+    double EndY = 0);
 
 internal readonly record struct PdfLinkBox(
     double X0,
@@ -21,11 +23,22 @@ internal readonly record struct PdfLinkBox(
     double Y1,
     string Url);
 
+/// An axis-aligned ruling line in page space: horizontal when Y0 == Y1, vertical when X0 == X1.
+internal readonly record struct PdfRule(double X0, double Y0, double X1, double Y1)
+{
+    public bool Horizontal => Y1 - Y0 < X1 - X0;
+}
+
 internal sealed class PdfPageExtract
 {
     public readonly List<PdfTextRun> Runs = [];
     public readonly List<PdfLinkBox> Links = [];
+    public readonly List<PdfRule> Rules = [];
     public bool HasImages;
+    /// Page MediaBox [x0 y0 x1 y1], when the page tree gives one.
+    public double[]? MediaBox;
+    /// Filled paths with curves: many of them on a page with almost no text means the text was drawn as outlines.
+    public int CurvedFills;
 }
 
 /// PDF content-stream interpreter supporting graphics/text matrices, nested Form
@@ -82,13 +95,87 @@ internal sealed class PdfContentInterpreter
     private readonly Stack<bool> _bdcStruckStack = new(8);
 
     private double _curX, _curY;
+    private double _startX, _startY;
     private readonly List<(double X0, double Y0, double X1, double Y1)> _pendingSegments = [];
+    private readonly List<(double X0, double Y0, double X1, double Y1)> _pathEdges = [];
+    private readonly List<(double X0, double Y0, double X1, double Y1)> _pathRects = [];
+    private bool _pathCurved;
+    private const int MaxRulesPerPage = 20000;
+
+    private void ClosePathEdge()
+    {
+        if (_curX != _startX || _curY != _startY)
+        {
+            var (tx0, ty0) = _gs.Ctm.Transform(_curX, _curY);
+            var (tx1, ty1) = _gs.Ctm.Transform(_startX, _startY);
+            _pathEdges.Add((tx0, ty0, tx1, ty1));
+        }
+        _curX = _startX;
+        _curY = _startY;
+    }
+
+    private void ClearPath()
+    {
+        _pathEdges.Clear();
+        _pathRects.Clear();
+        _pathCurved = false;
+    }
+
+    /// Records the straight axis-aligned pieces of the current path as ruling lines (table borders):
+    /// stroked lines and rectangle edges, and filled rectangles or polygons thin enough to be drawn lines.
+    private void EmitRules(bool stroked)
+    {
+        var rules = _output.Rules;
+        if (rules.Count >= MaxRulesPerPage) { ClearPath(); return; }
+        if (stroked)
+        {
+            foreach (var (x0, y0, x1, y1) in _pathEdges) AddRule(x0, y0, x1, y1);
+            foreach (var (x0, y0, x1, y1) in _pathRects)
+            {
+                AddRule(x0, y0, x1, y0);
+                AddRule(x0, y1, x1, y1);
+                AddRule(x0, y0, x0, y1);
+                AddRule(x1, y0, x1, y1);
+            }
+        }
+        else
+        {
+            foreach (var (x0, y0, x1, y1) in _pathRects) AddThin(x0, y0, x1, y1);
+            if (!_pathCurved && _pathEdges.Count is >= 2 and <= 6)
+            {
+                double bx0 = double.MaxValue, by0 = double.MaxValue, bx1 = double.MinValue, by1 = double.MinValue;
+                foreach (var (x0, y0, x1, y1) in _pathEdges)
+                {
+                    bx0 = Math.Min(bx0, Math.Min(x0, x1)); bx1 = Math.Max(bx1, Math.Max(x0, x1));
+                    by0 = Math.Min(by0, Math.Min(y0, y1)); by1 = Math.Max(by1, Math.Max(y0, y1));
+                }
+                AddThin(bx0, by0, bx1, by1);
+            }
+        }
+        ClearPath();
+
+        void AddThin(double x0, double y0, double x1, double y1)
+        {
+            double w = x1 - x0, h = y1 - y0;
+            if (h <= 2.5 && w >= 3) AddRule(x0, (y0 + y1) * 0.5, x1, (y0 + y1) * 0.5);
+            else if (w <= 2.5 && h >= 3) AddRule((x0 + x1) * 0.5, y0, (x0 + x1) * 0.5, y1);
+        }
+
+        void AddRule(double x0, double y0, double x1, double y1)
+        {
+            if (rules.Count >= MaxRulesPerPage) return;
+            double dx = Math.Abs(x1 - x0), dy = Math.Abs(y1 - y0);
+            if (dy <= 1.0 && dx >= 3) rules.Add(new PdfRule(Math.Min(x0, x1), (y0 + y1) * 0.5, Math.Max(x0, x1), (y0 + y1) * 0.5));
+            else if (dx <= 1.0 && dy >= 3) rules.Add(new PdfRule((x0 + x1) * 0.5, Math.Min(y0, y1), (x0 + x1) * 0.5, Math.Max(y0, y1)));
+        }
+    }
 
     private PdfContentInterpreter(PdfDocument doc) => _doc = doc;
 
     public static PdfPageExtract ExtractPage(PdfDocument doc, PdfPageNode page)
     {
         var interp = new PdfContentInterpreter(doc);
+        interp._output.MediaBox = page.MediaBox;
         interp.CollectLinkAnnotations(page.PageDict);
 
         byte[] combined = ConcatContents(doc, page.PageDict);
@@ -301,7 +388,11 @@ internal sealed class PdfContentInterpreter
                     if (_bdcStruckStack.Count > 0) _struckTag = _bdcStruckStack.Pop();
                     break;
                 case "m":
-                    if (args.Count >= 2) { _curX = N(args, 0); _curY = N(args, 1); }
+                    if (args.Count >= 2)
+                    {
+                        _curX = N(args, 0); _curY = N(args, 1);
+                        _startX = _curX; _startY = _curY;
+                    }
                     break;
                 case "l":
                     if (args.Count >= 2)
@@ -310,18 +401,49 @@ internal sealed class PdfContentInterpreter
                         var (tx0, ty0) = _gs.Ctm.Transform(_curX, _curY);
                         var (tx1, ty1) = _gs.Ctm.Transform(nx, ny);
                         _pendingSegments.Add((tx0, ty0, tx1, ty1));
+                        _pathEdges.Add((tx0, ty0, tx1, ty1));
                         _curX = nx; _curY = ny;
                     }
                     break;
-                case "S" or "s" or "B" or "b":
-                    foreach (var (sx0, sy0, sx1, sy1) in _pendingSegments)
+                case "c":
+                    if (args.Count >= 6) { _curX = N(args, 4); _curY = N(args, 5); _pathCurved = true; }
+                    break;
+                case "v" or "y":
+                    if (args.Count >= 4) { _curX = N(args, 2); _curY = N(args, 3); _pathCurved = true; }
+                    break;
+                case "h":
+                    ClosePathEdge();
+                    break;
+                case "re":
+                    if (args.Count >= 4)
                     {
-                        if (Math.Abs(sy1 - sy0) <= 1.2 && Math.Abs(sx1 - sx0) >= 2.0)
-                            _strikes.Add(new StrikeLine(Math.Min(sx0, sx1), Math.Max(sx0, sx1), (sy0 + sy1) * 0.5));
+                        double rx = N(args, 0), ry = N(args, 1), rw = N(args, 2), rh = N(args, 3);
+                        var (ax, ay) = _gs.Ctm.Transform(rx, ry);
+                        var (bx, by) = _gs.Ctm.Transform(rx + rw, ry + rh);
+                        _pathRects.Add((Math.Min(ax, bx), Math.Min(ay, by), Math.Max(ax, bx), Math.Max(ay, by)));
+                        _curX = _startX = rx; _curY = _startY = ry;
                     }
+                    break;
+                case "S" or "s" or "B" or "b" or "B*" or "b*":
+                    if (op is "S" or "s" or "B" or "b")
+                    {
+                        foreach (var (sx0, sy0, sx1, sy1) in _pendingSegments)
+                        {
+                            if (Math.Abs(sy1 - sy0) <= 1.2 && Math.Abs(sx1 - sx0) >= 2.0)
+                                _strikes.Add(new StrikeLine(Math.Min(sx0, sx1), Math.Max(sx0, sx1), (sy0 + sy1) * 0.5));
+                        }
+                    }
+                    if (op is "s" or "b" or "b*") ClosePathEdge();
+                    EmitRules(stroked: true);
                     _pendingSegments.Clear();
                     break;
-                case "n" or "f" or "F" or "f*":
+                case "f" or "F" or "f*":
+                    if (_pathCurved) _output.CurvedFills++;
+                    EmitRules(stroked: false);
+                    _pendingSegments.Clear();
+                    break;
+                case "n":
+                    ClearPath();
                     _pendingSegments.Clear();
                     break;
                 case "BI":
@@ -350,12 +472,20 @@ internal sealed class PdfContentInterpreter
         var (x0, y0) = combined.Transform(0, _gs.Rise);
         double dxScale = _gs.FontSize * _gs.HorizScale;
         double dxText = widthEm * dxScale;
-        var (x1, _) = combined.Transform(dxText, _gs.Rise);
+        var (x1, y1) = combined.Transform(dxText, _gs.Rise);
 
         _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
         if (text.Length > 0)
         {
+            byte dir = DirOf(combined);
+            if (dir != 0)
+            {
+                _output.Runs.Add(new PdfTextRun(
+                    x0, y0, Math.Max(x0, x1), effFontSize,
+                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, null, dir, y1));
+                return;
+            }
             double[]? charXs = null;
             if (charEndsEm is { Length: > 0 } && charEndsEm.Length == text.Length)
             {
@@ -374,6 +504,14 @@ internal sealed class PdfContentInterpreter
         }
     }
 
+    /// Writing direction of text under a matrix: 0 left to right, 1 bottom to top (90 degrees counter-clockwise),
+    /// 2 upside down, 3 top to bottom.
+    private static byte DirOf(Matrix2D m)
+    {
+        if (Math.Abs(m.B) <= Math.Abs(m.A) * 0.2) return m.A >= 0 ? (byte)0 : (byte)2;
+        return m.B > 0 ? (byte)1 : (byte)3;
+    }
+
     private void ShowArray(List<ContentTok> arr)
     {
         double charEm = _gs.FontSize != 0 ? _gs.CharSpace / _gs.FontSize : 0;
@@ -387,15 +525,18 @@ internal sealed class PdfContentInterpreter
         double? runX0 = null;
         double runY0 = 0;
         double runLastX = 0;
+        double runLastY = 0;
+        byte dir = DirOf(combined);
 
         void Flush()
         {
             if (runSb.Length > 0 && runX0 is { } rx0)
             {
-                double[]? charXs = charBoundaries.Count == runSb.Length + 1 ? charBoundaries.ToArray() : null;
+                double[]? charXs = dir == 0 && charBoundaries.Count == runSb.Length + 1 ? charBoundaries.ToArray() : null;
                 _output.Runs.Add(new PdfTextRun(
                     rx0, runY0, Math.Max(rx0, runLastX), effFontSize,
-                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm, charXs));
+                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm, charXs,
+                    dir, dir == 0 ? 0 : runLastY));
                 runSb.Clear();
                 charBoundaries.Clear();
                 runX0 = null;
@@ -412,7 +553,7 @@ internal sealed class PdfContentInterpreter
                 var (x0, y0) = c.Transform(0, _gs.Rise);
                 double dxScale = _gs.FontSize * _gs.HorizScale;
                 double dxText = widthEm * dxScale;
-                var (x1, _) = c.Transform(dxText, _gs.Rise);
+                var (x1, y1) = c.Transform(dxText, _gs.Rise);
                 _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
                 if (text.Length > 0)
@@ -439,6 +580,7 @@ internal sealed class PdfContentInterpreter
 
                     runSb.Append(text);
                     runLastX = x1;
+                    runLastY = y1;
                 }
             }
             else if (item.Kind == ContentTokKind.Number)
@@ -457,6 +599,22 @@ internal sealed class PdfContentInterpreter
 
     private void ApplyStrikeLines()
     {
+        // A strike line lies on text: most of its length is covered by runs it crosses at strike height.
+        // Chart grid lines and table rules that merely pass through a short label are not strikes.
+        _strikes.RemoveAll(s =>
+        {
+            double len = s.X1 - s.X0;
+            double covered = 0;
+            foreach (var r in _output.Runs)
+            {
+                if (r.Dir != 0 || s.Y < r.Y || s.Y > r.Y + r.FontSize * 0.75) continue;
+                double ov = Math.Min(s.X1, r.EndX) - Math.Max(s.X0, r.X);
+                if (ov > 0) covered += ov;
+            }
+            return covered < len * 0.8;
+        });
+        if (_strikes.Count == 0) return;
+
         var updated = new List<PdfTextRun>(_output.Runs.Count + 8);
         for (int i = 0; i < _output.Runs.Count; i++)
         {

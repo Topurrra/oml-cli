@@ -31,6 +31,12 @@ internal static partial class PdfLayout
         public readonly List<Inline> Inlines = [];
         public string PlainText = "";
         public bool AllBold;
+        /// Set on a stand-in line that carries a table built from ruling lines.
+        public Block? Table;
+        /// Running header, footer or page number: dropped from the output.
+        public bool Furniture;
+        /// Runs already in reading order with stacked formula parts (see MergeStackedMath): do not re-sort by x.
+        public bool StackOrdered;
     }
 
     private sealed record ListLevelState(double BaseX, MarkerKind Kind, char? BulletGlyph);
@@ -53,6 +59,7 @@ internal static partial class PdfLayout
 
         // Recompute bodySize from finalized base font sizes
         bodySize = ComputeBodyFontSize(pageLines);
+        MarkPageFurniture(pageLines, pages, bodySize);
 
         var blocks = new List<Block>();
         var notes = new List<Note>();
@@ -64,6 +71,10 @@ internal static partial class PdfLayout
         double lastParaFont = bodySize;
         int? lastColumn = null;
         double? lastLeftX = null;
+        int lastHeading = -1;
+        double lastHeadingY = 0, lastHeadingFont = 0;
+        bool lastHeadingBold = false;
+        var levels = HeadingLevels.Build(pageLines, bodySize);
 
         void FlushParagraph()
         {
@@ -88,11 +99,23 @@ internal static partial class PdfLayout
             FlushListAll();
             lastParaBaseline = null;
             lastColumn = null;
+            lastHeading = -1;
 
             var lines = pageLines[p];
             int idx = 0;
             while (idx < lines.Count)
             {
+                // 0. A table found from ruling lines
+                if (lines[idx].Table is { } ruled)
+                {
+                    FlushParagraph();
+                    FlushListAll();
+                    blocks.Add(ruled);
+                    lastParaBaseline = null;
+                    idx++;
+                    continue;
+                }
+
                 // 1. Check multi-column table span (>= 2 consecutive aligned multi-cell lines)
                 if (TryConsumeTable(lines, ref idx, bodySize, out var tblBlock))
                 {
@@ -104,6 +127,7 @@ internal static partial class PdfLayout
                 }
 
                 var line = lines[idx++];
+                if (line.Furniture) continue;
                 string trimmed = line.PlainText.Trim();
                 if (trimmed.Length == 0) continue;
 
@@ -127,18 +151,49 @@ internal static partial class PdfLayout
                     continue;
                 }
 
-                // 2. Check heading by font size ratio
-                byte? headingLevel = ClassifyHeading(line.BaseFontSize, bodySize, line.AllBold, trimmed);
+                // 2. Check heading: larger than body text, or a standalone bold or numbered title line
+                byte? headingLevel = null;
+                // A title wrapped onto a further line in the same font continues the heading just emitted.
+                bool continues = lastHeading >= 0 && lastHeading == blocks.Count - 1 && paraInlines.Count == 0 && listRun.Count == 0 &&
+                    blocks[lastHeading] is Block.Heading &&
+                    lastHeadingY - line.BaseY > 0 && lastHeadingY - line.BaseY <= line.BaseFontSize * 1.7 &&
+                    Math.Abs(lastHeadingFont - line.BaseFontSize) <= 0.6 && line.AllBold == lastHeadingBold &&
+                    (line.AllBold || line.BaseFontSize >= bodySize * 1.07) && line.Segments.Count <= 2 && CountWords(trimmed) <= 14 && !IsCaption(trimmed);
+                if (continues)
+                    headingLevel = ((Block.Heading)blocks[lastHeading]).Level;
+                else if (!IsTocEntry(line) && !IsCaption(trimmed))
+                {
+                    if (ClassifyHeading(line.BaseFontSize, bodySize, line.AllBold, trimmed) is not null && IsTitleLike(trimmed, 20) &&
+                        BlockWords(lines, idx - 1) <= 22 && !char.IsLower(trimmed[0]))
+                        headingLevel = levels.ForSize(line.BaseFontSize);
+                    else if (line.BaseFontSize >= bodySize * 0.95 && IsTitleLike(trimmed, 14) &&
+                             IsStandalone(lines, idx - 1, line.AllBold) &&
+                             (line.AllBold || HasSectionNumber(trimmed)))
+                        headingLevel = levels.BodyLevel;
+                }
                 if (headingLevel is { } hLevel)
                 {
-                    FlushParagraph();
-                    FlushListAll();
                     var content = MergeAdjacentSameStyle(line.Inlines);
                     TrimEdgeSpaces(content);
                     if (line.AllBold)
                         Delta.RebaseEmphasis(content, new Style(Bold: true, false, false, false));
-                    if (!Inline.AreEmpty(content))
+                    if (Inline.AreEmpty(content)) continue;
+                    if (continues && blocks[lastHeading] is Block.Heading prevH)
+                    {
+                        var joined = new List<Inline>(prevH.Content) { Inline.Plain(" ") };
+                        joined.AddRange(content);
+                        blocks[lastHeading] = prevH with { Content = MergeAdjacentSameStyle(joined) };
+                    }
+                    else
+                    {
+                        FlushParagraph();
+                        FlushListAll();
                         blocks.Add(new Block.Heading(hLevel, null, content));
+                        lastHeading = blocks.Count - 1;
+                    }
+                    lastHeadingY = line.BaseY;
+                    lastHeadingFont = line.BaseFontSize;
+                    lastHeadingBold = line.AllBold;
                     lastParaBaseline = null;
                     lastLeftX = line.MinX;
                     continue;
@@ -236,6 +291,8 @@ internal static partial class PdfLayout
         }
 
         if (deduped.Count == 0) return [];
+        var ruled = ExtractRuledTables(page.Rules, deduped);
+        NormalizeDirections(deduped);
 
         // Cluster runs by Y baseline
         deduped.Sort(static (a, b) =>
@@ -271,14 +328,104 @@ internal static partial class PdfLayout
             lines.Add(vl);
         }
 
-        // Check for 2-column reading order split if page clearly has left & right prose columns
-        lines = ReorderTwoColumnIfPresent(lines);
+        // Column layout: read each column top to bottom, sections cut by full-width lines.
+        lines = ReorderColumns(lines);
+        MergeStackedMath(lines);
 
         // Compute dominant baseline Y and BaseFontSize for each line (ignoring raised superscripts)
         for (int i = 0; i < lines.Count; i++)
             ComputeLineBaselineMetrics(lines[i]);
 
+        if (ruled is not null)
+        {
+            foreach (var t in ruled)
+                InsertTableLine(lines, t);
+        }
         return lines;
+    }
+
+    /// Places a ruled table in reading order: before the first line below its top edge that shares its x-range,
+    /// else after the last line above it that does.
+    private static void InsertTableLine(List<VisualLine> lines, TableRegion t)
+    {
+        var tl = new VisualLine { Y = t.Y1, BaseY = t.Y1, MinX = t.X0, MaxX = t.X1, Column = -1, Table = t.Block };
+        int at = -1, lastAbove = -1;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            if (l.MaxX <= t.X0 || l.MinX >= t.X1) continue;
+            if (l.Y < t.Y1) { at = i; break; }
+            lastAbove = i;
+        }
+        if (at < 0) at = lastAbove >= 0 ? lastAbove + 1 : lines.Count;
+        lines.Insert(at, tl);
+    }
+
+    /// Brings every run into one left-to-right frame. A page whose text mostly runs vertically (a landscape table
+    /// printed on a portrait page) is turned so that its text reads left to right. The remaining vertical runs
+    /// (chart axis labels, margin notes) become narrow horizontal runs hanging from their top end, so that labels
+    /// side by side read as one line instead of breaking every line they cross.
+    private static void NormalizeDirections(List<PdfTextRun> runs)
+    {
+        int horiz = 0, up = 0, down = 0;
+        bool anyTurned = false;
+        foreach (var r in runs)
+        {
+            switch (r.Dir)
+            {
+                case 0: horiz += r.Text.Length; break;
+                case 1: up += r.Text.Length; break;
+                case 3: down += r.Text.Length; break;
+            }
+            anyTurned |= r.Dir != 0;
+        }
+        if (!anyTurned) return;
+
+        // Vertical text drawn glyph by glyph: join runs that continue each other along the writing direction.
+        int w = 0;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var r = runs[i];
+            if (w > 0 && r.Dir is 1 or 3 && runs[w - 1] is var p && p.Dir == r.Dir &&
+                Math.Abs(p.FontSize - r.FontSize) <= 0.5 && Math.Abs(p.X - r.X) <= r.FontSize * 0.3 &&
+                Math.Abs(r.Y - p.EndY) <= r.FontSize * 0.6)
+            {
+                bool space = Math.Abs(r.Y - p.EndY) > r.FontSize * 0.2 && !p.Text.EndsWith(' ') && !r.Text.StartsWith(' ');
+                runs[w - 1] = p with { Text = space ? p.Text + " " + r.Text : p.Text + r.Text, EndY = r.EndY };
+                continue;
+            }
+            runs[w++] = r;
+        }
+        runs.RemoveRange(w, runs.Count - w);
+
+        byte pageDir = up > horiz && up >= down ? (byte)1 : down > horiz && down > up ? (byte)3 : (byte)0;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var r = runs[i];
+            if (r.Dir == pageDir)
+            {
+                runs[i] = pageDir switch
+                {
+                    1 => r with { X = r.Y, EndX = Math.Max(r.Y, r.EndY), Y = -r.X, CharXs = null, Dir = 0 },
+                    3 => r with { X = -r.Y, EndX = Math.Max(-r.Y, -r.EndY), Y = r.X, CharXs = null, Dir = 0 },
+                    _ => r,
+                };
+                continue;
+            }
+
+            // Minority direction: a narrow run at the top end of the text.
+            double x, top;
+            switch (pageDir)
+            {
+                case 1: x = r.Y; top = -r.X; break;
+                case 3: x = -r.Y; top = r.X; break;
+                default:
+                    x = r.X - (r.Dir == 1 ? r.FontSize : 0);
+                    top = r.Dir == 0 ? r.Y : Math.Max(r.Y, r.EndY);
+                    break;
+            }
+            runs[i] = r with { X = x, EndX = x + r.FontSize * 0.6, Y = top, CharXs = null, Dir = 0 };
+        }
     }
 
     private static void ComputeLineBaselineMetrics(VisualLine line)
@@ -327,87 +474,6 @@ internal static partial class PdfLayout
         line.BaseY = domY;
     }
 
-    private static List<VisualLine> ReorderTwoColumnIfPresent(List<VisualLine> lines)
-    {
-        if (lines.Count < 8) return lines;
-        double minX = double.MaxValue, maxX = double.MinValue;
-        foreach (var l in lines)
-        {
-            if (l.MinX < minX) minX = l.MinX;
-            if (l.MaxX > maxX) maxX = l.MaxX;
-        }
-        double width = maxX - minX;
-        if (width < 200) return lines;
-
-        double mid = minX + width * 0.5;
-        double gutterLo = mid - 12;
-        double gutterHi = mid + 12;
-
-        // If lines contain long prose spans entirely inside left half AND right half on similar Y bands,
-        // split each visual line across the central gutter only when left & right look like multi-word columns.
-        int pureLeft = 0, pureRight = 0, spansGutter = 0;
-        foreach (var l in lines)
-        {
-            if (l.MaxX < gutterLo) pureLeft++;
-            else if (l.MinX > gutterHi) pureRight++;
-            else
-            {
-                // Check if this line actually crosses the central gutter without a big gap
-                l.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
-                bool hasBigCentralGap = false;
-                for (int r = 1; r < l.Runs.Count; r++)
-                {
-                    if (l.Runs[r - 1].EndX < gutterLo && l.Runs[r].X > gutterHi &&
-                        l.Runs[r].X - l.Runs[r - 1].EndX >= 24.0)
-                    {
-                        hasBigCentralGap = true;
-                        break;
-                    }
-                }
-                if (!hasBigCentralGap) spansGutter++;
-            }
-        }
-
-        if (pureLeft >= 4 && pureRight >= 4 && spansGutter <= lines.Count / 4)
-        {
-            var leftCol = new List<VisualLine>();
-            var rightCol = new List<VisualLine>();
-            foreach (var l in lines)
-            {
-                l.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
-                var leftRuns = new List<PdfTextRun>();
-                var rightRuns = new List<PdfTextRun>();
-                foreach (var r in l.Runs)
-                {
-                    if (r.EndX <= mid + 6) leftRuns.Add(r);
-                    else rightRuns.Add(r);
-                }
-                if (leftRuns.Count > 0)
-                {
-                    var ll = MakeLineFromRuns(leftRuns, col: 0);
-                    leftCol.Add(ll);
-                }
-                if (rightRuns.Count > 0)
-                {
-                    var rl = MakeLineFromRuns(rightRuns, col: 1);
-                    rightCol.Add(rl);
-                }
-            }
-            if (leftCol.Count >= 4 && rightCol.Count >= 4)
-            {
-                // Check average line chars so narrow 2-column tables aren't split into reading columns!
-                int leftChars = leftCol.Sum(c => c.Runs.Sum(r => r.Text.Length));
-                int rightChars = rightCol.Sum(c => c.Runs.Sum(r => r.Text.Length));
-                if (leftChars / leftCol.Count >= 22 && rightChars / rightCol.Count >= 22)
-                {
-                    leftCol.AddRange(rightCol);
-                    return leftCol;
-                }
-            }
-        }
-        return lines;
-    }
-
     private static VisualLine MakeLineFromRuns(List<PdfTextRun> runs, int col)
     {
         var vl = new VisualLine
@@ -424,16 +490,16 @@ internal static partial class PdfLayout
 
     private static void FinalizeLine(VisualLine line, List<PdfLinkBox> links, HashSet<string> validNoteIds)
     {
-        line.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
+        if (!line.StackOrdered) line.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
         SplitRunsByLinks(line.Runs, links);
 
         bool allBold = true;
         bool hasChars = false;
         var plainSb = new StringBuilder();
 
-        // Split line into horizontal segments wherever gap exceeds wide column-cell threshold,
-        // while still emitting complete Inlines for normal prose.
-        double cellGapThresh = Math.Max(14.0, line.BaseFontSize * 1.15);
+        // Split line into horizontal segments (table cell candidates) wherever the gap is wider than a word space
+        // can be, while still emitting complete Inlines for normal prose.
+        double cellGapThresh = Math.Max(4.0, line.BaseFontSize * 0.8);
         int segStartIdx = 0;
 
         for (int i = 0; i < line.Runs.Count; i++)
@@ -451,6 +517,19 @@ internal static partial class PdfLayout
             }
         }
         FlushSegment(line, segStartIdx, line.Runs.Count, links, validNoteIds);
+
+        // A bullet or list number set apart from its text by a tab stop belongs to the text, not to a cell.
+        if (line.Segments.Count >= 2 && IsListMarkerOnly(line.Segments[0].Text))
+        {
+            var a = line.Segments[0];
+            var b = line.Segments[1];
+            var joined = new List<Inline>(a.Inlines.Count + b.Inlines.Count + 1);
+            joined.AddRange(a.Inlines);
+            joined.Add(Inline.Plain(" "));
+            joined.AddRange(b.Inlines);
+            line.Segments[0] = new LineSegment(a.X0, b.X1, a.Text + " " + b.Text, joined);
+            line.Segments.RemoveAt(1);
+        }
 
         // Build unified Inlines for non-table interpretation
         for (int s = 0; s < line.Segments.Count; s++)
@@ -472,6 +551,39 @@ internal static partial class PdfLayout
         }
         line.AllBold = hasChars && allBold;
         line.PlainText = Inline.ToPlainText(line.Inlines);
+    }
+
+    /// A table-of-contents entry: a title, then (after a tab stop or dot leaders) a page number.
+    private static bool IsTocEntry(VisualLine line)
+    {
+        if (line.Segments.Count < 2) return false;
+        var last = line.Segments[^1].Text.AsSpan().Trim();
+        if (last.Length is 0 or > 4) return false;
+        foreach (char c in last)
+        {
+            if (!char.IsAsciiDigit(c) && c is not ('i' or 'v' or 'x')) return false;
+        }
+        return true;
+    }
+
+    /// A bullet glyph, or a short list number such as "1.", "a)", "(iv)", "2.3".
+    private static bool IsListMarkerOnly(string text)
+    {
+        var t = text.AsSpan().Trim();
+        if (t.Length == 0 || t.Length > 6) return false;
+        if (t.Length == 1)
+            return t[0] is '•' or '◦' or '▪' or '●' or '○' or '■' or '□' or '-' or '–' or '—' or '‣' or '⁃' or '*' or '·'
+                or '⮚' or '➢' or '►' or '▶' or '✓' or '✔' or '' or '' or '';
+        int start = t[0] == '(' ? 1 : 0;
+        char last = t[^1];
+        if (last is not ('.' or ')')) return false;
+        var body = t[start..^1];
+        if (body.Length == 0) return false;
+        foreach (char c in body)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c != '.') return false;
+        }
+        return body.Length <= 2 || body.ToString().All(c => char.IsAsciiDigit(c) || c == '.') || TryParseRoman(body.ToString().ToLowerInvariant(), upper: false, out _);
     }
 
     private static void FlushSegment(VisualLine line, int startIdx, int endIdx, List<PdfLinkBox> links, HashSet<string> validNoteIds)
@@ -733,109 +845,6 @@ internal static partial class PdfLayout
         if (fontSize >= bodySize * 1.18) return 2;
         if (fontSize >= bodySize * 1.07 && trimmed.Length <= 120) return 3;
         return null;
-    }
-
-    private static bool TryConsumeTable(List<VisualLine> lines, ref int idx, double bodySize, out Block tableBlock)
-    {
-        tableBlock = default!;
-        if (idx + 1 >= lines.Count) return false;
-        if (lines[idx].Segments.Count < 2) return false;
-
-        int end = idx;
-        while (end < lines.Count && lines[end].Segments.Count >= 2)
-        {
-            if (end > idx && Math.Abs(lines[end - 1].Y - lines[end].Y) > bodySize * 3.0)
-                break;
-            end++;
-        }
-        int rowCount = end - idx;
-        if (rowCount < 2) return false;
-
-        // Collect column intervals by overlapping X ranges across rows
-        var colBounds = new List<(double X0, double X1)>();
-        for (int r = idx; r < end; r++)
-        {
-            foreach (var seg in lines[r].Segments)
-            {
-                bool matched = false;
-                for (int c = 0; c < colBounds.Count; c++)
-                {
-                    var (cx0, cx1) = colBounds[c];
-                    if (seg.X0 <= cx1 + 8.0 && seg.X1 >= cx0 - 8.0)
-                    {
-                        colBounds[c] = (Math.Min(cx0, seg.X0), Math.Max(cx1, seg.X1));
-                        matched = true;
-                        break;
-                    }
-                }
-                if (!matched) colBounds.Add((seg.X0, seg.X1));
-            }
-        }
-
-        colBounds.Sort(static (a, b) => a.X0.CompareTo(b.X0));
-        // Merge any touching intervals
-        for (int c = 1; c < colBounds.Count; c++)
-        {
-            if (colBounds[c].X0 <= colBounds[c - 1].X1 + 4.0)
-            {
-                colBounds[c - 1] = (colBounds[c - 1].X0, Math.Max(colBounds[c - 1].X1, colBounds[c].X1));
-                colBounds.RemoveAt(c);
-                c--;
-            }
-        }
-
-        if (colBounds.Count < 2 || colBounds.Count > 24) return false;
-
-        // Require non-trivial column alignment (>= 2 columns occupied in most rows)
-        int multiCellRows = 0;
-        for (int r = idx; r < end; r++)
-            if (lines[r].Segments.Count >= 2) multiCellRows++;
-        if (multiCellRows < 2) return false;
-
-        var grid = new GridBuilder();
-        for (int r = idx; r < end; r++)
-        {
-            grid.NextRow();
-            var rowCells = new List<Inline>?[colBounds.Count];
-            foreach (var seg in lines[r].Segments)
-            {
-                int colIdx = 0;
-                double bestDist = double.MaxValue;
-                for (int c = 0; c < colBounds.Count; c++)
-                {
-                    if (seg.X0 <= colBounds[c].X1 + 8.0 && seg.X1 >= colBounds[c].X0 - 8.0)
-                    {
-                        colIdx = c;
-                        break;
-                    }
-                    double d = Math.Abs(seg.X0 - colBounds[c].X0);
-                    if (d < bestDist) { bestDist = d; colIdx = c; }
-                }
-                if (rowCells[colIdx] is null)
-                {
-                    rowCells[colIdx] = [.. seg.Inlines];
-                }
-                else
-                {
-                    rowCells[colIdx]!.Add(Inline.Plain(" "));
-                    rowCells[colIdx]!.AddRange(seg.Inlines);
-                }
-            }
-            for (int c = 0; c < colBounds.Count; c++)
-            {
-                var cellInlines = rowCells[c];
-                if (cellInlines is { Count: > 0 })
-                    grid.Place(Cell.FromInlines(MergeAdjacentSameStyle(cellInlines)));
-                else
-                    grid.Place(new Cell([]));
-            }
-        }
-
-        var table = grid.Finish(TableKind.Data);
-        table.HeaderRows = 1;
-        tableBlock = new Block.TableBlock(table);
-        idx = end;
-        return true;
     }
 
     private static string NormalizeVisualRtl(string text)

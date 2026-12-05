@@ -43,7 +43,12 @@ internal static class PdfParser
         bool anyText = false;
         for (int i = 0; i < extracted.Length; i++)
         {
-            if (HasNonWhitespaceText(extracted[i].Runs))
+            if (IsOutlinedTextPage(extracted[i]))
+            {
+                // Text drawn as glyph outlines: the few real characters left would be a silent loss.
+                ocrPages.Add((uint)(i + 1));
+            }
+            else if (HasNonWhitespaceText(extracted[i].Runs))
             {
                 anyText = true;
             }
@@ -78,6 +83,22 @@ internal static class PdfParser
             Str("Subject"),
             Str("CreationDate"),
             Str("ModDate"));
+    }
+
+    /// Thousands of curved filled paths with fewer than 50 characters of text: a poster or slide whose text was
+    /// converted to outlines. (Across the ODL pages the next highest count is under 200.)
+    internal static bool IsOutlinedTextPage(PdfPageExtract page)
+    {
+        if (page.CurvedFills < 500) return false;
+        int chars = 0;
+        foreach (var r in page.Runs)
+        {
+            foreach (char c in r.Text)
+            {
+                if (!char.IsWhiteSpace(c) && ++chars >= 50) return false;
+            }
+        }
+        return true;
     }
 
     private static bool HasNonWhitespaceText(List<PdfTextRun> runs)
