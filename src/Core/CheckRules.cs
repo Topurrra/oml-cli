@@ -15,7 +15,7 @@ namespace OmlCli;
 
 // The walk over one module that finds the `oml check` patterns (the catalog is in CheckCatalog.cs).
 // Where Service Studio has its own warning for a pattern, the rule reads that warning, so it matches what developers see.
-static class CheckRules
+static partial class CheckRules
 {
     // A finding before the rule settings are applied: the rule, where, a sentence with the facts, and an AI Mentor
     // name when it depends on the module (null keeps the catalog's name).
@@ -206,7 +206,7 @@ static class CheckRules
         var flows = all.Select(o => ReadFlow(o, reactive)).OfType<Flow>().ToList();
         var anonymous = Reflect.Get(m, "AnonymousRole");
         var registered = Reflect.Get(m, "RegisteredRole");
-        var studio = new[] { "unused-action", "unused-query", "server-call-in-client-loop", "multiple-server-calls", "sql-expand-inline", "sql-expand-inline-input", "render-assign", "self-refreshing-aggregate", "escape-content-off" }.Any(enabled)
+        var studio = new[] { "unused-action", "unused-query", "server-call-in-client-loop", "multiple-server-calls", "sql-expand-inline", "sql-expand-inline-input", "render-assign", "self-refreshing-aggregate", "escape-content-off" }.Concat(StudioRuleIds).Any(enabled)
             ? Model.Warnings(m) : [];
         // In a fixed order (id, then text): a rule that keeps one warning per element keeps the same one on every run.
         IEnumerable<OutSystems.Model.IValidationMessage> Warned(params string[] ids) => studio.Where(w => ids.Contains(w.Id) && w.Owner is not null)
@@ -484,6 +484,9 @@ static class CheckRules
         // Unused elements: Service Studio's own warnings.
         Try("unused-action", () => { foreach (var w in Warned("UnusedUserAction", "UnusedAction")) Add("unused-action", w.Owner!, w.Detail); });
         Try("unused-query", () => { foreach (var w in Warned("UnusedScreenData")) Add("unused-query", w.Owner!, w.Detail); });
+
+        // The rules of CheckRulesStudio.cs: Service Studio's other warnings, and the flow rules built on the same walk.
+        StudioRules(new Scope(m, module, hits, all, flows, studio, Try, Add));
         return new(hits, prints, failures);
     }
 

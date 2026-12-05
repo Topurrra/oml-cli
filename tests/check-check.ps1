@@ -149,6 +149,26 @@ $flatRun = & $Oml check $bad --flat | ConvertFrom-Json
 Assert (-not (Has $flatRun 'rules') -and -not (Has $flatRun 'read') -and -not (Has $flatRun 'hint') -and $flatRun.findings[0].title) '--flat: every field in every finding, no rules'
 $r = Invoke-Oml @('check', $clean)
 Assert ($r.findings.Count -eq 0) "False positives on check-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+# The rules that read Service Studio's other warnings, and the flow rules of CheckRulesStudio.cs: each fires exactly once on
+# check-studio-bad.json (at the element named) and never on check-studio-clean.json, the same module with every pattern fixed.
+# javascript-injection, ldap-filter-injection and orphan-argument read warnings that Studio never gave for any module this
+# suite can build (measured: the id is in oml's catalog, but no module made them fire): they run on both fixtures and find nothing, and are not asserted positive.
+$studioBad = New-Fixture 'CheckStudioBad' 'CrossDevice' 'check-studio-bad.json'
+$studioClean = New-Fixture 'CheckStudioClean' 'CrossDevice' 'check-studio-clean.json'
+$r = Invoke-Oml @('check', $studioBad)
+$studioWhere = [ordered]@{ 'entity-action-in-loop'='LoopWrite/Mk'; 'js-node-too-large'='BigJs/Script'; 'empty-exception-handler'='Swallow/OnAny'; 'deprecated-feature'=''
+    'lifecycle-screen-data'='MainFlow/Home/OnInitialize[0]'; 'unused-variable'='LoopWrite/Spare'; 'unused-parameter'='Helper/Spare2'; 'unused-structure'='Lonely'; 'unused-resource'='Payload' }
+foreach ($rule in $studioWhere.Keys) {
+    Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-studio-bad.json, expected 1"
+    Assert (($r.findings | Where-Object rule -eq $rule).element -eq $studioWhere[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($studioWhere[$rule])'"
+}
+Assert ($r.findings.Count -eq $studioWhere.Count) "Unexpected findings on check-studio-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+Assert (($r.findings | Where-Object rule -eq 'entity-action-in-loop').detail -like 'CreateCustomer runs inside the loop Each.*' -and ($r.findings | Where-Object rule -eq 'entity-action-in-loop').severity -eq 'low') 'entity-action-in-loop detail and severity'
+Assert (($r.findings | Where-Object rule -eq 'deprecated-feature').module -eq 'CheckStudioBad') 'deprecated-feature is reported on the module'
+$r = Invoke-Oml @('check', $studioClean)
+Assert ($r.findings.Count -eq 0) "False positives on check-studio-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+# Public parameters and structures may be used by other modules: the public structure of the clean fixture is never reported.
+Assert (-not ($r.findings | Where-Object rule -eq 'unused-structure')) 'a public unused structure is reported'
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
 # an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
 $r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')
