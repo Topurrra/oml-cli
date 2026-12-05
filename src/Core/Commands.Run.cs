@@ -42,6 +42,7 @@ public static partial class Cli
         var results = new JsonArray();
         var worst = 0;
         int? stoppedAfter = null;
+        var lost = 0;
         Model.ShareModules = true;
         if (Environment.GetEnvironmentVariable("OML_NO_CHAIN") != "1") foreach (var output in ChainedOutputs(steps)) Model.DeferOutputs.Add(output);
         try
@@ -66,14 +67,34 @@ public static partial class Cli
                 if ((code is 2 or CrashExit) && !keepGoing && i < steps.Count - 1) { stoppedAfter = i + 1; break; }
             }
             Model.FlushPending();
-            // A staged output the next step took from memory was never written: say so on its step.
-            for (var i = 0; i < results.Count; i++)
-                if (ApplyPaths(steps[i]) is { Count: >= 3 } paths && FullPathOrNull(paths[^1]) is { } made && Model.Held.Contains(made))
-                    results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or set OML_NO_CHAIN=1, to have the file";
+            // A staged output the next step took from memory is no file: say so on its step. When the chain did not end in a
+            // written file (the step that took it failed), the step did not save anything: its report says saved false.
+            var lostHeld = new bool[results.Count];
+            for (var i = results.Count - 1; i >= 0; i--)
+            {
+                if (ApplyPaths(steps[i]) is not { Count: >= 3 } paths || FullPathOrNull(paths[^1]) is not { } made || !Model.Held.Contains(made)) continue;
+                var next = i + 1 < results.Count ? results[i + 1]!["output"] as JsonObject : null;
+                var alive = next?["saved"]?.GetValue<bool>() == true && !lostHeld[i + 1];
+                lostHeld[i] = !alive;
+                if (alive) { results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or set OML_NO_CHAIN=1, to have the file"; continue; }
+                results[i]!["staged not written"] = $"step {i + 2} used this module in memory and failed, so nothing was saved; rerun the batch, or set OML_NO_CHAIN=1 to write every step's file";
+                if (results[i]!["output"] is JsonObject o)
+                {
+                    if (o["saved"] is not null) o["saved"] = false;
+                    if (o["summary"] is JsonObject s && s["saved"] is not null) s["saved"] = false;
+                }
+                lost++;
+                worst = Math.Max(worst, 1);
+            }
         }
-        finally { Model.EndSharing(); }
+        finally
+        {
+            try { Model.FlushPending(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { } // an exception outside a step: write what no step took
+            Model.EndSharing();
+        }
 
         var envelope = new JsonObject { ["results"] = results, ["ms"] = total.ElapsedMilliseconds };
+        if (lost > 0) envelope["notWritten"] = $"{lost} staged output(s) were not written: the step that took them in memory failed (see \"staged not written\" on those steps). Rerun the batch, or set OML_NO_CHAIN=1 to write every step's file.";
         if (stoppedAfter is { } stopped) envelope["stoppedAfterStep"] = stopped;
         TerminalOutput.PrintNodeRaw(envelope);
         return worst;

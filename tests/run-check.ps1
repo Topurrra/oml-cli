@@ -180,6 +180,20 @@ $refused = Join-Path $dir 'chain-refused'; Chain-Specs $refused 3 $false
 Set-Content (Join-Path $refused 'c3.json') '{ "entities": [ { "name": "Bad", "attributes": [ { "name": "X", "type": "NoSuchType" } ] } ] }' -Encoding utf8
 $g = Run-Steps (Chain-Steps $refused 3 $mod)
 Require ($g.Code -eq 1 -and $g.Json.results[2].output.saved -eq $false -and $g.Json.results[0].exitCode -eq 0) "run chain: refused last step: exit $($g.Code)"
+# The reports of the held outputs that no file backs say so: saved false (also in the summary), a note naming the failed step, and the batch says it too.
+foreach ($k in 0, 1) {
+  $r = $g.Json.results[$k]
+  Require ($r.output.saved -eq $false -and $r.output.summary.saved -eq $false -and $r.'staged not written' -match 'failed, so nothing was saved' -and $r.'staged not written' -match 'OML_NO_CHAIN') "run chain: step $($k + 1) of a failed chain still reports a file: $($r | ConvertTo-Json -Depth 4 -Compress)"
+}
+Require ($g.Json.results[0].'staged not written' -match 'step 2 ' -and $g.Json.results[1].'staged not written' -match 'step 3 ' -and $g.Json.notWritten -match '2 staged output') "run chain: the batch result does not say the outputs were not written: $($g.Json.notWritten)"
+# A chain that ends well says saved true for the held steps (the files are not there by design, with the note).
+$ok = Run-Steps (Chain-Steps (Join-Path $dir 'chain-on-False') 4 $mod)
+Require ($ok.Code -eq 0 -and $ok.Json.results[0].output.saved -eq $true -and $null -eq $ok.Json.notWritten -and $ok.Json.results[0].'staged not written' -match 'used it from memory') 'run chain: a chain that ended well must report saved true and no notWritten'
+# The failing step is a held one too (a 4-step chain whose step 3 is refused and step 4 is cut off by it): steps 1 to 3 report nothing saved.
+$chain4 = Join-Path $dir 'chain-refused4'; Chain-Specs $chain4 4 $false
+Copy-Item (Join-Path $refused 'c3.json') (Join-Path $chain4 'c3.json') -Force
+$h = Run-Steps (Chain-Steps $chain4 4 $mod)
+Require ($h.Code -ge 1 -and $h.Json.results[2].output.saved -eq $false -and $h.Json.results[0].output.saved -eq $false -and $h.Json.results[1].output.saved -eq $false -and @(Get-ChildItem $chain4 -Filter 'o*.oml' -ErrorAction SilentlyContinue).Count -eq 0) "run chain: refused middle step: exit $($h.Code), $(@($h.Json.results | ForEach-Object { $_.output.saved }) -join ',')"
 Require (@(Get-ChildItem $refused -Filter 'o*.oml' -ErrorAction SilentlyContinue).Count -eq 0) "run chain: a refused step in a chain wrote a file: $((Get-ChildItem $refused -Filter 'o*.oml').Name -join ', ')"
 Require ((& $Oml inspect $mod --own | ConvertFrom-Json).name -eq 'RunApp' -and -not (Test-Path (Join-Path $refused 'o3.oml'))) 'run chain: the source changed'
 Write-Host 'ok   run: a failing step in a chain writes nothing of its own; a held output nobody took is written; a refused build after a held output writes no file'
