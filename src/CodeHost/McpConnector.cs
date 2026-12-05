@@ -14,9 +14,9 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode 81a7e53's McpStdioConnector now has tool schemas (ListToolInfos), a lazy start (Create),
+// when marked isError). OmlCodeMode 397ca6d's McpStdioConnector now has tool schemas (ListToolInfos), a lazy start (Create),
 // notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. Still missing there (checked
-// against 81a7e53, tests in the o24-r5 commit message): a reply nested deeper than 64 levels (JsonDocument's default) is dropped
+// against 397ca6d, tests in the o24-r5 commit message): a reply nested deeper than 64 levels (JsonDocument's default) is dropped
 // as stray output, so the call hangs until its time limit (this connector parses with PyJson.Deep); inherit_env with glob
 // patterns, "!" exclusions and true (the connector takes exact names); the secrets of env and inherited variables masked as
 // "[redacted]" in results and failures; the result unwrapping (structured content, one JSON text parsed, an oml {exit, output}

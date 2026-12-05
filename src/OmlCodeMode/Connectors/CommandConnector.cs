@@ -128,15 +128,29 @@ public sealed partial class CommandConnector : IConnector
     }
 
     public IReadOnlyList<ToolDescriptor> ListTools() =>
-        _specs.Values
-            .Select(c => c.Spec)
-            .Select(s => new ToolDescriptor(
-                Namespace,
-                s.Name,
-                s.Description,
-                $"{Namespace}.{s.Name}(...)",
-                s.PolicyHint))
-            .ToArray();
+        _specs.Values.Select(Describe).ToArray();
+
+    private ToolDescriptor Describe(Compiled c)
+    {
+        var s = c.Spec;
+        var opt = new List<string>();
+        var note = new List<string>();
+        if (!c.TailReserved)
+        {
+            opt.Add("_tail?: int");
+            note.Add(s.TailLines > 0
+                ? $"_tail=N keeps last N lines (default {s.TailLines}, 0=all); tailed result adds stdoutLines/stdoutOmitted"
+                : "_tail=N keeps last N lines (default all); tailed result adds stdoutLines/stdoutOmitted");
+        }
+        if (!c.CountsReserved && c.Counts.Length > 0)
+        {
+            opt.Add("_counts?: bool");
+            note.Add($"result has counts{{{string.Join(",", c.Counts.Select(x => x.Name))}}} (_counts=false omits)");
+        }
+        var sig = opt.Count == 0 ? $"{Namespace}.{s.Name}(...)" : $"{Namespace}.{s.Name}({string.Join(", ", opt)})";
+        var desc = note.Count == 0 ? s.Description : $"{s.Description} [{string.Join("; ", note)}]";
+        return new ToolDescriptor(Namespace, s.Name, desc, sig, s.PolicyHint);
+    }
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
