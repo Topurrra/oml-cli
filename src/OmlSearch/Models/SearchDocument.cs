@@ -17,4 +17,13 @@ public sealed class SearchDocument
     public bool TitleIsName { get; init; } = true;
     public string[] Tags { get; init; } = [];
     public DateTimeOffset? TimestampUtc { get; init; }
+
+    /// <summary>
+    /// Free-form metadata (for example "lang", "year", "price", "published"), stored with the document. Values are
+    /// strings; filters compare them as numbers or ISO dates when both sides parse as such. Not searched as text.
+    /// Keys are matched case-insensitively. Empty by default (the index bytes are then unchanged).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Metadata { get; init; } = EmptyMetadata;
+
+    internal static readonly IReadOnlyDictionary<string, string> EmptyMetadata = new Dictionary<string, string>(0);
 }

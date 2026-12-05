@@ -20,4 +20,6 @@ public sealed record SearchResult(
     bool Weak,
     int TotalDocuments,
     double ElapsedMs,
-    AnalyzedQuery? Analyzed = null);
+    AnalyzedQuery? Analyzed = null,
+    IReadOnlyList<FacetResult>? Facets = null,
+    IReadOnlyList<string>? Warnings = null);

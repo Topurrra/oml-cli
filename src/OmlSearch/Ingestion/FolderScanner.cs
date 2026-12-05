@@ -129,6 +129,7 @@ public static partial class FolderScanner
     {
         var docs = new List<SearchDocument>();
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var frontMatter = ParseFrontMatter(lines);
         var fence = false;
         var topTitle = Path.GetFileNameWithoutExtension(relativePath);
         string? currentTitle = null;
@@ -151,6 +152,7 @@ public static partial class FolderScanner
                 Keys = topTitle + " " + relativePath,
                 Body = string.Join('\n', body).Trim(),
                 Names = currentTitle is null ? [topTitle] : [currentTitle],
+                Metadata = frontMatter,
             });
             body.Clear();
         }
@@ -186,6 +188,47 @@ public static partial class FolderScanner
 
         Flush();
         return docs;
+    }
+
+    /// <summary>
+    /// Flat <c>key: value</c> lines between a leading <c>---</c> and the next <c>---</c> (at most 64 lines). The keys become
+    /// document metadata (lower-cased, first one wins, surrounding quotes removed); the text itself stays in the body.
+    /// No closing line or no pairs: empty.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> ParseFrontMatter(string[] lines)
+    {
+        if (lines.Length < 3 || lines[0].Trim() != "---")
+        {
+            return SearchDocument.EmptyMetadata;
+        }
+
+        var meta = new Dictionary<string, string>(StringComparer.Ordinal);
+        var last = Math.Min(lines.Length - 1, 64);
+        for (var j = 1; j <= last; j++)
+        {
+            var line = lines[j].Trim();
+            if (line is "---" or "...")
+            {
+                return meta.Count == 0 ? SearchDocument.EmptyMetadata : meta;
+            }
+
+            var colon = line.IndexOf(':');
+            if (colon <= 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            var key = line[..colon].Trim().ToLowerInvariant();
+            var value = line[(colon + 1)..].Trim().Trim('"', '\'');
+            if (key.Length == 0 || value.Length == 0 || key.Any(static c => !(char.IsLetterOrDigit(c) || c is '_' or '-' or '.')))
+            {
+                continue;
+            }
+
+            meta.TryAdd(key, value);
+        }
+
+        return SearchDocument.EmptyMetadata; // no closing delimiter within the window
     }
 
     public static string Slug(string heading)

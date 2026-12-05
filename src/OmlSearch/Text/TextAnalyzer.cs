@@ -63,12 +63,43 @@ public static partial class TextAnalyzer
     /// <summary>
     /// Extracts words, preserving inner '.', '_', '#', and '-' between letters or digits.
     /// </summary>
-    public static IEnumerable<string> Words(string text)
+    public static IEnumerable<string> Words(string text, AnalyzerMode mode = AnalyzerMode.None)
     {
         var start = -1;
+        var cjk = (mode & AnalyzerMode.Scripts) != 0;
         for (var i = 0; i <= text.Length; i++)
         {
             var c = i < text.Length ? text[i] : ' ';
+            if (cjk && ScriptText.IsCjk(c))
+            {
+                if (start >= 0)
+                {
+                    yield return text[start..i];
+                    start = -1;
+                }
+
+                var j = i + 1;
+                while (j < text.Length && ScriptText.IsCjk(text[j]))
+                {
+                    j++;
+                }
+
+                if (j - i == 1)
+                {
+                    yield return text.Substring(i, 1);
+                }
+                else
+                {
+                    for (var k = i; k < j - 1; k++)
+                    {
+                        yield return text.Substring(k, 2);
+                    }
+                }
+
+                i = j - 1;
+                continue;
+            }
+
             var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
             if (char.IsLetterOrDigit(c) || inner)
             {
@@ -93,6 +124,12 @@ public static partial class TextAnalyzer
     /// </summary>
     public static List<string> Parts(string word)
     {
+        if (IsSinglePart(word))
+        {
+            // Common case (plain word): same result without the StringBuilder and substring copies.
+            return word.Length == 0 ? [] : [word];
+        }
+
         var parts = new List<string>();
         var sb = new StringBuilder();
 
@@ -133,10 +170,36 @@ public static partial class TextAnalyzer
         return parts;
     }
 
-    public static List<string> Terms(string text, bool normalize = true) =>
-        Tokens(text, normalize).Select(static t => t.Term).ToList();
+    /// <summary>True when <see cref="Parts"/> would return the word itself (no separator, no split point).</summary>
+    private static bool IsSinglePart(string word)
+    {
+        for (var i = 0; i < word.Length; i++)
+        {
+            var c = word[i];
+            if (c is '.' or '_' or '#' or '-')
+            {
+                return false;
+            }
 
-    public static List<(string Raw, string Term)> Tokens(string text, bool normalize = true)
+            if (i > 0)
+            {
+                var p = word[i - 1];
+                if ((char.IsUpper(c) && (char.IsLower(p) || char.IsDigit(p)))
+                    || (char.IsUpper(c) && char.IsUpper(p) && i + 1 < word.Length && char.IsLower(word[i + 1]))
+                    || (char.IsDigit(c) != char.IsDigit(p)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public static List<string> Terms(string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None) =>
+        Tokens(text, normalize, mode).Select(static t => t.Term).ToList();
+
+    public static List<(string Raw, string Term)> Tokens(string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None)
     {
         var tokens = new List<(string, string)>();
         if (!normalize)
@@ -165,26 +228,92 @@ public static partial class TextAnalyzer
             return tokens;
         }
 
-        foreach (var word in Words(text))
+        foreach (var word in Words(text, mode))
         {
             var parts = Parts(word);
             foreach (var part in parts)
             {
-                var lower = part.ToLowerInvariant();
+                var lower = Lower(part, mode);
                 if (!Stop.Contains(lower))
                 {
-                    tokens.Add((lower, Stem(lower)));
+                    tokens.Add((lower, Stem(lower, mode)));
                 }
             }
 
             if (parts.Count > 1)
             {
-                var joined = Norm(word);
-                tokens.Add((joined, Stem(joined)));
+                var joined = Norm(word, mode);
+                tokens.Add((joined, Stem(joined, mode)));
             }
         }
 
         return tokens;
+    }
+
+    /// <summary>Like <see cref="Norm(string)"/>, additionally folding Georgian Mtavruli to Mkhedruli under <see cref="AnalyzerMode.Scripts"/>.</summary>
+    public static string Norm(string s, AnalyzerMode mode)
+    {
+        if ((mode & AnalyzerMode.Scripts) == 0)
+        {
+            return Norm(s);
+        }
+
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s)
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(ScriptText.LowerGeorgian(char.ToLowerInvariant(c)));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Invariant lower-casing; under <see cref="AnalyzerMode.Scripts"/> Georgian Mtavruli folds to Mkhedruli.</summary>
+    public static string Lower(string part, AnalyzerMode mode)
+    {
+        var lower = part.ToLowerInvariant();
+        if ((mode & AnalyzerMode.Scripts) == 0 || !lower.AsSpan().ContainsAnyInRange('Ა', 'Ჿ'))
+        {
+            return lower;
+        }
+
+        return string.Create(lower.Length, lower, static (dest, src) =>
+        {
+            for (var i = 0; i < src.Length; i++)
+            {
+                dest[i] = ScriptText.LowerGeorgian(src[i]);
+            }
+        });
+    }
+
+    private static string StemNonAscii(string w, AnalyzerMode mode)
+    {
+        if ((mode & AnalyzerMode.FoldDiacritics) != 0)
+        {
+            var folded = ScriptText.FoldDiacritics(w);
+            if (!ReferenceEquals(folded, w))
+            {
+                w = folded;
+                if (!w.AsSpan().ContainsAnyExceptInRange('\0', '\u007F'))
+                {
+                    return Stem(w);
+                }
+            }
+        }
+
+        if ((mode & AnalyzerMode.Scripts) != 0)
+        {
+            if (w.Contains('ς'))
+            {
+                w = w.Replace('ς', 'σ');
+            }
+
+            w = ScriptText.StemGeorgian(w);
+        }
+
+        return w;
     }
 
     private static bool Vowel(char c) => c is 'a' or 'e' or 'i' or 'o' or 'u';
@@ -197,9 +326,21 @@ public static partial class TextAnalyzer
     /// <summary>
     /// Light English suffix normalization for search recall parity.
     /// </summary>
-    public static string Stem(string w)
+    /// <remarks>Kept as its own one-argument overload so callers can still pass <c>TextAnalyzer.Stem</c> as a
+    /// method group (an optional parameter breaks <c>.Select(TextAnalyzer.Stem)</c> in dependent code such as OmlMemory).</remarks>
+    public static string Stem(string w) => Stem(w, AnalyzerMode.None);
+
+    /// <summary>
+    /// Suffix normalization; <paramref name="mode"/> enables the script-aware rules (Georgian etc.).
+    /// </summary>
+    public static string Stem(string w, AnalyzerMode mode)
     {
-        if (w.Length <= 3 || !w.All(char.IsAsciiLetterLower))
+        if (mode != AnalyzerMode.None && w.AsSpan().ContainsAnyExceptInRange('\0', '\u007F'))
+        {
+            return StemNonAscii(w, mode);
+        }
+
+        if (w.Length <= 3 || w.AsSpan().ContainsAnyExceptInRange('a', 'z'))
         {
             return w;
         }
@@ -301,7 +442,7 @@ public static partial class TextAnalyzer
         return d[a.Length, b.Length];
     }
 
-    public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue)
+    public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue, AnalyzerMode mode = AnalyzerMode.None)
     {
         var lines = body.Split('\n').Select(Clean).Where(static l => l.Length > 0).ToList();
         if (lines.Count == 0)
@@ -310,7 +451,7 @@ public static partial class TextAnalyzer
         }
 
         var best = lines
-            .Select((line, i) => (line, i, n: Terms(line, normalize).Distinct(StringComparer.Ordinal).Count(terms.Contains)))
+            .Select((line, i) => (line, i, n: Terms(line, normalize, mode).Distinct(StringComparer.Ordinal).Count(terms.Contains)))
             .OrderByDescending(static x => x.n)
             .ThenBy(static x => x.i)
             .First();
@@ -324,10 +465,10 @@ public static partial class TextAnalyzer
         int at = 0, pos = 0;
         if (best.n > 0)
         {
-            foreach (var word in Words(text))
+            foreach (var word in Words(text, mode))
             {
                 pos = text.IndexOf(word, pos, StringComparison.Ordinal);
-                if (Terms(word, normalize).Any(terms.Contains))
+                if (Terms(word, normalize, mode).Any(terms.Contains))
                 {
                     at = pos;
                     break;

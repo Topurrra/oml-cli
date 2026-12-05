@@ -563,7 +563,20 @@ public sealed class IncrementalSearchStore : ISearchEngine
         };
     }
 
-    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null)
+    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
+        SearchCore(query, top, filter, null);
+
+    /// <summary>
+    /// Search with metadata filters (applied before scoring) and facets (counts over the full lexical match set of all
+    /// live documents, after all filters; a document replaced by an upsert is counted once). See <see cref="SearchScope"/>.
+    /// </summary>
+    public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return SearchCore(query, top, filter, scope);
+    }
+
+    private SearchResult SearchCore(string query, int top, Func<SearchDocument, bool>? filter, SearchScope? scope)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var sw = Stopwatch.StartNew();
@@ -593,19 +606,23 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 globalStats = BuildGlobalStats(segments, bufferIndex, query);
             }
 
+            var wantFacets = scope is { Facets.Count: > 0 };
             var segmentHits = new List<(SearchHit Hit, double RawScore)>[segments.Length];
+            var segmentSinks = new FacetAccumulator?[segments.Length];
             if (segments.Length >= 2)
             {
                 Parallel.For(0, segments.Length, i =>
                 {
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats);
+                    segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
+                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
                 });
             }
             else
             {
                 for (var i = 0; i < segments.Length; i++)
                 {
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats);
+                    segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
+                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
                 }
             }
 
@@ -615,10 +632,18 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 all.AddRange(hits);
             }
 
+            var facetTotal = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
+            foreach (var s in segmentSinks)
+            {
+                if (s is not null) facetTotal!.Merge(s);
+            }
+
             if (bufferIndex is not null)
             {
-                bufferIndex.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var bufRaw);
+                var bufSink = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
+                bufferIndex.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var bufRaw, scope, bufSink);
                 all.AddRange(bufRaw);
+                if (bufSink is not null) facetTotal!.Merge(bufSink);
             }
 
             all.Sort(static (a, b) =>
@@ -671,7 +696,16 @@ public sealed class IncrementalSearchStore : ISearchEngine
 
             var analyzed = AnalyzeQueryLocked(query, segments, bufferIndex, globalStats);
             sw.Stop();
-            return new SearchResult(query, shown, weak, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed);
+            var warnings = Query.QueryParser.Parse(query, _options.ParseOperators).Warnings;
+            return new SearchResult(
+                query,
+                shown,
+                weak,
+                liveCount,
+                Math.Round(sw.Elapsed.TotalMilliseconds, 3),
+                analyzed,
+                facetTotal?.ToResults(scope!.MaxFacetValues),
+                warnings is { Count: > 0 } ? warnings : null);
         }
         finally
         {
@@ -753,12 +787,12 @@ public sealed class IncrementalSearchStore : ISearchEngine
         GlobalSearchStats? globalStats)
     {
         var parsed = Query.QueryParser.Parse(query, _options.ParseOperators);
-        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var rawTerms = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer)
             .Select(static t => t.Raw)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
             .ToArray();
-        var stems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize)
+        var stems = TextAnalyzer.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer)
             .Select(static t => t.Term)
             .Distinct(StringComparer.Ordinal)
             .Take(64)
@@ -810,7 +844,9 @@ public sealed class IncrementalSearchStore : ISearchEngine
         int perSegTop,
         Dictionary<string, int> tombstones,
         Func<SearchDocument, bool>? filter,
-        GlobalSearchStats? globalStats)
+        GlobalSearchStats? globalStats,
+        SearchScope? scope = null,
+        FacetAccumulator? facetSink = null)
     {
         var hasMasking = false;
         foreach (var t in tombstones.Values)
@@ -835,7 +871,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 (filter is null || filter(doc));
         }
 
-        seg.Index.SearchWithGlobalStatsRaw(query, perSegTop, segFilter, globalStats, out var rawHits);
+        seg.Index.SearchWithGlobalStatsRaw(query, perSegTop, segFilter, globalStats, out var rawHits, scope, facetSink);
         return rawHits;
     }
 
@@ -855,7 +891,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
 
     private double CoverageOf(SearchDocument doc, string query)
     {
-        var terms = TextAnalyzer.Terms(query, _options.Normalize).Distinct(StringComparer.Ordinal).Take(64).ToArray();
+        var terms = TextAnalyzer.Terms(query, _options.Normalize, _options.Analyzer).Distinct(StringComparer.Ordinal).Take(64).ToArray();
         if (terms.Length == 0)
         {
             return 0;
@@ -867,7 +903,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
         var docTerms = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in fields)
         {
-            foreach (var t in TextAnalyzer.Terms(f, _options.Normalize))
+            foreach (var t in TextAnalyzer.Terms(f, _options.Normalize, _options.Analyzer))
             {
                 docTerms.Add(t);
             }

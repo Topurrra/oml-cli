@@ -5,7 +5,7 @@ namespace OmlSearch.Text;
 /// </summary>
 internal static class PassageSnippet
 {
-    public static string Extract(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue)
+    public static string Extract(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue, AnalyzerMode mode = AnalyzerMode.None)
     {
         if (string.IsNullOrEmpty(body))
         {
@@ -47,7 +47,7 @@ internal static class PassageSnippet
             var cleaned = CleanLine(trimmed);
             if (cleaned.Length > 0)
             {
-                var count = CountDistinctMatches(cleaned, terms, normalize);
+                var count = CountDistinctMatches(cleaned, terms, normalize, mode);
                 if (count > bestScore || (count == bestScore && lineIndex < bestIdx))
                 {
                     bestScore = count;
@@ -84,10 +84,10 @@ internal static class PassageSnippet
         int at = 0, pos = 0;
         if (bestScore > 0)
         {
-            foreach (var word in TextAnalyzer.Words(text))
+            foreach (var word in TextAnalyzer.Words(text, mode))
             {
                 pos = text.IndexOf(word, pos, StringComparison.Ordinal);
-                if (TextAnalyzer.Terms(word, normalize).Any(terms.Contains))
+                if (TextAnalyzer.Terms(word, normalize, mode).Any(terms.Contains))
                 {
                     at = pos;
                     break;
@@ -107,7 +107,7 @@ internal static class PassageSnippet
         return (from > 0 ? "..." : "") + text[from..sliceEnd].Trim() + (sliceEnd < text.Length ? "..." : "");
     }
 
-    private static int CountDistinctMatches(string line, IReadOnlyCollection<string> terms, bool normalize)
+    private static int CountDistinctMatches(string line, IReadOnlyCollection<string> terms, bool normalize, AnalyzerMode mode)
     {
         if (terms.Count == 0)
         {
@@ -117,7 +117,7 @@ internal static class PassageSnippet
         // Fast small-set distinct match count without HashSet alloc when line is short
         var matched = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (_, t) in TextAnalyzer.Tokens(line, normalize))
+        foreach (var (_, t) in TextAnalyzer.Tokens(line, normalize, mode))
         {
             if (terms.Contains(t) && seen.Add(t))
             {

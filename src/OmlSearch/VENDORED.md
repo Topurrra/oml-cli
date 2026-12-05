@@ -1,6 +1,8 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at HEAD b3ab556 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems).
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 1c8e1d9 (src\OmlSearch and src\OmlSearch.Adapters.OutSystems):
+0090959 plus f06ea83 (the one-argument `TextAnalyzer.Stem` overload kept, so `.Select(TextAnalyzer.Stem)` in OmlMemory compiles) and
+1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`).
 Port guide: ForOmlCli\search\PORTING.md.
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):
@@ -20,6 +22,24 @@ What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
   (a very common word such as "list" gets no synonyms) and so listed terms the engine does not search.
 - Global statistics across segments: for the memory store (the segments of an incremental store score as one).
 - Kept in oml: `SearchVocabulary.Merges` (`oml doc --search-stems`): the stemmer's merges across a whole corpus are not part of the analyzed query.
+
+Since 0090959 (re-vendor of b3ab556 to 0090959): the engine's hybrid fusion default is now Linear, its default model blink-8M, and the query
+syntax (`+required`, `title:`, `body:`, `keys:`) is on by default. oml keeps its ranking exactly: `SemanticModel.Fusion` pins
+`Fusion = HybridFusion.Rrf` in every options object that sets an Embedder (SearchCache, library, bench; OML_SEARCH_FUSION=linear is a
+maintainer-bench switch), `ParseOperators = false` stays on every options object, and the bundled model stays potion-base-8M. Checked:
+`oml doc --search-bench tests/search-bench.json --mode full|gated|hybrid` gives the same rank, weak flag and scores for all 380 queries as the
+exe built before the re-vendor. Index format v4 (older indexes open; oml's caches rebuild when the key changes).
+
+The OutSystems pack of 0090959 has a new concept, "LifeTime" (target troubleshooting#lifetime), for which oml's docs have no heading: inert, but
+`oml doc --search-verify` rejects it, and adding the heading moves 5 benchmark queries. oml's searches use `OmlDomainPack.Instance`
+(src/Core/OmlDomainPack.cs) = `OutSystemsDomainPack.Instance.WithoutConcepts("LifeTime")` (the pack's own API since 1c8e1d9; before that oml
+wrapped the pack). Search-verify: 713 entries, as before.
+
+Measured on tests/search-bench.json (the engine's new defaults against oml's: gated, potion, Rrf): no combination of {potion, blink} x {Rrf, Linear}
+x {gated, on} passed oml's rule (blind4 top1/top3/MRR all at least today's, no other set's MRR down by more than 0.01, unanswerable weak flags
+not worse), so the default stays gated + potion + Rrf. Linear fusion and the blink-8M model are not bundled. Georgian: doc, library and
+`--in` searches get the engine's script analysis automatically (English results are byte-identical: search-check); `oml memory` does not
+(OmlMemory has its own tokenizer).
 
 Not vendored: tests, bench, the standalone CLI, Model2Vec models. Hybrid search runs only when the bundled Model2Vec model loads (SemanticModel, `search.semantic`: off, gated (the default: only a weak words-only result is searched again by words and meaning) or on).
 
