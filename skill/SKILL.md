@@ -104,7 +104,7 @@ Copy one from `recipes/` and read its header ([README](recipes/README.md)):
 | `oml apply`, `spec`, `batch`, `validate`, `install` | Change: staged apply, spec help, many commands at once, check, copy over the target (confirm). |
 | `oml new`, `openapi`, `architecture`, `test bdd` | New module, export OpenAPI, layer report, BDD tests. |
 | `oml studio`, `pull`, `publish`, `references` | Service Studio. Confirm every change. |
-| `oml check` | AI Mentor-like findings (module, folder). |
+| `oml check` | Code Quality-like (AI Mentor) findings (module, folder). |
 | More | doctor, census, translations, app, extension, templates, font, image, api, widgets. Lead workers: [architect.md](architect.md); `oml agents` |
 
 Output is compact JSON. Exit 0 ok, 1 model or validation failure, 2 usage or setup. `oml --help` lists the commands by area; usage of one command: `oml <command> --help`; every usage line: `oml help --all`. Details: `oml doc commands#<section>` (no section lists them); never read `reference/commands.md` whole.
