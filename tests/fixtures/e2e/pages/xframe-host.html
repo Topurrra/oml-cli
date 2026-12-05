@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Checkout</title></head>
+<body>
+  <!-- oml's own page: a page that holds pages/xframe.html from the address in ?src= (127.0.0.1 or localhost only), as iframe #pay. -->
+  <h1>Checkout</h1>
+  <iframe id="pay" name="pay" style="width:520px;height:420px;border:6px solid #999;padding:3px"></iframe>
+  <script>
+    const src = new URLSearchParams(location.search).get('src') || '';
+    if (/^http:\/\/(127\.0\.0\.1|localhost):\d+\/[\w\/.-]*$/.test(src)) document.getElementById('pay').src = src;
+  </script>
+</body>
+</html>

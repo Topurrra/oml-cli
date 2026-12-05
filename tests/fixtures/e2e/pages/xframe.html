@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Frame of another origin</title>
+<style>
+  body { font: 14px sans-serif; margin: 8px; }
+  #swatch { width: 40px; height: 30px; background: rgb(0, 128, 255); }
+  .drag { display: inline-block; width: 60px; height: 30px; margin: 4px; background: #ddd; }
+  #pad { position: relative; height: 40px; }
+  #shield { position: absolute; left: 0; top: 0; width: 200px; height: 40px; background: rgba(0, 0, 0, 0.2); }
+</style>
+</head>
+<body>
+  <!-- oml's own page for iframes of another origin (tests/browser-e2e-check.ps1 and others serve it on a second origin and site).
+       ?tall=1 puts the form at the bottom of a tall page (the frame must scroll inside); ?inner=http://<127.0.0.1|localhost>:<port>/
+       holds a nested frame of this page from that origin. -->
+  <h1>Payment</h1>
+  <div id="spacer"></div>
+  <form id="form" onsubmit="event.preventDefault(); out.textContent = 'submitted ' + nm.value">
+    <p><button type="button" id="save" data-testid="save" onclick="out.textContent = 'saved ' + (++window.n || (window.n = 1))">Save</button>
+       <button type="button" id="off" disabled>Off</button></p>
+    <p><label for="nm">Name</label> <input id="nm" placeholder="Your name"></p>
+    <p><label for="pick">Plan</label> <select id="pick" onchange="out.textContent = 'plan ' + this.value"><option value="basic">Basic</option><option value="pro">Pro</option></select></p>
+    <p><label><input type="checkbox" id="agree" onchange="out.textContent = 'agree ' + this.checked"> I agree</label></p>
+    <p><input type="file" id="file" onchange="out.textContent = 'file ' + [...this.files].map(f => f.name).join(',')"></p>
+    <p><button type="button" id="chooser" onclick="file.click()">Pick a file</button></p>
+  </form>
+  <p role="status" id="out">idle</p>
+  <div id="swatch" data-testid="swatch"></div>
+  <div><span class="drag" id="src" draggable="true">Item</span><span class="drag" id="dst">Drop here</span></div>
+  <div><span class="drag" id="psrc">Pointer</span><span class="drag" id="pdst">Pointer target</span></div>
+  <div id="pad"><button type="button" id="hidden-by">Under</button><div id="shield"></div></div>
+  <p><a id="next" href="xframe-next.html">Next page</a></p>
+  <script>
+    const q = new URLSearchParams(location.search);
+    if (q.get('tall')) document.getElementById('spacer').style.height = '1500px';
+    const dst = document.getElementById('dst');
+    dst.addEventListener('dragover', e => e.preventDefault());
+    dst.addEventListener('drop', e => { e.preventDefault(); out.textContent = 'dropped'; });
+    let down = false;
+    document.getElementById('psrc').addEventListener('mousedown', () => { down = true; });
+    document.addEventListener('mouseup', e => { if (down && document.elementFromPoint(e.clientX, e.clientY) === document.getElementById('pdst')) out.textContent = 'pointer dropped'; down = false; });
+    const inner = q.get('inner');
+    if (inner && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/$/.test(inner)) {
+      const f = document.createElement('iframe');
+      f.id = 'inner'; f.style.width = '420px'; f.style.height = '300px';
+      f.src = inner + 'pages/xframe.html';
+      document.body.appendChild(f);
+    }
+  </script>
+</body>
+</html>

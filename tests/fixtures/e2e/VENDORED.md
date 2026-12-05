@@ -8,3 +8,5 @@
   `page.setContent` (the test script's `/content?html=<base64url>` route). `*-pending.json` files hold cases where oml still
   differs from e2e (each has a `known` field); they are not run.
 - `pages/probe.html`: oml's own, used to see whether a DevTools browser exists.
+- `pages/xframe*.html` and `cases/*xframes.json`: oml's own, for iframes of another origin (served on a second port, as
+  127.0.0.1 and as localhost).

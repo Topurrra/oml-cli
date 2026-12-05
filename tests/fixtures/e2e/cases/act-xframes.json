@@ -1,0 +1,84 @@
+{
+  "about": "Actions and checks inside iframes of another origin (pages/xframe.html on the second port): select, check and uncheck, press, upload (the input, and a button that opens the chooser), drag (HTML drag events, and the pointer), and the expect checks that read one element (states, attribute, role, name, inViewport, not, soft). The out-of-process kind (another site) and the in-process kind (same site). oml's own cases.",
+  "cases": [
+    {
+      "name": "xframe act: select, check, uncheck and press in a frame of another site",
+      "html": "<iframe id=f style='width:520px;height:600px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "select": { "frame:#f >> label:Plan": "Pro" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "plan pro" } } },
+        { "check": "frame:#f >> role:checkbox[name=\"I agree\"]" },
+        { "expect": { "checked": "frame:#f >> role:checkbox[name=\"I agree\"]" } },
+        { "uncheck": "frame:#f >> role:checkbox[name=\"I agree\"]" },
+        { "expect": { "not": { "checked": "frame:#f >> role:checkbox[name=\"I agree\"]" } } },
+        { "fill": { "frame:#f >> label:Name": "Ana" } },
+        { "press": { "key": "Enter", "target": "frame:#f >> label:Name" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "submitted Ana" } } }
+      ]
+    },
+    {
+      "name": "xframe act: select, check and press in a frame of the same site",
+      "html": "<iframe id=f style='width:520px;height:600px' src='{origin2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "select": { "frame:#f >> label:Plan": "Pro" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "plan pro" } } },
+        { "check": "frame:#f >> role:checkbox[name=\"I agree\"]" },
+        { "expect": { "checked": "frame:#f >> role:checkbox[name=\"I agree\"]" } },
+        { "fill": { "frame:#f >> label:Name": "Nino" } },
+        { "press": { "key": "Enter", "target": "frame:#f >> label:Name" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "submitted Nino" } } }
+      ]
+    },
+    {
+      "name": "xframe act: upload into the file input and through the button that opens the chooser",
+      "html": "<iframe id=f style='width:520px;height:600px' src='{site2}pages/xframe.html'></iframe><iframe id=g style='width:520px;height:600px' src='{origin2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "upload": { "target": "frame:#f >> css:#file", "files": ["{fixtures}/files/hello.txt"] } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "file hello.txt" } } },
+        { "upload": { "target": "frame:#f >> role:button[name=\"Pick a file\"]", "files": ["{fixtures}/files/second.txt"] } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "file second.txt" } } },
+        { "upload": { "target": "frame:#g >> role:button[name=\"Pick a file\"]", "files": ["{fixtures}/files/hello.txt"] } },
+        { "expect": { "text": { "target": "frame:#g >> role:status", "equals": "file hello.txt" } } }
+      ]
+    },
+    {
+      "name": "xframe act: drag with HTML drag events and with the pointer inside a frame of another site",
+      "html": "<iframe id=f style='width:520px;height:700px;border:9px solid #999;padding:4px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "drag": { "from": "frame:#f >> css:#src", "to": "frame:#f >> css:#dst" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "dropped" } } },
+        { "drag": { "from": "frame:#f >> css:#psrc", "to": "frame:#f >> css:#pdst" } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "pointer dropped" } } }
+      ]
+    },
+    {
+      "name": "xframe expect: states, attribute, role, accessible name, focus and not, in a frame of another site",
+      "html": "<iframe id=f style='width:520px;height:600px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "enabled": "frame:#f >> role:button[name=Save]", "disabled": "frame:#f >> role:button[name=Off]" } },
+        { "expect": { "not": { "enabled": "frame:#f >> role:button[name=Off]" } } },
+        { "expect": { "editable": "frame:#f >> label:Name" } },
+        { "expect": { "attribute": { "target": "frame:#f >> testid:save", "name": "id", "value": "save" } } },
+        { "expect": { "role": { "target": "frame:#f >> css:#out", "is": "status" } } },
+        { "expect": { "accessibleName": { "target": "frame:#f >> css:#nm", "equals": "Name" } } },
+        { "fill": { "frame:#f >> label:Name": "x" } },
+        { "expect": { "focused": "frame:#f >> label:Name" } },
+        { "expect": { "inViewport": "frame:#f >> role:button[name=Save]" } }
+      ]
+    },
+    {
+      "name": "xframe expect: inViewport follows the frame: the element is out of view when its frame is scrolled away in the page",
+      "html": "<div style='height:2000px'>Top</div><iframe id=f style='width:520px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "attached": "frame:#f >> role:button[name=Save]" } },
+        { "expect": { "not": { "inViewport": "frame:#f >> role:button[name=Save]" } } }
+      ]
+    },
+    {
+      "name": "xframe expect: disabled fails on an enabled button of the frame, saying what it saw",
+      "html": "<iframe id=f style='width:520px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [ { "expect": { "disabled": "frame:#f >> role:button[name=Save]" } } ],
+      "fail": "frame:#f >> role:button\\[name=Save\\]: expected disabled"
+    }
+  ]
+}

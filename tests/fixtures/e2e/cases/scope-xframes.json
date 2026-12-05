@@ -1,0 +1,148 @@
+{
+  "about": "Iframes of another origin: of the same site (127.0.0.1:<port+1> in 127.0.0.1:<port>, in the page's process) and of another site (localhost:<port+1>, an out-of-process iframe), nested and mixed with same-origin frames. The frame: step hands the rest of the locator to the frame's own document; strictness, nth, filters, has:, hidden frames, missing elements, a frame that navigates, leaves and comes back, and one that never loads. oml's own cases (pages/xframe.html).",
+  "cases": [
+    {
+      "name": "xframe: role, label, placeholder, test id and text in a frame of the same site",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{origin2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:#f >> role:button[name=\"Save\"]", "equals": "Save" } } },
+        { "expect": { "value": { "frame:#f >> label:Name": "" } } },
+        { "expect": { "visible": "frame:#f >> placeholder:\"Your name\"" } },
+        { "expect": { "text": { "target": "frame:#f >> testid:save", "equals": "Save" } } },
+        { "expect": { "text": { "target": "frame:#f >> shown:Payment", "equals": "Payment" } } },
+        { "expect": { "count": { "target": "frame:#f >> role:button", "is": ">=4" } } }
+      ]
+    },
+    {
+      "name": "xframe: role, label, placeholder, test id and text in a frame of another site (out of process)",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:#f >> role:button[name=\"Save\"]", "equals": "Save" } } },
+        { "expect": { "value": { "frame:#f >> label:Name": "" } } },
+        { "expect": { "visible": "frame:#f >> placeholder:\"Your name\"" } },
+        { "expect": { "text": { "target": "{\"frame\": \"#f\", \"testid\": \"save\"}", "equals": "Save" } } },
+        { "expect": { "count": { "target": "frame:#f >> css:.drag", "is": "=4" } } }
+      ]
+    },
+    {
+      "name": "xframe: click and fill in both kinds of frame, the frame with a border and padding",
+      "html": "<iframe id=a style='width:500px;height:300px;border:13px solid #888;padding:9px 5px' src='{origin2}pages/xframe.html'></iframe><iframe id=b style='width:500px;height:300px;border:11px solid #888;padding:7px 3px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "click": "frame:#a >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#a >> role:status", "equals": "saved 1" } } },
+        { "click": "frame:#b >> role:button[name=Save]" },
+        { "click": "frame:#b >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#b >> role:status", "equals": "saved 2" } } },
+        { "fill": { "frame:#a >> label:Name": "Ana" } },
+        { "expect": { "value": { "frame:#a >> label:Name": "Ana" } } },
+        { "fill": { "frame:#b >> label:Name": "Nino ქართული" } },
+        { "expect": { "value": { "frame:#b >> label:Name": "Nino ქართული" } } }
+      ]
+    },
+    {
+      "name": "xframe: nested frames, out of process in out of process, in-process in out of process, out of process in in-process",
+      "html": "<iframe id=f style='width:520px;height:420px' src='{site2}pages/xframe.html?inner={origin2}'></iframe><iframe id=g style='width:520px;height:420px' src='{origin2}pages/xframe.html?inner={site1}'></iframe><iframe id=h style='width:520px;height:420px' src='{site2}pages/xframe.html?inner={site2}'></iframe>",
+      "steps": [
+        { "click": "frame:#f >> frame:#inner >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#f >> frame:#inner >> role:status", "equals": "saved 1" } } },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "idle" } } },
+        { "click": "frame:#g >> frame:#inner >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#g >> frame:#inner >> role:status", "equals": "saved 1" } } },
+        { "fill": { "frame:#h >> frame:#inner >> label:Name": "deep" } },
+        { "expect": { "value": { "frame:#h >> frame:#inner >> label:Name": "deep" } } }
+      ]
+    },
+    {
+      "name": "xframe: a same-origin frame that holds a frame of another site",
+      "html": "<iframe id=s style='width:560px;height:460px' srcdoc=\"<iframe id=x style='width:520px;height:420px' src='{site2}pages/xframe.html'></iframe>\"></iframe>",
+      "steps": [
+        { "click": "frame:#s >> frame:#x >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#s >> frame:#x >> role:status", "equals": "saved 1" } } }
+      ]
+    },
+    {
+      "name": "xframe: nth, has, has-text and visible inside a frame of another site",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "text": { "target": "frame:#f >> role:button >> nth:0", "equals": "Save" } } },
+        { "expect": { "text": { "target": "frame:#f >> role:button >> last", "equals": "Under" } } },
+        { "expect": { "count": { "target": "frame:#f >> css:p >> has:(role:button[name=Save])", "is": "=1" } } },
+        { "expect": { "count": { "target": "frame:#f >> css:span >> has-text:Pointer", "is": "=2" } } },
+        { "expect": { "count": { "target": "frame:#f >> role:button >> visible", "is": ">=5" } } }
+      ]
+    },
+    {
+      "name": "xframe: two buttons match inside the frame (strict)",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [ { "click": "frame:#f >> role:button" } ],
+      "fail": "elements match, and a step must find exactly one \\(matches by step: frame:#f: 1, then role:button: \\d+\\)",
+      "maxMs": 1400
+    },
+    {
+      "name": "xframe: the element is not in the frame",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{origin2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "expect": { "visible": "frame:#f >> role:button[name=Save]" } },
+        { "click": "frame:#f >> role:button[name=Nowhere]" }
+      ],
+      "fail": "no element matches frame:#f >> role:button\\[name=Nowhere\\] \\(matches by step: frame:#f: 1, then role:button\\[name=Nowhere\\]: 0\\)"
+    },
+    {
+      "name": "xframe: a frame of another site inside a hidden element is hidden",
+      "html": "<div style='visibility:hidden'><iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe></div>",
+      "steps": [
+        { "expect": { "hidden": "frame:#f >> css:#save" } },
+        { "expect": { "count": { "target": "frame:#f >> css:#save", "is": "=1" } } },
+        { "expect": { "count": { "target": "frame:#f >> role:button[name=Save]", "is": "=0" } } },
+        { "click": "frame:#f >> css:#save" }
+      ],
+      "fail": "is not visible"
+    },
+    {
+      "name": "xframe: a page over the frame covers its button",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe><div id=over style='position:fixed;left:0;top:0;width:600px;height:500px;background:rgba(255,255,255,0.5)'>Overlay</div>",
+      "steps": [ { "click": "frame:#f >> role:button[name=Save]" } ],
+      "fail": "is covered by .*\"id\":\"over\""
+    },
+    {
+      "name": "xframe: an element of the frame covers another one there",
+      "html": "<iframe id=f style='width:500px;height:500px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [ { "click": "frame:#f >> role:button[name=Under]" } ],
+      "fail": "is covered by .*\"id\":\"shield\""
+    },
+    {
+      "name": "xframe: a button far down a tall frame far down the page is scrolled to and clicked",
+      "html": "<div style='height:1400px'>Top of the page</div><iframe id=f style='width:500px;height:300px' src='{site2}pages/xframe.html?tall=1'></iframe><div style='height:1400px'></div>",
+      "steps": [
+        { "click": "frame:#f >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "saved 1" } } }
+      ]
+    },
+    {
+      "name": "xframe: a navigation inside the frame, then the next page's button",
+      "html": "<iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "click": "frame:#f >> role:link[name=\"Next page\"]" },
+        { "click": "frame:#f >> role:button[name=Print]" },
+        { "expect": { "text": { "target": "frame:#f >> role:button", "equals": "Printed" } } }
+      ]
+    },
+    {
+      "name": "xframe: the frame leaves the page and comes back while the step waits",
+      "html": "<button id=again onclick=\"const f = document.getElementById('f'); const src = f.src; f.remove(); setTimeout(() => { const g = document.createElement('iframe'); g.id = 'f'; g.style.cssText = 'width:500px;height:400px'; g.src = src; document.body.appendChild(g); }, 500)\">Again</button><iframe id=f style='width:500px;height:400px' src='{site2}pages/xframe.html'></iframe>",
+      "steps": [
+        { "click": "frame:#f >> role:button[name=Save]" },
+        { "click": "css:#again" },
+        { "click": "frame:#f >> role:button[name=Save]" },
+        { "expect": { "text": { "target": "frame:#f >> role:status", "equals": "saved 1" } } }
+      ]
+    },
+    {
+      "name": "xframe: a frame whose page never comes fails at the timeout, saying so",
+      "html": "<p>Loading</p><script>addEventListener('load', () => setTimeout(() => { const f = document.createElement('iframe'); f.id = 'f'; f.src = '{never}never.html'; document.body.appendChild(f); }, 50))</script>",
+      "steps": [ { "click": "frame:#f >> role:button[name=Save]" } ],
+      "fail": "frame:#f has not loaded its page yet \\(\\S+never.html\\)",
+      "maxMs": 4000
+    }
+  ]
+}

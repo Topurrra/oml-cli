@@ -31,9 +31,12 @@ try {
   $cacheDir = Join-Path $Tmp '.oml/browser-cache'
   $root = Join-Path $PSScriptRoot 'fixtures/e2e'
 
-  $started = Start-OnFreePorts 'browser-cache page server' -Start { param($port) Start-Job -ArgumentList $port, $root -ScriptBlock {
+  # Two ports, each as 127.0.0.1 and localhost: localhost:<port+1> is another site (an iframe of another origin, out of process).
+  $started = Start-OnFreePorts 'browser-cache page server' -Count 2 -Start { param($port) Start-Job -ArgumentList $port, $root -ScriptBlock {
     param($port, $root)
-    $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $l = [Net.HttpListener]::new()
+    foreach ($p in $port, ($port + 1)) { $l.Prefixes.Add("http://127.0.0.1:$p/"); $l.Prefixes.Add("http://localhost:$p/") }
+    $l.Start()
     while ($l.IsListening) {
       $c = $l.GetContext()
       try {
@@ -244,6 +247,38 @@ try {
   $r = Call browser run $fn --no-session
   Require ($r.Code -eq 1 -and $r.Json.steps[2].error -match 'did not happen again' -and $r.Json.steps[2].error -match 'in frame report') "frame anchors: a replay that does not change the frame must fail naming it: $($r.Text)"
   Write-Host 'ok   browser cache: end anchors inside a same-origin iframe (appeared and vanished, with the frame named), replayed and failing when the frame does not change'
+
+  # A target inside an iframe of another site (out of process): browser do records it with its frame path, the end anchors are read
+  # in that frame, the replay finds it by its tiers inside the same frame (also --strict-cache in a fresh browser).
+  $xopen = @{ open = "pages/xframe-host.html?src=http://localhost:$($port + 1)/pages/xframe.html" }
+  $xs = Script 'xframe' @($xopen, @{ act = 'save the payment'; cache = 'xframe-save' }, @{ expect = @{ text = @{ target = 'frame:#pay >> role:status'; equals = 'saved 1' } } })
+  $r = Call browser run $xs
+  Require ($r.Code -eq 3) "xframe: the run must stop at the agent step: $($r.Text)"
+  $d = Call browser do click 'frame:#pay >> role:button[name=Save]'
+  Require ($d.Code -eq 0 -and $d.Json.recorded.actions -eq 1 -and $d.Json.recorded.target.frame -eq 'frame:#pay' -and $d.Json.recorded.target.testId -eq 'save') "xframe: browser do must record the target with its frame: $($d.Text)"
+  $r = Call browser run $xs
+  Require ($r.Code -eq 0 -and $r.Json.steps[2].cache -match '^saved ') "xframe: the recording must replay and save: $($r.Text)"
+  $xj = Get-Content -LiteralPath ($r.Json.steps[2].cache -replace '^saved ', '') -Raw | ConvertFrom-Json
+  Require ($xj.actions[0].target.frame -eq 'frame:#pay' -and ($xj.anchors.appeared | Where-Object { $_.role -eq 'status' -and ($_.name -eq 'saved 1' -or $_.text -eq 'saved 1') -and $_.frame -eq 'pay' })) "xframe: the recording lacks the frame path or the anchor inside the frame: $($xj | ConvertTo-Json -Depth 6)"
+  $r = Call browser run $xs --no-session --strict-cache
+  Require ($r.Code -eq 0 -and $r.Json.steps[1].cache -eq 'replayed') "xframe: the recording must replay under --strict-cache in a fresh browser: $($r.Text)"
+  # The recorder snippet sees nothing inside the frame: it says so, and cache save keeps such a recording from ever replaying.
+  $xb = Script 'xframe-b' @($xopen, @{ act = 'save the payment twice'; cache = 'xframe-twice' }, @{ expect = @{ text = @{ target = 'frame:#pay >> role:status'; equals = 'saved 2' } } })
+  $r = Call browser run $xb
+  Require ($r.Code -eq 3) "xframe snippet: the run must stop at the agent step: $($r.Text)"
+  @{ expression = (Get-Content $snippetFile -Raw); returnByValue = $true } | ConvertTo-Json -Depth 4 | Set-Content $evalFile
+  $r = Call browser raw Runtime.evaluate $evalFile
+  Require ($r.Json.result.result.value -match 'oml recorder: on') "xframe snippet: the snippet did not start: $($r.Text)"
+  @{ expression = 'window.__omlRecording.clear()'; returnByValue = $true } | ConvertTo-Json | Set-Content $evalFile
+  $null = Call browser raw Runtime.evaluate $evalFile
+  $null = Call browser do click 'frame:#pay >> role:button[name=Save]'
+  @{ expression = 'JSON.stringify(window.__omlRecording.take())'; returnByValue = $true } | ConvertTo-Json | Set-Content $evalFile
+  $taken = (Call browser raw Runtime.evaluate $evalFile).Json.result.result.value
+  Require (($taken | ConvertFrom-Json).actions | Where-Object { $_.do -eq 'frame' -and $_.frame -eq '#pay' }) "xframe snippet: the recording does not say the keyboard went into frame #pay: $taken"
+  $taken | Set-Content $recFile
+  $r = Call browser cache save --script $xb --step 2 $recFile
+  Require ($r.Code -eq 0 -and $r.Json.truncated -eq $true -and ($r.Json.notes -join ' ') -match 'inside the iframe #pay' -and ($r.Json.notes -join ' ') -match 'oml browser do') "xframe snippet: cache save must truncate the recording and say why: $($r.Text)"
+  Write-Host 'ok   browser cache: a target inside an iframe of another site is recorded with its frame path, its anchors read there, replayed (also --strict-cache); the snippet says it saw nothing inside the frame'
 
   # Truncation: a typed text over 4096 characters, and over 50 actions, never replay.
   $tl = Script 'long' @($open, @{ act = 'type a very long todo'; cache = 'long' }, @{ expect = @{ text = '1 item' } })

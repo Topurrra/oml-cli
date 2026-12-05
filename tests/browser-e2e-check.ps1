@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-e2e'
 $server = $null
+$never = $null
 $saved = $env:OML_LOG
 try {
   function Require($condition, $message) { if (-not $condition) { throw "browser-e2e: $message" } }
@@ -29,11 +30,16 @@ try {
     Write-Host 'ok   browser e2e: src/Qa/E2e/read-semantics.js is what read-semantics.ts gives'
   }
 
-  # A static server for the fixtures: files under tests/fixtures/e2e, /favicon.ico empty.
-  $started = Start-OnFreePorts 'browser-e2e page server' -Start { param($port) Start-Job -ArgumentList $port, $root -ScriptBlock {
+  # A static server for the fixtures: files under tests/fixtures/e2e, /favicon.ico empty. It answers on two ports, each as 127.0.0.1 and
+  # as localhost, so a page has iframes of another origin of the same site (127.0.0.1:<port+1> in 127.0.0.1:<port>, in the page's
+  # process) and of another site (localhost:<port+1>, a process of its own). The third port accepts connections and never answers
+  # (a frame that never loads). In a case, {origin1} {site1} {origin2} {site2} {never} are those addresses.
+  $started = Start-OnFreePorts 'browser-e2e page server' -Count 3 -Start { param($port) Start-Job -ArgumentList $port, $root -ScriptBlock {
     param($port, $root)
     $types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.json' = 'application/json'; '.txt' = 'text/plain; charset=utf-8' }
-    $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $l = [Net.HttpListener]::new()
+    foreach ($p in $port, ($port + 1)) { $l.Prefixes.Add("http://127.0.0.1:$p/"); $l.Prefixes.Add("http://localhost:$p/") }
+    $l.Start()
     $hits = @{}
     while ($l.IsListening) {
       $c = $l.GetContext()
@@ -68,6 +74,9 @@ try {
   } }
   $port = $started.Port; $server = $started.Handle
   $base = "http://127.0.0.1:$port/"
+  $never = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + 2); $never.Start()
+  $addresses = [ordered]@{ '{origin1}' = $base; '{site1}' = "http://localhost:$port/"; '{origin2}' = "http://127.0.0.1:$($port + 1)/"; '{site2}' = "http://localhost:$($port + 1)/"; '{never}' = "http://127.0.0.1:$($port + 2)/" }
+  $fill = { param([string]$text) foreach ($k in $addresses.Keys) { $text = $text.Replace($k, $addresses[$k]) }; $text }
 
   $probe = Join-Path $Tmp 'probe.json'
   ('{ "baseUrl": "' + $base + '", "steps": [ { "open": "pages/probe.html" } ] }') | Set-Content $probe
@@ -76,7 +85,7 @@ try {
 
   $total = 0; $failures = [System.Collections.Generic.List[string]]::new()
   foreach ($file in $caseFiles) {
-    $def = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+    $def = & $fill (Get-Content -LiteralPath $file.FullName -Raw) | ConvertFrom-Json
     $steps = [System.Collections.Generic.List[object]]::new(); $spans = @()
     foreach ($case in $def.cases) {
       $first = $steps.Count + 1
@@ -249,6 +258,20 @@ try {
     Require ($slow.Json.steps[2].ok -eq $true) "deadline: the page got every move of the drag, or no release: $($slow.Json.steps[2].error)"
     Write-Host 'ok   browser e2e: a deadline that passes between a step''s inputs stops the rest of them (fewer moves reach the page), and the button is still released'
 
+    # oml browser page reads each iframe (another origin of the site, another site with a frame of the page's origin in it, an inline
+    # one), each with the frame locator that reaches it; look refuses an element inside an iframe of another origin, saying why.
+    $hostPage = $base + (& $page ("<h1>Host</h1><iframe id=a src='" + $addresses['{origin2}'] + "pages/xframe.html'></iframe><iframe name=b src='" + $addresses['{site2}'] + "pages/xframe.html?inner=" + $base + "'></iframe><iframe id=c srcdoc='<h2>Inline</h2><button>Go</button>'></iframe>"))
+    $pgText = (& $Oml browser page $hostPage --no-session 2>&1) -join "`n"
+    $pg = try { $pgText | ConvertFrom-Json } catch { $null }
+    $fa = @($pg.frames | Where-Object frame -eq 'frame:#a'); $fb = @($pg.frames | Where-Object frame -eq 'frame:iframe[name="b"]')
+    $fi = @($pg.frames | Where-Object frame -eq 'frame:iframe[name="b"] >> frame:#inner'); $fcc = @($pg.frames | Where-Object frame -eq 'frame:#c')
+    Require ($pg -and $pg.headings -contains 'Host' -and $fa.Count -eq 1 -and $fa[0].otherOrigin -and $fa[0].headings -contains 'Payment' -and ($fa[0].actions | Where-Object text -eq 'Save')) "page: frame #a (another origin of the site) is not read: $pgText"
+    Require ($fb.Count -eq 1 -and $fb[0].otherOrigin -and $fb[0].url -like 'http://localhost:*' -and $fi.Count -eq 1 -and $fi[0].otherOrigin -and $fi[0].url -like "$($base)pages/xframe.html") "page: frame b (another site) or its inner frame is not read: $pgText"
+    Require ($fcc.Count -eq 1 -and -not $fcc[0].otherOrigin -and $fcc[0].headings -contains 'Inline') "page: the inline frame is not read: $pgText"
+    $lk = (& $Oml browser look $hostPage 'frame:#a >> role:button[name=Save]' --no-session 2>&1) -join "`n"
+    Require ($LASTEXITCODE -eq 2 -and $lk -match 'inside an iframe of another origin') "look: an element in an iframe of another origin must be refused with the reason: $lk"
+    Write-Host 'ok   browser e2e: page reads every iframe (other origin, other site, nested, inline) with its frame locator; look refuses one of another origin'
+
     # The UI Automation engine refuses what needs DevTools, with a usage error (exit 2) that says what to do; no page is opened for it.
     foreach ($case in @(
         @{ n = 'act'; s = @{ act = 'add a todo' }; m = 'an agent step needs the DevTools engine' },
@@ -263,7 +286,9 @@ try {
   # The UI Automation engine opens its browser window on a desktop of its own: it works there (open, read, click, screenshot), and no
   # new browser window shows up on the user's desktop while it runs. MainWindowHandle is the window of a process on this desktop.
   $uiaRun = Join-Path $Tmp 'uia.run.json'
-  @{ baseUrl = $base; timeout = 8000; steps = @(@{ open = 'pages/uia.html' }, @{ expect = @{ text = 'Hello hidden desktop' } }, @{ click = 'Go' }, @{ expect = @{ text = 'clicked' } }, @{ screenshot = 'uia' }) } | ConvertTo-Json -Depth 8 | Set-Content $uiaRun
+  # Then an iframe of another site: UI Automation reads the browser's accessibility tree, which holds the frame's content too.
+  @{ baseUrl = $base; timeout = 8000; steps = @(@{ open = 'pages/uia.html' }, @{ expect = @{ text = 'Hello hidden desktop' } }, @{ click = 'Go' }, @{ expect = @{ text = 'clicked' } }, @{ screenshot = 'uia' },
+    @{ open = "pages/xframe-host.html?src=$($addresses['{site2}'])pages/xframe.html" }, @{ expect = @{ text = 'Payment' } }, @{ click = 'Save' }, @{ expect = @{ text = 'saved 1' } }) } | ConvertTo-Json -Depth 8 | Set-Content $uiaRun
   $desktopWindows = { Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id } }
   $known = @(& $desktopWindows)
   $uia = Start-Job -ArgumentList $Oml, $uiaRun, (Join-Path $Tmp 'uia') -ScriptBlock { param($oml, $run, $out) (& $oml browser run $run --engine uia --no-session --out $out 2>&1) -join "`n" }
@@ -275,12 +300,13 @@ try {
   else {
     Require ($uiaReport -and $uiaReport.engine -eq 'uia' -and $uiaReport.ok) "the UI Automation run on the hidden desktop failed: $uiaText"
     Require ($appeared.Count -eq 0) "a browser window appeared on the user's desktop during the UI Automation run (process $($appeared -join ', '))"
-    Require (Test-Path -LiteralPath $uiaReport.steps[-1].screenshot) 'the UI Automation screenshot of the hidden window was not written'
-    Write-Host 'ok   browser e2e: the UI Automation engine opens, reads, clicks and takes a screenshot on a desktop of its own, with no window on this one'
+    Require (Test-Path -LiteralPath $uiaReport.steps[4].screenshot) 'the UI Automation screenshot of the hidden window was not written'
+    Write-Host 'ok   browser e2e: the UI Automation engine opens, reads, clicks and takes a screenshot on a desktop of its own, with no window on this one; it reads and clicks inside an iframe of another site'
   }
   Write-Host "ok   browser e2e: $total cases from $($caseFiles.Count) files (role names and states, label, placeholder, testid, text, strictness, visibility, shadow DOM, frames, nth and filters)"
 } finally {
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
+  if ($never) { $never.Stop() }
   $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

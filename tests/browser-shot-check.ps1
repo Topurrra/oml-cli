@@ -22,9 +22,12 @@ try {
   Require ($LASTEXITCODE -eq 0) "PNG and pixel compare unit tests failed: $($out -join "`n")"
   Write-Host 'ok   browser shot: PNG reader and writer (filters 0 to 4, adaptive, RGB and RGBA, refusals), pixel compare, masks'
 
-  $started = Start-OnFreePorts 'browser-shot page server' -Start { param($port) Start-Job -ArgumentList $port -ScriptBlock {
+  # Two ports, each as 127.0.0.1 and localhost: localhost:<port+1> serves iframes of another site (out of process).
+  $started = Start-OnFreePorts 'browser-shot page server' -Count 2 -Start { param($port) Start-Job -ArgumentList $port -ScriptBlock {
     param($port)
-    $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $l = [Net.HttpListener]::new()
+    foreach ($p in $port, ($port + 1)) { $l.Prefixes.Add("http://127.0.0.1:$p/"); $l.Prefixes.Add("http://localhost:$p/") }
+    $l.Start()
     while ($l.IsListening) {
       $c = $l.GetContext()
       try {
@@ -134,6 +137,18 @@ try {
   $many = & $run 'target' @($open, (& $shot 'many' @{ target = 'css:div' })) @('--timeout', '600')
   Require ($many.Code -eq 1 -and $many.Json.steps[1].error -match 'matches 2 elements') "target: two matches: $($many.Text)"
   Write-Host 'ok   browser shot: target takes one element (strict, waited for), ignores the rest of the page'
+
+  # The same box inside an iframe of another site (with a border, padding and a scroll above it): its picture is the top page's
+  # baseline pixel for pixel, so the box is mapped exactly; a clock inside the frame settles once it is masked there.
+  $site2 = "http://localhost:$($started.Port + 1)/"
+  $framed = { param($inner, $above = 0) @{ open = (& $page ("<style>body{margin:0}</style><div style='height:${above}px'></div><iframe id=f style='border:7px solid #888;padding:5px 3px;width:420px;height:300px' src='" + $site2 + (& $page ('<style>body{margin:0}</style>' + $inner)) + "'></iframe>")) } }
+  $fx = & $run 'target' @((& $framed (& $html)), (& $shot 'box' @{ target = 'frame:#f >> css:#box' }))
+  Require ($fx.Code -eq 0 -and $fx.Json.steps[1].snapshots[0].status -eq 'matched') "xframe target: the box inside the frame does not match the page's own box: $($fx.Text)"
+  $fy = & $run 'target' @((& $framed (& $html) 1200), (& $shot 'box' @{ target = 'frame:#f >> css:#box' }))
+  Require ($fy.Code -eq 0 -and $fy.Json.steps[1].snapshots[0].status -eq 'matched') "xframe target: the box inside a frame below the fold does not match: $($fy.Text)"
+  $fc = & $run 'xclock' @((& $framed (& $html 400 '#336699' $true)), (& $shot 'xclock' @{ mask = @('frame:#f >> css:#clock') }))
+  Require ($fc.Code -eq 0 -and $fc.Json.steps[1].snapshots[0].status -eq 'written') "xframe mask: a clock inside the frame, masked there, must settle: $($fc.Text)"
+  Write-Host 'ok   browser shot: a target and a mask inside an iframe of another site are mapped exactly (border, padding, below the fold)'
 
   # 8. clip, and fullPage on a page taller than the window.
   $c1 = & $run 'clip' @($open, (& $shot 'corner' @{ clip = @{ x = 0; y = 0; width = 100; height = 50 } }))

@@ -33,14 +33,18 @@ try {
     '<input id="Input_Password" type="password" aria-label="Password"><button id="b1-LoginButton" onclick="location.href=''/App/Home/''">Log in</button>' +
     '<script>if (!location.search.includes(''stay'')) setTimeout(() => document.getElementById(''b1-LoginButton'').click(), 1500)</script></body></html>'
   $homePage = '<!doctype html><html><head><meta charset="utf-8"><title>Home</title></head><body><h1>Home</h1><p id="b1-Welcome">Welcome</p></body></html>'
-  $mine = '<!doctype html><html><head><meta charset="utf-8"><title>Mine</title></head><body><h1>The user''s own tab</h1></body></html>'
-  $started = Start-OnFreePorts 'qa-attach page server' -Start { param($port) Start-Job -ArgumentList $port, $login, $homePage, $mine -ScriptBlock {
-    param($port, $login, $homePage, $mine)
-    $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+  # The user's tab and oml's /App/Framed page each hold an iframe of another site (localhost on the second port, out of process).
+  $mine = '<!doctype html><html><head><meta charset="utf-8"><title>Mine</title></head><body><h1>The user''s own tab</h1><iframe src="http://localhost:PORT2/Frame?who=mine"></iframe></body></html>'
+  $framed = '<!doctype html><html><head><meta charset="utf-8"><title>Framed</title></head><body><h1>Framed</h1><iframe id="f" src="http://localhost:PORT2/Frame?who=oml"></iframe></body></html>'
+  $frame = '<!doctype html><html><head><meta charset="utf-8"><title>Frame</title></head><body><button onclick="s.textContent=''tapped''">Tap</button><p role="status" id="s">idle</p></body></html>'
+  $started = Start-OnFreePorts 'qa-attach page server' -Count 2 -Start { param($port) Start-Job -ArgumentList $port, $login, $homePage, $mine, $framed, $frame -ScriptBlock {
+    param($port, $login, $homePage, $mine, $framed, $frame)
+    $l = [Net.HttpListener]::new(); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Prefixes.Add("http://localhost:$($port + 1)/"); $l.Start()
+    $mine, $framed = $mine.Replace('PORT2', [string]($port + 1)), $framed.Replace('PORT2', [string]($port + 1))
     while ($l.IsListening) {
       $c = $l.GetContext()
       $path = $c.Request.Url.AbsolutePath
-      $page = if ($path -like '/App/Login*') { $login } elseif ($path -like '/Mine*') { $mine } else { $homePage }
+      $page = if ($path -like '/App/Login*') { $login } elseif ($path -like '/Mine*') { $mine } elseif ($path -like '/App/Framed*') { $framed } elseif ($path -like '/Frame*') { $frame } else { $homePage }
       $bytes = [Text.Encoding]::UTF8.GetBytes($page)
       $c.Response.ContentType = 'text/html; charset=utf-8'; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close()
     }
@@ -119,6 +123,15 @@ try {
   $r = Call browser run $stuck
   Require ($r.Exit -eq 1 -and $r.Json.steps[1].hint -like '*asks to log in*') "login hint: $(Show $r)"
   Write-Host 'ok   browser run: a raw step; a step that fails on a login page says how to get past it'
+
+  # 6b. An iframe of another site in oml's tab is found and clicked; oml attaches to that frame only, never to the one in the user's tab.
+  $framedFlow = File 'framed.json' "{ `"baseUrl`": `"http://127.0.0.1:$web/App/`", `"timeout`": 4000, `"steps`": [ { `"open`": `"Framed/`" }, { `"click`": `"frame:#f >> role:button[name=Tap]`" }, { `"expect`": { `"text`": { `"target`": `"frame:#f >> role:status`", `"equals`": `"tapped`" } } }, { `"raw`": `"Target.getTargets`" } ] }"
+  $r = Call browser run $framedFlow
+  Require ($r.Exit -eq 0 -and $r.Json.passed -eq 4) "framed run while attached: $(Show $r)"
+  $iframes = @($r.Json.steps[3].raw.targetInfos | Where-Object type -eq 'iframe')
+  Require (@($iframes | Where-Object { $_.url -like '*who=oml*' -and $_.attached }).Count -eq 1) "the iframe in oml's tab is not attached: $($iframes | ConvertTo-Json -Compress)"
+  Require (@($iframes | Where-Object { $_.url -like '*who=mine*' -and -not $_.attached }).Count -eq 1) "the iframe in the user's tab was attached to (or is missing): $($iframes | ConvertTo-Json -Compress)"
+  Write-Host 'ok   browser run --attach: an iframe of another site in oml''s tab is clicked; the one in the user''s tab is never attached to'
 
   # 7. stop detaches: oml's tab is closed, the user's tab and browser stay.
   $r = Call browser stop
