@@ -45,8 +45,9 @@ $browser = @($env:OML_BROWSER, "${env:ProgramFiles(x86)}\Microsoft\Edge\Applicat
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
 $env:OML_LOG = '0'
-# A short download life, so the expiry of a /download id is checked without waiting 10 minutes.
-$downloadSeconds = 15; $env:OML_DASHBOARD_DOWNLOAD_SECONDS = $downloadSeconds
+# A short download life, so the expiry of a /download id is checked without waiting 10 minutes. 45 s, not 15: under a
+# full suite the architecture action's own download (fetched right after the action) expired before it was read.
+$downloadSeconds = 45; $env:OML_DASHBOARD_DOWNLOAD_SECONDS = $downloadSeconds
 $out = Join-Path $Tmp "dash-$id.out"
 # Service Studio's session token (see src/Core/Studio.cs): creating it shows an "Allow AI agent to connect?" dialog in
 # Service Studio. The dashboard must never do that on its own, so this check never calls `studio` or `pull`, and the
