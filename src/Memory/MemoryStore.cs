@@ -38,19 +38,6 @@ sealed class OmlRedactionProvider : IRedactionProvider
     public IReadOnlyList<RedactionFinding> Scan(string text) => MemorySecrets.Find(text) is { } kind ? [new RedactionFinding(kind, 0, text.Length)] : [];
 }
 
-// oml's contradiction classifier (MemoryContradiction: negations, its antonym pairs, the two-shared-word rule) as the engine's.
-sealed class OmlContradictionDetector : IContradictionDetector
-{
-    public static readonly OmlContradictionDetector Instance = new();
-    public ContradictionRelation Classify(string newerText, string olderText) => MemoryContradiction.Classify(newerText, olderText) switch
-    {
-        MemoryContradiction.Relation.Contradiction => ContradictionRelation.Contradiction,
-        MemoryContradiction.Relation.Entailment => ContradictionRelation.Entailment,
-        _ => ContradictionRelation.Neutral,
-    };
-    public bool WindowsOverlap(DateTime? aFrom, DateTime? aUntil, DateTime? bFrom, DateTime? bUntil) => MemoryContradiction.WindowsOverlap(aFrom, aUntil, bFrom, bUntil);
-}
-
 // <project folder>\.oml\memory\memory.wal: one append-only file per project (the user's OmlMemory: OMLMEMW1 frames, a SHA-256
 // chain), the engine's search index in .oml\memory\search (persistent OML2 segments, kept in step with the file), and
 // .wal.lock (the writers' lock). A 2.2.2 store (memory.log, 850 bytes a record) is imported once, on the first open, and the
@@ -162,12 +149,11 @@ sealed class MemStore : IDisposable
         }
     }
 
-    // The engine's options: oml's secret rules and contradiction classifier, the OutSystems domain pack for ranking (the
+    // The engine's options: oml's secret rules (the engine's own contradiction detector), the OutSystems domain pack for ranking (the
     // same synonyms and concept links as `oml doc --search`). No embedder: no model, no network.
     internal static MemoryOptions Options => OutSystemsMemoryOptions.Create() with
     {
         Redactor = OmlRedactionProvider.Instance,
-        ContradictionDetector = OmlContradictionDetector.Instance,
         SearchOptions = OutSystemsMemoryOptions.Create().SearchOptions with { ParseOperators = false },
     };
 

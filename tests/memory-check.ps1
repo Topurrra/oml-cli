@@ -346,6 +346,17 @@ $p5b = NewProject 'clash-time'
 $null = Add $p5b 'Invoices are sent on Fridays', '--module', 'Billing', '--valid-from', '2020-01-01', '--valid-until', '2021-01-01'
 $t2 = Add $p5b 'Invoices are not sent on Fridays', '--module', 'Billing', '--valid-from', '2022-01-01'
 Require (-not $t2.contradicts) "records of two different eras are history, not a clash: $($t2 | ConvertTo-Json -Compress)"
+# the engine's detector (OmlMemory LexicalContradictionDetector): script-aware, and a claim against a claim only
+$pg = NewProject 'clash-georgian'
+$ka = [string]::new([char[]](0x10DD,0x10E0,0x10D3,0x10D4,0x10E0,0x10D4,0x10D1,0x10D8)) + ' ' + [string]::new([char[]](0x10DB,0x10DD,0x10D3,0x10E3,0x10DA,0x10D8))
+$g1 = Add $pg "$ka public", '--module', 'Orders'
+$g2 = Add $pg "$ka not public", '--module', 'Orders'
+Require ($g2.contradicts.id -contains $g1.id) "Georgian claims with a negation clash: $($g2 | ConvertTo-Json -Compress)"
+$pl = NewProject 'clash-long'
+$fill = (1..60 | ForEach-Object { "w$_" }) -join ' '
+$null = Add $pl "The Orders_CS module is private $fill", '--module', 'Orders'
+$l2 = Add $pl "The Orders_CS module is not private $fill extra", '--module', 'Orders'
+Require (-not $l2.contradicts) "two long records (more than 48 distinct words) never override each other: $($l2 | ConvertTo-Json -Compress)"
 $pq = NewProject 'scope'
 $q1 = Add $pq 'The report timer runs at 03:00', '--module', 'Reports'
 $q0 = Add $pq 'The report timer runs at 02:30', '--module', 'Reports', '--supersedes', "$($q1.id)"

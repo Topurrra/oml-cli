@@ -228,7 +228,7 @@ GitHub Pages serves `docs/` from `main`. Configure Settings → Pages → Deploy
 |---|---|
 | `src/` | C# launcher, project files, and shared version settings. |
 | `src/Dashboard/` | `oml dashboard`: the local web server, its API and the embedded page (`web/`). |
-| `src/Memory/` | `oml memory` (launcher only): `MemoryFormat.cs` (the 850-byte record and the hash chain), `MemoryStore.cs` (log, lock, repair, the `memory.idx` cache), `MemorySecrets.cs`, `MemoryContradiction.cs` (ports of voli's firewall and classifier), `MemoryCommand.cs`, `MemoryBench.cs`. |
+| `src/Memory/` | `oml memory` (launcher only): `MemoryFormat.cs` (the 850-byte record and the hash chain), `MemoryStore.cs` (log, lock, repair, the `memory.idx` cache), `MemorySecrets.cs` (contradictions: the engine's LexicalContradictionDetector), `MemoryCommand.cs`, `MemoryBench.cs`. |
 | `src/Core/` | Typed model host, spec builders, inspection, validation, architecture, self-test, and CLI commands. |
 | `tests/` | JSON fixtures, and PowerShell regression checks. |
 | `skill/` | The agent skill: `SKILL.md` (on demand), `AGENTS.md` (always-on instructions for any agent; keep its rules and its "Writing to the user" block the same as `rules.md` and `SKILL.md`, `doc-check` compares them), `rules.md`, `recipes/`, and `reference/`. |

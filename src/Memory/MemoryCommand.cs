@@ -374,8 +374,8 @@ static partial class MemoryCommand
         var kept = new List<(MemRecord Record, double Score, List<int> Overrides)>();
         foreach (var h in ranked.OrderByDescending(x => x.Record.Seq))
         {
-            var newer = kept.FirstOrDefault(k => SameScope(k.Record, h.Record) && MemoryContradiction.WindowsOverlap(k.Record.From, k.Record.Until, h.Record.From, h.Record.Until)
-                && MemoryContradiction.Classify(k.Record.Text, h.Record.Text) == MemoryContradiction.Relation.Contradiction);
+            var newer = kept.FirstOrDefault(k => SameScope(k.Record, h.Record) && OmlMemory.Contradiction.LexicalContradictionDetector.Instance.WindowsOverlap(k.Record.From, k.Record.Until, h.Record.From, h.Record.Until)
+                && OmlMemory.Contradiction.LexicalContradictionDetector.Instance.Classify(k.Record.Text, h.Record.Text) == OmlMemory.Contradiction.ContradictionRelation.Contradiction);
             if (newer.Record is not null) { newer.Overrides.Add(h.Record.Seq); continue; }
             kept.Add((h.Record, h.Score, folded is not null && folded.TryGetValue(h.Record.Seq, out var already) ? [.. already] : []));
         }

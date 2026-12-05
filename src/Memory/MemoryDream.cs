@@ -301,8 +301,8 @@ static partial class MemoryCommand
                 if (found.ContainsKey((older.Seq, newer.Seq))) continue;
                 string? relation = null;
                 if (string.Equals(older.Module, newer.Module, StringComparison.OrdinalIgnoreCase) && Norm(older.Text) == Norm(newer.Text)) relation = "duplicate (the same text)";
-                else if (older.Kind != "answer" && newer.Kind != "answer" && MemoryContradiction.WindowsOverlap(older.From, older.Until, newer.From, newer.Until)
-                    && MemoryContradiction.Classify(newer.Text, older.Text) == MemoryContradiction.Relation.Contradiction)
+                else if (older.Kind != "answer" && newer.Kind != "answer" && OmlMemory.Contradiction.LexicalContradictionDetector.Instance.WindowsOverlap(older.From, older.Until, newer.From, newer.Until)
+                    && OmlMemory.Contradiction.LexicalContradictionDetector.Instance.Classify(newer.Text, older.Text) == OmlMemory.Contradiction.ContradictionRelation.Contradiction)
                     relation = "may contradict (a negation or an opposite word)";
                 else
                 {
