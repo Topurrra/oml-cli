@@ -224,10 +224,10 @@ h1 {
 .marquee-track li:hover .logo { color: var(--c, var(--text)); }
 :root[data-theme="dark"] .marquee-track li:hover .logo { color: color-mix(in srgb, var(--c, #ededed) 72%, #fff); }
 
-/* Code blocks: a dark PowerShell window in both themes */
+/* Code blocks: a PowerShell window, dark in the dark theme and light in the light theme */
 
 .code {
-  --code-bg: #0a0a0a; --line: #262626; --line-strong: #3a3a3a; --muted: #9a9a9a; --text: #ececec; --card: #161616;
+  --code-bg: #0a0a0a; --code-head: #121212; --line: #262626; --line-strong: #3a3a3a; --muted: #9a9a9a; --text: #ececec; --card: #161616;
   --win: #7ee787;
   --t-cmd: #ff7b72; --t-sub: #79c0ff; --t-flag: #e3b341; --t-path: #7ee787; --t-ph: #d2a8ff;
   --t-str: #ffa657; --t-var: #ffa657; --t-num: #f2cc60; --t-com: #8b949e; --t-key: #79c0ff;
@@ -239,11 +239,20 @@ h1 {
   box-shadow: var(--shadow-float);
 }
 :root[data-theme="dark"] .code { border-color: #2a2a2a; }
+:root:not([data-theme="dark"]) .code {
+  --code-bg: #f7f7f7; --code-head: #efefef; --line: #e2e2e2; --line-strong: #cfcfcf; --muted: #6b6b6b; --text: #1f1f1f; --card: #ffffff;
+  --win: #1a7f37;
+  --t-cmd: #cf222e; --t-sub: #0550ae; --t-flag: #9a6700; --t-path: #116329; --t-ph: #8250df;
+  --t-str: #953800; --t-var: #953800; --t-num: #9a6700; --t-com: #6e7781; --t-key: #0550ae;
+  --t-kw: #cf222e; --t-fn: #8250df; --t-punc: #6e7781; --t-arg: #1f2328; --t-bin: #1f2328;
+  --add: #1a7f37; --add-bg: #e6f4ea; --del: #b42420; --del-bg: #fbeceb;
+  box-shadow: none;
+}
 .code + .code { margin-top: 8px; }
 .code-head {
   display: flex; align-items: center; gap: 8px;
   min-height: 36px; padding: 0 0 0 12px; border-bottom: 1px solid var(--line);
-  background: #121212;
+  background: var(--code-head);
   font: 400 12px var(--sans); color: var(--muted);
 }
 /* Windows window controls on the right: minimize, maximize, close (drawn, muted, not clickable) */
