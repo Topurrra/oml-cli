@@ -27,7 +27,7 @@ const groupOf = key => {
   const head = key.split('.')[0];
   if (['ui', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
   if (['app', 'author', 'outsystems', 'browser'].includes(head)) return 'project';
-  if (['code', 'memory', 'docs', 'map', 'search'].includes(head)) return 'habits';
+  if (['code', 'memory', 'context', 'docs', 'map', 'search'].includes(head)) return 'habits';
   return 'more';
 };
 // The parts of the "Apply, migrate and output" group, each folded on its own: one per agent app (its model choices),

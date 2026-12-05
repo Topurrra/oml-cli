@@ -546,6 +546,10 @@ Unit 'hooks-check' {
   try { & (Join-Path $tests 'hooks-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL hooks checks: $_" }
 }
+Unit 'context-check' {
+  try { & (Join-Path $tests 'context-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL context checks: $_" }
+}
 Unit 'agents-check' {
   try { & (Join-Path $tests 'agents-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL agents checks: $_" }

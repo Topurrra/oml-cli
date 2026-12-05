@@ -15,6 +15,7 @@ $skip = [ordered]@{
   'show-change'    = 'starts a web server'
   'upskill'        = 'reads the agent session history of this machine (every harness) and writes .upskill/ with --write; tests/upskill-check.ps1 covers it on a made-up home folder'
   'afk'            = 'plan writes .afk in the project folder and runs oml on the modules it finds; tests/afk-check.ps1 covers its refusals'
+  'context'        = 'takes a module name and reads the stored map and the project memory, not a path; tests/context-check.ps1 covers its inputs'
   'explorer-menu'  = 'writes Explorer registry entries'
   'lifetime'       = 'reaches the LifeTime server'
   'server'         = 'reaches the platform server; tests/server-check.ps1 covers its bad inputs against a local mock'

@@ -173,6 +173,17 @@
     "reminder": true
   },
 
+  "context": {
+    // On: the session-start hook adds one project line after the profile (modules, what they reference, the 3 newest traps) within context.budget. Off (the default): nothing is added, and oml context --session is refused.
+    "session": false,
+    // On: the first oml command in a session that names a module file carries a context field with that module's facts (oml context), once per module per session. Off (the default): no command's output is changed.
+    "firstTouch": false,
+    // On: a failed oml command carries a context field with the memory traps that match it. Off (the default): no command's output is changed.
+    "onError": false,
+    // Tokens (4 characters each) of the context oml adds on its own and the default size of oml context; what does not fit is named in a LEFT OUT line. A whole number from 50 to 8000.
+    "budget": 300
+  },
+
   "docs": {
     // Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected.
     "library": true
