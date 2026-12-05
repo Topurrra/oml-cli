@@ -129,8 +129,8 @@ try {
   $r = Call browser run $framedFlow
   Require ($r.Exit -eq 0 -and $r.Json.passed -eq 4) "framed run while attached: $(Show $r)"
   $iframes = @($r.Json.steps[3].raw.targetInfos | Where-Object type -eq 'iframe')
-  Require (@($iframes | Where-Object { $_.url -like '*who=oml*' -and $_.attached }).Count -eq 1) "the iframe in oml's tab is not attached: $($iframes | ConvertTo-Json -Compress)"
-  Require (@($iframes | Where-Object { $_.url -like '*who=mine*' -and -not $_.attached }).Count -eq 1) "the iframe in the user's tab was attached to (or is missing): $($iframes | ConvertTo-Json -Compress)"
+  Require (@($iframes | Where-Object { $_.url -like '*who=oml*' -and $_.attached }).Count -eq 1) "the iframe in oml's tab is not attached: $($iframes | ConvertTo-Json -Compress -Depth 6)"
+  Require (@($iframes | Where-Object { $_.url -like '*who=mine*' -and -not $_.attached }).Count -eq 1) "the iframe in the user's tab was attached to (or is missing): $($iframes | ConvertTo-Json -Compress -Depth 6)"
   Write-Host 'ok   browser run --attach: an iframe of another site in oml''s tab is clicked; the one in the user''s tab is never attached to'
 
   # 7. stop detaches: oml's tab is closed, the user's tab and browser stay.
