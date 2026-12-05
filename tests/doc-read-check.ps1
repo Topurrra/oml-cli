@@ -113,8 +113,9 @@ $hit = @($r.Json.hits | Where-Object { $_.open -like 'oml doc read "*handmade-ri
 Require ($r.Exit -eq 0 -and $hit.Count -ge 1 -and $r.Json.hits[0].open -eq $hit[0].open) "search: $($r.Text)"
 Require (@($r.Json.notes | Where-Object { $_ -like '*handmade-scanned.pdf: needsOcr' }).Count -eq 1) "pdf note: $($r.Text)"
 $sha = (Get-FileHash -Algorithm SHA256 (Join-Path $docs 'handmade-rich.docx')).Hash.ToLowerInvariant()
-$cache = Join-Path $env:OML_DOC_CACHE "3.0.0-$sha.md"
-Require ((Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file $cache"
+# The name is <parser version>-<parser build (8 hex)>-<sha256>.md: the build part changes when the parser's code does.
+$cache = @(Get-ChildItem $env:OML_DOC_CACHE -Filter "3.0.0-*-$sha.md" | Where-Object { $_.Name -match "^3\.0\.0-[0-9a-f]{8}-$sha\.md$" } | ForEach-Object FullName)[0]
+Require ($cache -and (Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file 3.0.0-<build>-$sha.md in $env:OML_DOC_CACHE"
 Require (@(Get-ChildItem $env:OML_DOC_CACHE).Count -eq 1) "cache holds more than the docx: $(@(Get-ChildItem $env:OML_DOC_CACHE).Name -join ', ')"
 Add-Content $cache "`nzorblaxian marker line"
 $r = Call 'doc', '--search', 'zorblaxian', '--in', $folder

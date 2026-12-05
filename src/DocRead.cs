@@ -167,9 +167,12 @@ static class DocRead
         catch (UnauthorizedAccessException e) { throw ConvertException.Io(e.Message); }
     }
 
-    // The cache of `oml doc --search --in`: %LOCALAPPDATA%\oml-cli\doc-cache\<parser version>-<sha256 of the bytes>.md
+    // The cache of `oml doc --search --in`: %LOCALAPPDATA%\oml-cli\doc-cache\<parser version>-<parser build>-<sha256 of the bytes>.md
     // (OML_DOC_CACHE overrides the folder, for tests). Content-addressed, so a changed file is converted again and a
-    // moved one is not; the parser version in the name means a new parser never reads an older parser's Markdown.
+    // moved one is not. The parser build (the OmlDoc assembly's module id, which a deterministic build changes only when
+    // the parser's code changes) is in the name too, because the parser's output can change without its version
+    // (OmlDoc 05f2aba changed PDF output and still says 3.0.0): a changed parser never reads an older parser's Markdown.
+    static readonly string ParserBuild = typeof(Converter).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
     internal static string CacheFolder => Environment.GetEnvironmentVariable("OML_DOC_CACHE") is { Length: > 0 } folder
         ? Path.GetFullPath(folder)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "doc-cache");
@@ -179,7 +182,7 @@ static class DocRead
     internal static string Cached(string file)
     {
         var bytes = ReadBytes(file);
-        var cache = Path.Combine(CacheFolder, Converter.ParserVersion + "-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
+        var cache = Path.Combine(CacheFolder, Converter.ParserVersion + "-" + ParserBuild + "-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
         try { if (File.Exists(cache)) return File.ReadAllText(cache, Encoding.UTF8); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var format = FormatInfo.FromBytes(bytes) ?? FormatInfo.FromPath(file)
