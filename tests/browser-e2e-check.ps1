@@ -79,7 +79,8 @@ try {
       $spans += , @($first, $steps.Count, $case)
     }
     $script = Join-Path $Tmp ($file.BaseName + '.run.json')
-    @{ baseUrl = $base; timeout = 1500; steps = $steps } | ConvertTo-Json -Depth 30 | Set-Content $script
+    # {fixtures} in a step is the folder tests/fixtures/e2e (files to upload are there), in forward slashes.
+    (@{ baseUrl = $base; timeout = 1500; steps = $steps } | ConvertTo-Json -Depth 30).Replace('{fixtures}', ($root -replace '\\', '/')) | Set-Content $script
     $text = (& $Oml browser run $script --continue --no-session --out (Join-Path $Tmp $file.BaseName) 2>&1) -join "`n"
     $report = try { $text | ConvertFrom-Json } catch { $null }
     Require ($report -and $report.steps) "$($file.Name): oml browser run gave no report: $text"
@@ -92,9 +93,12 @@ try {
       $total++
       $name = "$($file.BaseName): $($case.name)"
       if ($case.fail) {
+        # "failAt": the 1-based step of the case that must fail (default: the last); "maxMs": how long that step may take.
         $bad = @($mine | Where-Object { -not $_.ok })
-        if ($mine.Count -eq 0 -or $mine[-1].ok -or $bad.Count -ne 1) { $failures.Add("$name did not fail at its last step (it must): $(($mine | ConvertTo-Json -Depth 6 -Compress))"); continue }
-        if ($mine[-1].error -notmatch $case.fail) { $failures.Add("$name failed with another message than /$($case.fail)/: $($mine[-1].error)") }
+        $at = if ($case.failAt) { [int]$case.failAt - 1 } else { $mine.Count - 1 }
+        if ($mine.Count -eq 0 -or $mine[$at].ok -or $bad.Count -ne 1) { $failures.Add("$name did not fail at step $($at + 1) alone (it must): $(($mine | ConvertTo-Json -Depth 6 -Compress))"); continue }
+        if ($mine[$at].error -notmatch $case.fail) { $failures.Add("$name failed with another message than /$($case.fail)/: $($mine[$at].error)") }
+        elseif ($case.maxMs -and $mine[$at].ms -gt [int]$case.maxMs) { $failures.Add("$name took $($mine[$at].ms) ms to fail, more than $($case.maxMs)") }
       } else {
         $bad = @($mine | Where-Object { -not $_.ok })
         if ($bad.Count) { $failures.Add("$name failed: $($bad[0].do): $($bad[0].error)") }
@@ -103,6 +107,24 @@ try {
     Write-Host ("ok   browser e2e {0}: {1} cases run" -f $file.BaseName, $def.cases.Count)
   }
   Require ($failures.Count -eq 0) ("$($failures.Count) of $total cases failed:`n  " + ($failures -join "`n  "))
+  # The UI Automation engine opens its browser window on a desktop of its own: it works there (open, read, click, screenshot), and no
+  # new browser window shows up on the user's desktop while it runs. MainWindowHandle is the window of a process on this desktop.
+  $uiaRun = Join-Path $Tmp 'uia.run.json'
+  @{ baseUrl = $base; timeout = 8000; steps = @(@{ open = 'pages/uia.html' }, @{ expect = @{ text = 'Hello hidden desktop' } }, @{ click = 'Go' }, @{ expect = @{ text = 'clicked' } }, @{ screenshot = 'uia' }) } | ConvertTo-Json -Depth 8 | Set-Content $uiaRun
+  $desktopWindows = { Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id } }
+  $known = @(& $desktopWindows)
+  $uia = Start-Job -ArgumentList $Oml, $uiaRun, (Join-Path $Tmp 'uia') -ScriptBlock { param($oml, $run, $out) (& $oml browser run $run --engine uia --no-session --out $out 2>&1) -join "`n" }
+  $appeared = [System.Collections.Generic.HashSet[int]]::new()
+  while ($uia.State -eq 'Running') { foreach ($id in @(& $desktopWindows)) { if ($known -notcontains $id) { [void]$appeared.Add($id) } }; Start-Sleep -Milliseconds 100 }
+  $uiaText = Receive-Job $uia -Wait; Remove-Job $uia -Force
+  $uiaReport = try { $uiaText | ConvertFrom-Json } catch { $null }
+  if ($uiaReport -and $uiaReport.error -match 'desktop of its own') { Write-Host "skip browser e2e uia: $($uiaReport.error)" }
+  else {
+    Require ($uiaReport -and $uiaReport.engine -eq 'uia' -and $uiaReport.ok) "the UI Automation run on the hidden desktop failed: $uiaText"
+    Require ($appeared.Count -eq 0) "a browser window appeared on the user's desktop during the UI Automation run (process $($appeared -join ', '))"
+    Require (Test-Path -LiteralPath $uiaReport.steps[-1].screenshot) 'the UI Automation screenshot of the hidden window was not written'
+    Write-Host 'ok   browser e2e: the UI Automation engine opens, reads, clicks and takes a screenshot on a desktop of its own, with no window on this one'
+  }
   Write-Host "ok   browser e2e: $total cases from $($caseFiles.Count) files (role names and states, label, placeholder, testid, text, strictness, visibility, shadow DOM, frames, nth and filters)"
 } finally {
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }

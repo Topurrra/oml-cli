@@ -212,19 +212,54 @@ static class Win32
     [StructLayout(LayoutKind.Sequential)]
     struct BitmapInfo { public int Size, Width, Height; public short Planes, BitCount; public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant; }
 
-    // The visible, titled Chromium top-level windows of a process.
-    public static List<IntPtr> BrowserWindows(int pid)
+    // The visible, titled Chromium top-level windows of a process, on the desktop of the calling thread, or on the given desktop.
+    public static List<IntPtr> BrowserWindows(int pid, IntPtr desktop = default)
     {
         var found = new List<IntPtr>();
         var name = new char[64];
-        EnumWindows((hwnd, _) =>
+        EnumWindowsProc each = (hwnd, _) =>
         {
             if (GetWindowThreadProcessId(hwnd, out var owner) != 0 && owner == pid && IsWindowVisible(hwnd) && GetWindowTextLength(hwnd) > 0
                 && new string(name, 0, GetClassName(hwnd, name, name.Length)) == "Chrome_WidgetWin_1")
                 found.Add(hwnd);
             return true;
-        }, IntPtr.Zero);
+        };
+        if (desktop != IntPtr.Zero) EnumDesktopWindows(desktop, each, IntPtr.Zero);
+        else EnumWindows(each, IntPtr.Zero);
         return found;
+    }
+
+    // ---- a desktop of the browser's own ----
+    // A window on a desktop that is not the one the user works on is never shown to them and takes none of their focus. UI
+    // Automation reaches it from a thread on the user's desktop (measured, see UiaEngine), so the engine's calls stay as they are.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desktop, EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcess(string? application, string commandLine, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, int flags, IntPtr environment, string? directory, ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo { public int Size; public string? Reserved, Desktop, Title; public int X, Y, XSize, YSize, XChars, YChars, Fill, Flags; public short ShowWindow, Reserved2; public IntPtr Reserved3, StdIn, StdOut, StdErr; }
+    [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+
+    // A new desktop of this window station, named so that it is plainly oml's; zero when Windows refuses (no interactive session).
+    public static IntPtr CreateHiddenDesktop(out string name)
+    {
+        name = "oml-qa-" + Guid.NewGuid().ToString("N")[..12];
+        return CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000 /* GENERIC_ALL */, IntPtr.Zero);
+    }
+    public static void DestroyDesktop(IntPtr desktop) { if (desktop != IntPtr.Zero) CloseDesktop(desktop); }
+
+    // Starts a program with its first window on the named desktop; its children start there too. Returns the process id, or 0.
+    public static int StartOnDesktop(string exe, IEnumerable<string> args, string desktop)
+    {
+        var line = "\"" + exe + "\" " + string.Join(' ', args.Select(a => "\"" + a.Replace("\"", "\\\"") + "\""));
+        var startup = new StartupInfo { Desktop = "WinSta0\\" + desktop };
+        startup.Size = Marshal.SizeOf(startup);
+        if (!CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out var info)) return 0;
+        CloseHandle(info.Thread);
+        CloseHandle(info.Process);
+        return info.ProcessId;
     }
 
     public static byte[]? CapturePng(IntPtr hwnd)

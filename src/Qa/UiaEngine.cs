@@ -5,8 +5,10 @@ namespace OmlCli.Qa;
 
 // The fallback engine: a normal Edge or Chrome window (own throwaway profile, accessibility forced on) read and
 // driven through Windows UI Automation, for machines where a RemoteDebuggingAllowed=0 policy blocks DevTools.
-// The window sits left of every monitor unless --headed, so it never covers the user's work; Windows still gives it
-// the keyboard focus when it opens, so the engine hands the foreground back to the window that had it.
+// Unless --headed the window opens on a desktop of its own (CreateDesktop; the browser is started with that desktop in its
+// STARTUPINFO), which the user never sees and which takes none of their focus. UI Automation reaches a window there from the
+// threads of this process, which stay on the user's desktop (tried with Edge: FromHandle, the tree and its patterns work).
+// --headed opens a visible window at 40,40, and hands the keyboard focus it takes back to the window that had it.
 // Clicks are UIA patterns (Invoke, Toggle, SelectionItem, ExpandCollapse, then the default action), typing is the
 // Value pattern: no mouse, no keyboard. What it cannot do: network checks, JavaScript errors, key presses, css: targets.
 sealed class UiaEngine : IQaEngine
@@ -27,6 +29,8 @@ sealed class UiaEngine : IQaEngine
     readonly IUIAutomationCondition documents;
     Process? browser;
     IntPtr window;
+    IntPtr desktop;        // the browser's own desktop when it is not headed (see Navigate)
+    string? desktopName;
     UiaPage.Node? last;
 
     public string Mode => "uia";
@@ -49,32 +53,49 @@ sealed class UiaEngine : IQaEngine
     // Every open is a new window of the same browser (the old one is closed): UI Automation has no "go to URL".
     public async Task Navigate(string url)
     {
-        var foreground = Win32.GetForegroundWindow();
-        var before = browser is null ? [] : Win32.BrowserWindows(browser.Id);
-        var (x, y) = headed ? (40, 40) : (Win32.GetSystemMetrics(Win32.SmXVirtualScreen) - width - 400, Win32.GetSystemMetrics(Win32.SmYVirtualScreen));
-        // Redirected: the browser's own console lines (policy notices, GPU warnings) must not mix into oml's output.
-        var info = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (var a in new[] { "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
+        var foreground = headed ? Win32.GetForegroundWindow() : IntPtr.Zero;
+        var before = browser is null ? [] : Win32.BrowserWindows(browser.Id, desktop);
+        List<string> args = ["--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
             "--force-renderer-accessibility", "--disable-features=CalculateNativeWinOcclusion,Translate", "--disable-backgrounding-occluded-windows",
-            "--disable-renderer-backgrounding", $"--window-position={x},{y}", $"--window-size={width},{height}", "--new-window", url })
-            info.ArgumentList.Add(a);
-        var started = Process.Start(info) ?? throw new QaUsage("Could not start " + exe);
-        started.OutputDataReceived += (_, _) => { };
-        started.ErrorDataReceived += (_, _) => { };
-        started.BeginOutputReadLine();
-        started.BeginErrorReadLine();
+            "--disable-renderer-backgrounding"];
+        Process started;
+        if (headed)
+        {
+            // Redirected: the browser's own console lines (policy notices, GPU warnings) must not mix into oml's output.
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            foreach (var a in args.Concat(["--window-position=40,40", $"--window-size={width},{height}", "--new-window", url])) info.ArgumentList.Add(a);
+            started = Process.Start(info) ?? throw new QaUsage("Could not start " + exe);
+            started.OutputDataReceived += (_, _) => { };
+            started.ErrorDataReceived += (_, _) => { };
+            started.BeginOutputReadLine();
+            started.BeginErrorReadLine();
+        }
+        else
+        {
+            // Not headed: the window opens on a desktop of its own, which the user never sees and which takes none of their
+            // focus. No window is ever placed on the screen; where Windows gives no such desktop, the run says so and stops.
+            if (desktop == IntPtr.Zero)
+            {
+                desktop = Win32.CreateHiddenDesktop(out desktopName);
+                if (desktop == IntPtr.Zero) throw new QaUsage("UI Automation needs a desktop of its own to keep the browser window off your screen, and Windows gave none (this session has no interactive desktop). Run with --headed to use a visible window, or --engine cdp.");
+            }
+            var pid = Win32.StartOnDesktop(exe, args.Concat([$"--window-size={width},{height}", "--new-window", url]), desktopName!);
+            if (pid == 0) throw new QaUsage("Could not start " + exe + " on the hidden desktop.");
+            started = Process.GetProcessById(pid);
+        }
         if (browser is null) browser = started; else started.Dispose(); // a later start hands the URL to the running browser and exits
         var clock = Stopwatch.StartNew();
         while (true)
         {
             if (browser.HasExited) throw new QaUsage($"The browser exited (code {browser.ExitCode}).");
-            var fresh = Win32.BrowserWindows(browser.Id).Except(before).FirstOrDefault();
+            var fresh = Win32.BrowserWindows(browser.Id, desktop).Except(before).FirstOrDefault();
             if (fresh != IntPtr.Zero) { window = fresh; break; }
             if (clock.ElapsedMilliseconds > 20_000) throw new QaFailure($"The browser opened no window for {url} in 20 seconds.");
             await Task.Delay(50);
         }
         foreach (var old in before) Win32.PostMessage(old, Win32.WmClose, IntPtr.Zero, IntPtr.Zero);
-        if (!headed && foreground != IntPtr.Zero && Win32.IsWindow(foreground)) Win32.SetForegroundWindow(foreground);
+        // A headed window takes the keyboard focus when it opens: hand it back to the window that had it.
+        if (headed && foreground != IntPtr.Zero && Win32.IsWindow(foreground)) Win32.SetForegroundWindow(foreground);
         (last, cached) = (null, null);
         Listen();
     }
@@ -259,6 +280,13 @@ sealed class UiaEngine : IQaEngine
     public Task Press(string key) =>
         throw new QaFailure($"press {key}: key presses need the DevTools engine (UI Automation has no keyboard without taking the focus). Click the button instead.");
 
+    public int OperationLimitMs { set { } }
+    public void BeginStep() { }
+    public Task SetFiles(IReadOnlyList<string> files) => throw Devtools("upload");
+    public Task ChooseFiles(JsonElement at, IReadOnlyList<string> files, int waitMs) => throw Devtools("upload");
+    public Task Drag(JsonElement from, Func<Task<JsonElement>> target) => throw Devtools("drag");
+    static QaUsage Devtools(string step) => new($"{step}: needs the DevTools engine (a pointer, a file chooser); this run uses UI Automation. Run with --engine cdp.");
+
     public async Task<QaShot.Shot> Screenshot(string file, QaShot.Limit limit)
     {
         var png = Win32.CapturePng(window) ?? throw new QaFailure("Could not capture the browser window.");
@@ -295,10 +323,11 @@ sealed class UiaEngine : IQaEngine
         if (listening) try { automation.RemoveAllEventHandlers(); } catch (Exception x) when (Uia.Failed(x)) { }
         if (browser is not null)
         {
-            foreach (var w in Win32.BrowserWindows(browser.Id)) Win32.PostMessage(w, Win32.WmClose, IntPtr.Zero, IntPtr.Zero);
+            foreach (var w in Win32.BrowserWindows(browser.Id, desktop)) Win32.PostMessage(w, Win32.WmClose, IntPtr.Zero, IntPtr.Zero);
             try { if (!browser.WaitForExit(5_000)) browser.Kill(true); } catch (InvalidOperationException) { }
             browser.Dispose();
         }
+        Win32.DestroyDesktop(desktop);
         for (var i = 0; i < 10 && Directory.Exists(profile); i++)
         {
             try { Directory.Delete(profile, true); }
