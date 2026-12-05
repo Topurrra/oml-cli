@@ -12,6 +12,6 @@ public static class OutSystemsMemoryOptions
     public static MemoryOptions Create() => new()
     {
         Redactor = OutSystemsRedactionProvider.Instance,
-        SearchOptions = new SearchOptions { DomainPack = OutSystemsDomainPack.Instance },
+        SearchOptions = new SearchOptions { DomainPack = OutSystemsDomainPack.Instance, Fusion = HybridFusion.Rrf },
     };
 }

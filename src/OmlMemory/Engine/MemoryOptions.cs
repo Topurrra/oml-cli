@@ -11,7 +11,11 @@ public sealed record MemoryOptions
 {
     public IRedactionProvider Redactor { get; init; } = DefaultSecretRedactor.Instance;
     public IContradictionDetector ContradictionDetector { get; init; } = LexicalContradictionDetector.Instance;
-    public SearchOptions SearchOptions { get; init; } = new();
+    /// <summary>
+    /// Search options. Fusion is pinned to RRF, the ranking the memory quality suite was tuned on; OmlSearch's own default
+    /// became Linear in S3, which measured no better on memory's non-blind splits (see RESULTS.md, M1 step 0).
+    /// </summary>
+    public SearchOptions SearchOptions { get; init; } = new() { Fusion = HybridFusion.Rrf };
     public int AutoFlushThreshold { get; init; } = 512;
     public double SemanticStrongThreshold { get; init; } = 0.38;
     /// <summary>Hybrid weak check: top-hit lexical coverage at or above this (but above 0) counts as lexical agreement.</summary>

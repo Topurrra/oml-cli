@@ -338,7 +338,7 @@ public sealed class HfTokenizer
         var s = _lowercase ? text.ToString().ToLowerInvariant() : text.ToString();
         if (!_stripAccents) return s;
 
-        var formD = s.Normalize(NormalizationForm.FormD);
+        var formD = ReplaceInvalidUnicode(s).Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder(formD.Length);
         foreach (var ch in formD)
         {
@@ -349,6 +349,64 @@ public sealed class HfTokenizer
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// string.Normalize throws on lone surrogates and on noncharacters (U+FFFE, U+FFFF, U+FDD0-U+FDEF and the last two
+    /// code points of every plane). One such char in one document must not fail an index build, so they become U+FFFD.
+    /// Returns <paramref name="s"/> itself when it is clean (the common case: one pass, no allocation).
+    /// </summary>
+    internal static string ReplaceInvalidUnicode(string s)
+    {
+        int i = 0;
+        for (; i < s.Length; i++)
+        {
+            if (InvalidAt(s, i, out int width)) break;
+            i += width - 1;
+        }
+
+        if (i == s.Length) return s;
+
+        var sb = new StringBuilder(s.Length);
+        sb.Append(s, 0, i);
+        for (; i < s.Length; i++)
+        {
+            if (InvalidAt(s, i, out int width))
+            {
+                sb.Append('�');
+            }
+            else
+            {
+                sb.Append(s, i, width);
+            }
+
+            i += width - 1;
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool InvalidAt(string s, int i, out int width)
+    {
+        char c = s[i];
+        width = 1;
+        int cp;
+        if (char.IsHighSurrogate(c))
+        {
+            if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return true;
+            width = 2;
+            cp = char.ConvertToUtf32(c, s[i + 1]);
+        }
+        else if (char.IsLowSurrogate(c))
+        {
+            return true;
+        }
+        else
+        {
+            cp = c;
+        }
+
+        return (cp >= 0xFDD0 && cp <= 0xFDEF) || (cp & 0xFFFE) == 0xFFFE;
     }
 
     private static bool IsBertPunctuation(char c)

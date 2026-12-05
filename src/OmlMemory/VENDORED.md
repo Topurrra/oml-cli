@@ -1,6 +1,8 @@
 # OmlMemory, vendored
 
-Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD 684c058 (src\OmlMemory and src\OmlMemory.Adapters.OutSystems).
+Source: the user's memory engine, C:\Users\user\Desktop\ForOmlCli\memory at HEAD 2d8b76f (src\OmlMemory and src\OmlMemory.Adapters.OutSystems):
+684c058 plus noncharacters and lone surrogates replaced by U+FFFD on write (they crashed the embedder's normalizer) and Fusion pinned to RRF
+in MemoryOptions and the OutSystems options (the ranking memory's quality suite was tuned on).
 Port guide: ForOmlCli\memory\PORTING.md. It needs OmlSearch (src\OmlSearch, b3ab556).
 
 Differences from the source (everything else is byte for byte the same; checked with diff --strip-trailing-cr):

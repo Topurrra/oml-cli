@@ -59,9 +59,24 @@ public static class LegacyLogFormat
     {
         if (string.IsNullOrEmpty(text)) return "";
         var sb = new StringBuilder(text.Length);
-        foreach (var c in text)
+        for (var i = 0; i < text.Length; i++)
         {
-            sb.Append(char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c);
+            var c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                var cp = char.ConvertToUtf32(c, text[i + 1]);
+                if ((cp & 0xFFFE) == 0xFFFE) sb.Append('\ufffd'); else sb.Append(c).Append(text[i + 1]);
+                i++;
+            }
+            else if (char.IsSurrogate(c) || c is >= '\ufdd0' and <= '\ufdef' || c is '\ufffe' or '\uffff')
+            {
+                // Lone surrogates and noncharacters are not valid text: they crash strict UTF-8 and the embedder's ICU normalizer.
+                sb.Append('\ufffd');
+            }
+            else
+            {
+                sb.Append(char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c);
+            }
         }
 
         return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
