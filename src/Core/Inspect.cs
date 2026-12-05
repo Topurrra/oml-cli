@@ -223,7 +223,41 @@ static class Inspect
         return row;
     }
 
-    public static object Filter(IESpace m, bool own, string? only, bool history = false, string? changedSince = null)
+    // A script's JavaScript or a theme's style sheet longer than this many characters (about 2,000 tokens) is not printed by inspect:
+    // a library script is megabytes and would fill an agent's context with text it did not ask for. Shorter ones stay inline, so an
+    // ordinary module's output does not change. The body moves, it is not cut: the entry keeps its size, a SHA-256 of its UTF-8 bytes
+    // and the command (describe --js / --css) that returns all of it, byte for byte.
+    internal const int BodyLimit = 8192;
+
+    static void MoveLargeBodies(JsonObject result, string? file)
+    {
+        if (result["content"] is not JsonObject content) return;
+        var module = file is null ? "<module.oml>" : Q(file);
+        void Move(string section, string key, string flag, string unit)
+        {
+            if (content[section] is not JsonArray items) return;
+            foreach (var item in items.OfType<JsonObject>())
+            {
+                if (item[key] is not JsonValue v || !v.TryGetValue<string>(out var body) || body.Length <= BodyLimit || item["name"]?.GetValue<string>() is not { } name) continue;
+                var rebuilt = new JsonObject();
+                foreach (var (k, value) in item)
+                {
+                    if (k != key) { rebuilt[k] = value?.DeepClone(); continue; }
+                    rebuilt[key + "Chars"] = body.Length;
+                    rebuilt[key + "Sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+                    rebuilt[key + "Command"] = $"oml describe {module} {Q(name)} {flag}";
+                }
+                item.Clear();
+                foreach (var (k, value) in rebuilt.ToArray()) { rebuilt.Remove(k); item[k] = value; }
+            }
+        }
+        Move("scripts", "javaScript", "--js", "JavaScript");
+        Move("themes", "styleSheet", "--css", "style sheet");
+    }
+
+    static string Q(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
+
+    public static object Filter(IESpace m, bool own, string? only, bool history = false, string? changedSince = null, string? file = null)
     {
         var since = changedSince is null ? null : History.ParseSince(changedSince);
         using var unreadable = new Unreadable();
@@ -269,6 +303,7 @@ static class Inspect
                 if (!keep.Contains(key)) result.Remove(key);
         if (since is not null) result["changedSince"] = since;
         if (own) result.Remove("references");
+        MoveLargeBodies(result, file);
         // Only the entries of the sections still in the output.
         if (unreadable.Items(result.ContainsKey) is { } items) result["unreadable"] = JsonSerializer.SerializeToNode(items);
         return result;

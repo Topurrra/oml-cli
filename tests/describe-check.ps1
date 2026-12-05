@@ -149,4 +149,52 @@ $o = Read-Oml @('describe',$sqlOut,'Report','--sql','--out',$sqlFile)
 Require ($o.statements -eq 1 -and (Get-Content -Raw $sqlFile).Contains('THE_LAST_WORD') -and (Get-Content -Raw $sqlFile).StartsWith('-- ')) "describe --sql --out: $($o | ConvertTo-Json -Compress)"
 Write-Host 'ok   describe, public flags, filters, compact and pretty JSON, long SQL (--sql, --out)'
 
+# A library script and a theme over 8192 characters: inspect names them (size, SHA-256, the describe command) and leaves the body out;
+# the command returns every byte. A short script stays inline in inspect.
+$bigBlank = Join-Path $Tmp 'describe-big-blank.oml'
+$bigOut = Join-Path $Tmp 'describe-big.oml'
+$bigSpec = Join-Path $Tmp 'describe-big.json'
+$bigJs = Join-Path $Tmp 'big lib.js'
+$bigCss = Join-Path $Tmp 'big.css'
+$smallJs = Join-Path $Tmp 'small.js'
+$jsText = "/*! lib */`n" + ((0..1500 | ForEach-Object { "var v$_ = 'caf$([char]0xE9) $_';" }) -join "`n") + "`nvar THE_END = 1;`n"
+$cssText = ((0..900 | ForEach-Object { ".c$_ { color: red; }" }) -join "`n") + "`n.the-end { top: 0; }`n"
+[IO.File]::WriteAllText($bigJs, $jsText, (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText($bigCss, $cssText, (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText($smallJs, "window.small = 1;", (New-Object Text.UTF8Encoding $false))
+Require ($jsText.Length -gt 8192 -and $cssText.Length -gt 8192) 'big fixture is not big'
+Read-Oml @('new',$bigBlank,'--kind','CrossDevice','--name','DescribeBig') | Out-Null
+@{ scripts=@(@{ name='BigLib'; file=$bigJs }, @{ name='SmallLib'; file=$smallJs }); themes=@(@{ name='BigTheme'; styleSheet=$bigCss }) } | ConvertTo-Json -Depth 6 | Set-Content $bigSpec
+$r = Read-Oml @('apply',$bigBlank,$bigSpec,$bigOut)
+Require ($r.saved) "big content fixture did not save: $($r | ConvertTo-Json -Depth 6 -Compress)"
+function Sha([string]$text) { [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))).Replace('-','').ToLowerInvariant() }
+$raw = (& $Oml inspect $bigOut --own) -join "`n"
+Require (-not $raw.Contains('THE_END') -and -not $raw.Contains('the-end')) 'inspect printed a body over the limit'
+$c = ($raw | ConvertFrom-Json).content
+$big = $c.scripts | Where-Object name -eq 'BigLib'
+Require ($big.javaScriptChars -eq $jsText.Length -and $big.javaScriptSha256 -eq (Sha $jsText) -and $null -eq $big.PSObject.Properties['javaScript']) "inspect script entry: $($big | ConvertTo-Json -Compress)"
+Require (($c.scripts | Where-Object name -eq 'SmallLib').javaScript -eq 'window.small = 1;') 'a short script must stay inline'
+$theme = $c.themes | Where-Object name -eq 'BigTheme'
+Require ($theme.styleSheetChars -eq $cssText.Length -and $theme.styleSheetSha256 -eq (Sha $cssText) -and $null -eq $theme.PSObject.Properties['styleSheet']) "inspect theme entry: $($theme | ConvertTo-Json -Compress)"
+# The named command, as inspect prints it (quoted when the path has a space), returns the whole body.
+$rest = $big.javaScriptCommand -replace '^oml ', ''
+Require ($rest -eq "describe $bigOut BigLib --js") "inspect names this command for the script: $rest"
+$d = Read-Oml @('describe',$bigOut,'BigLib','--js')
+Require ($d.kind -eq 'Script' -and $d.javaScript -eq $jsText) 'describe --js is not the whole script, byte for byte'
+$cssBody = Read-Oml @('describe',$bigOut,'BigTheme','--css')
+Require ($cssBody.styleSheet -eq $cssText) 'describe --css is not the whole style sheet'
+Require ($theme.styleSheetCommand -eq "oml describe $bigOut BigTheme --css") "inspect names this command for the theme: $($theme.styleSheetCommand)"
+$jsFile = Join-Path $Tmp 'big-out.js'
+$o = Read-Oml @('describe',$bigOut,'BigLib','--js','--out',$jsFile)
+Require ($o.chars -eq $jsText.Length -and (Sha ([IO.File]::ReadAllText($jsFile))) -eq $big.javaScriptSha256) 'describe --js --out file differs from the hash inspect printed'
+# A JavaScript node (the Notify action's Mark node of $out) reads by --js too.
+$node = Read-Oml @('describe',$out,'Mark','--js')
+Require ($node.javaScript.Contains('$parameters.Out')) "describe --js on a JavaScript node: $($node | ConvertTo-Json -Compress)"
+# --in folder: the same entries.
+$inDir = Join-Path $Tmp 'describe-big-in'; New-Item -ItemType Directory -Force $inDir | Out-Null; Copy-Item $bigOut $inDir
+$many = (& $Oml inspect --in $inDir --own) -join "`n" | ConvertFrom-Json
+$entry = $many.modules | Where-Object file -eq 'describe-big.oml'
+Require ($entry.content.scripts[0].javaScriptCommand -like 'oml describe *describe-big.oml BigLib --js') "inspect --in script entry: $($entry | ConvertTo-Json -Depth 5 -Compress)"
+Write-Host 'ok   inspect moves script and style sheet bodies over 8192 characters to describe --js / --css'
+
 } finally { Remove-TestWorkFolder $Tmp }

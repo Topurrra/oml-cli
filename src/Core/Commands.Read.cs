@@ -192,7 +192,7 @@ public static partial class Cli
         }
         if (folder is not null) return InspectFolder(folder, recursive, own, only, history, since);
         using var open = Open(args[1]); var module = open.Module;
-        return Emit(Timings.Measure("inspect", () => Inspect.Filter(module, own, only, history, since)));
+        return Emit(Timings.Measure("inspect", () => Inspect.Filter(module, own, only, history, since, args[1])));
     }
 
     // inspect --in <folder>: every .oml in one process, so Service Studio's model loads once. A module that fails gives an error entry.
@@ -217,7 +217,7 @@ public static partial class Cli
                 {
                     using var open = Open(file);
                     loaded = true;
-                    var result = System.Text.Json.JsonSerializer.SerializeToNode(Inspect.Filter(open.Module, own, only, history, since))!.AsObject();
+                    var result = System.Text.Json.JsonSerializer.SerializeToNode(Inspect.Filter(open.Module, own, only, history, since, file))!.AsObject();
                     var entry = new System.Text.Json.Nodes.JsonObject { ["file"] = name };
                     foreach (var (k, v) in result.ToArray()) { result.Remove(k); entry[k] = v; }
                     modules.Add(entry);
@@ -254,11 +254,13 @@ public static partial class Cli
         var css = false;
         var all = false;
         var sql = false;
+        var js = false;
         string? outFile = null;
         var searchIn = new List<string>();
         var names = new List<string>();
         for (var i = 2; i < args.Count; i++)
         {
+            if (args[i] == "--js") { js = true; continue; }
             if (args[i] == "--depth" && i + 1 < args.Count && int.TryParse(args[++i], out depth) && depth >= 0) { depthGiven = true; continue; }
             if (args[i] == "--in" && i + 1 < args.Count) { searchIn.Add(args[++i]); continue; }
             if (args[i] == "--history") { history = true; continue; }
@@ -266,7 +268,7 @@ public static partial class Cli
             if (args[i] == "--all") { all = true; continue; }
             if (args[i] == "--sql") { sql = true; continue; }
             if (args[i] == "--out" && i + 1 < args.Count) { outFile = args[++i]; continue; }
-            if (args[i].StartsWith("--")) throw new CliError("describe requires --depth N (non-negative), --in <folder|file.oml>, --history, --css or --sql [--out <file.sql>].", 2);
+            if (args[i].StartsWith("--")) throw new CliError("describe requires --depth N (non-negative), --in <folder|file.oml>, --history, --css, --js or --sql [--out <file>].", 2);
             names.Add(args[i]);
         }
         // `describe <module> --css --all`: every style sheet (themes, screens, blocks).
@@ -277,8 +279,9 @@ public static partial class Cli
             return Emit(Describe.AllStyleSheets(whole.Module));
         }
         if (names.Count == 0) throw new CliError("describe needs at least one element name.", 2);
-        if (outFile is not null && !sql && !css) throw new CliError("--out goes with --sql or --css: describe <module.oml> <Action> --sql --out <file.sql>, or <Screen> --css --out <file.css>.", 2);
-        if (outFile is not null && css && names.Count != 1) throw new CliError("describe --css --out takes one element: its style sheet goes to the file as plain CSS.", 2);
+        if (outFile is not null && !sql && !css && !js) throw new CliError("--out goes with --sql, --css or --js: describe <module.oml> <Action> --sql --out <file.sql>, <Screen> --css --out <file.css>, or <Script> --js --out <file.js>.", 2);
+        if (outFile is not null && (css || js) && names.Count != 1) throw new CliError($"describe --{(css ? "css" : "js")} --out takes one element: its {(css ? "style sheet goes to the file as plain CSS" : "JavaScript goes to the file as plain text")}.", 2);
+        if (js && (css || sql || depthGiven || history || searchIn.Count > 0)) throw new CliError("describe --js prints only JavaScript: it takes no --depth, --in, --history, --css or --sql.", 2);
         if (sql)
         {
             if (css || depthGiven || history || searchIn.Count > 0) throw new CliError("describe --sql prints only SQL statements: it takes no --depth, --in, --history or --css.", 2);
@@ -287,6 +290,16 @@ public static partial class Cli
         }
         if (css && (depthGiven || searchIn.Count > 0 || history)) throw new CliError("describe --css prints only style sheets: it takes no --depth, --in or --history.", 2);
         using var open = Open(args[1]); var module = open.Module;
+        if (js)
+        {
+            var bodies = names.Select(n => Describe.JavaScript(module, n)).ToList();
+            if (outFile is not null)
+            {
+                File.WriteAllText(outFile, bodies[0].javaScript, new System.Text.UTF8Encoding(false));
+                return Emit(new { bodies[0].element, bodies[0].kind, @out = Path.GetFullPath(outFile), chars = bodies[0].javaScript.Length });
+            }
+            return Emit(bodies.Count == 1 ? bodies[0] : bodies);
+        }
         if (css)
         {
             var sheets = names.Select(n => Describe.StyleSheet(module, n)).ToList();

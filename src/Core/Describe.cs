@@ -192,6 +192,18 @@ static class Describe
         return new Sheet(ElementPaths.PathTo(m, o) ?? Name(o), Kind(o), Reflect.Get(o, "StyleSheet") as string ?? "");
     }
 
+    // `describe --js`: the whole JavaScript of a Script element or a JavaScript node, byte for byte (the text view re-indents it).
+    // `inspect` names this command in place of a script body over Inspect.BodyLimit characters.
+    public static JsBody JavaScript(IESpace m, string path)
+    {
+        var o = ElementPaths.Resolve(m, path);
+        if (Reflect.Property(o, "JavaScript") is null) throw new ModelError($"{Kind(o)} {Name(o)} has no JavaScript: --js reads Script elements and JavaScript nodes.");
+        return new JsBody(ElementPaths.PathTo(m, o) ?? Name(o), Kind(o), Expr(o, "JavaScript"));
+    }
+
+    // Serialized as { element, kind, javaScript }.
+    internal sealed record JsBody(string element, string kind, string javaScript);
+
     // Serialized as { element, kind, styleSheet }, as before.
     internal sealed record Sheet(string element, string kind, string styleSheet);
 
