@@ -190,6 +190,33 @@ try {
   $decoded = & $unit decode $cdpShot.Json.steps[1].screenshot 2>&1
   Require ($LASTEXITCODE -eq 0 -and ($decoded -join ' ') -match 'decoded step-') "a PNG the browser wrote did not read: $decoded"
   Write-Host "ok   browser shot: usage errors are exit 2; a browser PNG reads and writes back identical ($(($decoded | Select-Object -First 1)))"
+
+  # 13. Soft screenshot checks (the step's "soft", and a soft key inside expect): the failure is kept, the next steps run, the last step lists it.
+  Require ((& $run 'soft' @($open, (& $shot 'home'))).Code -eq 0) 'soft screenshot: the baseline of the soft script was not written'
+  $s1 = & $run 'soft' @($moved, @{ expect = @{ screenshot = @{ name = 'home' } }; soft = $true }, @{ expect = @{ visible = 'css:#box' } }) @('--timeout', '1200', '--out', (Join-Path $Tmp 'o13'))
+  Require ($s1.Code -eq 1 -and $s1.Json.steps[1].ok -eq $true -and $s1.Json.steps[1].soft[0] -match '200 pixels' -and $s1.Json.steps[2].ok -eq $true) "soft screenshot (step flag): $($s1.Text)"
+  Require ($s1.Json.steps[3].error -match '^1 soft check failed:' -and $s1.Json.steps[3].error -match 'screenshot "home"') "soft screenshot (step flag): the last step does not list it: $($s1.Json.steps[3].error)"
+  Require ((Test-Path (Join-Path $Tmp 'o13/home-actual.png')) -and (Test-Path (Join-Path $Tmp 'o13/home-diff.png'))) 'soft screenshot: the actual and diff images were not written'
+  $s2 = & $run 'soft' @($moved, @{ expect = @{ soft = @{ screenshot = @{ name = 'home' } }; visible = 'css:#box' } }, @{ expect = @{ screenshot = @{ name = 'home' } } }) @('--timeout', '1200', '--continue')
+  Require ($s2.Code -eq 1 -and $s2.Json.steps[1].ok -eq $true -and $s2.Json.steps[1].soft.Count -eq 1 -and $s2.Json.steps[2].ok -eq $false) "soft screenshot (inside expect): a soft key must not fail the step and a hard one must: $($s2.Text)"
+  $s3 = & $run 'soft' @($open, @{ expect = @{ screenshot = @{ name = 'home' } }; soft = $true }) @('--timeout', '1200')
+  Require ($s3.Code -eq 0 -and $s3.Json.steps[1].soft -eq $null) "soft screenshot: a matching soft check must pass quietly: $($s3.Text)"
+  Write-Host 'ok   browser shot: soft screenshot checks (step flag and soft key) are kept, the run goes on, the last step lists them with the images; a match is quiet'
+
+  # 14. With no --out the images of a failed check are copied next to trace.md in <project>/.oml/browser-runs/<time>.
+  $nf = & $run 'soft' @($moved, (& $shot 'home')) @('--timeout', '1200')
+  $folder = if ($nf.Json.trace) { Split-Path $nf.Json.trace -Parent } else { '' }
+  Require ($nf.Code -eq 1 -and $folder -match 'browser-runs' -and (Test-Path (Join-Path $folder 'home-actual.png')) -and (Test-Path (Join-Path $folder 'home-diff.png')) -and (Test-Path (Join-Path $folder 'step-2-failed.png'))) "default folder: the images are not next to trace.md ($folder): $($nf.Text)"
+  Write-Host 'ok   browser shot: with no --out, trace.md, the actual and diff images and the failing step''s screenshot are in .oml/browser-runs/<time>'
+
+  # 15. Animations are stopped for a capture: an endless animation and a long transition would never give two equal captures otherwise.
+  $animated = '<style>body{margin:0}@keyframes mv{from{left:0}to{left:200px}}#a{position:absolute;top:50px;width:20px;height:20px;background:#c00;animation:mv 1s linear infinite}#t{position:absolute;top:100px;width:50px;height:20px;background:#ccc;transition:background 4s}</style><div id=a></div><div id=t></div><script>setTimeout(() => { t.style.background = "#00f"; }, 50)</script>'
+  $an = { & $run 'anim' @(@{ open = (& $page $animated) }, (& $shot 'anim')) @('--timeout', '3000') }
+  $a1 = & $an
+  Require ($a1.Code -eq 0 -and $a1.Json.steps[1].snapshots[0].status -eq 'written') "animations: the first run must write a baseline although the page animates: $($a1.Text)"
+  $a2 = & $an
+  Require ($a2.Code -eq 0 -and $a2.Json.steps[1].snapshots[0].status -eq 'matched') "animations: the second run must match: $($a2.Text)"
+  Write-Host 'ok   browser shot: an endless animation and a running transition are stopped for the capture (baseline written, then matched)'
 } finally {
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
   $env:OML_LOG = $saved

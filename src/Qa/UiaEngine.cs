@@ -281,7 +281,7 @@ sealed class UiaEngine : IQaEngine
         throw new QaFailure($"press {key}: key presses need the DevTools engine (UI Automation has no keyboard without taking the focus). Click the button instead.");
 
     public int OperationLimitMs { set { } }
-    public void BeginStep() { }
+    public void BeginStep(int deadlineMs = 0) { }
     public Task SetFiles(IReadOnlyList<string> files) => throw Devtools("upload");
     public Task ChooseFiles(JsonElement at, IReadOnlyList<string> files, int waitMs) => throw Devtools("upload");
     public Task Drag(JsonElement from, Func<Task<JsonElement>> target) => throw Devtools("drag");

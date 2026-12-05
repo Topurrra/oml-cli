@@ -441,13 +441,23 @@ sealed class CdpEngine : IQaEngine
     }
 
     public int OperationLimitMs { set => Cdp.Limit = value; }
-    public void BeginStep() => Cdp.TimedOut = false;
+    int deadline, inputs;
+    readonly Stopwatch inputClock = new();
+    public void BeginStep(int deadlineMs = 0)
+    {
+        Cdp.TimedOut = false;
+        (deadline, inputs) = (deadlineMs, 0);
+    }
 
     // After a call timed out in this step nothing more reaches the page: the step has failed, and what it would still send
-    // (the rest of a click, the text of a fill) must not act on an app the step no longer waits for.
+    // (the rest of a click, the text of a fill) must not act on an app the step no longer waits for. The same when the step's
+    // deadline passed between two inputs, though no single call timed out (a page that answers each one slowly).
     void Input()
     {
         if (Cdp.TimedOut) throw new QaFailure("Nothing was sent to the page: an earlier call of this step got no answer in time.");
+        if (inputs++ == 0) inputClock.Restart();
+        else if (deadline > 0 && inputClock.ElapsedMilliseconds > deadline)
+            throw new QaFailure($"Nothing more was sent to the page: the step's {deadline} ms ran out between two of its inputs (the page answers slowly).");
     }
 
     // Focus and select the field's text, then type over it (an empty text deletes it), as a person would. Text goes only to
@@ -528,7 +538,8 @@ sealed class CdpEngine : IQaEngine
         await QaShot.Write(file, await CapturePng(area), limit);
 
     // The browser's own PNG bytes, the caret hidden: the viewport, or the area of the page (CSS pixels from the page's corner).
-    public async Task<byte[]> CapturePng((double X, double Y, double Width, double Height)? area)
+    // freeze: also stop animations for the capture (expect screenshot compares two captures; a failure shot or a look leaves the app alone).
+    public async Task<byte[]> CapturePng((double X, double Y, double Width, double Height)? area, bool freeze = false)
     {
         object request = area is { } a
             ? new { format = "png", captureBeyondViewport = true, clip = new { x = a.X, y = a.Y, width = a.Width, height = a.Height, scale = 1 } }
@@ -536,7 +547,7 @@ sealed class CdpEngine : IQaEngine
         // The caret blinks: a screenshot would catch it on or off. Hidden by a stylesheet for the capture only (no attribute of
         // any element changes, so a framework that is hydrating reads nothing odd), then taken away again.
         var hidden = false;
-        try { hidden = (await Eval(HideCaret, 3_000)).ValueKind == JsonValueKind.True; }
+        try { hidden = (await Eval(freeze ? HideCaret.Replace("/*FREEZE*/", "freeze(doc);") : HideCaret, 3_000)).ValueKind == JsonValueKind.True; }
         catch (Exception e) when (e is CdpException or QaFailure) { }
         try
         {
@@ -550,16 +561,27 @@ sealed class CdpEngine : IQaEngine
     }
 
     // An adopted stylesheet in the document, every same-origin iframe and every shadow root (open or closed, through the record
-    // QaE2e.ClosedShadowHook keeps); the second script takes it out again.
+    // QaE2e.ClosedShadowHook keeps); the second script takes it out again. Animations are stopped the way e2e does it: a finite one
+    // (a transition, a keyframe run) jumps to its end, an endless one to its start and plays again after the capture.
     const string HideCaret = """
         (() => {
           const CLOSED = Symbol.for('e2e.closedShadowRoots');
-          const given = [];
+          const given = [], resume = [];
+          const freeze = doc => {
+            try {
+              for (const a of doc.getAnimations()) {
+                if (!a.effect || a.playbackRate === 0 || a.playState === 'paused') continue;
+                const end = a.effect.getComputedTiming().endTime;
+                try { if (Number.isFinite(Number(end))) a.finish(); else { a.cancel(); resume.push(a); } } catch (e) { }
+              }
+            } catch (e) { }
+          };
           const adopt = root => {
             try { const sheet = new ((root.ownerDocument || root).defaultView || window).CSSStyleSheet(); sheet.replaceSync('*, *::before, *::after { caret-color: transparent !important; }'); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; given.push([root, sheet]); } catch (e) { }
           };
           const walk = (doc, view) => {
             adopt(doc);
+            /*FREEZE*/
             const visit = scope => {
               for (const e of scope.querySelectorAll('*')) {
                 const s = e.shadowRoot || (view[CLOSED] && view[CLOSED].get(e));
@@ -571,11 +593,14 @@ sealed class CdpEngine : IQaEngine
           };
           walk(document, window);
           window.__omlqaCaret = given;
+          window.__omlqaResume = resume;
           return true;
         })()
         """;
     const string ShowCaret = """
         (() => {
+          for (const a of window.__omlqaResume || []) { try { a.play(); } catch (e) { } }
+          window.__omlqaResume = undefined;
           for (const [root, sheet] of window.__omlqaCaret || []) { try { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s !== sheet); } catch (e) { } }
           window.__omlqaCaret = undefined;
           return true;

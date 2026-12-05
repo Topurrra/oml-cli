@@ -14,6 +14,8 @@ namespace OmlCli.Qa;
 //   fullPage          the whole scrollable page, not the window
 //   threshold         0 to 1 (default 0.2): how different two pixels may look (pixelmatch's YIQ distance) and still be the same
 //   maxDiffPixels     how many pixels may differ (default 0), maxDiffPixelRatio: the share of the image (the smaller of the two counts)
+// One image pixel is one CSS pixel (the engine sets the device scale factor to 1, also in an attached browser that runs at 2), and animations
+// are stopped for each capture (a finite one jumps to its end, an endless one to its start), as e2e does.
 // It polls like every expect: the page is captured again until it matches the baseline or the step's timeout passes. With no baseline
 // (or with --update-snapshots) it waits for two captures in a row that are the same and writes that one: the run says so in the
 // step's notes, and the file is for a person to look at and commit. With --strict-cache (CI) a missing baseline fails and writes
@@ -148,7 +150,7 @@ sealed class QaShotCheck
         else { (rx, ry, rw, rh) = (0, 0, Num("width"), Num("height")); area = null; }
         if (rw < 1 || rh < 1) return $"{Label}: the area to capture has no size";
         QaImage image;
-        try { image = QaPng.Decode(await b.CapturePng(area)); }
+        try { image = QaPng.Decode(await b.CapturePng(area, freeze: true)); }
         catch (InvalidDataException e) { throw new QaFailure($"{Label}: the browser's screenshot could not be read: {e.Message}."); }
         if (masks.Count > 0)
         {

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Slow input</title></head>
+<body>
+  <!-- oml's own page for "nothing is sent after a step's deadline" (tests/browser-e2e-check.ps1): every mouse move keeps the page busy for
+       200 ms, so a drag's inputs each answer in time but together run past a short step timeout. #log says how many moves arrived. -->
+  <div id="src" style="width:80px;height:40px;background:#cde">Drag me</div>
+  <div id="dst" style="width:80px;height:40px;margin-top:40px;background:#edc">Drop here</div>
+  <p id="log">moves=0</p>
+  <script>
+    let moves = 0;
+    const spin = ms => { const t = performance.now(); while (performance.now() - t < ms); };
+    document.addEventListener('mousemove', () => { moves++; spin(200); document.getElementById('log').textContent = 'moves=' + moves; });
+    document.addEventListener('mouseup', () => { document.getElementById('log').textContent += ' up'; });
+  </script>
+</body>
+</html>

@@ -27,8 +27,10 @@ interface IQaEngine : IDisposable
     // How long one call to the browser may take, in ms (0: its own limit). The runner sets it to what is left of a step's
     // timeout, so a page that hangs (a script that never ends, an open dialog) fails the step at its own timeout. Also
     // the first call that times out stops all input of that step (BeginStep clears it): nothing is sent after a timeout fired.
+    // BeginStep also takes the step's deadline in ms (0: none): its inputs (mouse, keys, text) are timed from the first one, and once the
+    // deadline has passed between two inputs nothing more is sent (a drag stops moving, a typed text is not inserted).
     int OperationLimitMs { set; }
-    void BeginStep();
+    void BeginStep(int deadlineMs = 0);
     // DevTools engine only (UI Automation answers with a usage error): the file input the last locate found takes the files
     // (none clears it); a click at `at` on a control that opens a file chooser, and the chooser takes the files; a drag from
     // `from` that measures its target again after the press.

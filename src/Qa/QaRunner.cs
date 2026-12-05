@@ -40,7 +40,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             : step.TryGetProperty("soft", out _) ? throw new QaUsage($"step {n}: \"soft\" is true or false.") : false;
         // One call to the browser may take as long as the step's timeout (a page that hangs fails the step then), except where
         // a call is long on purpose: opening, a screenshot, a handoff.
-        browser.BeginStep();
+        browser.BeginStep(stepDeadline = action is "open" or "screenshot" or "handoff" or "raw" or "login" ? 0 : timeoutMs);
         browser.OperationLimitMs = stepLimit = action is "open" or "screenshot" or "handoff" or "raw" or "login" ? 0 : timeoutMs;
         try
         {
@@ -167,6 +167,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         var typed = new List<(string Target, int? Nth, string Text, bool Secret)>();
         foreach (var field in value.EnumerateObject())
         {
+            NextTarget();
             var (text, secret) = Value(field.Value);
             if (secret) Secrets.Add(text);
             var (target, nth) = Target(field.Name);
@@ -184,6 +185,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         await browser.WaitReady(timeoutMs);
         foreach (var (target, nth, text, secret) in typed)
         {
+            NextTarget();
             await Locate(target, nth, field: true, actionable: false);
             if (await ReadBack(text) == text) continue;
             notes.Add($"{target} was reset by the screen after typing (its data loaded later); typed again. A user who types fast loses this text.");
@@ -208,6 +210,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         if (value.ValueKind != JsonValueKind.Object) throw new QaUsage("select: give an object of dropdown and option text, such as {\"Dropdown_Role\": \"Admin\"}.");
         foreach (var field in value.EnumerateObject())
         {
+            NextTarget();
             var (target, nth) = Target(field.Name);
             await Locate(target, nth, field: true, actionable: true);
             await Choose(target, Value(field.Value).Text);
@@ -499,7 +502,9 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         finally { browser.OperationLimitMs = stepLimit; }
     }
 
-    int stepLimit;
+    int stepLimit, stepDeadline;
+    // A step that works on several targets (fill, select, a replayed recording) gives each its own deadline for its inputs.
+    void NextTarget() => browser.BeginStep(stepDeadline);
 
     // The step's checks, polled until they hold or the timeout passes. A hard check that does not hold fails the step. A soft one
     // (the step's "soft": true, or a check inside {"soft": {...}}) is kept in `kept`, and the run goes on.
