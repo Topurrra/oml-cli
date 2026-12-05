@@ -160,4 +160,15 @@
     }
   });
   filter();
+
+  // Agent strip: a slow, looping row (pauses on hover). The loop is a hidden copy of the row made here, so the page
+  // carries the list once. With reduced motion, or without script, the list stands still and wraps.
+  const marquee = document.querySelector('.marquee');
+  if (marquee && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const track = marquee.querySelector('.marquee-track');
+    const copy = track.cloneNode(true);
+    copy.setAttribute('aria-hidden', 'true');
+    marquee.append(copy);
+    marquee.classList.add('moving');
+  }
 })();
