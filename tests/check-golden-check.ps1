@@ -38,8 +38,17 @@ foreach ($m in $made) { Require ($m.Exit -eq 0) "oml new $($m.Name) exited $($m.
 
 $steps = [System.Collections.Generic.List[object]]::new()
 foreach ($f in $fixtures) { $steps.Add(@('apply', (Join-Path $blanks "$($f[0]).oml"), (Join-Path $PSScriptRoot $f[2]), (Join-Path $mods "$($f[0]).oml"))) }
-foreach ($f in $fixtures) { $steps.Add(@('check', (Join-Path $mods "$($f[0]).oml"))) }
-$steps.Add(@('check', '--in', $mods))
+# 2.2.2 had 36 rules. Every rule added since is turned off here, by a rules file, so the comparison stays 2.2.2's contract
+# and a new rule never needs this golden changed (new rules have their own fixtures in check-check.ps1).
+$rules222 = @('aggregate-unlimited','sql-unlimited','sql-column-order','query-in-loop','server-call-in-client-loop','multiple-server-calls','server-call-in-client-event','large-session-variable','render-assign','self-refreshing-aggregate','site-property-update','timer-long-timeout','anonymous-screen-server','registered-screen','escape-content-off','sql-expand-inline','sql-expand-inline-input','getuserid-client','getuserid-block-argument','site-property-secret','client-variable-secret','rest-no-auth','public-entity-writable','long-flow','deep-nesting','duplicated-flow','missing-description','unused-action','unused-query','upward-reference','side-reference-enduser','cycle','core-ui','foundation-business','large-module','unused-public')
+& $Oml check --init-rules --out (Join-Path $dir 'all-rules.json') | Out-Null
+Require ($LASTEXITCODE -eq 0) 'oml check --init-rules failed'
+$allIds = @((Get-Content -Raw (Join-Path $dir 'all-rules.json') | ConvertFrom-Json).rules | ForEach-Object id)
+Require ($rules222.Count -eq 36 -and @($rules222 | Where-Object { $allIds -notcontains $_ }).Count -eq 0) 'the 36 rules of 2.2.2 are not all in the catalog'
+$goldRules = Join-Path $dir 'gold-rules.json'
+[IO.File]::WriteAllText($goldRules, (@{ schema = 1; rules = @($allIds | Where-Object { $rules222 -notcontains $_ } | ForEach-Object { @{ id = $_; enabled = $false } }) } | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+foreach ($f in $fixtures) { $steps.Add(@('check', (Join-Path $mods "$($f[0]).oml"), '--rules', $goldRules)) }
+$steps.Add(@('check', '--in', $mods, '--rules', $goldRules))
 $stepsFile = Join-Path $dir 'steps.json'
 [IO.File]::WriteAllText($stepsFile, (@{ steps = $steps } | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 $batchText = (& $Oml batch $stepsFile) -join "`n"
@@ -119,7 +128,7 @@ foreach ($name in $wantNames) {
   if ($wf.Count -ne $gf.Count) { $problems.Add("$name findings: 2.2.2 $($wf.Count), now $($gf.Count)") }
 }
 # The stdout path of a cold process prints the same as the batch step.
-$coldText = (& $Oml check (Join-Path $mods 'CheckBad.oml')) -join "`n"
+$coldText = (& $Oml check (Join-Path $mods 'CheckBad.oml') --rules $goldRules) -join "`n"
 Require ($LASTEXITCODE -eq 0) "oml check CheckBad.oml exited ${LASTEXITCODE}: $coldText"
 if ((Json (Canon ($coldText | ConvertFrom-Json))) -cne (Json $got['CheckBad'])) { $problems.Add("CheckBad: a cold oml check differs from its batch step: $coldText") }
 Require ($problems.Count -eq 0) "check's flat output differs from 2.2.2's ($($problems.Count)):`n$($problems -join "`n")"

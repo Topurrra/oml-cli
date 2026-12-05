@@ -1,0 +1,203 @@
+{
+ "module": {
+  "description": "Fixture for the Studio-warning rules of oml check."
+ },
+ "roles": [
+  {
+   "name": "Clerk",
+   "description": "Staff."
+  }
+ ],
+ "entities": [
+  {
+   "name": "Customer",
+   "attributes": [
+    {
+     "name": "Name"
+    }
+   ]
+  }
+ ],
+ "structures": [
+  {
+   "name": "Used",
+   "public": true,
+   "description": "Public: not reported even when unused.",
+   "attributes": [
+    {
+     "name": "A"
+    }
+   ]
+  }
+ ],
+ "serverActions": [
+  {
+   "name": "LoopWrite",
+   "public": true,
+   "description": "Loops over customers.",
+   "locals": [
+    {
+     "name": "Count",
+     "type": "Integer",
+     "default": "0"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "aggregate",
+     "name": "GetC",
+     "sources": [
+      "Customer"
+     ],
+     "maxRecords": 10
+    },
+    {
+     "kind": "forEach",
+     "name": "Each",
+     "recordList": "GetC.List",
+     "cycle": "Mk",
+     "next": "End"
+    },
+    {
+     "kind": "assign",
+     "name": "Mk",
+     "assign": {
+      "Count": "Count + 1"
+     },
+     "next": "Each"
+    }
+   ]
+  },
+  {
+   "name": "Swallow",
+   "public": true,
+   "description": "Catches an exception.",
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "A1",
+     "assign": {},
+     "next": "End"
+    },
+    {
+     "kind": "exceptionHandler",
+     "name": "OnAny",
+     "exception": "AllExceptions",
+     "next": "Handled"
+    },
+    {
+     "kind": "assign",
+     "name": "Handled",
+     "assign": {
+      "Seen": "OnAny.ExceptionMessage"
+     }
+    }
+   ],
+   "locals": [
+    {
+     "name": "Seen",
+     "type": "Text"
+    }
+   ]
+  },
+  {
+   "name": "Entry",
+   "public": true,
+   "description": "Calls a private action.",
+   "flow": [
+    {
+     "kind": "execute",
+     "name": "CallHelper",
+     "action": "Helper",
+     "args": {
+      "Used": "\"x\""
+     }
+    }
+   ]
+  },
+  {
+   "name": "Helper",
+   "inputs": [
+    {
+     "name": "Used",
+     "type": "Text"
+    }
+   ],
+   "locals": [
+    {
+     "name": "Tmp",
+     "type": "Text"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "Keep",
+     "assign": {
+      "Tmp": "Used"
+     }
+    }
+   ]
+  }
+ ],
+ "clientActions": [
+  {
+   "name": "BigJs",
+   "public": true,
+   "description": "Runs a script.",
+   "flow": [
+    {
+     "kind": "javaScript",
+     "name": "Script",
+     "javaScript": "console.log('ready');"
+    }
+   ]
+  }
+ ],
+ "screens": [
+  {
+   "name": "Home",
+   "access": {
+    "roles": [
+     "Clerk"
+    ]
+   },
+   "locals": [
+    {
+     "name": "Total",
+     "type": "Integer"
+    }
+   ],
+   "aggregates": [
+    {
+     "name": "GetAll",
+     "sources": [
+      "Customer"
+     ],
+     "maxRecords": 5,
+     "onAfterFetch": "Init"
+    }
+   ],
+   "actions": [
+    {
+     "name": "Init",
+     "flow": [
+      {
+       "kind": "assign",
+       "name": "Read",
+       "assign": {
+        "Total": "GetAll.List.Length"
+       }
+      }
+     ]
+    }
+   ],
+   "widgets": [
+    {
+     "type": "Expression",
+     "value": "Total + GetAll.List.Length"
+    }
+   ]
+  }
+ ]
+}

@@ -63,7 +63,21 @@
      "type": "User Identifier"
     }
    ],
-   "flow": []
+   "locals": [
+    {
+     "name": "Seen",
+     "type": "User Identifier"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "Keep",
+     "assign": {
+      "Seen": "UserId"
+     }
+    }
+   ]
   },
   {
    "name": "NeverCalled",
@@ -832,6 +846,10 @@
     {
      "type": "Text",
      "text": "Card"
+    },
+    {
+     "type": "Expression",
+     "value": "UserId = NullIdentifier()"
     }
    ]
   }

@@ -1,0 +1,200 @@
+{
+ "module": {
+  "description": "Fixture for the Studio-warning rules of oml check.",
+  "jQueryVersion": "JQuery142"
+ },
+ "roles": [
+  {
+   "name": "Clerk",
+   "description": "Staff."
+  }
+ ],
+ "entities": [
+  {
+   "name": "Customer",
+   "attributes": [
+    {
+     "name": "Name"
+    }
+   ]
+  }
+ ],
+ "structures": [
+  {
+   "name": "Used",
+   "public": true,
+   "description": "Public: not reported even when unused.",
+   "attributes": [
+    {
+     "name": "A"
+    }
+   ]
+  },
+  {
+   "name": "Lonely",
+   "attributes": [
+    {
+     "name": "A"
+    }
+   ]
+  }
+ ],
+ "resources": [
+  {
+   "name": "Payload",
+   "file": "check-desc.svg",
+   "public": false
+  }
+ ],
+ "serverActions": [
+  {
+   "name": "LoopWrite",
+   "public": true,
+   "description": "Loops over customers.",
+   "locals": [
+    {
+     "name": "Rec",
+     "type": "Customer"
+    },
+    {
+     "name": "Spare",
+     "type": "Text"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "aggregate",
+     "name": "GetC",
+     "sources": [
+      "Customer"
+     ],
+     "maxRecords": 10
+    },
+    {
+     "kind": "forEach",
+     "name": "Each",
+     "recordList": "GetC.List",
+     "cycle": "Mk",
+     "next": "End"
+    },
+    {
+     "kind": "execute",
+     "name": "Mk",
+     "action": "CreateCustomer",
+     "args": {
+      "Source": "Rec"
+     },
+     "next": "Each"
+    }
+   ]
+  },
+  {
+   "name": "Swallow",
+   "public": true,
+   "description": "Catches an exception.",
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "A1",
+     "assign": {},
+     "next": "End"
+    },
+    {
+     "kind": "exceptionHandler",
+     "name": "OnAny",
+     "exception": "AllExceptions",
+     "next": "End"
+    }
+   ],
+   "locals": []
+  },
+  {
+   "name": "Entry",
+   "public": true,
+   "description": "Calls a private action.",
+   "flow": [
+    {
+     "kind": "execute",
+     "name": "CallHelper",
+     "action": "Helper",
+     "args": {
+      "Spare2": "\"x\""
+     }
+    }
+   ]
+  },
+  {
+   "name": "Helper",
+   "inputs": [
+    {
+     "name": "Spare2",
+     "type": "Text"
+    }
+   ],
+   "locals": [],
+   "flow": []
+  }
+ ],
+ "clientActions": [
+  {
+   "name": "BigJs",
+   "public": true,
+   "description": "Runs a script.",
+   "flow": [
+    {
+     "kind": "javaScript",
+     "name": "Script",
+     "javaScript": {
+      "file": "check-studio-big.js"
+     }
+    }
+   ]
+  }
+ ],
+ "screens": [
+  {
+   "name": "Home",
+   "access": {
+    "roles": [
+     "Clerk"
+    ]
+   },
+   "locals": [
+    {
+     "name": "Total",
+     "type": "Integer"
+    }
+   ],
+   "aggregates": [
+    {
+     "name": "GetAll",
+     "sources": [
+      "Customer"
+     ],
+     "maxRecords": 5
+    }
+   ],
+   "actions": [
+    {
+     "name": "Init",
+     "flow": [
+      {
+       "kind": "assign",
+       "name": "Read",
+       "assign": {
+        "Total": "GetAll.List.Length"
+       }
+      }
+     ]
+    }
+   ],
+   "onInitialize": "Init",
+   "widgets": [
+    {
+     "type": "Expression",
+     "value": "Total + GetAll.List.Length"
+    }
+   ]
+  }
+ ]
+}

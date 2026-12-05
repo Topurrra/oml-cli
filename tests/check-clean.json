@@ -94,7 +94,21 @@
      "type": "User Identifier"
     }
    ],
-   "flow": []
+   "locals": [
+    {
+     "name": "Seen",
+     "type": "User Identifier"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "Keep",
+     "assign": {
+      "Seen": "UserId"
+     }
+    }
+   ]
   },
   {
    "name": "ServerUser",
@@ -608,7 +622,21 @@
      "type": "Boolean"
     }
    ],
-   "flow": []
+   "locals": [
+    {
+     "name": "Seen",
+     "type": "Boolean"
+    }
+   ],
+   "flow": [
+    {
+     "kind": "assign",
+     "name": "Keep",
+     "assign": {
+      "Seen": "IsSignedIn"
+     }
+    }
+   ]
   },
   {
    "name": "DoLogin",
