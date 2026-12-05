@@ -74,7 +74,7 @@ oml memory traps [--command "<command>"] [--module <Name>] [--top N]   (live tra
 oml memory pack "<question>" [--module <Name>]   (packed records, lossy)
 oml memory graph <Entity>   (records sharing it)
 oml memory dream --prepare [<folder>] | --import <ops.json> | --status   (end-of-day tidy: a packet, then checked ops)
-oml context <Module | file.oml> [--task "<words>"] [--budget N] [--dir <folder>] [--project <map>]   (what to know before touching a module, in a token budget: computed facts from the map, remembered records, one LEFT OUT line; read only; see Context)
+oml context <Module> [--task "<words>"] [--budget N] [--dir <folder>] [--project <map>]   (a module's facts in a token budget; see Context)
 oml batch <steps.json> [--continue]   (several commands in one process, so Service Studio loads once; "-" reads the steps from stdin)
 oml mcp   (MCP server on stdio: tools read, write, gated; Service Studio loads once)
 oml code run [-f <program.py> | -] [--arg <name>=<value>]... [--detach] [--json]   (a Python program calls oml many times, in parallel, and returns only what it needs; exit 3: waits for approval)
