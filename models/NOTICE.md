@@ -20,14 +20,14 @@ trained or changed.
 
 ## License
 
-The copyright holder line is not shown on the model card page (it shows only the MIT label, the authors and the citation
-below), and no LICENSE file was read. **Copyright holder: confirm.** The line below is the likely one, from the authors named
-on the card.
+The model card states `license: mit` and the model repository has no LICENSE file of its own (checked 2026-12-05:
+https://huggingface.co/minishlab/potion-base-8M/tree/main). The MIT text below carries the copyright line of the authors'
+Model2Vec LICENSE (https://github.com/MinishLab/model2vec/blob/main/LICENSE), the license file the authors publish.
 
 ```
 MIT License
 
-Copyright (c) 2024 MinishLab (Stephan Tulkens, Thomas van Dongen)   [confirm the holder and year]
+Copyright (c) 2024 Thomas van Dongen
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

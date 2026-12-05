@@ -2,6 +2,134 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.4.0
+
+oml reads more and finds more. Its parser, search, memory and code-mode engines are now the owner's own libraries,
+built into oml: `oml doc read` reads PDF as well as Office files, library search is faster (warm 581 to 103 ms), memory
+matches words in Georgian, Greek and Chinese as well as English, and `oml code` runs on a C# host. Settings can now live
+in one global file that every project uses, and the dashboard starts from what you do each day. In a Haiku 5.5 benchmark
+where an agent learns a whole project, 2.4.0 answered 92.2% of the questions right, against 87.2% for 2.2.2 (median of
+3 blind runs; every 2.4.0 run scored above every 2.2.2 run). `oml studio` got a permit, live-tested checks and a safer
+launch, and oml now gives a plain impact report, a specialist agent set, `oml afk` and `oml upskill`. Upgrade the whole
+team together: maps have schema 5 and older maps read as stale until `oml map build` runs once.
+
+### Added
+
+- **Documents: OmlDoc 3.3 (the owner's parser) reads 19 extension families,** among them PDF text, .ppt, HTML, email,
+  .tsv and plain text. PDF columns are read in order, tables come out as tables, headings as `#`, repeated page
+  furniture is dropped, right-to-left text is in logical order, and a scanned PDF answers `needsOcr`. Hidden text is
+  left out with a one-line notice (`--hidden` includes it), pptx equations come as LaTeX, and xlsx hyperlinks, pictures
+  and text boxes are kept. Nothing is dropped silently. `--anydoc-compat` gives the 2.2.2 output; `--formulas` and
+  `--no-front-matter` are new. `--assets` saves images in a single pass. The doc cache is keyed by the parser build as
+  well as its version. Measured: a 2.9 MB xlsx 2,237 to 356 ms, an 18 MB csv 2,780 to 486 ms, a folder search 24.3 to
+  14.1 s, and it finds more.
+- **Semantic search with a bundled model.** `potion-base-8M` (Model2Vec, MIT, 8 MB) ships next to `oml.exe` and runs
+  offline; oml never downloads it. `search.semantic` is `off`, `gated` or `on` (`true` and `false` in old files still
+  mean on and off). Gated is the default: words rank first, and only a weak result is searched again by words and
+  meaning. It costs 1 ms more on a strong query and 21 ms on a weak one (warm); the index for meaning is built once, in
+  93 ms. On the blind4 set it raises top-3 from .768 to .804 and MRR from .691 to .707; the other sets are within
+  0.01 and unanswerable queries are flagged weak as often as before. `oml doc --search-bench --mode gated` measures it.
+  `find --text` stays words only.
+- **A global config.** `%APPDATA%\oml-cli\oml-config.json` applies to every project; a project's own config overrides
+  it key by key. `oml config` shows where each value comes from; `--global` on `set`, `init`, `preset` and `show` works
+  on the global file. The dashboard shows the source and saves to this project or to all projects.
+- **`oml studio permit --until <time> --environment <host>`:** you allow your agent to start Service Studio and open
+  files on one environment until a set time (at most 24 hours; logged; revocable). Without a permit the launch guard is
+  unchanged. Checked live: an agent published a module version on its own under a permit.
+- **`oml studio` verbs, checked live on Service Studio 11.55.99:** `status`, `uses`, `api` (consumes and consumedBy;
+  no unexplained differences against an ask-everything baseline over 33 applications), `changes`, `layout` (data
+  actions and exception handler flows included, or it names what it skips), `check`, and `watch`, which downloads what
+  the team changed since the last run and reviews it (modules oml cannot load are skipped with a note). Opening a file
+  in a running Service Studio opens a tab in the same window, and a batch publish opens its modules as tabs in one
+  window and one process.
+- **`oml map impact <A> <B>`, `--change <review.json>` or `--html <file>`: a plain impact report for people,** in
+  English: the verdict, what to test, who is affected. One element alone still gives JSON for agents. The dashboard has
+  a guided Impact page for it.
+- **Specialist agents.** `oml agents install --agent <harness>` installs oml-data, oml-logic, oml-ui and oml-review
+  (`skill/architect.md` is the conductor guide). One agent does a task by default; split only for two or more disjoint
+  lanes of four or more elements each. Two Haiku runs verified the texts.
+- **`oml afk` and `oml upskill`.** `oml afk plan`, `idea`, `verify` and `report` run end-of-session improvements into
+  `.afk/<date>/`; install commands are shown, never run. `oml upskill collect` counts costly patterns in what you typed
+  to coding agents on this project, with redacted examples, and reads agent history only when asked.
+- **`prompts/`:** `FirstPrompt.md`, `PromptAfterUpdate.md` and a new Continue prompt, ready to copy, also from the
+  dashboard.
+- **`oml code` on OmlCodeMode:** the owner's C# code-mode host runs `run`, `get`, `approve`, `reject`, `cancel` and
+  `wait` inside oml, and `show`, `executions` and `verify` too. Programs, helpers, approval, records and JSON stay as
+  before and results are never cut. Its policy engine matches the Python one on all 667 cases of a test table.
+- **`oml map` schema 5:** expression, JavaScript and outside-flow uses are counted, so `unusedPublic` no longer lists
+  actions that are used.
+- **Small-model help:** an unknown option names the closest real one, `oml find <Name>` without a module searches the
+  project's modules and says `No match` when nothing fits, `--help` works on any subcommand, `oml inspect --only` reads
+  one section, and `move` in a spec takes `index` for a widget; `set` takes `{"find","replace"}` that must match exactly
+  once.
+- **`oml check --by-rule`** prints title, fix and category once per rule. Findings are flat by default.
+- **`tests/affected.ps1`** picks the regress units a change needs from `tests/affected-map.json` (a docs change: 6
+  units, about 30 s); a file the map does not know runs the full suite.
+
+### Changed
+
+- **Search runs on OmlSearch** (the owner's engine): a memory-mapped segment cache, Block-Max WAND, proximity and
+  SymSpell spelling help. Ranking is equal or better on every set (blind4 top-3 .768 to .790). Library search warm 581
+  to 103 ms, cold 1,729 to 1,210 ms. `find --text` is as before, and oml's SymSpell build went from 2.7 to 0.7 s with
+  the same bytes. `docs.library` off refuses library search.
+- **Memory runs on OmlMemory** (the owner's engine): a WAL store with its own seal, and a one-time import of the old
+  `memory.log`. Matching, weak flags, near-duplicates, traps and contradictions use the search engine's script-aware
+  analysis (Georgian, Greek, Chinese, Japanese, Korean; English as before), including negations in those languages.
+  Per command, recall inside a module is within 4 ms of the old store at 1,000 to 10,000 records and 55 ms faster at
+  50,000; `add` is 33 to 79 ms faster; blind recall is .956.
+- **The dashboard is redone.** A Home that starts from tasks, folder and file pickers in place of typed paths, Check
+  with its own module picker, guided Impact, Memories you can edit, one Agent activity table (Summary, Activity, Last
+  session), three ready prompts, and calmer Settings: search, groups, foldable model settings, and Save to this project
+  or all projects. A real black theme and one accent; nothing polls while idle. Developer tools are back in the sidebar.
+- **Code mode and MCP are faster.** `oml mcp` runs reads in parallel and a read never writes a file. `oml.read`
+  refuses a command that writes a file (architecture without `--publish-order`, openapi, `--out`, `--html`, `--md`); use
+  `oml.write` with the same arguments. Three warm sandboxes; the daemon stays off by default (`code.daemon`).
+- **Speed:** `inspect --only`, one walk for the check rules, a fast path in `pull`, `migrate` in parallel, and `find
+  --text` on 15 modules (11.6 MB) from more than 500 CPU seconds to 11 s.
+- **Stable order.** `check`, `architecture`, `tree`, `map` and `find` give the same order on every run. `Kind[i]` paths
+  under entity, role and process actions, static records, indexes, aggregates and block events follow a fixed order, so
+  a path saved under 2.2.2 may name another element: get it again with `oml tree`.
+- **Safer launch and gates.** Service Studio is started by a person, one at a time, at most 3 new starts in 10 minutes
+  (only new processes count); one started by oml outlives the terminal that started it. When a terminal's job forbids
+  breakaway, Service Studio starts plainly and the answer says closing the terminal may close it. Gates fail closed and
+  the approval is pinned. `.oml/codemode.json` can only tighten approval while `code.requireTerminal` is on.
+- **A crash ends with exit code 4** and one JSON line on every path, and never starts Service Studio's crash handler.
+  Exit 4 is a bug in oml, not findings.
+- **`oml studio` reads fresh after a publish.** A publish through oml makes `studio` read fresh for `cacheSeconds`; a
+  publish that succeeds carries no version-0 warning; `cacheAgeSeconds` is the age of the data returned; an empty Service
+  Studio answers `tabs: []`.
+- **`doctor --selftest` runs on fixed defaults,** not the project's settings (it failed when deletes were allowed).
+- **Benchmark, Haiku 5.5 learning a project (median of 3, blind):** accuracy 87.2% to 92.2%, wrong claims 9 to 5, the
+  false "unused public" list in 0 of 3 runs instead of 3 of 3, tool calls 23 to 15 and failed calls 1 to 0. Tokens
+  (1,373k to 1,082k) and time (113 s to 110 s) are inside the run-to-run spread and are not claimed as a gain. Real agent
+  specs that save: 13 to 24 of 63. Across 2,621 command pairs against 2.2.2, 2,413 are byte-identical and each other
+  difference is a change listed here.
+- **Maps are schema 5.** An older map reads as stale (`oml doctor` says so) until `oml map build <project>` runs once;
+  2.2.2 and 2.4.0 rebuild each other's maps in full.
+
+### Fixed
+
+- **A Studio publish no longer warns of version 0 when it succeeded;** after a "concurrent publication" only version 0
+  is added.
+- **Tests no longer touch the real Service Studio launch record or lock,** which had blocked a real start.
+- **Embedding a text with noncharacters or lone surrogates no longer crashes** the search index build.
+- **`studio tabs`, `close` and `focus`** answer true things when a module is not open or Service Studio has no window.
+- **`oml studio search` returns every row;** `watch` no longer says there is nothing to fix when analysis failed, and
+  keeps review warnings; `uses` names its map and keeps real uses in a multi-map run.
+- **`check --keys`** takes the keys it prints, a stray brace line in JavaScript is read right, and the `--human` view
+  wraps under the value.
+- **The spec schema** lists `index` for `move` of a widget (the only golden change).
+- **Search, memory and parser fixes from the owner's libraries:** PDF lists with nesting, strike-through, links without
+  trailing punctuation, superscript note references, and thread-safe code-page registration.
+
+### Development
+
+- Regress clears the `OML_` variables that carry a setting and stops when a project profile sits above the units'
+  folders, so a developer's own settings cannot change a unit. A redirect-refusal test and the `code.daemon` off test no
+  longer fail under load.
+- Vendored libraries are recorded in `src/OmlDoc`, `src/OmlSearch`, `src/OmlMemory` and `src/OmlCodeMode` (`VENDORED.md`
+  in each).
+
 ## 2.2.2
 
 oml now also works inside Service Studio: `oml studio` downloads every application and module of an environment into

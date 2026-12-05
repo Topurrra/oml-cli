@@ -58,6 +58,12 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.4.0: `oml check --by-rule` prints title, fix and category once per rule; without it findings are as before.
   Scripts that read `oml check` pass `--flat` from now on (3.0.0 makes by-rule the default); 2.2.2 refuses `--flat`:
   upgrade CI with the team first.
+- Note: oml 2.4.0: a global config in `%APPDATA%\oml-cli\oml-config.json` applies to every project; the project's config
+  overrides it per key. `oml config` shows each value's source. Only the user edits either file.
+- Note: oml 2.4.0: `search.semantic` is `gated` by default: doc search ranks by words and uses the bundled model only
+  for a weak result. Memory matching also works in Georgian, Greek and CJK text.
+- Note: oml 2.4.0: `oml studio permit --until <time> --environment <host>` is the user's yes for you to start and open
+  Service Studio on that environment until then. Without one, ask the person. Never create a permit yourself.
 
 ## 2.2.2
 

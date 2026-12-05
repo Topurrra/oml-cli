@@ -25,4 +25,6 @@ Still oml's own: the full scan of memory.wal in doctor, show, list, history, pac
 add --supersedes (they need every record, the chain problems or the torn-tail report, which the engine's open does not return).
 Not vendored: tests, bench, the standalone CLI, `OutSystemsRedactionProvider` is compiled but not used (oml's own rules are).
 
-Merge verdict (2.4.0 work, measured): see the commit message. Not ready: recall --module is slower than the 2.2.2 store from 3,000 records, and blind MRR is lower.
+Merge verdict (2.4.0, measured on 684c058 against the 2.2.2 store, per command): recall within a module within 4 ms at
+1k-10k records and 55 ms faster at 50k; add 33-79 ms faster; blind recall .956. (The a448f79 port was slower; 684c058's
+seal and oml's lazy scan closed the gap.)

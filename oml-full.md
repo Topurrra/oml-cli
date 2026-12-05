@@ -32,7 +32,7 @@ A short tour of every feature, grouped by job. Each command has more options: `o
 | Command | What it does |
 |---|---|
 | `create` | A project folder: `modules/`, `staged/`, `specs/`, `browser/`, `mocks/`, `scenarios/`, the skill, settings, project memory, the OutSystems docs and a setup check. With `--in`, the modules are copied in and the application map is built. |
-| `config` | Project settings in `.oml/oml-config.json`: which steps run without a yes, which commands may run, which screen widths and themes to check, the author name. `oml config show` lists every setting. |
+| `config` | Project settings in `.oml/oml-config.json`: which steps run without a yes, which commands may run, which screen widths and themes to check, the author name. `oml config show` lists every setting and where it comes from; `--global` sets it for every project. |
 | `skill refresh` | Updates the project's `skill/` and `AGENTS.md` to this oml. |
 | `hooks install` | Optional agent guards (see [AI agents](#ai-agents)). |
 
@@ -187,7 +187,7 @@ The default load (`SKILL.md` and `rules.md`) is about 3.3k tokens. Optional: a s
 | Command | What it does |
 |---|---|
 | `doc` | Short OutSystems rules by topic, written for small models (0.7k-2.3k tokens each): Reactive UI, OutSystems UI patterns, data, logic, security, REST, processes, architecture, warnings, migration, troubleshooting. |
-| `doc --search` | The 3 most likely sections, spec keys, recipes, warnings or commands for any words. Local search, no model, no network. |
+| `doc --search` | The 3 most likely sections, spec keys, recipes, warnings or commands for any words. Local search, no network: words first, and a small bundled model only when the words find little (`search.semantic`). |
 | `doc library fetch` | Downloads the OutSystems 11 docs (Markdown, about 15 MB); `doc --search --library` then answers platform questions. |
 | `doc warning` | Cause and fix of a validation message. `apply` already adds the fix to each new error. |
 | `team-rules add` | Your company's own rules (naming, layers, Confluence pages as Markdown). They override oml's best practices, never the production rules. |
