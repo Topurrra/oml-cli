@@ -1,0 +1,83 @@
+{
+  "about": "has:(...), has-not:(...), and:(...) and or:(...) (Playwright's filter({ has, hasNot }), and() and or()), in the string and the JSON forms. oml's own cases, checked against what Playwright answers for the same locators.",
+  "cases": [
+    {
+      "name": "has: keeps the rows that hold a matching descendant",
+      "from": "locator-query.e2e.ts: should filter by has (locator('div').filter({ has: page.locator('button') }))",
+      "html": "<div class=row><span>Ana</span><button>Save</button></div><div class=row><span>Bo</span><button>Del</button></div><div class=row><span>Cy</span></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:.row >> has:(role:button[name=Save])", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:.row >> has:(role:button[name=Del]) >> role:button", "equals": "Del" } } },
+        { "expect": { "count": { "target": "css:.row >> has:(role:button)", "is": "=2" } } },
+        { "expect": { "count": { "target": "css:.row >> has:(css:span >> has-text:Cy)", "is": "=1" } } },
+        { "expect": { "count": { "target": { "css": ".row", "has": "role:button[name=Save]" }, "is": "=1" } } },
+        { "expect": { "count": { "target": { "css": ".row", "has": { "role": "button", "name": "Del" } }, "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "has-not: drops the rows that hold a matching descendant",
+      "from": "locator-query.e2e.ts: should filter by hasNot",
+      "html": "<div class=row><span>Ana</span><button>Save</button></div><div class=row><span>Bo</span><button>Del</button></div><div class=row><span>Cy</span></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:.row >> has-not:(role:button)", "is": "=1" } } },
+        { "expect": { "text": { "target": "css:.row >> has-not:(role:button)", "contains": "Cy" } } },
+        { "expect": { "count": { "target": "css:.row >> has-not:(role:button[name=Save])", "is": "=2" } } },
+        { "expect": { "count": { "target": { "css": ".row", "hasNot": "role:button" }, "is": "=1" } } },
+        { "expect": { "count": { "target": { "css": ".row", "has-not": { "role": "button", "name": "Save" } }, "is": "=2" } } },
+        { "expect": { "count": { "target": "css:.row >> has:(role:button) >> has-not:(role:button[name=Del])", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "and: elements that match both locators",
+      "from": "locator-query.e2e.ts: should support locator.and()",
+      "html": "<button class=primary>Save</button><button>Cancel</button><a class=primary href='#'>Help</a>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button >> and:(css:.primary)", "is": "=1" } } },
+        { "expect": { "text": { "target": "role:button >> and:(css:.primary)", "equals": "Save" } } },
+        { "expect": { "count": { "target": "css:.primary >> and:(role:link)", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:button >> and:(role:link)", "is": "=0" } } },
+        { "expect": { "count": { "target": { "role": "button", "and": "css:.primary" }, "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "or: the elements of either locator, in document order",
+      "from": "locator-query.e2e.ts: should support locator.or()",
+      "html": "<a href='#'>Help</a><button>Save</button><button>Cancel</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[name=Save] >> or:(role:link[name=Help])", "is": "=2" } } },
+        { "expect": { "text": { "target": "role:button[name=Save] >> or:(role:link[name=Help]) >> first", "equals": "Help" } } },
+        { "expect": { "text": { "target": "role:button[name=Save] >> or:(role:link[name=Help]) >> last", "equals": "Save" } } },
+        { "expect": { "count": { "target": "role:button[name=Save] >> or:(role:button[name=Save])", "is": "=1" } } },
+        { "expect": { "count": { "target": { "role": "button", "name": "Cancel", "or": { "role": "link" } }, "is": "=2" } } },
+        { "expect": { "count": { "target": "css:button >> or:(css:a) >> or:(css:nothing)", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "has: the parentheses may hold quotes, brackets and nested parentheses",
+      "from": "oml: the string form",
+      "html": "<div class=row><button aria-label='Sa)ve (now)'>x</button></div><div class=row><button>y</button></div>",
+      "steps": [
+        { "expect": { "count": { "target": "css:.row >> has:(role:button[name=\"Sa)ve (now)\"])", "is": "=1" } } },
+        { "expect": { "count": { "target": "css:.row >> has:(role:button >> has-text:y >> or:(css:nothing))", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "has: and or: on a strict step fail like any other locator (several matches)",
+      "from": "oml: strictness",
+      "html": "<button>A</button><button>B</button><a href='#'>C</a>",
+      "steps": [
+        { "click": "role:button >> or:(role:link)" }
+      ],
+      "fail": "3 elements match"
+    },
+    {
+      "name": "or: first in a chain has nothing to join",
+      "from": "oml: the string form",
+      "html": "<button>A</button>",
+      "steps": [
+        { "click": "or:(role:button)" }
+      ],
+      "fail": "needs a locator before it"
+    }
+  ]
+}

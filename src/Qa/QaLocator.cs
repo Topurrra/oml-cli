@@ -23,12 +23,12 @@ namespace OmlCli.Qa;
 // a text is a string or {"regex": "...", "flags": "i"}.
 static class QaLocator
 {
-    static readonly string[] Words = ["role", "label", "placeholder", "testid", "shown", "text", "display", "css", "xpath", "frame", "has-text", "has-not-text", "nth", "first", "last", "visible"];
-    static readonly string[] Starts = ["role", "label", "placeholder", "testid", "shown", "display", "xpath", "frame"];
+    static readonly string[] Words = ["role", "label", "placeholder", "testid", "shown", "text", "display", "css", "xpath", "frame", "has-text", "has-not-text", "has", "has-not", "and", "or", "nth", "first", "last", "visible"];
+    static readonly string[] Starts = ["role", "label", "placeholder", "testid", "shown", "display", "xpath", "frame", "has", "has-not", "and", "or"];
     static readonly string[] States = ["checked", "disabled", "selected", "expanded", "pressed"];
     static readonly Regex Delimiter = new(@"\s>>\s");
 
-    public const string Grammar = "role:button[name=\"Save\"], role:checkbox[name=/agree/i][checked], label:Email, placeholder:Search, testid:submit, shown:Welcome, xpath://li[2], css:.card >> has-text:Ana >> role:button >> nth:1, frame:#pay >> role:button[name=Pay]";
+    public const string Grammar = "role:button[name=\"Save\"], role:checkbox[name=/agree/i][checked], label:Email, placeholder:Search, testid:submit, shown:Welcome, xpath://li[2], css:.card >> has-text:Ana >> role:button >> nth:1, css:.row >> has:(role:button) >> or:(css:.alt), frame:#pay >> role:button[name=Pay]";
 
     // True when the target is a locator of the new kind. A widget Name, "text:<label>", "css:<selector>" and "Name#N" are not.
     public static bool IsNew(string target)
@@ -116,6 +116,14 @@ static class QaLocator
                     step["v"] = Raw(s, ref pos);
                     if (step["v"]!.GetValue<string>().Length == 0) throw Bad(s, $"{word}: needs a value");
                     break;
+                case "has" or "has-not" or "and" or "or":
+                {
+                    if (pos >= s.Length || s[pos] != '(') throw Bad(s, $"{word}: takes a locator in parentheses, such as {word}:(role:button[name=Save])");
+                    var inner = Balanced(s, ref pos);
+                    step["k"] = word == "has-not" ? "hasNot" : word;
+                    step["steps"] = Nested(s, inner, word);
+                    break;
+                }
                 case "nth":
                 {
                     var n = Regex.Match(s[pos..], @"^(\d+|first|last)");
@@ -148,6 +156,34 @@ static class QaLocator
                 step[key] = sv switch { "true" => true, "false" => false, _ => throw Bad(s, $"[{key}] is true or false, not {sv}") };
         step["src"] = s[begin..pos].Trim();
         return step;
+    }
+
+    // The text inside the parentheses that start at pos (quotes and nested parentheses respected); pos moves past the closing one.
+    static string Balanced(string s, ref int pos)
+    {
+        int depth = 0, i = pos;
+        char quote = '\0';
+        for (; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (quote != '\0') { if (c == '\\') i++; else if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') quote = c;
+            else if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) break;
+        }
+        if (i >= s.Length) throw Bad(s, "a ( is not closed");
+        var inner = s[(pos + 1)..i].Trim();
+        pos = i + 1;
+        return inner;
+    }
+
+    // The steps of a locator inside has, has-not, and or or. A frame cannot be entered from there: it would leave the document.
+    static JsonArray Nested(string whole, string inner, string word)
+    {
+        if (inner.Length == 0) throw Bad(whole, $"{word}: the parentheses are empty");
+        var steps = Compile(inner).Steps;
+        if (steps.OfType<JsonObject>().Any(x => x["k"]!.GetValue<string>() == "frame")) throw Bad(whole, $"{word}: a frame step cannot be inside the parentheses");
+        return steps;
     }
 
     // [a=b][c] ... after a word or a role. The value is "quoted" (whole text), /regex/flags or bare up to the closing bracket.
@@ -241,7 +277,7 @@ static class QaLocator
     {
         if (o.ValueKind != JsonValueKind.Object) throw Bad(whole, "a locator object is {\"role\": \"button\", \"name\": \"Save\"}");
         var steps = new JsonArray();
-        var known = new HashSet<string> { "role", "name", "exact", "label", "placeholder", "testid", "attr", "shown", "text", "display", "css", "xpath", "frame", "in", "hasText", "hasNotText", "has-text", "has-not-text", "visible", "nth", "first", "last", "level", "checked", "disabled", "selected", "expanded", "pressed" };
+        var known = new HashSet<string> { "role", "name", "exact", "label", "placeholder", "testid", "attr", "shown", "text", "display", "css", "xpath", "frame", "in", "hasText", "hasNotText", "has-text", "has-not-text", "has", "hasNot", "has-not", "and", "or", "visible", "nth", "first", "last", "level", "checked", "disabled", "selected", "expanded", "pressed" };
         foreach (var p in o.EnumerateObject())
             if (!known.Contains(p.Name)) throw Bad(whole, $"unknown key \"{p.Name}\" (keys: {string.Join(", ", known)})");
         var exact = o.TryGetProperty("exact", out var ex) && ex.ValueKind == JsonValueKind.True;
@@ -277,6 +313,12 @@ static class QaLocator
         foreach (var key in new[] { "hasText", "has-text", "hasNotText", "has-not-text" })
             if (o.TryGetProperty(key, out var h))
                 steps.Add(new JsonObject { ["k"] = key.Contains("Not") || key.Contains("not") ? "hasNotText" : "hasText", ["v"] = JsonPattern(h, exact, whole), ["src"] = key + ":" + h.GetRawText() });
+        foreach (var (key, kind2) in new[] { ("has", "has"), ("hasNot", "hasNot"), ("has-not", "hasNot"), ("and", "and"), ("or", "or") })
+            if (o.TryGetProperty(key, out var sub))
+            {
+                var text = sub.ValueKind == JsonValueKind.String ? sub.GetString()! : sub.GetRawText();
+                steps.Add(new JsonObject { ["k"] = kind2, ["steps"] = Nested(whole, text, key), ["src"] = key + ":(" + text + ")" });
+            }
         if (o.TryGetProperty("visible", out var vis) && vis.ValueKind == JsonValueKind.True) steps.Add(new JsonObject { ["k"] = "visible", ["src"] = "visible" });
         if (o.TryGetProperty("nth", out var nth))
             steps.Add(new JsonObject { ["k"] = "nth", ["n"] = nth.ValueKind == JsonValueKind.Number ? nth.GetInt32() : nth.GetString() is "first" or "last" ? nth.GetString() : throw Bad(whole, "\"nth\" is a number, \"first\" or \"last\""), ["src"] = "nth:" + nth });

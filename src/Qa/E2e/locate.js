@@ -78,13 +78,17 @@
     if (truncated) fail('the page has more than ' + MAX_NODES + ' elements; the locator reads no more');
     const reader = readerOf(win), options = { testIdAttribute, secureFieldSelector: 'input[type="password" i]', mode: { kind: 'node' } };
     const cache = new Array(els.length);
-    return { win, doc, els, end, n: els.length, parent, frameEl, byEl: null,
+    // What is inside a frame that is hidden (its own visibility, or an ancestor's, or no box) is hidden too: the frame's own document
+    // does not know it.
+    const frameHidden = !!parent && (parent.frameHidden || (() => { const k = parent.index().get(frameEl); return k !== undefined && !!parent.node(k).states.hidden; })());
+    return { win, doc, els, end, n: els.length, parent, frameEl, frameHidden, byEl: null,
       node(i) {
         if (cache[i]) return cache[i];
         const x = reader(els[i], options);
         // A checkbox or radio with no box, drawn by a label of its own, is shown (the reader's tree walk lists it so; its "all"
         // mode, which this resolver reads, reports it hidden).
         if (x.states.hidden && drawnByLabel(els[i])) x.states.hidden = false;
+        if (frameHidden) x.states.hidden = true;
         return cache[i] = x;
       },
       el(i) { return els[i]; },
@@ -200,13 +204,39 @@
     return out;
   };
   const innermost = (doc, ms) => ms.filter((m, k) => { const next = ms[k + 1]; return next === undefined || !(next > m && next < doc.end[m]); });
-  const subtreeHas = (doc, i, test) => {
-    for (let k = i; k < doc.end[i]; k++) {
-      const x = doc.node(k);
-      if ((x.name != null && test(x.name)) || (x.text != null && test(x.text)) || (x.value != null && test(x.value))) return true;
-    }
+  // Playwright's elementText (what has-text reads): the text nodes of the element and its descendants joined with nothing between, an
+  // open shadow root's included and a closed one's not, script, style and noscript left out; a submit or button input is its value.
+  const SKIP_TEXT = new Set(['script', 'noscript', 'style']);
+  const elementText = e => {
+    if (SKIP_TEXT.has(e.localName)) return '';
+    if (e.localName === 'input' && (e.type === 'submit' || e.type === 'button')) return e.value;
+    let s = '';
+    const add = n => { for (const c of n.childNodes) s += c.nodeType === 3 ? c.nodeValue : c.nodeType === 1 ? elementText(c) : ''; };
+    add(e);
+    if (e.shadowRoot) add(e.shadowRoot);
+    return s;
+  };
+  // Aria: hidden for this element or an ancestor (through slots and shadow hosts) removes it from the roles.
+  const ariaHidden = e => {
+    for (let n = e; n; n = n.assignedSlot || n.parentElement || (n.getRootNode && n.getRootNode().host) || null)
+      if (n.getAttribute && n.getAttribute('aria-hidden') === 'true') return true;
     return false;
   };
+  // A native option or optgroup of a closed select has no box but is shown with its select; display: none on it or its optgroup still
+  // hides it (visibility is not looked at for an option, as in Playwright's isElementHiddenForAria).
+  const roleHidden = (x, e, doc) => {
+    if (e.localName !== 'option' && e.localName !== 'optgroup') return !!x.states.hidden;
+    const select = e.closest('select'), win = e.ownerDocument.defaultView;
+    for (let n = e; n && n !== select; n = n.parentElement) { const s = win.getComputedStyle(n); if (s.display === 'none' || (e.localName !== 'option' && s.visibility !== 'visible')) return true; }
+    const k = select ? doc.index().get(select) : undefined;
+    return k === undefined ? !!x.states.hidden : !!doc.node(k).states.hidden;
+  };
+  const closedRoot = e => {
+    for (let n = e; n;) { const r = n.getRootNode(); if (!(r && r.nodeType === 11 && r.host)) return false; if (r.mode === 'closed') return true; n = r.host; }
+    return false;
+  };
+  // Position (nth, first, last) counts the light DOM's matches first and a closed root's after them, as e2e's locators list them.
+  const ordered = (doc, src) => src.some(i => closedRoot(doc.els[i])) ? [...src.filter(i => !closedRoot(doc.els[i])), ...src.filter(i => closedRoot(doc.els[i]))] : src;
   const STATE_KEYS = ['checked', 'disabled', 'selected', 'expanded', 'pressed'];
 
   // A state as Playwright's getByRole reads it: checked and pressed may be 'mixed' (an indeterminate native box, aria-checked or
@@ -222,10 +252,11 @@
       case 'role': {
         const name = step.name ? matcher(step.name) : null;
         const want = step.role === 'img' ? 'image' : step.role;   // the reader says image; Playwright's spelling is img
-        return (x, e) => (x.role || '') === want &&(!name || name(x.name || '')) && !x.states.hidden
+        return (x, e, doc) => (x.role || '') === want && (!name || name(x.name || '')) && !roleHidden(x, e, doc) && !ariaHidden(e)
           && STATE_KEYS.every(k => step[k] === undefined || stateOf(k, x, e) === step[k]) && (step.level === undefined || x.level === step.level);
       }
-      case 'label': { const t = matcher(step.v); return x => (x.name != null && t(x.name)) || (x.labels != null && x.labels.some(t)); }
+      // Only what labels an element (a label element, aria-labelledby, aria-label): not the name a button's text or a placeholder gives.
+      case 'label': { const t = matcher(step.v); return x => x.labels != null && x.labels.some(t); }
       case 'placeholder': { const t = matcher(step.v); return x => x.attributes && x.attributes.placeholder !== undefined && t(x.attributes.placeholder); }
       case 'text': { const t = matcher(step.v); return x => x.text != null && t(x.text); }
       case 'display': { const t = matcher(step.v); return x => x.value != null && t(x.value); }
@@ -235,8 +266,17 @@
   };
 
   // Resolves the steps; the answer is the document and the matched node indexes, plus what each step left.
-  const resolve = (steps, top, testIdAttribute, byName) => {
-    let doc = top, matches = null, guessed = false;
+  // The matches themselves and everything under them (a text step after >> includes the element it searches in, as Playwright's does).
+  const poolSelf = (doc, matches) => {
+    if (matches === null) return pool(doc, null);
+    const out = [];
+    let upTo = 0;
+    for (const m of matches) { for (let i = Math.max(m, upTo); i < doc.end[m]; i++) out.push(i); upTo = Math.max(upTo, doc.end[m]); }
+    return out;
+  };
+  // start: the matches to search in (null: the whole document); used by has, has-not, and, or, which resolve a locator of their own.
+  const resolve = (steps, top, testIdAttribute, byName, start = null) => {
+    let doc = top, matches = start, guessed = false;
     const counts = [];
     for (const step of steps) {
       let next;
@@ -245,8 +285,19 @@
           const test = kindTest(step);
           const maybe = prefilter(step, testIdAttribute, byName);
           if (byName && (step.k === 'label' || step.k === 'role') && maybe && (step.k === 'label' || step.name)) guessed = true;
-          next = pool(doc, matches).filter(maybe ? i => maybe(doc.els[i]) && test(doc.node(i), doc.els[i]) : i => test(doc.node(i), doc.els[i]));
+          next = (step.k === 'text' ? poolSelf(doc, matches) : pool(doc, matches)).filter(maybe ? i => maybe(doc.els[i]) && test(doc.node(i), doc.els[i], doc) : i => test(doc.node(i), doc.els[i], doc));
           if (step.k === 'text' || step.k === 'label') next = innermost(doc, next);
+          break;
+        }
+        case 'has': case 'hasNot': {
+          const want = step.k === 'has', src = matches === null ? pool(doc, null) : matches;
+          next = src.filter(i => (resolve(step.steps, doc, testIdAttribute, byName, [i]).matches.length > 0) === want);
+          break;
+        }
+        case 'and': case 'or': {
+          if (matches === null) fail(step.k + ': needs a locator before it (css:.a >> ' + step.k + ':(css:.b))');
+          const other = resolve(step.steps, doc, testIdAttribute, byName).matches, set = new Set(other);
+          next = step.k === 'and' ? matches.filter(i => set.has(i)) : [...new Set([...matches, ...other])].sort((a, b) => a - b);
           break;
         }
         case 'css': case 'xpath': {
@@ -259,12 +310,12 @@
         }
         case 'hasText': case 'hasNotText': {
           const test = matcher(step.v), want = step.k === 'hasText';
-          next = (matches === null ? pool(doc, null) : matches).filter(i => subtreeHas(doc, i, test) === want);
+          next = (matches === null ? pool(doc, null) : matches).filter(i => test(elementText(doc.els[i])) === want);
           break;
         }
         case 'visible': next = (matches === null ? pool(doc, null) : matches).filter(i => !doc.node(i).states.hidden); break;
         case 'nth': {
-          const src = matches === null ? pool(doc, null) : matches;
+          const src = ordered(doc, matches === null ? pool(doc, null) : matches);
           const at = step.n === 'first' ? 0 : step.n === 'last' ? src.length - 1 : step.n;
           next = src[at] === undefined || at < 0 ? [] : [src[at]];
           break;
@@ -458,22 +509,38 @@
     // controls, headings, list items, cells) or a test id, with its name, text, value and set states. Password values never.
     anchors(testIdAttribute) {
       const attr = testIdAttribute || 'data-testid';
-      const doc = readDoc(window, attr, null, null);
       const out = [];
-      for (let i = 0; i < doc.n && out.length < 400; i++) {
-        const e = doc.els[i];
-        if (!(e.hasAttribute('role') || e.hasAttribute(attr) || ANCHOR_TAGS.has(e.localName))) continue;
-        const x = doc.node(i);
-        if (x.states.hidden || !(ANCHOR_ROLES.has(x.role) || x.testId)) continue;
-        const a = { role: x.role || e.localName };
-        if (x.name) a.name = norm(x.name).slice(0, 200);
-        if (x.testId) a.testId = x.testId;
-        const t = x.text ? norm(x.text).slice(0, 200) : '';
-        if (t && t !== a.name) a.text = t;
-        if (!x.states.secure && x.value != null && String(x.value) !== '' && /^(textbox|searchbox|combobox|spinbutton|slider)$/.test(x.role || '')) a.value = norm(x.value).slice(0, 200);
-        for (const s of ['checked', 'selected', 'expanded', 'pressed', 'disabled']) if (x.states[s] === true) a[s] = true;
-        out.push(a);
-      }
+      // Each document: the top one, then every same-origin iframe in it (an anchor inside a frame says which: "frame": its name, id or
+      // position, nested ones joined with ">"). A frame from another origin is not read; one that is hidden has no anchors.
+      const collect = (doc, path) => {
+        for (let i = 0; i < doc.n && out.length < 400; i++) {
+          const e = doc.els[i];
+          if (!(e.hasAttribute('role') || e.hasAttribute(attr) || ANCHOR_TAGS.has(e.localName))) continue;
+          const x = doc.node(i);
+          if (x.states.hidden || !(ANCHOR_ROLES.has(x.role) || x.testId)) continue;
+          const a = { role: x.role || e.localName };
+          if (path) a.frame = path;
+          if (x.name) a.name = norm(x.name).slice(0, 200);
+          if (x.testId) a.testId = x.testId;
+          const t = x.text ? norm(x.text).slice(0, 200) : '';
+          if (t && t !== a.name) a.text = t;
+          if (!x.states.secure && x.value != null && String(x.value) !== '' && /^(textbox|searchbox|combobox|spinbutton|slider)$/.test(x.role || '')) a.value = norm(x.value).slice(0, 200);
+          for (const s of ['checked', 'selected', 'expanded', 'pressed', 'disabled']) if (x.states[s] === true) a[s] = true;
+          out.push(a);
+        }
+        if (path.split('>').length >= 4) return;
+        let k = 0;
+        for (let i = 0; i < doc.n; i++) {
+          const f = doc.els[i];
+          if (f.localName !== 'iframe' && f.localName !== 'frame') continue;
+          const here = (path ? path + '>' : '') + (f.getAttribute('name') || f.id || String(k));
+          k++;
+          let inner = null;
+          try { inner = f.contentWindow ? readDoc(f.contentWindow, attr, doc, f) : null; } catch (e) { if (!(e && e.omlLocate)) throw e; }
+          if (inner) collect(inner, here);
+        }
+      };
+      collect(readDoc(window, attr, null, null), '');
       return { url: location.href, anchors: out };
     },
 
