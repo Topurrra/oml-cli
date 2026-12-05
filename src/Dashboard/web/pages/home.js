@@ -1,181 +1,237 @@
+// Home: a start, not a report. One setup line (open it for the details), "Needs you" only when something does, the five
+// things done most, then what changed since the last look and today's figures, each with where it came from.
+// It never calls `studio` or `pull` on its own: they ask Service Studio for a session, which shows a dialog there.
+// The setup line comes from `doctor` (an MCP initialize only, kept for this dashboard run) and oml's own record of the
+// Service Studio build it checked; the rest waits for a click.
 import { iconButton } from '../core/table.js';
 import { h, add, icon } from '../core/dom.js';
-import { api, need } from '../core/api.js';
-import { task, cli, pullWarning, CONNECT_NOTE } from '../core/ui.js';
-import { checkNames } from '../data/cookbook.js';
+import { api, need as needCode } from '../core/api.js'; // `need` below is the "Needs you" strip
+import { task, cli, pullWarning, emptyState, fileName, CONNECT_NOTE } from '../core/ui.js';
 import { state, setModule } from '../core/state.js';
+import { store } from '../core/store.js';
 import { workset } from '../core/workset.js';
-import { when, signed } from '../core/chart.js';
-import { NAV } from '../nav.js';
+import { num, count, time, prov } from '../core/format.js';
 
-// One tile of "Today": a label, one number or word, one line under it. A link when it has a page to open.
-function tile({ id, label, iconName, value, note, tone, href, onclick }) {
-  const body = [h('span', { class: 'tile-label' }, icon(iconName), label), h('strong', { class: 'tile-value' + (tone ? ' ' + tone : '') }, value), h('span', { class: 'tile-note' }, note)];
-  return href ? h('a', { class: 'tile', href, id }, body) : h('button', { class: 'tile', type: 'button', id, onclick }, body);
+const CHECK_NAMES = {
+  serviceStudio: 'Service Studio', dotnet: '.NET runtime', model: 'Model API', selfTest: 'Self-test',
+  studioMcp: 'MCP server', studioCanary: 'Service Studio update', browser: 'Browser', path: 'PATH',
+};
+const label = c => CHECK_NAMES[c.name] || c.name;
+const STATUS_WORD = { ok: 'OK', warn: 'Check', fail: 'Fix needed', skip: 'Skipped' };
+
+function action(id, href, iconName, title, note) {
+  const noteEl = h('span', { class: 'action-note' }, note);
+  return { el: h('a', { class: 'action', href, id }, h('span', { class: 'action-title' }, icon(iconName), title), noteEl), note: noteEl };
+}
+
+function figure({ id, label: text, value, note, href, source }) {
+  return h('a', { class: 'figure', href, id }, h('span', { class: 'figure-label' }, text), h('strong', { class: 'figure-value' }, value),
+    note ? h('span', { class: 'figure-note' }, note) : null, source ? h('span', { class: 'prov' }, source) : null);
+}
+
+// A line that opens to its details: a status dot, one short sentence, details below on click.
+function line(id, text) {
+  const dot = h('span', { class: 'status' }, h('span', { class: 'dot' }));
+  const words = h('span', {}, text);
+  const body = h('div', { class: 'stack-tight setup-line-body' });
+  const el = h('details', { class: 'setup-line', id }, h('summary', {}, dot, words, h('span', { class: 'muted small setup-open' }, 'Details')), body);
+  return { el, body, set: (tone, t) => { dot.className = 'status ' + tone; words.textContent = t; } };
 }
 
 export default {
-  id: 'home', group: 'Start', title: 'Home', icon: 'home',
-  description: 'What oml did today, what waits for you, and your setup. Open the module you work on from here.',
-  async render(main, ctx) {
-    const tiles = h('div', { class: 'tiles', role: 'list', 'aria-label': 'Today' });
+  async render(main) {
+    const projectName = state.info && state.info.project ? fileName(state.info.project) : 'this project';
+
+    const statusText = h('span', {}, 'Checking your setup…');
+    const statusDot = h('span', { class: 'status' }, h('span', { class: 'dot' }));
+    const detailsBody = h('div', { class: 'stack' });
+    const details = h('details', { class: 'setup-details' }, h('summary', {}, statusDot, statusText, h('span', { class: 'muted small setup-open' }, 'Details')), detailsBody);
     const doctorOut = h('div');
-    const again = iconButton('refresh', 'Check the setup again', null);
-    // The page itself never calls `studio` or `pull`: they ask Service Studio for a session, which shows a dialog
-    // there. The server check below comes from `doctor` (an MCP initialize only); the rest waits for a click.
-    const studioStatus = h('div', { class: 'row small' }, h('span', { class: 'muted' }, 'Checking whether the MCP server answers…'));
-    const studioOut = h('div');
-    const studioAgain = h('button', { class: 'button', type: 'button' }, 'Show open modules in Service Studio');
-    // The Service Studio update check: oml's own record of the last build it checked (no contact with Service Studio);
-    // the button asks oml studio inside Service Studio which of its tools still work.
-    const canaryOut = h('div');
-    const canaryAgain = h('button', { class: 'button', type: 'button' }, 'Check which oml studio tools work now');
-    const permitOut = h('div');
-    const setupTitle = h('h2', { id: 'setup-title', tabindex: '-1' }, 'Setup check');
-    const setupTile = { id: 'tile-setup', label: 'Setup', iconName: 'check', value: '…', note: 'Checking…', onclick: () => { setupTitle.scrollIntoView({ block: 'start' }); setupTitle.focus({ preventScroll: true }); } };
-    const tileSlots = [h('div', { role: 'listitem' }, tile(setupTile)), h('div', { role: 'listitem' }), h('div', { role: 'listitem' }), h('div', { role: 'listitem' })];
-    add(tiles, tileSlots);
+    const again = iconButton('refresh', 'Check the setup again', null, { small: true });
+
+    const needs = h('section', { class: 'needs', 'aria-labelledby': 'needs-title', hidden: true }, h('h2', { id: 'needs-title' }, 'Needs you'), h('ul', { class: 'needs-list' }));
+    const needsList = needs.querySelector('ul');
+    const needItems = new Map();
+    const need = (key, node) => {
+      if (needItems.has(key)) needItems.get(key).remove();
+      if (!node) { needItems.delete(key); } else { const li = h('li', {}, node); needItems.set(key, li); add(needsList, li); }
+      needs.hidden = needItems.size === 0;
+    };
+
+    const mod = state.module || (workset.list()[0] || {}).path || '';
+    const modName = mod ? fileName(mod).replace(/\.oml$/i, '') : '';
+    const acts = {
+      watch: action('act-watch', '#/watch', 'watch', 'What changed', 'Since you last looked'),
+      check: action('act-check', mod ? '#/check?run=1' : '#/check', 'check', mod ? `Check ${modName}` : 'Check a module', 'Findings and fixes'),
+      impact: action('act-impact', '#/impact', 'impact', 'Impact', 'Who uses it, what to test'),
+      agent: action('act-agent', '#/agents', 'prompt', 'Work with agents', 'Copy a ready prompt'),
+      settings: action('act-settings', '#/config', 'config', 'Settings', `What agents may do in ${projectName}`),
+    };
+    const ledger = h('div', { class: 'ledger-body' }, h('p', { class: 'muted small' }, 'Reading the last look…'));
+    const figures = h('div', { class: 'figures' });
+    const scopeAll = store.get('home-scope', 'project') === 'all';
+    const scopeSwitch = h('label', { class: 'check inline small' }, h('input', { type: 'checkbox', id: 'home-scope-all', checked: scopeAll }), 'All projects');
+
     add(main,
-      h('section', { 'aria-labelledby': 'today-title' }, h('h2', { id: 'today-title', class: 'section-title' }, 'Today'), tiles),
-      h('section', { class: 'card', 'aria-labelledby': 'setup-title' },
-        h('div', { class: 'card-head' }, h('div', {}, setupTitle, h('p', { class: 'muted small' }, 'What oml needs on this computer, and how to fix what is missing.')), again),
-        doctorOut),
-      h('section', { class: 'card', 'aria-labelledby': 'studio-title' },
-        h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'studio-title' }, 'Service Studio'), h('p', { class: 'muted small' }, 'Modules open in Service Studio. Copy one to a file to explore it here. The open module does not change.'))),
-        studioStatus,
-        h('div', { class: 'field' }), studioAgain, h('p', { class: 'hint' }, CONNECT_NOTE),
-        studioOut),
-      h('section', { class: 'card', 'aria-labelledby': 'canary-title' },
-        h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'canary-title' }, 'Service Studio updates'),
-          h('p', { class: 'muted small' }, 'Service Studio updates itself. oml studio finds what it drives there by name, so a build can switch a tool off. This says which, before an agent runs into it.'))),
-        canaryOut, h('div', { class: 'field' }), canaryAgain, h('p', { class: 'hint' }, 'Needs Service Studio started with oml studio start. Nothing in Service Studio changes.')),
-      h('section', { class: 'card', 'aria-labelledby': 'permit-title' },
-        h('div', { class: 'card-head' }, h('div', {}, h('h2', { id: 'permit-title' }, 'Agent permit for Service Studio'),
-          h('p', { class: 'muted small' }, 'Without a permit, an agent cannot start Service Studio or open a file in it. You can allow your own agent on one environment for up to 24 hours. This page only shows the permit; you make or end it in your own terminal.'))),
-        permitOut),
-      h('section', { 'aria-labelledby': 'links-title' },
-        h('h2', { id: 'links-title', class: 'section-title' }, 'Go to'),
-        h('div', { class: 'links' }, ctx.pages.filter(p => p.id !== 'home' && NAV.some(g => g.ids.includes(p.id))).map(p =>
-          h('a', { class: 'link-card', href: '#/' + p.id }, h('strong', {}, icon(p.id), p.title), h('span', {}, p.description)))),
-        state.info ? h('p', { class: 'muted small' }, 'Files the dashboard makes (pulled modules, OpenAPI, architecture pages) are saved in ', h('code', { text: state.info.workFolder }), '. Nothing is overwritten.') : null));
+      h('section', { class: 'setup', 'aria-label': 'Setup' }, details),
+      needs,
+      h('nav', { class: 'actions', 'aria-label': 'Common tasks' }, Object.values(acts).map(a => a.el)),
+      h('div', { class: 'home-grid' },
+        h('section', { class: 'card ledger', 'aria-labelledby': 'ledger-title' }, h('div', { class: 'card-head' }, h('h2', { id: 'ledger-title' }, 'Changed since you last looked'),
+          h('a', { href: '#/watch', class: 'small' }, 'Open')), ledger),
+        h('section', { class: 'today', 'aria-labelledby': 'today-title' }, h('div', { class: 'card-head' }, h('h2', { id: 'today-title' }, 'Today'), scopeSwitch), figures)));
 
-    // The other three tiles: one cheap local read (usage log, check history, code-mode logs), no login.
+    // ---- figures: one cheap local read (usage log, code-mode logs) ----
     const overview = async () => {
+      const all = scopeSwitch.querySelector('input').checked;
       let o;
-      try { o = await api('overview'); } catch { return; }
-      const sc = o.score, log = o.log || {}, code = o.code || {};
-      tileSlots[1].replaceChildren(tile(sc
-        ? { id: 'tile-score', label: 'Environment score', iconName: 'server', href: '#/server', value: String(sc.score),
-            tone: sc.change > 0 ? 'ok' : sc.change < 0 ? 'fail' : '',
-            note: (sc.change !== null && sc.change !== undefined ? `${sc.change > 0 ? '▲' : sc.change < 0 ? '▼' : ''} ${signed(sc.change)} · ` : '') + when(sc.time) }
-        : { id: 'tile-score', label: 'Environment score', iconName: 'server', href: '#/server', value: 'No check yet', note: o.server && o.server.configured ? 'Run the first check on the server' : 'Connect the platform server' }));
-      tileSlots[2].replaceChildren(tile(log.enabled
-        ? { id: 'tile-commands', label: 'oml commands today', iconName: 'activity', href: '#/activity', value: String(log.today || 0),
-            tone: log.failed ? 'warn' : '', note: log.today ? `${log.failed || 0} failed · last at ${new Date(log.last).toLocaleTimeString([], { timeStyle: 'short' })}` : 'No command yet today' }
-        : { id: 'tile-commands', label: 'oml commands today', iconName: 'activity', href: '#/activity', value: 'Log off', note: 'OML_LOG is 0: nothing is counted' }));
-      tileSlots[3].replaceChildren(tile(code.waiting
-        ? { id: 'tile-waiting', label: 'Waiting for you', iconName: 'agents', href: '#/activity', value: String(code.waiting), tone: 'warn',
-            note: code.waiting === 1 ? 'A code-mode program waits for your approval' : 'Code-mode programs wait for your approval' }
-        : { id: 'tile-waiting', label: 'Waiting for you', iconName: 'agents', href: '#/activity', value: 'Nothing', note: code.recent ? `${code.recent} recent code-mode programs, none paused` : 'No code-mode program in this folder' }));
+      try { o = await api('overview' + (all ? '?scope=all' : '')); } catch (e) { figures.replaceChildren(h('p', { class: 'message error' }, 'The figures did not load: ' + e.message)); return; }
+      const log = o.log || {}, code = o.code || {};
+      figures.replaceChildren(
+        figure(log.enabled
+          ? { id: 'fig-commands', label: log.scope === 'all' ? 'Commands, all projects' : `Commands in ${projectName}`, href: '#/activity', value: num(log.today || 0),
+              note: log.today ? `${num(log.failed || 0)} failed · last ${time(log.last)}` : 'None yet today' + (log.scope !== 'all' && log.allToday ? ` (${num(log.allToday)} in all projects)` : ''),
+              source: `usage log · ${log.scope === 'all' ? 'all projects' : count(log.modules, 'module') + ' of ' + projectName}` }
+          : { id: 'fig-commands', label: 'Commands today', href: '#/activity', value: 'Log off', note: 'OML_LOG is 0' }),
+        figure({ id: 'fig-waiting', label: 'Programs waiting for you', href: '#/activity', value: num(code.waiting || 0),
+          note: code.waiting ? 'Approve in your terminal' : code.recent ? `${num(code.recent)} recent` : 'None here yet', source: 'code mode · ' + projectName }));
+      need('programs', (code.paused || []).length ? h('div', { class: 'need' },
+        h('p', {}, h('strong', {}, code.paused.length === 1 ? 'A program waits for your approval' : `${code.paused.length} programs wait for your approval`),
+          h('span', { class: 'muted' }, '. Approve it in your own terminal')),
+        code.paused.map(p => h('div', { class: 'stack-tight' },
+          (p.pending || []).map(c => h('p', { class: 'small' }, h('span', { class: 'muted' }, 'Will run: '), h('code', { text: c.command }))),
+          cli('oml code approve ' + p.id)))) : null);
+    };
+    scopeSwitch.querySelector('input').addEventListener('change', e => { store.set('home-scope', e.target.checked ? 'all' : 'project'); overview(); });
+
+    // ---- what changed: the last oml watch report of this project (a file read; nothing runs) ----
+    const loadLedger = async () => {
+      let last;
+      try { last = await api('watch'); } catch (e) { ledger.replaceChildren(h('p', { class: 'message error' }, e.message)); return; }
+      const r = last.report;
+      if (!r) {
+        ledger.replaceChildren(emptyState('No look yet', 'The first look is the baseline', h('a', { class: 'button primary', href: '#/watch' }, icon('watch'), 'Look now')));
+        acts.watch.note.textContent = 'No look yet';
+        return;
+      }
+      const at = r.run && r.run.at;
+      const changed = r.changed || [];
+      acts.watch.note.textContent = `Last look ${time(at)} · ${num(changed.length)} changed`;
+      if (r.baseline || !changed.length) {
+        ledger.replaceChildren(emptyState(r.baseline ? 'Baseline saved' : 'Nothing changed', null,
+          h('a', { class: 'button', href: '#/watch' }, icon('watch'), 'Look again')), prov('oml watch', r.run && r.run.environment, time(at)));
+        return;
+      }
+      const row = c => h('li', { class: 'ledger-row' },
+        h('span', { class: 'ledger-when' }, time(c.at)),
+        h('span', { class: 'ledger-what' }, h('code', { text: c.module }), h('span', { class: 'muted' }, ` ${c.application || ''}`)),
+        h('span', { class: 'ledger-change' }, [c.change, c.version ? 'v' + c.version : null].filter(Boolean).join(' · ')),
+        h('span', { class: 'ledger-by muted' }, c.by || ''),
+        h('span', { class: 'ledger-findings' + (c.newFindings ? ' warn' : '') }, c.error ? 'not analysed' : c.notRead ? 'not read' : c.newFindings ? `${num(c.newFindings)} new findings` : 'no new findings'));
+      const FIRST = 8;
+      const list = h('ul', { class: 'ledger-list', 'aria-label': 'Changed modules' }, changed.slice(0, FIRST).map(row));
+      const more = changed.length > FIRST ? h('button', { class: 'button small', type: 'button', onclick: e => { add(list, changed.slice(FIRST).map(row)); e.currentTarget.remove(); } }, `Show all ${num(changed.length)}`) : null;
+      ledger.replaceChildren(list, more, prov('oml watch', r.run && r.run.environment, time(at)));
     };
 
-    // The server keeps the last result for this dashboard run (doctor contacts Service Studio's MCP server);
-    // "Check again" asks for a fresh one.
+    // ---- setup details: the doctor checks, one line for Service Studio, one for the agent permit ----
+    const studio = line('setup-studio', 'Service Studio: reading…');
+    const permit = line('setup-permit', 'Agent permit: reading…');
+    const canaryOut = h('div');
+    const canaryAgain = h('button', { class: 'button small', type: 'button' }, icon('refresh'), 'Check now');
+    const openOut = h('div');
+    const openModules = h('button', { class: 'button small', type: 'button' }, 'Show open modules');
+    add(studio.body, canaryOut, h('div', { class: 'row' }, canaryAgain, openModules), h('p', { class: 'hint' }, CONNECT_NOTE), openOut);
+    const permitOut = h('div');
+    add(permit.body, permitOut);
+    add(detailsBody, h('div', { class: 'card-head' }, h('h2', {}, 'Setup'), again), doctorOut, studio.el, permit.el);
+
     const runDoctor = async fresh => {
-      const data = await task(again, doctorOut, 'Checking your setup…', async () => need(await api('doctor' + (fresh ? '?fresh=1' : '')), [0, 1]));
-      if (!data || !data.output || !data.output.checks) return;
-      const label = { ok: 'OK', warn: 'Check', fail: 'Fix needed', skip: 'Skipped' };
-      const checks = data.output.checks;
-      const count = status => checks.filter(c => c.status === status).length;
+      const data = await task(again, doctorOut, 'Checking your setup…', async () => needCode(await api('doctor' + (fresh ? '?fresh=1' : '')), [0, 1]));
+      if (!data || !data.output || !data.output.checks) { statusText.textContent = 'The setup check did not finish. Open Details'; statusDot.className = 'status warn'; return; }
+      const checks = data.output.checks.filter(c => !['lifeTime', 'lifetime', 'server'].includes(c.name)); // not part of the dashboard
       const open = checks.filter(c => c.status === 'warn' || c.status === 'fail');
-      const names = open.map(c => checkNames[c.name] || c.name).join(', ');
-      const failed = checks.filter(c => c.status === 'fail').map(c => checkNames[c.name] || c.name).join(', ');
-      const summary = !data.output.ok ? `Something must be fixed: ${failed}.`
-        : `Ready: ${count('ok')} OK` + (open.length ? `, ${open.length} to check (${names})` : '') + (count('skip') ? `, ${count('skip')} skipped` : '') + '.';
-      tileSlots[0].replaceChildren(tile({ ...setupTile, value: !data.output.ok ? 'Fix needed' : 'Ready', tone: !data.output.ok ? 'fail' : open.length ? 'warn' : 'ok',
-        note: !data.output.ok ? failed : open.length ? `${open.length} to check: ${names}` : `All ${count('ok')} checks OK` }));
-      const mcp = data.output.checks.find(c => c.name === 'studioMcp');
-      if (mcp) studioStatus.replaceChildren(h('span', { class: 'badge ' + (mcp.status === 'ok' ? 'ok' : 'warn') }, h('span', { class: 'dot' }), mcp.status === 'ok' ? 'MCP server answers' : 'MCP server not reachable'),
-        h('span', { class: 'muted' }, mcp.status === 'ok' ? mcp.detail : 'Start it in Service Studio: Edit > MCP Server > Start MCP server.'));
+      const failed = checks.filter(c => c.status === 'fail');
+      const ok = checks.filter(c => c.status === 'ok').length;
+      statusDot.className = 'status ' + (failed.length ? 'fail' : open.length ? 'warn' : 'ok');
+      statusText.textContent = failed.length ? `Fix needed: ${failed.map(label).join(', ')}`
+        : open.length ? `Ready · check ${open.map(label).join(', ')}` : `All set · ${ok} checks OK`;
+      if (failed.length) { details.open = true; need('setup', h('p', {}, h('strong', {}, 'Setup needs a fix: '), failed.map(label).join(', '))); }
+      else need('setup', null);
       add(doctorOut,
-        h('div', { class: 'row' }, h('span', { class: 'badge ' + (!data.output.ok ? 'fail' : open.length ? 'warn' : 'ok') }, h('span', { class: 'dot' }), data.output.ok ? 'Ready to use' : 'Fix needed'),
-          h('span', {}, summary), data.checkedAt ? h('span', { class: 'muted small' }, 'Checked at ' + data.checkedAt) : null),
-        h('details', { class: 'doctor-details', open: open.length > 0 }, h('summary', {}, `Show the ${checks.length} checks`),
-          h('ul', { class: 'checks', 'aria-label': 'Setup checks' }, checks.map(c => h('li', {},
-            h('div', {}, h('span', { class: 'badge ' + c.status }, h('span', { class: 'dot' }), label[c.status] || c.status)),
-            h('div', {}, h('div', { class: 'what' }, checkNames[c.name] || c.name), h('div', { class: 'detail', text: c.detail }),
-              c.fix ? h('div', { class: 'fix' + (c.status === 'fail' ? ' fail' : '') }, h('strong', {}, 'Fix: '), c.fix) : null))))),
-        cli('oml doctor --text'));
+        h('ul', { class: 'checks', 'aria-label': 'Setup checks' }, checks.map(c => h('li', {},
+          h('div', {}, h('span', { class: 'badge ' + c.status }, STATUS_WORD[c.status] || c.status)),
+          h('div', {}, h('div', { class: 'what' }, label(c)), h('div', { class: 'detail', text: c.detail }),
+            c.fix ? h('div', { class: 'fix' + (c.status === 'fail' ? ' fail' : '') }, h('strong', {}, 'Fix: '), c.fix) : null)))),
+        prov('oml doctor', data.checkedAt), cli('oml doctor --text'));
     };
-    const runStudio = async () => {
-      const data = await task(studioAgain, studioOut, 'Asking Service Studio…', async () => api('studio'));
-      if (!data) return;
-      if (data.code !== 0) {
-        add(studioOut, h('div', { class: 'message info' }, h('p', {}, 'Service Studio\'s MCP server does not answer. You only need it to pull, publish or refresh references.'),
-          h('p', { class: 'small muted' }, 'To start it: in Service Studio, open Edit > MCP Server > Start MCP server.')), cli(data.cli));
-        return;
-      }
-      const apps = (data.output && data.output.apps) || [];
-      const open = apps.filter(a => a.isOpen);
-      const out = h('div');
-      add(studioOut, open.length === 0 ? h('p', { class: 'muted' }, 'Service Studio answers, but no module is open.') :
-        h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Open module'), h('th', {}, ''))),
-          h('tbody', {}, open.map(a => {
-            const b = iconButton('download', `Copy ${a.name} from Service Studio to a file`, null, { small: true });
-            b.addEventListener('click', async () => {
-              const r = await task(b, out, `Saving ${a.name}… Approve the request in Service Studio if it asks.`, async () => need(await api('pull', { module: a.name }), [0, 1]));
-              if (r) { setModule(r.path); workset.add(r.path, { kind: 'studio', module: a.name }); add(out, h('div', { class: 'message' }, 'Saved to ', h('code', { text: r.path }), ' ', h('a', { href: '#/explorer' }, 'Open it in the Module explorer')), pullWarning(r), cli(r.cli)); }
-            });
-            return h('tr', {}, h('td', {}, a.name), h('td', { class: 'num' }, b));
-          })))), out, cli(data.cli));
-    };
-    // A saved record (no call to Service Studio) or the answer of oml studio status: versions, then the tools that are off.
-    const showCanary = (c, fresh) => {
+
+    // Service Studio in one line: whether it ran with oml's add-on and which oml studio tools still work with its build.
+    const showCanary = c => {
+      canaryOut.replaceChildren();
       if (!c || c.checked === false) {
-        add(canaryOut, h('p', { class: 'muted' }, 'oml has not checked a Service Studio build yet.'), h('p', { class: 'small muted', text: (c && c.next) || 'Start Service Studio with oml studio start, then check.' }));
+        studio.set('warn', 'Service Studio: not checked yet. Start it with oml studio start, then Check now');
+        add(canaryOut, cli('oml studio start'));
         return;
       }
-      const off = c.toolsOff || [];
-      const missing = c.missingTools || (c.oml && c.oml.missingTools) || [];
-      const all = [...off, ...missing];
-      const bad = !c.ok || c.updatedSinceCheck;
+      const off = [...(c.toolsOff || []), ...(c.missingTools || (c.oml && c.oml.missingTools) || [])];
+      if (c.updatedSinceCheck) studio.set('warn', `Service Studio: updated to ${c.installed}. Check now`);
+      else if (!c.ok || off.length) studio.set('warn', `Service Studio: ${off.length} oml studio tool${off.length === 1 ? '' : 's'} off in this build`);
+      else studio.set('ok', 'Service Studio: connected, all tools work');
+      if (c.updatedSinceCheck || !c.ok) need('canary', h('p', {}, h('strong', {}, 'Service Studio changed. '), 'Open Setup > Service Studio and press Check now'));
       add(canaryOut,
-        h('div', { class: 'row' }, h('span', { class: 'badge ' + (bad ? 'warn' : 'ok') }, h('span', { class: 'dot' }), bad ? 'Check' : 'All tools work'),
-          h('span', {}, `Service Studio ${c.serviceStudio || c.installed || '(version unknown)'}` + (c.previous ? `, updated from ${c.previous}` : '') + (c.checkedAt ? ` · checked ${c.checkedAt}` : ''))),
-        c.updatedSinceCheck ? h('p', { class: 'small', text: `The installed Service Studio is ${c.installed} now, not the build checked before. Check again.` }) : null,
-        all.length ? h('div', {}, h('p', { class: 'small' }, `${all.length} oml studio tool${all.length === 1 ? ' is' : 's are'} off in this build:`),
-          h('ul', { class: 'small' }, (c.off && c.off.length ? c.off.map(o => h('li', {}, h('strong', {}, (o.tools || []).join(', ') || o.group), ' — ', o.because || '')) : all.map(t => h('li', {}, t))))) : null,
-        c.summary ? h('p', { class: 'small muted', text: c.summary }) : null,
-        c.next && c.next !== 'Nothing to do.' ? h('p', { class: 'small muted', text: c.next }) : null);
-    };
-    // The person's permit (read only): the environment, until when, and how many launches it has allowed.
-    const loadPermit = async () => {
-      try {
-        const d = await api('studio/permit');
-        const p = d.output || {};
-        permitOut.replaceChildren();
-        if (!p.permit) { add(permitOut, h('p', { class: 'muted', text: p.note || 'There is no permit.' }), p.next ? h('p', { class: 'small muted' }, h('code', { text: p.next })) : null); return; }
-        add(permitOut, h('div', { class: 'row' }, h('span', { class: 'badge warn' }, h('span', { class: 'dot' }), 'Agent allowed'),
-          h('span', {}, `${p.environment} until ${p.untilLocal} (${p.minutesLeft} min left) · ${p.launches} launch${p.launches === 1 ? '' : 'es'} so far`)),
-          h('p', { class: 'small muted' }, 'Made by ', h('code', { text: p.user + ' on ' + p.machine }), ' at ', h('code', { text: p.createdLocal }), '. The log: ', h('code', { text: p.log }), '. To end it now: ', h('code', { text: 'oml studio permit --revoke' }), ' in your own terminal.'));
-      } catch { /* optional */ }
+        h('p', { class: 'small' }, `Service Studio ${c.serviceStudio || c.installed || '(version unknown)'}` + (c.previous ? `, was ${c.previous}` : '')),
+        off.length ? h('ul', { class: 'small' }, (c.off && c.off.length ? c.off.map(o => h('li', {}, h('strong', {}, (o.tools || []).join(', ') || o.group), ': ', o.because || '')) : off.map(t => h('li', {}, t)))) : null,
+        c.next && c.next !== 'Nothing to do.' ? h('p', { class: 'small muted', text: c.next }) : null,
+        c.checkedAt ? prov('oml studio status', c.checkedAt) : null);
     };
     const loadCanary = async () => {
-      try { const d = await api('studio/canary'); canaryOut.replaceChildren(); showCanary(d.output, false); } catch { /* the record is optional */ }
+      try { const d = await api('studio/canary'); showCanary(d.output); } catch { studio.set('warn', 'Service Studio: the record could not be read'); }
     };
     canaryAgain.addEventListener('click', async () => {
       const data = await task(canaryAgain, canaryOut, 'Asking oml studio inside Service Studio…', async () => api('studio/canary', {}));
       if (!data) return;
       if (data.code === 2 || !data.output || !data.output.canary) {
-        add(canaryOut, h('div', { class: 'message info' }, h('p', { text: (data.output && data.output.error) || 'oml studio does not answer.' }),
-          h('p', { class: 'small muted' }, 'Start Service Studio with oml studio start, signed in to an environment, then check again.')), cli(data.cli));
+        studio.set('warn', 'Service Studio: not running with oml. Start it with oml studio start');
+        add(canaryOut, h('p', { class: 'small', text: (data.output && data.output.error) || 'oml studio does not answer.' }), cli('oml studio start'));
         return;
       }
+      showCanary(data.output.canary);
       add(canaryOut, cli(data.cli));
-      showCanary(data.output.canary, true);
     });
+    openModules.addEventListener('click', async () => {
+      const data = await task(openModules, openOut, 'Asking Service Studio…', async () => api('studio'));
+      if (!data) return;
+      if (data.code !== 0) {
+        add(openOut, h('p', { class: 'small' }, 'Service Studio\'s MCP server does not answer. In Service Studio: Edit > MCP Server > Start MCP server.'), cli(data.cli));
+        return;
+      }
+      const open = ((data.output && data.output.apps) || []).filter(a => a.isOpen);
+      const out = h('div');
+      add(openOut, open.length === 0 ? h('p', { class: 'muted small' }, 'No module is open in Service Studio.') :
+        h('ul', { class: 'checklist' }, open.map(a => {
+          const b = iconButton('download', `Copy ${a.name} to a file`, null, { small: true });
+          b.addEventListener('click', async () => {
+            const r = await task(b, out, `Saving ${a.name}… Approve the request in Service Studio if it asks.`, async () => needCode(await api('pull', { module: a.name }), [0, 1]));
+            if (r) { setModule(r.path); workset.add(r.path, { kind: 'studio', module: a.name }); add(out, h('div', { class: 'message' }, 'Saved to ', h('code', { text: r.path }), ' ', h('a', { href: '#/check' }, 'Check it')), pullWarning(r), cli(r.cli)); }
+          });
+          return h('li', {}, b, h('span', {}, a.name));
+        })), out, cli(data.cli));
+    });
+
+    const loadPermit = async () => {
+      try {
+        const d = await api('studio/permit');
+        const p = d.output || {};
+        permitOut.replaceChildren();
+        if (!p.permit) { permit.set('ok', 'Agent permit: none (agents cannot start Service Studio)'); add(permitOut, p.next ? cli(p.next) : null); return; }
+        permit.set('warn', `Agent permit: ${p.environment}, ${p.minutesLeft} min left`);
+        add(permitOut, h('p', { class: 'small muted' }, `Made by ${p.user} on ${p.machine} at ${p.createdLocal}, until ${p.untilLocal}. ${p.launches} launch${p.launches === 1 ? '' : 'es'}. To end it:`),
+          cli('oml studio permit --revoke'));
+      } catch { permit.set('warn', 'Agent permit: could not be read'); }
+    };
+
     again.addEventListener('click', () => runDoctor(true));
-    studioAgain.addEventListener('click', runStudio);
-    await Promise.all([overview(), runDoctor(false), loadCanary(), loadPermit()]);
+    await Promise.all([overview(), loadLedger(), runDoctor(false), loadCanary(), loadPermit()]);
   },
 };

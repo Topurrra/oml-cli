@@ -244,7 +244,7 @@ export const cookbook = [
     ['oml afk idea slow-list --from c1 --person "a clerk waiting on the order list" --kind perf --size small --risk "none: a filter only"', 'Keep one idea with its person, evidence and size. Build it with oml apply into .afk/<date>/, then --status built --module <M.oml> --staged <file>.'],
     ['oml afk verify', 'Run review, check --diff and test scenarios on every built idea and keep the results with it.'],
     ['oml afk report --open', 'Write the one-page HTML report of the run (built, dropped, verified, not looked at, install commands to run after your yes) and open it.'],
-    ['oml afk show', 'The latest run as JSON, the same the End of session page reads.'],
+    ['oml afk show', 'The latest run as JSON, the same the Last session page reads.'],
     ['oml learn show', 'The open proposals with their evidence and diff. Accept one with oml learn accept <id>; undo it with oml learn undo <id>.'],
     ['oml upskill collect', 'Where your time went with coding agents on this project: counts of failed commands, retries, refusals, long results, corrections and repeated questions, from every agent on this machine, with redacted examples. Local only; run it when you want it.'],
     ['oml upskill collect --write', 'Also save every redacted prompt to .upskill/ (kept out of git) for the upskill skill to read. Delete the folder when the run is done.'],

@@ -1,9 +1,8 @@
 import { h, add, icon } from './dom.js';
-import { store } from './store.js';
-import { api, need, ApiError, runs, problem, KEY } from './api.js';
+import { api, ApiError, runs, KEY } from './api.js';
 import { onLeave } from './lifecycle.js';
-import { workset } from './workset.js';
-import { viewer, viewSrc } from './viewer.js';
+import { viewer } from './viewer.js';
+import { prov, time } from './format.js';
 
 export const CONNECT_NOTE = 'Service Studio will ask you to allow the connection once.';
 
@@ -51,11 +50,21 @@ function phases(timings) {
 export function cli(command) {
   const run = runs.get(command);
   runs.delete(command);
-  const box = h('div', { class: 'cli' }, h('span', { class: 'cli-label', 'aria-hidden': 'true' }, 'CLI'),
+  const box = h('div', { class: 'cli' }, h('span', { class: 'cli-label', 'aria-hidden': 'true' }, 'Command'),
     h('code', { text: command }), run ? h('span', { class: 'tiny muted done' }, (run.ok ? 'Done in ' : 'Ended after ') + seconds(run.ms)) : null,
     copyButton(command, 'Copy', 'Command', 'Copy the command ' + command));
   return run && run.timings ? h('div', {}, box, phases(run.timings)) : box;
 }
+
+// An empty state is never a dead end: what is missing, and the one or two things to do next (links, buttons or a
+// command to copy). actions: nodes (a link with class "button", a button, cli(...)).
+export function emptyState(title, text, ...actions) {
+  return h('div', { class: 'empty', role: 'status' }, h('p', { class: 'empty-title' }, title), text ? h('p', { class: 'muted' }, text) : null,
+    actions.flat().filter(Boolean).length ? h('div', { class: 'empty-actions' }, actions) : null);
+}
+
+// A link that looks like a button: the next step of an empty state or a task card.
+export const linkButton = (href, label, opts = {}) => h('a', { class: 'button' + (opts.primary ? ' primary' : ''), href }, opts.icon ? icon(opts.icon) : null, label);
 
 export function download(name, data, type, base64) {
   let blob;
@@ -195,19 +204,6 @@ export function pullWarning(r) {
   return h('div', { class: 'message warn', role: 'alert' }, h('strong', {}, 'Check this copy. '), o.attention, ids ? h('div', { class: 'small' }, 'Errors: ' + ids) : null);
 }
 
-// `oml lifetime download`: GET only. The .oap stays in the work folder; with extract, so do its modules.
-export async function ltDownload(app, env, extract, button, out, showFiles) {
-  const data = await task(button, out, `Downloading ${app} from ${env}…`, () => api('lt/download', { app, env, extract }));
-  if (!data) return null;
-  const o = data.output || {};
-  const failed = data.code !== 0;
-  add(out, data.download ? h('div', { class: 'row' }, h('span', { class: 'badge ok' }, `${o.application} · ${bytes(o.bytes)}`), downloadLink(data.download, 'Download .oap', fileName(o.file))) : null,
-    o.file && data.download ? h('p', { class: 'hint' }, 'Saved in ', h('code', { text: o.file })) : null,
-    failed ? errorBox(new ApiError(problem(data), data)) : null,
-    !failed && extract && showFiles ? showFiles(o.extracted || []) : null, failed ? null : cli(data.cli));
-  return failed ? null : data;
-}
-
 // An architecture or check report: badges, the page in a sandboxed frame, and its files from /download/<id>.
 export function reportView(data, title, name) {
   const report = data.output || {};
@@ -223,20 +219,11 @@ export function reportView(data, title, name) {
       data.jsonDownload ? downloadLink(data.jsonDownload, 'Download JSON', name + '.json') : null),
     data.path ? h('p', { class: 'hint' }, 'Saved in ', h('code', { text: data.path })) : null,
     data.view ? viewer({ view: data.view, title, width: 1400, height: 1150, themed: true }) : null,
+    prov(String(data.cli || 'oml ' + name).split(' ').slice(0, data.cli && /^oml map /.test(data.cli) ? 3 : 2).join(' '), title, time(new Date())),
     cli(data.cli));
 }
 
-// A path field with the recent modules as suggestions (Review before/after, rules file, BDDFramework module).
 let fieldCount = 0;
-// modules: also suggest the working set (a module field, not a rules or baseline file).
-export function pathField(label, value, placeholder, hint, modules) {
-  const id = 'path-' + (++fieldCount);
-  const input = h('input', { type: 'text', id, class: 'code', list: id + '-recent', value: value || '', placeholder, autocomplete: 'off', spellcheck: 'false' });
-  const paths = [...(modules ? workset.list().map(m => m.path) : []), ...store.get('recent', [])].filter((p, i, all) => all.findIndex(q => q.toLowerCase() === p.toLowerCase()) === i);
-  const el = h('div', { class: 'field' }, h('label', { for: id }, label), input,
-    h('datalist', { id: id + '-recent' }, paths.map(p => h('option', { value: p }))), hint ? h('p', { class: 'hint' }, hint) : null);
-  return { el, input, value: () => input.value.trim().replace(/^"(.*)"$/, '$1') };
-}
 
 export const staged = path => String(path).replace(/(\.staged)?\.oml$/i, '.staged.oml');
 export const severityBadge = s => h('span', { class: 'badge ' + (s === 'high' ? 'fail' : s === 'medium' ? 'warn' : '') }, s);

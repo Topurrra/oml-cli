@@ -2,7 +2,8 @@ import { iconButton } from '../core/table.js';
 import { h, add } from '../core/dom.js';
 import { store } from '../core/store.js';
 import { api, need } from '../core/api.js';
-import { task, cli, copy, pathField, toast, errorBox } from '../core/ui.js';
+import { task, cli, copy, toast, errorBox } from '../core/ui.js';
+import { pathPicker } from '../core/picker.js';
 import { markdown, colorCode } from '../core/markdown.js';
 import { reviewResult } from '../core/review-view.js';
 import { flowView, mergeFlows } from '../core/dif-flow.js';
@@ -26,8 +27,6 @@ const absolute = p => /^([a-z]:[\\/]|\\\\)/i.test(p);
 const join = (folder, p) => absolute(p) ? p : folder.replace(/[\\/]+$/, '') + '\\' + p.replace(/\//g, '\\');
 
 export default {
-  id: 'dif', group: 'Agents', title: 'Dif', icon: 'dif',
-  description: 'Read the change walkthrough an agent wrote: what changes and why, call stacks, the review of the staged module. Comment and copy your notes back to the agent.',
   async render(main) {
     const head = h('section', { class: 'card', 'aria-label': 'Walkthrough file' });
     const notes = h('section', { class: 'card', 'aria-label': 'Comments' });
@@ -35,21 +34,19 @@ export default {
     add(main, head, notes, doc);
     let current = null;
 
-    // No file yet: type the path of one (the page shows no file the person did not give).
-    function opener(hint) {
-      const field = pathField('Markdown file', store.get('dif-file', ''), 'C:\\Work\\specs\\orders-export.md', hint);
-      const open = iconButton('run', 'Open the walkthrough', null, { primary: true });
-      const go = async () => {
-        if (!field.value()) { field.input.focus(); return; }
-        const data = await task(open, doc, 'Reading…', () => api('dif', { path: field.value() }));
+    // No file yet: pick one with the file picker (the page shows no file the person did not give).
+    function opener() {
+      const go = async path => {
+        if (!path) return;
+        const data = await task(null, doc, 'Reading…', () => api('dif', { path }));
         if (data) { store.set('dif-file', data.file); show(data, false); }
       };
-      open.addEventListener('click', go);
-      field.input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-      head.replaceChildren(field.el, open);
+      const field = pathPicker({ label: 'Walkthrough', mode: 'file', types: ['md'], value: store.get('dif-file', ''), placeholder: 'Choose the Markdown file the agent wrote', onChange: go });
+      const open = h('button', { class: 'button primary small', type: 'button', hidden: !field.value(), onclick: () => go(field.value()) }, 'Open');
+      head.replaceChildren(h('p', { class: 'muted small' }, 'A page an agent writes about its change: call stacks, flows and links to the elements, for you to comment on.'),
+        h('div', { class: 'row' }, h('div', { class: 'grow' }, field.el), open));
       notes.hidden = true;
-      doc.replaceChildren(h('div', { class: 'doc' }, h('p', { class: 'muted' }, 'An agent writes the walkthrough as Markdown, for example specs/<name>.md, and runs oml dashboard --change <file>. ',
-        'Besides normal Markdown it can show call stacks, element links and the review of the staged module.')));
+      doc.replaceChildren();
     }
 
     function show(data, started) {
@@ -60,12 +57,15 @@ export default {
         cli('oml dashboard --change ' + (/\s/.test(data.file) ? '"' + data.file + '"' : data.file)));
       notes.hidden = false;
       render(data);
-      // The file the agent keeps editing: show its newest version (checked every 2 seconds while the page is open).
-      const timer = setInterval(async () => {
+      // The file the agent keeps editing: its newest version is read when you come back to this tab (or with the
+      // refresh button). No timer: idle means idle.
+      const onBack = async () => {
+        if (document.visibilityState !== 'visible') return;
         const again = await refetch(false);
         if (again && again.modified !== current.modified) { render(again); toast('The walkthrough changed; showing the new version'); }
-      }, 2000);
-      onLeave(() => clearInterval(timer));
+      };
+      document.addEventListener('visibilitychange', onBack);
+      onLeave(() => document.removeEventListener('visibilitychange', onBack));
       async function refetch(loud) {
         try { return await (started ? api('dif') : api('dif', { path: data.file })); }
         catch (e) { if (loud) doc.prepend(errorBox(e)); return null; }
@@ -295,7 +295,7 @@ export default {
     }
 
     // Last, so every helper above exists when the first file is drawn.
-    // #/dif?file=C:\Work\specs\x.md opens that file: a link a person can keep (as #/explorer?module=).
+    // #/dif?file=C:\Work\specs\x.md opens that file: a link a person can keep (as #/check?module=).
     const linked = hashParams().get('file');
     const first = await task(null, doc, 'Loading…', () => linked ? api('dif', { path: linked }) : api('dif'));
     if (!first) { if (linked) opener(); return; }

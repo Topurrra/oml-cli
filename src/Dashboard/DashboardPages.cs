@@ -67,7 +67,7 @@ static partial class Dashboard
         return Wrap(r, await ReviewFiles(folder, md, html, notes));
     }
 
-    // The files of a review (this page and the Platform server page's compare).
+    // The files of a review.
     static async Task<JsonObject> ReviewFiles(string folder, string md, string html, string notes)
     {
         var extra = Report(html, null);

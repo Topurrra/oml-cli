@@ -15,7 +15,7 @@ namespace OmlCli;
 // Security: the listener binds 127.0.0.1 only. A random key is in the URL the browser opens, and every API call must send it
 // in the X-Oml-Key header. The Host header must be 127.0.0.1:<port> or localhost:<port> (DNS rebinding), a cross-origin
 // Origin is refused, and there are no CORS headers. The API has no endpoint that installs, publishes, refreshes references
-// or writes to LifeTime.
+// or approves.
 static partial class Dashboard
 {
     const string Usage = "oml dashboard [--port N] [--no-open] [--module <file.oml>]";
@@ -66,8 +66,8 @@ static partial class Dashboard
         _ = Serve(listener);
 
         var url = $"http://127.0.0.1:{port}/?key={key}";
-        // The page opens a module from #/explorer?module=<path> (see route() in web/app.js).
-        if (module is not null) url += "#/explorer?module=" + Uri.EscapeDataString(module);
+        // The page opens a module on Check a module from #/check?module=<path> (see route() in web/core/router.js).
+        if (module is not null) url += "#/check?module=" + Uri.EscapeDataString(module);
         else if (difFile is not null) url += "#/dif";
         TerminalOutput.PrintObject(new { url, workFolder = WorkRoot, dif = difFile });
         Console.WriteLine($"oml dashboard is running at {url}");
@@ -223,8 +223,8 @@ static partial class Dashboard
     static async Task Json(HttpListenerResponse response, int status, JsonNode body)
     {
         var text = body.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        // Last line of defence: the LifeTime token never leaves this process, even inside an error message.
-        // The same for the platform server password (oml server removes it too; this is the second guard).
+        // Last line of defence: a secret kept in these environment variables never leaves this process, even inside an
+        // error message.
         foreach (var (secret, shortest) in new[] { (Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN"), 4), (Environment.GetEnvironmentVariable("OML_SERVER_PASSWORD"), 6) })
             if (secret is not null && secret.Length >= shortest)
                 text = text.Replace(secret, "[removed]", StringComparison.Ordinal).Replace(JsonEncodedText.Encode(secret, System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString(), "[removed]", StringComparison.Ordinal);
@@ -355,7 +355,7 @@ static partial class Dashboard
 
     internal sealed record Result(int Code, JsonNode? Output, string Stderr, string Cli);
 
-    static readonly string[] LauncherCommands = ["doctor", "spec", "doc", "explain-warning", "font", "lifetime", "log", "learn", "upskill", "afk", "server", "config", "map", "watch"];
+    static readonly string[] LauncherCommands = ["doctor", "spec", "doc", "explain-warning", "font", "log", "learn", "upskill", "afk", "config", "map", "watch", "memory"];
 
     // The only way the dashboard runs oml. The arguments are built by DashboardApi.cs, never taken from the page as they are.
     internal static Task<Result> Oml(params string[] args)
@@ -410,15 +410,10 @@ static partial class Dashboard
         // After a self-test past its limit (Core), every command is refused with its message; see Cli.SelfTestAbandoned.
         if (capture is not null && (abandoned ??= capture.DeclaringType!.GetMethod("SelfTestAbandoned")!).Invoke(null, null) is string stopped)
             return new Result(2, new JsonObject { ["error"] = stopped }, "", CliText(args));
-        // `architecture --team` and `check --team` download through LifeTime in the launcher first, as on the command line.
-        var team = args[0] is "architecture" or "check" && args.Contains("--team");
-        // `review --server` pulls two versions from the platform server first, as on the command line.
-        var serverReview = args[0] == "review" && args.Contains("--server");
-        if (args[0] == "server" || serverReview) FillServerVariables();
         // oml studio's reads (applications, api, changes) and status (the Home page's canary check) run in the launcher, as on
         // the command line (CommandTable: StudioBridge); bare oml studio and its other forms go to Core.
         var studioRead = args[0] == "studio" && args.Length > 1 && args[1] is "apps" or "api" or "changes" or "status";
-        if (LauncherCommands.Contains(args[0]) || team || serverReview || studioRead)
+        if (LauncherCommands.Contains(args[0]) || studioRead)
         {
             var (previousOut, previousError) = (Console.Out, Console.Error);
             var (output, error) = (new StringWriter(), new StringWriter());
@@ -437,20 +432,18 @@ static partial class Dashboard
                     "doc" => DocCommand.Run(rest),
                     "explain-warning" => DocCommand.Warn(rest),
                     "font" => FontAssets.Run(rest),
-                    "lifetime" => LifeTime.Run(rest, CoreRun),
-                    "architecture" or "check" when args[0] == "check" && Program.CheckPreflight(args) is { } refused => Refuse(refused),
-                    "architecture" or "check" => LifeTime.Architecture(args, CoreRun),
                     "learn" when EvolveCommand.ReadSubcommands.Contains(args[1]) => EvolveCommand.Run(rest),
                     "learn" => Refuse("The dashboard only reads: run oml learn accept, reject and undo yourself."),
                     "upskill" => UpskillCommand.Run(rest),
                     "afk" when AfkCommand.ReadSubcommands.Contains(args[1]) => AfkCommand.Run(rest),
                     "afk" => Refuse("The dashboard only reads: run oml afk plan, idea, verify and report yourself, at the end of a session."),
-                    "server" => ServerApi.Run(rest),
-                    "review" => ServerApi.Review(rest),
                     "config" => ProjectConfig.Run(rest),
-                    // The map's queries only read the stored map; building it loads modules (Core) and is not offered here.
-                    "map" when rest.Length > 0 && rest[0] == "build" => Refuse("The dashboard only reads the map: run oml map build yourself."),
+                    // The map's queries only read the stored map; the Impact page builds one in a child oml (DashboardAgents.cs).
+                    "map" when rest.Length > 0 && rest[0] == "build" => Refuse("The dashboard builds the map from the Impact page only."),
                     "map" => MapCommand.Run(rest),
+                    // The memory page lists the store itself (DashboardAgents.cs); only add and retract come here, on a person's edit.
+                    "memory" when rest.Length > 0 && rest[0] is "add" or "retract" => MemoryCommand.Run(rest),
+                    "memory" => Refuse("The dashboard edits memory only by adding a record that supersedes one, or by retracting one."),
                     "studio" => StudioBridge.Run(rest),
                     "watch" => RunWatch(rest),
                     _ => UsageLog.Summary(rest),
@@ -479,7 +472,7 @@ static partial class Dashboard
         return new Result(code, parsed, stderr.Trim(), CliText(args));
     }
 
-    // oml watch reviews and checks through Core: here that is the dashboard's own Core (CoreRun), as lifetime has it.
+    // oml watch reviews and checks through Core: here that is the dashboard's own Core (CoreRun).
     static int RunWatch(string[] args)
     {
         StudioBridge.CoreRunner = CoreRun;
@@ -493,8 +486,8 @@ static partial class Dashboard
         return 2;
     }
 
-    // One Core command from a launcher command (lt download --extract, architecture --team): its output goes to the
-    // launcher's captured Console.
+    // One Core command from a launcher command (oml watch's reviews and checks): its output goes to the launcher's
+    // captured Console.
     static int CoreRun(string[] args)
     {
         var ss = Locations.ServiceStudio;

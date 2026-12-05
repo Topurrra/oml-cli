@@ -10,7 +10,7 @@ namespace OmlCli;
 // - the settings of the picked project: `oml config set|init|preset --dir <project>`, as the CLI checks them;
 // - oml's own logs, chosen by a key of a fixed allow-list (never a path from the page): the usage log with its rotated
 //   file, and the logs of finished code-mode programs. Data is never cleared: not the project memory (.oml/memory), the
-//   staged-output records, the doc cache, the platform server's check history or anything in the work folder.
+//   staged-output records, the doc cache or anything in the work folder.
 static partial class Dashboard
 {
     // ---- the project picker ----

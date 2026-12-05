@@ -34,7 +34,7 @@ static partial class Dashboard
     {
         var args = new List<string> { "watch" };
         if (ProjectDir(Str(body, "dir")) is { } dir) args.AddRange(["--dir", dir]);
-        if (Str(body, "app") is { } app) args.AddRange(["--app", LifeTimeName(app, "an application")]);
+        if (Str(body, "app") is { } app) args.AddRange(["--app", AppName(app, "an application")]);
         if (Str(body, "since") is not null) args.AddRange(["--since", Since(body)]);
         return Wrap(await Oml([.. args]));
     }
@@ -42,10 +42,10 @@ static partial class Dashboard
     static async Task<Reply> StudioChanges(JsonObject body)
     {
         var args = new List<string> { "studio", "changes", "--since", Since(body) };
-        if (Str(body, "app") is { } app) args.AddRange(["--app", LifeTimeName(app, "an application")]);
+        if (Str(body, "app") is { } app) args.AddRange(["--app", AppName(app, "an application")]);
         return Wrap(await Oml([.. args]));
     }
 
     static async Task<Reply> StudioApi(JsonObject body) =>
-        Wrap(await Oml("studio", "api", LifeTimeName(Str(body, "application"), "an application")));
+        Wrap(await Oml("studio", "api", AppName(Str(body, "application"), "an application")));
 }

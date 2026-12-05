@@ -1,7 +1,6 @@
 // DOM helpers. Every element is built with h(), so text from modules and files is never parsed as HTML.
 export const ICONS = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
-  explorer: 'M4 5h6v6H4zM14 5h6M14 9h6M4 15h6M14 15h6v4h-6zM4 19h6',
   modules: 'M4 6h16v4H4zM4 14h16v4H4zM8 8h.01M8 16h.01',
   prompt: 'M4 5h16v11H8l-4 4zM8 9h8M8 12h5',
   agents: 'M4 5h16v11H8l-4 4zM8 9h8M8 12h5',
@@ -10,8 +9,6 @@ export const ICONS = {
   openapi: 'M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2',
   architecture: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
   impact: 'M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
-  lifetime: 'M12 3a9 9 0 1 0 9 9M12 7v5l3 3M17 3h4v4',
-  server: 'M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.6 4.2 4.2 0 0 0 7 18zM9 14h6',
   activity: 'M3 12h4l3-8 4 16 3-8h4',
   watch: 'M3 12h4l3-8 4 16 3-8h4',
   learned: 'M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 20h6',
@@ -20,6 +17,7 @@ export const ICONS = {
   rules: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
   tools: 'M14 6a4 4 0 0 0-5 5l-6 6 3 3 6-6a4 4 0 0 0 5-5l-2 2-3-3z',
   check: 'M4 4h16v16H4zM8 12l3 3 5-6',
+  config: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4',
   review: 'M4 5h7v14H4zM13 5h7v14h-7zM6 9h3M15 9h3M6 13h3M15 13h3',
   dif: 'M6 4h9l4 4v12H6zM10 11h5M12.5 8.5v5M10 17h5',
   docs: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8',

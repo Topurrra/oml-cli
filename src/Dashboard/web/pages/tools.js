@@ -6,8 +6,12 @@ import { TOOLS_B, minifyCss, beautifyCss, diffLines, luminance, formatXml, minif
 import { TOOLS_FILES } from '../tools-assets.js';
 import { dataTable } from '../core/table.js';
 
-// Files first (they convert on this computer), then the text tools (they run only in this browser).
-const GROUPS = [['Files', TOOLS_FILES], ['Text', [...TOOLS_A, ...TOOLS_B]]];
+// Files first (they convert on this computer), then the text tools (they run only in this browser), XML right under
+// JSON. The spec check is not offered here (oml spec check in a terminal does more).
+const TEXT = [...TOOLS_A, ...TOOLS_B].filter(t => t.id !== 'spec');
+const XML = TEXT.find(t => t.id === 'xml');
+const ORDERED = XML ? TEXT.filter(t => t !== XML).flatMap(t => t.id === 'json' ? [t, XML] : [t]) : TEXT;
+const GROUPS = [['Files', TOOLS_FILES], ['Text', ORDERED]];
 const TOOLS = GROUPS.flatMap(([, list]) => list);
 
 // Small self-checks for the logic that is easy to get wrong, and one render of every tool (a tool that throws while it
@@ -47,8 +51,6 @@ function toolSelfTest() {
 }
 
 export default {
-  id: 'tools', group: 'Tools', title: 'Developer tools', icon: 'tools',
-  description: 'Convert images and fonts for the web, and small text tools. Text tools run only in this browser; files are converted on this computer and deleted after.',
   render(main) {
     // #/tools?tool=images opens that tool (the old Fonts and images page links here).
     let current = hashParams().get('tool') || store.get('tool', TOOLS[0].id);

@@ -12,15 +12,21 @@ import { NAV } from './nav.js';
 const TITLES = Object.fromEntries(NAV.map(g => [g.group, g.title]));
 const ctx = { title: g => TITLES[g] || g, pages: PAGES };
 
+// A group of one page needs no title (Home, Settings); a collapsed group is a closed "More" at the bottom.
 function buildNav() {
   const nav = document.getElementById('nav');
   const byId = new Map(PAGES.map(p => [p.id, p]));
   let count = 0;
   for (const group of NAV) {
-    const links = group.ids.map(id => byId.get(id)).filter(Boolean);
+    const links = group.ids.map(id => byId.get(id)).filter(Boolean)
+      .map(p => h('a', { class: 'nav-link', href: '#/' + p.id, 'data-id': p.id }, icon(p.id), p.title));
     if (!links.length) continue;
-    add(nav, h('div', { class: 'nav-group' }, h('p', { class: 'nav-group-title' }, group.title),
-      links.map(p => h('a', { class: 'nav-link', href: '#/' + p.id, 'data-id': p.id }, icon(p.id), p.title))));
+    if (group.collapsed) {
+      const more = h('details', { class: 'nav-group nav-more', 'data-group': group.group }, h('summary', { class: 'nav-link' }, icon('chevron'), group.title), links);
+      more.open = store.get('nav-more', false);
+      more.addEventListener('toggle', () => store.set('nav-more', more.open));
+      add(nav, more);
+    } else add(nav, h('div', { class: 'nav-group' }, links.length > 1 ? h('p', { class: 'nav-group-title' }, group.title) : null, links));
     count += links.length;
   }
   // The sidebar and the registry agree; if a page is missing from NAV it is still reachable but not listed.
@@ -67,6 +73,9 @@ async function start() {
     document.getElementById('page').append(h('div', { class: 'message error', role: 'alert' }, 'This page needs its key. Open the full address that oml dashboard printed in its window.'));
     return;
   }
+  // The page in the address starts loading now, beside the info call, so lazy loading adds no wait.
+  const first = PAGES.find(p => p.id === ((location.hash.match(/^#\/([\w-]+)/) || [])[1] || 'home'));
+  if (first) first.load().catch(() => { /* the router shows the error */ });
   try {
     state.info = await api('info');
     document.getElementById('version').textContent = state.info.version ? 'oml ' + state.info.version : '';

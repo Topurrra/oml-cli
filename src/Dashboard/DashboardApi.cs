@@ -9,10 +9,12 @@ using System.Text.RegularExpressions;
 namespace OmlCli;
 
 // The dashboard's API: one handler per action of the page. Each builds the arguments of a normal oml command from checked
-// input and runs it through Dashboard.Oml. Read-only by design: no install, publish, references, apply, or LifeTime write
-// (tag, deploy, abort, continue) is reachable from here. It writes only the picked project's settings, clears oml's own
-// allow-listed logs (DashboardSettings.cs) and, for the Environment page, runs oml watch (DashboardWatch.cs: it downloads
-// module copies under .oml/watch, behind commands.studio, and changes nothing in the environment). The platform server endpoints (DashboardServer.cs) only read. To add an endpoint, add a case to Api and a handler below.
+// input and runs it through Dashboard.Oml. Read-only by design: no install, publish, references or apply is reachable
+// from here. It writes only the picked project's settings, clears oml's own allow-listed logs (DashboardSettings.cs),
+// adds or retracts a project memory record on a person's edit (DashboardAgents.cs, behind memory.write), builds the
+// application map the Impact page reads, and, for What changed, runs oml watch (DashboardWatch.cs: it downloads module
+// copies under .oml/watch, behind commands.studio, and changes nothing in the environment). The folder picker only
+// lists (DashboardFiles.cs). To add an endpoint, add a case to Api and a handler below.
 static partial class Dashboard
 {
     internal sealed record Reply(int Status, JsonNode Body);
@@ -71,23 +73,20 @@ static partial class Dashboard
                 (true, "doc/rules") => Doc("rules.md"),
                 (true, "doc/checklist") => Doc("doc.ui-checklist.md"),
                 (true, "doc/best-practices") => Doc("doc.best-practices.md"),
-                (true, "lt/environments") => await LifeTimeRead("environments"),
-                (true, "lt/apps") => await LifeTimeRead("apps", request.QueryString["env"]),
-                (true, "lt/status") => await LifeTimeRead("status", request.QueryString["key"]),
-                (true, "lt/teams") => await LifeTimeRead("teams"),
-                (true, "lt/team-apps") => await LifeTimeRead("team-apps", request.QueryString["team"]),
-                (false, "lt/download") => await LifeTimeDownload(Body()),
-                (false, "lt/report") => await LifeTimeTeamReport(Body()),
-                (true, "log") => UsageLines(),
+                (true, "log") => UsageLines(AllProjects(request)),
                 (true, "log/summary") => Wrap(await Oml("log", "summary")),
-                (true, "overview") => Overview(),
-                (true, "server/history") => ServerHistory(request.QueryString["host"]),
-                (false, "server/report") => ServerReport(Body()),
-                (false, "server/check") => await ServerCheckRun(Body()),
-                (true, "server/modules") => await ServerModules(request.QueryString["app"] is { Length: > 0 } app ? app : null),
-                (true, "server/versions") => await ServerVersions(request.QueryString["module"]),
-                (false, "server/pull") => await ServerPull(Body()),
-                (false, "server/review") => await ServerReview(Body()),
+                (true, "overview") => Overview(AllProjects(request)),
+                // Check a module: oml check <module.oml> and nothing else (read only: no --out, --json, --init-rules or rules file).
+                (false, "module/check") => await ModuleCheck(Body()),
+                // The folder picker: drives, usual folders and one folder's entries. Read only (DashboardFiles.cs).
+                (true, "fs") => FolderList(request.QueryString["path"], request.QueryString["types"], request.QueryString["hidden"] == "1"),
+                // The Impact page builds the map of the picked module's folder itself (DashboardAgents.cs).
+                (false, "impact/map") => await ImpactMap(Body()),
+                (true, "prompts") => Prompts(),
+                // Project memory: the records, an edit (a new record that supersedes the old one) and a retraction.
+                (true, "memory") => MemoryRecords(request.QueryString["dir"] is { Length: > 0 } memDir ? memDir : null, request.QueryString["all"] == "1"),
+                (false, "memory/edit") => await MemoryEdit(Body()),
+                (false, "memory/retract") => await MemoryRetract(Body()),
                 (true, "config") => await ConfigShow(request.QueryString["dir"]),
                 (false, "config/set") => await ConfigSet(Body()),
                 (false, "config/init") => await ConfigInit(Body()),
@@ -98,9 +97,6 @@ static partial class Dashboard
                 (true, "logs") => LogInfo(request.QueryString["log"], request.QueryString["dir"] is { Length: > 0 } logDir ? logDir : null),
                 (false, "logs/clear") => LogClear(Body()),
                 (true, "code") => CodePrograms(request.QueryString["dir"] is { Length: > 0 } dir ? dir : null),
-                (true, "evolve") => await Evolve("show", request.QueryString["dir"]),
-                (true, "evolve/report") => await Evolve("report", request.QueryString["dir"]),
-                (false, "upskill") => await UpskillCollect(Body()),
                 (true, "afk") => await Afk("show", request.QueryString["dir"], request.QueryString["date"]),
                 (true, "afk/list") => await Afk("list", request.QueryString["dir"], null),
                 (false, "shutdown") => Shutdown(),
@@ -165,8 +161,8 @@ static partial class Dashboard
 
     static string PackageFile(JsonObject body) => ExistingFile(body, "path", [".oap", ".osp"], "an application package (.oap or .osp)");
 
-    // An application, team or environment name for LifeTime: any text a person sees there, but never an option.
-    static string LifeTimeName(string? text, string what)
+    // An application name as Service Studio shows it: any text a person sees there, but never an option.
+    static string AppName(string? text, string what)
     {
         if (text is null) throw new BadInput($"Choose {what}.");
         if (text.Length > 200 || text.StartsWith('-') || text.Any(char.IsControl)) throw new BadInput($"Not {what}: {text}");
@@ -200,18 +196,59 @@ static partial class Dashboard
 
     static Reply Info()
     {
-        var host = ProjectConfig.LifeTimeHost();
-        var hasToken = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN"));
         return new Reply(200, new JsonObject
         {
             ["version"] = typeof(Dashboard).Assembly.GetName().Version?.ToString(3),
             ["workFolder"] = WorkRoot,
             ["serviceStudio"] = Locations.ServiceStudio,
-            ["lifeTime"] = new JsonObject { ["configured"] = !string.IsNullOrWhiteSpace(host) && hasToken, ["host"] = string.IsNullOrWhiteSpace(host) ? null : host, ["hasToken"] = hasToken },
             ["log"] = new JsonObject { ["enabled"] = UsageLog.Enabled, ["file"] = UsageLog.FilePath ?? UsageLog.DefaultPath },
             ["browser"] = Locations.BrowserPath() is not null,
-            ["server"] = ServerState(),
+            // The folder the dashboard started in and its project: the default of every page that asks for a project.
+            ["folder"] = Environment.CurrentDirectory,
+            ["project"] = CodeMode.ProjectRoot(Environment.CurrentDirectory),
         });
+    }
+
+    // Home and Agent activity count the commands of this project unless the page asks for all projects (?scope=all).
+    static bool AllProjects(HttpListenerRequest request) => request.QueryString["scope"] == "all";
+
+    // The usage log keeps module file NAMES only (never folders), so "this project" means the commands that named one of
+    // the .oml files under the project folder. A bounded walk: at most 20,000 files or 2 seconds, then it stops and says so.
+    static (HashSet<string> names, bool stoppedEarly, string root) ProjectModules()
+    {
+        var root = CodeMode.ProjectRoot(Environment.CurrentDirectory);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var seen = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(root, "*.oml", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+            {
+                names.Add(Path.GetFileName(file));
+                if (++seen >= 20000 || watch.Elapsed > TimeSpan.FromSeconds(2)) return (names, true, root);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return (names, false, root);
+    }
+
+    static JsonObject Scope(bool all, (HashSet<string> names, bool stoppedEarly, string root) p) => new()
+    {
+        ["scope"] = all ? "all" : "project", ["project"] = p.root, ["modules"] = p.names.Count, ["stoppedEarly"] = p.stoppedEarly,
+    };
+
+    // The Check action: `oml check <module.oml>`, the read-only form (it prints findings and writes nothing). Only the
+    // module path is taken; any other field is refused, so the page can never reach --out, --json, --init-rules, --rules,
+    // --team or another command through it.
+    static readonly string[] CheckFields = ["path", "timings"];
+
+    static async Task<Reply> ModuleCheck(JsonObject body)
+    {
+        if (body.Select(p => p.Key).FirstOrDefault(k => !CheckFields.Contains(k)) is { } extra)
+            throw new BadInput($"Check takes only the module path, not '{extra}'. Rules files, reports and team checks stay in the CLI: oml check --help.");
+        var module = ModuleFile(body);
+        var r = await Oml("check", module);
+        return Wrap(r, new JsonObject { ["module"] = Path.GetFileNameWithoutExtension(module), ["path"] = module, ["checkedAt"] = DateTime.Now.ToString("o") });
     }
 
     // doctor sends one MCP initialize to Service Studio. The page gets the last result of this dashboard run, so a page
@@ -297,25 +334,39 @@ static partial class Dashboard
             var options = ArchitectureOptions(body);
             args.AddRange(options);
             args.AddRange(["--out", html]);
+            // The JSON is always written (it names the applications, for the page's application switches); the page
+            // offers its download only when asked.
             var wantJson = body["json"] is JsonValue jv && jv.TryGetValue<bool>(out var j) && j;
-            if (wantJson) args.AddRange(["--json", json]);
+            args.AddRange(["--json", json]);
             var r = await Oml([.. Timed(body, args)]);
             var extra = Report(html, wantJson ? json : null);
+            extra["applications"] = ArchitectureApps(json);
             if (upload is not null)
                 // The folder is named in words, not quoted as if it were a real path.
-                r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(new[] { "--out", "architecture.html" })
-                    .Concat(wantJson ? new[] { "--json", "architecture.json" } : []))[4..], Output = Scrub(r.Output, upload) };
+                r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(new[] { "--out", "architecture.html", "--json", "architecture.json" }))[4..], Output = Scrub(r.Output, upload) };
             return Wrap(r, extra);
         }
         finally { if (upload is not null) TryDelete(upload); }
     }
 
-    // --app (repeated) and --layers, shared by the architecture page and the LifeTime team report.
+    // The application names of an architecture JSON file, for the page's switches.
+    static JsonArray ArchitectureApps(string json)
+    {
+        try
+        {
+            if (File.Exists(json) && JsonNode.Parse(File.ReadAllText(json))?["applications"] is JsonArray apps)
+                return new JsonArray(apps.OfType<JsonObject>().Select(a => (JsonNode?)a["name"]?.ToString()).Where(n => n is not null).ToArray());
+        }
+        catch (Exception e) when (e is IOException or JsonException) { }
+        return [];
+    }
+
+    // --app (repeated) and --layers of the architecture page.
     static List<string> ArchitectureOptions(JsonObject body)
     {
         var args = new List<string>();
         foreach (var app in (body["apps"] as JsonArray ?? []).Select(v => v is JsonValue a && a.TryGetValue<string>(out var t) ? t.Trim() : "").Where(t => t.Length > 0))
-            args.AddRange(["--app", LifeTimeName(app, "an application name")]);
+            args.AddRange(["--app", AppName(app, "an application name")]);
         if (Str(body, "layers") is not null) args.AddRange(["--layers", ExistingFile(body, "layers", [".json"], "a layers .json file")]);
         return args;
     }
@@ -652,63 +703,6 @@ static partial class Dashboard
         return new Reply(200, new JsonObject { ["recipes"] = list });
     }
 
-    // ---- LifeTime: read only ----
-
-    static async Task<Reply> LifeTimeRead(string verb, string? value = null)
-    {
-        if (string.IsNullOrWhiteSpace(ProjectConfig.LifeTimeHost()) || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN")))
-            return new Reply(200, new JsonObject { ["configured"] = false });
-        var args = new List<string> { "lifetime", verb };
-        if (verb == "apps" && !string.IsNullOrWhiteSpace(value))
-        {
-            if (value.Length > 100 || value.StartsWith('-')) throw new BadInput("Not an environment name.");
-            args.AddRange(["--env", value]);
-        }
-        if (verb == "team-apps") args.Add(LifeTimeName(string.IsNullOrWhiteSpace(value) ? null : value, "a team"));
-        if (verb == "status")
-        {
-            if (value is null || !Regex.IsMatch(value, "^[A-Za-z0-9-]{1,64}$")) throw new BadInput("A deployment key has only letters, digits and dashes.");
-            args.Add(value);
-        }
-        return Wrap(await Oml([.. args]), new JsonObject { ["configured"] = true });
-    }
-
-    static bool LifeTimeConfigured() =>
-        !string.IsNullOrWhiteSpace(ProjectConfig.LifeTimeHost()) && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN"));
-
-    // `lt download`: a GET of the package running in one environment. The .oap and its modules stay in the work folder.
-    static async Task<Reply> LifeTimeDownload(JsonObject body)
-    {
-        if (!LifeTimeConfigured()) return new Reply(200, new JsonObject { ["configured"] = false });
-        var app = LifeTimeName(Str(body, "app"), "an application");
-        var env = LifeTimeName(Str(body, "env"), "an environment");
-        var folder = NewWorkFolder("lifetime");
-        var args = new List<string> { "lifetime", "download", app, "--env", env, "--out", folder };
-        if (body["extract"] is JsonValue e && e.TryGetValue<bool>(out var extract) && extract) args.Add("--extract");
-        var r = await Oml([.. args]);
-        var extra = new JsonObject { ["configured"] = true, ["folder"] = folder };
-        if ((r.Output as JsonObject)?["file"] is JsonValue f && f.TryGetValue<string>(out var file) && File.Exists(file))
-            extra["download"] = AddDownload(Path.GetFileName(file), "application/octet-stream", file);
-        return Wrap(r with { Cli = CliText(args.Select(a => a == folder ? @"C:\Exports" : a)) }, extra);
-    }
-
-    // `architecture --team`: read only; the packages go to a temporary folder that the command removes.
-    static async Task<Reply> LifeTimeTeamReport(JsonObject body)
-    {
-        if (!LifeTimeConfigured()) return new Reply(200, new JsonObject { ["configured"] = false });
-        var team = LifeTimeName(Str(body, "team"), "a team");
-        const string kind = "architecture";
-        var folder = NewWorkFolder(kind);
-        var (html, json) = (Path.Combine(folder, kind + ".html"), Path.Combine(folder, kind + ".json"));
-        var args = new List<string> { kind, "--team", team };
-        args.AddRange(ArchitectureOptions(body));
-        args.AddRange(["--out", html, "--json", json]);
-        var r = await Oml([.. args]);
-        var extra = Report(html, json);
-        extra["configured"] = true;
-        return Wrap(r with { Cli = CliText(args.Select(a => a == html ? kind + ".html" : a == json ? kind + ".json" : a)) }, extra);
-    }
-
     // ---- the project settings (.oml/oml-config.json) ----
     // `oml config show` and `oml config set`: the only settings file the dashboard writes, one key at a time, with the
     // checks of oml config itself (unknown keys, kinds, ranges, locked settings). Never a login or a token: none is a setting.
@@ -731,10 +725,7 @@ static partial class Dashboard
         if (folder is not null) args.AddRange(["--dir", folder]);
         var shown = await Oml([.. args]);
         Opened(folder);
-        // The plain summary lines of `oml config` (an oml that has them puts them first in its output).
-        var profile = await Oml(folder is null ? ["config"] : ["config", "--dir", folder]);
-        var summary = (profile.Output as JsonObject)?["summary"] is JsonArray lines ? lines.DeepClone() : null;
-        return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory, ["summary"] = summary, ["globalFile"] = ProjectConfig.GlobalPath() });
+        return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory, ["globalFile"] = ProjectConfig.GlobalPath() });
     }
 
     // Where a change is written: scope "global" (the per-user file, --global) or "project" / none (the picked project).
@@ -771,41 +762,34 @@ static partial class Dashboard
 
     // ---- agent activity ----
 
-    static Reply UsageLines()
+    // Every line of the usage log, newest first: all of them with ?scope=all, else those that named a module of this
+    // project (see ProjectModules). allCount says how many lines all projects have, for the switch.
+    static Reply UsageLines(bool all)
     {
         var file = UsageLog.FilePath;
+        var project = ProjectModules();
         var body = new JsonObject { ["enabled"] = file is not null, ["file"] = file ?? UsageLog.DefaultPath };
+        foreach (var (k, v) in Scope(all, project)) body[k] = v?.DeepClone();
         if (file is null || !File.Exists(file)) return new Reply(200, body);
         var lines = new List<string>();
         using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
             while (reader.ReadLine() is { } line) lines.Add(line);
         var rows = new JsonArray();
+        var allCount = 0;
         foreach (var line in Enumerable.Reverse(lines))
         {
-            try { if (JsonNode.Parse(line) is JsonObject row) rows.Add(row); }
+            try
+            {
+                if (JsonNode.Parse(line) is not JsonObject row) continue;
+                allCount++;
+                if (all || row["module"] is JsonValue m && m.TryGetValue<string>(out var name) && project.names.Contains(name)) rows.Add(row);
+            }
             catch (JsonException) { } // a damaged line is skipped, as in oml learn usage
         }
         body["lines"] = rows;
+        body["allCount"] = allCount;
         return new Reply(200, body);
-    }
-
-    // What agents learned: only the read subcommands of oml learn (show, report). Accepting stays a command the developer
-    // runs. The folder is the one the dashboard started in, unless the page names another.
-    static async Task<Reply> Evolve(string sub, string? typed)
-    {
-        var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");
-        if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
-        return Wrap(await Oml("learn", sub, "--dir", dir), new JsonObject { ["dir"] = dir });
-    }
-
-    // What your sessions cost: oml upskill collect on a click (a POST: it reads private agent history, so opening the page
-    // never runs it). Counts and examples only; the working files of --write are never written from the dashboard.
-    static async Task<Reply> UpskillCollect(JsonObject body)
-    {
-        var dir = ProjectDir(Str(body, "dir")) ?? Environment.CurrentDirectory;
-        if (!Directory.Exists(dir)) throw new BadInput($"Folder not found: {dir}");
-        return Wrap(await Oml("upskill", "collect", "--dir", dir), new JsonObject { ["dir"] = dir });
     }
 
     // The end-of-session run (oml afk show, list): only the read subcommands. The page shows the commands that plan, idea,

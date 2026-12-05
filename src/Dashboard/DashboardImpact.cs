@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
-// The Impact page: `oml map list` for the project choice and `oml map impact ... --html` for the report. Both only read
-// the stored application map (no module, no Service Studio, no server); the report is a new file in the work folder.
+// The Impact page: `oml map impact ... --html` for the report (the map itself comes from ImpactMap in DashboardAgents.cs).
+// It only reads the stored application map (no module, no Service Studio); the report is a new file in the work folder.
 static partial class Dashboard
 {
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,63}$");
@@ -32,7 +32,7 @@ static partial class Dashboard
             if (change is not null) args.AddRange(["--change", change]);
             if (elements.Count == 0 && change is null) throw new BadInput("Type an element name, or give a change file.");
 
-            // Versions: saved oml studio versions or oml server versions output, typed paths or dropped files.
+            // Versions: saved oml studio versions output, picked paths or dropped files.
             foreach (var item in body["versions"] as JsonArray ?? [])
                 if (item is JsonValue v && v.TryGetValue<string>(out var text) && text.Trim().Length > 0)
                     args.AddRange(["--versions", ExistingFile(new JsonObject { ["path"] = text }, "path", [".json"], "a versions file (.json)")]);
@@ -54,7 +54,9 @@ static partial class Dashboard
             // Dropped files are named in words, not as the temporary path they had for one run.
             if (temps.Count > 0)
                 r = r with { Cli = temps.Aggregate(r.Cli, (cli, t) => cli.Replace(Path.Combine(t, "in") + Path.DirectorySeparatorChar, "")) };
-            return Wrap(r, Report(html, null));
+            var extra = Report(html, null);
+            extra["report"] = ImpactData(html); // the same report as data, for the page's plain-words summary
+            return Wrap(r, extra);
         }
         finally { foreach (var t in temps) TryDelete(t); }
     }

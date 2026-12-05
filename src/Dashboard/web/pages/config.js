@@ -1,164 +1,209 @@
-// Work with agents > Config: the project settings in .oml/oml-config.json, the profile agents follow. A project picker
-// (where the dashboard started, the recent projects oml keeps, or another folder) chooses the file; every change goes to
-// that project with --dir. Presets (oml config preset) change several settings after a preview. Every setting of
-// `oml config show`, grouped, with the right control for its kind; a change is saved at once with `oml config set`,
-// which checks it (kind, range, locked). Each setting shows where its value comes from (Default, Global, Project) and a
-// change is written to the project or, by choice, to the per-user global file (scope: global; Global when no project is open).
-// Logins and tokens are never settings, so none can be typed here.
+// Settings: the project settings in .oml/oml-config.json, the profile agents follow. A project picker (where the
+// dashboard started, the recent projects, or another folder picked with the folder picker) chooses the file; every
+// change goes to that project with --dir and is saved at once with `oml config set`, which checks it (kind, range,
+// locked). A save changes only its own row: the page never redraws, so the scroll position and the focus stay.
+// The most used settings come first, then one card per group; a search box filters them. Logins and tokens are never
+// settings, so none can be typed here. Each row shows where its value comes from (Default, Global, Project, Variable),
+// and one choice at the top says where a change is written: this project (the default when one is open) or the
+// per-user global file (scope: global; always Global when no project is open).
 import { h, add, icon } from '../core/dom.js';
 import { api, need } from '../core/api.js';
 import { task, cli, toast, errorBox } from '../core/ui.js';
 import { store } from '../core/store.js';
-import { section, iconButton, actionButton } from '../core/table.js';
+import { section, actionButton } from '../core/table.js';
+import { textPopup } from '../core/popup.js';
+import { choosePath } from '../core/picker.js';
+import { hashParams } from '../core/state.js';
 
+const TOP = ['checks.browser', 'checks.review', 'autoApprove.install', 'autoApprove.publish', 'memory.write', 'code.use', 'ui.targets', 'app.devUrl', 'author'];
+// Not part of the dashboard.
+const HIDDEN = new Set(['commands.server', 'commands.lifetime', 'outsystems.serverHost', 'outsystems.lifetimeHost', 'autoApprove.deploy']);
 const GROUPS = [
-  ['ui', 'Screens and UI', 'What the app supports: agents design and test only these.'],
-  ['checks', 'Checks agents run', 'Steps an agent runs on a change before it reports.'],
-  ['ask', 'Questions agents ask', 'Off: the agent decides from the other settings and says what it did.'],
-  ['autoApprove', 'Without asking', 'On: the agent runs these without your yes. Entity data is never deleted.'],
-  ['commands', 'Commands oml may run', 'Off: oml refuses the command, and the agent leaves the step to you.'],
-  ['project', 'Project and servers', 'Addresses and names. Logins and tokens stay in environment variables, never here.'],
-  ['habits', 'Agent habits', 'Code mode, memory, docs and the application map.'],
-  ['hooks', 'Hooks', 'Guards the agent hooks apply (oml hooks install).'],
-  ['more', 'Apply, migrate and output', null],
-  ['performance', 'Speed', 'Warm workers keep Service Studio loaded between commands.'],
+  ['ui', 'Screens and UI'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
+  ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['hooks', 'Hooks'],
+  ['more', 'Apply, migrate and output'], ['performance', 'Speed'],
 ];
 const groupOf = key => {
   const head = key.split('.')[0];
   if (['ui', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
   if (['app', 'author', 'outsystems', 'browser'].includes(head)) return 'project';
-  if (['code', 'memory', 'docs', 'map'].includes(head)) return 'habits';
+  if (['code', 'memory', 'docs', 'map', 'search'].includes(head)) return 'habits';
   return 'more';
 };
+// The parts of the "Apply, migrate and output" group, each folded on its own: one per agent app (its model choices),
+// then apply, migrate, output and lane.
+const MODEL_APPS = { claude: 'Claude', copilot: 'Copilot', codex: 'Codex', gemini: 'Gemini', qwen: 'Qwen', cursor: 'Cursor' };
+const partOf = key => {
+  const p = key.split('.');
+  if (p[0] === 'agents' && p[1] === 'models' && p[2]) return { id: 'models-' + p[2], title: (MODEL_APPS[p[2]] || label(p[2])) + ' models' };
+  const titles = { apply: 'Apply', migrate: 'Migrate', output: 'Output', lane: 'Lane' };
+  return { id: p[0], title: titles[p[0]] || label(p[0]) };
+};
 const label = key => {
+  const m = /^agents\.models\.[^.]+\.(.+)$/.exec(key);
+  if (m) return m[1].replace(/^./, c => c.toUpperCase()) + ' model';
   const last = key.includes('.') ? key.split('.').slice(1).join('.') : key;
   const words = { Ui: 'UI', Url: 'URL', Mcp: 'MCP', Odc: 'ODC', Rtl: 'RTL', Api: 'API', Dev: 'DEV' };
   return last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).split(' ').map(w => words[w] || w).join(' ');
 };
+// The first sentence, as the one line under a setting; the rest is behind "More".
+const firstSentence = text => { const m = /^(.+?\.)(\s|$)/.exec(String(text || '')); return m ? m[1] : String(text || ''); };
+const quote = s => /[\s"]/.test(s) ? '"' + s.replace(/"/g, '\\"') + '"' : s;
 const ANOTHER = '*another';
 const SOURCES = { default: 'Default', global: 'Global', project: 'Project', env: 'Variable' };
 
 export default {
-  id: 'config', group: 'Agents', title: 'Project settings', icon: 'settings',
-  description: 'The settings in .oml/oml-config.json: what agents do, skip and ask in a project you pick.',
   async render(main) {
     const picker = h('select', { id: 'cfg-project' });
-    const other = h('input', { type: 'text', id: 'cfg-dir', class: 'code', placeholder: 'Path of a project folder', spellcheck: 'false' });
-    const openButton = actionButton('folder', 'Open', () => openOther(), { small: true });
-    const otherRow = h('div', { class: 'toolbar cfg-other', hidden: true }, h('label', { for: 'cfg-dir', class: 'sr-only' }, 'Project folder'), h('div', { class: 'grow' }, other), openButton);
+    const reload = h('button', { class: 'icon-button small', type: 'button', 'aria-label': 'Read the settings again', title: 'Read the settings again' }, icon('refresh'));
     const otherOut = h('div');
-    const picked = h('div', { class: 'cfg-picked', 'aria-live': 'polite' });
+    const picked = h('p', { class: 'cfg-picked-line', 'aria-live': 'polite' });
     const filter = h('input', { type: 'search', id: 'cfg-filter', placeholder: 'Search settings', autocomplete: 'off' });
-    const summaryBox = h('div');
+    const scopeBox = h('div', { class: 'cfg-scope' });
     const status = h('div');
-    const scopeSel = h('select', { id: 'cfg-scope' }, h('option', { value: 'project' }, 'This project'), h('option', { value: 'global' }, 'Global (every project)'));
-    scopeSel.addEventListener('change', () => { if (current) picked.querySelector('.cfg-where').textContent = whereText(); });
+    const body = h('div', { class: 'cfg-groups' });
     const presetBox = h('div');
-    const body = h('div', { class: 'stack' });
-    const reload = iconButton('refresh', 'Read the settings again', () => load(), { primary: true });
-    other.addEventListener('keydown', e => { if (e.key === 'Enter') openOther(); });
     add(main,
       h('section', { class: 'card cfg-project' },
         h('div', { class: 'toolbar' }, h('label', { for: 'cfg-project', class: 'cfg-name' }, 'Project'), h('div', { class: 'grow' }, picker), reload),
-        otherRow, otherOut, picked),
-      summaryBox, status, presetBox,
-      h('div', { class: 'toolbar cfg-search' }, h('div', { class: 'table-search' }, icon('search'), h('label', { for: 'cfg-filter', class: 'sr-only' }, 'Search settings'), filter)), body);
+        picked, otherOut),
+      h('div', { class: 'cfg-search' }, h('div', { class: 'table-search' }, icon('search'), h('label', { for: 'cfg-filter', class: 'sr-only' }, 'Search settings'), filter), scopeBox),
+      status, body, presetBox);
 
     let rows = [];
-    let current = null; // the picked project: { name, path, file }
+    let current = null; // the picked project: { name, path, file }; null when none is open
     let globalFile = '';
-    const scope = () => (!current || scopeSel.value === 'global') ? 'global' : 'project';
+    let target = 'project'; // where a change is written, when a project is open
+    // The write target: the project when one is open and not switched to Global; the global file otherwise.
+    const scope = () => (!current || target === 'global') ? 'global' : 'project';
     const whereText = () => scope() === 'global' ? globalFile : (current ? current.file : '');
     let known = [];
-    filter.addEventListener('input', () => {
+    const applyFilter = () => {
       const q = filter.value.trim().toLowerCase();
-      for (const r of rows) r.el.hidden = !!q && !(r.key + ' ' + r.about).toLowerCase().includes(q);
-      body.querySelectorAll('details.section').forEach(s => { const any = [...s.querySelectorAll('.cfg-row')].some(x => !x.hidden); s.hidden = !any; if (q && any) s.open = true; });
-    });
+      for (const r of rows) r.el.hidden = !!q && !(r.key + ' ' + label(r.key) + ' ' + r.about).toLowerCase().includes(q);
+      // A folded part with a match opens while searching, and hides when it has none.
+      body.querySelectorAll('.cfg-part').forEach(f => {
+        const any = [...f.querySelectorAll('.cfg-row')].some(x => !x.hidden);
+        f.hidden = !any;
+        if (q && any) f.open = true;
+        if (!q) f.open = store.get('config-part-' + f.dataset.part, false) === true;
+      });
+      body.querySelectorAll('.cfg-group').forEach(g => { g.hidden = ![...g.querySelectorAll('.cfg-row')].some(x => !x.hidden); });
+    };
+    filter.addEventListener('input', applyFilter);
+    reload.addEventListener('click', () => load());
 
-    // The known projects: where the dashboard started (when it is a project) and the recent ones, then "Another folder".
+    // The write-target choice, once for the whole page.
+    function renderScope() {
+      if (!current) {
+        scopeBox.replaceChildren(h('span', { class: 'cfg-scope-label', title: globalFile }, 'No project open: changes apply to all projects'));
+        return;
+      }
+      // The file paths are long: each button carries its file in its tooltip instead of a line of text.
+      const files = { project: current.file, global: globalFile };
+      const buttons = [['project', 'This project'], ['global', 'All projects']].map(([id, text]) => {
+        const b = h('button', { type: 'button', 'data-scope': id, 'aria-pressed': String(target === id), title: files[id] || '' }, text);
+        b.addEventListener('click', () => {
+          target = id;
+          buttons.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        });
+        return b;
+      });
+      scopeBox.replaceChildren(h('span', { class: 'cfg-scope-label' }, 'Save to'), h('div', { class: 'segmented', role: 'group', 'aria-label': 'Save changes to' }, buttons));
+    }
+
     async function listProjects(want) {
       let data = { projects: [], startFolder: '' };
       try { data = await api('projects'); } catch (e) { otherOut.replaceChildren(errorBox(e)); }
       known = data.projects || [];
-      picker.replaceChildren(...known.map(p => h('option', { value: p.path }, `${p.name}${p.from === 'start' ? ' (where the dashboard started)' : ''} — ${p.path}`)),
+      // Names only; the full path is the option's tooltip. Two projects with one name get their parent folder too.
+      const dup = new Set(known.map(p => p.name.toLowerCase()).filter((n, i, all) => all.indexOf(n) !== i));
+      const parent = p => (p.path.split(/[\\/]/).slice(-2, -1)[0] || '');
+      picker.replaceChildren(...known.map(p => h('option', { value: p.path, title: p.path },
+        `${p.name}${dup.has(p.name.toLowerCase()) ? ' · ' + parent(p) : ''}${p.from === 'start' ? ' (this project)' : ''}`)),
         h('option', { value: ANOTHER }, 'Another folder…'));
       const keep = want || store.get('config-project', '');
       const match = known.find(p => p.path.toLowerCase() === String(keep).toLowerCase());
-      if (match) picker.value = match.path;
-      else if (keep) { picker.value = ANOTHER; other.value = keep; }
-      else picker.value = known.length ? known[0].path : ANOTHER;
-      if (!other.value) other.value = data.startFolder || '';
+      picker.value = match ? match.path : known.length ? known[0].path : ANOTHER;
     }
 
-    picker.addEventListener('change', () => {
+    // "Another folder…" opens the folder picker. A project (here or above) opens; a folder without settings is offered
+    // oml config init.
+    picker.addEventListener('change', async () => {
       if (picker.value !== ANOTHER) { pick(known.find(p => p.path === picker.value)); return; }
-      otherRow.hidden = false; other.focus();
-    });
-
-    // "Another folder": a project (here or above) opens; a folder without settings is offered oml config init.
-    async function openOther() {
-      const dir = other.value.trim();
-      if (!dir) { other.focus(); return; }
-      const data = await task(openButton, otherOut, 'Looking at the folder…', () => api('projects/check', { dir }));
+      const dir = await choosePath({ title: 'Choose a project folder', mode: 'folder' });
+      if (!dir) { picker.value = current ? current.path : (known[0] || {}).path || ANOTHER; return; }
+      const data = await task(null, otherOut, 'Looking at the folder…', () => api('projects/check', { dir }));
       if (!data) return;
       if (data.project) { await listProjects(data.entry.path); pick(data.entry); return; }
       const init = actionButton('plus', 'Create the settings file', async () => {
         const r = await task(init, otherOut, 'Creating the settings file…', async () => need(await api('config/init', { dir: data.folder })));
         if (r && r.entry) { toast('Created ' + r.entry.file); await listProjects(r.entry.path); pick(r.entry); }
-      }, { primary: true });
+      }, { primary: true, small: true });
       otherOut.replaceChildren(h('div', { class: 'message warn cfg-not-project' }, h('strong', {}, 'Not a project yet. '),
-        'There is no .oml/oml-config.json in ', h('code', { text: data.folder }), ' or above it. Create one with the defaults (',
-        h('code', { text: 'oml config init' }), '):', h('div', { class: 'toolbar' }, init)));
-    }
+        h('code', { text: data.folder }), ' has no settings file.', h('div', { class: 'toolbar' }, init)));
+    });
 
     function pick(p) {
       if (!p) return;
       current = p;
-      otherRow.hidden = picker.value !== ANOTHER;
+      target = 'project'; // a project is open: Project is the default write target
       otherOut.replaceChildren();
       store.set('config-project', p.path);
-      scopeSel.value = 'project';
-      picked.replaceChildren(h('p', { class: 'cfg-picked-line' }, icon('folder'), h('strong', { 'data-project': p.path }, p.name), ' ', h('code', { text: p.path })),
-        h('p', { class: 'hint' }, h('label', { for: 'cfg-scope' }, 'Write changes to '), scopeSel, ' ', h('code', { class: 'cfg-where', text: whereText() }), '.'));
+      // The folder's own name, with the full file path as its tooltip.
+      const short = p.path.split(/[\\/]/).filter(Boolean).slice(-2).join('\\');
+      picked.replaceChildren(icon('folder'), h('span', { class: 'cfg-picked-path', 'data-project': p.path, title: p.file }, '…\\' + short));
       return load();
     }
 
     async function load() {
       // No project open: the settings are the global ones, and a change is written there.
       const dir = current ? current.path : '';
-      body.replaceChildren();
-      const data = await task(reload, status, 'Reading the settings…', async () => need(await api(dir ? 'config?dir=' + encodeURIComponent(dir) : 'config'), [0, 1]));
+      const y = window.scrollY; // a reload keeps the place on the page
+      const data = await task(null, status, 'Reading the settings…', async () => need(await api(dir ? 'config?dir=' + encodeURIComponent(dir) : 'config'), [0, 1]));
       if (!data || (current ? current.path : '') !== dir) return;
       globalFile = data.globalFile || '';
-      if (current) picked.querySelector('.cfg-where').textContent = whereText();
-      else picked.replaceChildren(h('p', { class: 'hint' }, 'No project is open: changes are written to the global file ', h('code', { class: 'cfg-where', text: globalFile }), ', which every project uses for what its own file does not set.'));
+      if (!current) picked.replaceChildren();
+      renderScope();
       const o = data.output || {};
       const missing = !!current && /\(not there yet\)$/.test(o.file || '');
-      summaryBox.replaceChildren(Array.isArray(data.summary) && data.summary.length
-        ? h('section', { class: 'card cfg-summary' }, h('h2', {}, 'In short'), data.summary.map(line => h('p', {}, String(line)))) : '');
       status.replaceChildren();
       add(status,
-        missing ? h('p', { class: 'hint' }, 'No settings file yet: these are the defaults. The first change writes ', h('code', { text: String(o.file || '').replace(/ \(not there yet\)$/, '') }), '.') : null,
+        missing ? h('p', { class: 'hint' }, 'No settings file yet: these are the defaults. The first change creates it.') : null,
         o.error ? h('div', { class: 'message error', role: 'alert' }, h('strong', {}, 'The file has a problem. '), o.error) : null,
         (o.problems || []).length ? h('div', { class: 'message warn' }, h('strong', {}, 'Ignored: '), o.problems.join(' ')) : null);
       rows = [];
-      const byGroup = new Map(GROUPS.map(([id]) => [id, []]));
-      for (const s of o.settings || []) byGroup.get(groupOf(s.key)).push(s);
-      for (const [id, title, hint] of GROUPS) {
-        const list = byGroup.get(id);
-        if (!list.length) continue;
-        const sec = section(title, { key: 'config-' + id, open: id === 'checks' || id === 'autoApprove' });
-        const changed = list.filter(s => s.default !== null && s.default !== undefined).length;
-        sec.count(changed ? `${list.length} · ${changed} changed` : list.length);
-        add(sec.body, hint ? h('p', { class: 'hint cfg-group-hint' }, hint) : null, list.map(s => { const r = row(s, dir); rows.push(r); return r.el; }));
-        add(body, sec.el);
-      }
-      add(body, cli(dir ? 'oml config show --dir ' + quote(dir) : 'oml config show'));
+      const settings = (o.settings || []).filter(s => !HIDDEN.has(s.key));
+      const byKey = new Map(settings.map(s => [s.key, s]));
+      const card = (id, title, list) => {
+        if (!list.length) return null;
+        if (id === 'more') return foldedCard(id, title, list);
+        const els = list.map(s => { const r = row(s, dir); rows.push(r); return r.el; });
+        return h('section', { class: 'card cfg-group', 'data-group': id, 'aria-labelledby': 'cfg-group-' + id }, h('h2', { id: 'cfg-group-' + id }, title), els);
+      };
+      // A group of small parts: each part folds open and closed on its own, and remembers that.
+      const foldedCard = (id, title, list) => {
+        const parts = new Map();
+        for (const s of list) { const p = partOf(s.key); if (!parts.has(p.id)) parts.set(p.id, { ...p, items: [] }); parts.get(p.id).items.push(s); }
+        const folds = [...parts.values()].map(p => {
+          const fold = h('details', { class: 'cfg-part', 'data-part': p.id });
+          fold.open = store.get('config-part-' + p.id, false) === true;
+          fold.addEventListener('toggle', () => store.set('config-part-' + p.id, fold.open));
+          add(fold, h('summary', {}, h('span', {}, p.title), h('span', { class: 'cfg-part-count' }, String(p.items.length))),
+            ...p.items.map(s => { const r = row(s, dir); rows.push(r); return r.el; }));
+          return fold;
+        });
+        return h('section', { class: 'card cfg-group', 'data-group': id, 'aria-labelledby': 'cfg-group-' + id }, h('h2', { id: 'cfg-group-' + id }, title), folds);
+      };
+      body.replaceChildren(...[
+        card('top', 'Most used', TOP.map(k => byKey.get(k)).filter(Boolean)),
+        ...GROUPS.map(([id, title]) => card(id, title, settings.filter(s => groupOf(s.key) === id && !TOP.includes(s.key)))),
+      ].filter(Boolean), cli(dir ? 'oml config show --dir ' + quote(dir) : 'oml config show'));
+      applyFilter();
       await loadPresets(dir);
+      window.scrollTo(0, y);
     }
 
-    // Presets: a click previews (--dry-run) what changes, Apply writes it. An oml without them shows a quiet note.
     async function loadPresets(dir) {
       let data = null;
       try { data = await api(dir ? 'config/presets?dir=' + encodeURIComponent(dir) : 'config/presets'); } catch { /* shown as not available */ }
@@ -168,7 +213,7 @@ export default {
         presetBox.replaceChildren(h('p', { class: 'hint', 'data-presets': 'off' }, 'Presets are not available in this oml.'));
         return;
       }
-      const sec = section('Presets', { key: 'config-presets' });
+      const sec = section('Presets: change several at once', { key: 'config-presets', open: false });
       const preview = h('div', { 'aria-live': 'polite' });
       const list = h('div', { class: 'cfg-presets', 'data-presets': 'on' }, o.presets.map(p => {
         const b = h('button', { type: 'button', class: 'cfg-preset' + (p.name === o.current ? ' current' : ''), 'aria-pressed': String(p.name === o.current) },
@@ -177,7 +222,7 @@ export default {
         b.addEventListener('click', () => previewPreset(p, b, preview, dir));
         return b;
       }));
-      add(sec.body, h('p', { class: 'hint cfg-group-hint' }, 'A preset sets several settings at once. Click one to see what it changes; nothing is written before Apply.'), list, preview);
+      add(sec.body, list, preview);
       presetBox.replaceChildren(sec.el);
     }
 
@@ -190,57 +235,101 @@ export default {
       const apply = actionButton('run', 'Apply', async () => {
         const r = await task(apply, out, `Applying ${name}…`, async () => need(await api('config/preset', { name: p.name, dir, scope: scope() })));
         if (r) { toast(`${name} applied to ${(r.output && r.output.file) || dir}`); await load(); }
-      }, { primary: true });
-      const cancel = actionButton('close', 'Cancel', () => out.replaceChildren());
+      }, { primary: true, small: true });
+      const cancel = actionButton('close', 'Cancel', () => out.replaceChildren(), { small: true });
       out.replaceChildren(h('div', { class: 'message info cfg-preset-preview' },
-        h('strong', {}, `${name}: `), changes.length ? `${changes.length} setting${changes.length === 1 ? '' : 's'} change in ` : 'nothing changes in ', h('code', { text: o.file || dir }), '.',
+        h('strong', {}, `${name}: `), changes.length ? `${changes.length} setting${changes.length === 1 ? '' : 's'} change` : 'nothing changes',
+        ' in ', h('code', { text: (o.file || whereText()) }), '.',
         changes.length ? h('ul', {}, changes.map(([k, v]) => h('li', {}, h('code', { text: k }), ' → ', h('code', { text: String(v) })))) : null,
-        (o.unchanged || []).length ? h('p', { class: 'hint' }, `Already so: ${o.unchanged.join(', ')}.`) : null,
-        (o.locked || []).length ? h('p', { class: 'hint' }, `Locked, stays as it is: ${o.locked.join(', ')}.`) : null,
+        (o.locked || []).length ? h('p', { class: 'hint' }, `Locked, stays: ${o.locked.join(', ')}.`) : null,
         h('div', { class: 'toolbar' }, changes.length ? apply : null, cancel)));
     }
 
-    await listProjects();
-    if (picker.value !== ANOTHER) await pick(known.find(p => p.path === picker.value));
-    else { otherRow.hidden = false; if (store.get('config-project', '')) await openOther(); else await load(); }
-
-    // One setting: its name, what it does, its control, and "Default: x" with a reset when it differs.
+    // One setting on one line: its name and source badge, one plain sentence (the rest behind More), its control, and
+    // the save state right next to the control. A reset to the default redraws only this row.
     function row(s, dir) {
       const id = 'cfg-' + s.key.replace(/\W/g, '-');
       const note = h('span', { class: 'cfg-saved', 'aria-live': 'polite' });
+      const problem = h('div', { class: 'cfg-problem' });
+      const badge = h('span', { class: 'badge cfg-source', 'data-source': s.source || 'default', title: 'Where this value comes from' }, SOURCES[s.source || 'default'] || 'Default');
+      let el = null;
       const save = async value => {
         note.textContent = 'Saving…'; note.className = 'cfg-saved';
+        problem.replaceChildren();
         try {
-          const r = need(await api('config/set', { key: s.key, value, dir, scope: scope() }));
-          // The value as oml config stored it, shown back (it drops https:// and a path from a host, for example).
+          const written = scope();
+          const r = need(await api('config/set', { key: s.key, value, dir, scope: written }));
+          // The value as oml config stored it (it drops https:// and a path from a host, for example).
           s.value = r.output && r.output.value !== undefined ? String(r.output.value) : value;
-          s.source = scope();
-          note.textContent = 'Saved: ' + (s.value === '' ? '(empty)' : s.value); note.className = 'cfg-saved ok';
-          toast(`${s.key} = ${s.value === '' ? '(empty)' : s.value} in ${(r.output && r.output.file) || dir}`);
-          setTimeout(() => { if (note.textContent.startsWith('Saved')) note.textContent = ''; }, 5000);
+          s.source = (r.output && r.output.source) || written;
+          badge.textContent = SOURCES[s.source] || 'Default'; badge.dataset.source = s.source;
+          note.textContent = 'Saved'; note.className = 'cfg-saved ok';
+          defaultBox.hidden = !(s.default !== null && s.default !== undefined && String(s.value) !== String(s.default) && !s.locked);
           return true;
         } catch (e) {
-          note.replaceChildren(); note.className = 'cfg-saved';
-          add(note, errorBox(e));
+          note.textContent = 'Not saved'; note.className = 'cfg-saved fail';
+          problem.replaceChildren(errorBox(e));
           return false;
         }
       };
       const control = controlFor(s, id, save);
-      const reset = s.default !== null && s.default !== undefined && !s.locked
-        ? h('span', { class: 'cfg-default' }, 'Default: ', h('code', { text: s.default === '' ? '(empty)' : String(s.default) }),
-          iconButton('refresh', `Set ${s.key} back to its default`, async () => { if (await save(String(s.default))) load(); }, { small: true }))
-        : null;
-      const el = h('div', { class: 'cfg-row' + (s.locked ? ' locked' : '') },
-        h('div', { class: 'cfg-text' }, h('label', { for: id, class: 'cfg-name' }, label(s.key), ' ', h('code', { class: 'cfg-key', text: s.key }),
-            h('span', { class: 'badge cfg-source', 'data-source': s.source || 'default', title: 'Where the value comes from' }, SOURCES[s.source] || 'Default')),
-          h('p', { class: 'cfg-about' }, s.about), s.locked ? h('p', { class: 'hint' }, 'Locked: this guard always stays on.') : null, reset),
-        h('div', { class: 'cfg-control' }, control, note));
-      return { el, key: s.key, about: s.about || '' };
+      const reset = h('button', { class: 'link-button tiny', type: 'button' }, 'Reset to ' + (s.default === '' ? '(empty)' : String(s.default)));
+      reset.addEventListener('click', async () => {
+        if (!await save(String(s.default))) return;
+        const fresh = row(s, dir);
+        const i = rows.findIndex(r => r.el === el);
+        if (i >= 0) rows[i] = fresh;
+        el.replaceWith(fresh.el);
+        fresh.note.textContent = 'Saved'; fresh.note.className = 'cfg-saved ok';
+        (fresh.el.querySelector('input, button, select') || fresh.el).focus({ preventScroll: true });
+      });
+      // oml config show gives "default" only when the value differs from it.
+      const defaultBox = h('span', { class: 'cfg-default', hidden: !(s.default !== null && s.default !== undefined && !s.locked) }, reset);
+      const about = String(s.about || '');
+      const line = firstSentence(about);
+      el = h('div', { class: 'cfg-row' + (s.locked ? ' locked' : ''), 'data-key': s.key },
+        h('div', { class: 'cfg-text' },
+          h('label', { for: id, class: 'cfg-name' }, label(s.key), badge),
+          h('p', { class: 'cfg-about' }, line, line.length < about.length ? h('button', { class: 'link-button tiny more', type: 'button', 'aria-label': 'More about ' + s.key, onclick: () => textPopup(label(s.key) + ' (' + s.key + ')', about) }, 'More') : null),
+          s.locked ? h('p', { class: 'hint' }, 'Locked: always on.') : null, problem),
+        h('div', { class: 'cfg-control' }, control, h('div', { class: 'cfg-state' }, note, defaultBox)));
+      return { el, key: s.key, about, note };
+    }
+
+    await listProjects();
+    if (picker.value !== ANOTHER) await pick(known.find(p => p.path === picker.value));
+    else await load();
+    if (hashParams().get('selftest') === '1') await selfTest();
+
+    // #/config?selftest=1 (tests/dashboard-check.ps1): scroll to a switch, change it, wait for "Saved", and check that
+    // the page did not redraw (same row, same scroll position, the focus on the switch); then set it back.
+    // The result is in <html data-selftest>.
+    async function selfTest() {
+      const root = document.documentElement;
+      const wait = async (test, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (test()) return true; return false; };
+      const fail = why => { root.dataset.selftest = 'fail: ' + why; };
+      const rowEl = body.querySelector('.cfg-row[data-key="checks.uiPreview"]');
+      const box = rowEl && rowEl.querySelector('input.switch');
+      if (!box) return fail('no switch for checks.uiPreview');
+      rowEl.scrollIntoView({ block: 'center' });
+      const y = window.scrollY;
+      if (y < 50) return fail('the page is too short to scroll (' + y + ')');
+      const flip = async () => {
+        box.focus();
+        box.click();
+        const note = rowEl.querySelector('.cfg-saved');
+        if (!await wait(() => /^Saved$/.test(note.textContent))) return 'no Saved after the change: ' + note.textContent;
+        if (!rowEl.isConnected) return 'the row was redrawn';
+        if (Math.abs(window.scrollY - y) > 1) return `the page scrolled from ${y} to ${window.scrollY}`;
+        if (document.activeElement !== box) return 'the focus left the switch';
+        return null;
+      };
+      const first = await flip();
+      const second = await flip(); // back to the value it had
+      root.dataset.selftest = first ? 'fail: ' + first : second ? 'fail: ' + second : 'ok';
     }
   },
 };
-
-const quote = s => /[\s"]/.test(s) ? '"' + s.replace(/"/g, '\\"') + '"' : s;
 
 // The control for a setting, from the choices oml config show gives: on/off is a switch, one or more of a list is a set
 // of checkboxes, a few words is a row of buttons, a number range is a number box, anything else is a text box.
@@ -284,9 +373,8 @@ function controlFor(s, id, save) {
   }
   const input = h('input', { type: 'text', id, class: 'code', value: s.value, placeholder: /an address/.test(choices) ? 'Empty: the default' : 'Not set', spellcheck: 'false' });
   let last = s.value;
-  // After a save the box shows what oml config stored (it drops https:// and a path from a host, for example).
   const commit = async () => { if (input.value.trim() === last) return; if (await save(input.value.trim())) { last = s.value; input.value = s.value; } else input.value = last; };
   input.addEventListener('change', commit);
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
   return input;
 }

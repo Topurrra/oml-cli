@@ -1,9 +1,9 @@
 import { h, add } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { task, cli, errorBox, downloadLink } from '../core/ui.js';
-import { store } from '../core/store.js';
 import { dataTable, section, iconButton } from '../core/table.js';
 import { viewer } from '../core/viewer.js';
+import { projectPicker } from '../core/picker.js';
 
 // The end of a session: the latest oml afk run of a project folder. The dashboard only reads (oml afk show, list);
 // plan, idea, verify and report are commands the developer runs, and an install command is shown, never run.
@@ -12,29 +12,24 @@ const list = a => Array.isArray(a) ? a : [];
 const tile = (label, value, cls) => h('div', {}, h('div', { class: 'tile' }, h('span', { class: 'tile-label' }, label), h('span', { class: 'tile-value' + (cls ? ' ' + cls : '') }, String(value))));
 
 export default {
-  id: 'afk', group: 'Agents', title: 'End of session', icon: 'afk',
-  description: 'The improvements an agent built from this session: ranked evidence, staged copies with review files, the safety check and the commands to install each one after your yes.',
   async render(main) {
-    const dirInput = h('input', { type: 'text', id: 'afk-dir', class: 'code', placeholder: 'Project folder (empty: where the dashboard started)', spellcheck: 'false', value: store.get('afk-dir', '') });
-    const runSelect = h('select', { id: 'afk-run', 'aria-label': 'Run' });
-    const show = iconButton('refresh', 'Read again', () => load(), { primary: true });
+    const project = projectPicker('afk-dir', () => load());
+    const runSelect = h('select', { id: 'afk-run', 'aria-label': 'Session', title: 'Session', hidden: true });
+    const show = iconButton('refresh', 'Read again', () => load(), { small: true });
     const body = h('div', { class: 'stack' });
-    add(main, h('div', { class: 'toolbar' }, h('label', { for: 'afk-dir', class: 'sr-only' }, 'Project folder'), h('div', { class: 'grow' }, dirInput), runSelect, show),
-      h('p', { class: 'hint' }, 'Run oml afk plan when you finish a session. Nothing here changes a file or installs a module.'), body);
-    dirInput.addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+    add(main, h('div', { class: 'toolbar' }, h('div', { class: 'grow' }, project.el), runSelect, show), body);
     runSelect.addEventListener('change', () => load(runSelect.value));
     const load = async date => {
-      store.set('afk-dir', dirInput.value.trim());
       body.replaceChildren();
-      const q = dirInput.value.trim() ? '?dir=' + encodeURIComponent(dirInput.value.trim()) : '';
-      const runs = await task(show, body, 'Reading the runs…', () => api('afk/list' + q));
+      const q = project.value() ? '?dir=' + encodeURIComponent(project.value()) : '';
+      const runs = await task(show, body, 'Reading the sessions…', () => api('afk/list' + q));
       if (!runs) return;
-      const dir = runs.dir || dirInput.value;
+      const dir = runs.dir || project.value();
       const names = list(runs.output && runs.output.runs);
       runSelect.replaceChildren(...names.map(r => h('option', { value: r.date }, r.date)));
+      runSelect.hidden = names.length === 0;
       if (runs.code !== 0 || names.length === 0) {
-        add(body, h('div', { class: 'message info' }, h('strong', {}, 'No run yet. '), (runs.output && (runs.output.hint || runs.output.error)) || 'Run oml afk plan at the end of a session.'),
-          cli(`oml afk plan --dir ${quote(dir)}`));
+        add(body, h('p', { class: 'muted afk-none' }, 'No session report yet. At the end of a session, run: ', h('code', { text: `oml afk plan --dir ${quote(dir)}` })));
         return;
       }
       const chosen = date && names.some(r => r.date === date) ? date : names[0].date;

@@ -1,7 +1,7 @@
-# prompts/: the two prompts a person pastes into an agent (FirstPrompt, PromptAfterUpdate).
-#   1. the folder holds exactly those two files and no copy is left in the repository root; each has a line `---` and text
-#      below it, and is ASCII; the task records and the ContinuePrompt wait for 3.0.0 (unmeasured): no prompt, AGENTS.md or
-#      release.ps1 names them;
+# prompts/: the three prompts a person pastes into an agent (FirstPrompt, PromptAfterUpdate, ContinuePrompt).
+#   1. the folder holds exactly those three files and no copy is left in the repository root; each has a line `---` and
+#      text below it, and is ASCII; the task records wait for 3.0.0 (unmeasured): no prompt, AGENTS.md or release.ps1
+#      names them;
 #   2. no stale links: nothing outside CHANGELOG.md names the old root paths, and every relative link in BENCHMARKS.md,
 #      README.md, tests/bench/tasks/*.md and prompts/*.md resolves;
 #   3. PromptAfterUpdate: its newest section is not older than this oml, each note there starts "Note: oml <that version>:",
@@ -22,7 +22,7 @@ function Read-Lf([string]$path) { (Get-Content -Raw -LiteralPath $path -Encoding
 $folder = Join-Path $repo 'prompts'
 Require (Test-Path $folder -PathType Container) 'prompts/ is missing'
 $names = @(Get-ChildItem $folder -File | ForEach-Object Name | Sort-Object)
-Require (($names -join ',') -eq 'FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
+Require (($names -join ',') -eq 'ContinuePrompt.md,FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
 Require (@(Get-ChildItem $folder -Directory).Count -eq 0) 'prompts/ has a subfolder'
 foreach ($old in 'FirstPrompt.md', 'PromptAfterUpdate.md') { Require (-not (Test-Path (Join-Path $repo $old))) "$old is still in the repository root" }
 foreach ($n in $names) {
@@ -33,15 +33,16 @@ foreach ($n in $names) {
   $title = '(?m)^# ' + [regex]::Escape(($n -replace '\.md$', '')) + '$'
   Require ($text -match $title) "prompts/$n has no title"
 }
-# The task record per task and the ContinuePrompt are 3.0.0 work, not measured on 2.4.0: nothing that ships names them.
+# The task record per task is 3.0.0 work, not measured on 2.4.0: nothing that ships names it. ContinuePrompt.md is the
+# third prompt (the dashboard's Ready prompts list the three).
 foreach ($f in @($names | ForEach-Object { "prompts/$_" }) + 'skill/AGENTS.md', 'skill/architect.md', 'release.ps1') {
   $text = Read-Lf (Join-Path $repo $f)
-  Require ($text -notmatch 'ContinuePrompt|--tags task|## Memory and sessions') "$f names the task record or the ContinuePrompt (they wait for 3.0.0)"
+  Require ($text -notmatch '--tags task|## Memory and sessions') "$f names the task record (it waits for 3.0.0)"
 }
 $first = Read-Lf (Join-Path $folder 'FirstPrompt.md')
 Require ($first -notmatch 'rule, severity, module, element and note') 'FirstPrompt.md teaches note as a field every finding has (module graph findings carry detail instead)'
 Require ($first.Contains('architecture.html')) 'FirstPrompt.md writes architecture.html in step 4 but never says to delete it'
-Write-Host 'ok   prompts: exactly two files, none left in the root, ASCII, each with text below its line; no task record or ContinuePrompt'
+Write-Host 'ok   prompts: exactly three files, none left in the root, ASCII, each with text below its line; no task record'
 
 # --- 2. Links. ---
 $skipDirs = '\\(\.git|bin|obj|tmp|node_modules|\.oml|\.codemode-work)\\'

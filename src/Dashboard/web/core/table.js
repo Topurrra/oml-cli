@@ -39,7 +39,8 @@ export function section(title, opts = {}) {
 // Tabs: a row of buttons and one pane per tab; the chosen tab is remembered per key.
 export function tabs(list, opts = {}) {
   const key = opts.key ? 'tab:' + opts.key : null;
-  let current = (key && store.get(key, null)) || list[0].id;
+  // opts.initial: the tab shown before the person picked one (default: the first).
+  let current = (key && store.get(key, null)) || opts.initial || list[0].id;
   if (!list.some(t => t.id === current)) current = list[0].id;
   const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': opts.label || 'Sections' });
   const pane = h('div', { class: 'tab-pane', role: 'tabpanel' });

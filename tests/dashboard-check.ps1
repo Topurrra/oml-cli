@@ -44,8 +44,7 @@ $producer = Build-Fixture 'OrderCore' 'bdd-producer.json'
 $browser = @($env:OML_BROWSER, "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
-# The dashboard must show "LifeTime not configured" and never reach a real LifeTime.
-$env:OML_LIFETIME_HOST = $null; $env:OML_LIFETIME_TOKEN = $null; $env:OML_LOG = '0'
+$env:OML_LOG = '0'
 # A short download life, so the expiry of a /download id is checked without waiting 10 minutes.
 $downloadSeconds = 15; $env:OML_DASHBOARD_DOWNLOAD_SECONDS = $downloadSeconds
 $out = Join-Path $Tmp "dash-$id.out"
@@ -68,22 +67,8 @@ New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
 # The global oml config the dashboard's oml commands read: its own file (not there until a test writes it), never the person's.
 $globalSaved = $env:OML_GLOBAL_CONFIG; $globalFile = Join-Path $Tmp "dash-$id-global-oml-config.json"; $env:OML_GLOBAL_CONFIG = $globalFile
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
-# Platform server page: a check history in its own cache (OML_SERVER_CACHE), three runs over one application, the
-# last with a report. The page reads it with no login. The server variables point at a closed port, so no endpoint
-# here can reach a real server even when the Windows user variables are set (they fill only missing values).
-$serverCache = Join-Path $Tmp "dash-$id-server-cache"
-$serverFolder = Join-Path $serverCache 'dev.example.com'
-New-Item -ItemType Directory -Force (Join-Path $serverFolder 'reports') | Out-Null
-$serverReport = Join-Path $serverFolder 'reports\check-3.html'
-Set-Content -LiteralPath $serverReport -Value '<!doctype html><title>Check</title><h1>Server check report</h1>' -Encoding UTF8
-$historyLines = foreach ($n in 1..3) {
-    $modules = @(@{ name = 'OrdersCore'; key = 'k-core'; application = 'Orders'; version = $n; versionId = 100 + $n; score = 80 + $n; high = 1; medium = 3 - $n; low = 4 },
-        @{ name = 'OrdersUI'; key = 'k-ui'; application = 'Orders'; version = $n; versionId = 200 + $n; score = 95 - $n; high = 0; medium = $n; low = 1 })
-    @{ time = "2026-11-0$($n)T18:00:00+00:00"; host = 'dev.example.com'; apps = @('Orders'); rules = $null; json = $null
-       html = $(if ($n -eq 3) { $serverReport } else { Join-Path $serverFolder 'reports\gone.html' })
-       total = @{ score = 88; modules = 2; high = 1; medium = 3; low = 5 }; modules = $modules } | ConvertTo-Json -Depth 5 -Compress
-}
-Set-Content -LiteralPath (Join-Path $serverFolder 'history.jsonl') -Value $historyLines -Encoding UTF8
+# Application maps (the Impact page builds one): in a folder of this check (OML_MAPS), never the person's own maps.
+$mapsSaved = $env:OML_MAPS; $env:OML_MAPS = Join-Path $Tmp "dash-$id-maps"
 # Code mode: a project with one finished program and one that waits for an approval of `oml publish`.
 $codeProject = Join-Path $Tmp "dash-$id-code"
 $executions = Join-Path $codeProject '.oml\codemode\executions'
@@ -104,26 +89,26 @@ Set-Content -LiteralPath (Join-Path $executions 'ex_20261123T083010000001_c3d4.j
 # this check (OML_RECENT_PROJECTS): a project, the code-mode project, and a folder that is gone (it must drop out).
 # The usage log is a file of this check with its rotated .1 file and a file beside them that is not a log.
 $startProject = Join-Path $Tmp "dash-$id-start"; $recentProject = Join-Path $Tmp "dash-$id-recent"
-# commands.server is off by default (2.2.2); these profiles turn it on, as a user would, so the server pages run.
-foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1, "commands": { "server": true } }' -Encoding utf8NoBOM }
+foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1 }' -Encoding utf8NoBOM }
 $memoryLog = Join-Path $startProject '.oml\memory\memory.log'; New-Item -ItemType Directory -Force (Split-Path $memoryLog) | Out-Null; Set-Content -LiteralPath $memoryLog -Value 'data, never cleared'
 $recentFile = Join-Path $Tmp "dash-$id-recent.json"
 @{ version = 1; projects = @($recentProject, (Join-Path $Tmp "dash-$id-gone"), $codeProject) } | ConvertTo-Json | Set-Content -LiteralPath $recentFile -Encoding utf8NoBOM
 $recentSaved = $env:OML_RECENT_PROJECTS; $env:OML_RECENT_PROJECTS = $recentFile
 $logFolder = Join-Path $Tmp "dash-$id-log"; New-Item -ItemType Directory -Force $logFolder | Out-Null
 $usageLog = Join-Path $logFolder 'usage.jsonl'
-Set-Content -LiteralPath $usageLog -Value '{"ts":"2026-11-23T09:15:02.000Z","cmd":"inspect","exit":0,"ms":12,"bytes":100}' -Encoding utf8NoBOM
+# Usage numbers are this project's unless the page asks for all projects: the log keeps module file names only, so a
+# line counts for the project when it names an .oml file under the project folder (DashOrders.oml is one; the other
+# line names no module).
+Copy-Item -LiteralPath $module -Destination (Join-Path $startProject 'DashOrders.oml')
+Set-Content -LiteralPath $usageLog -Value @('{"ts":"2026-11-23T09:15:02.000Z","cmd":"inspect","exit":0,"ms":12,"bytes":100}',
+    '{"ts":"2026-11-23T09:16:02.000Z","cmd":"check","exit":0,"ms":12,"bytes":100,"module":"DashOrders.oml"}') -Encoding utf8NoBOM
 Set-Content -LiteralPath "$usageLog.1" -Value '{"ts":"2026-11-22T09:15:02.000Z","cmd":"stats","exit":0,"ms":12,"bytes":100}' -Encoding utf8NoBOM
 Set-Content -LiteralPath (Join-Path $logFolder 'keep.txt') -Value 'not a log'
 $env:OML_LOG = $usageLog
-$serverSaved = @{}; foreach ($name in 'OML_SERVER_CACHE', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_INSECURE_LOCALHOST') { $serverSaved[$name] = [Environment]::GetEnvironmentVariable($name) }
-$serverPassword = 'pw-' + [guid]::NewGuid().ToString('N')
-$env:OML_SERVER_CACHE = $serverCache; $env:OML_SERVER_HOST = '127.0.0.1:9'; $env:OML_SERVER_USER = 'dash.user'; $env:OML_SERVER_PASSWORD = $serverPassword; $env:OML_SERVER_INSECURE_LOCALHOST = '1'
-# --module (used by the Explorer entry "oml: Open in dashboard") adds #/explorer?module=<path> to the address.
+# --module (used by the Explorer entry "oml: Open in dashboard") adds #/check?module=<path> to the address.
 $process = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--module', "`"$module`"" -WorkingDirectory $startProject -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
 $null = $process.Handle # without this, ExitCode stays empty after the process ends
-$env:OML_DASHBOARD_DOWNLOAD_SECONDS = $null; $env:TEMP, $env:TMP = $savedTemp; $env:OML_LOG = '0'; $env:OML_RECENT_PROJECTS = $recentSaved
-foreach ($name in $serverSaved.Keys) { [Environment]::SetEnvironmentVariable($name, $serverSaved[$name]) }
+$env:OML_DASHBOARD_DOWNLOAD_SECONDS = $null; $env:TEMP, $env:TMP = $savedTemp; $env:OML_LOG = '0'; $env:OML_RECENT_PROJECTS = $recentSaved; $env:OML_MAPS = $mapsSaved
 try {
     $first = $null
     for ($i = 0; $i -lt 100 -and -not $first; $i++) {
@@ -136,7 +121,7 @@ try {
     $port = $url.Port
     $key = [Web.HttpUtility]::ParseQueryString($url.Query)['key']
     Require ($url.Host -eq '127.0.0.1' -and $key.Length -ge 32) "Unexpected address $($first.url)"
-    Require ($first.url.EndsWith('#/explorer?module=' + [uri]::EscapeDataString($module), [StringComparison]::Ordinal)) "--module not in the address: $($first.url)"
+    Require ($first.url.EndsWith('#/check?module=' + [uri]::EscapeDataString($module), [StringComparison]::Ordinal)) "--module not in the address: $($first.url)"
     $base = "http://127.0.0.1:$port"
 
     # Listening on 127.0.0.1 only.
@@ -203,36 +188,127 @@ try {
     $checklist = Api 'doc/checklist'
     Require ($checklist.markdown -match '^# UI checklist') 'checklist endpoint'
     Require ((Api 'doc/best-practices').markdown -match '^# ') 'best practices endpoint'
-    $lt = Api 'lt/environments'
-    Require ($lt.configured -eq $false) 'LifeTime must report not configured'
-
-    # Platform server page: the history from the cache (no login), one run's report, the login refused at a closed
-    # port, and the password in no answer. Home's overview and the code-mode programs.
+    # Platform server and LifeTime are not part of the dashboard: every endpoint they had answers 404, and neither info
+    # nor the Home overview names them.
+    foreach ($gone in 'server/history', 'server/report', 'server/check', 'server/modules', 'server/versions', 'server/pull', 'server/review',
+            'lt/environments', 'lt/apps', 'lt/status', 'lt/teams', 'lt/team-apps', 'lt/download', 'lt/report', 'evolve', 'evolve/report', 'upskill') {
+        foreach ($method in 'GET', 'POST') {
+            try { Invoke-WebRequest "$base/api/$gone" -Method $method -Headers $headers -UseBasicParsing | Out-Null; throw "$method $gone answered" }
+            catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "$method /api/$gone must be 404: $_" }
+        }
+    }
     $info = Api 'info'
-    Require ($info.server.configured -eq $true -and $info.server.host -eq '127.0.0.1:9') "info.server: $($info.server | ConvertTo-Json -Compress)"
-    $history = Api 'server/history'
-    Require ($history.host -eq 'dev.example.com' -and @($history.runs).Count -eq 3 -and $history.runs[2].report -eq $true -and $history.runs[0].report -eq $false -and
-        @($history.runs[2].modules).Count -eq 2 -and $history.runs[2].modules[0].score -eq 83 -and -not $history.runs[2].html) "server/history: $($history | ConvertTo-Json -Depth 6 -Compress)"
-    $serverView = Api 'server/report' @{ host = 'dev.example.com'; index = 2 }
-    Require ($serverView.view -and $serverView.download -and (Invoke-WebRequest "$base/view/$($serverView.view)" -UseBasicParsing).Content -match 'Server check report') 'server/report of the last run'
-    foreach ($bad in @(@{ host = 'dev.example.com'; index = 0 }, @{ host = 'dev.example.com'; index = 9 }, @{ host = 'other.example.com'; index = 2 }, @{ host = 'dev.example.com' })) {
-        try { Api 'server/report' $bad | Out-Null; throw "server/report accepted $($bad | ConvertTo-Json -Compress)" }
-        catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "server/report must refuse $($bad | ConvertTo-Json -Compress): $_" }
-    }
-    $refused = Invoke-WebRequest "$base/api/server/modules" -Headers $headers -UseBasicParsing
-    $refusedBody = $refused.Content | ConvertFrom-Json
-    Require ($refusedBody.code -eq 2 -and $refusedBody.output.error -match 'Request to the server failed' -and $refusedBody.cli -eq 'oml server modules' -and !$refused.Content.Contains($serverPassword)) "server/modules at a closed port: $($refused.Content)"
-    foreach ($bad in @(@('server/review', @{ module = 'Orders'; from = '2'; to = '2' }), @('server/review', @{ module = 'Orders'; from = '1'; to = '-x' }), @('server/review', @{ module = '--help'; from = '1'; to = '2' }),
-            @('server/pull', @{ module = 'a b' }), @('server/pull', @{ module = 'Orders'; version = 0 }), @('server/check', @{ apps = @('-x') }))) {
-        try { Api $bad[0] $bad[1] | Out-Null; throw "$($bad[0]) accepted $($bad[1] | ConvertTo-Json -Compress)" }
-        catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "$($bad[0]) must refuse $($bad[1] | ConvertTo-Json -Compress): $_" }
-    }
+    Require ($null -eq $info.PSObject.Properties['server'] -and $null -eq $info.PSObject.Properties['lifeTime'] -and $info.project -eq $startProject) "info still names the server or LifeTime: $($info | ConvertTo-Json -Compress)"
     $code = Api "code?dir=$([uri]::EscapeDataString($codeProject))"
     Require ($code.folder -eq $codeProject -and @($code.programs).Count -eq 2 -and $code.programs[0].status -eq 'paused' -and $code.programs[0].pending[0].command -eq 'oml publish C:/Work/Orders.oml' -and
         $code.programs[0].calls -eq 2 -and $code.programs[1].status -eq 'completed' -and $code.programs[1].failed -eq 1) "code endpoint: $($code | ConvertTo-Json -Depth 5 -Compress)"
     $overview = Api 'overview'
-    Require ($overview.score.score -eq 88 -and $overview.score.change -eq 0 -and $overview.score.host -eq 'dev.example.com' -and $overview.log.enabled -eq $true -and $overview.server.configured) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
-    Write-Host 'ok   dashboard: platform server history, report, refusals and redaction; code-mode programs; Home overview'
+    Require ($null -eq $overview.PSObject.Properties['score'] -and $null -eq $overview.PSObject.Properties['server'] -and $null -eq $overview.PSObject.Properties['lifeTime'] -and $overview.log.enabled -eq $true) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
+    # Usage numbers: this project by default (the commands on its modules), every project with ?scope=all.
+    Require ($overview.log.scope -eq 'project' -and $overview.log.modules -eq 1 -and $overview.log.project -eq $startProject -and (Api 'overview?scope=all').log.scope -eq 'all') "overview scope: $($overview.log | ConvertTo-Json -Compress)"
+    $mine = Api 'log'; $everyone = Api 'log?scope=all'
+    Require ($mine.scope -eq 'project' -and @($mine.lines).Count -ge 1 -and @($mine.lines | Where-Object { $_.module -ne 'DashOrders.oml' }).Count -eq 0 -and
+        $everyone.scope -eq 'all' -and @($everyone.lines).Count -gt @($mine.lines).Count -and $mine.allCount -eq @($everyone.lines).Count) "log scope: project $(@($mine.lines).Count) of $($mine.allCount), all $(@($everyone.lines).Count)"
+    # Waiting programs reach Home with the approve command's id; approving stays in a terminal (no endpoint, below).
+    $codeHome = Api "overview"
+    Require ($null -ne $codeHome.code.paused) "overview.code.paused missing: $($codeHome.code | ConvertTo-Json -Compress)"
+    Write-Host 'ok   dashboard: server, LifeTime and learn endpoints 404; code-mode programs; Home overview; usage scoped to the project with an all-projects switch'
+
+    # The folder picker: GET fs lists places, then one folder's subfolders and the asked file kinds. Read only, no POST,
+    # hidden entries only with hidden=1, the path normalized (".." cannot hide where it lands), and network, device,
+    # stream, wildcard and relative paths refused.
+    $places = Api 'fs'
+    Require (@($places.places | Where-Object { $_.kind -eq 'project' -and $_.path -eq $startProject }).Count -eq 1 -and @($places.places | Where-Object kind -eq 'drive').Count -ge 1) "fs places: $($places | ConvertTo-Json -Depth 3 -Compress)"
+    $pick = Join-Path $Tmp "dash-$id-pick"
+    New-Item -ItemType Directory -Force (Join-Path $pick 'sub'), (Join-Path $pick 'secret') | Out-Null
+    (Get-Item (Join-Path $pick 'secret')).Attributes = 'Directory,Hidden'
+    Copy-Item -LiteralPath $module (Join-Path $pick 'A.oml'); Set-Content -LiteralPath (Join-Path $pick 'notes.txt') -Value 'x'; Set-Content -LiteralPath (Join-Path $pick 'tool.exe') -Value 'x'
+    $pickBefore = @(Get-ChildItem -LiteralPath $pick -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join ';'
+    $listed = Api "fs?path=$([uri]::EscapeDataString($pick))&types=oml"
+    Require ($listed.path -eq $pick -and (@($listed.folders.name) -join ',') -eq 'sub' -and (@($listed.files.name) -join ',') -eq 'A.oml' -and $listed.parent -eq $Tmp) "fs listing: $($listed | ConvertTo-Json -Depth 3 -Compress)"
+    $withHidden = Api "fs?path=$([uri]::EscapeDataString($pick))&types=oml,txt&hidden=1"
+    Require ((@($withHidden.folders.name) -join ',') -eq 'secret,sub' -and (@($withHidden.files.name) -join ',') -eq 'A.oml,notes.txt') "fs with hidden: $($withHidden | ConvertTo-Json -Depth 3 -Compress)"
+    $climbed = Api "fs?path=$([uri]::EscapeDataString((Join-Path $pick 'sub\..\..')))"
+    Require ($climbed.path -eq $Tmp -and $climbed.path -notmatch '\.\.') "fs must normalize '..': $($climbed.path)"
+    foreach ($bad in '\\localhost\c$', '\\?\C:\', '//localhost/c$', "$pick\A.oml:stream", "$pick\*", 'relative\folder', 'C:', '-x', (Join-Path $pick 'missing')) {
+        try { Api "fs?path=$([uri]::EscapeDataString($bad))" | Out-Null; throw "fs accepted '$bad'" }
+        catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "fs must refuse '$bad' with 400: $_" }
+    }
+    try { Api "fs?path=$([uri]::EscapeDataString($pick))&types=exe" | Out-Null; throw 'fs listed .exe files' }
+    catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "fs must refuse types=exe: $_" }
+    try { Invoke-WebRequest "$base/api/fs?path=$([uri]::EscapeDataString($pick))" -Method Post -Headers $headers -UseBasicParsing | Out-Null; throw 'POST fs answered' }
+    catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "POST fs must be 404: $_" }
+    Require ((@(Get-ChildItem -LiteralPath $pick -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join ';') -eq $pickBefore) 'fs changed the folder it listed'
+    Write-Host 'ok   dashboard: folder picker (places, subfolders, asked kinds, hidden only on request, .. normalized, bad paths refused, read only)'
+
+    # Ready prompts: exactly three, First, Update and Continue, each with its text below the line.
+    $prompts = Api 'prompts'
+    Require ((@($prompts.prompts.id) -join ',') -eq 'first,update,continue' -and @($prompts.prompts | Where-Object { $_.missing -or $_.text.Length -lt 200 }).Count -eq 0 -and
+        $prompts.prompts[2].file -eq 'ContinuePrompt.md' -and $prompts.prompts[0].text -notmatch '^# ') "prompts: $($prompts.prompts | Select-Object id, file, missing | ConvertTo-Json -Compress)"
+    Write-Host 'ok   dashboard: ready prompts are exactly First, Update and Continue'
+
+    # Memories: the records of a project's memory; an edit adds a record that supersedes the old one; a secret is
+    # refused before anything runs; a retraction; memory.write off makes the page read only and refuses edits.
+    $memProject = Join-Path $Tmp "dash-$id-memory"; New-Item -ItemType Directory -Force $memProject | Out-Null
+    & $Oml memory init --dir $memProject --force | Out-Null
+    & $Oml memory add 'Orders are saved by OrderCore.Order_Save' --kind fact --why 'read in the flow' --module OrderCore --dir $memProject | Out-Null
+    & $Oml memory add 'Payments go through the PSP adapter' --kind decision --dir $memProject | Out-Null
+    $mem = Api "memory?dir=$([uri]::EscapeDataString($memProject))"
+    Require ($mem.exists -and @($mem.records).Count -eq 2 -and $null -eq $mem.readOnly -and ($mem.records | Where-Object id -eq 0).why -eq 'read in the flow' -and ($mem.records | Where-Object id -eq 0).scope -eq 'OrderCore') "memory list: $($mem | ConvertTo-Json -Depth 4 -Compress)"
+    $edited = Api 'memory/edit' @{ dir = $memProject; id = 0; text = 'Orders are saved by OrderCore.Order_Save, then audited'; why = 'read again' }
+    Require ($edited.code -eq 0 -and $edited.output.superseded -eq 0 -and $edited.cli -like 'oml memory add *--supersedes 0*') "memory edit: $($edited | ConvertTo-Json -Depth 4 -Compress)"
+    $after = Api "memory?dir=$([uri]::EscapeDataString($memProject))"
+    $all = Api "memory?dir=$([uri]::EscapeDataString($memProject))&all=1"
+    Require (@($after.records).Count -eq 2 -and ($after.records | Where-Object { $_.text -match 'then audited' }).scope -eq 'OrderCore' -and ($all.records | Where-Object id -eq 0).status -eq 'superseded') "memory after the edit: $($all | ConvertTo-Json -Depth 4 -Compress)"
+    $logBytes = (Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length
+    foreach ($bad in @(@{ dir = $memProject; id = 1; text = 'use AKIA' + 'IOSFODNN7EXAMPLE for the bucket' }, @{ dir = $memProject; id = 1; text = 'fine'; why = 'key AKIA' + 'IOSFODNN7EXAMPLE' },
+            @{ dir = $memProject; id = 1; text = '--kind' }, @{ dir = $memProject; id = 0; text = 'again' }, @{ dir = $memProject; id = 99; text = 'x' }, @{ dir = $memProject; text = 'x' })) {
+        # Refused by the page's checks (400), or by oml memory itself (record 0 is already superseded: exit 1).
+        $r = try { Api 'memory/edit' $bad } catch { if ($_.Exception.Response.StatusCode.value__ -eq 400) { $null } else { throw } }
+        Require ($null -eq $r -or $r.code -ne 0) "memory/edit accepted $($bad | ConvertTo-Json -Compress)"
+    }
+    Require ((Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length -eq $logBytes) 'a refused memory edit wrote a record'
+    $retracted = Api 'memory/retract' @{ dir = $memProject; id = 1; why = 'the adapter was replaced' }
+    Require ($retracted.code -eq 0 -and $retracted.output.retracted -eq 1 -and @((Api "memory?dir=$([uri]::EscapeDataString($memProject))").records).Count -eq 1) "memory retract: $($retracted | ConvertTo-Json -Depth 4 -Compress)"
+    Set-Content -LiteralPath (Join-Path $memProject '.oml\oml-config.json') -Value '{ "version": 1, "memory": { "write": false } }' -Encoding utf8NoBOM
+    $readOnly = Api "memory?dir=$([uri]::EscapeDataString($memProject))"
+    Require ($readOnly.readOnly -match 'memory\.write') "memory with memory.write off: $($readOnly | ConvertTo-Json -Depth 3 -Compress)"
+    $logBytes = (Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length
+    foreach ($call in @(@('memory/edit', @{ dir = $memProject; id = 2; text = 'changed while off' }), @('memory/retract', @{ dir = $memProject; id = 2; why = 'off' }))) {
+        try { Api $call[0] $call[1] | Out-Null; throw "$($call[0]) ran with memory.write off" }
+        catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400 -and $_.ErrorDetails.Message -match 'memory\.write') "$($call[0]) with memory.write off: $_" }
+    }
+    Require ((Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length -eq $logBytes) 'memory.write off: a record was written'
+    Write-Host 'ok   dashboard: memories (list with why and scope, edit supersedes, secrets refused, retract, memory.write off refuses)'
+
+    # Impact: the page builds the map of the picked module's folder itself (OML_MAPS of this check), then traces one
+    # element. The start project's own .oml/map.json stays as it was (here: absent).
+    $impactFolder = Join-Path $Tmp "dash-$id-impact"; New-Item -ItemType Directory -Force $impactFolder | Out-Null
+    $impactModule = Join-Path $impactFolder 'DashCheck.oml'; Copy-Item -LiteralPath $module $impactModule
+    $built = Api 'impact/map' @{ path = $impactModule }
+    Require ($built.code -eq 0 -and $built.fresh -eq $true -and $built.project -eq "dash-$id-impact".ToLowerInvariant() -and $built.cli -like 'oml map build * --in *') "impact/map first build: $($built | ConvertTo-Json -Depth 4 -Compress)"
+    $again = Api 'impact/map' @{ path = $impactModule }
+    Require ($again.code -eq 0 -and $again.fresh -eq $false -and $again.project -eq $built.project -and $again.cli -notmatch '--in') "impact/map again: $($again | ConvertTo-Json -Depth 4 -Compress)"
+    Require (-not (Test-Path -LiteralPath (Join-Path $startProject '.oml\map.json'))) 'impact/map left a map.json in the start project'
+    $traced = Api 'map/impact' @{ project = $built.project; elements = @('DashCheck.PvCard') }
+    Require ($traced.code -eq 0 -and $traced.view -and $null -ne $traced.report -and $traced.report.title) "map/impact: $($traced | ConvertTo-Json -Depth 3 -Compress)"
+    Write-Host 'ok   dashboard: impact builds its map (new, then incremental), keeps the folder''s map.json, and returns the report as data'
+
+    # Check a module: oml check <module.oml>, read only. Only the path is taken: any other field, a file that is not
+    # .oml, or an option-like path is refused, and the report options of oml check are never reachable.
+    $checked = Api 'module/check' @{ path = $module }
+    Require ($checked.code -in 0, 1 -and $null -ne $checked.output.summary -and $checked.cli -eq "oml check $module" -and $checked.module -eq [IO.Path]::GetFileNameWithoutExtension($module)) "module/check: $($checked | ConvertTo-Json -Depth 3 -Compress)"
+    $checkBefore = @(Get-ChildItem -LiteralPath (Split-Path $module) -File).Count
+    foreach ($bad in @(@{ path = $module; out = (Join-Path $Tmp 'c.html') }, @{ path = $module; json = (Join-Path $Tmp 'c.json') }, @{ path = $module; rules = 'x.json' },
+        @{ path = $module; initRules = $true }, @{ path = $module; args = @('--init-rules') }, @{ path = $module; team = 'Commerce' }, @{ path = '--init-rules' },
+        @{ path = (Join-Path $Tmp 'missing.oml') }, @{ path = $usageLog }, @{})) {
+        try { Api 'module/check' $bad | Out-Null; throw "module/check accepted $($bad | ConvertTo-Json -Compress)" }
+        catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "module/check must refuse $($bad | ConvertTo-Json -Compress): $_" }
+    }
+    Require (-not (Test-Path (Join-Path $Tmp 'c.html')) -and -not (Test-Path (Join-Path $Tmp 'c.json')) -and @(Get-ChildItem -LiteralPath (Split-Path $module) -File).Count -eq $checkBefore) 'module/check wrote a file'
+    try { Invoke-WebRequest "$base/api/module/check" -Headers $headers -UseBasicParsing | Out-Null; throw 'GET module/check answered' }
+    catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "GET module/check must be 404: $_" }
+    Write-Host 'ok   dashboard: Check action (oml check of one module, read only; every other field refused)'
 
     # Bad input is refused with a clear message, not run.
     try { Api 'inspect' @{ path = '--help' } | Out-Null; throw 'option-like path accepted' }
@@ -310,7 +386,9 @@ try {
     # Architecture from dropped files: an honest CLI line, and the report follows the dashboard theme (#theme=).
     $arch = Api 'architecture' @{ files = @(@{ name = 'DashCheck.oml'; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($module)) }) }
     try {
-        Require ($arch.view -and $arch.cli -eq 'oml architecture --in <folder with these files> --out architecture.html') "architecture upload: code $($arch.code), $($arch.cli)"
+        # The JSON is always written (it names the applications for the page's switches); its download only when asked.
+        Require ($arch.view -and $arch.cli -eq 'oml architecture --in <folder with these files> --out architecture.html --json architecture.json' -and -not $arch.jsonDownload -and
+            $null -ne $arch.PSObject.Properties['applications']) "architecture upload: code $($arch.code), $($arch.cli), applications $(@($arch.applications) -join ',')"
         Require ((Invoke-WebRequest "$base/view/$($arch.view)" -UseBasicParsing).Content -match 'hashTheme\(\)') 'the architecture page must read #theme='
     } finally { if ($arch.path) { Remove-Item (Split-Path $arch.path) -Recurse -Force -ErrorAction SilentlyContinue } }
     foreach ($template in 'Architecture', 'Check', 'Review') {
@@ -336,9 +414,11 @@ try {
     # nor consumesSource (which applications Uses was read from); the JSON and terminal views did.
     Require ($watchJs -match 'o\.consumesSource \? h\(''p'', \{ class: ''muted small'', text: `Uses: \$\{o\.consumesSource\}`' -and $watchJs -match '\(o\.notes \|\| \[\]\)\.map\(n => h\(''p''')'web: watch.js must show the api answer''s notes and consumesSource'
     Require ($watchJs -match 's\.feedPartial\) badges\.push' -and $watchJs -match 'r\.feed\.problems \|\| \[\]\)\.map' -and $watchJs -match 'r\.files && r\.files\.previous' -and $watchJs -match 'if \(r\.next\)') 'web: watch.js must show a partial change feed, its problems, files.previous and next of the last report'
-    # Run watch now takes the applications (--app) and where the change feed starts (--since): it sent only the folder, so a run
-    # pulled every application of the environment. And the last report shows what a run did not compare (notRead, partsNotRead).
-    Require ($watchJs -match "if \(appInput\.value\.trim\(\)\) body\.app = appInput\.value\.trim\(\)" -and $watchJs -match "if \(sinceInput\.value\) body\.since = sinceInput\.value" -and $watchJs -match "id: 'watch-run-app'" -and $watchJs -match "type: 'date', id: 'watch-run-since'") 'web: Run watch now must offer the applications and the feed start'
+    # Show what changed takes the application (--app, picked from the list oml studio gives) and where the change feed
+    # starts (--since, a date that defaults to the last look): it sent only the folder once, so a run pulled every
+    # application of the environment. And the last report shows what a run did not compare (notRead, partsNotRead).
+    Require ($watchJs -match "if \(appInput\.value\) body\.app = appInput\.value" -and $watchJs -match "if \(sinceInput\.value && sinceInput\.value !== lastLook\) body\.since = sinceInput\.value" -and
+        $watchJs -match "h\('select', \{ id: 'watch-run-app' \}" -and $watchJs -match "type: 'date', id: 'watch-run-since'" -and $watchJs -match "api\('studio/apps'\)") 'web: What changed must offer the application list and the feed start'
     Require ($watchJs -match 's\.notRead\) badges\.push' -and $watchJs -match 's\.partsNotRead\) badges\.push' -and $watchJs -match "c\.notRead \? h\('span'") 'web: watch.js must show modules not read and parts not compared'
     # The feed's changes with no known application (their module is no longer listed) and those another --app left out are said, never dropped in silence.
     Require ($watchJs -match '\[r\.feed\.applicationNote, r\.feed\.applicationsNote\]\.filter\(Boolean\)' -and $watchJs -match 'o\.applicationNote \? h\(') 'web: watch.js must show the change feed''s applicationNote and applicationsNote'
@@ -435,9 +515,6 @@ try {
         try { Api $bad[0] $bad[1] | Out-Null; throw "$($bad[0]) accepted bad input" }
         catch { Require ($_.Exception.Response.StatusCode.value__ -eq 400) "$($bad[0]) bad input must be 400: $_" }
     }
-    # LifeTime is not configured here: every LifeTime action says so and reaches nothing.
-    foreach ($ltPath in 'lt/teams', 'lt/team-apps?team=Commerce') { Require ((Api $ltPath).configured -eq $false) "$ltPath must report not configured" }
-    Require ((Api 'lt/download' @{ app = 'Shop'; env = 'Development' }).configured -eq $false -and (Api 'lt/report' @{ team = 'Commerce' }).configured -eq $false) 'LifeTime download and report must report not configured'
     # Architecture: --json, and both files through /download.
     $arch = Api 'architecture' @{ in = @($folder); json = $true }
     Require ($arch.code -eq 0 -and $arch.view -and $arch.download -and $arch.jsonDownload -and !$arch.html -and $arch.cli -match '--json') "architecture report: $($arch | ConvertTo-Json -Depth 3 -Compress)"
@@ -452,10 +529,10 @@ try {
     # The zip id has expired by now (OML_DASHBOARD_DOWNLOAD_SECONDS).
     while ([DateTime]::UtcNow -lt $expiresAt.AddSeconds(1)) { Start-Sleep -Milliseconds 250 }
     Require ((Raw $port "$($zipPath)?key=$key" @{ Host = $hostHeader }) -eq 404) 'an expired download must be 404'
-    Write-Host 'ok   dashboard: working set sources (folder, package, upload), /download key and expiry, architecture --json, extension inspect'
+    Write-Host 'ok   dashboard: module sources (folder, package, upload), /download key and expiry, architecture --json, extension inspect'
 
     # No write endpoint exists, not even a hidden one.
-    foreach ($path in 'lt/deploy', 'lt/tag', 'lt/abort', 'lt/continue', 'install', 'publish', 'references', 'apply', 'run', 'openapi', 'check', 'check/init-rules', 'test/scaffold', 'translations/export') {
+    foreach ($path in 'lt/deploy', 'lt/tag', 'lt/abort', 'lt/continue', 'install', 'publish', 'references', 'apply', 'run', 'openapi', 'check', 'check/init-rules', 'test/scaffold', 'translations/export', 'approve', 'code/approve', 'code/run', 'server/login', 'lt/token') {
         foreach ($method in 'GET', 'POST') {
             try { Invoke-WebRequest "$base/api/$path" -Method $method -Headers $headers -UseBasicParsing | Out-Null; throw "$method $path answered" }
             catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "$method /api/$path must be 404: $_" }
@@ -505,13 +582,6 @@ try {
     Refused 'dif' @{ path = $module } 'dif of a file that is not Markdown'
     Refused 'dif' @{ path = (Join-Path $Tmp 'missing.md') } 'dif of a missing file'
     Refused 'dif' @{} 'dif without a path'
-    # What agents learned: oml learn show and report for a folder; the page never accepts (that stays a command).
-    $evo = Join-Path $Tmp ('dash-evolve-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory $evo | Out-Null
-    & $Oml learn propose --file (Join-Path $PSScriptRoot 'evolve-sample.jsonl') --dir $evo | Out-Null
-    $learned = Api "evolve?dir=$([uri]::EscapeDataString($evo))"
-    Require ($learned.code -eq 0 -and @($learned.output.proposals).Count -ge 1 -and $learned.output.proposals[0].lines[0].evidence -and $learned.cli -like 'oml learn show --dir *') "evolve endpoint: $($learned | ConvertTo-Json -Compress -Depth 4)"
-    Require ((Api "evolve/report?dir=$([uri]::EscapeDataString($evo))").code -in 0, 1) 'evolve report endpoint'
-    Refused "evolve?dir=$([uri]::EscapeDataString((Join-Path $Tmp 'no-such-folder')))" $null 'evolve of a missing folder'
     # oml flow (the flow fences): nodes with positions, connectors; a block answers with the flows it holds, no nodes.
     $flow = Api 'flow' @{ path = $module; name = 'PvCard/RenderCard' }
     Require ($flow.code -eq 0 -and $flow.output.element -like '*PvCard/RenderCard' -and @($flow.output.nodes).Count -ge 2 -and @($flow.output.edges).Count -ge 1 -and $null -ne $flow.output.nodes[0].x -and $flow.cli -like 'oml flow *') "flow endpoint: $($flow | ConvertTo-Json -Depth 6 -Compress)"
@@ -696,14 +766,20 @@ try {
     if ($browser) {
         $shots = @()
         $m = [uri]::EscapeDataString($module)
-        $targets = @(@{ page = 'home'; hash = '#/home' }, @{ page = 'explorer'; hash = "#/explorer?module=$m" }, @{ page = 'tools'; hash = '#/tools?tool=images'; expect = 'Fonts to WOFF2' },
+        $targets = @(@{ page = 'home'; hash = '#/home' }, @{ page = 'tools'; hash = '#/tools?tool=images'; expect = 'Fonts to WOFF2' },
             @{ page = 'dif'; hash = "#/dif?file=$([uri]::EscapeDataString($difFile))&selftest=1"; expect = 'ShowCard' },
-            @{ page = 'modules'; hash = '#/modules'; expect = 'Platform server' }, @{ page = 'prompt'; hash = '#/prompt?selftest=1' }, @{ page = 'architecture'; hash = '#/architecture' }, @{ page = 'impact'; hash = '#/impact' }, @{ page = 'lifetime'; hash = '#/lifetime' },
-            @{ page = 'server'; hash = '#/server'; expect = 'OrdersCore' }) +
-            @('agents', 'recipes', 'activity', 'learned', 'watch', 'afk' | ForEach-Object { @{ page = $_; hash = "#/$_"; themes = @('light') } }) +
-            @(@{ page = 'config'; hash = '#/config'; themes = @('light'); expect = 'Checks agents run' }) +
-            # An old address of a removed page opens where the thing is now.
-            @(@{ page = 'tools'; hash = '#/assets'; themes = @('light'); expect = 'Fonts to WOFF2'; shot = 'assets-moved' })
+            @{ page = 'modules'; hash = '#/modules'; expect = 'Modules in use' }, @{ page = 'architecture'; hash = '#/architecture' }, @{ page = 'impact'; hash = '#/impact'; expect = 'Pick the element' },
+            @{ page = 'learned'; hash = "#/learned"; expect = 'Show replaced' }) +
+            @('agents', 'recipes', 'activity', 'watch', 'check' | ForEach-Object { @{ page = $_; hash = "#/$_"; themes = @('light') } }) +
+            # Check from a link: the module in the address and run=1 check it at once (Home's one-click "Check <module>").
+            @(@{ page = 'check'; hash = "#/check?module=$m&run=1"; themes = @('dark'); expect = 'oml check'; shot = 'check-run' }) +
+            # Settings, with its DOM self-test: a save keeps the scroll position, the row and the focus.
+            @(@{ page = 'config'; hash = '#/config?selftest=1'; themes = @('light'); expect = 'Checks agents run' }) +
+            @(@{ page = 'activity'; hash = '#/afk'; themes = @('dark'); shot = 'activity-session'; expect = 'No session report yet' }) +
+            # Old addresses of removed pages open where the thing is now.
+            @(@{ page = 'tools'; hash = '#/assets'; themes = @('light'); expect = 'Fonts to WOFF2'; shot = 'assets-moved' },
+              @{ page = 'check'; hash = "#/explorer?module=$m"; themes = @('light'); shot = 'explorer-moved' },
+              @{ page = 'home'; hash = '#/server'; themes = @('light'); shot = 'server-moved' })
         foreach ($target in $targets) {
             foreach ($theme in $(if ($target.themes) { $target.themes } else { 'light', 'dark' })) {
                 $png = Join-Path $Tmp "dashboard-$(if ($target.shot) { $target.shot } else { $target.page })-$theme.png"
@@ -734,7 +810,6 @@ try {
                 $shots += $png
             }
         }
-        Require ((Get-Content (Join-Path $Tmp 'dashboard-explorer-light.html') -Raw) -match 'PvCard') 'Explorer screenshot did not load the module'
         # Dif: an element link opens describe, a selection gets a comment that copies as a numbered list, the review fence runs.
         foreach ($theme in 'light', 'dark') {
             $difDom = Get-Content (Join-Path $Tmp "dashboard-dif-$theme.html") -Raw
@@ -752,23 +827,54 @@ try {
         # Every sidebar page has an icon: the sidebar draws icon(id) from core/dom.js ICONS.
         $domJs = Get-Content (Join-Path $web 'core/dom.js') -Raw
         foreach ($navId in $expectedNav) { Require ($domJs -match "(?m)^\s+$navId\s*:\s*'") "sidebar page '$navId' has no icon in core/dom.js ICONS" }
-        # Recipe gallery: the two agent prompt templates replace the per-recipe "Copy prompt".
+        # Ready prompts: exactly three cards, each with Copy; no small-task or architect prompt.
         $recipesDom = Get-Content (Join-Path $Tmp 'dashboard-recipes-light.html') -Raw
-        Require ($recipesDom -match '\[oml\] Small task' -and $recipesDom -match '\[oml\] Architect task') 'Recipe gallery: the prompt templates are missing'
-        Require ($recipesDom -match 'Copy the Small task prompt' -and $recipesDom -match 'Copy the Architect prompt') 'Recipe gallery: template cards lack a Copy button'
-        Require (-not ($recipesDom -match 'Copy prompt')) 'Recipe gallery: the per-recipe "Copy prompt" must be gone'
-        # Settings: the picker lists the start and a recent project and opens the start one; presets or their quiet note.
+        Require ((@([regex]::Matches($recipesDom, 'data-prompt="([a-z]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ',') -eq 'first,update,continue') 'Ready prompts: not exactly First, Update and Continue'
+        Require ($recipesDom -match 'Copy the First prompt' -and $recipesDom -match 'Copy the Continue prompt' -and $recipesDom -notmatch 'Small task|Architect task') 'Ready prompts: a Copy button is missing, or an old prompt is still there'
+        Require ($allJs -notmatch "label: 'Write a task'") 'Work with agents still offers Write a task'
+        # Settings: the picker lists the start and a recent project and opens the start one; presets or their quiet note;
+        # the DOM self-test: a save keeps the scroll position, the row and the focus.
         $configDom = Get-Content (Join-Path $Tmp 'dashboard-config-light.html') -Raw
         Require ($configDom -match 'id="cfg-project"' -and $configDom -match [regex]::Escape("data-project=`"$startProject`"") -and $configDom -match [regex]::Escape("<option value=`"$recentProject`"") -and
-            $configDom -match 'data-presets="(on|off)"') "Settings page: picker, picked project or presets missing"
+            $configDom -match 'data-presets="(on|off)"' -and $configDom -match 'id="cfg-filter"' -and $configDom -match 'data-group="top"') "Settings page: picker, picked project, search, Most used or presets missing"
+        Require ($configDom -match 'data-selftest="ok"') "Settings self-test (a save keeps the scroll and the focus): $([regex]::Match($configDom, 'data-selftest="[^"]*"').Value)"
+        Require ($configDom -notmatch 'data-key="(commands\.server|commands\.lifetime|outsystems\.serverHost|outsystems\.lifetimeHost)"') 'Settings shows a platform server or LifeTime setting'
         $activityDom = Get-Content (Join-Path $Tmp 'dashboard-activity-light.html') -Raw
         Require ($activityDom -match 'data-log="usage"' -and $activityDom -match 'data-log="code"') 'Agent activity: a Clear button per log is missing'
-        foreach ($theme in 'light', 'dark') {
-            $promptDom = Get-Content (Join-Path $Tmp "dashboard-prompt-$theme.html") -Raw
-            Require ($promptDom -match 'data-selftest="ok"') "Prompt self-test (working set API and prompt text) did not pass ($theme): $([regex]::Match($promptDom, 'Prompt self-test[^<]*').Value)"
-            Require ((Get-Content (Join-Path $Tmp "dashboard-modules-$theme.html") -Raw) -match 'Working set') "Get modules page ($theme)"
+        Require ($activityDom -match 'id="activity-scope-all"' -and $activityDom -match 'usage log · 1 module of') 'Agent activity: the all-projects switch or the scope line is missing'
+        Require ($activityDom -match '>Kind<' -and $activityDom -match '>Problem<' -and $activityDom -match '>Summary<' -and $activityDom -match '>Last session<') 'Agent activity: one table with both kinds, or the three tabs, missing'
+        # Check a module has its own module picker.
+        $checkDom = Get-Content (Join-Path $Tmp 'dashboard-check-light.html') -Raw
+        Require ($checkDom -match 'id="check-picker"' -and $checkDom -match 'class="module-chooser"' -and $checkDom -match 'Choose a file' -and $checkDom -match 'From a folder') 'Check a module: its own module picker is missing'
+        # Home: the five actions, the setup line, the figures with their provenance; no approve button anywhere; no
+        # Connect panel, environment score, server or LifeTime anywhere in the pages.
+        $homeDom = Get-Content (Join-Path $Tmp 'dashboard-home-light.html') -Raw
+        foreach ($act in 'act-watch', 'act-check', 'act-impact', 'act-agent', 'act-settings') { Require ($homeDom -match "id=`"$act`"") "Home: action $act missing" }
+        Require ($homeDom -match 'id="home-scope-all"' -and $homeDom -match 'class="setup-details"' -and $homeDom -match 'class="prov"' -and $homeDom -match 'id="setup-studio"') 'Home: scope switch, setup line, Service Studio line or provenance line missing'
+        $allDom = @(Get-ChildItem $Tmp -Filter 'dashboard-*.html' | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+        Require ($allDom -notmatch '>\s*Approve\s*<' -and $allJs -notmatch "api\('code/approve") 'An approve button or call exists: approving a code-mode program stays in the terminal'
+        # (Setting and preset descriptions come from oml config itself and may still name LifeTime steps.)
+        $traces = [regex]::Matches($allDom, '(?i)(platform server|environment score|connect-panel|module explorer|working set|>\s*LifeTime\s*<|href="#/(server|lifetime|explorer)")') | ForEach-Object Value | Sort-Object -Unique
+        Require (@($traces).Count -eq 0) "Pages still name: $($traces -join ', ')"
+        Require ($allJs -notmatch "api\('(server|lt)/") 'The web files still call a server or LifeTime endpoint'
+        # No page has a field for a typed path: the folder picker gives every path.
+        Require ($allDom -notmatch 'placeholder="C:\\') 'A page still asks for a typed path'
+        # Developer tools: back in the sidebar, no spec check, XML right under JSON.
+        $toolsDom = Get-Content (Join-Path $Tmp 'dashboard-tools-light.html') -Raw
+        $toolIds = @([regex]::Matches($toolsDom, '<button type="button" data-id="([a-z0-9-]+)"') | ForEach-Object { $_.Groups[1].Value })
+        Require ($toolIds -notcontains 'spec' -and [array]::IndexOf($toolIds, 'xml') -eq [array]::IndexOf($toolIds, 'json') + 1) "Developer tools order: $($toolIds -join ', ')"
+        # Empty states are never dead ends: each has its next step (a button, a link or a command).
+        foreach ($emptyPage in 'check', 'architecture') {
+            $d = Get-Content (Join-Path $Tmp "dashboard-$emptyPage-light.html") -Raw
+            $boxes = [regex]::Matches($d, '<div class="empty" role="status">')
+            Require ($boxes.Count -ge 1 -and $d -match 'class="empty-actions"') "Empty state on $emptyPage has no next step"
         }
-        Write-Host "ok   dashboard pages (home, explorer, tools with its self-test of every tool and the shared table, agents, dif, modules, prompt, architecture, lifetime, server; the rest in light; an old #/assets link): no JavaScript errors, screenshots $($shots -join ', ')"
+        $runDom = Get-Content (Join-Path $Tmp 'dashboard-check-run-dark.html') -Raw
+        Require ($runDom -match 'oml check · ' -and $runDom -match 'class="figures"') 'Check from a link did not show its result'
+        foreach ($theme in 'light', 'dark') {
+            Require ((Get-Content (Join-Path $Tmp "dashboard-modules-$theme.html") -Raw) -match 'Modules in use') "Get modules page ($theme)"
+        }
+        Write-Host "ok   dashboard pages (home, tools with its self-test of every tool and the shared table, agents, dif, modules, architecture, impact, memories, settings with its save self-test; the rest in light; old #/assets, #/explorer and #/server links): no JavaScript errors, screenshots $($shots -join ', ')"
     } else { Write-Host 'skip dashboard screenshots: no Edge or Chrome' }
 
     Require ((Token-State) -eq $tokensBefore) 'The dashboard created or changed a Service Studio session token without a click'

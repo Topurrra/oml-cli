@@ -1,8 +1,9 @@
 import { h, add } from '../core/dom.js';
 import { api, need } from '../core/api.js';
-import { task, cli, errorBox, severityBadge } from '../core/ui.js';
+import { task, cli, severityBadge } from '../core/ui.js';
 import { store } from '../core/store.js';
 import { dataTable, section, actionButton } from '../core/table.js';
+import { projectPicker } from '../core/picker.js';
 
 // What the team changed in the environment: the report of the last `oml watch` run (read from .oml/watch, nothing runs on
 // a page load), a button that runs it, the change feed and the API map of one application. Everything is read through
@@ -13,53 +14,82 @@ const day = iso => String(iso || '').replace('T', ' ').slice(0, 16);
 const dateDaysAgo = n => { const d = new Date(Date.now() - n * 864e5); return d.toISOString().slice(0, 10); };
 
 export default {
-  id: 'watch', group: 'Environment', title: 'What changed', icon: 'activity',
-  description: 'What the team published in the environment since the last run: who, new findings, broken references. Plus the change feed and an application\'s API. Read only.',
   async render(main) {
-    const dirInput = h('input', { type: 'text', id: 'watch-dir', class: 'code', placeholder: 'Project folder (empty: where the dashboard started)', spellcheck: 'false', value: store.get('watch-dir', '') });
-    // Which applications a run downloads (--app, comma-separated; empty: every application that is not an OutSystems one) and
-    // where its change feed starts (--since; empty: the last run). Without them a run pulled every application of the environment.
-    const appInput = h('input', { type: 'text', id: 'watch-run-app', placeholder: 'Applications, comma-separated (empty: every application that is not an OutSystems one)', spellcheck: 'false', value: store.get('watch-run-app', '') });
-    const sinceInput = h('input', { type: 'date', id: 'watch-run-since', 'aria-label': 'Change feed since (empty: the last run)', title: 'Change feed since (empty: the last run)' });
+    const project = projectPicker('watch-dir', () => load());
+    // Which application a run downloads (--app; "All": every application that is not an OutSystems one), from the
+    // list oml studio gives, and where its change feed starts (--since; the default is the last look).
+    const appInput = h('select', { id: 'watch-run-app' }, h('option', { value: '' }, 'All applications'));
+    const sinceInput = h('input', { type: 'date', id: 'watch-run-since' });
+    const sinceNote = h('span', { class: 'hint' });
     const out = h('div', { class: 'stack' });
+    const plainBox = h('div', { class: 'stack' });
     const reportBox = h('div', { class: 'stack' });
-    const run = actionButton('run', 'Run watch now', () => runWatch(), { primary: true });
+    const run = actionButton('run', 'Show what changed', () => runWatch(), { primary: true });
+    let lastLook = '';
     add(main,
-      h('div', { class: 'toolbar' }, h('label', { for: 'watch-dir', class: 'sr-only' }, 'Project folder'), h('div', { class: 'grow' }, dirInput), run),
-      h('div', { class: 'toolbar' }, h('label', { for: 'watch-run-app', class: 'sr-only' }, 'Applications'), h('div', { class: 'grow' }, appInput),
-        h('label', { for: 'watch-run-since' }, 'Feed since'), sinceInput),
-      h('p', { class: 'hint' }, 'Run watch downloads what changed since the last run in the applications you name (empty: every application that is not an OutSystems one; OutSystems applications are left out), reviews each changed module and writes the report. The change feed in it starts at the date you pick, else at the last run; the date never changes what is downloaded. Service Studio must be running with oml studio (oml studio start). Nothing is changed or published. The first run is the baseline.'),
-      out, reportBox, feedSection(), apiSection());
-    const query = () => dirInput.value.trim() ? '?dir=' + encodeURIComponent(dirInput.value.trim()) : '';
+      h('section', { class: 'card watch-form' },
+        project.el,
+        h('div', { class: 'row' }, h('label', { for: 'watch-run-app', class: 'path-label' }, 'Application'), h('div', { class: 'grow' }, appInput)),
+        h('div', { class: 'row' }, h('label', { for: 'watch-run-since', class: 'path-label' }, 'Since'), sinceInput, sinceNote),
+        h('div', { class: 'toolbar' }, run, h('span', { class: 'hint' }, 'Needs Service Studio started with oml studio start. Nothing is changed'))),
+      out, plainBox, reportBox, feedSection(), apiSection());
+    const query = () => project.value() ? '?dir=' + encodeURIComponent(project.value()) : '';
     const load = async () => {
-      store.set('watch-dir', dirInput.value.trim());
-      const last = await task(null, reportBox, 'Reading the last report…', () => api('watch' + query()));
-      if (last) reportBox.replaceChildren(lastReport(last));
+      const last = await task(null, reportBox, 'Reading the last look…', () => api('watch' + query()));
+      if (!last) return;
+      const r = last.report;
+      lastLook = r && r.run && r.run.at ? String(r.run.at).slice(0, 10) : '';
+      if (!sinceInput.value || sinceInput.dataset.auto === '1') { sinceInput.value = lastLook; sinceInput.dataset.auto = '1'; }
+      sinceNote.textContent = lastLook ? 'Default: since your last look' : 'The first look is the baseline';
+      plainBox.replaceChildren(grouped(r));
+      reportBox.replaceChildren(r ? lastReport(last) : '');
     };
+    sinceInput.addEventListener('change', () => { sinceInput.dataset.auto = '0'; });
+    // The applications for the list: oml studio answers when Service Studio runs with it; else "All" stays the only choice.
+    api('studio/apps').then(data => {
+      const apps = (data.output && data.output.applications) || [];
+      const keep = store.get('watch-run-app', '');
+      apps.forEach(a => add(appInput, h('option', { value: a.name, selected: a.name === keep }, a.name)));
+      if (data.code !== 0 && !apps.length) add(appInput, h('option', { value: '', disabled: true }, 'Start Service Studio with oml studio start to list them'));
+    }).catch(() => { /* All applications still works */ });
     const runWatch = async () => {
-      store.set('watch-dir', dirInput.value.trim());
-      store.set('watch-run-app', appInput.value.trim());
+      store.set('watch-run-app', appInput.value);
       const body = {};
-      if (dirInput.value.trim()) body.dir = dirInput.value.trim();
-      if (appInput.value.trim()) body.app = appInput.value.trim();
-      if (sinceInput.value) body.since = sinceInput.value;
-      const done = await task(run, out, 'Running oml watch… it downloads what changed and reviews it, so it can take a minute.', async () => need(await api('watch/run', body), [0, 1]));
+      if (project.value()) body.dir = project.value();
+      if (appInput.value) body.app = appInput.value;
+      if (sinceInput.value && sinceInput.value !== lastLook) body.since = sinceInput.value;
+      const done = await task(run, out, 'Downloading and reviewing what changed… this can take a minute.', async () => need(await api('watch/run', body), [0, 1]));
       if (!done) return;
       add(out, cli(done.cli));
       await load();
     };
-    dirInput.addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
     await load();
   },
 };
 
+// The answer in plain groups: new modules, changed modules, modules that are gone (still referenced), each a line.
+function grouped(r) {
+  if (!r) return h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, 'No look yet'), h('p', { class: 'muted' }, 'Press Show what changed. The first look is the baseline'));
+  if (r.baseline) return h('p', { class: 'message info' }, 'Baseline saved ', day(r.run && r.run.at), '. The next look lists what changed after it.');
+  const changed = r.changed || [];
+  const gone = [...new Set((r.brokenReferences || []).map(b => b.missingProducer))];
+  const group = (title, items, render) => h('section', { class: 'card watch-group', 'aria-label': title }, h('h2', {}, title, h('span', { class: 'count' }, String(items.length))),
+    items.length ? h('ul', { class: 'impact-list' }, items.map(render)) : h('p', { class: 'muted small' }, 'None.'));
+  const row = c => h('li', {}, h('details', {}, h('summary', {}, h('strong', {}, c.module), h('span', { class: 'muted small' }, ` ${c.application || ''}${c.by ? ' · ' + c.by : ''}${c.at ? ' · ' + day(c.at) : ''}`),
+    c.newFindings ? h('span', { class: 'badge warn' }, `${c.newFindings} new findings`) : null),
+    h('dl', { class: 'kv' }, ...[['Version', c.version], ['Used by', names(c.usedBy)], ['Not read', c.notRead], ['Error', c.error]].filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: String(v) })]))));
+  return h('div', { class: 'watch-groups' },
+    group('Added', changed.filter(c => c.change === 'new'), row),
+    group('Changed', changed.filter(c => c.change !== 'new'), row),
+    group('Removed', gone, m => h('li', {}, h('strong', {}, m), h('span', { class: 'muted small' }, ' · still referenced by ' + names((r.brokenReferences || []).filter(b => b.missingProducer === m).map(b => b.module))))));
+}
+
 function lastReport(last) {
   const r = last.report;
-  if (!r) return h('div', { class: 'empty' }, h('p', {}, h('strong', {}, 'No watch run yet.')), h('p', { class: 'small' }, 'Run watch now. The first run downloads the environment as the baseline; the next one shows what changed after it.'),
-    h('p', { class: 'tiny muted' }, 'Reports are kept in ', code(last.folder)));
+  if (!r) return h('div');
   const s = r.summary || {};
   const badge = (text, tone) => h('span', { class: 'badge' + (tone ? ' ' + tone : '') }, text);
-  const sec = section('Last run: ' + day(r.run && r.run.at) + ' · ' + ((r.run && r.run.environment) || ''), { key: 'watch-last' });
+  const sec = section('Details of the last look: ' + day(r.run && r.run.at) + ' · ' + ((r.run && r.run.environment) || ''), { key: 'watch-details', open: false });
   const badges = [];
   if (r.baseline) badges.push(badge('Baseline', 'accent'));
   else {
