@@ -358,6 +358,9 @@
     }
     return at;
   };
+  const ANCHOR_ROLES = new Set(['alert', 'alertdialog', 'status', 'log', 'dialog', 'button', 'link', 'checkbox', 'radio', 'switch', 'textbox', 'searchbox',
+    'combobox', 'spinbutton', 'slider', 'option', 'tab', 'menuitem', 'heading', 'listitem', 'cell', 'gridcell', 'img', 'image', 'progressbar']);
+  const ANCHOR_TAGS = new Set(['button', 'a', 'input', 'select', 'textarea', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th', 'option', 'dialog', 'output', 'img', 'summary', 'progress']);
   const fieldOf = e => {
     if (e.localName === 'label') return e.control || e.querySelector(FIELDS);
     return e.isContentEditable || e.matches(FIELDS) ? e : e.querySelector(FIELDS);
@@ -400,6 +403,48 @@
       return { found: 1, how: 'e2e', counts, x: off.x + lx, y: off.y + ly, visible: !node.states.hidden, disabled: !!node.states.disabled, covered,
         viaLabel: !own && b.width > 0 || undefined,
         el: describeNode(doc, i), kind: e.localName === 'select' ? 'select' : e.type || undefined };
+    },
+
+    // The recording cache (QaCache.cs): what an element is, by the reader's own projection, so a replay finds it again by the
+    // same rules a locator uses (test id, role and accessible name, label, placeholder, shown text). A password field's value
+    // is never read. null when the element is gone.
+    descriptor(e, testIdAttribute) {
+      if (!e || !e.isConnected) return null;
+      const x = readerOf(e.ownerDocument.defaultView)(e, { testIdAttribute: testIdAttribute || 'data-testid', secureFieldSelector: 'input[type="password" i]', mode: { kind: 'node' } });
+      const d = { tag: e.localName };
+      if (x.role) d.role = x.role;
+      if (x.name) d.name = norm(x.name).slice(0, 200);
+      if (x.testId) d.testId = x.testId;
+      if (x.labels && x.labels.length) d.label = norm(x.labels[0]).slice(0, 200);
+      if (x.attributes && x.attributes.placeholder) d.placeholder = norm(x.attributes.placeholder).slice(0, 200);
+      const t = x.text ? norm(x.text) : '';
+      if (t && t.length <= 200) d.text = t;
+      if (e.localName === 'input') d.type = (e.type || 'text').toLowerCase();
+      if (x.states && x.states.secure) d.secret = true;
+      return d;
+    },
+
+    // The nodes a step's effect shows in (QaCache's end anchors): every shown element with an outcome role (announcements,
+    // controls, headings, list items, cells) or a test id, with its name, text, value and set states. Password values never.
+    anchors(testIdAttribute) {
+      const attr = testIdAttribute || 'data-testid';
+      const doc = readDoc(window, attr, null, null);
+      const out = [];
+      for (let i = 0; i < doc.n && out.length < 400; i++) {
+        const e = doc.els[i];
+        if (!(e.hasAttribute('role') || e.hasAttribute(attr) || ANCHOR_TAGS.has(e.localName))) continue;
+        const x = doc.node(i);
+        if (x.states.hidden || !(ANCHOR_ROLES.has(x.role) || x.testId)) continue;
+        const a = { role: x.role || e.localName };
+        if (x.name) a.name = norm(x.name).slice(0, 200);
+        if (x.testId) a.testId = x.testId;
+        const t = x.text ? norm(x.text).slice(0, 200) : '';
+        if (t && t !== a.name) a.text = t;
+        if (!x.states.secure && x.value != null && String(x.value) !== '' && /^(textbox|searchbox|combobox|spinbutton|slider)$/.test(x.role || '')) a.value = norm(x.value).slice(0, 200);
+        for (const s of ['checked', 'selected', 'expanded', 'pressed', 'disabled']) if (x.states[s] === true) a[s] = true;
+        out.push(a);
+      }
+      return { url: location.href, anchors: out };
     },
   };
 }

@@ -10,9 +10,10 @@ namespace OmlCli.Qa;
 // no JavaScript exception, no failed request, no server exception from an OutSystems call, no error feedback message.
 // capture: also report the screen each step ended on, for `browser run --save`. person: how a handoff step reaches the
 // person who logs in (see QaHandoff).
-sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string shotDir, bool capture = false, QaShot.Limit shots = default, QaHandoff? person = null)
+// cache: the recording cache of agent steps ("act", see QaRunner.Act.cs and QaCache); null where a script cannot have them.
+sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string shotDir, bool capture = false, QaShot.Limit shots = default, QaHandoff? person = null, QaCache.Context? cache = null)
 {
-    static readonly string[] Actions = ["open", "click", "fill", "select", "press", "wait", "screenshot", "handoff", "raw", "login", "check", "uncheck", "upload", "drag", "expect"];
+    static readonly string[] Actions = ["open", "click", "fill", "select", "press", "wait", "screenshot", "handoff", "raw", "login", "check", "uncheck", "upload", "drag", "act", "expect"];
     const int HandoffMs = 300_000;   // a handoff waits 5 minutes unless the step gives "timeout"
     // Words that make a click destructive. Such a click needs "allowDestructive": true in its step.
     // No word boundaries: widget names run words together (DeleteButton, BtnRemoveUser).
@@ -52,9 +53,10 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
                 case "screenshot": await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-{Safe(value.GetString() ?? "shot")}.png"), shots, result); break;
                 case "handoff": result["handoff"] = await Handoff(value, step); break;
                 case "raw": result["raw"] = await Raw(value, step); break;
+                case "act": await Act(n, value, step, result, notes); break;
             }
             // Opening also covers the browser's cold start and the app's first load: at least 30 seconds.
-            if (action is "open" or "click" or "fill" or "select" or "press" or "handoff" or "login" or "check" or "uncheck" or "upload" or "drag") result["readyMs"] = await browser.WaitReady(action == "open" ? Math.Max(timeoutMs, 30_000) : timeoutMs);
+            if (action is "open" or "click" or "fill" or "select" or "press" or "handoff" or "login" or "check" or "uncheck" or "upload" or "drag" or "act") result["readyMs"] = await browser.WaitReady(action == "open" ? Math.Max(timeoutMs, 30_000) : timeoutMs);
             // A time limit from a saved run: slower than it means the app got slower, not that the test should wait longer.
             if (step.TryGetProperty("maxMs", out var max) && max.TryGetInt64(out var limit) && clock.ElapsedMilliseconds > limit)
                 throw new QaFailure($"{action} took {clock.ElapsedMilliseconds} ms; the limit is {limit} ms (maxMs). The app is slower than when the file was saved.");
@@ -67,6 +69,14 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
             var problems = allowErrors ? [] : await Problems(seq, exceptions, console, notes, step);
             if (problems.Count > 0) throw new QaFailure(string.Join(" | ", problems));
             result["ok"] = true;
+        }
+        // An agent step with no recording to replay: the run stops here and the agent reads what to do (QaRunner.Act.cs).
+        catch (QaAgentNeeded need)
+        {
+            result["ok"] = false;
+            result["agent"] = need.Payload;
+            result["strict"] = need.Strict ? true : null;
+            try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { }
         }
         // A usage error stops the run; anything else (a failed check, an element that went away, a browser error) fails
         // this step only, with a screenshot, so one surprise does not lose the report of the steps before it.
@@ -388,7 +398,12 @@ sealed class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, string sho
             // UI Automation reads are slow and act through patterns, not at a point: no second read there.
             if (browser.Mode != "cdp") return at;
             var (again, problem) = await Resolve(target, nth, field, actionable, enabled);
-            if (problem is null) return again;
+            if (problem is null)
+            {
+                // `browser do`: what the target is, read before the input changes or removes it (QaCache.Do).
+                if (DescribeNext && browser is CdpEngine cdp) { DescribeNext = false; Described = await QaCache.Describe(cdp); }
+                return again;
+            }
             if (attempt >= 2) throw new QaFailure(problem + " (the element changed between the read and the input)");
         }
     }

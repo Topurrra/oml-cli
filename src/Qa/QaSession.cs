@@ -155,6 +155,7 @@ static class QaSession
     public static int Serve(string pipeName, QaCommand.Settings o)
     {
         var (width, height) = (o.Int("--width", 1366), o.Int("--height", 900));
+        QaCache.InSession = true;
         Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
         IQaEngine engine;
         string? note;

@@ -232,6 +232,16 @@ sealed class CdpEngine : IQaEngine
         return await Eval(QaScript.Call(method, args));
     }
 
+    // A call on e2e's page library (window.__omlE2e, see QaE2e), sent into the page first when it is not there yet.
+    public async Task<JsonElement> E2e(string call)
+    {
+        var expression = $"(window.__omlE2e ? {call} : {JsonSerializer.Serialize(QaE2e.Missing)})";
+        var r = await Eval(expression);
+        if (r.ValueKind != JsonValueKind.String || r.GetString() != QaE2e.Missing) return r;
+        await Eval(QaE2e.Install);
+        return await Eval(expression);
+    }
+
     const string Settled = """
         (() => {
           if (document.readyState !== 'complete') return false;

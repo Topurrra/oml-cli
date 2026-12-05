@@ -31,6 +31,14 @@ static class QaCommand
                 case "stop": return QaSession.Stop();
                 case "serve" when args.Length >= 2: return QaSession.Serve(args[1], Options(args[2..]));
                 case "record" when args.Length >= 2: return QaRecorder.Run(args[1], Options(args[2..])).GetAwaiter().GetResult();
+                // Agent steps: the recording cache, the recorder snippet for the agent's own browser, one action in the session.
+                case "cache": return QaCache.Command(args[1..]);
+                case "recorder": return QaCache.Recorder(args[1..]);
+                case "do" when args.Length >= 2:
+                    if (QaSession.Forward(args) is not { } done)
+                        throw new QaUsage("browser do acts in a browser session: run oml browser start, then oml browser run <script> (it stops at the agent step), then oml browser do.");
+                    TerminalOutput.PrintNode(done.Output);
+                    return done.Code;
                 // Any DevTools method on the session's page; refused before the session when it is never allowed.
                 case "raw" when args.Length is 2 or 3:
                     if (CdpEngine.RawRefusal(args[1], default, attached: false, null) is { } refused) throw new QaUsage(refused);
@@ -72,6 +80,7 @@ static class QaCommand
     public static async Task<(int Code, JsonObject Output)> Execute(string[] args, (IQaEngine Engine, string? Note)? shared, QaHandoff? person = null)
     {
         if (args[0] == "raw") return await Raw(args, shared);
+        if (args[0] == "do") return await QaCache.Do(args, shared);
         var options = Options(args[0] is "look" or "diff" ? args[3..] : args[2..]);
         return args[0] switch
         {
@@ -118,7 +127,7 @@ static class QaCommand
 
     public static readonly string[] Valued = ["--base-url", "--width", "--height", "--timeout", "--out", "--screenshot", "--engine", "--save", "--style-conflicts",
         "--state", "--theme", "--widths", "--snapshot", "--css", "--html", "--append", "--js", "--max-width", "--max-height"];
-    static readonly string[] Flags = ["--headed", "--continue", "--no-session"];
+    static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache"];
 
     public static Settings Options(string[] args)
     {
@@ -158,7 +167,7 @@ static class QaCommand
         }
     }
 
-    static JsonElement ReadQaFile(string file)
+    internal static JsonElement ReadQaFile(string file)
     {
         if (!File.Exists(file)) throw new QaUsage($"No browser script at {file}.");
         try { return JsonDocument.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }).RootElement; }
@@ -218,22 +227,45 @@ static class QaCommand
             var save = o.Get("--save") is { } s ? Path.GetFullPath(s) : null;
             if (save is not null && (File.Exists(save) || string.Equals(save, Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)))
                 throw new QaUsage($"--save: {save} exists. Save to a new file; the file you ran stays as it is.");
-            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole());
+            // Agent steps ({"act": ...}): their recordings live in the script's project (QaCache).
+            QaCache.Awaiting = null;
+            var cache = new QaCache.Context(file, baseUrl, o.Has("--strict-cache"));
+            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache);
             var results = new JsonArray();
             int passed = 0, failed = 0, n = 0;
+            JsonObject? agent = null;
+            var agentStrict = false;
+            var cacheNotes = new JsonArray();
             foreach (var step in steps.EnumerateArray())
             {
                 n++;
-                if (failed > 0 && !keepGoing) { results.Add(new JsonObject { ["n"] = n, ["skipped"] = true }); continue; }
+                if ((failed > 0 && !keepGoing) || agent is not null) { results.Add(new JsonObject { ["n"] = n, ["skipped"] = true }); continue; }
                 var r = await runner.Step(n, step);
                 results.Add(r);
-                if (r["ok"]!.GetValue<bool>()) passed++; else failed++;
+                if (r["agent"] is JsonObject need) { agent = need; agentStrict = r["strict"] is not null; failed++; continue; }
+                if (r["ok"]!.GetValue<bool>())
+                {
+                    passed++;
+                    // A new recording is saved when the next exact check after it passes (the agent step's own expect, or a later one).
+                    if (runner.Pending is { } p)
+                    {
+                        if (step.ValueKind == JsonValueKind.Object && step.TryGetProperty("expect", out _)) r["cache"] = "saved " + await runner.SavePending();
+                        else if (n > p.Step) p.Moved = true;
+                    }
+                }
+                else
+                {
+                    failed++;
+                    if (runner.Pending is { } p) { cacheNotes.Add($"The new recording of step {p.Step} was not saved: step {n} failed before a check passed."); runner.Pending = null; }
+                }
             }
+            if (runner.Pending is { } left)
+                cacheNotes.Add($"The new recording of step {left.Step} was not saved: no check after it passed. Add an expect to the agent step or a step after it; a recording is saved only when a check proves the step worked.");
             var report = new JsonObject
             {
                 ["ok"] = failed == 0, ["passed"] = passed, ["failed"] = failed, ["skipped"] = n - passed - failed,
                 ["ms"] = clock.ElapsedMilliseconds, ["baseUrl"] = baseUrl?.AbsoluteUri, ["engine"] = browser.Mode, ["engineNote"] = engineNote,
-                ["session"] = shared is null ? null : true, ["steps"] = results,
+                ["session"] = shared is null ? null : true, ["agent"] = agent?.DeepClone(), ["cacheNotes"] = cacheNotes, ["steps"] = results,
             };
             if (save is not null)
             {
@@ -252,7 +284,7 @@ static class QaCommand
                 await File.WriteAllTextAsync(path, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 report["report"] = Path.GetFullPath(path);
             }
-            return (failed == 0 ? 0 : 1, Prune(report));
+            return (agent is not null ? agentStrict ? QaCache.StrictExit : QaCache.AgentExit : failed == 0 ? 0 : 1, Prune(report));
         }
         finally { if (shared is null) browser.Dispose(); }
     }

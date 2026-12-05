@@ -25,7 +25,7 @@ static class QaE2e
         })();
         """;
 
-    static string Resource(string name)
+    internal static string Resource(string name)
     {
         using var stream = typeof(QaE2e).Assembly.GetManifestResourceStream("OmlCli.e2e." + name) ?? throw new InvalidOperationException("missing resource " + name);
         using var reader = new StreamReader(stream);

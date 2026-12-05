@@ -57,8 +57,9 @@
     <Compile Include="Core\TrueChange.cs" Link="TrueChange.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- `oml browser`'s new locators: e2e's in-page reader (generated JavaScript, see Qa\E2e\VENDORED.md) and oml's resolver. -->
-    <EmbeddedResource Include="Qa\E2e\read-semantics.js;Qa\E2e\locate.js" LogicalName="OmlCli.e2e.%(Filename)%(Extension)" />
+    <!-- `oml browser`'s new locators: e2e's in-page reader (generated JavaScript, see Qa\E2e\VENDORED.md) and oml's resolver;
+         recorder.js is the snippet `oml browser recorder` prints for an agent's own browser. -->
+    <EmbeddedResource Include="Qa\E2e\read-semantics.js;Qa\E2e\locate.js;Qa\E2e\recorder.js" LogicalName="OmlCli.e2e.%(Filename)%(Extension)" />
     <!-- `oml spec` prints sections of spec.md; embedding it keeps it working from a release zip. -->
     <EmbeddedResource Include="..\skill\reference\spec.md" LogicalName="OmlCli.spec.md" />
     <!-- `oml doc <topic>` and `oml explain-warning`: the knowledge files for agents, one topic each. -->

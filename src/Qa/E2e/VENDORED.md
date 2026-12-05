@@ -24,7 +24,10 @@ resolves over.
   it walks the DOM without computing style (the order of the reader's `all` mode) and asks the reader's `node` mode only for the
   elements a step can match, so a locate on a 900-element page costs 0.3 to 1 ms instead of 8 ms. It also carries what the click
   needs from e2e's node-ops: the hit test through slots, shadow hosts and labels, the label point of a box-less checkbox, the
-  frame offset, and `drawnByLabel` (the reader's tree-walk rule, which its `all` mode does not apply).
+  frame offset, and `drawnByLabel` (the reader's tree-walk rule, which its `all` mode does not apply). Its `descriptor` and
+  `anchors` serve the recording cache of agent steps (src/Qa/QaCache.cs, after e2e's `cache/` recorder, relocate and anchors).
+- `recorder.js`: oml's own (not from e2e): the snippet `oml browser recorder` prints for an agent's own browser. `--full`
+  puts the reader in it.
 - `../QaLocator.cs` (the string and JSON forms of a locator), `../QaE2e.cs` (page installation, error text).
 - The closed-shadow-root record (`QaE2e.ClosedShadowHook`) is e2e's `CLOSED_SHADOW_ROOTS_INIT_SCRIPT`
   (`packages/web/src/closed-shadow.ts`) without the `count` property.
