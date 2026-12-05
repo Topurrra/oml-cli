@@ -1,0 +1,56 @@
+{
+  "about": "Two role cases that were listed as differences from e2e in role-pending.json and now pass (role:img is read as role:image; progress and meter are found and named).",
+  "cases": [
+    {
+      "name": "strictness: expect visible on two matches fails",
+      "from": "locator-query.e2e.ts: should throw on due to strictness (isVisible on two divs throws); fixed: a new-form locator is strict in expect visible",
+      "html": "<div>A</div><div>B</div>",
+      "fail": "2 elements match",
+      "steps": [
+        { "expect": { "visible": { "css": "div" } } }
+      ]
+    },
+    {
+      "name": "role:img is Playwright's name for the image role",
+      "from": "read-node-roles.test.ts and read-node-names.test.ts use getByRole('img')",
+      "html": "<img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7' alt='Logo' width=10 height=10><div role=img aria-label=Chart style='width:10px;height:10px'></div><svg role=img aria-label=Icon width=10 height=10></svg>",
+      "steps": [
+        { "expect": { "count": { "target": "role:img", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "progress and meter elements are found by role and named",
+      "from": "read-node-roles.test.ts: derives the vocabulary roles from HTML semantics (progress and meter)",
+      "html": "<progress value=3 max=10 aria-label=Upload></progress><meter value=0.5 aria-label=Disk></meter>",
+      "steps": [
+        { "expect": { "count": { "target": "role:progressbar[name=\"Upload\"]", "is": "=1" } } },
+        { "expect": { "count": { "target": "role:meter[name=\"Disk\"]", "is": "=1" } } }
+      ]
+    },
+    {
+      "name": "checked=false does not include an indeterminate checkbox",
+      "from": "selectors-role.e2e.ts: should support checked (unchecked rows); fixed: an indeterminate box or aria-checked=mixed is 'mixed'",
+      "html": "<input type=checkbox><input type=checkbox checked><input type=checkbox id=ind><div role=checkbox aria-checked=true>Hi</div><div role=checkbox aria-checked=false>Hello</div><div role=checkbox>Unknown</div><script>document.getElementById('ind').indeterminate = true;</script>",
+      "steps": [
+        { "expect": { "count": { "target": "role:checkbox[checked=false]", "is": "=3" } } }
+      ]
+    },
+    {
+      "name": "pressed=false does not include aria-pressed=mixed",
+      "from": "selectors-role.e2e.ts: should support pressed; fixed: mixed matches neither true nor false",
+      "html": "<button>Hi</button><button aria-pressed=true>Hello</button><button aria-pressed=false>Bye</button><button aria-pressed=mixed>Mixed</button>",
+      "steps": [
+        { "expect": { "count": { "target": "role:button[pressed=false]", "is": "=2" } } },
+        { "expect": { "count": { "target": "role:button[name=Mixed][pressed=false]", "is": "=0" } } }
+      ]
+    },
+    {
+      "name": "expanded=false does not include an element without aria-expanded",
+      "from": "selectors-role.e2e.ts: should support expanded; fixed: no aria-expanded matches neither true nor false",
+      "html": "<div role=treeitem>Hi</div><div role=treeitem aria-expanded=true>Hello</div><div role=treeitem aria-expanded=false>Bye</div>",
+      "steps": [
+        { "expect": { "text": { "target": "role:treeitem[expanded=false]", "equals": "Bye" } } }
+      ]
+    }
+  ]
+}

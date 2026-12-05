@@ -22,16 +22,6 @@
       ]
     },
     {
-      "name": "strictness: expect visible on two matches fails",
-      "from": "locator-query.e2e.ts: should throw on due to strictness (isVisible on two divs throws)",
-      "known": "oml's expect visible passes when 2 elements match (it did not fail for {\"css\":\"div\"} on two divs); e2e's isVisible throws on a strict violation. expect text and count do fail with 'N elements match'.",
-      "html": "<div>A</div><div>B</div>",
-      "steps": [
-        { "expect": { "visible": { "css": "div" } } }
-      ],
-      "fail": "2 elements match"
-    },
-    {
       "name": "filter by regex with special symbols across block elements",
       "from": "locator-query.e2e.ts: should filter by regex with special symbols",
       "known": "css:div.test >> has-text:/^first\\/\".*\"second\\\\$/si matches 0 elements in oml. Playwright's text joins the h5 and h2 text with no separator (first/\"and\"second\\); oml reads rendered text, so there is probably a space or break between the blocks. Not yet confirmed which.",

@@ -68,6 +68,8 @@ static class QaExpect
         {
             var at = await b.Helper("locate", t, null, false);
             if (Broken(at, t) is { } broken) throw new QaFailure(broken);
+            // A locator of the new kind is strict: two matches are no answer to "is it visible" (as e2e's isVisible).
+            if (at.TryGetProperty("how", out var how) && how.GetString() == "e2e" && at.TryGetProperty("ambiguous", out _)) throw new QaFailure(QaE2e.Explain(t, at));
             var visible = at.GetProperty("found").GetInt32() > 0 && !at.TryGetProperty("ambiguous", out _) && at.TryGetProperty("visible", out var vis) && vis.GetBoolean()
                 || at.TryGetProperty("ambiguous", out _);
             if (visible != shown) return shown ? $"{t} is not visible" : $"{t} is visible";

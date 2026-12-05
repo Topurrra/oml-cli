@@ -7,7 +7,8 @@
 //   nth                                                                  pick one (a number, 'first' or 'last')
 //   frame                                                                enter the iframe a css selector names
 // A text pattern is { s, exact } (exact: whole text, whitespace folded; else a case-insensitive substring) or { rx, flags }.
-// Resolving reads the document with the reader's "all" mode (every element, hidden ones too), resolves over that list in the
+// Resolving lists every element of the document (hidden ones too, in the order of the reader's "all" mode) with a plain DOM
+// walk, asks the reader's "node" mode for the elements a step can match (see prefilter), resolves over that list in the
 // page, and answers like QaScript's locate does (found, x, y, visible, disabled, covered, el, kind), so clicks and typing
 // need no change. Same-origin iframes are read in their own window; shadow roots, open and closed, are entered.
 (readSemantics) => {
@@ -78,9 +79,30 @@
     const reader = readerOf(win), options = { testIdAttribute, secureFieldSelector: 'input[type="password" i]', mode: { kind: 'node' } };
     const cache = new Array(els.length);
     return { win, doc, els, end, n: els.length, parent, frameEl, byEl: null,
-      node(i) { return cache[i] || (cache[i] = reader(els[i], options)); },
+      node(i) {
+        if (cache[i]) return cache[i];
+        const x = reader(els[i], options);
+        // A checkbox or radio with no box, drawn by a label of its own, is shown (the reader's tree walk lists it so; its "all"
+        // mode, which this resolver reads, reports it hidden).
+        if (x.states.hidden && drawnByLabel(els[i])) x.states.hidden = false;
+        return cache[i] = x;
+      },
       el(i) { return els[i]; },
       index() { if (!this.byEl) { this.byEl = new Map(); for (let i = 0; i < els.length; i++) this.byEl.set(els[i], i); } return this.byEl; } };
+  };
+  // After the reader's isDrawnByLabel: a checkbox or radio that is hidden only for having no box (its visibility is visible), and
+  // a label of its own that is shown, is no control and holds none (a link in the label would take the click).
+  const LABEL_BLOCKED = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
+  const drawnByLabel = e => {
+    if (e.localName !== 'input' || (e.type !== 'checkbox' && e.type !== 'radio') || !e.labels || !e.labels.length) return false;
+    if (e.ownerDocument.defaultView.getComputedStyle(e).visibility !== 'visible') return false;
+    for (const l of e.labels) {
+      if (l.ownerDocument.defaultView.getComputedStyle(l).display === 'contents') continue;
+      if (l.checkVisibility && !l.checkVisibility({ visibilityProperty: true })) continue;
+      if (l.matches(LABEL_BLOCKED) || [...l.querySelectorAll(LABEL_BLOCKED)].some(i => i !== e)) continue;
+      return true;
+    }
+    return false;
   };
   const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'title', 'base', 'param', 'source', 'track', 'col', 'colgroup', 'frame', 'frameset', 'object', 'embed', 'next-route-announcer']);
   const OPAQUE = new Set(['svg', 'math', 'canvas', 'video', 'audio']);
@@ -187,13 +209,21 @@
   };
   const STATE_KEYS = ['checked', 'disabled', 'selected', 'expanded', 'pressed'];
 
+  // A state as Playwright's getByRole reads it: checked and pressed may be 'mixed' (an indeterminate native box, aria-checked or
+  // aria-pressed "mixed"), which matches neither true nor false; expanded is unset (matches neither) without aria-expanded.
+  const stateOf = (k, x, e) => {
+    if (k === 'checked' && e && ((e.localName === 'input' && e.indeterminate) || e.getAttribute('aria-checked') === 'mixed')) return 'mixed';
+    if (k === 'pressed' && e && e.getAttribute('aria-pressed') === 'mixed') return 'mixed';
+    if (k === 'expanded') return x.states.expanded;
+    return x.states[k] ?? false;
+  };
   const kindTest = step => {
     switch (step.k) {
       case 'role': {
         const name = step.name ? matcher(step.name) : null;
         const want = step.role === 'img' ? 'image' : step.role;   // the reader says image; Playwright's spelling is img
-        return x => (x.role || '') === want &&(!name || name(x.name || '')) && !x.states.hidden
-          && STATE_KEYS.every(k => step[k] === undefined || (x.states[k] ?? false) === step[k]) && (step.level === undefined || x.level === step.level);
+        return (x, e) => (x.role || '') === want &&(!name || name(x.name || '')) && !x.states.hidden
+          && STATE_KEYS.every(k => step[k] === undefined || stateOf(k, x, e) === step[k]) && (step.level === undefined || x.level === step.level);
       }
       case 'label': { const t = matcher(step.v); return x => (x.name != null && t(x.name)) || (x.labels != null && x.labels.some(t)); }
       case 'placeholder': { const t = matcher(step.v); return x => x.attributes && x.attributes.placeholder !== undefined && t(x.attributes.placeholder); }
@@ -215,7 +245,7 @@
           const test = kindTest(step);
           const maybe = prefilter(step, testIdAttribute, byName);
           if (byName && (step.k === 'label' || step.k === 'role') && maybe && (step.k === 'label' || step.name)) guessed = true;
-          next = pool(doc, matches).filter(maybe ? i => maybe(doc.els[i]) && test(doc.node(i)) : i => test(doc.node(i)));
+          next = pool(doc, matches).filter(maybe ? i => maybe(doc.els[i]) && test(doc.node(i), doc.els[i]) : i => test(doc.node(i), doc.els[i]));
           if (step.k === 'text' || step.k === 'label') next = innermost(doc, next);
           break;
         }
@@ -292,9 +322,32 @@
     }
     return { x, y };
   };
+  // Walks up from hit through the slot an element is assigned to, its parents, and the host of each shadow root: Node.contains
+  // stops at a slot and at a shadow root, and a click on either still reaches the element drawn there.
   const within = (hit, e) => {
-    for (let n = hit; n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null) if (n === e) return true;
+    for (let n = hit; n; n = n.assignedSlot || n.parentElement || (n.getRootNode && n.getRootNode().host) || null) if (n === e) return true;
     return false;
+  };
+  const INTERACTIVE = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
+  // A click on a part of a button or link reaches the control, so the control is the element too; a click inside the element's
+  // label reaches it, unless it presses another control the label holds (a link in the same label).
+  const reaches = (hit, e) => {
+    if (within(hit, e) || within(e, hit)) return true;
+    const control = e.matches('input,textarea,select') ? e : (e.closest('button,[role=button],a,[role=link]') || e);
+    if (control !== e && within(hit, control)) return true;
+    const label = hit.closest && hit.closest('label');
+    return !!(label && e.labels && [...e.labels].includes(label) && !label.contains(hit.closest(INTERACTIVE)));
+  };
+  // A checkbox or radio drawn by its label has no box of its own: the click goes to the label's centre.
+  const labelBox = e => {
+    if (e.localName !== 'input' || (e.type !== 'checkbox' && e.type !== 'radio') || !e.labels) return null;
+    for (const l of e.labels) {
+      if (l.checkVisibility && !l.checkVisibility({ visibilityProperty: true })) continue;
+      l.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const b = l.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0) return b;
+    }
+    return null;
   };
   const deepAt = (doc, x, y) => {
     let at = doc.doc.elementFromPoint(x, y);
@@ -337,11 +390,15 @@
       if (wantField) e = fieldOf(e) || e;
       e.scrollIntoView({ block: 'center', inline: 'center' });
       window.__omlqaLast = e;
-      const off = offsetOf(doc), b = e.getBoundingClientRect();
+      let b = e.getBoundingClientRect();
+      const own = b.width > 0 && b.height > 0;
+      if (!own) b = labelBox(e) || b;
+      const off = offsetOf(doc);
       const lx = b.left + b.width / 2, ly = b.top + b.height / 2;
       const hit = deepAt(doc, lx, ly);
-      const covered = hit && !(within(hit, e) || within(e, hit) || (e.labels && [...e.labels].some(l => within(hit, l)))) ? describe(hit) : undefined;
+      const covered = hit && !reaches(hit, e) ? describe(hit) : undefined;
       return { found: 1, how: 'e2e', counts, x: off.x + lx, y: off.y + ly, visible: !node.states.hidden, disabled: !!node.states.disabled, covered,
+        viaLabel: !own && b.width > 0 || undefined,
         el: describeNode(doc, i), kind: e.localName === 'select' ? 'select' : e.type || undefined };
     },
   };
