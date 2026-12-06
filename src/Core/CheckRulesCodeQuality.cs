@@ -26,13 +26,25 @@ static partial class CheckRules
     }
 
     // A query of any kind: a screen aggregate, an aggregate node, a Traditional Web preparation query, or a SQL node.
-    static bool IsQuery(IObjectSignature o) => o is IAggregate or IAggregateNode or ISQLNode || Reflect.Property(o, "AsDatabaseAggregate") is not null;
+    static bool IsQuery(IObjectSignature o) => o is IAggregate or IAggregateNode or ISQLNode || HasProperty(o, "AsDatabaseAggregate");
 
-    // Every expression of the module with its owner, built once for the rules that read expression texts.
-    sealed class ExpressionList(IEnumerable<IObjectSignature> all)
+    // Whether an object's type has a property: asked for every object of a module, so answered once per type and name.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Dictionary<string, bool>> propertyFlags = new();
+    static bool HasProperty(object o, string name)
     {
-        public readonly List<(IObjectSignature Owner, string Text)> Items = all.OfType<IExpression>().Cast<IObjectSignature>()
-            .Select(e => (OwnerOf(e), Text(e))).Where(x => x.Item2.Length > 0).ToList();
+        var flags = propertyFlags.GetOrAdd(o.GetType(), static _ => new());
+        lock (flags)
+        {
+            if (!flags.TryGetValue(name, out var has)) flags[name] = has = Reflect.Property(o, name) is not null;
+            return has;
+        }
+    }
+
+    // The expressions that read a .Count, with their texts, built once for the two rules that look for it.
+    sealed class CountExpressions(IEnumerable<IObjectSignature> all)
+    {
+        public readonly List<(IObjectSignature Expression, string Text)> Items = all.OfType<IExpression>().Cast<IObjectSignature>()
+            .Select(e => (e, Text(e))).Where(x => x.Item2.Contains(".Count", StringComparison.Ordinal)).ToList();
     }
 
     static void CodeQualityRules(Scope s)
@@ -43,7 +55,7 @@ static partial class CheckRules
         var reactive = kind is "CrossDevice" or "Mobile" || kind.Contains("Library", StringComparison.OrdinalIgnoreCase);
         var traditional = kind is "WebResponsive" or "Web";
         var screens = s.All.OfType<IScreenSignature>().Where(x => !Inspect.IsBlock(x)).ToList();
-        var expressions = new Lazy<ExpressionList>(() => new ExpressionList(s.All));
+        var expressions = new Lazy<CountExpressions>(() => new CountExpressions(s.All));
         bool HasRole(IScreenSignature screen, object? role) => role is not null && List(screen, "Roles").Any(r => ReferenceEquals(r, role));
         var anonymous = Reflect.Get(m, "AnonymousRole");
         var registered = Reflect.Get(m, "RegisteredRole");
@@ -116,15 +128,15 @@ static partial class CheckRules
             var names = queries.Value.Aggregates.Except(queries.Value.Sql).ToList();
             if (names.Count == 0) return;
             var test = new Regex(@"(?<![\w.])(" + string.Join("|", names.Select(Regex.Escape)) + ")" + Compare, RegexOptions.CultureInvariant);
-            foreach (var (owner, text) in expressions.Value.Items)
-                if (test.Match(text) is { Success: true } hit) s.Add("count-empty-test", owner, $"{Name(owner)} tests {hit.Groups[1].Value}.Count against 0.");
+            foreach (var (expression, text) in expressions.Value.Items)
+                if (test.Match(text) is { Success: true } hit && OwnerOf(expression) is var owner) s.Add("count-empty-test", owner, $"{Name(owner)} tests {hit.Groups[1].Value}.Count against 0.");
         });
         s.Try("sql-count", () =>
         {
             if (queries.Value.Sql.Count == 0) return;
             var count = new Regex(@"(?<![\w.])(" + string.Join("|", queries.Value.Sql.Select(Regex.Escape)) + @")\.Count\b", RegexOptions.CultureInvariant);
-            foreach (var (owner, text) in expressions.Value.Items)
-                if (count.Match(text) is { Success: true } hit) s.Add("sql-count", owner, $"{Name(owner)} reads {hit.Groups[1].Value}.Count of a SQL query.");
+            foreach (var (expression, text) in expressions.Value.Items)
+                if (count.Match(text) is { Success: true } hit && OwnerOf(expression) is var owner) s.Add("sql-count", owner, $"{Name(owner)} reads {hit.Groups[1].Value}.Count of a SQL query.");
         });
         s.Try("server-timeout-long", () =>
         {
@@ -132,7 +144,7 @@ static partial class CheckRules
             if (!reactive) return;
             if (Reflect.Get(m, "ServerRequestTimeout") is int module && module > limit)
                 s.Hits.Add(new("server-timeout-long", s.Module, "", $"The module's server request timeout is {module} s (limit {limit} s)."));
-            foreach (var o in s.All.Where(o => o is not IReference && Reflect.Property(o, "ServerRequestTimeout") is not null))
+            foreach (var o in s.All.Where(o => o is not IReference && HasProperty(o, "ServerRequestTimeout")))
                 if (Reflect.Get(o, "ServerRequestTimeout") is int seconds && seconds > limit) s.Add("server-timeout-long", o, $"{Name(o)} has a server request timeout of {seconds} s (limit {limit} s).");
         });
         s.Try("chained-aggregates", () =>
@@ -145,9 +157,12 @@ static partial class CheckRules
             foreach (var group in holders.GroupBy(x => x.scope).Where(g => g.Count() > 1))
                 foreach (var (b, _) in group.Where(x => !looped.Contains(x.o)))
                 {
+                    // Only an expression that reads a list or a current row can feed from another query.
+                    var texts = ModuleReferences.Descendants(b).OfType<IExpression>().Select(Text).Where(t => t.Contains(".List", StringComparison.Ordinal) || t.Contains(".Current", StringComparison.Ordinal)).ToList();
+                    if (texts.Count == 0) continue;
                     var others = group.Select(x => Name(x.o)).Where(n => n != Name(b)).Distinct().ToList();
                     var feed = new Regex(@"(?<![\w.])(" + string.Join("|", others.Select(Regex.Escape)) + @")\.(?:List|Current)\b", RegexOptions.CultureInvariant);
-                    if (ModuleReferences.Descendants(b).OfType<IExpression>().Select(Text).Select(t => feed.Match(t)).FirstOrDefault(x => x.Success) is { } hit)
+                    if (texts.Select(t => feed.Match(t)).FirstOrDefault(x => x.Success) is { } hit)
                         s.Add("chained-aggregates", b, $"{Name(b)} filters on the result of {hit.Groups[1].Value}.");
                 }
         });
@@ -155,7 +170,7 @@ static partial class CheckRules
         // UI and files.
         s.Try("inline-css", () =>
         {
-            foreach (var o in s.All.Where(o => Reflect.Property(o, "ExtendedProperties") is not null))
+            foreach (var o in s.All.Where(o => HasProperty(o, "ExtendedProperties")))
                 foreach (var a in List(o, "ExtendedProperties"))
                     if (Reflect.Get(a, "Property") is string p && p.Equals("style", StringComparison.OrdinalIgnoreCase) && Text(Reflect.Get(a, "Value")).Trim() is { Length: > 2 } v && StringLiteral.IsMatch(v) && StringLiteral.Match(v).Length == v.Length)
                     { s.Add("inline-css", o, $"{Name(o)} sets style = {v}."); break; }
@@ -216,7 +231,7 @@ static partial class CheckRules
         });
         s.Try("inline-javascript", () =>
         {
-            foreach (var o in s.All.Where(o => Reflect.Property(o, "EscapeContent") is not null))
+            foreach (var o in s.All.Where(o => HasProperty(o, "EscapeContent")))
                 if (Reflect.Get(o, "EscapeContent") is false && InlineScript.IsMatch(Text(Reflect.Get(o, "Value")))) s.Add("inline-javascript", o, $"{Name(o)} writes script text into the page.");
         });
 
