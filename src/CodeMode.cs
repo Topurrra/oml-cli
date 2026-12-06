@@ -15,7 +15,7 @@ namespace OmlCli;
 // run in codemode/'s Python sandbox); see CodeHost/Host.cs for what stays on the Python host. OML_CODE_HOST=python: all of it.
 internal static class CodeMode
 {
-    internal const string InstallHint = "Install Python 3.9 or newer (winget install Python.Python.3.12, or python.org), or set OML_PYTHON to the full path of python.exe.";
+    internal const string InstallHint = CodeHost.PythonLocator.InstallHint;
 
     public static int Run(string[] args)
     {
@@ -130,23 +130,7 @@ internal static class CodeMode
 
     // OML_PYTHON, else `py -3`, else python and python3 on PATH; the first that is Python 3.9 or newer. Returns the
     // interpreter's own path (sys.executable), so the runtime starts its sandbox with the same one.
-    internal static string? FindPython(out string problem)
-    {
-        var tried = new List<string>();
-        var chosen = Environment.GetEnvironmentVariable("OML_PYTHON");
-        var candidates = string.IsNullOrWhiteSpace(chosen)
-            ? new (string Exe, string[] Prefix, string Label)[] { ("py", ["-3"], "py -3"), ("python", [], "python"), ("python3", [], "python3") }
-            : [(chosen.Trim().Trim('"'), [], "OML_PYTHON=" + chosen.Trim())];
-        foreach (var (exe, prefix, label) in candidates)
-        {
-            var (found, version, why) = Probe(exe, prefix);
-            if (found is not null) { problem = ""; return found; }
-            tried.Add($"{label}: {(version is null ? why : $"Python {version}, too old")}");
-        }
-        problem = (string.IsNullOrWhiteSpace(chosen) ? "oml code needs Python 3.9 or newer and found none. " : "OML_PYTHON does not name Python 3.9 or newer. ")
-            + "Tried " + string.Join("; ", tried) + ".";
-        return null;
-    }
+    internal static string? FindPython(out string problem) => CodeHost.PythonLocator.Find(out problem);
 
     // FindPython, remembered in <home>/python.json for the same OML_PYTHON while the interpreter's file has the same size
     // and write time (an update of Python changes them, and the next command probes again). null: none found.
@@ -175,27 +159,6 @@ internal static class CodeMode
     }
 
     static string Stamp(string exe) { var info = new FileInfo(exe); return info.Length + ":" + info.LastWriteTimeUtc.Ticks; }
-
-    static (string? Exe, string? Version, string Why) Probe(string exe, string[] prefix)
-    {
-        var start = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        foreach (var a in prefix) start.ArgumentList.Add(a);
-        foreach (var a in new[] { "-I", "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3]); print(sys.executable)" }) start.ArgumentList.Add(a);
-        try
-        {
-            using var p = Process.Start(start)!;
-            var output = p.StandardOutput.ReadToEndAsync();
-            p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch (InvalidOperationException) { } return (null, null, "no answer in 15 s"); }
-            var lines = output.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (p.ExitCode != 0 || lines.Length < 2 || !Version.TryParse(lines[0], out var version)) return (null, null, $"not a working Python (exit {p.ExitCode})");
-            return version >= new Version(3, 9) && File.Exists(lines[1]) ? (lines[1], lines[0], "") : (null, lines[0], "");
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            return (null, null, File.Exists(exe) || !Path.IsPathRooted(exe) ? "not found" : $"{exe} does not exist");
-        }
-    }
 
     // The project root: the nearest folder from here upwards with an oml project profile or a .oml/codemode.json;
     // else the current folder.

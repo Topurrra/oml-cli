@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using OmlCli.CodeHost;
 using OmlCodeMode.Policy;
 
+if (args.Length > 0 && args[0] == "--unit") return UnitTests.Run();
 var cases = JsonNode.Parse(File.ReadAllText(args[0]))!.AsArray();
 int n = 0, ok = 0, engineAction = 0, engineRule = 0;
 var failures = new List<string>();
