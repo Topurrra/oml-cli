@@ -172,7 +172,7 @@ internal static class UnitTests
         tried.Clear();
         Same(PythonLocator.Find("C:/nope/python.exe", Fake, out problem), null, "OML_PYTHON that is wrong is not replaced by another");
         Check(problem.StartsWith("OML_PYTHON does not name Python 3.9 or newer.") && tried.Count == 1, "its message names OML_PYTHON: " + problem);
-        Check(PythonLocator.FindHome("C:/mine/python.exe", Fake, out _) is { Home: "C:/mine" }, "the home is the interpreter's folder");
+        Check(PythonLocator.FindHome("C:/mine/python.exe", Fake, out _) is { Home: var home } && home.Replace('\\', '/') == "C:/mine", "the home is the interpreter's folder"); // Windows gives C:\mine
         Same(PythonLocator.Find(null, (_, _) => new(null, null, "not found"), out problem), null, "none found");
         Check(problem.StartsWith("oml code needs Python 3.9 or newer and found none. Tried py -3: not found; python: not found; python3: not found."), "message lists what was tried: " + problem);
         var error = PythonLocator.NotFound(problem);

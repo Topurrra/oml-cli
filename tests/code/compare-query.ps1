@@ -56,16 +56,30 @@ $same = 0; $fell = 0; $diff = 0
 foreach ($case in $cases) {
     $words = $case -split ' '
     $python = Invoke-Oml $words @{ OML_CODE_HOST = 'python'; OML_PYTHON = $null }
-    $python.Out = $python.Out -replace '[ ]*"OML_CODE_HOST": "\$\{OML_CODE_HOST\}",(\r?\n)?', ''
+    # Not last in env: the key and its comma go; last (pretty or compact): the comma before it goes too.
+    $python.Out = $python.Out -replace '"OML_CODE_HOST": "\$\{OML_CODE_HOST\}",( |\r?\n[ ]*)', ''
+    $python.Out = $python.Out -replace ',(\r?\n[ ]*| )"OML_CODE_HOST": "\$\{OML_CODE_HOST\}"', ''
     $native = Invoke-Oml $words @{ OML_CODE_HOST = $null; OML_PYTHON = 'C:/nonexistent/python.exe' }
     if ($native.Out + $native.Err -match 'PythonNotFound') {
         $fell++; Write-Host "FELLBACK  $case"; continue
     }
-    $native.Out = $native.Out -replace '[ ]*"OML_PYTHON": "\$\{OML_PYTHON\}",(\r?\n)?', ''
+    # The config file a run shows lists the environment names of the run before it (each run rewrites it), so the two
+    # names this test sets differ by case order, not by host: both are taken out of both outputs.
+    foreach ($run in $python, $native) {
+        foreach ($var in 'OML_CODE_HOST', 'OML_PYTHON') {
+            $run.Out = $run.Out -replace ('"' + $var + '": "\$\{' + $var + '\}",( |\r?\n[ ]*)'), ''
+            $run.Out = $run.Out -replace (',(\r?\n[ ]*| )"' + $var + '": "\$\{' + $var + '\}"'), ''
+        }
+    }
     if ($python.Out -ceq $native.Out -and $python.Err -ceq $native.Err -and $python.Exit -eq $native.Exit) {
         $same++; Write-Host "SAME      $case"
     } else {
         $diff++; Write-Host "DIFF      $case  (python exit $($python.Exit), native exit $($native.Exit))"
+        if ($env:OML_COMPARE_DUMP) { # both outputs whole, to diff by hand
+            $name = $case -replace '[^\w-]+', '_'
+            [IO.File]::WriteAllText((Join-Path $env:OML_COMPARE_DUMP "$name.python.txt"), $python.Out + "`n--- stderr`n" + $python.Err)
+            [IO.File]::WriteAllText((Join-Path $env:OML_COMPARE_DUMP "$name.native.txt"), $native.Out + "`n--- stderr`n" + $native.Err)
+        }
         foreach ($stream in 'Out', 'Err') {
             if ($python.$stream -cne $native.$stream) {
                 Write-Host "  $stream python: $($python.$stream.Substring(0, [Math]::Min(400, $python.$stream.Length)))"
