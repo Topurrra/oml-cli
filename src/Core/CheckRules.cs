@@ -490,6 +490,7 @@ static partial class CheckRules
         StudioRules(scope);
         CodeQualityRules(scope);
         PracticeRules(scope);
+        MobileRules(scope);
         return new(hits, prints, failures);
     }
 
