@@ -30,6 +30,49 @@ static class ElementPaths
     // parameter's position, then their GlobalKey, after the other children (widgets and the rest) in model order.
     public static IEnumerable<IObjectSignature> Children(IObjectSignature o)
     {
+        if (Remembered.Children is { } memo)
+        {
+            if (memo.TryGetValue(o, out var known)) return known;
+            // A child list that cannot be read whole is not remembered: the caller meets the failure as without a memo.
+            try { return memo[o] = ChildrenNow(o).ToArray(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { return ChildrenNow(o); }
+        }
+        return ChildrenNow(o);
+    }
+
+    // While a module is only read and many elements are visited (a read store build: ReadStoreBuild), Children, PathTo
+    // and Refs.All remember their answers for that module; outside such a scope nothing is remembered (the default).
+    // The model must not change inside the scope.
+    internal static class Remembered
+    {
+        [ThreadStatic] internal static Dictionary<IObjectSignature, IObjectSignature[]>? Children;
+        [ThreadStatic] internal static Dictionary<IObjectSignature, string?>? Paths;
+        [ThreadStatic] internal static IObjectSignature? PathsRoot;
+        [ThreadStatic] internal static Dictionary<object, List<(string owner, object element)>>? Refs;
+        // Groups' indexes (IndexedGroups): per scope its breadth levels by name and by Kind[i]; per parent each child's Kind[i]
+        // place; per module its own top-level and referenced elements by name.
+        [ThreadStatic] internal static Dictionary<IObjectSignature, Dictionary<string, List<(int level, int pos, IObjectSignature o)>>>? ByName, ByIndex;
+        [ThreadStatic] internal static Dictionary<IObjectSignature, Dictionary<IObjectSignature, int>>? Places;
+        [ThreadStatic] internal static Dictionary<IESpace, (Dictionary<string, List<(int pos, IObjectSignature o)>> own, Dictionary<string, List<(int pos, IObjectSignature o)>> refs)>? Tops;
+    }
+
+    public static IDisposable Remember()
+    {
+        var outer = (Remembered.Children, Remembered.Paths, Remembered.PathsRoot, Remembered.Refs, Remembered.ByName, Remembered.ByIndex, Remembered.Places, Remembered.Tops);
+        Remembered.Children = new(ReferenceEqualityComparer.Instance);
+        Remembered.Paths = new(ReferenceEqualityComparer.Instance);
+        Remembered.PathsRoot = null;
+        Remembered.Refs = new(ReferenceEqualityComparer.Instance);
+        Remembered.ByName = new(ReferenceEqualityComparer.Instance);
+        Remembered.ByIndex = new(ReferenceEqualityComparer.Instance);
+        Remembered.Places = new(ReferenceEqualityComparer.Instance);
+        Remembered.Tops = new(ReferenceEqualityComparer.Instance);
+        return new Forget(() => (Remembered.Children, Remembered.Paths, Remembered.PathsRoot, Remembered.Refs, Remembered.ByName, Remembered.ByIndex, Remembered.Places, Remembered.Tops) = outer);
+    }
+    sealed class Forget(Action undo) : IDisposable { public void Dispose() => undo(); }
+
+    static IEnumerable<IObjectSignature> ChildrenNow(IObjectSignature o)
+    {
         // A field mapping holds its source expression; an argument or assignment holds its mappings (see FieldMappings).
         if (FieldMappings.Is(o)) return FieldMappings.Source(o) is IObjectSignature { } source ? [source] : [];
         var mappings = FieldMappings.Of(o);
@@ -189,6 +232,17 @@ static class ElementPaths
     // Null when no form resolves to it alone.
     public static string? PathTo(IObjectSignature root, IObjectSignature o)
     {
+        if (Remembered.Paths is { } memo && (Remembered.PathsRoot is null || ReferenceEquals(Remembered.PathsRoot, root)))
+        {
+            Remembered.PathsRoot = root;
+            if (memo.TryGetValue(o, out var known)) return known;
+            return memo[o] = PathNow(root, o);
+        }
+        return PathNow(root, o);
+    }
+
+    static string? PathNow(IObjectSignature root, IObjectSignature o)
+    {
         foreach (var path in Forms(root, o))
             if (Exact(root, path, o)) return path;
         return null;
@@ -346,6 +400,12 @@ static class ElementPaths
     // elements, then at referenced ones, then breadth-first through everything. Under an element, breadth-first only.
     static IEnumerable<(List<IObjectSignature> group, bool breadth)> Groups(IObjectSignature root, IObjectSignature scope, string part, bool first)
     {
+        // Inside Remember: the same groups from an index of the scope's levels (by name, by Kind[i]) instead of a walk per part.
+        if (Remembered.Children is not null && IndexedGroups(root, scope, part, first) is { } indexed)
+        {
+            foreach (var g in indexed) yield return g;
+            yield break;
+        }
         var index = Regex.Match(part, @"^(.+)\[(\d+)\]$");
         if (index.Success)
         {
@@ -386,6 +446,107 @@ static class ElementPaths
             yield return (Refs.All(m).Where(x => x.owner != own).Select(x => x.element).OfType<IObjectSignature>().Where(Fits).Distinct().ToList(), false);
         }
         foreach (var level in Levels(scope, null)) yield return (level.Where(Fits).ToList(), true);
+    }
+
+    // Groups' answer from indexes, for the parts where Fits and At reduce to a lookup: a plain name (no ':', not "refresh ...",
+    // not "Preparation", not Module.Name) is the elements whose name is that text; Kind[i] the elements of that kind at that
+    // place among their parent's children of that kind. Null: a part the index does not answer (Groups walks as always).
+    // Empty groups are left out: every caller skips them.
+    static List<(List<IObjectSignature> group, bool breadth)>? IndexedGroups(IObjectSignature root, IObjectSignature scope, string part, bool first)
+    {
+        if (Remembered.ByName is not { } byName || Remembered.ByIndex is not { } byIndex || Remembered.Tops is not { } tops) return null;
+        if (part.Any(c => c > '\x7F')) return null; // case-insensitive kinds compare as the walk does only for ASCII
+        try
+        {
+            static List<(List<IObjectSignature>, bool)> Levelled(IEnumerable<(int level, int pos, IObjectSignature o)> hits) =>
+                hits.GroupBy(h => h.level).OrderBy(g => g.Key).Select(g => (g.OrderBy(h => h.pos).Select(h => h.o).ToList(), true)).ToList();
+            var index = Regex.Match(part, @"^(.+)\[(\d+)\]$");
+            if (index.Success)
+            {
+                if (!int.TryParse(index.Groups[2].Value, out var at)) return null;
+                return Levelled(LevelIndex(scope, byName, byIndex).byIndex.GetValueOrDefault(index.Groups[1].Value.ToLowerInvariant() + "[" + at + "]") ?? []);
+            }
+            if (part == PreparationName || part.StartsWith("refresh ", StringComparison.OrdinalIgnoreCase)) return null;
+            // Kind:Name also matches an element named "Kind:Name" itself (a node label with ':'), as Fits does.
+            var colon = part.IndexOf(':');
+            var (kind, name) = colon > 0 ? (part[..colon], part[(colon + 1)..]) : ((string?)null, part);
+            IEnumerable<T> Fitting<T>(Dictionary<string, List<T>> names, Func<T, IObjectSignature> element, Func<T, (int, int)> order)
+            {
+                var exact = names.GetValueOrDefault(part) ?? [];
+                if (kind is null) return exact;
+                var typed = (names.GetValueOrDefault(name) ?? []).Where(x => KindIs(element(x), kind));
+                return exact.Concat(typed).DistinctBy(x => element(x), ReferenceEqualityComparer.Instance).OrderBy(x => order(x).Item1).ThenBy(x => order(x).Item2).ToList();
+            }
+            var groups = new List<(List<IObjectSignature>, bool)>();
+            if (first && ReferenceEquals(scope, root) && root is IESpace m)
+            {
+                var own = ((OutSystems.Model.Applications.IModule)m).Name;
+                var dot = name.IndexOf('.');
+                if (dot > 0 && (name[..dot] == own || m.References.Any(r => r.Name == name[..dot]))) return null;
+                if (!tops.TryGetValue(m, out var top))
+                {
+                    static Dictionary<string, List<(int pos, IObjectSignature o)>> ByName(List<IObjectSignature> items)
+                    {
+                        var d = new Dictionary<string, List<(int, IObjectSignature)>>(StringComparer.Ordinal);
+                        for (var i = 0; i < items.Count; i++) if (Model.NameOf(items[i]) is { } n) { if (!d.TryGetValue(n, out var l)) d[n] = l = []; l.Add((i, items[i])); }
+                        return d;
+                    }
+                    tops[m] = top = (ByName(TopLevel(m, own).ToList()), ByName(Refs.All(m).Where(x => x.owner != own).Select(x => x.element).OfType<IObjectSignature>().Distinct().ToList()));
+                }
+                if (Fitting(top.own, x => x.o, x => (0, x.pos)).Select(x => x.o).ToList() is { Count: > 0 } mine) groups.Add((mine, false));
+                if (Fitting(top.refs, x => x.o, x => (0, x.pos)).Select(x => x.o).ToList() is { Count: > 0 } theirs) groups.Add((theirs, false));
+            }
+            groups.AddRange(Levelled(Fitting(LevelIndex(scope, byName, byIndex).byName, x => x.o, x => (x.level, x.pos))));
+            return groups;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
+    }
+
+    static (Dictionary<string, List<(int level, int pos, IObjectSignature o)>> byName, Dictionary<string, List<(int level, int pos, IObjectSignature o)>> byIndex) LevelIndex(IObjectSignature scope,
+        Dictionary<IObjectSignature, Dictionary<string, List<(int level, int pos, IObjectSignature o)>>> byNameMemo, Dictionary<IObjectSignature, Dictionary<string, List<(int level, int pos, IObjectSignature o)>>> byIndexMemo)
+    {
+        if (byNameMemo.TryGetValue(scope, out var names) && byIndexMemo.TryGetValue(scope, out var places)) return (names, places);
+        names = new(StringComparer.Ordinal);
+        places = new(StringComparer.Ordinal);
+        var level = 0;
+        foreach (var items in Levels(scope, null))
+        {
+            for (var pos = 0; pos < items.Count; pos++)
+            {
+                var o = items[pos];
+                if (Model.NameOf(o) is { } n) { if (!names.TryGetValue(n, out var l)) names[n] = l = []; l.Add((level, pos, o)); }
+                if (o.Parent is { } parent && PlaceOf(parent, o) is { } at)
+                {
+                    var key = Kind(o).ToLowerInvariant() + "[" + at + "]";
+                    if (!places.TryGetValue(key, out var l)) places[key] = l = [];
+                    l.Add((level, pos, o));
+                }
+            }
+            level++;
+        }
+        byNameMemo[scope] = names;
+        byIndexMemo[scope] = places;
+        return (names, places);
+    }
+
+    // Where o is among its parent's children of its kind (what Kind[i] counts), or null when the parent does not list it.
+    static int? PlaceOf(IObjectSignature parent, IObjectSignature o)
+    {
+        var memo = Remembered.Places!;
+        if (!memo.TryGetValue(parent, out var places))
+        {
+            places = new(ReferenceEqualityComparer.Instance);
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var c in Children(parent))
+            {
+                var k = Kind(c);
+                var i = counts.GetValueOrDefault(k);
+                places.TryAdd(c, i);   // IndexOf: the first place of an element listed twice
+                counts[k] = i + 1;
+            }
+            memo[parent] = places;
+        }
+        return places.TryGetValue(o, out var at) ? at : null;
     }
 
     // This module's own top-level elements: what the module holds directly (not its references), plus the screens,
