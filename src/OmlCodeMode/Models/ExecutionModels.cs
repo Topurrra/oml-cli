@@ -90,7 +90,8 @@ public sealed record ExecuteOptions(
     string? ReuseExecutionId = null,
     bool EnableSecretFirewall = false,
     int CallTimeoutMs = 0,
-    IReadOnlyDictionary<string, int>? ToolTimeoutsMs = null);
+    IReadOnlyDictionary<string, int>? ToolTimeoutsMs = null,
+    string? ArgsJson = null);
 
 public sealed record ApproveOptions(
     bool HasTerminal = false,
@@ -98,7 +99,18 @@ public sealed record ApproveOptions(
     bool AllRemaining = false,
     bool AllowStandingApprovals = true,
     string By = "operator",
-    TimeSpan? StandingTtl = null);
+    TimeSpan? StandingTtl = null,
+    StandingMode? MaxStanding = null,
+    TimeSpan? MaxPausedAge = null,
+    bool AllowStale = false);
+
+/// <summary>How much of a standing approval a host allows: none, the pending tools only, or every later call.</summary>
+public enum StandingMode
+{
+    Off,
+    SameTool,
+    All,
+}
 
 public sealed record CheckResult(
     string[] Tools,

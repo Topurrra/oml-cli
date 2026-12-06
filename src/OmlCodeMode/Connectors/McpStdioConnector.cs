@@ -12,7 +12,7 @@ namespace OmlCodeMode.Connectors;
 /// Persistent JSON-RPC 2.0 MCP stdio client connector supporting concurrent in-flight multiplexing,
 /// continuous stderr draining (preventing pipe buffer stalls), env passthrough, and tools/list paging.
 /// </summary>
-public sealed class McpStdioConnector : IConnector, IDisposable
+public sealed class McpStdioConnector : IStartableConnector, IDisposable
 {
     private const int MaxListPages = 50;
     private const int MaxStderrTailLines = 64;
@@ -35,6 +35,9 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     private readonly string _executable;
     private readonly TimeSpan _shutdownGrace;
     private readonly bool _throwOnIsError;
+    private readonly McpStdioOptions _options;
+    private readonly SecretMasker _masker;
+    private readonly SemaphoreSlim? _gate;
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _pending = new();
@@ -63,13 +66,39 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         string executable,
         ProcessStartInfo psi,
         bool throwOnIsError,
-        TimeSpan shutdownGrace)
+        TimeSpan shutdownGrace,
+        McpStdioOptions options,
+        SecretMasker masker)
     {
+        _options = options;
+        _masker = masker;
+        if (options.MaxConcurrency is > 0 and var max) _gate = new SemaphoreSlim(max, max);
         Namespace = ns;
         _executable = executable;
         _psi = psi;
         _throwOnIsError = throwOnIsError;
         _shutdownGrace = shutdownGrace;
+    }
+
+    private static StringComparer EnvNameComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Glob match of an environment variable name: <c>*</c> any run, <c>?</c> one character.</summary>
+    public static bool GlobMatch(string name, string pattern)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        int n = 0, p = 0, star = -1, mark = 0;
+        while (n < name.Length)
+        {
+            if (p < pattern.Length && pattern[p] == '*') { star = p++; mark = n; }
+            else if (p < pattern.Length &&
+                     (pattern[p] == '?' || string.Compare(pattern, p, name, n, 1, cmp) == 0)) { p++; n++; }
+            else if (star >= 0) { p = star + 1; n = ++mark; }
+            else return false;
+        }
+
+        while (p < pattern.Length && pattern[p] == '*') p++;
+        return p == pattern.Length;
     }
 
     public static readonly string[] DefaultSafeInheritEnv =
@@ -91,9 +120,10 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         bool throwOnIsError = false,
         CancellationToken ct = default,
         IEnumerable<string>? inheritEnv = null,
-        TimeSpan? shutdownGrace = null)
+        TimeSpan? shutdownGrace = null,
+        McpStdioOptions? options = null)
     {
-        var conn = Create(ns, executable, arguments, workingDir, env, envLookup, throwOnIsError, inheritEnv, shutdownGrace);
+        var conn = Create(ns, executable, arguments, workingDir, env, envLookup, throwOnIsError, inheritEnv, shutdownGrace, options);
         try
         {
             await conn.EnsureStartedAsync(ct);
@@ -120,7 +150,8 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         Func<string, string?>? envLookup = null,
         bool throwOnIsError = false,
         IEnumerable<string>? inheritEnv = null,
-        TimeSpan? shutdownGrace = null)
+        TimeSpan? shutdownGrace = null,
+        McpStdioOptions? options = null)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -144,15 +175,34 @@ public sealed class McpStdioConnector : IConnector, IDisposable
             psi.WorkingDirectory = workingDir;
         }
 
-        if (inheritEnv is not null)
+        var maskSecrets = options is { MaskSecrets: true };
+        var secrets = new List<string>();
+        var patterns = options?.InheritEnvPatterns;
+        if (inheritEnv is not null || patterns is not null)
         {
-            var allowNames = new HashSet<string>(inheritEnv, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var allowNames = new HashSet<string>(inheritEnv ?? [], EnvNameComparer);
+            var include = new List<string>();
+            var exclude = new List<string>();
+            if (patterns is not null)
+            {
+                foreach (var p in patterns)
+                {
+                    if (string.IsNullOrEmpty(p)) continue;
+                    if (p[0] == '!') { if (p.Length > 1) exclude.Add(p[1..]); }
+                    else include.Add(p);
+                }
+            }
+
             var preserved = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var entry in psi.Environment)
             {
-                if (entry.Value is string val && allowNames.Contains(entry.Key))
+                if (entry.Value is not string val) continue;
+                var wanted = allowNames.Contains(entry.Key) || include.Exists(p => GlobMatch(entry.Key, p));
+                if (wanted && !exclude.Exists(p => GlobMatch(entry.Key, p)))
                 {
                     preserved[entry.Key] = val;
+                    if (maskSecrets && include.Exists(p => GlobMatch(entry.Key, p)) && LooksSecret(entry.Key))
+                        secrets.Add(val);
                 }
             }
 
@@ -167,11 +217,50 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         {
             foreach (var (k, v) in env)
             {
-                psi.Environment[k] = CredentialResolver.Resolve(v, envLookup, out _);
+                var resolved = CredentialResolver.Resolve(v, envLookup, out _);
+                psi.Environment[k] = resolved;
+                if (maskSecrets && IsSecretEnvEntry(k, v, options!.SecretEnvNames))
+                {
+                    secrets.Add(resolved);
+                    // A value such as "Bearer abc..." leaks as its long word too.
+                    secrets.AddRange(resolved.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 12));
+                }
             }
         }
 
-        return new McpStdioConnector(ns, executable, psi, throwOnIsError, shutdownGrace ?? DefaultShutdownGrace);
+        var masker = maskSecrets ? new SecretMasker(secrets, options!.MaskReplacement, options.MinSecretLength) : SecretMasker.None;
+        return new McpStdioConnector(ns, executable, psi, throwOnIsError, shutdownGrace ?? DefaultShutdownGrace,
+            options ?? new McpStdioOptions(), masker);
+    }
+
+    private static readonly string[] SecretNameParts =
+        ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "BEARER", "APIKEY", "PRIVATEKEY", "ACCESSKEY"];
+
+    /// <summary>True when a variable name looks like it holds a credential (case, '_' and '-' ignored).</summary>
+    internal static bool LooksSecret(string name)
+    {
+        var flat = name.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+        foreach (var part in SecretNameParts)
+        {
+            if (flat.Contains(part, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSecretEnvEntry(string key, string template, IReadOnlyCollection<string>? listed)
+    {
+        if (listed is not null && listed.Contains(key, EnvNameComparer)) return true;
+        var any = false;
+        for (var i = template.IndexOf("${", StringComparison.Ordinal); i >= 0; i = template.IndexOf("${", i + 2, StringComparison.Ordinal))
+        {
+            var end = template.IndexOf('}', i + 2);
+            if (end < 0) break;
+            any = true;
+            if (LooksSecret(template.AsSpan(i + 2, end - i - 2).ToString())) return true;
+        }
+
+        return any && LooksSecret(key);
     }
 
     /// <summary>Starts the server and loads tools if that has not happened yet (idempotent, thread-safe).</summary>
@@ -206,7 +295,26 @@ public sealed class McpStdioConnector : IConnector, IDisposable
 
             try
             {
-                await InitializeAndFetchToolsAsync(ct);
+                if (_options.StartupTimeoutMs is > 0 and var startupMs)
+                {
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    limit.CancelAfter(startupMs);
+                    try
+                    {
+                        await InitializeAndFetchToolsAsync(limit.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        var tail = GetRecentStderr();
+                        throw new ToolFailureException("ConnectorUnavailable",
+                            $"MCP server '{Namespace}' did not answer initialize and tools/list within {startupMs} ms" +
+                            (tail.Length == 0 ? "." : "; its stderr: " + string.Join(" | ", tail)));
+                    }
+                }
+                else
+                {
+                    await InitializeAndFetchToolsAsync(ct);
+                }
             }
             catch
             {
@@ -226,7 +334,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
     {
         lock (_stderrLock)
         {
-            return _stderrTail.ToArray();
+            return _masker.Any ? _stderrTail.Select(_masker.Apply).ToArray() : _stderrTail.ToArray();
         }
     }
 
@@ -248,6 +356,22 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         await EnsureStartedAsync(ct);
 
+        var gate = _gate;
+        if (gate is null) return await CallCoreAsync(toolName, argsJson, ct);
+
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await CallCoreAsync(toolName, argsJson, ct);
+        }
+        finally
+        {
+            try { gate.Release(); } catch (ObjectDisposedException) { /* connector disposed while a call was queued */ }
+        }
+    }
+
+    private async Task<string> CallCoreAsync(string toolName, string argsJson, CancellationToken ct)
+    {
         var id = Interlocked.Increment(ref _nextId);
         var payload = BuildCallPayload(id, toolName, argsJson);
         var sent = new System.Runtime.CompilerServices.StrongBox<bool>(false);
@@ -268,17 +392,34 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         if (root.TryGetProperty("error", out var err))
         {
             var msg = err.TryGetProperty("message", out var m) ? m.GetString() ?? "MCP error" : "MCP error";
-            throw new ToolFailureException("ToolError", msg);
+            throw new ToolFailureException("ToolError", _masker.Apply(msg));
         }
 
         if (root.TryGetProperty("result", out var res))
         {
-            if (_throwOnIsError && res.TryGetProperty("isError", out var isErr) && isErr.ValueKind == JsonValueKind.True)
+            var failed = res.TryGetProperty("isError", out var isErr) && isErr.ValueKind == JsonValueKind.True;
+            if (failed && _options.StructuredReplies && McpReply.IsEnvelopeError(res, out var envelope))
             {
-                throw new ToolFailureException("ToolError", ExtractMcpText(res));
+                // A tool's own {exit, output} report is data even when marked isError.
+                return McpReply.TextAsJson(envelope, _masker);
             }
 
-            return res.GetRawText();
+            if (failed && _throwOnIsError)
+            {
+                throw new ToolFailureException("ToolError", _masker.Apply(ExtractMcpText(res)));
+            }
+
+            if (_options.StructuredReplies && !failed)
+            {
+                return McpReply.Structured(res, _masker, _options.ParseJsonText);
+            }
+
+            if (_options.UnwrapSingleText && McpReply.TrySingleText(res, out var single))
+            {
+                return McpReply.TextAsJson(single, _masker);
+            }
+
+            return _masker.Any ? _masker.MaskJson(res) : res.GetRawText();
         }
 
         return "{}";
@@ -650,6 +791,7 @@ public sealed class McpStdioConnector : IConnector, IDisposable
         _disposeCts.Cancel();
         _writeLock.Dispose();
         _startLock.Dispose();
+        _gate?.Dispose();
         _disposeCts.Dispose();
     }
 

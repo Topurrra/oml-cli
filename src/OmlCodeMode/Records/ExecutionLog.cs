@@ -93,17 +93,20 @@ public sealed class ExecutionLog : IDisposable
         string executionId,
         string code,
         string? agentName,
-        LogDurability durability = LogDurability.Buffered)
+        LogDurability durability = LogDurability.Buffered,
+        string? argsJson = null)
     {
         var dir = ExecutionsDir(dataDir);
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, executionId + ".jsonl");
         var log = new ExecutionLog(executionId, path, GenesisHash, 0, durability);
+        // The program's typed arguments ride in the start entry's ArgsJson (null when there are none), so they are hash-chained.
         log.Append(new LogEntry
         {
             Kind = "start",
             Code = code,
             Actor = agentName,
+            ArgsJson = argsJson,
         });
         return log;
     }

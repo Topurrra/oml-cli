@@ -15,6 +15,12 @@ public interface IHostGateway
     IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20);
     ToolDescriptor? DescribeTool(string target);
     void Log(string message);
+
+    /// <summary>Host-injected helper modules the guest loads as <c>helpers.&lt;name&gt;</c> (read-only data; none by default).</summary>
+    IReadOnlyList<GuestHelper> Helpers => [];
+
+    /// <summary>The typed program arguments of this run as one JSON object (the program sees them as <c>args</c>); <c>{}</c> when there are none.</summary>
+    string ArgsJson => "{}";
 }
 
 public sealed record SandboxRunResult(

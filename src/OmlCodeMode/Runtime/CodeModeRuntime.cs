@@ -17,7 +17,7 @@ namespace OmlCodeMode.Runtime;
 /// <summary>
 /// Core host runtime coordinating PolicyEngine, hash-chained ExecutionLog, connectors, and pluggable sandboxes.
 /// </summary>
-public sealed class CodeModeRuntime
+public sealed class CodeModeRuntime : IDisposable
 {
     private readonly string _dataDir;
     private readonly PolicyEngine _policy;
@@ -26,6 +26,60 @@ public sealed class CodeModeRuntime
     private readonly string[] _knownSecrets;
     private readonly SkillStore _skills;
     private readonly Dictionary<string, IConnector> _connectors = new(StringComparer.Ordinal);
+    private readonly GuestHelper[] _helpers;
+
+    private static GuestHelper[] ValidateHelpers(IEnumerable<GuestHelper>? helpers)
+    {
+        var list = helpers?.ToArray() ?? [];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var h in list)
+        {
+            if (!GuestHelper.IsValidName(h.Name))
+                throw CodemodeException.ConfigError($"Helper name '{h.Name}' is not a valid identifier.", "Use letters, digits and underscores, not starting with a digit (the program reads it as helpers.<name>).");
+            if (!seen.Add(h.Name))
+                throw CodemodeException.ConfigError($"Helper '{h.Name}' is listed twice.");
+        }
+
+        return list;
+    }
+
+    /// <summary>The helper modules the guest loads as <c>helpers.&lt;name&gt;</c> (none unless the host configured some).</summary>
+    public IReadOnlyList<GuestHelper> Helpers => _helpers;
+
+    /// <summary>The log entry that records which helpers (name and source hash) a run used; null when there are none.</summary>
+    private LogEntry? HelpersEntry()
+    {
+        if (_helpers.Length == 0)
+            return null;
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartArray();
+            foreach (var h in _helpers)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", h.Name);
+                w.WriteString("sha256", h.Sha256);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        }
+
+        return new LogEntry { Kind = "helpers", Text = Encoding.UTF8.GetString(ms.ToArray()) };
+    }
+
+    /// <summary>Fails with ReplayDivergence when the helpers the run recorded differ from the ones this runtime has now.</summary>
+    private void CheckHelpers(List<LogEntry> entries)
+    {
+        var recorded = entries.FirstOrDefault(static e => e.Kind == "helpers");
+        var now = HelpersEntry();
+        if (recorded is null || now is null || string.Equals(recorded.Text, now.Text, StringComparison.Ordinal))
+            return;
+        throw CodemodeException.ReplayDivergence(
+            $"The helper modules changed since the run (recorded {recorded.Text}, now {now.Text}).",
+            "Restore the original helper files, or re-run the program to record a new execution.");
+    }
 
     public CodeModeRuntime(
         string dataDir,
@@ -35,9 +89,11 @@ public sealed class CodeModeRuntime
         IEnumerable<IConnector>? connectors = null,
         IGatewayRedactor? redactor = null,
         IEnumerable<string>? knownSecrets = null,
-        SkillStore? skills = null)
+        SkillStore? skills = null,
+        IEnumerable<GuestHelper>? helpers = null)
     {
         _ = envLookup;
+        _helpers = ValidateHelpers(helpers);
         _dataDir = Path.GetFullPath(dataDir);
         _skills = skills ?? new SkillStore(SkillStore.DefaultDir(_dataDir));
         _policy = policy ?? PolicyEngine.CreateDemoDefault();
@@ -53,6 +109,16 @@ public sealed class CodeModeRuntime
     }
 
     public static CodeModeRuntime CreateDemo(string dataDir) => new(dataDir);
+
+    /// <summary>Stops the server processes of the connectors this runtime holds (stdio MCP servers); nothing else needs it.</summary>
+    public void Dispose()
+    {
+        foreach (var c in _connectors.Values)
+        {
+            try { (c as IDisposable)?.Dispose(); }
+            catch (Exception) { /* closing a server must not fail the host */ }
+        }
+    }
 
     public async Task<ExecutionOutcome> ExecuteAsync(
         string code,
@@ -74,8 +140,13 @@ public sealed class CodeModeRuntime
             reuseBySeq = BuildReplayMap(sourceEntries);
         }
 
+        var argsJson = CanonicalArgs(options.ArgsJson, options.MaxValueBytes);
         var id = ExecutionLog.GenerateId();
-        using var log = ExecutionLog.Create(_dataDir, id, code, options.AgentName);
+        using var log = ExecutionLog.Create(_dataDir, id, code, options.AgentName, argsJson: argsJson);
+        if (HelpersEntry() is { } helpersEntry)
+        {
+            log.Append(helpersEntry);
+        }
 
         return await RunPassAsync(
             log,
@@ -87,7 +158,8 @@ public sealed class CodeModeRuntime
             standingApprovals: [],
             liveAllowed: true,
             passNumber: 1,
-            ct);
+            ct,
+            argsJson);
     }
 
     public ExecutionOutcome Get(string idOrPrefix)
@@ -105,6 +177,13 @@ public sealed class CodeModeRuntime
 
         return ReconstructOutcome(Path.GetFileNameWithoutExtension(path), entries);
     }
+
+    private static string FormatAge(TimeSpan t) =>
+        t.TotalSeconds < 1 ? $"{t.TotalMilliseconds:0} ms"
+        : t.TotalMinutes < 1 ? $"{t.TotalSeconds:0.#} s"
+        : t.TotalHours < 1 ? $"{t.TotalMinutes:0.#} min"
+        : t.TotalDays < 1 ? $"{t.TotalHours:0.#} h"
+        : $"{t.TotalDays:0.#} d";
 
     public async Task<ExecutionOutcome> ApproveAsync(
         string idOrPrefix,
@@ -130,13 +209,47 @@ public sealed class CodeModeRuntime
             throw CodemodeException.StateError($"Execution '{state.ExecutionId}' is '{state.Status}', not paused.");
         }
 
-        if ((options.SameTool || options.AllRemaining) && !options.AllowStandingApprovals)
+        if (options.MaxStanding is { } maxStanding)
+        {
+            if (options.AllRemaining && maxStanding != StandingMode.All)
+            {
+                throw CodemodeException.StateError(
+                    $"Approving every later call in advance is not allowed (standing mode is '{maxStanding}'); "
+                    + (maxStanding == StandingMode.SameTool
+                        ? "only later calls to the same tools can be approved in advance (same-tool)."
+                        : "approve only the pending calls; each later call pauses for its own approval."));
+            }
+
+            if ((options.SameTool || options.AllRemaining) && maxStanding == StandingMode.Off)
+            {
+                throw CodemodeException.StateError(
+                    "Approving later calls in advance is not allowed (standing mode is 'Off'); approve only the pending calls.");
+            }
+        }
+        else if ((options.SameTool || options.AllRemaining) && !options.AllowStandingApprovals)
         {
             throw CodemodeException.StateError("Standing approvals are disabled by configuration.");
         }
 
+        if (options.MaxPausedAge is { } maxAge && !options.AllowStale)
+        {
+            var since = entries.LastOrDefault(static e => e.Kind == "pause") ?? entries.FirstOrDefault(static e => e.Kind == "start");
+            if (since is not null
+                && DateTimeOffset.TryParse(since.TimestampUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at))
+            {
+                var age = DateTimeOffset.UtcNow - at;
+                if (age > maxAge)
+                {
+                    throw CodemodeException.StateError(
+                        $"Execution '{state.ExecutionId}' has been paused for {FormatAge(age)}; approvals expire after {FormatAge(maxAge)}; "
+                        + "run the program again so the request is current, or set AllowStale (--stale) to approve it anyway.");
+                }
+            }
+        }
+
         var startEntry = entries.FirstOrDefault(static e => e.Kind == "start")
                          ?? throw CodemodeException.StateError("Missing start entry in log.");
+        CheckHelpers(entries);
 
         using var log = ExecutionLog.OpenExisting(path);
         var approvedSeqs = entries.Where(static e => e.Kind == "approve" && e.Seq.HasValue).Select(static e => e.Seq!.Value).ToHashSet();
@@ -194,7 +307,39 @@ public sealed class CodeModeRuntime
             standings,
             liveAllowed: true,
             passNumber: passNumber,
-            ct);
+            ct,
+            startEntry.ArgsJson);
+    }
+
+    /// <summary>
+    /// The program arguments as compact JSON, or null when there are none (null, empty, or <c>{}</c>, so a run without
+    /// arguments writes the same log as before). Must be one JSON object no larger than <paramref name="maxBytes"/>.
+    /// </summary>
+    internal static string? CanonicalArgs(string? argsJson, int maxBytes)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(argsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw CodemodeException.UsageError("The program arguments must be one JSON object.", "For example {\"app\": \"web\"}.");
+            if (!doc.RootElement.EnumerateObject().Any())
+                return null;
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                doc.RootElement.WriteTo(w);
+            }
+
+            if (ms.Length > maxBytes)
+                throw CodemodeException.UsageError($"The program arguments are {ms.Length} bytes; the limit is {maxBytes}.", "Pass less data, or a file path the program reads.");
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        }
+        catch (JsonException ex)
+        {
+            throw CodemodeException.UsageError($"The program arguments are not valid JSON: {ex.Message}", "Pass one JSON object, for example {\"app\": \"web\"}.");
+        }
     }
 
     public ExecutionOutcome Reject(string idOrPrefix, string reason = "", string by = "operator")
@@ -271,6 +416,20 @@ public sealed class CodeModeRuntime
         }
 
         var start = entries.First(static e => e.Kind == "start");
+        try
+        {
+            CheckHelpers(entries);
+        }
+        catch (CodemodeException ex)
+        {
+            return recorded with
+            {
+                Verification = VerificationStatus.ReplayFailed,
+                Error = new ExecutionError(ex.Type, ex.Message, ex.Hint),
+                ExitCode = ExitCodes.VerifyMismatch,
+            };
+        }
+
         var replayBySeq = BuildReplayMap(entries);
         var opts = options ?? new ExecuteOptions();
 
@@ -284,7 +443,8 @@ public sealed class CodeModeRuntime
             standingApprovals: [],
             liveAllowed: false,
             executionId: id,
-            passNumber: 1);
+            passNumber: 1,
+            argsJson: start.ArgsJson);
 
         try
         {
@@ -319,6 +479,30 @@ public sealed class CodeModeRuntime
                 ExitCode = ExitCodes.VerifyMismatch,
             };
         }
+    }
+
+    /// <summary>
+    /// Starts the connectors that load their tool list on first use (<see cref="IStartableConnector"/>: stdio MCP servers), all at
+    /// once, so a following <see cref="SearchTools"/>, <see cref="DescribeTool"/> or <see cref="GenerateStubs"/> lists their tools.
+    /// A server that fails to start is skipped and reported as "namespace: reason" in the result (empty when all started).
+    /// Hosts call it before discovery; running a program never needs it.
+    /// </summary>
+    public async Task<string[]> StartConnectorsAsync(string? ns = null, CancellationToken ct = default)
+    {
+        var targets = _connectors.Values.OfType<IStartableConnector>()
+            .Where(c => !c.IsStarted && (string.IsNullOrWhiteSpace(ns) || c.Namespace == ns)).ToArray();
+        if (targets.Length == 0) return [];
+
+        var failures = new List<string>();
+        await Task.WhenAll(targets.Select(async c =>
+        {
+            try { await c.EnsureStartedAsync(ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lock (failures) failures.Add($"{c.Namespace}: {ex.Message}");
+            }
+        }));
+        return [.. failures.Order(StringComparer.Ordinal)];
     }
 
     public IReadOnlyList<ToolDescriptor> SearchTools(string? query = null, string? ns = null, int limit = 20)
@@ -552,7 +736,8 @@ public sealed class CodeModeRuntime
         List<StandingApproval> standingApprovals,
         bool liveAllowed,
         int passNumber,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? argsJson = null)
     {
         var sw = Stopwatch.StartNew();
         var gateway = new HostGatewaySession(
@@ -565,7 +750,8 @@ public sealed class CodeModeRuntime
             standingApprovals,
             liveAllowed,
             log.ExecutionId,
-            passNumber);
+            passNumber,
+            argsJson);
 
         using var timeoutCts = options.TimeoutMs > 0
             ? CancellationTokenSource.CreateLinkedTokenSource(ct)
@@ -797,8 +983,9 @@ public sealed class CodeModeRuntime
         var finish = entries.LastOrDefault(static e => e.Kind == "finish");
         var reject = entries.LastOrDefault(static e => e.Kind == "reject");
         var error = entries.LastOrDefault(static e => e.Kind == "error");
-        var calls = entries.Count(static e => e.Kind == "call");
-        var bytes = entries.Where(static e => e.Kind == "call" && e.ResultJson is not null).Sum(static e => (long)e.ResultJson!.Length);
+        // Step records are not tool calls: left out so a stored run reports the same counts as the live one.
+        var calls = entries.Count(static e => e.Kind == "call" && e.Tool != StepTools.PutPath);
+        var bytes = entries.Where(static e => e.Kind == "call" && e.Tool != StepTools.PutPath && e.ResultJson is not null).Sum(static e => (long)e.ResultJson!.Length);
         var standings = ParseStandingApprovals(entries);
         var logsJoined = string.Concat(entries.Where(static e => e.Kind == "log" && e.Text is not null).Select(static e => e.Text));
         var logsOut = string.IsNullOrEmpty(logsJoined) ? null : logsJoined;
@@ -951,6 +1138,8 @@ public sealed class CodeModeRuntime
         private bool _reuseDiverged;
         public string ExecutionId { get; }
         public int PassNumber { get; }
+        public IReadOnlyList<GuestHelper> Helpers => _rt._helpers;
+        public string ArgsJson { get; }
         public int ToolCalls { get; private set; }
         public int Replayed { get; private set; }
         public int Reused { get; private set; }
@@ -966,9 +1155,11 @@ public sealed class CodeModeRuntime
             List<StandingApproval> standingApprovals,
             bool liveAllowed,
             string? executionId = null,
-            int passNumber = 1)
+            int passNumber = 1,
+            string? argsJson = null)
         {
             _rt = rt;
+            ArgsJson = argsJson ?? "{}";
             _log = log;
             _opts = opts;
             _replayBySeq = replayBySeq;
@@ -1012,10 +1203,184 @@ public sealed class CodeModeRuntime
             }
         }
 
+        private readonly HashSet<string> _stepNames = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _stepFrom = new(StringComparer.Ordinal);
+        private Dictionary<string, RecordedStep>? _recordedSteps;
+
+        private sealed record RecordedStep(int From, int PutSeq, string ValueJson, string StateJson);
+
+        private Dictionary<string, RecordedStep> RecordedSteps()
+        {
+            if (_recordedSteps is not null)
+                return _recordedSteps;
+            var map = new Dictionary<string, RecordedStep>(StringComparer.Ordinal);
+            if (_replayBySeq is not null)
+            {
+                foreach (var e in _replayBySeq.Values)
+                {
+                    if (e.Kind != "call" || e.Tool != StepTools.PutPath || e.Seq is not { } putSeq || e.ArgsJson is null)
+                        continue;
+                    using var doc = JsonDocument.Parse(e.ArgsJson);
+                    var root = doc.RootElement;
+                    if (!root.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || !root.TryGetProperty("from", out var f) || !f.TryGetInt32(out var from))
+                        continue;
+                    var state = root.TryGetProperty("state", out var s) ? s.GetRawText() : "{}";
+                    map.TryAdd(n.GetString()!, new RecordedStep(from, putSeq, e.ResultJson ?? "null", state));
+                }
+            }
+
+            return _recordedSteps = map;
+        }
+
+        private static (string Name, JsonDocument Doc) ReadStepArgs(string canonArgs)
+        {
+            var doc = JsonDocument.Parse(canonArgs);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
+            {
+                return (n.GetString()!, doc);
+            }
+
+            doc.Dispose();
+            throw new ToolFailureException("BadStepName", "A step needs a non-empty string name.");
+        }
+
+        /// <summary>step(name, fn), first half: no Seq, no log entry. See <see cref="StepTools"/>.</summary>
+        private string HandleStepGet(string canonArgs)
+        {
+            var (name, doc) = ReadStepArgs(canonArgs);
+            doc.Dispose();
+            if (!_stepNames.Add(name))
+            {
+                throw new ToolFailureException("DuplicateStep", $"Step '{name}' ran twice in one program; step names must be unique.");
+            }
+
+            if (RecordedSteps().TryGetValue(name, out var rec))
+            {
+                if (rec.From != _nextSeq)
+                {
+                    throw CodemodeException.ReplayDivergence(
+                        $"Program diverged at step '{name}': the run recorded it starting at seq {rec.From}, but the program is at seq {_nextSeq}.");
+                }
+
+                _nextSeq = rec.PutSeq + 1;
+                return $"{{\"done\":true,\"value\":{rec.ValueJson},\"state\":{rec.StateJson}}}";
+            }
+
+            _stepFrom[name] = _nextSeq;
+            return "{\"done\":false}";
+        }
+
+        /// <summary>step(name, fn), second half: records the finished step's value and the state under the next Seq.</summary>
+        private string HandleStepPut(string canonArgs)
+        {
+            var (name, doc) = ReadStepArgs(canonArgs);
+            string valueRaw;
+            string stateRaw;
+            using (doc)
+            {
+                valueRaw = doc.RootElement.TryGetProperty("value", out var v) ? v.GetRawText() : "null";
+                stateRaw = doc.RootElement.TryGetProperty("state", out var s) && s.ValueKind == JsonValueKind.Object ? s.GetRawText() : "{}";
+            }
+
+            if (!_stepFrom.TryGetValue(name, out var from))
+            {
+                throw new ToolFailureException("StepNotStarted", $"Step '{name}' was not started with $step.get.");
+            }
+
+            var seq = _nextSeq++;
+            if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
+            {
+                if (recorded.Tool == StepTools.PutPath && recorded.Kind == "call_failed")
+                {
+                    var kind = recorded.ErrorType ?? "ToolError";
+                    throw new ToolFailureException(kind, ToolFailureException.StripKindPrefix(kind, recorded.ErrorMessage ?? "Failed during original run."));
+                }
+
+                throw CodemodeException.ReplayDivergence($"Program diverged at seq {seq}: recorded {recorded.Tool}, got step '{name}'.");
+            }
+
+            if (!_liveAllowed)
+            {
+                throw CodemodeException.ReplayDivergence($"Verification expected step '{name}' (seq {seq}) to be in the log, but it was not recorded.");
+            }
+
+            // valueRaw and stateRaw are raw JSON slices of the canonical arguments the guest sent: no further normalizing
+            // (NormalizeJson would unquote a string value).
+            var value = _rt.ScrubOutput(valueRaw, this, "step " + name, _opts.EnableSecretFirewall);
+            var state = _rt.ScrubOutput(stateRaw, this, "state", _opts.EnableSecretFirewall);
+            string? failure = null;
+            string? failureKind = null;
+            if (value.Length > _opts.MaxValueBytes)
+            {
+                failureKind = "ValueTooLarge";
+                failure = $"Step '{name}' result is {value.Length} bytes; the limit is {_opts.MaxValueBytes}.";
+            }
+            else if (state.Length > _opts.MaxValueBytes)
+            {
+                failureKind = "StateTooLarge";
+                failure = $"state is {state.Length} bytes; the limit is {_opts.MaxValueBytes}. Keep state small; step results can hold the data.";
+            }
+
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteNumber("from", from);
+                w.WriteString("name", name);
+                if (failure is null && state != "{}")
+                {
+                    w.WritePropertyName("state");
+                    w.WriteRawValue(state);
+                }
+
+                w.WriteEndObject();
+            }
+
+            var logged = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+            if (failure is not null)
+            {
+                _log?.Append(new LogEntry
+                {
+                    Kind = "call_failed",
+                    Seq = seq,
+                    Tool = StepTools.PutPath,
+                    ArgsJson = logged,
+                    ErrorType = failureKind,
+                    ErrorMessage = failure,
+                    Rule = "steps",
+                });
+                throw new ToolFailureException(failureKind!, failure);
+            }
+
+            _log?.Append(new LogEntry
+            {
+                Kind = "call",
+                Seq = seq,
+                Tool = StepTools.PutPath,
+                ArgsJson = logged,
+                ResultJson = value,
+                Rule = "steps",
+            });
+            return "null";
+        }
+
         public async Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default)
         {
-            var seq = _nextSeq++;
             var canonArgs = NormalizeJson(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+
+            // step(name, fn) is two host interactions: a lookup that takes no Seq, and a put that takes one (see StepTools).
+            if (toolPath == StepTools.GetPath)
+            {
+                return HandleStepGet(canonArgs);
+            }
+
+            if (toolPath == StepTools.PutPath)
+            {
+                return HandleStepPut(canonArgs);
+            }
+
+            var seq = _nextSeq++;
 
             // Skill list/load are read-only host interactions with their own Seq and log entry (not policy-gated tools).
             if (toolPath is SkillTools.ListPath or SkillTools.LoadPath)

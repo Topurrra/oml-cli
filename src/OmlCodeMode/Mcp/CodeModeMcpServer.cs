@@ -107,6 +107,10 @@ public static class CodeModeMcpServer
             w.WriteString("type", "integer");
             w.WriteString("description", "Optional tool-call cap.");
             w.WriteEndObject();
+            w.WriteStartObject("args");
+            w.WriteString("type", "object");
+            w.WriteString("description", "Optional typed program arguments: the program sees them as the dict `args` (empty when omitted). Recorded in the run's log; approve and verify reuse them.");
+            w.WriteEndObject();
             w.WriteEndObject();
             w.WriteStartArray("required");
             w.WriteStringValue("code");
@@ -239,7 +243,27 @@ public static class CodeModeMcpServer
             ? mcProp.GetInt32()
             : 100;
 
-        var outcome = await runtime.ExecuteAsync(code, new ExecuteOptions(AgentName: "mcp", MaxCalls: maxCalls), ct);
+        string? programArgs = null;
+        if (args.TryGetProperty("args", out var argsProp) && argsProp.ValueKind != JsonValueKind.Null && argsProp.ValueKind != JsonValueKind.Undefined)
+        {
+            if (argsProp.ValueKind != JsonValueKind.Object)
+            {
+                return BuildTextResult(idElem, "execute arguments.args must be a JSON object.", true);
+            }
+
+            programArgs = argsProp.GetRawText();
+        }
+
+        ExecutionOutcome outcome;
+        try
+        {
+            outcome = await runtime.ExecuteAsync(code, new ExecuteOptions(AgentName: "mcp", MaxCalls: maxCalls, ArgsJson: programArgs), ct);
+        }
+        catch (Errors.CodemodeException ex) when (ex.Type == "UsageError")
+        {
+            return BuildTextResult(idElem, ex.Message + (string.IsNullOrEmpty(ex.Hint) ? "" : " " + ex.Hint), true);
+        }
+
         var outcomeJson = SerializeOutcomeJson(outcome);
         var isErr = outcome.Status is ExecutionStatus.Error or ExecutionStatus.Rejected;
 

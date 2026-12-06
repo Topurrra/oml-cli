@@ -245,7 +245,7 @@ internal static class GuestSession
 
         try
         {
-            await guest.Input.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code).AsMemory(), runCts.Token);
+            await guest.Input.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code, gateway.Helpers, gateway.ArgsJson).AsMemory(), runCts.Token);
             await guest.Input.FlushAsync(runCts.Token);
 
             var run = await SubprocessSandboxExecutor.RunProtocolLoopAsync(guest.Output, guest.Input, gateway, runCts.Token);

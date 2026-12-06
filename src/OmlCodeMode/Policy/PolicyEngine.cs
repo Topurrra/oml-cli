@@ -196,9 +196,11 @@ public sealed class PolicyEngine
             var now = nowUtc ?? DateTimeOffset.UtcNow;
             foreach (var sa in standingApprovals)
             {
+                // Fail closed: an expiry that cannot be read ends the approval, it never makes it permanent.
                 if (sa.ExpiresUtc is not null &&
-                    DateTimeOffset.TryParse(sa.ExpiresUtc, out var exp) &&
-                    exp <= now)
+                    (!DateTimeOffset.TryParse(sa.ExpiresUtc, CultureInfo.InvariantCulture,
+                         DateTimeStyles.AssumeUniversal, out var exp) ||
+                     exp <= now))
                 {
                     continue;
                 }

@@ -72,6 +72,55 @@ public sealed class ConnectorConfig
     public string? SpecPath { get; set; }
     public string? BaseUrl { get; set; }
     public Dictionary<string, string>? Headers { get; set; }
+
+    // ---- type "mcp_stdio": a stdio MCP server, started on its first use ----
+
+    /// <summary>mcp_stdio: the server's executable (a bare name is looked up on PATH). <c>{repoRoot}</c> is replaced as in commands tools.</summary>
+    public string? Command { get; set; }
+    /// <summary>mcp_stdio: arguments of <see cref="Command"/>.</summary>
+    public string[]? Args { get; set; }
+    /// <summary>mcp_stdio: the server's working folder; relative to the config file, like a commands tool's.</summary>
+    public string? WorkingDir { get; set; }
+    /// <summary>mcp_stdio: variables set for the server. <c>${NAME}</c> is read from the host environment when the connector is built, never written anywhere.</summary>
+    public Dictionary<string, string>? Env { get; set; }
+    /// <summary>mcp_stdio: names of <see cref="Env"/> entries whose values are secrets whatever their names look like (names that look like a credential are secret already). Masked in results, errors and logs.</summary>
+    public string[]? Secrets { get; set; }
+    /// <summary>mcp_stdio: false/absent: the server inherits only a short base list (PATH, temp and profile folders, locale ...); a list of names or globs (<c>*</c>, <c>?</c>, <c>!</c> excludes) adds host variables; true passes the whole host environment.</summary>
+    public JsonElement? InheritEnv { get; set; }
+    /// <summary>mcp_stdio: time for initialize + tools/list; after it the start fails with the server's stderr. Absent: no limit.</summary>
+    public int? StartupTimeoutMs { get; set; }
+    /// <summary>mcp_stdio: time limit of one call to this server (a pattern <c>namespace.*</c> in the limits' tool timeouts; an entry of <c>limits.toolTimeoutsMs</c> for the same pattern wins).</summary>
+    public int? CallTimeoutMs { get; set; }
+    /// <summary>mcp_stdio: calls in flight at once; more wait. Absent: unlimited.</summary>
+    public int? MaxConcurrency { get; set; }
+    /// <summary>mcp_stdio: true runs the server's calls one at a time (maxConcurrency 1).</summary>
+    public JsonElement? Serial { get; set; }
+    /// <summary>mcp_stdio: present: results come as data (structured content, one text parsed as JSON when true or kept as text when false, several texts as a list, an {exit, output} envelope even when marked isError). Absent: the raw MCP reply.</summary>
+    public bool? ParseJsonText { get; set; }
+    /// <summary>mcp_stdio: copies of the server (1 to 8). Only 1 is implemented.</summary>
+    public int? Processes { get; set; }
+    /// <summary>mcp_stdio: "notify" (default; the server is told when a call is given up on). "restart" is not implemented.</summary>
+    public string? OnAbandon { get; set; }
+}
+
+/// <summary>Who may approve, and for how long (<c>approval</c> in codemode.json). Absent: today's behaviour.</summary>
+public sealed class ApprovalConfig
+{
+    /// <summary>Approving needs a person at a terminal. Only true is accepted: a false would let a script or an agent approve its own paused call.</summary>
+    public bool RequireTerminal { get; set; } = true;
+    /// <summary>An approval expires: a paused execution older than this can no longer be approved (unless --stale), and a standing approval ends after it. 0 or absent: never.</summary>
+    public long? TtlMs { get; set; }
+    /// <summary>The most an approval may cover in advance: "all" (every later call), "same-tool" (later calls of the pending tools) or "off" (the pending calls only). Absent: today's behaviour (standing approvals allowed).</summary>
+    public string? Standing { get; set; }
+}
+
+/// <summary>What <c>prune</c> keeps by default (<c>retention</c> in codemode.json). The command line's --keep wins.</summary>
+public sealed class RetentionConfig
+{
+    /// <summary>Newest executions kept (default 50).</summary>
+    public int? MaxExecutions { get; set; }
+    /// <summary>Executions last written longer ago than this many days are pruned. Absent: no age limit.</summary>
+    public double? MaxAgeDays { get; set; }
 }
 
 /// <summary>
@@ -106,6 +155,24 @@ public sealed class SandboxConfig
     /// <summary>Guest CPU hard cap in percent of the machine under job/appcontainer (0 = no cap).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int CpuRatePercent { get; set; }
+    /// <summary>
+    /// Helper modules the guest loads before the program, each as <c>helpers.&lt;name&gt;</c> (for example <c>oml = helpers.oml</c>).
+    /// Paths are relative to the config file. A helper is ordinary guest code: it gets the guest's restrictions and no host access of its own.
+    /// </summary>
+    public HelperConfig[]? Helpers { get; set; }
+    /// <summary>
+    /// Host environment variables to hand to the guest. Not implemented, and refused when not empty: the guest is untrusted program code,
+    /// a variable in its environment can be read by the program and returned to the agent, and the guest starts with a clean one on purpose.
+    /// </summary>
+    public string[]? EnvPassthrough { get; set; }
+}
+
+public sealed class HelperConfig
+{
+    /// <summary>The module name: the program reads <c>helpers.&lt;name&gt;</c>. An identifier.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The Python source file, relative to the config file.</summary>
+    public string Path { get; set; } = "";
 }
 
 public sealed class SkillsConfig
@@ -140,6 +207,45 @@ public sealed class CodemodeConfig
     public SandboxConfig Sandbox { get; set; } = new();
     public LimitsConfig Limits { get; set; } = new();
     public SkillsConfig Skills { get; set; } = new();
+    /// <summary>Approval rules for <c>approve</c>; null keeps today's behaviour. See <see cref="BuildApproveOptions"/>.</summary>
+    public ApprovalConfig? Approval { get; set; }
+    /// <summary>Defaults of <c>prune</c>; null keeps today's (the newest 50, no age limit).</summary>
+    public RetentionConfig? Retention { get; set; }
+    /// <summary>The agent name recorded in the log of a run that does not name one (<c>run --agent</c> wins). Absent: none.</summary>
+    public string? Agent { get; set; }
+
+    /// <summary>
+    /// The options for <c>approve</c> under <c>approval</c>: <c>standing</c> is <c>MaxStanding</c>, and <c>ttlMs</c> is both the expiry of a
+    /// standing approval and the longest a paused execution may wait (<c>MaxPausedAge</c>, bypassed by <paramref name="allowStale"/>).
+    /// <c>requireTerminal</c> is not an option here: approving always needs <paramref name="hasTerminal"/>.
+    /// </summary>
+    public ApproveOptions BuildApproveOptions(bool hasTerminal, bool sameTool = false, bool allRemaining = false, string by = "operator", bool allowStale = false)
+    {
+        var ttl = Approval?.TtlMs is > 0 and var ms ? TimeSpan.FromMilliseconds(ms) : (TimeSpan?)null;
+        return new ApproveOptions(
+            HasTerminal: hasTerminal,
+            SameTool: sameTool,
+            AllRemaining: allRemaining,
+            By: by,
+            StandingTtl: ttl,
+            MaxStanding: ParseStanding(Approval?.Standing),
+            MaxPausedAge: ttl,
+            AllowStale: allowStale);
+    }
+
+    /// <summary>What <c>prune</c> keeps by default under <c>retention</c>: the newest N executions (default 50) and an optional age limit.</summary>
+    public (int Keep, TimeSpan? MaxAge) PruneDefaults() =>
+        (Retention?.MaxExecutions ?? 50,
+         Retention?.MaxAgeDays is { } days ? TimeSpan.FromDays(Math.Min(days, 36_500)) : null);
+
+    private static StandingMode? ParseStanding(string? value) => value?.ToLowerInvariant() switch
+    {
+        null => null,
+        "all" => StandingMode.All,
+        "same-tool" => StandingMode.SameTool,
+        "off" => StandingMode.Off,
+        _ => throw CodemodeException.ConfigError($"Invalid approval.standing '{value}'.", "Use all, same-tool or off."),
+    };
 
     /// <summary><c>skills.sharedDir</c> as a full path (relative paths resolve against the config folder), or null.</summary>
     public string? ResolveSharedSkillsDir(string? configBaseDir)
@@ -375,11 +481,46 @@ public sealed class CodemodeConfig
                     if (!File.Exists(resolved))
                         throw CodemodeException.ConfigError($"OpenAPI spec file not found: '{resolved}'.");
                     break;
+                case McpStdioConfig.TypeName:
+                    McpStdioConfig.Check(c);
+                    break;
                 default:
                     throw CodemodeException.ConfigError(
                         $"Unknown connector type '{c.Type}' for namespace '{c.Namespace}'.",
-                        "Supported connector types: demo, commands, openapi.");
+                        "Supported connector types: demo, commands, openapi, mcp_stdio.");
             }
+        }
+
+        if (Approval is { } approval)
+        {
+            if (!approval.RequireTerminal)
+            {
+                throw CodemodeException.ConfigError(
+                    "approval.requireTerminal false is refused: approving must always come from a person at a terminal.",
+                    "Remove it (true is the only behaviour). A script or an agent cannot approve its own paused call.");
+            }
+
+            if (approval.TtlMs is < 0)
+                throw CodemodeException.ConfigError($"approval.ttlMs must be 0 (no expiry) or more (got {approval.TtlMs}).");
+            _ = ParseStanding(approval.Standing);
+        }
+
+        if (Retention is { } retention)
+        {
+            if (retention.MaxExecutions is < 0)
+                throw CodemodeException.ConfigError($"retention.maxExecutions must be 0 or more (got {retention.MaxExecutions}).");
+            if (retention.MaxAgeDays is < 0 || retention.MaxAgeDays is { } d && (double.IsNaN(d) || double.IsInfinity(d)))
+                throw CodemodeException.ConfigError($"retention.maxAgeDays must be a number of days, 0 or more (got {retention.MaxAgeDays}).");
+        }
+
+        if (Agent is not null && string.IsNullOrWhiteSpace(Agent))
+            throw CodemodeException.ConfigError("'agent' must not be empty.", "Remove it, or name the agent recorded in the run log.");
+
+        if (Sandbox.EnvPassthrough is { Length: > 0 })
+        {
+            throw CodemodeException.ConfigError(
+                "sandbox.envPassthrough is not supported: the guest runs untrusted program code and starts with a clean environment on purpose.",
+                "Read the value on the host instead: a connector tool (commands env, or an mcp_stdio server with env ${NAME}) keeps the credential out of the program.");
         }
 
         var sbKind = Sandbox.Type.ToLowerInvariant();
@@ -395,6 +536,23 @@ public sealed class CodemodeConfig
             throw CodemodeException.ConfigError(
                 $"Sandbox type '{Sandbox.Type}' requires 'executable'.",
                 sbKind == "pocketpy" ? "pocketpy runs programs it cannot take on this isolated Python; set sandbox.executable (for example \"py\" with arguments [\"-3\", \"<path>/sandbox_runner.py\"])." : null);
+        }
+
+        if (Sandbox.Helpers is { Length: > 0 } helperList)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var h in helperList)
+            {
+                if (!GuestHelper.IsValidName(h.Name))
+                    throw CodemodeException.ConfigError($"sandbox.helpers: '{h.Name}' is not a valid helper name.", "Use letters, digits and underscores, not starting with a digit: the program reads helpers.<name>.");
+                if (!names.Add(h.Name))
+                    throw CodemodeException.ConfigError($"sandbox.helpers: '{h.Name}' is listed twice.");
+                if (string.IsNullOrWhiteSpace(h.Path))
+                    throw CodemodeException.ConfigError($"sandbox.helpers: helper '{h.Name}' needs a 'path'.");
+                var helperPath = ResolveHelperPath(h.Path, baseDir);
+                if (!File.Exists(helperPath))
+                    throw CodemodeException.ConfigError($"sandbox.helpers: helper '{h.Name}' file not found: '{helperPath}'.", "Paths are relative to the config file.");
+            }
         }
 
         if (Sandbox.Fallback is not null && (sbKind != "pocketpy" || Sandbox.Fallback.ToLowerInvariant() is not ("warm_pool" or "subprocess")))
@@ -454,6 +612,13 @@ public sealed class CodemodeConfig
             : Sandbox.PythonHome);
     }
 
+    private static string ResolveHelperPath(string path, string? baseDir) =>
+        Path.GetFullPath(baseDir is not null && !Path.IsPathRooted(path) ? Path.Combine(baseDir, path) : path);
+
+    /// <summary>Reads <c>sandbox.helpers</c> (paths relative to the config folder) into helper modules; empty when none are configured.</summary>
+    public GuestHelper[] LoadHelpers(string? baseDir) =>
+        (Sandbox.Helpers ?? []).Select(h => new GuestHelper(h.Name, File.ReadAllText(ResolveHelperPath(h.Path, baseDir), Utf8NoBom))).ToArray();
+
     /// <summary><c>sandbox.readPaths</c> as full paths (relative ones resolve against the config folder), or null.</summary>
     public string[]? ResolveReadPaths(string? baseDir) =>
         Sandbox.ReadPaths is { Length: > 0 } rp
@@ -492,7 +657,7 @@ public sealed class CodemodeConfig
 
     public ExecuteOptions BuildExecuteOptions(string? agentName = null, string? reuseExecutionId = null) =>
         new(
-            AgentName: agentName,
+            AgentName: agentName ?? Agent,
             MaxCalls: Math.Max(1, Limits.MaxCalls),
             MaxResultChars: Limits.MaxResultChars <= 0 ? 0 : Math.Max(200, Limits.MaxResultChars),
             MaxLogChars: Limits.MaxLogChars <= 0 ? 0 : Math.Max(200, Limits.MaxLogChars),
@@ -502,7 +667,23 @@ public sealed class CodemodeConfig
             ReuseExecutionId: reuseExecutionId,
             EnableSecretFirewall: Limits.EnableSecretFirewall,
             CallTimeoutMs: Math.Max(0, Limits.CallTimeoutMs),
-            ToolTimeoutsMs: Limits.ToolTimeoutsMs);
+            ToolTimeoutsMs: ToolTimeouts());
+
+    /// <summary><c>limits.toolTimeoutsMs</c> plus <c>namespace.*</c> for each mcp_stdio connector with a <c>callTimeoutMs</c> (an explicit entry for the same pattern wins).</summary>
+    private Dictionary<string, int>? ToolTimeouts()
+    {
+        var map = Limits.ToolTimeoutsMs;
+        Dictionary<string, int>? copy = null;
+        foreach (var c in Connectors)
+        {
+            if (c.CallTimeoutMs is not > 0 || !string.Equals(c.Type, McpStdioConfig.TypeName, StringComparison.OrdinalIgnoreCase)) continue;
+            copy ??= map is null ? new Dictionary<string, int>() : new Dictionary<string, int>(map);
+            copy.TryAdd($"{c.Namespace}.*", c.CallTimeoutMs.Value);
+            map = copy;
+        }
+
+        return map;
+    }
 
     public CodeModeRuntime BuildRuntime(
         string dataDir,
@@ -593,6 +774,9 @@ public sealed class CodemodeConfig
                     }
                     builtConnectors.Add(OpenApiConnector.FromOpenApiJson(c.Namespace, specJson, c.BaseUrl, headers));
                     break;
+                case McpStdioConfig.TypeName:
+                    builtConnectors.Add(McpStdioConfig.Build(c, toolRoot, envLookup, knownSecrets));
+                    break;
             }
         }
 
@@ -600,7 +784,7 @@ public sealed class CodemodeConfig
             builtConnectors.Add(new DemoConnector());
 
         var skills = new OmlCodeMode.Skills.SkillStore(OmlCodeMode.Skills.SkillStore.DefaultDir(dataDir), ResolveSharedSkillsDir(configBaseDir));
-        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills);
+        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills, helpers: LoadHelpers(configBaseDir));
     }
 
     /// <summary>Replaces the <c>{repoRoot}</c> placeholder with the tool root; with no root it stays as written.</summary>
@@ -650,8 +834,12 @@ public sealed class CodemodeConfig
 [JsonSerializable(typeof(ConnectorConfig))]
 [JsonSerializable(typeof(CommandToolConfig))]
 [JsonSerializable(typeof(SandboxConfig))]
+[JsonSerializable(typeof(HelperConfig))]
+[JsonSerializable(typeof(HelperConfig[]))]
 [JsonSerializable(typeof(LimitsConfig))]
 [JsonSerializable(typeof(SkillsConfig))]
+[JsonSerializable(typeof(ApprovalConfig))]
+[JsonSerializable(typeof(RetentionConfig))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class ConfigJsonContext : JsonSerializerContext;

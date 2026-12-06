@@ -188,7 +188,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         }
     }
 
-    internal static string BuildRunFrame(string code)
+    internal static string BuildRunFrame(string code, IReadOnlyList<GuestHelper>? helpers = null, string? argsJson = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -196,6 +196,27 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteStartObject();
             w.WriteString("op", "run");
             w.WriteString("code", code);
+            if (!string.IsNullOrEmpty(argsJson) && argsJson != "{}")
+            {
+                w.WritePropertyName("args");
+                using var argsDoc = JsonDocument.Parse(argsJson);
+                argsDoc.RootElement.WriteTo(w);
+            }
+
+            if (helpers is { Count: > 0 })
+            {
+                w.WriteStartArray("helpers");
+                foreach (var h in helpers)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", h.Name);
+                    w.WriteString("source", h.Source);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+            }
+
             w.WriteEndObject();
         }
 
