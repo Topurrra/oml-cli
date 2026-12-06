@@ -20,7 +20,13 @@ public sealed record CommandToolSpec(
     IReadOnlyDictionary<string, string>? CountPatterns = null,
     bool NormalizeNewlines = false,
     bool ParseJson = false,
-    string? InputSchemaJson = null);
+    string? InputSchemaJson = null,
+    bool DedupeLines = false,
+    string? DedupeStrip = null,
+    IReadOnlyDictionary<string, string>? Env = null,
+    string? StdinFile = null,
+    IReadOnlyDictionary<string, string>? SumPatterns = null,
+    string? KeepLines = null);
 
 /// <summary>
 /// Safe command-line tool connector using ProcessStartInfo.ArgumentList exclusively (never shell strings).
@@ -39,7 +45,8 @@ public sealed partial class CommandConnector : IConnector
 {
     private static readonly TimeSpan CountRegexTimeout = TimeSpan.FromSeconds(2);
 
-    private sealed record Compiled(CommandToolSpec Spec, (string Name, Regex Regex)[] Counts, bool TailReserved, bool CountsReserved);
+    // Counts holds the countPatterns (Sum false: distinct matching lines) then the sumPatterns (Sum true: sum of capture group 1).
+    private sealed record Compiled(CommandToolSpec Spec, (string Name, Regex Regex, bool Sum)[] Counts, bool TailReserved, bool CountsReserved, Regex? Strip, Regex? Keep);
 
     private readonly Dictionary<string, Compiled> _specs = new(StringComparer.OrdinalIgnoreCase);
 
@@ -93,12 +100,23 @@ public sealed partial class CommandConnector : IConnector
 
             CheckTemplates($"{ns}.{s.Name}", s.ArgTemplates);
             CheckInputSchema($"{ns}.{s.Name}", s.InputSchemaJson);
+            CheckEnv($"{ns}.{s.Name}", s.Env, s.StdinFile);
 
-            var counts = new List<(string, Regex)>();
+            var counts = new List<(string, Regex, bool)>();
             if (s.CountPatterns is not null)
             {
                 foreach (var (name, pattern) in s.CountPatterns)
-                    counts.Add((name, CompileCountPattern($"{ns}.{s.Name}", name, pattern)));
+                    counts.Add((name, CompileCountPattern($"{ns}.{s.Name}", name, pattern), false));
+            }
+
+            if (s.SumPatterns is not null)
+            {
+                foreach (var (name, pattern) in s.SumPatterns)
+                {
+                    if (s.CountPatterns is not null && s.CountPatterns.ContainsKey(name))
+                        throw CodemodeException.ConfigError($"Command tool '{ns}.{s.Name}': '{name}' is in both countPatterns and sumPatterns.", "Use a different name for one of them.");
+                    counts.Add((name, CompileSumPattern($"{ns}.{s.Name}", name, pattern), true));
+                }
             }
 
             var tailReserved = false;
@@ -114,8 +132,172 @@ public sealed partial class CommandConnector : IConnector
                 }
             }
 
-            _specs[s.Name] = new Compiled(s, [.. counts], tailReserved, countsReserved);
+            _specs[s.Name] = new Compiled(s, [.. counts], tailReserved, countsReserved, CheckDedupe($"{ns}.{s.Name}", s.DedupeLines, s.DedupeStrip),
+                CompileKeepLines($"{ns}.{s.Name}", s.KeepLines));
         }
+    }
+
+    /// <summary>Compiles a sumPatterns regex: like a countPatterns regex, and it must have a capture group (group 1 is the number summed).</summary>
+    public static Regex CompileSumPattern(string tool, string name, string pattern)
+    {
+        Regex rx;
+        try
+        {
+            rx = new Regex(pattern, RegexOptions.CultureInvariant, CountRegexTimeout);
+        }
+        catch (ArgumentException ex)
+        {
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': sumPatterns['{name}'] is not a valid regex '{pattern}': {ex.Message}",
+                "Fix or remove this pattern in codemode.json.");
+        }
+
+        if (rx.GetGroupNumbers().Length < 2)
+        {
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': sumPatterns['{name}'] has no capture group: '{pattern}'.",
+                "Put the number in a group, e.g. \"Failed:\\\\s*(\\\\d+)\".");
+        }
+
+        return rx;
+    }
+
+    /// <summary>Compiles a keepLines regex (null or empty = keep everything: returns null); a bad pattern is a config error.</summary>
+    public static Regex? CompileKeepLines(string tool, string? pattern)
+    {
+        if (string.IsNullOrEmpty(pattern)) return null;
+        try
+        {
+            return new Regex(pattern, RegexOptions.CultureInvariant, CountRegexTimeout);
+        }
+        catch (ArgumentException ex)
+        {
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': keepLines is not a valid regex '{pattern}': {ex.Message}",
+                "Fix or remove keepLines in codemode.json.");
+        }
+    }
+
+    /// <summary>Keeps only the lines the regex matches (as printed, line endings included). Returns the new text and how many lines were dropped.</summary>
+    internal static (string Text, int Dropped) KeepText(string text, Regex keep)
+    {
+        if (text.Length == 0) return (text, 0);
+        var sb = new StringBuilder();
+        var dropped = 0;
+        var pos = 0;
+        while (pos < text.Length)
+        {
+            var nl = text.IndexOf('\n', pos);
+            var end = nl < 0 ? text.Length : nl + 1;
+            var content = text.AsSpan(pos, end - pos).TrimEnd(['\r', '\n']).ToString();
+            try
+            {
+                if (keep.IsMatch(content)) sb.Append(text, pos, end - pos);
+                else dropped++;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                throw new ToolFailureException("KeepLinesTimeout", $"The keepLines regex timed out on an output line ({keep}).");
+            }
+
+            pos = end;
+        }
+
+        return (sb.ToString(), dropped);
+    }
+
+    /// <summary>Sum of capture group 1 over EVERY matching line of stdout then stderr (not distinct: per-framework summary lines repeat on purpose).</summary>
+    private static long SumCaptured(Regex rx, string stdout, string stderr)
+    {
+        long sum = 0;
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var text = pass == 0 ? stdout : stderr;
+            var pos = 0;
+            while (pos < text.Length)
+            {
+                var nl = text.IndexOf('\n', pos);
+                var end = nl < 0 ? text.Length : nl;
+                var line = text.Substring(pos, end - pos).TrimEnd('\r');
+                pos = end + 1;
+                if (line.Length == 0) continue;
+                try
+                {
+                    var m = rx.Match(line);
+                    if (m.Success && long.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                        sum += n;
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    throw new ToolFailureException("CountPatternTimeout", $"A sumPatterns regex timed out on an output line ({rx}).");
+                }
+            }
+        }
+
+        return sum;
+    }
+
+    /// <summary>Config check for dedupeLines/dedupeStrip. Returns the compiled strip regex, or null when none is set.</summary>
+    public static Regex? CheckDedupe(string tool, bool dedupeLines, string? dedupeStrip)
+    {
+        if (string.IsNullOrEmpty(dedupeStrip)) return null;
+        if (!dedupeLines)
+        {
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': 'dedupeStrip' has no effect without \"dedupeLines\": true.",
+                "Set dedupeLines to true, or remove dedupeStrip.");
+        }
+
+        try
+        {
+            return new Regex(dedupeStrip, RegexOptions.CultureInvariant, CountRegexTimeout);
+        }
+        catch (ArgumentException ex)
+        {
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': dedupeStrip is not a valid regex '{dedupeStrip}': {ex.Message}",
+                "Fix or remove dedupeStrip in codemode.json.");
+        }
+    }
+
+    /// <summary>
+    /// Drops a line that repeats an earlier one (compared after <paramref name="strip"/> is removed from it; the FIRST occurrence is kept,
+    /// as printed). Empty lines are never dropped. Returns the new text and how many lines were removed.
+    /// </summary>
+    internal static (string Text, int Removed) DedupeText(string text, Regex? strip)
+    {
+        if (text.Length == 0) return (text, 0);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var sb = new StringBuilder(text.Length);
+        var removed = 0;
+        var pos = 0;
+        while (pos < text.Length)
+        {
+            var nl = text.IndexOf('\n', pos);
+            var end = nl < 0 ? text.Length : nl + 1;
+            var line = text.AsSpan(pos, end - pos);
+            var content = line.TrimEnd(['\r', '\n']).ToString();
+            var key = content;
+            if (strip is not null)
+            {
+                try
+                {
+                    // the first match is removed (Regex.Replace would link the whole replacement machinery for no gain)
+                    var m = strip.Match(content);
+                    if (m.Success) key = content.Remove(m.Index, m.Length);
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    throw new ToolFailureException("DedupeStripTimeout", $"The dedupeStrip regex timed out on an output line ({strip}).");
+                }
+            }
+
+            if (content.Length > 0 && !seen.Add(key)) removed++;
+            else sb.Append(line);
+            pos = end;
+        }
+
+        return (removed == 0 ? text : sb.ToString(), removed);
     }
 
     /// <summary>Compiles a countPatterns regex (culture-invariant, with a match timeout); a bad pattern is a config error naming the tool and pattern.</summary>
@@ -217,6 +399,46 @@ public sealed partial class CommandConnector : IConnector
         }
     }
 
+    /// <summary>Copies the file to the child's stdin and closes it. A child that exits without reading everything is not an error.</summary>
+    private static async Task FeedStdinAsync(Process proc, string path, CancellationToken ct)
+    {
+        try
+        {
+            await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
+            await fs.CopyToAsync(proc.StandardInput.BaseStream, ct);
+            proc.StandardInput.Close();
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException or UnauthorizedAccessException)
+        {
+            try { proc.StandardInput.Close(); } catch { /* the child is gone */ }
+        }
+    }
+
+    /// <summary>Config check for env and stdinFile: a variable name must be non-empty and contain no '=' or NUL; templates must use known placeholders.</summary>
+    public static void CheckEnv(string tool, IReadOnlyDictionary<string, string>? env, string? stdinFile)
+    {
+        if (env is not null)
+        {
+            foreach (var (name, value) in env)
+            {
+                if (string.IsNullOrEmpty(name) || name.Contains('=') || name.Contains('\0'))
+                    throw CodemodeException.ConfigError(
+                        $"Command tool '{tool}': invalid environment variable name '{name.Replace("\0", "\\0")}' in 'env'.",
+                        "A name must not be empty and must not contain '=' or a NUL character.");
+                if (value is null)
+                    throw CodemodeException.ConfigError($"Command tool '{tool}': environment variable '{name}' has a null value.", "Use a string, or \"\" to set it empty.");
+                CheckTemplates(tool, [value]);
+            }
+        }
+
+        if (stdinFile is not null)
+        {
+            if (string.IsNullOrWhiteSpace(stdinFile))
+                throw CodemodeException.ConfigError($"Command tool '{tool}': 'stdinFile' is empty.", "Give a file path, or remove stdinFile.");
+            CheckTemplates(tool, [stdinFile]);
+        }
+    }
+
     public IReadOnlyList<ToolDescriptor> ListTools() =>
         _specs.Values.Select(Describe).ToArray();
 
@@ -241,6 +463,8 @@ public sealed partial class CommandConnector : IConnector
             opt.Add("_counts?: bool");
             note.Add($"result has counts{{{string.Join(",", c.Counts.Select(x => x.Name))}}} (_counts=false omits)");
         }
+        if (!s.ParseJson && s.DedupeLines)
+            note.Add("repeated output lines are removed (first kept); result has stdoutDuplicatesRemoved/stderrDuplicatesRemoved");
         var sig = opt.Count == 0 ? $"{Namespace}.{s.Name}(...)" : $"{Namespace}.{s.Name}({string.Join(", ", opt)})";
         var desc = note.Count == 0 ? s.Description : $"{s.Description} [{string.Join("; ", note)}]";
         return new ToolDescriptor(Namespace, s.Name, desc, sig, s.PolicyHint, InputSchemaJson: s.InputSchemaJson);
@@ -272,8 +496,10 @@ public sealed partial class CommandConnector : IConnector
             psi.WorkingDirectory = spec.WorkingDir;
         }
 
+        OmlCodeMode.Sandbox.Utf8Environment.Apply(psi);
+
         string? argsCompact = null;
-        foreach (var tmpl in spec.ArgTemplates)
+        string Resolve(string tmpl, out bool dropped)
         {
             var drop = false;
             var resolved = PlaceholderRegex().Replace(tmpl, m =>
@@ -309,7 +535,39 @@ public sealed partial class CommandConnector : IConnector
 
                 throw new ToolFailureException("BadArguments", $"Missing required argument '{key}' for '{Namespace}.{toolName}'.");
             });
+            dropped = drop;
+            return resolved;
+        }
+
+        foreach (var tmpl in spec.ArgTemplates)
+        {
+            var resolved = Resolve(tmpl, out var drop);
             if (!drop) psi.ArgumentList.Add(resolved);
+        }
+
+        if (spec.Env is { Count: > 0 })
+        {
+            foreach (var (name, tmpl) in spec.Env)
+            {
+                var value = Resolve(tmpl, out var drop);
+                if (drop) continue;
+                if (value.Contains('\0'))
+                    throw new ToolFailureException("BadArguments", $"The value of environment variable '{name}' for '{Namespace}.{toolName}' contains a NUL character.");
+                psi.Environment[name] = value;
+            }
+        }
+
+        string? stdinPath = null;
+        if (!string.IsNullOrWhiteSpace(spec.StdinFile))
+        {
+            var p = Resolve(spec.StdinFile, out var drop);
+            if (!drop)
+            {
+                stdinPath = Path.GetFullPath(p, string.IsNullOrWhiteSpace(spec.WorkingDir) ? Directory.GetCurrentDirectory() : spec.WorkingDir);
+                if (!File.Exists(stdinPath))
+                    throw new ToolFailureException("BadArguments", $"stdinFile '{stdinPath}' for '{Namespace}.{toolName}' does not exist.");
+                psi.RedirectStandardInput = true;
+            }
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -330,6 +588,8 @@ public sealed partial class CommandConnector : IConnector
         {
             var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            // Fed concurrently with the readers, so a big input and a big output cannot block each other.
+            Task? stdinTask = stdinPath is null ? null : FeedStdinAsync(proc, stdinPath, timeoutCts.Token);
 
             try
             {
@@ -338,11 +598,15 @@ public sealed partial class CommandConnector : IConnector
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
-                throw new ToolFailureException("ToolTimeout", $"Command '{Namespace}.{toolName}' exceeded {spec.TimeoutMs} ms limit.");
+                throw new ToolFailureException(
+                    "ToolTimeout",
+                    $"Command '{Namespace}.{toolName}' exceeded {spec.TimeoutMs} ms limit.",
+                    $"Raise timeoutMs for tool '{toolName}' in codemode.json (now {spec.TimeoutMs}); the run's --timeout MS (0 = none) and limits.toolTimeoutsMs also apply. For multi-hour work use `run --detach` and `wait`.");
             }
 
             var stdout = await stdoutTask;
             var stderr = await stderrTask;
+            if (stdinTask is not null) await stdinTask;
 
             if (spec.NormalizeNewlines)
             {
@@ -352,6 +616,15 @@ public sealed partial class CommandConnector : IConnector
 
             if (spec.ParseJson)
                 return ParsedJsonResult(toolName, proc.ExitCode, stdout, stderr);
+
+            // Dedupe runs before counting and tailing; the removed counts are reported, never silent.
+            var outRemoved = 0;
+            var errRemoved = 0;
+            if (spec.DedupeLines)
+            {
+                (stdout, outRemoved) = DedupeText(stdout, compiled.Strip);
+                (stderr, errRemoved) = DedupeText(stderr, compiled.Strip);
+            }
 
             // Per-call overrides (reserved names; an argTemplate placeholder of the same name wins).
             var tail = spec.TailLines;
@@ -372,12 +645,17 @@ public sealed partial class CommandConnector : IConnector
             }
 
             // Counts always run over the FULL output, before tailing.
-            var countValues = new List<(string Name, int Count)>();
+            var countValues = new List<(string Name, long Count)>();
             if (wantCounts)
             {
-                foreach (var (name, rx) in compiled.Counts)
-                    countValues.Add((name, CountDistinctMatchingLines(rx, stdout, stderr)));
+                foreach (var (name, rx, sum) in compiled.Counts)
+                    countValues.Add((name, sum ? SumCaptured(rx, stdout, stderr) : CountDistinctMatchingLines(rx, stdout, stderr)));
             }
+
+            // keepLines (stdout only) runs after counting, before tailing; the dropped count is reported, never silent.
+            var outDropped = 0;
+            if (compiled.Keep is not null)
+                (stdout, outDropped) = KeepText(stdout, compiled.Keep);
 
             var tailed = tail > 0;
             var (outText, outTotal, outOmitted) = tailed ? Tail(stdout, tail) : (stdout, 0, 0);
@@ -396,6 +674,13 @@ public sealed partial class CommandConnector : IConnector
                     w.WriteNumber("stdoutOmitted", outOmitted);
                     w.WriteNumber("stderrLines", errTotal);
                     w.WriteNumber("stderrOmitted", errOmitted);
+                }
+                if (compiled.Keep is not null)
+                    w.WriteNumber("stdoutLinesDropped", outDropped);
+                if (spec.DedupeLines)
+                {
+                    w.WriteNumber("stdoutDuplicatesRemoved", outRemoved);
+                    w.WriteNumber("stderrDuplicatesRemoved", errRemoved);
                 }
                 if (compiled.Counts.Length > 0 && wantCounts)
                 {

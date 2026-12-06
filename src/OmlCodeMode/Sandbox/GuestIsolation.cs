@@ -30,7 +30,8 @@ public sealed record GuestIsolationOptions(
     string? PythonHome = null,
     int MemoryLimitMb = 512,
     int CpuRatePercent = 0,
-    string[]? ReadPaths = null);
+    string[]? ReadPaths = null,
+    string? NoticeDir = null);
 
 /// <summary>A started guest: the protocol pipes plus lifetime control. Disposing kills it.</summary>
 internal interface IGuestProcess : IDisposable
@@ -72,8 +73,34 @@ public sealed class GuestLauncher
 
     private static int s_warned;
 
-    internal static void WarnOnce(string message)
+    /// <summary>Marker file written into the notice folder (the codemode home) once the warning has been shown there.</summary>
+    internal const string NoticeMarkerName = ".isolation-notice";
+
+    /// <summary>Warns once per process and, when <paramref name="noticeDir"/> is given, once per home (a marker file records it).</summary>
+    internal static void WarnOnce(string message, string? noticeDir = null)
     {
+        if (!string.IsNullOrWhiteSpace(noticeDir))
+        {
+            // Per home: creating the marker is the claim, so only the first run (or pool slot) in a home shows it.
+            try
+            {
+                Directory.CreateDirectory(noticeDir);
+                using var _ = new FileStream(Path.Combine(noticeDir, NoticeMarkerName), FileMode.CreateNew, FileAccess.Write);
+            }
+            catch (IOException)
+            {
+                return; // already shown in this home
+            }
+            catch
+            {
+                // unwritable home: fall back to once per process
+                if (Interlocked.Exchange(ref s_warned, 1) != 0) return;
+            }
+
+            try { WarningSink(message); } catch { /* never fail a run over a warning */ }
+            return;
+        }
+
         if (Interlocked.Exchange(ref s_warned, 1) == 0)
         {
             try { WarningSink(message); } catch { /* never fail a run over a warning */ }
@@ -157,6 +184,7 @@ internal sealed class PlainGuestProcess : IGuestProcess
 
         foreach (var a in arguments) psi.ArgumentList.Add(a);
         if (!string.IsNullOrWhiteSpace(workingDir)) psi.WorkingDirectory = workingDir;
+        Utf8Environment.Apply(psi);
 
         var proc = Process.Start(psi)
                    ?? throw CodemodeException.UsageError($"ExecutorStartFailed: Could not start '{executable}'.");

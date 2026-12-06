@@ -59,7 +59,8 @@ internal static partial class WindowsGuestIsolation
         {
             GuestLauncher.WarnOnce(
                 "codemode: guest isolation is 'job' (low integrity, no child processes, but it can still read files and use the network). " +
-                "Run `omlcodemode setup-python` once for full isolation (to silence this, set sandbox.isolation to \"job\").");
+                "Run `omlcodemode setup-python` once for full isolation (shown once per home; every run result reports stats.isolation; to silence it for good, set sandbox.isolation to \"job\").",
+                options.NoticeDir);
         }
 
         // Strip py-launcher version flags (-3, -3.13, -V:3.13): python.exe does not understand them.
@@ -108,14 +109,15 @@ internal static partial class WindowsGuestIsolation
                 EnsureGrant(full, FILE_READ_EXECUTE);
             }
 
-            var args = new List<string> { "-I", "-B" };
+            // -I ignores PYTHONUTF8, so UTF-8 mode is asked for on the command line.
+            var args = new List<string> { "-I", "-B", "-X", "utf8" };
             args.AddRange(rest);
-            return new GuestPlan(level, Path.Combine(home!, "python.exe"), args.ToArray(), 2 + runnerIdx, home, memBytes, cpu, sid);
+            return new GuestPlan(level, Path.Combine(home!, "python.exe"), args.ToArray(), 4 + runnerIdx, home, memBytes, cpu, sid);
         }
 
         var exe = isLauncher ? ResolvePyLauncherTarget(executable, versionFlag) : ResolveOnPath(executable);
         var jobArgs = new List<string>();
-        if (IsPythonLike(executable)) jobArgs.AddRange(["-I", "-B"]);
+        if (IsPythonLike(executable)) jobArgs.AddRange(["-I", "-B", "-X", "utf8"]);
         jobArgs.AddRange(rest);
         return new GuestPlan(GuestIsolationLevel.Job, exe, jobArgs.ToArray(), -1, null, memBytes, cpu, null);
     }

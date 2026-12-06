@@ -662,7 +662,8 @@ public sealed class CodeModeRuntime
         catch (OperationCanceledException) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             sw.Stop();
-            var err = new ExecutionError("Timeout", $"Execution exceeded {options.TimeoutMs} ms limit.");
+            var err = new ExecutionError("Timeout", $"Execution exceeded {options.TimeoutMs} ms limit.",
+                "Raise the run limit with --timeout MS (0 = no run limit), and the tool's own timeoutMs in codemode.json. For multi-hour work use `run --detach` and `wait`.");
             log.Append(new LogEntry
             {
                 Kind = "error",

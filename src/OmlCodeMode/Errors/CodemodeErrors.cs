@@ -12,6 +12,8 @@ public static class ExitCodes
     public const int VerifyMismatch = 4;
     public const int NotFound = 5;
     public const int Running = 6;
+    /// <summary><c>wait</c> on a detached job that was stopped with <c>cancel</c>.</summary>
+    public const int Cancelled = 7;
     public const int Interrupted = 130;
 }
 
