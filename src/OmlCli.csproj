@@ -2,8 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Run on the newest installed .NET, so a Service Studio that moves to a newer runtime still loads. -->
-    <RollForward>LatestMajor</RollForward>
+    <!-- Major: run on .NET 10 when it is installed, else roll forward to the next major (.NET 11 and later still run oml).
+         On a newer major than the build, ReadyToRun code is mostly unused and gets JIT-compiled: LatestMajor on a PC with
+         .NET 11 made a spec search 86 -> 123 ms and version 94 -> 103 ms (owner's switch, 2026-12-07). If Service Studio
+         moves to a newer runtime than net10.0, oml must move its target with it (its assemblies load in oml's process). -->
+    <RollForward>Major</RollForward>
     <!-- A command runs once and is short: dynamic PGO only adds JIT work. Measured 7 to 18 percent faster without it. -->
     <TieredPGO>false</TieredPGO>
     <ImplicitUsings>enable</ImplicitUsings>
