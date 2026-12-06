@@ -1,0 +1,52 @@
+{
+ "module": { "description": "The same module as check-practice-bad.json with every pattern fixed." },
+ "roles": [
+  { "name": "Clerk", "description": "Staff." }
+ ],
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [
+    { "name": "Name", "description": "Name." }, { "name": "Email", "description": "Email." }, { "name": "Phone", "description": "Phone." },
+    { "name": "City", "description": "City." }, { "name": "Country", "description": "Country." }, { "name": "Note", "description": "Note." } ] },
+  { "name": "Orders", "description": "Orders.", "attributes": [
+    { "name": "Total", "type": "Decimal", "description": "Total." }, { "name": "BuyerId", "type": "Customer Identifier", "description": "Buyer." } ] }
+ ],
+ "images": [
+  { "name": "Banner", "file": "check-desc.svg", "public": false }
+ ],
+ "structures": [
+  { "name": "CustomerRow", "public": true, "description": "A customer row.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "serverActions": [
+  { "name": "ReadName", "public": true, "description": "Reads one attribute.",
+    "inputs": [ { "name": "CustomerId", "type": "Customer Identifier", "description": "The customer." } ],
+    "outputs": [ { "name": "Found", "type": "Text", "description": "The name." } ],
+    "flow": [
+      { "kind": "aggregate", "name": "GetOne", "sources": [ "Customer" ], "filters": [ "Customer.Id = CustomerId" ], "maxRecords": 1 },
+      { "kind": "assign", "name": "Keep", "assign": { "Found": "GetOne.List.Current.Customer.Name" } } ] },
+  { "name": "Replace", "public": true, "description": "Updates a customer.",
+    "locals": [ { "name": "Rec", "type": "Customer" } ],
+    "flow": [
+      { "kind": "execute", "name": "Make", "action": "UpdateCustomer", "args": { "Source": "Rec" } } ] },
+  { "name": "ListAll", "public": true, "description": "Returns the customers.",
+    "outputs": [ { "name": "Rows", "type": "List of CustomerRow", "description": "The customers." } ],
+    "flow": [
+      { "kind": "assign", "name": "Keep", "assign": {} } ] },
+  { "name": "Timer_Cleanup", "public": true, "description": "Timer work.", "flow": [] }
+ ],
+ "timers": [
+  { "name": "NightlyCleanup", "action": "Timer_Cleanup", "schedule": "", "timeout": 10, "description": "Cleans up." }
+ ],
+ "clientActions": [
+  { "name": "Paint", "public": true, "description": "Marks the page.",
+    "flow": [ { "kind": "javaScript", "name": "Mark", "javaScript": "console.log('marked');" } ] }
+ ],
+ "screens": [
+  { "name": "Home", "access": { "roles": [ "Clerk" ] },
+    "inputs": [ { "name": "ItemId", "mandatory": false } ],
+    "widgets": [
+      { "type": "Expression", "name": "Shown", "value": "ItemId" },
+      { "type": "Container", "name": "Box", "attributes": { "tabindex": "\"0\"" },
+        "children": [ { "type": "Text", "text": "Box" } ] },
+      { "type": "Image", "name": "Logo", "image": "Banner", "attributes": { "width": "\"40\"", "height": "\"40\"" } } ] }
+ ]
+}

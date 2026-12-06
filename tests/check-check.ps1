@@ -228,6 +228,42 @@ Invoke-Oml @('check', '--init-rules', '--out', $initOut) | Out-Null
 $init = Get-Content $initOut -Raw | ConvertFrom-Json
 foreach ($rule in 'anonymous-screen', 'visible-disabled-button', 'reminder-comment', 'sql-count', 'large-image', 'complex-splash-screen') { Assert (@($init.rules | Where-Object id -eq $rule).Count -eq 1) "--init-rules does not list $rule" }
 Assert ((@($init.rules | Where-Object id -eq 'anonymous-screen')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'visible-disabled-button')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'too-much-disabled-code')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'long-flow')[0]).enabled -eq $true -and $init.allRules -eq $false) '--init-rules: the rules added after 2.2.2 are off, the 36 of 2.2.2 on (but registered-screen and rest-no-auth), allRules false'
+# oml's own best-practice rules of CheckRulesPractice.cs: off by default; with --all-rules each fires exactly once on check-practice-bad.json
+# (at the element named) and never on check-practice-clean.json, the same module with every pattern fixed. The Traditional Web rule has its own pair.
+# entity-reference-without-index (Studio's InvalidAttribute_EntRefWithoutIdx) is not built: Service Studio adds an index to every reference attribute
+# (AutoIndex_<Attribute>), and a spec cannot remove it, so no fixture could prove the rule.
+$pBad = New-Fixture 'PracBad' 'CrossDevice' 'check-practice-bad.json'
+$pClean = New-Fixture 'PracClean' 'CrossDevice' 'check-practice-clean.json'
+$pWebBad = New-Fixture 'PracWebBad' 'WebResponsive' 'check-practice-web-bad.json'
+$pWebClean = New-Fixture 'PracWebClean' 'WebResponsive' 'check-practice-web-clean.json'
+$pWhere = [ordered]@{ 'get-entity-few-attributes'='ReadName/Fetch'; 'delete-then-create'='Replace/Drop'; 'output-entity-records'='ListAll/Rows'; 'reference-attribute-name'='Orders/Buyer'
+    'timer-action-name'='NightlyCleanup'; 'screen-input-sensitive-name'='MainFlow/Home/AccessToken'; 'image-without-size'='MainFlow/Home/Logo'; 'positive-tabindex'='MainFlow/Home/Box'; 'js-dom-change'='Paint/Mark' }
+$r = Invoke-Oml @('check', $pBad)
+Assert ($r.findings.Count -eq 0) "Default settings on check-practice-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+$r = Invoke-Oml @('check', $pBad, '--all-rules')
+foreach ($rule in $pWhere.Keys) {
+    Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-practice-bad.json, expected 1"
+    Assert (($r.findings | Where-Object rule -eq $rule).element -eq $pWhere[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($pWhere[$rule])'"
+}
+Assert ($r.findings.Count -eq $pWhere.Count) "Unexpected findings on check-practice-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+Assert (($r.findings | Where-Object rule -eq 'screen-input-sensitive-name').severity -eq 'medium' -and ($r.findings | Where-Object rule -eq 'get-entity-few-attributes').detail -like 'Fetch reads 7 columns of Customer and the flow uses only Name.*') 'practice rule severity and detail'
+$r = Invoke-Oml @('check', $pClean, '--all-rules')
+Assert ($r.findings.Count -eq 0) "False positives on check-practice-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+$r = Invoke-Oml @('check', $pWebBad, '--all-rules')
+Assert ($r.findings.Count -eq 1 -and $r.findings[0].rule -eq 'preparation-query-in-if' -and $r.findings[0].element -eq 'MainFlow/Orders/Preparation/FetchCustomers') "check-practice-web-bad.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+$r = Invoke-Oml @('check', $pWebClean, '--all-rules')
+Assert ($r.findings.Count -eq 0) "False positives on check-practice-web-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+Assert-Lossless @('check', $pBad, '--all-rules') | Out-Null
+# --all-rules in check --diff, and "allRules" in a rules file with one rule switched off again.
+$pOn = Join-Path $dir 'practice-on.json'
+Set-Content $pOn -Encoding utf8 '{ "schema": 1, "allRules": true, "rules": [ { "id": "js-dom-change", "enabled": false } ] }'
+$r = Invoke-Oml @('check', $pBad, '--rules', $pOn)
+Assert ($r.findings.Count -eq $pWhere.Count - 1 -and (Count $r 'js-dom-change') -eq 0) "allRules with one rule off: $(($r.findings | ForEach-Object rule) -join ', ')"
+$d = Invoke-Oml @('check', '--diff', $pClean, $pBad, '--all-rules') 1
+Assert ($d.summary.introduced -eq $pWhere.Count) "check --diff --all-rules: $($d.summary | ConvertTo-Json -Compress)"
+$d = Invoke-Oml @('check', '--diff', $pClean, $pBad) 0
+Assert ($d.summary.introduced -eq 0) 'check --diff with default settings sees none of the rules added after 2.2.2'
+$null = Invoke-Oml @('check', '--init-rules', '--all-rules', '--out', (Join-Path $dir 'no-init.json')) 2
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
 # an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
 $r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')

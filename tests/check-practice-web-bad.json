@@ -1,0 +1,15 @@
+{
+ "module": { "description": "Fixture for the Traditional Web best-practice rule of oml check: a query in an If branch of a preparation." },
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "screens": [
+  { "name": "Orders", "title": "\"Orders\"",
+   "inputs": [ { "name": "Wide", "type": "Boolean", "mandatory": false } ],
+   "preparation": [
+    { "kind": "if", "name": "Branch", "condition": "Wide", "true": "FetchCustomers", "false": "End" },
+    { "kind": "aggregate", "name": "FetchCustomers", "sources": [ "Customer" ], "maxRecords": 10, "next": "End" } ],
+   "widgets": [
+    { "type": "Expression", "name": "Count", "value": "FetchCustomers.List.Length" } ] }
+ ]
+}

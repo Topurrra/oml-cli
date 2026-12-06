@@ -1,0 +1,52 @@
+{
+ "module": { "description": "Fixture for the best-practice rules of oml check (Reactive): each rule once." },
+ "roles": [
+  { "name": "Clerk", "description": "Staff." }
+ ],
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "public": true, "exposeReadOnly": true, "attributes": [
+    { "name": "Name", "description": "Name." }, { "name": "Email", "description": "Email." }, { "name": "Phone", "description": "Phone." },
+    { "name": "City", "description": "City." }, { "name": "Country", "description": "Country." }, { "name": "Note", "description": "Note." } ] },
+  { "name": "Orders", "description": "Orders.", "attributes": [
+    { "name": "Total", "type": "Decimal", "description": "Total." }, { "name": "Buyer", "type": "Customer Identifier", "description": "Buyer." } ] }
+ ],
+ "images": [
+  { "name": "Banner", "file": "check-desc.svg", "public": false }
+ ],
+ "serverActions": [
+  { "name": "ReadName", "public": true, "description": "Reads one attribute.",
+    "inputs": [ { "name": "CustomerId", "type": "Customer Identifier", "description": "The customer." } ],
+    "outputs": [ { "name": "Found", "type": "Text", "description": "The name." } ],
+    "flow": [
+      { "kind": "execute", "name": "Fetch", "action": "GetCustomer", "args": { "Id": "CustomerId" } },
+      { "kind": "assign", "name": "Keep", "assign": { "Found": "Fetch.Record.Customer.Name" } } ] },
+  { "name": "Replace", "public": true, "description": "Deletes a customer and creates it again.",
+    "inputs": [ { "name": "CustomerId", "type": "Customer Identifier", "description": "The customer." } ],
+    "locals": [ { "name": "Rec", "type": "Customer" } ],
+    "flow": [
+      { "kind": "execute", "name": "Drop", "action": "DeleteCustomer", "args": { "Id": "CustomerId" } },
+      { "kind": "execute", "name": "Make", "action": "CreateCustomer", "args": { "Source": "Rec" } } ] },
+  { "name": "ListAll", "public": true, "description": "Returns the customers.",
+    "outputs": [ { "name": "Rows", "type": "List of Customer", "description": "The customers." } ],
+    "flow": [
+      { "kind": "aggregate", "name": "GetAll", "sources": [ "Customer" ], "maxRecords": 10 },
+      { "kind": "assign", "name": "Keep", "assign": { "Rows": "GetAll.List" } } ] },
+  { "name": "Cleanup", "public": true, "description": "Timer work.", "flow": [] }
+ ],
+ "timers": [
+  { "name": "NightlyCleanup", "action": "Cleanup", "schedule": "", "timeout": 10, "description": "Cleans up." }
+ ],
+ "clientActions": [
+  { "name": "Paint", "public": true, "description": "Marks the page.",
+    "flow": [ { "kind": "javaScript", "name": "Mark", "javaScript": "document.body.classList.add('marked');" } ] }
+ ],
+ "screens": [
+  { "name": "Home", "access": { "roles": [ "Clerk" ] },
+    "inputs": [ { "name": "AccessToken", "mandatory": false } ],
+    "widgets": [
+      { "type": "Container", "name": "Box", "attributes": { "tabindex": "\"2\"" },
+        "children": [ { "type": "Text", "text": "Box" } ] },
+      { "type": "Expression", "name": "Shown", "value": "AccessToken" },
+      { "type": "Image", "name": "Logo", "image": "Banner" } ] }
+ ]
+}

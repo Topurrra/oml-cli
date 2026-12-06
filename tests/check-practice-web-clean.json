@@ -1,0 +1,18 @@
+{
+ "module": { "description": "The same module as check-practice-web-bad.json with the query before the If." },
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "screens": [
+  { "name": "Orders", "title": "\"Orders\"",
+   "inputs": [ { "name": "Wide", "type": "Boolean", "mandatory": false } ],
+   "locals": [ { "name": "Caption" } ],
+   "preparation": [
+    { "kind": "aggregate", "name": "FetchCustomers", "sources": [ "Customer" ], "maxRecords": 10 },
+    { "kind": "if", "name": "Branch", "condition": "Wide", "true": "Pick", "false": "End" },
+    { "kind": "assign", "name": "Pick", "assign": { "Caption": "\"Wide\"" }, "next": "End" } ],
+   "widgets": [
+    { "type": "Expression", "name": "Count", "value": "FetchCustomers.List.Length" },
+    { "type": "Expression", "name": "Title", "value": "Caption" } ] }
+ ]
+}

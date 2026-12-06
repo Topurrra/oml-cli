@@ -489,6 +489,7 @@ static partial class CheckRules
         var scope = new Scope(m, module, hits, all, flows, studio, Try, Add, screenParts, option);
         StudioRules(scope);
         CodeQualityRules(scope);
+        PracticeRules(scope);
         return new(hits, prints, failures);
     }
 
