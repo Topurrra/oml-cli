@@ -138,8 +138,9 @@ static class ReadStoreBuild
         for (var i = 2; i < args.Count; i++)
             if (args[i] == "--text" && i + 1 < args.Count) queries.Add(args[++i]); else places.Add(args[i]);
         var files = Files(places);
+        var (storeFiles, storeBytes) = args[1] == "status" ? ReadStore.Size() : (0, 0L);
         if (args[1] == "status")
-            return Cli.Emit(new { store = ReadStore.Root, modules = files.Select(f => new
+            return Cli.Emit(new { store = ReadStore.Root, storeFiles, storeBytes, maxBytes = ReadStore.MaxBytes, maxFiles = ReadStore.Keep, modules = files.Select(f => new
             {
                 file = f,
                 describe = ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.DescribePart) is not null, describeStore = ReadStore.FileFor(f, ReadStore.DescribePart),

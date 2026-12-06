@@ -28,7 +28,12 @@ function Same([string[]]$a, [string]$what) {
     if ((NoMs $r.Text) -cne (NoMs $live.Text)) { Fail "$what differs from live:`n live:  $(Cut $live.Text)`n store: $(Cut $r.Text)" }
   }
 }
-function Status([string]$file) { ((Run @('store', 'status', $file)).Text | ConvertFrom-Json).modules[0] }
+function Status([string]$file) {
+  $all = (Run @('store', 'status', $file)).Text | ConvertFrom-Json
+  $one = $all.modules[0]
+  $one | Add-Member storeFiles $all.storeFiles; $one | Add-Member storeBytes $all.storeBytes
+  $one
+}
 
 $store = Join-Path $Tmp 'store'
 $env:OML_STORE = $store
@@ -143,5 +148,28 @@ $env:OML_STORE = $store
 $s = Status $c
 if ($s.describe -or $s.find -or (Test-Path -LiteralPath $s.describeStore) -or (Test-Path -LiteralPath $s.findStore)) { Fail 'OML_STORE=live wrote a store' }
 Write-Host 'ok   store: OML_STORE=live reads and writes no store'
+
+# 7. The size cap: over it, writing a store removes the oldest files first, never the one just written.
+$capped = Join-Path $Tmp 'capped'; New-Item -ItemType Directory -Force $capped | Out-Null
+$env:OML_STORE = $capped
+$fillers = foreach ($i in 1..3) {
+  $f = Join-Path $capped "filler$i.oms"; [IO.File]::WriteAllBytes($f, [byte[]]::new(40KB))
+  (Get-Item $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-10 + $i); $f   # filler1 oldest
+}
+$env:OML_STORE_MAX_KB = '100'
+try {
+  $r = Run @('describe', $c, $names[0]); if ($r.Exit -ne 0) { Fail "describe under the cap: $($r.Text)" }
+  $s = Status $c
+  if (-not $s.describe) { Fail 'the store just written was removed by the size cap' }
+  if (Test-Path -LiteralPath $fillers[0]) { Fail 'the oldest store file stayed over the size cap' }
+  if (-not (Test-Path -LiteralPath $fillers[2])) { Fail 'the newest filler left although the oldest was enough' }
+  if ($s.storeBytes -gt 100KB) { Fail "the store is $($s.storeBytes) bytes over a 100 KB cap" }
+  # A cap smaller than the new file alone: everything older leaves, the new file stays.
+  $env:OML_STORE_MAX_KB = '1'
+  $r = Run @('find', $c, '--text', 'get'); if ($r.Exit -ne 0) { Fail "find under a tiny cap: $($r.Text)" }
+  $s = Status $c
+  if (-not $s.find -or $s.storeFiles -ne 1) { Fail "under a 1 KB cap the new find store alone should stay: $($s | ConvertTo-Json -Compress)" }
+} finally { Remove-Item Env:OML_STORE_MAX_KB -ErrorAction SilentlyContinue; $env:OML_STORE = $store }
+Write-Host 'ok   store: the size cap removes the oldest files first and keeps the one just written'
 
 } finally { $env:OML_STORE = $savedStore; Remove-TestWorkFolder $Tmp }

@@ -109,23 +109,38 @@ static class ReadStore
             blobs.CopyTo(file);
         }
         File.Move(temp, target, overwrite: true);
-        Trim(Path.GetDirectoryName(target)!);
+        Trim(Path.GetDirectoryName(target)!, target);
         return new FileInfo(target).Length;
     }
 
-    // At most Keep stores: the ones written longest ago leave first (a module read again gets its store back on that read).
-    // Only when a store is written, so nothing runs while oml is idle.
+    // At most Keep store files and MaxBytes in all: the files written longest ago leave first, never the one just written
+    // (a module read again gets its store back on that read). Measured only when a store is written (one directory
+    // listing, at most Keep files), so nothing runs while oml is idle. OML_STORE_MAX_KB (tests only) sets another size cap.
     internal const int Keep = 512;
-    static void Trim(string folder)
+    internal static long MaxBytes => (long.TryParse(Environment.GetEnvironmentVariable("OML_STORE_MAX_KB"), out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
+    static void Trim(string folder, string written)
     {
         try
         {
-            var stores = new DirectoryInfo(folder).GetFiles("*.oms");
-            if (stores.Length <= Keep) return;
-            foreach (var old in stores.OrderByDescending(f => f.LastWriteTimeUtc).Skip(Keep))
-                try { old.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var stores = new DirectoryInfo(folder).GetFiles("*.oms").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+            var (count, total, max) = (stores.Count, stores.Sum(f => f.Length), MaxBytes);
+            if (count <= Keep && total <= max) return;
+            for (var i = stores.Count - 1; i >= 0 && (count > Keep || total > max); i--)
+            {
+                if (string.Equals(stores[i].FullName, Path.GetFullPath(written), StringComparison.OrdinalIgnoreCase)) continue;
+                var length = stores[i].Length;
+                try { stores[i].Delete(); count--; total -= length; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // The store folder's files and bytes, for oml store status.
+    internal static (int files, long bytes) Size()
+    {
+        try { var f = new DirectoryInfo(Root).GetFiles("*.oms"); return (f.Length, f.Sum(x => x.Length)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (0, 0); }
     }
 
     // Removes the store of a module file (a damaged one), quietly.
