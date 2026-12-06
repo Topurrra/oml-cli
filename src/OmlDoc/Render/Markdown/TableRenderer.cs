@@ -23,6 +23,8 @@ internal static class TableRenderer
         int rowCount = grid.Count;
         if (rowCount == 0) return false;
 
+        if (rc.Options.HtmlTables && HasMergedCell(grid)) return AppendHtmlTable(table, rc, outSb);
+
         if (rowCount >= ParallelRowThreshold && ParallelContext.Depth == 0)
         {
             return AppendTableParallel(grid, table.HeaderRows, rc, outSb);
@@ -86,6 +88,60 @@ internal static class TableRenderer
         }
         return true;
     }
+
+    private static bool HasMergedCell(List<List<CellSlot>> grid)
+    {
+        foreach (var row in grid)
+        {
+            foreach (var slot in row)
+            {
+                if (slot is CellSlot.Origin o && (o.Cell.ColSpan > 1 || o.Cell.RowSpan > 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    /// A table with merged cells as HTML (ConvertOptions.HtmlTables): header cells as th, covered positions left out,
+    /// one line per row. Text is escaped; a cell with several paragraphs keeps them apart with br.
+    private static bool AppendHtmlTable(Table table, Ctx rc, StringBuilder outSb)
+    {
+        var grid = table.Grid;
+        int start = outSb.Length;
+        outSb.Append("<table>");
+        for (int r = 0; r < grid.Count; r++)
+        {
+            string tag = r < table.HeaderRows ? "th" : "td";
+            outSb.Append("\n<tr>");
+            foreach (var slot in grid[r])
+            {
+                if (slot is not CellSlot.Origin o) continue;
+                outSb.Append('<').Append(tag);
+                if (o.Cell.ColSpan > 1) outSb.Append(" colspan=\"").Append(o.Cell.ColSpan).Append('"');
+                if (o.Cell.RowSpan > 1) outSb.Append(" rowspan=\"").Append(o.Cell.RowSpan).Append('"');
+                outSb.Append('>').Append(HtmlCellText(o.Cell, rc)).Append("</").Append(tag).Append('>');
+            }
+            outSb.Append("</tr>");
+        }
+        outSb.Append("\n</table>");
+        return outSb.Length > start;
+    }
+
+    private static string HtmlCellText(Cell cell, Ctx rc)
+    {
+        var parts = new List<string>();
+        bool plain = true;
+        foreach (var b in cell.Blocks)
+        {
+            if (b is Block.Paragraph p) parts.Add(Inline.ToPlainText(p.Inlines).Trim());
+            else { plain = false; break; }
+        }
+        if (plain) return string.Join("<br>", parts.Where(t => t.Length != 0).Select(HtmlEscape));
+        return HtmlEscape(RenderCell(cell, rc)).Replace("&lt;br&gt;", "<br>", StringComparison.Ordinal);
+    }
+
+    private static string HtmlEscape(string s) =>
+        s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal);
 
     private static bool AppendTableParallel(List<List<CellSlot>> grid, int headerRows, Ctx rc, StringBuilder outSb)
     {

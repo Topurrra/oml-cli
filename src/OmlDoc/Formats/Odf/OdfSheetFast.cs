@@ -503,8 +503,8 @@ internal static class OdfSheetFast
             var r = results[cIdx];
             if (!r.Ok) return false;
             totalNodes += r.Nodes;
-            if (totalNodes > Limits.MaxXmlNodes)
-                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxXmlNodes} xml nodes");
+            if (totalNodes > Limits.MaxStreamNodes)
+                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
             exp = SatAdd(exp, r.Expansion);
             expBytes = SatAdd(expBytes, r.ExpansionBytes);
         }
@@ -936,8 +936,8 @@ internal static class OdfSheetFast
     private static void BumpNodes(ref int nodes)
     {
         nodes++;
-        if (nodes > Limits.MaxXmlNodes)
-            throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxXmlNodes} xml nodes");
+        if (nodes > Limits.MaxStreamNodes)
+            throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
     }
 
     private static void BumpTextNodes(ReadOnlySpan<byte> span, ref int nodes)

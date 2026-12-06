@@ -79,14 +79,19 @@ internal static partial class PdfLayout
         foreach (var pc in pieces)
         {
             if (pc.X1 - pc.X0 > width * 0.6) continue;
+            // A line number or a stray mark set in the gutter does not close it.
+            if (TableAnalysis && pc.Chars <= 3 && pc.X1 - pc.X0 < 24) continue;
+            // A title set larger than the text is a spanning line whatever its width.
+            if (TableAnalysis && lines[pc.Line].FontSize > medFs * 1.25 && pc.X1 - pc.X0 > width * 0.25) continue;
             narrow++;
             int b0 = Math.Clamp((int)Math.Floor(pc.X0 - minX), 0, bins - 1);
             int b1 = Math.Clamp((int)Math.Ceiling(pc.X1 - minX), 0, bins);
             for (int b = b0; b < b1; b++) cov[b]++;
         }
         if (narrow < 6) return lines;
-        int tolCov = Math.Max(1, narrow / 33);
-        double minGutter = Math.Max(5.0, medFs * 0.5);
+        int tolCov = TableAnalysis ? Math.Max(2, narrow / 22) : Math.Max(1, narrow / 33);
+        // Dense small type (a dictionary or encyclopedia page at 6 pt) has gutters of 3 to 4 pt.
+        double minGutter = TableAnalysis ? Math.Max(2.5, medFs * 0.4) : Math.Max(5.0, medFs * 0.5);
 
         var candidates = new List<Gutter>();
         int lo = (int)(width * 0.1), hi = (int)(width * 0.9);

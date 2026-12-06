@@ -17,6 +17,10 @@ public sealed record ConvertOptions
         EmitDeletedChangeNotice = false,
         IncludeFrontMatter = false,
         OrderedDecimalLists = false,
+        StripPageHeaders = false,
+        PdfTables = false,
+        HtmlTables = false,
+        TableModel = false,
     };
 
     /// Append [colspan=N] / [rowspan=M] markers on spanning GFM cells.
@@ -55,4 +59,23 @@ public sealed record ConvertOptions
     /// Opt-in complete chart extraction (all plot types, scatter, index-aligned cached points,
     /// XLSX chart parts). Off by default so default output stays byte-identical.
     public bool Charts { get; init; } = false;
+
+    /// PDF only. Also drop a running header or footer that occurs on one page only: 1 to 3 rows at body size or smaller
+    /// in the outer 9% of the page, set apart from the body by more than 1.9 line pitches. Position alone cannot tell
+    /// such a block from content (a one-page document's title), so this is off by default and off in AnydocCompat.
+    public bool StripPageHeaders { get; init; } = false;
+
+    /// PDF only. Table and column analysis of P6: borderless tables from whitespace rivers, rules stacked per table,
+    /// contents lists, line-number margins and prose columns kept out of tables, columns found beside a few spanning
+    /// lines. On by default; off in AnydocCompat, which keeps the output of before it.
+    public bool PdfTables { get; init; } = true;
+
+    /// Write a table that has merged cells as an HTML table with colspan and rowspan (a pipe table cannot say it). For
+    /// PDF, a merged cell of a ruled table is a missing internal rule, found only with this option. Off by default
+    /// and in AnydocCompat: tables without merged cells stay pipe tables either way.
+    public bool HtmlTables { get; init; } = false;
+
+    /// PDF only. A small trained model (gradient-boosted trees over the text layer; no image, no download) decides
+    /// which lines of a table without rules carry on the cell above instead of starting a row. Needs PdfTables.
+    public bool TableModel { get; init; } = false;
 }

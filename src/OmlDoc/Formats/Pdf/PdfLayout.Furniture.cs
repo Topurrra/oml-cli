@@ -14,7 +14,22 @@ internal static partial class PdfLayout
     private const double FurnitureBand = 0.09;
     private const double RepeatBand = 0.15;
 
-    private static void MarkPageFurniture(List<VisualLine>[] pageLines, PdfPageExtract[] pages, double bodySize)
+    /// Opt-in position-only rule (ConvertOptions.StripPageHeaders): a block of 1 to 4 text rows in the outer band of the
+    /// page, set apart from the next line by more than this many normal line pitches, is a running header or footer
+    /// even when it occurs on one page only.
+    /// The rule also takes a block in the outer 12.5% of the page, up to 4 rows, set in a larger type than the body
+    /// (running titles are often bold), and works on a page of two lines.
+    private const double EdgeGapPitches = 1.4;
+    private const double EdgeBand = 0.125;
+    private const int EdgeRows = 4;
+    private const double EdgeFont = 1.5;
+
+    /// A one-inch margin on a letter page is 9.1% of its height, so page numbers set on the margin line were just
+    /// outside the 9% band. The wider band applies to page numbers only and is off in the compatibility preset.
+    private static double PageNumberBand => TableAnalysis ? 0.125 : FurnitureBand;
+
+    private static void MarkPageFurniture(List<VisualLine>[] pageLines, PdfPageExtract[] pages, double bodySize,
+        bool stripSinglePageHeaders)
     {
         var boxes = new (double Bottom, double Top)[pages.Length];
         for (int p = 0; p < pages.Length; p++)
@@ -25,7 +40,7 @@ internal static partial class PdfLayout
         for (int p = 0; p < pageLines.Length; p++)
         {
             var lines = pageLines[p];
-            if (lines.Count < 3) continue;
+            if (lines.Count < (stripSinglePageHeaders ? 2 : 3)) continue;
             var (bottom, top) = boxes[p];
             double h = top - bottom;
             if (h <= 0) continue;
@@ -38,11 +53,19 @@ internal static partial class PdfLayout
                 sorted.Add(l);
             }
             // Coordinates that leave the page box mean a turned or transformed page: positions say nothing.
-            if (outside || sorted.Count < 3) continue;
+            if (outside || sorted.Count < (stripSinglePageHeaders ? 2 : 3)) continue;
             sorted.Sort(static (a, b) => b.BaseY.CompareTo(a.BaseY));
 
-            MarkPageNumber(sorted, top, h, bodySize, fromTop: true);
-            MarkPageNumber(sorted, bottom, h, bodySize, fromTop: false);
+            if (sorted.Count >= 3)
+            {
+                MarkPageNumber(sorted, top, h, bodySize, fromTop: true);
+                MarkPageNumber(sorted, bottom, h, bodySize, fromTop: false);
+            }
+            if (stripSinglePageHeaders)
+            {
+                MarkEdgeBlock(sorted, top, h, bodySize, fromTop: true);
+                MarkEdgeBlock(sorted, bottom, h, bodySize, fromTop: false);
+            }
         }
 
         foreach (var lines in pageLines)
@@ -63,12 +86,43 @@ internal static partial class PdfLayout
         {
             var l = sorted[k];
             if (l.Furniture) continue;
-            if ((fromTop ? edge - l.BaseY : l.BaseY - edge) > FurnitureBand * h) return;
+            if ((fromTop ? edge - l.BaseY : l.BaseY - edge) > PageNumberBand * h) return;
             if (double.IsNaN(lastY) || Math.Abs(lastY - l.BaseY) > l.BaseFontSize * 0.5) rows++;
             if (rows > 2) return;
             lastY = l.BaseY;
             if (l.BaseFontSize <= bodySize * 1.1 && IsPageNumber(l.PlainText)) l.Furniture = true;
         }
+    }
+
+    /// Marks the outermost block of up to 3 text rows when it sits in the edge band and is set apart from the body.
+    private static void MarkEdgeBlock(List<VisualLine> sorted, double edge, double h, double bodySize, bool fromTop)
+    {
+        int n = sorted.Count;
+        int step = fromTop ? 1 : -1;
+        int rows = 0;
+        double lastY = double.NaN;
+        var block = new List<VisualLine>(3);
+        VisualLine? next = null;
+        for (int k = fromTop ? 0 : n - 1; k >= 0 && k < n; k += step)
+        {
+            var l = sorted[k];
+            if (l.Furniture) continue;
+            bool newRow = double.IsNaN(lastY) || Math.Abs(lastY - l.BaseY) > l.BaseFontSize * 0.5;
+            bool inBand = (fromTop ? edge - l.BaseY : l.BaseY - edge) <= EdgeBand * h;
+            // The block ends where the band ends, a fourth row starts, or the next row is far enough away.
+            if (newRow && block.Count > 0 && (!inBand || rows >= EdgeRows || Math.Abs(lastY - l.BaseY) > EdgeGapPitches * 1.2 * bodySize))
+            {
+                next = l;
+                break;
+            }
+            if (!inBand || l.BaseFontSize > bodySize * EdgeFont) return;
+            if (newRow) { rows++; lastY = l.BaseY; }
+            block.Add(l);
+        }
+        if (next is null || block.Count == 0 || rows > EdgeRows) return;
+        // Gap from the block's innermost row to the first line of the body.
+        if (Math.Abs(lastY - next.BaseY) <= EdgeGapPitches * 1.2 * bodySize) return;
+        foreach (var l in block) l.Furniture = true;
     }
 
     private static void MarkRepeated(List<VisualLine>[] pageLines, (double Bottom, double Top)[] boxes, double bodySize)

@@ -13,7 +13,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Formats\Pdf\table-row-model.bin" LogicalName="table-row-model.bin" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="OmlDoc.Tests" />
+    <InternalsVisibleTo Include="OmlDoc.TableModel" />
   </ItemGroup>
 
 </Project>

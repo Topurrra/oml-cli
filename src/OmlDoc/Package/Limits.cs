@@ -8,7 +8,15 @@ public static class Limits
     public const ulong MaxTotalBytes = 512 * 1024 * 1024;
     public const int MaxEntryCount = 100_000;
     public const int MaxXmlDepth = 256;
+    /// Elements per part for the tree parser, which keeps every node in memory
+    /// (measured about 250 bytes per node: 2,000,000 nodes is about 0.5 GB).
     public const int MaxXmlNodes = 2_000_000;
+    /// Elements per part for the forward-only sheet readers (xlsx, ods), which
+    /// keep no nodes. Derived from the part size cap: the smallest element,
+    /// "&lt;a/&gt;", is 4 bytes and real data at least 8, so a part of at most
+    /// MaxEntryBytes holds at most MaxEntryBytes / 8 genuine elements and a denser
+    /// part (a node bomb) is refused.
+    public const int MaxStreamNodes = (int)(MaxEntryBytes / 8);
     public const ulong MaxGridSlots = 4_000_000;
     public const ulong MaxExpansion = 4_000_000;
     public const ulong MaxExpansionTextBytes = 64 * 1024 * 1024;

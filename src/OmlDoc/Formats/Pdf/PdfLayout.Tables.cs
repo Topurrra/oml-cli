@@ -10,12 +10,20 @@ internal static partial class PdfLayout
 {
     private readonly record struct TableRegion(double X0, double Y0, double X1, double Y1, Block Block);
 
+    /// A ruled table that was built: its text runs, column bounds and row bands. Handed to `t_sampleHook` (set only by
+    /// the model trainer in bench/OmlDoc.TableModel, which turns the rules into row and column labels).
+    internal readonly record struct RuledSample(List<PdfTextRun> Runs, List<double> Bounds,
+        List<(double Top, double Bottom)> Bands, bool LineRows, bool InnerGrid, bool Forced);
+
+    [ThreadStatic]
+    internal static Action<RuledSample>? t_sampleHook;
+
     private const double RuleTol = 2.0;
 
     /// Finds ruled tables, builds them, and removes the runs they consume from `runs`.
     private static List<TableRegion>? ExtractRuledTables(List<PdfRule> rules, List<PdfTextRun> runs)
     {
-        if (rules.Count < 3 || runs.Count == 0) return null;
+        if (rules.Count < (TableAnalysis ? 2 : 3) || runs.Count == 0) return null;
 
         var hs = MergeRules(rules, horizontal: true);
         var vs = MergeRules(rules, horizontal: false);
@@ -58,30 +66,75 @@ internal static partial class PdfLayout
 
         // Booktabs: three or more free horizontal rules of about the same extent, stacked.
         var free = hs.Where(r => !usedH.Contains(r) && r.X1 - r.X0 >= 60).OrderByDescending(r => r.Y0).ToList();
-        for (int i = 0; i < free.Count; i++)
+        // Chains of stacked rules: a rule joins the chain above it when the text between them is table text, not a
+        // caption or a paragraph (two tables on a page share rules of one extent, with their captions in between).
+        var chain = new List<PdfRule>();
+        if (!TableAnalysis)
         {
-            var top = free[i];
-            var stack = new List<PdfRule> { top };
-            for (int k = i + 1; k < free.Count; k++)
+            // Output of before the chains: every rule of about the top rule's extent, wherever it lies on the page.
+            for (int i = 0; i < free.Count; i++)
             {
-                var r = free[k];
-                double w = Math.Max(top.X1 - top.X0, r.X1 - r.X0);
-                if (Math.Abs(r.X0 - top.X0) <= w * 0.05 + 2 && Math.Abs(r.X1 - top.X1) <= w * 0.05 + 2)
-                    stack.Add(r);
+                var top = free[i];
+                var stack = new List<PdfRule> { top };
+                for (int k = i + 1; k < free.Count; k++)
+                {
+                    var r = free[k];
+                    double w = Math.Max(top.X1 - top.X0, r.X1 - r.X0);
+                    if (Math.Abs(r.X0 - top.X0) <= w * 0.05 + 2 && Math.Abs(r.X1 - top.X1) <= w * 0.05 + 2)
+                        stack.Add(r);
+                }
+                if (stack.Count < 3) continue;
+                double by0 = stack[^1].Y0, by1 = top.Y0;
+                if (regions.Any(g => g.Y0 < by1 && g.Y1 > by0 && g.X0 < top.X1 && g.X1 > top.X0)) continue;
+                regions.Add((Math.Min(top.X0, stack.Min(r => r.X0)), by0, Math.Max(top.X1, stack.Max(r => r.X1)), by1, stack, []));
+                free.RemoveAll(stack.Contains);
+                i--;
             }
-            if (stack.Count < 3) continue;
-            double by0 = stack[^1].Y0, by1 = top.Y0;
-            if (regions.Any(g => g.Y0 < by1 && g.Y1 > by0 && g.X0 < top.X1 && g.X1 > top.X0)) continue;
-            regions.Add((Math.Min(top.X0, stack.Min(r => r.X0)), by0, Math.Max(top.X1, stack.Max(r => r.X1)), by1, stack, []));
-            free.RemoveAll(stack.Contains);
-            i--;
+            free.Clear();
+        }
+        for (int i = 0; i <= free.Count; i++)
+        {
+            if (i < free.Count && (chain.Count == 0 || RulesConnected(chain[^1], free[i], runs)))
+            {
+                chain.Add(free[i]);
+                continue;
+            }
+            if (chain.Count >= 3)
+            {
+                var top = chain[0];
+                double by0 = chain[^1].Y0, by1 = top.Y0;
+                double cx0 = chain.Min(r => r.X0), cx1 = chain.Max(r => r.X1);
+                if (!regions.Any(g => g.Y0 < by1 && g.Y1 > by0 && g.X0 < cx1 && g.X1 > cx0) &&
+                    ChainLooksTabular(runs, cx0, by0, cx1, by1))
+                    regions.Add((cx0, by0, cx1, by1, chain, []));
+            }
+            chain = [];
+            if (i < free.Count) chain.Add(free[i]);
+        }
+        // Two rules (top and bottom) framing a header of several pieces over a body that only fills the first column.
+        Dictionary<int, List<double>>? forced = null;
+        if (TableAnalysis)
+        {
+            for (int i = 0; i + 1 < free.Count; i++)
+            {
+                var a = free[i];
+                var b = free[i + 1];
+                double w = Math.Max(a.X1 - a.X0, b.X1 - b.X0);
+                if (Math.Abs(a.X0 - b.X0) > w * 0.05 + 2 || Math.Abs(a.X1 - b.X1) > w * 0.05 + 2) continue;
+                if (regions.Any(g => g.Y0 <= a.Y0 + 1 && g.Y1 >= b.Y0 - 1 && g.X0 < a.X1 && g.X1 > a.X0)) continue;
+                if (!RulesConnected(a, b, runs) || !HeaderOnlyFrameBounds(runs, a, b, out var fb)) continue;
+                (forced ??= [])[regions.Count] = fb;
+                regions.Add((Math.Min(a.X0, b.X0), b.Y0, Math.Max(a.X1, b.X1), a.Y0, [a, b], []));
+                i++;
+            }
         }
         if (regions.Count == 0) return null;
 
         var result = new List<TableRegion>();
         var consumed = new bool[runs.Count];
-        foreach (var reg in regions)
+        for (int ri = 0; ri < regions.Count; ri++)
         {
+            var reg = regions[ri];
             var inside = new List<int>();
             for (int i = 0; i < runs.Count; i++)
             {
@@ -93,8 +146,18 @@ internal static partial class PdfLayout
             }
             if (inside.Count < 3) continue;
             var cellRuns = inside.Select(i => runs[i]).ToList();
-            var table = BuildRuledTable(cellRuns, reg.X0, reg.Y0, reg.X1, reg.Y1, reg.H, reg.V);
+            if (TableAnalysis) TrimWidePadding(cellRuns);
+            var table = BuildRuledTable(cellRuns, reg.X0, reg.Y0, reg.X1, reg.Y1, reg.H, reg.V,
+                forced is not null && forced.TryGetValue(ri, out var fbounds) ? fbounds : null);
             if (table is null) continue;
+            if (TableAnalysis && !(forced is not null && forced.ContainsKey(ri)) &&
+                LiftHeaderAboveRules(runs, consumed, inside, (reg.X0, reg.Y0, reg.X1, reg.Y1), reg.H, reg.V, table,
+                    r => regions.Any(g => (r.X + r.EndX) * 0.5 >= g.X0 && (r.X + r.EndX) * 0.5 <= g.X1 && r.Y >= g.Y0 && r.Y <= g.Y1),
+                    out var liftedRuns) is { } withHeader)
+            {
+                table = withHeader;
+                foreach (int i in liftedRuns) consumed[i] = true;
+            }
             foreach (int i in inside) consumed[i] = true;
             result.Add(new TableRegion(reg.X0, reg.Y0, reg.X1, reg.Y1, new Block.TableBlock(table)));
         }
@@ -109,6 +172,170 @@ internal static partial class PdfLayout
         return result;
     }
 
+    /// A table of contents drawn with underlines: long titles in one column, page numbers (arabic or roman) in the other.
+    private static bool IsContentsList(List<List<Cell>> rows)
+    {
+        if (rows.Count < 4 || rows[0].Count != 2) return false;
+        int titles = 0, titleChars = 0, pages = 0;
+        foreach (var row in rows)
+        {
+            string a = CellPlain(row[0]), b = CellPlain(row[1]);
+            if (a.Length > 0) { titles++; titleChars += a.Length; }
+            if (b.Length == 0) continue;
+            foreach (var tok in b.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                bool num = tok.Length <= 4 && tok.All(char.IsAsciiDigit);
+                bool roman = tok.Length <= 6 && tok.All(c => c is 'i' or 'v' or 'x' or 'l' or 'c');
+                if (!num && !roman) return false;
+            }
+            pages++;
+        }
+        return titles >= 4 && pages >= 3 && titleChars >= titles * 15;
+    }
+
+    private static string CellPlain(Cell c) =>
+        c.Blocks.Count > 0 && c.Blocks[0] is Block.Paragraph p ? Inline.ToPlainText(p.Inlines).Trim() : "";
+
+    /// True when `lower` continues the table that `upper` belongs to: the two rules overlap in x, and the text lines
+    /// between them are not a caption or a paragraph.
+    private static bool RulesConnected(PdfRule upper, PdfRule lower, List<PdfTextRun> runs)
+    {
+        double ox0 = Math.Max(upper.X0, lower.X0), ox1 = Math.Min(upper.X1, lower.X1);
+        double minW = Math.Min(upper.X1 - upper.X0, lower.X1 - lower.X0);
+        if (ox1 - ox0 < minW * 0.5) return false;
+        double ux0 = Math.Min(upper.X0, lower.X0), ux1 = Math.Max(upper.X1, lower.X1);
+        double yTop = upper.Y0, yBot = lower.Y0;
+        var between = new List<PdfTextRun>();
+        foreach (var r in runs)
+        {
+            if (r.Dir != 0) continue;
+            double cy = r.Y + r.FontSize * 0.3, cx = (r.X + r.EndX) * 0.5;
+            if (cy < yTop && cy > yBot && cx >= ux0 - 1 && cx <= ux1 + 1) between.Add(r);
+        }
+        if (between.Count == 0) return true;
+        between.Sort(static (a, b) => b.Y.CompareTo(a.Y));
+        int i = 0;
+        while (i < between.Count)
+        {
+            int j = i + 1;
+            double ly = between[i].Y;
+            while (j < between.Count && Math.Abs(between[j].Y - ly) <= between[i].FontSize * 0.45) j++;
+            var line = between.GetRange(i, j - i);
+            line.Sort(static (a, b) => a.X.CompareTo(b.X));
+            i = j;
+            double gapLimit = Math.Max(4.0, line[0].FontSize * 0.8);
+            bool multi = false;
+            for (int k = 1; k < line.Count; k++)
+            {
+                if (line[k].X - line[k - 1].EndX > gapLimit) { multi = true; break; }
+            }
+            string text = CellText(line);
+            if (IsCaptionStart(text)) return false;
+            if (!multi && text.Length >= 60) return false;
+        }
+        return true;
+    }
+
+    /// Two rules around a header line of two or more pieces (a gap wider than a word space) and at least three body lines
+    /// that are one piece each, left-aligned under the first header piece: a table whose other columns are empty
+    /// (a form to fill in). The column bounds are the gaps of the header.
+    private static bool HeaderOnlyFrameBounds(List<PdfTextRun> runs, PdfRule top, PdfRule bottom, out List<double> bounds)
+    {
+        bounds = [];
+        double x0 = Math.Min(top.X0, bottom.X0), x1 = Math.Max(top.X1, bottom.X1);
+        var inside = new List<PdfTextRun>();
+        foreach (var r in runs)
+        {
+            if (r.Dir != 0) continue;
+            double cy = r.Y + r.FontSize * 0.3, cx = (r.X + r.EndX) * 0.5;
+            if (cy < top.Y0 && cy > bottom.Y0 && cx >= x0 - 1 && cx <= x1 + 1 && r.Text.Trim().Length > 0) inside.Add(r);
+        }
+        if (inside.Count < 4) return false;
+        inside.Sort(static (a, b) => b.Y.CompareTo(a.Y));
+        var lines = new List<List<PdfTextRun>>();
+        int i = 0;
+        while (i < inside.Count)
+        {
+            int j = i + 1;
+            while (j < inside.Count && Math.Abs(inside[j].Y - inside[i].Y) <= inside[i].FontSize * 0.45) j++;
+            var line = inside.GetRange(i, j - i);
+            line.Sort(static (a, b) => a.X.CompareTo(b.X));
+            lines.Add(line);
+            i = j;
+        }
+        if (lines.Count < 4) return false;
+        var pieces = LinePieces(lines[0]);
+        if (pieces.Count < 2) return false;
+        for (int k = 1; k < lines.Count; k++)
+        {
+            var body = LinePieces(lines[k]);
+            if (body.Count != 1) return false;
+            if (Math.Abs(body[0].X0 - pieces[0].X0) > 2.0 || body[0].X1 > pieces[1].X0 - 1) return false;
+            if (IsCaptionStart(CellText(lines[k]))) return false;
+        }
+        bounds.Add(Math.Min(top.X0, bottom.X0) - 1);
+        for (int k = 1; k < pieces.Count; k++) bounds.Add((pieces[k - 1].X1 + pieces[k].X0) * 0.5);
+        bounds.Add(x1 + 1);
+        return true;
+    }
+
+    /// The runs of one line joined into pieces wherever the gap is no wider than a word space (half the type size).
+    private static List<(double X0, double X1)> LinePieces(List<PdfTextRun> line)
+    {
+        var pieces = new List<(double X0, double X1)>();
+        foreach (var r in line)
+        {
+            double limit = Math.Max(3.0, r.FontSize * 0.5);
+            if (pieces.Count > 0 && r.X - pieces[^1].X1 <= limit) pieces[^1] = (pieces[^1].X0, Math.Max(pieces[^1].X1, r.EndX));
+            else pieces.Add((r.X, r.EndX));
+        }
+        return pieces;
+    }
+
+    /// Rules that merely underline text lines, or are the gridlines of a chart, hold lines of one piece: a stack of
+    /// rules is a table when its lines split into several pieces, at least in a few lines.
+    private static bool ChainLooksTabular(List<PdfTextRun> runs, double x0, double y0, double x1, double y1)
+    {
+        var inside = new List<PdfTextRun>();
+        foreach (var r in runs)
+        {
+            if (r.Dir != 0) continue;
+            double cy = r.Y + r.FontSize * 0.3, cx = (r.X + r.EndX) * 0.5;
+            if (cy <= y1 + 1 && cy >= y0 - 1 && cx >= x0 - 1 && cx <= x1 + 1) inside.Add(r);
+        }
+        if (inside.Count < 3) return false;
+        inside.Sort(static (a, b) => b.Y.CompareTo(a.Y));
+        int lines = 0, multi = 0, i = 0;
+        while (i < inside.Count)
+        {
+            int j = i + 1;
+            double ly = inside[i].Y;
+            while (j < inside.Count && Math.Abs(inside[j].Y - ly) <= inside[i].FontSize * 0.45) j++;
+            var line = inside.GetRange(i, j - i);
+            line.Sort(static (a, b) => a.X.CompareTo(b.X));
+            i = j;
+            lines++;
+            double gapLimit = Math.Max(4.0, line[0].FontSize * 0.8);
+            for (int k = 1; k < line.Count; k++)
+            {
+                if (line[k].X - line[k - 1].EndX > gapLimit) { multi++; break; }
+            }
+        }
+        return lines >= 3 && multi >= Math.Max(2, lines * 0.4);
+    }
+
+    private static bool IsCaptionStart(string text)
+    {
+        var t = text.AsSpan().TrimStart();
+        foreach (var key in (ReadOnlySpan<string>)["Table", "TABLE", "Figure", "FIGURE", "Fig.", "Fig ", "Source:", "Sources:", "Note:", "Notes:"])
+        {
+            if (!t.StartsWith(key, StringComparison.Ordinal)) continue;
+            var rest = t[key.Length..].TrimStart();
+            if (key.EndsWith(':') || (rest.Length > 0 && (char.IsAsciiDigit(rest[0]) || rest[0] is 'S' or 'A' or 'B' or 'C' or 'I' or 'V' or 'X'))) return true;
+        }
+        return false;
+    }
+
     /// A table without rules: consecutive lines of one column split into cells by wide gaps, whose cells line up
     /// in at least two columns over three or more rows. It must look like data (short cells, filled grid); a list
     /// of entries with page numbers (a table of contents) and equations with their numbers are not tables.
@@ -117,6 +344,11 @@ internal static partial class PdfLayout
         tableBlock = default!;
         var head = lines[idx];
         if (head.Segments.Count < 2 || head.Table is not null) return false;
+        if (TableAnalysis)
+        {
+            if (TryRiverTable(lines, ref idx, bodySize, out tableBlock, out bool rejected)) return true;
+            if (rejected) return false;
+        }
 
         int col = head.Column;
         int end = idx + 1;
@@ -203,27 +435,10 @@ internal static partial class PdfLayout
         if (aligned < cellCount * 0.7) return false;
 
         // Wrapped cells: a line with nothing in the first column whose cells go on in lower case joins the row above.
-        var rows = new List<string[]>();
-        for (int r = 0; r < nRows; r++)
-        {
-            var row = new string[nCols];
-            for (int c = 0; c < nCols; c++) row[c] = grid[r, c] ?? "";
-            if (rows.Count > 0 && row[0].Length == 0 && IsContinuation(row, rows[^1]))
-            {
-                var above = rows[^1];
-                for (int c = 0; c < nCols; c++)
-                {
-                    if (row[c].Length == 0) continue;
-                    above[c] = above[c].Length == 0 ? row[c]
-                        : above[c].EndsWith('-') ? above[c][..^1] + row[c]
-                        : above[c] + " " + row[c];
-                }
-                continue;
-            }
-            rows.Add(row);
-        }
+        var rows = JoinWrappedRows(nRows, nCols, grid);
 
         if (!LooksLikeDataTable(rows, nCols)) return false;
+        PolishRows(rows);
 
         var cellRows = new List<List<Cell>>(rows.Count);
         foreach (var row in rows)
@@ -233,6 +448,7 @@ internal static partial class PdfLayout
             cellRows.Add(cr);
         }
         DropEmptyColumns(cellRows);
+        CaptureColumns(edges);
         tableBlock = new Block.TableBlock(Table.FromRows(cellRows, 1, TableKind.Data));
         idx = end;
         return true;
@@ -291,12 +507,12 @@ internal static partial class PdfLayout
         if (words > filled * 8 || longCells * 4 > filled) return false;
         int steady = colFill.Count(f => f >= nRows * 0.6);
         if (steady < 2) return false;
+        if (TableAnalysis && (IsLineNumberGutter(rows, nCols) || AreProseColumns(rows, nCols))) return false;
 
         // Equations with their numbers, "(3)" or "(2.1a)", in the last column.
         int lastCol = nCols - 1;
-        int eqNums = 0, nums = 0, rowsWithLast = 0;
+        int eqNums = 0, nums = 0, rowsWithLast = 0, descents = 0;
         double prevNum = double.MinValue;
-        bool ascending = true;
         foreach (var row in rows)
         {
             string t = row[lastCol];
@@ -306,16 +522,81 @@ internal static partial class PdfLayout
             if (int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) && n < 10000)
             {
                 nums++;
-                if (n < prevNum) ascending = false;
+                if (n < prevNum) descents++;
                 prevNum = n;
             }
         }
         if (rowsWithLast > 0 && eqNums * 2 >= rowsWithLast) return false;
         // A table of contents: titles, then page numbers that only go up.
-        if (nCols == 2 && rowsWithLast >= 3 && nums == rowsWithLast && ascending &&
+        if (nCols == 2 && rowsWithLast >= 3 && nums == rowsWithLast && descents == 0 &&
             rows.All(r => r[0].Length == 0 || r[0].Any(char.IsLetter)))
             return false;
+        // Longer lists: one entry may have lost its number to the title.
+        if (TableAnalysis && nCols == 2 && rows.Count >= 6 && nums >= rows.Count * 0.85 && descents * 10 <= nums &&
+            rows.Count(r => r[0].Any(char.IsLetter)) >= rows.Count * 0.9)
+            return false;
         return true;
+    }
+
+    /// Manuscript line numbers (1, 2, 3 ... down the margin) beside running text are not a table column.
+    private static bool IsLineNumberGutter(List<string[]> rows, int nCols)
+    {
+        if (rows.Count < 2) return false;
+        int numeric = 0, ascending = 0, pairs = 0, textWords = 0, textCells = 0;
+        long prev = -1;
+        foreach (var row in rows)
+        {
+            string t = row[0];
+            if (t.Length is > 0 and <= 4 && long.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long n))
+            {
+                numeric++;
+                if (prev >= 0)
+                {
+                    pairs++;
+                    if (n > prev && n - prev <= 3) ascending++;
+                }
+                prev = n;
+            }
+            for (int c = 1; c < nCols; c++)
+            {
+                if (row[c].Length == 0) continue;
+                textCells++;
+                textWords += CountWords(row[c]);
+            }
+        }
+        return numeric >= rows.Count * 0.8 && pairs > 0 && ascending >= pairs * 0.7 && textCells > 0 && textWords >= textCells * 4;
+    }
+
+    /// Two or more columns of running text (a page in columns that was not split): the cells are sentence fragments
+    /// that carry on in the cell below.
+    private static bool AreProseColumns(List<string[]> rows, int nCols)
+    {
+        int filledCols = 0, proseCols = 0;
+        for (int c = 0; c < nCols; c++)
+        {
+            int cells = 0, words = 0, chars = 0, pairs = 0, carry = 0;
+            string? prev = null;
+            foreach (var row in rows)
+            {
+                string t = row[c];
+                if (t.Length == 0) { prev = null; continue; }
+                cells++;
+                words += CountWords(t);
+                chars += t.Length;
+                if (prev is not null)
+                {
+                    pairs++;
+                    bool lower = char.IsLower(t[0]);
+                    bool open = prev[^1] is not ('.' or ':' or ';' or '?' or '!' or ')' or '%') && !char.IsAsciiDigit(prev[^1]);
+                    if (lower || (open && prev.Length > 20)) carry++;
+                }
+                prev = t;
+            }
+            if (cells < 3) continue;
+            filledCols++;
+            if (words >= cells * 4.5 && pairs > 0 && carry >= pairs * 0.5) proseCols++;
+        }
+        return filledCols >= 2 && proseCols * 2 > filledCols;
     }
 
     private static bool IsEquationNumber(string t)
@@ -386,7 +667,18 @@ internal static partial class PdfLayout
     }
 
     private static Table? BuildRuledTable(List<PdfTextRun> runs, double x0, double y0, double x1, double y1,
-        List<PdfRule> hRules, List<PdfRule> vRules)
+        List<PdfRule> hRules, List<PdfRule> vRules, List<double>? forcedBounds = null)
+    {
+        var table = BuildRuledTableCore(runs, x0, y0, x1, y1, hRules, vRules, forcedBounds, oneColumn: false);
+        if (table is not null || !TableAnalysis || forcedBounds is not null || hRules.Count < 3) return table;
+        // A frame (rules left and right, none inside) around a list of short entries, one per ruled band: one column.
+        var colXs = Cluster(vRules.Select(v => v.X0), RuleTol);
+        if (colXs.Count != 2 || colXs.Any(x => x > x0 + 3 && x < x1 - 3)) return null;
+        return BuildRuledTableCore(runs, x0, y0, x1, y1, hRules, vRules, null, oneColumn: true);
+    }
+
+    private static Table? BuildRuledTableCore(List<PdfTextRun> runs, double x0, double y0, double x1, double y1,
+        List<PdfRule> hRules, List<PdfRule> vRules, List<double>? forcedBounds, bool oneColumn)
     {
         // Column bounds: the vertical rules inside the table, plus the outer edges.
         double height = y1 - y0;
@@ -397,7 +689,11 @@ internal static partial class PdfLayout
             if (x > x0 + 3 && x < x1 - 3) bounds.Add(x);
         }
         bounds.Add(x1 + 1);
-        if (bounds.Count <= 2)
+        if (forcedBounds is not null)
+        {
+            bounds = forcedBounds;
+        }
+        else if (bounds.Count <= 2 && !oneColumn)
         {
             var ws = WhitespaceColumnBounds(runs, x0, x1);
             if (ws is null) return null;
@@ -416,7 +712,7 @@ internal static partial class PdfLayout
             gridLine[c] = len >= height * 0.5;
         }
         int nCols = bounds.Count - 1;
-        if (nCols < 2) return null;
+        if (nCols < 2 && !oneColumn) return null;
 
         // Row bounds: horizontal rules across at least a quarter of the width.
         double width = x1 - x0;
@@ -447,9 +743,14 @@ internal static partial class PdfLayout
         // (rules only around the header, shaded rows), and then each line is a row. A band whose columns wrap
         // differently (a cell of three lines beside a cell of one) is one row of multi-line cells.
         var rowDefs = new List<(int Band, double LineY)>();
+        var tight = new List<bool>();
         if (lineRows)
         {
-            foreach (var l in lines) rowDefs.Add((-1, l.Y));
+            foreach (var l in lines)
+            {
+                rowDefs.Add((-1, l.Y));
+                tight.Add(false);
+            }
         }
         else
         {
@@ -458,13 +759,24 @@ internal static partial class PdfLayout
                 var (top, bottom) = bands[b];
                 var bandRuns = runs.Where(r => r.Y + r.FontSize * 0.3 <= top && r.Y + r.FontSize * 0.3 > bottom).ToList();
                 var bl = TextLines(bandRuns);
-                if (bl.Count >= 3 && LinesAreRows(bandRuns, bl, bounds))
+                // P9a: the header band's lines are rows only when every one fills every column in use (a header cell
+                // that wraps over three lines is one cell); a body band of two lines is two rows when both are filled
+                // across and carry numbers (two data rows without a rule between them).
+                bool header = TableAnalysis && b == 0 && bands.Count >= 3;
+                bool pair = TableAnalysis && b > 0 && bl.Count == 2;
+                if ((bl.Count >= 3 || pair) && LinesAreRows(bandRuns, bl, bounds, strict: pair, numbers: pair, wrappedHeader: header))
                 {
-                    foreach (var l in bl) rowDefs.Add((b, l.Y));
+                    var wrapped = TableAnalysis && !header ?TightLines(bl) : null;
+                    for (int k = 0; k < bl.Count; k++)
+                    {
+                        rowDefs.Add((b, bl[k].Y));
+                        tight.Add(wrapped is not null && wrapped[k]);
+                    }
                 }
                 else
                 {
                     rowDefs.Add((b, double.NaN));
+                    tight.Add(false);
                 }
             }
         }
@@ -508,6 +820,13 @@ internal static partial class PdfLayout
         }
 
         var rows = new List<List<Cell>>();
+        var keptRows = new List<int>();
+        var texts = new string[rowCount, nCols];
+        for (int i = 0; i < rowCount; i++)
+        {
+            for (int c = 0; c < nCols; c++) texts[i, c] = cells[i, c] is { } cr ? (TableAnalysis ? StripLeaderDots(CellText(cr)) : CellText(cr)) : "";
+        }
+        if (TableAnalysis && tight.Contains(true)) JoinTightRows(texts, tight);
         int filled = 0, total = 0, words = 0;
         for (int i = 0; i < rowCount; i++)
         {
@@ -515,23 +834,144 @@ internal static partial class PdfLayout
             bool any = false;
             for (int c = 0; c < nCols; c++)
             {
-                string text = cells[i, c] is { } cr ? CellText(cr) : "";
+                string text = texts[i, c];
                 if (text.Length > 0) { any = true; filled++; words += CountWords(text); }
                 row.Add(text.Length > 0 ? Cell.FromInlines([Inline.Plain(text)]) : new Cell([]));
             }
-            if (any) { rows.Add(row); total += nCols; }
+            if (any) { rows.Add(row); keptRows.Add(i); total += nCols; }
+        }
+        // Merged cells (opt-in): the grid before columns are dropped, as the same rows and columns that stay.
+        var keptCols = new List<int>();
+        for (int c = 0; c < nCols; c++)
+        {
+            if (keptRows.Any(i => texts[i, c].Length > 0)) keptCols.Add(c);
         }
         DropEmptyColumns(rows);
-        if (rows.Count < 2 || rows[0].Count < 2) return null;
+        if (oneColumn)
+        {
+            // A framed list of short entries, one per ruled band; a framed note is a paragraph.
+            // Entries of one or two words are the legend box of a chart.
+            double perEntry = words / (double)Math.Max(filled, 1);
+            if (rows.Count < 3 || rows[0].Count != 1 || perEntry > 12 || perEntry < 3) return null;
+            foreach (var row in rows)
+            {
+                if (CountWords(CellPlain(row[0])) > 20) return null;
+            }
+            // Entries are one piece per line; a line with a wide gap holds columns that the frame does not show.
+            foreach (var line in lines)
+            {
+                var lr = runs.Where(r => Math.Abs(r.Y - line.Y) <= line.Fs * 0.45).OrderBy(r => r.X).ToList();
+                if (LinePieces(lr).Count > 1) return null;
+            }
+        }
+        else if (rows.Count < 2 || rows[0].Count < 2) return null;
         // A box around prose (a framed note) is not a table.
         if (filled > 0 && words / (double)filled > 25) return null;
         if (total > 0 && filled < total * 0.3) return null;
+        if (TableAnalysis && IsContentsList(rows)) return null;
+        t_sampleHook?.Invoke(new RuledSample(runs, bounds, bands, lineRows, innerGrid, forcedBounds is not null));
+        if (HtmlTables && !lineRows && !oneColumn && forcedBounds is null)
+        {
+            var merged = MergedCellTable(texts, rowDefs, bands, bounds, gridLine, vRules, hRules, keptRows, keptCols);
+            if (merged is not null) return merged;
+        }
+        if (!oneColumn && forcedBounds is null) PolishCellRows(rows);
         var table = Table.FromRows(rows, 1, TableKind.Data);
         return table;
     }
 
+    /// The ruled grid with merged cells: a text cell whose right-hand boundary is missing in its band spans into the
+    /// empty cells beside it, and an empty cell whose rule above is missing joins the cell above. Null when nothing is
+    /// merged (the caller builds the plain table, so tables without merged cells are the same either way).
+    private static Table? MergedCellTable(string[,] texts, List<(int Band, double LineY)> rowDefs,
+        List<(double Top, double Bottom)> bands, List<double> bounds, bool[] gridLine, List<PdfRule> vRules,
+        List<PdfRule> hRules, List<int> keptRows, List<int> keptCols)
+    {
+        int nRows = texts.GetLength(0), nCols = texts.GetLength(1);
+        var cs = new int[nRows, nCols];
+        var rs = new int[nRows, nCols];
+        var originRow = new int[nRows, nCols];
+        var originCol = new int[nRows, nCols];
+        var covered = new bool[nRows, nCols];
+        for (int i = 0; i < nRows; i++)
+        {
+            for (int c = 0; c < nCols; c++) { cs[i, c] = 1; rs[i, c] = 1; originRow[i, c] = i; originCol[i, c] = c; }
+        }
+        bool any = false;
+        for (int i = 0; i < nRows; i++)
+        {
+            if (rowDefs[i].Band < 0) continue;
+            var (top, bottom) = bands[rowDefs[i].Band];
+            for (int c = 0; c < nCols; c++)
+            {
+                if (texts[i, c].Length == 0 || covered[i, c]) continue;
+                int k = c + 1;
+                while (k < nCols && gridLine[k] && texts[i, k].Length == 0 && !covered[i, k] &&
+                       !RuleCovers(vRules, bounds[k], top, bottom))
+                {
+                    covered[i, k] = true;
+                    originRow[i, k] = i;
+                    originCol[i, k] = c;
+                    k++;
+                }
+                if (k > c + 1) { cs[i, c] = k - c; any = true; }
+            }
+        }
+        for (int i = 1; i < nRows; i++)
+        {
+            if (!double.IsNaN(rowDefs[i].LineY) || !double.IsNaN(rowDefs[i - 1].LineY) || rowDefs[i].Band != rowDefs[i - 1].Band + 1) continue;
+            double top = bands[rowDefs[i].Band].Top;
+            for (int c = 0; c < nCols; c++)
+            {
+                if (covered[i, c]) continue;
+                // The cell above this one: its own origin, a column of a wide cell, or a cell merged from further up.
+                int oi = covered[i - 1, c] ? originRow[i - 1, c] : i - 1;
+                int oc = covered[i - 1, c] ? originCol[i - 1, c] : c;
+                if (oc != c || texts[oi, oc].Length == 0) continue;
+                int w = cs[oi, oc];
+                bool free = true;
+                for (int k = oc; k < oc + w && free; k++) free = texts[i, k].Length == 0 && !covered[i, k];
+                if (!free || HRuleCovers(hRules, top, bounds[oc], bounds[oc + w])) continue;
+                for (int k = oc; k < oc + w; k++)
+                {
+                    covered[i, k] = true;
+                    originRow[i, k] = oi;
+                    originCol[i, k] = oc;
+                }
+                rs[oi, oc] = i - oi + 1;
+                any = true;
+            }
+        }
+        if (!any) return null;
+
+        var rowKept = new bool[nRows];
+        foreach (int i in keptRows) rowKept[i] = true;
+        var colKept = new bool[nCols];
+        foreach (int c in keptCols) colKept[c] = true;
+        var gb = new GridBuilder();
+        foreach (int i in keptRows)
+        {
+            gb.NextRow();
+            foreach (int c in keptCols)
+            {
+                if (covered[i, c]) continue;
+                var cell = texts[i, c].Length > 0 ? Cell.FromInlines([Inline.Plain(texts[i, c])]) : new Cell([]);
+                int cw = 0, rh = 0;
+                for (int k = c; k < c + cs[i, c]; k++) if (colKept[k]) cw++;
+                for (int k = i; k < i + rs[i, c]; k++) if (rowKept[k]) rh++;
+                cell.ColSpan = (uint)Math.Max(cw, 1);
+                cell.RowSpan = (uint)Math.Max(rh, 1);
+                gb.Place(cell);
+            }
+        }
+        var table = gb.Finish(TableKind.Data);
+        table.HeaderRows = 1;
+        return table;
+    }
+
     /// True when the lines of a band each have text in most of the band's non-empty columns.
-    private static bool LinesAreRows(List<PdfTextRun> bandRuns, List<TextLine> lines, List<double> bounds)
+    private static bool LinesAreRows(List<PdfTextRun> bandRuns, List<TextLine> lines, List<double> bounds,
+        bool strict = false, bool numbers = false, bool wrappedHeader = false)
     {
         int nCols = bounds.Count - 1;
         var used = new bool[nCols];
@@ -553,6 +993,24 @@ internal static partial class PdfLayout
         int usedCols = used.Count(u => u);
         if (usedCols < 2) return false;
         if (first.Count < lines.Count * usedCols * 0.7) return false;
+        if (strict && first.Count < lines.Count * usedCols) return false;
+        if (wrappedHeader)
+        {
+            // A header whose first line fills every column and whose later lines only some: cells that wrap.
+            int firstLine = first.Count(kv => kv.Key.Line == 0);
+            bool partialLater = false;
+            for (int li = 1; li < lines.Count; li++) partialLater |= first.Count(kv => kv.Key.Line == li) < usedCols;
+            if (firstLine == usedCols && partialLater) return false;
+        }
+        if (numbers)
+        {
+            // Every line has numbers in at least two of its columns.
+            for (int li = 0; li < lines.Count; li++)
+            {
+                int nums = first.Count(kv => kv.Key.Line == li && IsNumericLike(kv.Value.Text));
+                if (nums < 2) return false;
+            }
+        }
         // Cells that go on in lower case on the next line are wrapped text, not new rows.
         int later = 0, lower = 0;
         foreach (var ((li, _), r) in first)
@@ -589,7 +1047,7 @@ internal static partial class PdfLayout
         return false;
     }
 
-    private static int ColumnOf(List<double> bounds, PdfTextRun r)
+    internal static int ColumnOf(List<double> bounds, PdfTextRun r)
     {
         // The column holding most of the run.
         int best = 0;
@@ -620,10 +1078,10 @@ internal static partial class PdfLayout
         }
     }
 
-    private readonly record struct TextLine(double Y, double Fs);
+    internal readonly record struct TextLine(double Y, double Fs);
 
     /// Baselines of the runs, top to bottom (runs within 0.45 em share a line).
-    private static List<TextLine> TextLines(List<PdfTextRun> runs)
+    internal static List<TextLine> TextLines(List<PdfTextRun> runs)
     {
         var ys = runs.Select(r => (r.Y, r.FontSize)).OrderByDescending(t => t.Y).ToList();
         var lines = new List<TextLine>();
@@ -691,7 +1149,7 @@ internal static partial class PdfLayout
     }
 
     /// Text of one cell: its runs in reading order, lines joined by a space, a word hyphenated across lines rejoined.
-    private static string CellText(List<PdfTextRun> runs)
+    internal static string CellText(List<PdfTextRun> runs)
     {
         runs.Sort(static (a, b) =>
         {

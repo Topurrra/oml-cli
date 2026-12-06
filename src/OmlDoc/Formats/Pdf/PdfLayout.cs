@@ -39,11 +39,52 @@ internal static partial class PdfLayout
         public bool Furniture;
         /// Runs already in reading order with stacked formula parts (see MergeStackedMath): do not re-sort by x.
         public bool StackOrdered;
+        /// Ink intervals for the river scan, computed on first use (see PdfLayout.Rivers.cs).
+        public List<(double A, double B)>? Ink;
     }
 
     private sealed record ListLevelState(double BaseX, MarkerKind Kind, char? BulletGlyph);
 
-    public static Document Assemble(PdfPageExtract[] pages, bool provenance = false)
+    /// The table and column analysis of P6 (rivers, rule chains, contents lists, wider gutter tolerance). Off for the
+    /// AnydocCompat preset, which keeps the output of before it. Set per call; thread-static because documents
+    /// convert in parallel.
+    [ThreadStatic]
+    private static bool t_legacyTables;
+
+    private static bool TableAnalysis => !t_legacyTables;
+
+    /// ConvertOptions.HtmlTables: ruled tables get merged cells (colspan, rowspan) from missing internal rules.
+    [ThreadStatic]
+    private static bool t_htmlTables;
+
+    private static bool HtmlTables => t_htmlTables && !t_legacyTables;
+
+    /// ConvertOptions.TableModel: the row model decides which lines of a table carry on the cell above.
+    [ThreadStatic]
+    private static bool t_tableModel;
+
+    private static bool TableModelOn => t_tableModel && !t_legacyTables;
+
+    public static Document Assemble(PdfPageExtract[] pages, bool provenance = false, bool stripPageHeaders = false,
+        bool legacyTables = false, bool htmlTables = false, bool tableModel = false)
+    {
+        bool previous = t_legacyTables, previousHtml = t_htmlTables, previousModel = t_tableModel;
+        t_legacyTables = legacyTables;
+        t_htmlTables = htmlTables;
+        t_tableModel = tableModel;
+        try
+        {
+            return AssembleCore(pages, provenance, stripPageHeaders);
+        }
+        finally
+        {
+            t_legacyTables = previous;
+            t_htmlTables = previousHtml;
+            t_tableModel = previousModel;
+        }
+    }
+
+    private static Document AssembleCore(PdfPageExtract[] pages, bool provenance, bool stripPageHeaders)
     {
         var pageLines = new List<VisualLine>[pages.Length];
         for (int p = 0; p < pages.Length; p++)
@@ -61,7 +102,7 @@ internal static partial class PdfLayout
 
         // Recompute bodySize from finalized base font sizes
         bodySize = ComputeBodyFontSize(pageLines);
-        MarkPageFurniture(pageLines, pages, bodySize);
+        MarkPageFurniture(pageLines, pages, bodySize, stripPageHeaders);
 
         var blocks = new List<Block>();
         var notes = new List<Note>();
@@ -129,6 +170,7 @@ internal static partial class PdfLayout
 
             var lines = pageLines[p];
             int idx = 0;
+            int noTableAt = -1; // a line that TryConsumeTable already refused (the header look-ahead tried it)
             while (idx < lines.Count)
             {
                 // 0. A table found from ruling lines
@@ -145,7 +187,9 @@ internal static partial class PdfLayout
 
                 // 1. Check multi-column table span (>= 2 consecutive aligned multi-cell lines)
                 int tableStart = idx;
-                if (TryConsumeTable(lines, ref idx, bodySize, out var tblBlock))
+                Block tblBlock = default!;
+                if ((idx != noTableAt && TryConsumeTable(lines, ref idx, bodySize, out tblBlock)) ||
+                    TryHeaderAboveTable(lines, ref idx, bodySize, out tblBlock, ref noTableAt))
                 {
                     FlushParagraph();
                     FlushListAll();
@@ -342,6 +386,7 @@ internal static partial class PdfLayout
         }
 
         if (deduped.Count == 0) return [];
+        if (TableAnalysis) SplitWideBlanks(deduped);
         var ruled = ExtractRuledTables(page.Rules, deduped);
         NormalizeDirections(deduped, page.Boxes);
 
@@ -542,6 +587,7 @@ internal static partial class PdfLayout
 
     private static void FinalizeLine(VisualLine line, List<PdfLinkBox> links, HashSet<string> validNoteIds)
     {
+        if (TableAnalysis) TrimWidePadding(line.Runs);
         if (!line.StackOrdered) line.Runs.Sort(static (a, b) => a.X.CompareTo(b.X));
         SplitRunsByLinks(line.Runs, links);
 

@@ -370,8 +370,8 @@ internal static class XlsxFast
         {
             if (!chunkResults[idx].Ok) return false;
             totalNodes += chunkResults[idx].Nodes;
-            if (totalNodes > Limits.MaxXmlNodes)
-                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxXmlNodes} xml nodes");
+            if (totalNodes > Limits.MaxStreamNodes)
+                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
             if (idx > 0 && chunkResults[idx].SawOmittedRowAttr) needSeqFallback = true;
         }
 
@@ -1206,8 +1206,8 @@ internal static class XlsxFast
     private static void BumpNodes(ref int nodes)
     {
         nodes++;
-        if (nodes > Limits.MaxXmlNodes)
-            throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxXmlNodes} xml nodes");
+        if (nodes > Limits.MaxStreamNodes)
+            throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
     }
 
     private static bool SkipAttributes(ReadOnlySpan<byte> span, ref int pos, ref bool selfClosing) =>

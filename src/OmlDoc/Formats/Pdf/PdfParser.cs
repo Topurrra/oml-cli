@@ -64,7 +64,9 @@ internal static class PdfParser
         if (!anyText)
             throw ConvertException.Unsupported($"PDF has no extractable text ({extracted.Length} pages)");
 
-        var outDoc = PdfLayout.Assemble(extracted, provenance);
+        var outDoc = PdfLayout.Assemble(extracted, provenance, options?.StripPageHeaders == true,
+            legacyTables: options?.PdfTables == false, htmlTables: options?.HtmlTables == true,
+            tableModel: options?.TableModel == true);
         outDoc.Metadata = meta;
         return outDoc;
     }
