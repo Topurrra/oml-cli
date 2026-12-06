@@ -38,12 +38,28 @@ public sealed class CommandToolConfig
     public int TailLines { get; set; }
     /// <summary>name -> regex; adds "counts" (distinct matching lines over the full output, before tailing).</summary>
     public Dictionary<string, string>? CountPatterns { get; set; }
+    /// <summary>name -> regex with one capture group; adds to "counts" the SUM of the number in group 1 over every matching line (not distinct). For summary lines such as "Failed!  - Failed: 3, Passed: 9".</summary>
+    public Dictionary<string, string>? SumPatterns { get; set; }
+    /// <summary>Keep only the stdout lines this regex matches (after counting, before tailing). Adds stdoutLinesDropped.</summary>
+    public string? KeepLines { get; set; }
     /// <summary>Turn \r\n into \n in stdout/stderr.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NormalizeNewlines { get; set; }
     /// <summary>Parse stdout as JSON: the result becomes {"exitCode":0,"result":&lt;value&gt;}; non-zero exit or invalid JSON raises ToolError with the stderr tail.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ParseJson { get; set; }
+    /// <summary>Remove output lines that repeat an earlier line (first kept), before countPatterns and tailLines. Adds stdoutDuplicatesRemoved/stderrDuplicatesRemoved. For MSBuild, which prints each diagnostic once per target framework.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DedupeLines { get; set; }
+    /// <summary>Regex removed from a line before dedupeLines compares it (the printed line is kept as is). Needs dedupeLines.</summary>
+    public string? DedupeStrip { get; set; }
+    /// <summary>Environment variables for the process, merged over the inherited environment. Values take the same {arg} / {?arg} / {repoRoot} placeholders as argTemplates ({?arg} missing: the variable is not set).</summary>
+    public Dictionary<string, string>? Env { get; set; }
+    /// <summary>A file (placeholders allowed; relative to workingDir) whose content is fed to the process's stdin.</summary>
+    public string? StdinFile { get; set; }
+    /// <summary>Only in an included file's override: this tool replaces a tool of the same name from an included file (see "include").</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Override { get; set; }
     /// <summary>Optional JSON Schema of the call arguments; makes <c>stubs</c> print a typed signature for this tool.</summary>
     public JsonElement? InputSchema { get; set; }
 }
@@ -117,6 +133,8 @@ public sealed class CodemodeConfig
     private static readonly UTF8Encoding Utf8NoBom = new(false);
 
     public int Version { get; set; } = 1;
+    /// <summary>Other config files whose connectors merge into this one (relative to this file). See <see cref="ResolveIncludes"/>.</summary>
+    public string[]? Include { get; set; }
     public PolicyConfig Policy { get; set; } = new();
     public ConnectorConfig[] Connectors { get; set; } = [];
     public SandboxConfig Sandbox { get; set; } = new();
@@ -175,6 +193,7 @@ public sealed class CodemodeConfig
             var json = File.ReadAllText(path, Utf8NoBom);
             var cfg = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.CodemodeConfig)
                       ?? throw CodemodeException.ConfigError($"Config file '{path}' deserialized to null.");
+            cfg.ResolveIncludes(Path.GetFullPath(path));
             cfg.Validate(Path.GetDirectoryName(Path.GetFullPath(path)));
             return cfg;
         }
@@ -182,6 +201,107 @@ public sealed class CodemodeConfig
         {
             throw CodemodeException.ConfigError($"Invalid JSON in config '{path}': {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Merges the connectors of every <c>include</c>d file (relative paths resolve against the including file; nested includes work;
+    /// a file reached twice is merged once; a cycle is an error). Commands connectors of one namespace become one connector: included
+    /// tools first, then this file's. A tool name defined in two files is an error naming both, unless the later definition sets
+    /// <c>"override": true</c>, which replaces the earlier one in place. Only connectors are taken from an included file; its policy,
+    /// sandbox and limits are ignored. Relative workingDir values resolve against the TOP config file.
+    /// </summary>
+    private void ResolveIncludes(string fullPath)
+    {
+        if (Include is not { Length: > 0 } includes) return;
+
+        var merged = new List<ConnectorConfig>();
+        var byNamespace = new Dictionary<string, ConnectorConfig>(StringComparer.OrdinalIgnoreCase);
+        var origin = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullPath };
+        var stack = new List<string> { fullPath };
+
+        void Merge(ConnectorConfig[] connectors, string file)
+        {
+            foreach (var c in connectors)
+            {
+                if (!string.Equals(c.Type, "commands", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(c.Namespace))
+                {
+                    merged.Add(c);
+                    continue;
+                }
+
+                if (!byNamespace.TryGetValue(c.Namespace, out var target))
+                {
+                    target = new ConnectorConfig { Namespace = c.Namespace, Type = c.Type, Tools = [] };
+                    byNamespace[c.Namespace] = target;
+                    merged.Add(target);
+                }
+
+                var tools = new List<CommandToolConfig>(target.Tools!);
+                foreach (var t in c.Tools ?? [])
+                {
+                    var key = $"{c.Namespace}.{t.Name}";
+                    var at = -1;
+                    for (var i = 0; i < tools.Count; i++)
+                        if (string.Equals(tools[i].Name, t.Name, StringComparison.OrdinalIgnoreCase)) { at = i; break; }
+                    if (at < 0)
+                    {
+                        tools.Add(t);
+                        origin[key] = file;
+                    }
+                    else if (t.Override)
+                    {
+                        tools[at] = t;
+                        origin[key] = file;
+                    }
+                    else
+                    {
+                        throw CodemodeException.ConfigError(
+                            $"Tool '{key}' is defined in both '{origin[key]}' and '{file}'.",
+                            $"Rename one, or set \"override\": true on the tool in '{file}' to replace the other.");
+                    }
+                }
+
+                target.Tools = [.. tools];
+            }
+        }
+
+        void Visit(string file, string[] incs, ConnectorConfig[] own)
+        {
+            var dir = Path.GetDirectoryName(file)!;
+            foreach (var inc in incs)
+            {
+                if (string.IsNullOrWhiteSpace(inc))
+                    throw CodemodeException.ConfigError($"'include' in '{file}' has an empty path.");
+                var p = Path.GetFullPath(Path.IsPathRooted(inc) ? inc : Path.Combine(dir, inc));
+                if (stack.Exists(s => string.Equals(s, p, StringComparison.OrdinalIgnoreCase)))
+                    throw CodemodeException.ConfigError($"Config include cycle: {string.Join(" -> ", stack)} -> {p}.", "Remove one of the include entries.");
+                if (!done.Add(p)) continue;
+                if (!File.Exists(p))
+                    throw CodemodeException.ConfigError($"Included config file not found: '{p}' (from '{file}').");
+
+                CodemodeConfig sub;
+                try
+                {
+                    sub = JsonSerializer.Deserialize(File.ReadAllText(p, Utf8NoBom), ConfigJsonContext.Default.CodemodeConfig)
+                          ?? throw CodemodeException.ConfigError($"Included config '{p}' deserialized to null.");
+                }
+                catch (JsonException ex)
+                {
+                    throw CodemodeException.ConfigError($"Invalid JSON in included config '{p}': {ex.Message}");
+                }
+
+                stack.Add(p);
+                Visit(p, sub.Include ?? [], sub.Connectors);
+                stack.RemoveAt(stack.Count - 1);
+            }
+
+            Merge(own, file);
+        }
+
+        Visit(fullPath, includes, Connectors);
+        Connectors = [.. merged];
+        Include = null;
     }
 
     public void Save(string path)
@@ -224,13 +344,25 @@ public sealed class CodemodeConfig
                             if (t.TailLines < 0)
                                 throw CodemodeException.ConfigError($"Command tool '{c.Namespace}.{t.Name}': 'tailLines' must be >= 0 (got {t.TailLines}).");
                             CommandConnector.CheckTemplates($"{c.Namespace}.{t.Name}", t.ArgTemplates);
+                            CommandConnector.CheckEnv($"{c.Namespace}.{t.Name}", t.Env, t.StdinFile);
                             if (t.InputSchema is { } schema)
                                 CommandConnector.CheckInputSchema($"{c.Namespace}.{t.Name}", schema.GetRawText());
+                            CommandConnector.CheckDedupe($"{c.Namespace}.{t.Name}", t.DedupeLines, t.DedupeStrip);
                             if (t.CountPatterns is not null)
                             {
                                 foreach (var (pname, pattern) in t.CountPatterns)
                                     CommandConnector.CompileCountPattern($"{c.Namespace}.{t.Name}", pname, pattern);
                             }
+                            if (t.SumPatterns is not null)
+                            {
+                                foreach (var (pname, pattern) in t.SumPatterns)
+                                {
+                                    if (t.CountPatterns is not null && t.CountPatterns.ContainsKey(pname))
+                                        throw CodemodeException.ConfigError($"Command tool '{c.Namespace}.{t.Name}': '{pname}' is in both countPatterns and sumPatterns.", "Use a different name for one of them.");
+                                    CommandConnector.CompileSumPattern($"{c.Namespace}.{t.Name}", pname, pattern);
+                                }
+                            }
+                            CommandConnector.CompileKeepLines($"{c.Namespace}.{t.Name}", t.KeepLines);
                         }
                     }
                     break;
@@ -343,8 +475,8 @@ public sealed class CodemodeConfig
     }
 
     /// <summary>Isolation options for the guest, as configured (pythonHome and readPaths resolved against the config folder).</summary>
-    public GuestIsolationOptions BuildIsolationOptions(string? configBaseDir = null) =>
-        new(Sandbox.Isolation, ResolvePythonHome(configBaseDir), Sandbox.MemoryLimitMb, Sandbox.CpuRatePercent, ResolveReadPaths(configBaseDir));
+    public GuestIsolationOptions BuildIsolationOptions(string? configBaseDir = null, string? noticeDir = null) =>
+        new(Sandbox.Isolation, ResolvePythonHome(configBaseDir), Sandbox.MemoryLimitMb, Sandbox.CpuRatePercent, ResolveReadPaths(configBaseDir), noticeDir);
 
     public PolicyEngine BuildPolicy()
     {
@@ -376,9 +508,12 @@ public sealed class CodemodeConfig
         string dataDir,
         Func<string, string?>? envLookup = null,
         string? configBaseDir = null,
-        FastTierFactory? fastTier = null)
+        FastTierFactory? fastTier = null,
+        string? repoRoot = null)
     {
         Validate(configBaseDir);
+        // The folder tool paths hang off: the worktree root when the config was found in the main checkout, else the config's folder.
+        var toolRoot = repoRoot ?? configBaseDir;
         var policy = BuildPolicy();
 
         ISandboxExecutor sandbox = Sandbox.Type.ToLowerInvariant() switch
@@ -390,23 +525,23 @@ public sealed class CodemodeConfig
                 : fastTier(
                     string.Equals(Sandbox.Fallback, "warm_pool", StringComparison.OrdinalIgnoreCase)
                         ? new WarmSandboxPool(
-                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir))
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir))
                         : new SubprocessSandboxExecutor(
-                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir)),
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir)),
                     Sandbox.TimeoutMs),
             "subprocess" => new SubprocessSandboxExecutor(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
                 Sandbox.TimeoutMs,
-                BuildIsolationOptions(configBaseDir)),
+                BuildIsolationOptions(configBaseDir, dataDir)),
             "warm_pool" => new WarmSandboxPool(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
                 Sandbox.PoolSize,
                 Sandbox.TimeoutMs,
-                BuildIsolationOptions(configBaseDir)),
+                BuildIsolationOptions(configBaseDir, dataDir)),
             _ => new DeterministicDslExecutor(),
         };
 
@@ -423,16 +558,22 @@ public sealed class CodemodeConfig
                     var cmdSpecs = (c.Tools ?? []).Select(t => new CommandToolSpec(
                         t.Name,
                         t.Description,
-                        t.Executable,
-                        t.ArgTemplates,
-                        t.WorkingDir,
+                        ApplyRepoRoot(t.Executable, toolRoot)!,
+                        ApplyRepoRoot(t.ArgTemplates, toolRoot),
+                        ResolveWorkingDir(toolRoot, ApplyRepoRoot(t.WorkingDir, toolRoot)),
                         t.TimeoutMs,
                         t.PolicyHint,
                         t.TailLines,
                         t.CountPatterns,
                         t.NormalizeNewlines,
                         t.ParseJson,
-                        t.InputSchema?.GetRawText()));
+                        t.InputSchema?.GetRawText(),
+                        t.DedupeLines,
+                        t.DedupeStrip,
+                        ApplyRepoRoot(t.Env, toolRoot),
+                        ApplyRepoRoot(t.StdinFile, toolRoot),
+                        t.SumPatterns,
+                        t.KeepLines));
                     builtConnectors.Add(new CommandConnector(c.Namespace, cmdSpecs));
                     break;
                 case "openapi":
@@ -461,6 +602,37 @@ public sealed class CodemodeConfig
         var skills = new OmlCodeMode.Skills.SkillStore(OmlCodeMode.Skills.SkillStore.DefaultDir(dataDir), ResolveSharedSkillsDir(configBaseDir));
         return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills);
     }
+
+    /// <summary>Replaces the <c>{repoRoot}</c> placeholder with the tool root; with no root it stays as written.</summary>
+    internal static string? ApplyRepoRoot(string? s, string? root) =>
+        root is null || s is null || !s.Contains("{repoRoot}", StringComparison.Ordinal) ? s : s.Replace("{repoRoot}", root, StringComparison.Ordinal);
+
+    internal static Dictionary<string, string>? ApplyRepoRoot(Dictionary<string, string>? env, string? root)
+    {
+        if (root is null || env is null) return env;
+        var copy = new Dictionary<string, string>(env.Count);
+        foreach (var (k, v) in env) copy[k] = ApplyRepoRoot(v, root)!;
+        return copy;
+    }
+
+    internal static string[] ApplyRepoRoot(string[] items, string? root)
+    {
+        if (root is null) return items;
+        string[]? copy = null;
+        for (var i = 0; i < items.Length; i++)
+        {
+            var r = ApplyRepoRoot(items[i], root);
+            if (!ReferenceEquals(r, items[i])) (copy ??= (string[])items.Clone())[i] = r!;
+        }
+
+        return copy ?? items;
+    }
+
+    /// <summary>A relative tool workingDir resolves against the config file's folder (so one config works unchanged in a copied folder or git worktree); with no config folder it stays as given.</summary>
+    internal static string? ResolveWorkingDir(string? configBaseDir, string? workingDir) =>
+        configBaseDir is not null && !string.IsNullOrWhiteSpace(workingDir) && !Path.IsPathRooted(workingDir)
+            ? Path.GetFullPath(Path.Combine(configBaseDir, workingDir))
+            : workingDir;
 
     private static PolicyAction ParseAction(string value, string field) => value.ToLowerInvariant() switch
     {
