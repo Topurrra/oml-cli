@@ -16,7 +16,7 @@ Agents that change OutSystems modules need to be cheap, fast and safe. Compared 
 | A change | Goes into a working copy that Studio's Compare-and-Merge shows. No production rules | Goes into a staged copy. Production rules are enforced, you review it, then it is installed with a backup |
 | Token use | A 70 KB skill to read first, then one call per read or C# change | A 3.3k-token skill, compact JSON, short `describe` answers, and `oml code`: one program runs many calls and returns only the answer |
 | Parallel agents | One edit session per module: a second agent waits | Each agent has its own file; one command merges the results |
-| Checks and review | Studio's TrueChange messages and Compare-and-Merge | 36 Code Quality-like rules on by default (54 more with `--all-rules`), a plain-words review of two versions, architecture maps |
+| Checks and review | Studio's TrueChange messages and Compare-and-Merge | 36 Code Quality-like rules on by default (54 more you can turn on, `--all-rules`), a plain-words review of two versions, architecture maps |
 | Whole environment | One module at a time, opened in Studio | `oml studio pull --all`: every module of every application, one folder per application, only what changed on the next run; consumers and versions across the environment |
 | OutSystems' own apps | Studio's own rules | Read only: oml refuses to change, or publish System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks |
 | Running app | Not included | Opens screens in a browser and reports what users see, at every width |
@@ -134,7 +134,7 @@ Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC)
 
 ## Coming in 3.0.0
 
-In progress, and released only when it beats 2.4.0 on quality, tokens and time on every model:
+In progress, and released only when it beats 2.5.0 on quality, tokens and time on every model:
 
 - **Changes as code.** An agent reads a module as code and changes it in place, instead of writing JSON specs.
 - **Everything in that form**, Traditional Web screens and BPT processes included.

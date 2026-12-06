@@ -10,8 +10,8 @@ replays with no model. Reads come from a per-module store when the module has no
 `find --text --in` over 18 modules 6.1 to 1.3 s, 20 describes in a code-mode program 1,598 to 52 ms, byte for byte the
 live answer. Memory recall on a large usage log 891 to 174 ms, chained applies in `oml batch` 40 to 62% faster, and a
 module with library scripts no longer fills an agent's context (`inspect --own` of a 5.5 MB module 6.6 MB to 131 KB).
-`oml check` keeps 2.2.2's 36 rules on by default and gains CHECKRULES more Code Quality-like rules you turn on with
-`--all-rules`. SECURITY.md says what leaves your PC, command by command.
+`oml check` keeps 2.2.2's 36 rules on by default and gains 54 more Code Quality-like rules, off until you turn them on
+(`--all-rules`). SECURITY.md says what leaves your PC, command by command.
 
 ### Added
 
@@ -36,12 +36,16 @@ module with library scripts no longer fills an agent's context (`inspect --own` 
 - **`oml context <Module> [--task] [--budget]`:** the module's computed facts and memory records within a token budget,
   with a LEFT OUT line naming what did not fit. Automatic injection (`context.session`, `context.firstTouch`,
   `context.onError`) is built and OFF by default.
-- **`oml check --all-rules`** (or `"allRules": true` in the rules file) turns on CHECKRULES newer rules: Service Studio
+- **`oml check --all-rules`** (or `"allRules": true` in the rules file) turns on 52 of the 54 newer rules (`anonymous-screen` and
+  `visible-disabled-button` are noisy on real modules: turn them on by name in the rules file): Service Studio
   warnings oml reads offline (entity action in a loop, empty exception handler, JavaScript and LDAP injection, unused
   variables, parameters, structures and resources, ...), Code Quality patterns (system entities on anonymous or
   registered screens, constant conditions, .Count as an empty test or on SQL, long server timeouts, chained aggregates,
-  inline and screen CSS, large images, ViewState, Mobile sync and splash screen, ...) and oml's own best practices.
-  `--init-rules` lists every rule with its default.
+  inline and screen CSS, large images, ViewState, Mobile sync and splash screen, ...), oml's own best practices, and
+  architecture rules across modules and applications (Orchestration modules, end-user or Core applications providing
+  services, cycles between applications, Core sublayers, Foundation screens, Mobile modules mixing local and server
+  data). A module is Orchestration when the layers file says so or its name ends in `_Orch`. `--init-rules` lists every
+  rule with its default.
 - **`describe --js`** returns a script's JavaScript byte for byte; `oml --version` and `-v`; SECURITY.md.
 
 ### Changed
