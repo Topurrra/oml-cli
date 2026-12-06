@@ -63,7 +63,7 @@ static class CliUsage
         oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)
         oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)
         Quality:
-        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule] [--all-rules]   (36 rules on by default; --all-rules turns on the others; one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
+        oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule] [--all-rules]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
         oml check --init-rules [--out <oml-rules.json>]   (team rules file)
         oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)
         oml validate <module.oml> [--warnings]
