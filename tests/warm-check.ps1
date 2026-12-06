@@ -9,6 +9,8 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'warm'
+# The workers are checked here: a describe the read store holds would be answered before any worker (store-check covers it).
+$env:OML_STORE = 'live'
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 
 # One oml process with exact bytes: stdout and stderr as UTF-8 text (oml writes UTF-8 to a pipe), exit code, wall time.
