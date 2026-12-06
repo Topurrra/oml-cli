@@ -1,0 +1,266 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace OmlCli.CodeHost;
+
+// `oml code doctor` (project.py doctor). Takes a setup that is healthy: every check that would come out "fail" (a
+// connector that does not start, a sandbox that does not answer, a helper that does not parse, a data folder that cannot
+// be written) returns null before anything is printed, and the Python host reports it in its own words. Warnings it
+// knows are printed here. Not taken: a config with "guidance", an unreadable .gitignore, a relative helpers folder.
+internal sealed partial class Host
+{
+    // One Python start answers the interpreter's version and path and whether each helper module parses.
+    const string DoctorProbe = """
+        import sys, json, ast
+        sources = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        found = []
+        for name in sorted(sources):
+            try:
+                tree = ast.parse(sources[name], "<helper:%s>" % name)
+            except SyntaxError as exc:
+                found.append({"module": name, "error": "SyntaxError: %s (line %s)" % (exc.msg, exc.lineno)})
+                continue
+            found.append({"module": name, "functions": sum(1 for node in tree.body if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"))})
+        sys.stdout.write(json.dumps({"version": "%d.%d.%d" % sys.version_info[:3], "exe": sys.executable, "helpers": found}))
+        """;
+
+    int? CmdDoctor(List<string> rest, bool json)
+    {
+        var a = ProjectArgs.Parse(rest, [], ["--refresh"]);
+        if (a is null || a.Positional.Count != 0) return null;
+        if (Config.ContainsKey("guidance")) return null;
+        if (PythonLookup() is not { Length: > 0 } python) return null;
+        var configPath = Path.GetFullPath(ConfigFile);
+        if (a.Flags.Contains("--refresh") && Directory.Exists(Path.Combine(Home, "cache")))
+            foreach (var pattern in new[] { "tools-*.json", "shape-*.json", "args-*.json" })
+                foreach (var file in Directory.GetFiles(Path.Combine(Home, "cache"), pattern))
+                {
+                    try { File.Delete(file); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { break; }
+                }
+        var workDir = Config["work_dir"] is null ? ".codemode-work" : PyJson.Str(Config["work_dir"])?.Trim().Replace('\\', '/').TrimEnd('/');
+        if (string.IsNullOrEmpty(workDir) || workDir.Any(c => c < ' ')) return null;
+
+        // The connectors start while the rest is checked.
+        var started = new List<(string Name, Stopwatch Watch, Task<string?> Task)>();
+        foreach (var (name, connector) in Connectors)
+        {
+            var spec = (JsonObject)Config["connectors"]![name]!;
+            if (PyJson.Str(spec["cwd"]) is { Length: > 0 } cwd && !Path.IsPathRooted(cwd)) return null; // read from the config's own folder by Python
+            var watch = Stopwatch.StartNew();
+            started.Add((name, watch, Task.Run(async () => { var why = await connector.EnsureStartedAsync(); watch.Stop(); return why; })));
+        }
+
+        var helpers = CurrentHelpersOrNull();
+        if (helpers is null) return null;
+        var helpersDir = PyJson.Str(Config["helpers"]);
+        if (helpersDir is not null && !Path.IsPathRooted(helpersDir)) return null;
+        if (helpers.Sum(h => Encoding.UTF8.GetByteCount(PyJson.Str(h.Value) ?? "")) > Limit("max_value_bytes")) return null;
+        var probe = Probe(python, helpers);
+        if (probe is null || (probe["helpers"] as JsonArray ?? []).Any(h => h!["error"] is not null)) return null;
+
+        var checks = new JsonArray();
+        void Add(string check, string status, string detail, string hint = "")
+        {
+            var o = new JsonObject { ["check"] = check, ["status"] = status, ["detail"] = detail };
+            if (hint.Length > 0) o["hint"] = hint;
+            checks.Add(o);
+        }
+        var version = PyJson.Str(probe["version"]) ?? "";
+        var parts = version.Split('.').Select(p => int.Parse(p, CultureInfo.InvariantCulture)).ToArray();
+        Add("python", parts[0] > 3 || (parts[0] == 3 && parts[1] >= 9) ? "ok" : "fail", $"{version} at {PyJson.Str(probe["exe"])}");
+        Add("config", "ok", configPath);
+
+        var homeFull = Path.GetFullPath(Home);
+        try
+        {
+            Directory.CreateDirectory(Home);
+            var probeFile = Path.Combine(Home, ".doctor-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            File.WriteAllText(probeFile, "ok", Encoding.ASCII);
+            File.Delete(probeFile);
+            Add("data folder", "ok", homeFull);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+
+        if (!SandboxCompiles(python)) return null;
+        Add("sandbox", "ok", "a program compiles in the sandbox");
+
+        Task.WaitAll(started.Select(s => (Task)s.Task).ToArray());
+        var names = new List<string>();
+        foreach (var (name, watch, task) in started)
+        {
+            if (task.Result is not null) return null; // a connector that does not start: Python says why
+            var tools = Connectors[name].Tools;
+            var originals = new List<string>();
+            foreach (var t in tools)
+            {
+                if (PyJson.Str(t["name"]) is not { } toolName) return null;
+                originals.Add(toolName);
+            }
+            var mapping = PrjAssignNames(originals);
+            names.AddRange(mapping.Values.Select(s => $"{name}.{s}"));
+            names.AddRange(mapping.Keys.Select(o => $"{name}.{o}"));
+            var seconds = Math.Round(watch.Elapsed.TotalSeconds, 2);
+            var detail = $"mcp-stdio: {tools.Count} tools in {ProjectArgs.Fixed1(seconds)}s";
+            string status = "ok", hint = "";
+            var renamed = mapping.Where(p => p.Key != p.Value).Select(p => $"{p.Key} is called as {p.Value}").Order(StringComparer.Ordinal).ToList();
+            var size = tools.Sum(t => PyJson.Dumps(t["inputSchema"]).Length);
+            if (seconds > 5.0) (status, hint) = ("warn", "It is slow to start. Programs pay for that on every run from the command line; the MCP server mode starts it once.");
+            if (size > 200_000)
+            {
+                status = "warn";
+                hint = (hint.Length > 0 ? hint + " " : "") + $"Its schemas are {size / 1000} kB together; describe() shortens the largest.";
+            }
+            if (tools.Count == 0) (status, hint) = ("warn", "The server answered but lists no tools.");
+            if (renamed.Count > 0) detail += "; " + string.Join("; ", renamed.Take(5)) + (renamed.Count > 5 ? $" and {renamed.Count - 5} more" : "");
+            Add($"connector {name}", status, detail, hint);
+        }
+
+        var rules = Policy.Allow.Length + Policy.Ask.Length + Policy.Deny.Length;
+        if (Policy.Mode == "observe") Add("policy", "warn", "observe mode: decisions are logged and not enforced", "Set \"mode\": \"enforce\" once the log shows what the rules would do.");
+        else if (Policy.Default == "allow")
+            Add("policy", "warn", $"default allow with {rules} rule(s): a tool that no rule names runs without asking", "Safer: \"default\": \"ask\", and allow what the agent may do on its own.");
+        else Add("policy", "ok", $"default {Policy.Default}, {rules} rule(s)");
+        foreach (var (action, list) in new[] { ("deny", Policy.Deny), ("ask", Policy.Ask), ("allow", Policy.Allow) })
+            foreach (var rule in list)
+            {
+                if (names.Any(n => OmlPolicy.Glob(n, rule.Tool))) continue;
+                var ns = rule.Tool.Split('.')[0];
+                if (ns.IndexOfAny(['*', '?', '[']) >= 0) continue; // a rule for every namespace states an intent
+                if (ProjectArgs.PyRepr(rule.Label) is not { } shown) return null;
+                Add("policy rule", "warn", $"the {action} rule {shown} matches no tool",
+                    $"A typo? {(action == "deny" ? "A deny rule that matches nothing denies nothing." : "The tool it was meant for falls under another rule or the default.")} Tool names are listed by: {Cmd("search")}");
+            }
+        if (!RequireTerminal)
+            Add("approval", "warn", "approve works without a terminal: an agent with a shell could approve its own request", "Remove \"require_terminal\": false unless approvals come from a script on purpose.");
+
+        if (helpersDir is not null)
+        {
+            var count = (probe["helpers"] as JsonArray ?? []).Sum(h => (int)(h!["functions"]?.GetValue<int>() ?? 0));
+            Add("helpers", "ok", $"{PrjHelpersPath(helpersDir)}: {helpers.Count} module(s), {count} function(s)");
+        }
+
+        var executions = Path.Combine(Home, "executions");
+        var logs = Directory.Exists(executions) ? Directory.GetFiles(executions, "ex_*.jsonl").Length : 0;
+        long total = 0;
+        foreach (var dir in new[] { executions, Path.Combine(Home, "blobs"), Path.Combine(Home, "outputs") })
+            if (Directory.Exists(dir)) total += Directory.GetFiles(dir).Sum(f => new FileInfo(f).Length);
+        var recordsDetail = $"{logs} execution(s), {ProjectArgs.Fixed1(total / 1e6)} MB";
+        if (total > 200L * 1024 * 1024) Add("records", "warn", recordsDetail, "Remove old ones with: " + Cmd("prune", "--older-than", "7"));
+        else Add("records", "ok", recordsDetail);
+
+        var root = Environment.CurrentDirectory;
+        if (Directory.Exists(Path.Combine(root, ".git")) || File.Exists(Path.Combine(root, ".git")))
+        {
+            string listed;
+            try
+            {
+                var gitignore = Path.Combine(root, ".gitignore");
+                listed = File.Exists(gitignore) ? new UTF8Encoding(false, true).GetString(File.ReadAllBytes(gitignore)).Replace("\r\n", "\n").Replace("\r", "\n") : "";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or DecoderFallbackException) { return null; }
+            var missing = GitignoreLines(listed, IgnoreEntriesFor(root, Home, workDir));
+            if (missing.Count > 0) Add("gitignore", "warn", $"{string.Join(", ", missing)} not ignored", "Add them to .gitignore: run records do not belong in the repository.");
+        }
+
+        var failed = checks.Count(c => PyJson.Str(c!["status"]) == "fail");
+        var warned = checks.Count(c => PyJson.Str(c!["status"]) == "warn");
+        if (failed > 0) return null;
+        if (json)
+            Out(PyJson.Dumps(new JsonObject { ["status"] = "completed", ["ok"] = true, ["checks"] = checks }));
+        else
+        {
+            foreach (var c in checks)
+            {
+                var mark = PyJson.Str(c!["status"]) switch { "ok" => "ok  ", "warn" => "WARN", _ => "FAIL" };
+                Out($"[{mark}] {PyJson.Str(c["check"])}: {PyJson.Str(c["detail"])}");
+                if (PyJson.Str(c["hint"]) is { Length: > 0 } hint) Out("       " + hint);
+            }
+            Out("all checks passed" + (warned > 0 ? $", {warned} warning(s)" : ""));
+        }
+        return 0;
+    }
+
+    // The config file oml gave (RunPorted read it: its path is not kept, so it is the one beside the data folder).
+    string ConfigFile => Path.Combine(Home, "config.json");
+
+    // catalog.sanitize_name and assign_names: every tool name as an identifier a program can write, unique, in sorted order.
+    static Dictionary<string, string> PrjAssignNames(IEnumerable<string> originals)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var original in originals.Distinct().Order(StringComparer.Ordinal))
+        {
+            var cleaned = Regex.Replace(original, "[^0-9A-Za-z]+", "_").Trim('_');
+            if (cleaned.Length == 0) cleaned = "tool";
+            if (char.IsAsciiDigit(cleaned[0])) cleaned = "t_" + cleaned;
+            if (PyKeywords.Contains(cleaned)) cleaned += "_";
+            var candidate = cleaned;
+            for (var n = 1; used.Contains(candidate);) candidate = $"{cleaned}_{++n}";
+            used.Add(candidate);
+            result[original] = candidate;
+        }
+        return result;
+    }
+
+    static string PrjHelpersPath(string folder) => folder.Replace('/', '\\');
+
+    JsonObject? CurrentHelpersOrNull()
+    {
+        try { return CurrentHelpers(); }
+        catch (HostError) { return null; }
+    }
+
+    JsonObject? Probe(string python, JsonObject helpers)
+    {
+        var start = new ProcessStartInfo(python)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.ASCII,
+        };
+        foreach (var arg in new[] { "-I", "-X", "utf8", "-c", DoctorProbe }) start.ArgumentList.Add(arg);
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is null) return null;
+            var errors = process.StandardError.ReadToEndAsync();
+            var bytes = Encoding.ASCII.GetBytes(PyJson.Dumps(helpers));
+            process.StandardInput.BaseStream.Write(bytes);
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            errors.Wait();
+            return process.ExitCode == 0 ? PyJson.Parse(output) as JsonObject : null;
+        }
+        catch (Exception e) when (e is IOException or JsonException or System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
+    }
+
+    // engine.check_program(executor, "1 + 1"): the program compiles in the sandbox, the way the Python host asks it.
+    bool SandboxCompiles(string python)
+    {
+        using var sandbox = new Sandbox(python, RunnerSource(), _passthrough, 0);
+        var proc = sandbox.Acquire();
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(0.1, Limit("startup_timeout_s"))));
+            var sent = false;
+            while (true)
+            {
+                var frame = proc.ReceiveAsync(limit.Token).GetAwaiter().GetResult();
+                var op = PyJson.Str(frame["op"]);
+                if (op == "ready" && !sent)
+                {
+                    proc.Send(new JsonObject { ["op"] = "run", ["code"] = "1 + 1", ["check"] = true });
+                    sent = true;
+                }
+                if (op == "done") return frame["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes;
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or EndOfStreamException or InvalidDataException) { return false; }
+        finally { proc.Kill(); }
+    }
+}
