@@ -49,6 +49,9 @@ foreach ($c in $cases) {
     $pat = '"([^"]*\\terminal-rules\.json)"'
     $actual = [regex]::Replace($actual, $pat, '"<TMP>\terminal-rules.json"')
     $expected = [regex]::Replace($expected, $pat, '"<TMP>\terminal-rules.json"')
+    # The rule count grows with the catalog (2.5.0 adds rules); the shape is what this golden pins.
+    $actual = [regex]::Replace($actual, '"rules":\d+', '"rules":<N>')
+    $expected = [regex]::Replace($expected, '"rules":\d+', '"rules":<N>')
   }
   if ($c.Name -in 'describe-missing', 'tree-missing') {
     # The module's folder (find --in <it>) is a full path on this machine: compared as <FOLDER>.
