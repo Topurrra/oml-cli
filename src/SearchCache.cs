@@ -39,9 +39,12 @@ static class SearchCache
 
     // hybrid: the words-and-meaning index of the gated search (options.Embedder is the model): its own file next to the words-only one,
     // so a gated search that is weak twice reads it again instead of embedding the docs, and the two never replace each other.
-    public static SegmentSearchIndex Get(Func<List<SearchDocument>> build, SearchOptions options, bool hybrid = false)
+    // part: another index of oml's own embedded files (FrontendSkills: "frontend") in its own file next to the docs one
+    // (search-index.oml2.frontend), same signature rules; null is the docs index.
+    public static SegmentSearchIndex Get(Func<List<SearchDocument>> build, SearchOptions options, bool hybrid = false, string? part = null)
     {
         var file = File;
+        if (file is not null && part is not null) file += "." + part;
         if (file is not null && hybrid) file += ".hybrid";
         if (file is null) return SegmentSearchIndex.Build(build(), options);
         var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}|{(hybrid ? SemanticModel.KeyPartOf(options.Embedder) : SemanticModel.KeyPart)}";

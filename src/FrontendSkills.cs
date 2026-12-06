@@ -55,7 +55,9 @@ static class FrontendSkills
     // skill's name puts that skill first.
     internal static List<SearchHit> WithBest(string query, List<SearchHit> hits)
     {
-        index ??= SegmentSearchIndex.Build(SearchDoc.All(SearchDocs()), SearchCache.Options);
+        // Saved like the docs index (SearchCache): building it with the search engine on every call cost about 35 ms of each
+        // `oml doc --search` (137 -> 100 ms, release build, medians of 11).
+        index ??= SearchCache.Get(() => SearchDoc.All(SearchDocs()), SearchCache.Options, part: "frontend");
         var result = index.Ask(query, 1);
         var found = result.Hits;
         if (found.Count == 0 || hits.Any(h => h.Document.Open == found[0].Document.Open)) return hits;
