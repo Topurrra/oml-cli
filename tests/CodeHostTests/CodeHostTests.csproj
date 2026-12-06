@@ -12,6 +12,8 @@
   <ItemGroup>
     <Compile Include="..\..\src\CodeHost\OmlPolicy.cs" />
     <Compile Include="..\..\src\CodeHost\PyJson.cs" />
+    <Compile Include="..\..\src\CodeHost\ConfigTranslator.cs" />
+    <Compile Include="..\..\src\CodeHost\PythonLocator.cs" />
     <ProjectReference Include="..\..\src\OmlCodeMode\OmlCodeMode.csproj" />
   </ItemGroup>
 </Project>
