@@ -892,7 +892,7 @@ Save the output to a file to publish with it: `oml architecture --in <folder> --
 
 ## Check
 
-`oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule]`
+`oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule] [--all-rules]`
 
 `oml check --init-rules [--out <oml-rules.json>]`
 
@@ -918,7 +918,7 @@ Each finding has `rule`, `severity`, `category` (Security, Performance, Maintain
 
 ### Rules
 
-"Off" rules run only when the rules file enables them. The options are the thresholds you can change in the rules file. `allNames` and `attributes` of `missing-description` are switches: 0 is off, 1 is on.
+The 36 rules of oml 2.2.2 are on by default (two of them are marked off: they are noisy by design). Every rule added later is marked "(off)": it runs only with `--all-rules`, or when the rules file sets `"allRules": true` or `"enabled": true` for it. `--all-rules` leaves the rules that are off by design (`registered-screen`, `anonymous-screen`, `rest-no-auth`, `visible-disabled-button`) off. The options are the thresholds you can change in the rules file. `allNames` and `attributes` of `missing-description` are switches: 0 is off, 1 is on.
 
 | Id | Category | Default | Code Quality pattern | Finds | Fix |
 |---|---|---|---|---|---|
@@ -951,18 +951,18 @@ Each finding has `rule`, `severity`, `category` (Security, Performance, Maintain
 | `missing-description` | Maintainability | low | Missing descriptions on public element or parameter | No description on the module; on a public entity, static entity, structure, server, service or client action, block, screen, image, role, theme or process; on an input parameter of a public block or screen; on an input or output parameter of a public action or process. Timers, site properties and session variables have no public flag in the model, so all of them are checked, and the detail says so. Parameters named Id, Name, Label, Description, CreatedBy, UpdatedBy, CreatedOn or UpdatedOn are skipped; the option `allNames` (0, default) set to 1 reports them too. The option `attributes` (0, default) set to 1 also reports attributes of public entities, static entities and structures. The detail starts with the kind (`Block X`, `Screen X`, `Process X`, `Image X`, `SiteProperty X`, `Timer X`, `Role X`, `SessionVariable X`, `Theme X`, `Parameter P of X`, `Attribute A of X`); the element of a parameter is `Owner/Param`. | Write a short description. |
 | `unused-action` | Maintainability | low | Unused Actions in Module | Service Studio's warnings Unused User Action and Unused Action. | Delete it, or make it public (ask the user: rule 7). |
 | `unused-query` | Maintainability | low | Unused Aggregate or SQL Query | Service Studio's warning Unused Aggregate (id `UnusedScreenData`). | Delete the query, or use its result. |
-| `entity-action-in-loop` | Performance | low | - | A Create, Update, Delete or Get entity action of a database entity in the body of a For Each (same body rule as `query-in-loop`). Local storage and static entities do not count. Service Studio's own warning for this (`EntityActionInsideLoop`) never fired in the builds tested, so the rule reads the flow. Seed and reset flows that write row by row are reported too: ignore them in the rules file. | Write with one SQL query, or fetch all rows with one aggregate. |
-| `js-node-too-large` | Performance | medium | - | Service Studio's warning `JSNodeTooLarge`: a JavaScript node with so much code that it probably holds a library (it fires above about 750 lines). | Add the library as a Script element. |
-| `javascript-injection` | Security | high | JavaScript or HTML injection | Service Studio's warning `JavascriptInjection`. No module tested made it fire, so it has no positive test. | Pass values as node inputs or through `EncodeJavaScript`. |
-| `ldap-filter-injection` | Security | high | - | Service Studio's warning `LdapFilterInjection`. No positive test (as above). | Escape the value for LDAP filters. |
-| `empty-exception-handler` | Maintainability | medium | - | An exception handler (in an action or a UI flow's OnException) whose path goes straight to an End: the error is swallowed. A handler with any node before the End is not reported. | Log, show or raise the error. |
-| `deprecated-feature` | Maintainability | low | - | Service Studio's deprecation warnings: `JQueryVersion_DeprecatedVersion` (the finding is on the module), `DeprecatedVerifySqlLiteral`, `DeprecatedVerifyJavascriptLiteral`, `DeprecatedThemeErrorHandler`, `DeprecatedSessionExceptionMessage`. Not the Code Quality pattern "Consuming deprecated element" (a deprecated public element of another module). | Move to the feature the message names. |
-| `lifecycle-screen-data` | Maintainability | low | - | Service Studio's Coherence Suggestion (`ClientActionWithScreenDataAccessesOnLifecycleEvent`, `ClientActionWithVariablesUsedInScreenDataOnLifecycleEvent`): OnInitialize or OnReady reads aggregate or data action results before they are fetched. The element is the event. | Read the data in OnAfterFetch. |
-| `orphan-argument` | Maintainability | medium | - | Service Studio's warnings `UnusedArgument` and `UnusedEventHandler`: a value for an input or event that no longer exists. No positive test. | Fix the name or remove the value. |
-| `unused-variable` | Maintainability | low | - | Service Studio's Unused Element warning on a local variable. | Delete it. |
-| `unused-parameter` | Maintainability | low | - | The same warning on an input or output parameter of a private element. Public ones are skipped. | Delete it; check the callers. |
-| `unused-structure` | Maintainability | low | - | The same warning (and `UnusedCustomStructure`) on a private structure. | Delete it. |
-| `unused-resource` | Maintainability | low | - | Service Studio's warning `UnusedResource` on a private resource. | Delete it. |
+| `entity-action-in-loop` (off) | Performance | low | - | A Create, Update, Delete or Get entity action of a database entity in the body of a For Each (same body rule as `query-in-loop`). Local storage and static entities do not count. Service Studio's own warning for this (`EntityActionInsideLoop`) never fired in the builds tested, so the rule reads the flow. Seed and reset flows that write row by row are reported too: ignore them in the rules file. | Write with one SQL query, or fetch all rows with one aggregate. |
+| `js-node-too-large` (off) | Performance | medium | - | Service Studio's warning `JSNodeTooLarge`: a JavaScript node with so much code that it probably holds a library (it fires above about 750 lines). | Add the library as a Script element. |
+| `javascript-injection` (off) | Security | high | JavaScript or HTML injection | Service Studio's warning `JavascriptInjection`. No module tested made it fire, so it has no positive test. | Pass values as node inputs or through `EncodeJavaScript`. |
+| `ldap-filter-injection` (off) | Security | high | - | Service Studio's warning `LdapFilterInjection`. No positive test (as above). | Escape the value for LDAP filters. |
+| `empty-exception-handler` (off) | Maintainability | medium | - | An exception handler (in an action or a UI flow's OnException) whose path goes straight to an End: the error is swallowed. A handler with any node before the End is not reported. | Log, show or raise the error. |
+| `deprecated-feature` (off) | Maintainability | low | - | Service Studio's deprecation warnings: `JQueryVersion_DeprecatedVersion` (the finding is on the module), `DeprecatedVerifySqlLiteral`, `DeprecatedVerifyJavascriptLiteral`, `DeprecatedThemeErrorHandler`, `DeprecatedSessionExceptionMessage`. Not the Code Quality pattern "Consuming deprecated element" (a deprecated public element of another module). | Move to the feature the message names. |
+| `lifecycle-screen-data` (off) | Maintainability | low | - | Service Studio's Coherence Suggestion (`ClientActionWithScreenDataAccessesOnLifecycleEvent`, `ClientActionWithVariablesUsedInScreenDataOnLifecycleEvent`): OnInitialize or OnReady reads aggregate or data action results before they are fetched. The element is the event. | Read the data in OnAfterFetch. |
+| `orphan-argument` (off) | Maintainability | medium | - | Service Studio's warnings `UnusedArgument` and `UnusedEventHandler`: a value for an input or event that no longer exists. No positive test. | Fix the name or remove the value. |
+| `unused-variable` (off) | Maintainability | low | - | Service Studio's Unused Element warning on a local variable. | Delete it. |
+| `unused-parameter` (off) | Maintainability | low | - | The same warning on an input or output parameter of a private element. Public ones are skipped. | Delete it; check the callers. |
+| `unused-structure` (off) | Maintainability | low | - | The same warning (and `UnusedCustomStructure`) on a private structure. | Delete it. |
+| `unused-resource` (off) | Maintainability | low | - | Service Studio's warning `UnusedResource` on a private resource. | Delete it. |
 | `upward-reference` | Architecture | high | - | Several modules: a module uses a module of a higher layer. | See `oml architecture`. |
 | `side-reference-enduser` | Architecture | high | - | Several modules: two end-user modules use each other (screens alone do not count). Code Quality's similar pattern has another scope, so no name is given. | Move shared elements to Core or Foundation. |
 | `cycle` | Architecture | high | - | Several modules: any dependency cycle. Code Quality's cyclic-references pattern covers only cycles between two Core or two Foundation modules, so no name is given. | Remove one direction of the cycle. |
@@ -1005,7 +1005,8 @@ Not covered:
 ```
 
 - `enabled` (true or false), `severity` (`high`, `medium`, `low`) and `options` (whole numbers of at least 1; the switches `allNames` and `attributes` take 0 or 1) change a rule. `id`, `title`, `category` and `aiMentorName` are there to read; oml takes the title and names from its own catalog.
-- A rule that the file leaves out keeps its default, so a file from an older oml still works.
+- A rule that the file leaves out keeps its default, so a file from an older oml still works. The written file has `"enabled": false` for every rule added after 2.2.2 and `"allRules": false`.
+- `"allRules": true` turns on every rule added after 2.2.2 (the same as `--all-rules`), so a project keeps them on in its rules file; a rule's own `enabled` still wins (`{ "id": "js-dom-change", "enabled": false }`). `--all-rules` also works with `check --diff`, not with `--init-rules`.
 - `ignore` hides findings: `rule` is a rule id or `*`; `element` is a glob (`*` is any text, `?` one character, not case-sensitive) matched against the element path and against `<Module>/<path>`; `reason` is required. `summary.ignored` counts the hidden findings.
 - An unknown key, rule id, severity or option, a rule listed twice, or an ignore entry without a reason is an error with exit code 2. Comments and trailing commas are allowed.
 
@@ -1034,34 +1035,53 @@ A finding is the same in both files when rule and `element` are equal. When `ele
 
 ## Check: Code Quality rules
 
-Rules of `oml check` for the single-module Code Quality patterns (the rule table above has the others). Same columns and rules file. "Off" rules run only when the rules file enables them. Where Code Quality publishes no limit, the limit is oml's own and the rule's `detail` says why.
+Rules of `oml check` for the single-module Code Quality patterns (the rule table above has the others). Same columns and rules file. All of them are off by default: use `--all-rules` or `"allRules": true` in the rules file. Where Code Quality publishes no limit, the limit is oml's own and the rule's `detail` says why.
 
 | Id | Category | Default | Code Quality pattern | Finds | Fix |
 |---|---|---|---|---|---|
 | `anonymous-screen` (off) | Security | low | Avoid setting Anonymous Roles to access Screens | A screen with Anonymous, with or without a server call (sign-in screens are public: off by default). | Use a role. |
-| `anonymous-screen-system-entity` | Security | high | Screen aggregates exposing system entities on anonymous screens | A screen with Anonymous whose aggregate has a (System) entity such as User as a source. | Read only what is needed in a server action. |
-| `registered-screen-system-entity` | Security | medium | Screen aggregates exposing system entities on registered screens | The same on a screen with Registered and not Anonymous. | Use a custom role. |
+| `anonymous-screen-system-entity` (off) | Security | high | Screen aggregates exposing system entities on anonymous screens | A screen with Anonymous whose aggregate has a (System) entity such as User as a source. | Read only what is needed in a server action. |
+| `registered-screen-system-entity` (off) | Security | medium | Screen aggregates exposing system entities on registered screens | The same on a screen with Registered and not Anonymous. | Use a custom role. |
 | `visible-disabled-button` (off) | Security | low | Visible disabled button | A visible Button whose Enabled is not True (many forms do this on purpose: off by default). | Check the permission in the action. |
-| `reminder-comment` | Maintainability | low | Reminder comments | A comment with Is Reminder = Yes, in a flow or a UI flow. | Do it, delete it. |
-| `constant-condition` | Maintainability | medium | Unreachable logic | An If or Switch condition that is the literal True or False. | Remove the node. |
-| `public-action-transaction` | Maintainability | low | Unidentified public action managing transaction | A public server or service action that calls CommitTransaction or AbortTransaction, with no "transaction" in its description. | Say it in the description. |
-| `too-much-disabled-code` | Maintainability | low | Too much disabled code | More than `maxDisabled` (10) disabled flow nodes in the module. | Delete them. |
-| `count-empty-test` | Performance | medium | Inefficient empty list test | `<Aggregate>.Count` compared with 0 (`= 0`, `<> 0`, `> 0`, `< 1`, `>= 1`). | Use `.List.Empty`. |
-| `sql-count` | Performance | medium | Inefficient query count | `.Count` read on a SQL query (it runs the query again). | Count with SQL. |
-| `server-timeout-long` | Performance | medium | Long server requests timeout | The module, a data action or a server action call with a server request timeout above `maxSeconds` (10). Reactive and Mobile. | Keep the default. |
-| `chained-aggregates` | Performance | medium | Sequence of connected Aggregates | An aggregate that uses `<Other>.List` or `.Current` of another aggregate of the same screen or flow, outside loops (`query-in-loop` has those). | Join them. |
-| `inline-css` | Maintainability | low | Inline CSS style | A widget whose `style` attribute is fixed text. A style built from variables is left out. | Use a class. |
-| `screen-css` | Maintainability | low | CSS in the screen's style sheet | A screen or block with its own style sheet (Reactive, Mobile). | Use the theme. |
-| `large-image` | Performance | medium | Large image | An image over `maxKbMobile` (150, Mobile) or `maxKbWeb` (500) KB, or over `maxPixels` (1024) in width or height. | Resize it. |
-| `large-resource` | Performance | medium | Large resource | A resource over `maxKbMobile` (150) or `maxKbWeb` (500) KB. | Compress or host it. |
-| `viewstate-query-data` | Performance | medium | Query data in ViewState | Traditional Web: a screen action that reads a query of the screen's preparation. | Query again. |
-| `viewstate-large-input` | Performance | medium | Large input parameter or local variable in ViewState | Traditional Web: a screen action that reads a record or list input or local of its screen. | Keep an identifier. |
-| `inline-javascript` | Security | medium | Inline JavaScript | An Expression with Escape Content = No whose value holds `<script` or `javascript:`. | Use a Script. |
-| `local-fetch-lifecycle` | Performance | low | Non-optimized local data fetch | Mobile: OnInitialize, OnReady or OnRender runs a local aggregate or a local entity action. | Use a screen aggregate. |
-| `sync-direct-call` | Performance | medium | No asynchronous offline sync | Mobile: a client action calls OfflineDataSync. | Use TriggerOfflineDataSync. |
-| `complex-splash-screen` | Performance | medium | Complex splash screen | Mobile: the splash screen uses the server or holds more than `maxBlocks` (3) blocks. | Keep a logo. |
+| `reminder-comment` (off) | Maintainability | low | Reminder comments | A comment with Is Reminder = Yes, in a flow or a UI flow. | Do it, delete it. |
+| `constant-condition` (off) | Maintainability | medium | Unreachable logic | An If or Switch condition that is the literal True or False. | Remove the node. |
+| `public-action-transaction` (off) | Maintainability | low | Unidentified public action managing transaction | A public server or service action that calls CommitTransaction or AbortTransaction, with no "transaction" in its description. | Say it in the description. |
+| `too-much-disabled-code` (off) | Maintainability | low | Too much disabled code | More than `maxDisabled` (10) disabled flow nodes in the module. | Delete them. |
+| `count-empty-test` (off) | Performance | medium | Inefficient empty list test | `<Aggregate>.Count` compared with 0 (`= 0`, `<> 0`, `> 0`, `< 1`, `>= 1`). | Use `.List.Empty`. |
+| `sql-count` (off) | Performance | medium | Inefficient query count | `.Count` read on a SQL query (it runs the query again). | Count with SQL. |
+| `server-timeout-long` (off) | Performance | medium | Long server requests timeout | The module, a data action or a server action call with a server request timeout above `maxSeconds` (10). Reactive and Mobile. | Keep the default. |
+| `chained-aggregates` (off) | Performance | medium | Sequence of connected Aggregates | An aggregate that uses `<Other>.List` or `.Current` of another aggregate of the same screen or flow, outside loops (`query-in-loop` has those). | Join them. |
+| `inline-css` (off) | Maintainability | low | Inline CSS style | A widget whose `style` attribute is fixed text. A style built from variables is left out. | Use a class. |
+| `screen-css` (off) | Maintainability | low | CSS in the screen's style sheet | A screen or block with its own style sheet (Reactive, Mobile). | Use the theme. |
+| `large-image` (off) | Performance | medium | Large image | An image over `maxKbMobile` (150, Mobile) or `maxKbWeb` (500) KB, or over `maxPixels` (1024) in width or height. | Resize it. |
+| `large-resource` (off) | Performance | medium | Large resource | A resource over `maxKbMobile` (150) or `maxKbWeb` (500) KB. | Compress or host it. |
+| `viewstate-query-data` (off) | Performance | medium | Query data in ViewState | Traditional Web: a screen action that reads a query of the screen's preparation. | Query again. |
+| `viewstate-large-input` (off) | Performance | medium | Large input parameter or local variable in ViewState | Traditional Web: a screen action that reads a record or list input or local of its screen. | Keep an identifier. |
+| `inline-javascript` (off) | Security | medium | Inline JavaScript | An Expression with Escape Content = No whose value holds `<script` or `javascript:`. | Use a Script. |
+| `local-fetch-lifecycle` (off) | Performance | low | Non-optimized local data fetch | Mobile: OnInitialize, OnReady or OnRender runs a local aggregate or a local entity action. | Use a screen aggregate. |
+| `sync-direct-call` (off) | Performance | medium | No asynchronous offline sync | Mobile: a client action calls OfflineDataSync. | Use TriggerOfflineDataSync. |
+| `complex-splash-screen` (off) | Performance | medium | Complex splash screen | Mobile: the splash screen uses the server or holds more than `maxBlocks` (3) blocks. | Keep a logo. |
 
 Not built: Consuming deprecated element (the model has no deprecation flag; `deprecated-feature` reads Studio's own deprecation warnings), and the Mobile heuristics.
+
+## Check: best-practice rules
+
+oml's own rules from `oml doc best-practices`, for structure with a clear yes or no. All are off by default (`--all-rules`), have no Code Quality pattern, and their limits are oml's own.
+
+| Id | Category | Default | Finds | Fix |
+|---|---|---|---|---|
+| `get-entity-few-attributes` (off) | Performance | low | A `Get<Entity>` of an entity with at least `minEntityAttributes` (6) attributes, where the flow reads at most `maxAttributes` (2) of them from the result and never the whole record. | An aggregate filtered by Id. |
+| `delete-then-create` (off) | Maintainability | low | Outside loops: `Delete<Entity>` and, after it, `Create` or `CreateOrUpdate` of the same entity (reloads in a loop are left out). | Update. |
+| `output-entity-records` (off) | Performance | low | A server or service action with an output that is an entity's record or record list (static and local entities left out). | Return a structure. |
+| `reference-attribute-name` (off) | Maintainability | low | An entity attribute that references another entity, whose name does not end with Id (names ending with By, such as UpdatedBy, are left out). | Rename it. |
+| `timer-action-name` (off) | Maintainability | low | A timer whose action is not named `Timer_*`. | Rename the action. |
+| `preparation-query-in-if` (off) | Performance | low | Traditional Web: a preparation query that only an If or Switch branch leads to. | Query before the If. |
+| `screen-input-sensitive-name` (off) | Security | medium | A screen input named like password, token, secret or key (same words as `client-variable-secret`). | Pass an identifier. |
+| `image-without-size` (off) | Performance | low | An Image widget with no width or no height (an attribute or the `style` text); an image with a style class is left out. | Set both. |
+| `positive-tabindex` (off) | Maintainability | low | A widget attribute `tabindex` above 0. | Use widget order. |
+| `js-dom-change` (off) | Maintainability | low | A JavaScript node that changes classes, styles, attributes or child elements (`classList`, `.style.x =`, `innerHTML =`, `appendChild`, `addClass` and the like). | Style Classes, widget properties. |
+
+Not built: `InvalidAttribute_EntRefWithoutIdx` (Service Studio adds an index to every reference attribute and a spec cannot remove it, so nothing proves the rule), JavaScript that uses internal APIs (no list of internal names to test against), two loops or `List[i]` over one query result (needs data flow).
 
 ## Review
 

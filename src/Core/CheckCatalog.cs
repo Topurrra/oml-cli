@@ -10,7 +10,23 @@ namespace OmlCli;
 static class CheckCatalog
 {
     internal sealed record Rule(string Id, string Category, string Severity, string Title, string Detail, string Fix,
-        string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false);
+        string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false)
+    {
+        // Enabled is the rule's own choice (false: noisy by design). A rule added after 2.2.2 is off by default whatever Enabled says,
+        // so a new rule needs no extra step to be off: --all-rules or "allRules": true in the rules file turns on every rule with Enabled.
+        internal bool Default => Enabled && Classic.Contains(Id);
+    }
+
+    // The 36 rules of oml 2.2.2. Their defaults never change; every other rule is off by default.
+    internal static readonly HashSet<string> Classic = new(StringComparer.Ordinal)
+    {
+        "aggregate-unlimited", "sql-unlimited", "sql-column-order", "query-in-loop", "server-call-in-client-loop", "multiple-server-calls",
+        "server-call-in-client-event", "large-session-variable", "render-assign", "self-refreshing-aggregate", "site-property-update",
+        "timer-long-timeout", "anonymous-screen-server", "registered-screen", "escape-content-off", "sql-expand-inline", "sql-expand-inline-input",
+        "getuserid-client", "getuserid-block-argument", "site-property-secret", "client-variable-secret", "rest-no-auth", "public-entity-writable",
+        "long-flow", "deep-nesting", "duplicated-flow", "missing-description", "unused-action", "unused-query", "upward-reference",
+        "side-reference-enduser", "cycle", "core-ui", "foundation-business", "large-module", "unused-public",
+    };
 
     const string Perf = "Performance", Sec = "Security", Maint = "Maintainability", Arch = "Architecture";
 
@@ -213,6 +229,39 @@ static class CheckCatalog
         new("complex-splash-screen", Perf, "medium", "Splash screen with server calls or many blocks",
             "The splash screen of a Mobile module uses the server, or holds more blocks than the limit (3 is oml's limit: Code Quality gives none, and a splash screen should show a logo and a spinner). Everything on it delays the first screen.",
             "Keep the splash screen to a logo and a spinner, and move the work to the home screen.", "Complex splash screen", Options: new() { ["maxBlocks"] = 3 }),
+        // oml's own best practices (CheckRulesPractice.cs, skill/reference/best-practices.md). Neither Studio nor Code Quality names them,
+        // so aiMentorName is empty. Thresholds are oml's own: each Detail says which and why.
+        new("get-entity-few-attributes", Perf, "low", "Get<Entity> that is used for a few attributes",
+            "A Get<Entity> action reads every column of the record, and the flow then uses only a few attributes of the result (2 or fewer is oml's limit: the cost is real when the entity has many columns, so entities with fewer than 6 attributes are left out).",
+            "Use an aggregate filtered by the Id, and read only the attributes it returns.", "",
+            Options: new() { ["maxAttributes"] = 2, ["minEntityAttributes"] = 6 }),
+        new("delete-then-create", Maint, "low", "Record deleted and created again",
+            "A flow deletes one record of an entity and, after it and outside any loop, creates a record of the same entity. Two writes and a new Id where an Update keeps the record and its references. Deleting the old rows of a list in a loop and creating new ones is a reload and is left out.",
+            "Use Update or CreateOrUpdate, and keep the record.", ""),
+        new("output-entity-records", Perf, "low", "Action that returns entity records",
+            "A server or service action has an output of an entity's record type or list. The caller gets every column, also when it needs few, and the action's contract follows the entity's columns.",
+            "Return a structure with the attributes that the caller needs, or put the aggregate where its result is used.", ""),
+        new("reference-attribute-name", Maint, "low", "Reference attribute whose name does not end with Id",
+            "An attribute that references another entity (an Identifier type) has a name that does not end with Id. The name then reads like the record, not its key. Names that end with By (CreatedBy, UpdatedBy) are the usual audit attributes and are left out.",
+            "Rename the attribute, for example Customer to CustomerId.", ""),
+        new("timer-action-name", Maint, "low", "Timer action not named Timer_*",
+            "The server action that a timer runs does not start with Timer_, so it is not found as a timer's action in the list of actions.",
+            "Rename the action to Timer_<Name>.", ""),
+        new("preparation-query-in-if", Perf, "low", "Query in an If branch of a preparation",
+            "A Traditional Web preparation fetches data only in a branch of an If or Switch. The page then has data in some requests and not in others, and the ViewState keeps it.",
+            "Fetch the data always and filter it, or assign locals in the branch instead of querying.", ""),
+        new("screen-input-sensitive-name", Sec, "medium", "Screen input with a sensitive name",
+            "A screen has an input whose name says password, token, secret, key or connection string. Screen inputs can show in the URL, in the browser history and in logs.",
+            "Keep the value on the server and pass an identifier, or read it again where it is needed.", ""),
+        new("image-without-size", Perf, "low", "Image widget without width or height",
+            "An Image widget has no width or no height (a width in the style also counts; an image with a style class is left out, because the class usually sets the size). The page jumps when the image has loaded.",
+            "Set width and height to the size that the image is shown at.", ""),
+        new("positive-tabindex", Maint, "low", "Positive tabindex",
+            "A widget sets tabindex to a number above 0. It takes the element out of the page's natural focus order and makes keyboard use hard to follow.",
+            "Remove the tabindex, and set the focus order with the order of the widgets (0 or -1 are fine).", ""),
+        new("js-dom-change", Maint, "low", "JavaScript changes the page's DOM or classes",
+            "A JavaScript node adds, removes or changes elements, classes or styles of the page. The platform renders and updates that markup itself and can overwrite the change.",
+            "Change classes with a Style Classes expression and values with widget properties; use a Script element with a public client action for what has no widget.", ""),
         // Reused from `oml architecture`; they need two or more input modules.
         new("upward-reference", Arch, "high", "A module references a higher layer",
             "A lower layer module uses a module of a higher layer. Lower layers then change with the upper ones and stop being reusable.",
@@ -259,17 +308,19 @@ static class CheckInput
         var init = false;
         var flat = false;
         var byRule = false;
+        var allRules = false;
         for (var i = 1; i < args.Count; i++)
         {
             var option = args[i];
             if (option == "--init-rules") { init = true; continue; }
+            if (option == "--all-rules") { allRules = true; continue; }
             // Flat (per finding) is the default shape; --by-rule groups the findings by rule. --flat is accepted and changes nothing.
             if (option == "--by-rule") { byRule = true; continue; }
             if (option == "--flat") { flat = true; continue; }
             if (!option.StartsWith("--") && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json" or "--fail-on" or "--team-label")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
-                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, or --init-rules [--out <oml-rules.json>].");
+                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, --all-rules, or --init-rules [--out <oml-rules.json>].");
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);
@@ -278,7 +329,7 @@ static class CheckInput
         string? Full(string key) => singles.TryGetValue(key, out var v) ? Path.GetFullPath(v) : null;
         if (init)
         {
-            if (flat || byRule || sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
+            if (flat || byRule || allRules || sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
             var target = Full("--out") ?? Path.GetFullPath("oml-rules.json");
             NewOutput(target);
             return new(sources, apps, null, null, null, null, null, null, null, target, ReadSettings(null), null);
@@ -294,7 +345,7 @@ static class CheckInput
         if (layers is not null && !File.Exists(layers)) throw new CheckInputError($"Layers file not found: {layers}");
         var rules = Full("--rules");
         var baseline = Full("--baseline");
-        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules), ReadBaseline(baseline), Flat: flat || !byRule);
+        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules, allRules), ReadBaseline(baseline), Flat: flat || !byRule);
     }
 
     // Outputs are new files in an existing folder; both are checked before anything is read or written.
@@ -306,9 +357,10 @@ static class CheckInput
     }
 
     // The team rules file: every rule is optional, so a file from an older oml still works; anything unknown is an error.
-    internal static Settings ReadSettings(string? path)
+    // allRules: --all-rules, or "allRules": true in the file, turns on every rule that is on in the catalog (the rules added after 2.2.2 included).
+    internal static Settings ReadSettings(string? path, bool allRules = false)
     {
-        var rules = CheckCatalog.All.ToDictionary(x => x.Id, x => new RuleSetting(x.Enabled, x.Severity, new Dictionary<string, int>(x.Options ?? new())));
+        var rules = CheckCatalog.All.ToDictionary(x => x.Id, x => new RuleSetting(allRules ? x.Enabled : x.Default, x.Severity, new Dictionary<string, int>(x.Options ?? new())));
         var ignores = new List<Ignore>();
         if (path is null) return new(rules, ignores);
         CheckInputError Bad(string message) => new($"Rules file {path}: {message}");
@@ -320,7 +372,13 @@ static class CheckInput
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw Bad("expected a JSON object with \"rules\" and \"ignore\".");
             foreach (var p in root.EnumerateObject())
-                if (p.Name is not ("schema" or "rules" or "ignore")) throw Bad($"unknown key \"{p.Name}\"; use schema, rules and ignore.");
+                if (p.Name is not ("schema" or "allRules" or "rules" or "ignore")) throw Bad($"unknown key \"{p.Name}\"; use schema, allRules, rules and ignore.");
+            if (root.TryGetProperty("allRules", out var all))
+            {
+                if (all.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Bad("allRules must be true or false.");
+                if (all.GetBoolean() && !allRules)
+                    foreach (var x in CheckCatalog.All) rules[x.Id] = rules[x.Id] with { Enabled = x.Enabled };
+            }
             if (root.TryGetProperty("schema", out var schema) && !(schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var version) && version == 1))
                 throw Bad("schema must be 1.");
             var seen = new HashSet<string>();
