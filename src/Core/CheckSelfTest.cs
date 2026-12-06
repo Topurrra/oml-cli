@@ -146,6 +146,42 @@ static class CheckSelfTest
             Check(!localHits.Any(h => h.Rule == "server-call-in-client-event"), "refreshing a local storage aggregate or saving a local entity in OnReady is not a server request");
             Check(localHits.Where(h => h.Rule == "self-refreshing-aggregate").Select(h => h.Element).SequenceEqual(["MainFlow/Notes/GetNotes"]),
                 "self-refreshing-aggregate must point at a local storage aggregate that its own On After Fetch refreshes (Service Studio warning SelfRefreshingAggregate)");
+
+            // The Mobile rules of CheckRulesCodeQuality.cs. A spec cannot make a local entity or set the splash screen: both are made here.
+            var mobileBlank = Path.Combine(dir, "check-mobile-blank.oml");
+            using (var mobile = services.CreateESpace(OutSystems.Model.Enumerations.SegmentationKind.Mobile, "CheckMobile", "", false, services.NewKey()))
+            {
+                var note = mobile.CreateClientEntity("LocalNote", services.NewKey());
+                var noteId = note.CreateAttribute("Id", services.NewKey());
+                noteId.DataType = mobile.LongIntegerType;
+                noteId.IsAutoNumber = OutSystems.Model.Enumerations.AutoNumber.Yes;
+                noteId.IsMandatory = true;
+                note.IdentifierAttribute = noteId;
+                note.CreateAttribute("Text", services.NewKey()).DataType = mobile.TextType;
+                Model.Save(mobile, mobileBlank);
+            }
+            File.WriteAllText(spec, """
+                { "entities": [{ "name": "ServerNote", "attributes": [{ "name": "Text" }] }],
+                  "clientActions": [{ "name": "OfflineDataSync", "flow": [] },
+                    { "name": "SyncNow", "public": true, "description": "d", "flow": [{ "kind": "execute", "name": "RunSync", "action": "OfflineDataSync" }] }],
+                  "screens": [
+                    { "name": "Splash", "aggregates": [{ "name": "GetServer", "sources": ["ServerNote"], "maxRecords": 1 }], "widgets": [{ "type": "Expression", "value": "GetServer.List.Length" }] },
+                    { "name": "Home", "locals": [{ "name": "Note", "type": "LocalNote" }], "onReady": "ReadyLocal",
+                      "actions": [{ "name": "ReadyLocal", "flow": [{ "kind": "execute", "action": "CreateOrUpdateLocalNote", "args": { "Source": "Note" } }] }],
+                      "widgets": [{ "type": "Expression", "value": "\"Home\"" }] }] }
+                """);
+            var mobileBuilt = Path.Combine(dir, "check-mobile.oml");
+            var (mobileCode, mobileReport) = Apply.Execute(mobileBlank, spec, mobileBuilt);
+            if (mobileCode != 0) { failures.Add("check: mobile apply: " + System.Text.Json.JsonSerializer.Serialize(mobileReport)); return; }
+            using var mobileModule = Model.Load(mobileBuilt);
+            List<CheckRules.Hit> MobileHits(string rule) => CheckRules.Run(mobileModule, _ => true, (r, key) => CheckCatalog.All.Single(x => x.Id == r).Options![key]).Hits.Where(h => h.Rule == rule).ToList();
+            Check(MobileHits("complex-splash-screen").Count == 0, "a module without a splash screen has no complex splash screen");
+            Reflect.Property(mobileModule, "SplashScreen", writable: true)!.SetValue(mobileModule, ElementPaths.Resolve(mobileModule, "MainFlow/Splash"));
+            Check(MobileHits("complex-splash-screen").Select(h => h.Element).SequenceEqual(["MainFlow/Splash"]), "complex-splash-screen must point at a splash screen that uses the server");
+            Reflect.Property(mobileModule, "SplashScreen", writable: true)!.SetValue(mobileModule, ElementPaths.Resolve(mobileModule, "MainFlow/Home"));
+            Check(MobileHits("complex-splash-screen").Count == 0, "a splash screen with no server call and few blocks is not reported");
+            Check(MobileHits("sync-direct-call").Select(h => h.Element).SequenceEqual(["SyncNow/RunSync"]), "sync-direct-call must point at the call of OfflineDataSync");
+            Check(MobileHits("local-fetch-lifecycle").Select(h => h.Element).SequenceEqual(["MainFlow/Home/ReadyLocal"]), "local-fetch-lifecycle must point at the OnReady handler that saves a local entity");
         }
         catch (Exception e) { failures.Add("check: " + (e.InnerException ?? e).Message); }
     }

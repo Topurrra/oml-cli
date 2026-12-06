@@ -1,0 +1,61 @@
+{
+ "module": {
+  "description": "Fixture for the Code Quality rules of oml check (Reactive).",
+  "serverRequestTimeout": 30
+ },
+ "roles": [
+  { "name": "Clerk", "description": "Staff." }
+ ],
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "images": [
+  { "name": "Banner", "file": "check-desc.svg", "public": false }
+ ],
+ "resources": [
+  { "name": "Payload", "file": "check-studio-big.js", "public": true }
+ ],
+ "uiFlows": [
+  { "name": "MainFlow", "comments": [ { "text": "Remove this when the migration is done", "isReminder": true } ] }
+ ],
+ "serverActions": [
+  { "name": "Commit", "public": true, "description": "Saves the data.",
+    "flow": [ { "kind": "execute", "name": "Done", "action": "CommitTransaction" } ] },
+  { "name": "Constant", "public": true, "description": "Branches on a literal.",
+    "flow": [
+      { "kind": "if", "name": "Always", "condition": "True", "true": "Work", "false": "Never" },
+      { "kind": "assign", "name": "Work", "assign": {}, "next": "End" },
+      { "kind": "assign", "name": "Never", "assign": {}, "next": "End" } ] },
+  { "name": "Chain", "public": true, "description": "Two aggregates that feed each other.",
+    "outputs": [ { "name": "Found", "type": "Text", "description": "The name." } ],
+    "flow": [
+      { "kind": "aggregate", "name": "GetFirst", "sources": [ "Customer" ], "maxRecords": 5 },
+      { "kind": "aggregate", "name": "GetSecond", "sources": [ "Customer" ], "filters": [ "Customer.Name = GetFirst.List.Current.Customer.Name" ], "maxRecords": 5 },
+      { "kind": "assign", "name": "Keep", "assign": { "Found": "GetSecond.List.Current.Customer.Name" } } ] },
+  { "name": "CountRows", "public": true, "description": "Counts the rows of a SQL query.",
+    "outputs": [ { "name": "Total", "type": "Integer", "description": "Rows." } ],
+    "flow": [
+      { "kind": "sql", "name": "Rows", "sql": "SELECT {Customer}.* FROM {Customer}", "maxRecords": 5, "outputs": [ "Customer" ] },
+      { "kind": "assign", "name": "Count", "assign": { "Total": "LongIntegerToInteger(Rows.Count)" } } ] }
+ ],
+ "screens": [
+  { "name": "AnonUsers", "access": { "anonymous": true },
+    "aggregates": [ { "name": "GetUsers", "sources": [ "User" ], "maxRecords": 5 } ],
+    "widgets": [ { "type": "Expression", "value": "GetUsers.List.Length" } ] },
+  { "name": "RegUsers", "access": { "anonymous": false, "registered": true },
+    "aggregates": [ { "name": "GetUsers", "sources": [ "User" ], "maxRecords": 5 } ],
+    "widgets": [ { "type": "Expression", "value": "GetUsers.List.Length" } ] },
+  { "name": "Home", "access": { "roles": [ "Clerk" ] }, "styleSheet": ".home { color: red; }",
+    "locals": [ { "name": "Total", "type": "Integer" } ],
+    "aggregates": [ { "name": "GetItems", "sources": [ "Customer" ], "maxRecords": 5 } ],
+    "actions": [ { "name": "DoSave", "description": "Counts a save.", "flow": [ { "kind": "assign", "name": "Bump", "assign": { "Total": "Total + 1" } } ] } ],
+    "widgets": [
+      { "type": "Container", "name": "Box", "attributes": { "style": "\"width: 10px\"" },
+        "children": [ { "type": "Expression", "name": "Empty", "value": "If(GetItems.Count = 0, \"None\", \"Some\")" } ] },
+      { "type": "Button", "name": "Save", "enabled": "Total > 0", "onClick": "DoSave", "children": [ { "type": "Text", "text": "Save" } ] } ] }
+ ],
+ "edits": [
+  { "op": "set", "element": "Constant/Work", "properties": { "isDisabled": true } },
+  { "op": "set", "element": "Constant/Never", "properties": { "isDisabled": true } }
+ ]
+}

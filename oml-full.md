@@ -91,7 +91,7 @@ More:
 
 | Command | What it does |
 |---|---|
-| `check` | 36 AI Mentor-like rules in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
+| `check` | 70 Code Quality-like rules in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
 | `check --init-rules` | A team rules file: turn rules on or off, set severities to match your AI Mentor, list ignored elements with a reason. |
 | `check --baseline` | Marks findings `new` or `existing`; with `--fail-on`, only new findings fail CI. |
 | `check --by-rule` | The findings grouped by rule: `rules[f.rule]` holds the title, the fix and the detail once, so a long report costs fewer tokens. Also on `check --diff`. |

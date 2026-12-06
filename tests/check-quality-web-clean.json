@@ -1,0 +1,20 @@
+{
+ "module": { "description": "The same module as check-quality-web-bad.json with every pattern fixed." },
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "screens": [
+  { "name": "Orders", "title": "\"Orders\"",
+   "inputs": [ { "name": "CustomerId", "type": "Customer Identifier", "mandatory": false } ],
+   "locals": [ { "name": "Caption" } ],
+   "preparation": [ { "kind": "aggregate", "name": "FetchCustomers", "sources": [ "Customer" ], "maxRecords": 10 } ],
+   "actions": [
+    { "name": "Pick", "flow": [
+     { "kind": "aggregate", "name": "GetPicked", "sources": [ "Customer" ], "filters": [ "Customer.Id = CustomerId" ], "maxRecords": 1 },
+     { "kind": "assign", "name": "Take", "assign": { "Caption": "GetPicked.List.Current.Customer.Name" } } ] } ],
+   "widgets": [
+    { "type": "Button", "name": "PickButton", "onClick": "Pick", "children": [ { "type": "Text", "text": "Pick" } ] },
+    { "type": "Expression", "name": "RawScript", "value": "\"<b>bold</b>\"", "escapeContent": false },
+    { "type": "Expression", "name": "ShowCaption", "value": "Caption + FetchCustomers.List.Current.Customer.Name" } ] }
+ ]
+}

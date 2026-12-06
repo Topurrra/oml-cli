@@ -169,6 +169,60 @@ $r = Invoke-Oml @('check', $studioClean)
 Assert ($r.findings.Count -eq 0) "False positives on check-studio-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 # Public parameters and structures may be used by other modules: the public structure of the clean fixture is never reported.
 Assert (-not ($r.findings | Where-Object rule -eq 'unused-structure')) 'a public unused structure is reported'
+# The single-module Code Quality rules of CheckRulesCodeQuality.cs: each fires exactly once on check-quality-bad.json (at the element named)
+# and never on check-quality-clean.json, the same module with every pattern fixed. The rules that are off by default, and the ones whose limit
+# a small fixture cannot pass (disabled nodes, image and resource size), run through a rules file that switches them on or lowers the limit.
+# The three Traditional Web rules run on check-quality-web-bad.json. The Mobile rules need a local entity and a splash screen that no spec can
+# make: oml selftest builds them in CheckSelfTest.cs, and here they are checked negative (a Reactive module never reports them).
+$qBad = New-Fixture 'CheckQualityBad' 'CrossDevice' 'check-quality-bad.json'
+$qClean = New-Fixture 'CheckQualityClean' 'CrossDevice' 'check-quality-clean.json'
+$qWebBad = New-Fixture 'CheckQualityWebBad' 'WebResponsive' 'check-quality-web-bad.json'
+$qWebClean = New-Fixture 'CheckQualityWebClean' 'WebResponsive' 'check-quality-web-clean.json'
+$qOn = Join-Path $dir 'quality-on.json'
+Set-Content $qOn -Encoding utf8 '{ "schema": 1, "rules": [ { "id": "anonymous-screen", "enabled": true }, { "id": "visible-disabled-button", "enabled": true }, { "id": "too-much-disabled-code", "options": { "maxDisabled": 1 } }, { "id": "large-image", "options": { "maxPixels": 1 } }, { "id": "large-resource", "options": { "maxKbWeb": 1 } } ] }'
+$qWhere = [ordered]@{ 'anonymous-screen-system-entity'='MainFlow/AnonUsers'; 'registered-screen-system-entity'='MainFlow/RegUsers'; 'reminder-comment'='MainFlow/Comment[0]'
+    'constant-condition'='Constant/Always'; 'public-action-transaction'='Commit'; 'count-empty-test'='MainFlow/Home/Box/content/Empty'; 'sql-count'='CountRows/Count'
+    'server-timeout-long'=''; 'chained-aggregates'='Chain/GetSecond'; 'inline-css'='MainFlow/Home/Box'; 'screen-css'='MainFlow/Home' }
+$r = Invoke-Oml @('check', $qBad)
+foreach ($rule in $qWhere.Keys) {
+    Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-quality-bad.json, expected 1"
+    Assert (($r.findings | Where-Object rule -eq $rule).element -eq $qWhere[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($qWhere[$rule])'"
+}
+# The one other finding is anonymous-screen-server on the same screen (its User aggregate runs for Anonymous); the rules that are off, or have a limit above this fixture, stay quiet.
+Assert ($r.findings.Count -eq $qWhere.Count + 1 -and (Count $r 'anonymous-screen-server') -eq 1) "Unexpected findings on check-quality-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+foreach ($rule in 'anonymous-screen', 'visible-disabled-button', 'too-much-disabled-code', 'large-image', 'large-resource') { Assert ((Count $r $rule) -eq 0) "$rule is off by default (or its limit is above the fixture) but fired on check-quality-bad.json" }
+$r = Invoke-Oml @('check', $qBad, '--rules', $qOn)
+$qOnWhere = [ordered]@{ 'anonymous-screen'='MainFlow/AnonUsers'; 'visible-disabled-button'='MainFlow/Home/Save'; 'too-much-disabled-code'=''; 'large-image'='Banner'; 'large-resource'='Payload' }
+foreach ($rule in $qOnWhere.Keys) {
+    Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-quality-bad.json with the rules file, expected 1"
+    Assert (($r.findings | Where-Object rule -eq $rule).element -eq $qOnWhere[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($qOnWhere[$rule])'"
+}
+Assert ($r.findings.Count -eq $qWhere.Count + $qOnWhere.Count + 1) "Unexpected findings on check-quality-bad.json with the rules file: $(($r.findings | ForEach-Object rule) -join ', ')"
+Assert (($r.findings | Where-Object rule -eq 'public-action-transaction').severity -eq 'low' -and ($r.findings | Where-Object rule -eq 'constant-condition').aiMentorName -eq 'Unreachable logic' -and ($r.findings | Where-Object rule -eq 'sql-count').aiMentorName -eq 'Inefficient query count') 'Code Quality rule severity and name'
+Assert (($r.findings | Where-Object rule -eq 'server-timeout-long').module -eq 'CheckQualityBad' -and ($r.findings | Where-Object rule -eq 'too-much-disabled-code').detail -like '2 elements are disabled (limit 1).*') 'module-level Code Quality findings'
+$qSwitchOn = Join-Path $dir 'quality-clean-on.json'
+Set-Content $qSwitchOn -Encoding utf8 '{ "schema": 1, "rules": [ { "id": "visible-disabled-button", "enabled": true } ] }'
+$r = Invoke-Oml @('check', $qClean, '--rules', $qSwitchOn)
+Assert ($r.findings.Count -eq 0) "False positives on check-quality-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+$r = Invoke-Oml @('check', $qWebBad)
+$qWeb = [ordered]@{ 'viewstate-query-data'='MainFlow/Orders/Pick'; 'viewstate-large-input'='MainFlow/Orders/Pick'; 'inline-javascript'='MainFlow/Orders/RawScript' }
+foreach ($rule in $qWeb.Keys) {
+    Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-quality-web-bad.json, expected 1"
+    Assert (($r.findings | Where-Object rule -eq $rule).element -eq $qWeb[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($qWeb[$rule])'"
+}
+Assert ($r.findings.Count -eq $qWeb.Count) "Unexpected findings on check-quality-web-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+$r = Invoke-Oml @('check', $qWebClean)
+Assert ($r.findings.Count -eq 0) "False positives on check-quality-web-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
+# The Mobile rules and the Traditional Web rules stay quiet where their module kind is not the one.
+$r = Invoke-Oml @('check', $qBad, '--rules', $qOn)
+foreach ($rule in 'viewstate-query-data', 'viewstate-large-input', 'inline-javascript', 'local-fetch-lifecycle', 'sync-direct-call', 'complex-splash-screen') { Assert ((Count $r $rule) -eq 0) "$rule fired on a Reactive module" }
+Assert-Lossless @('check', $qBad, '--rules', $qOn) | Out-Null
+# --init-rules lists every rule with its category and name, and the rules file accepts the options of the new rules.
+$initOut = Join-Path $dir 'quality-init.json'
+Invoke-Oml @('check', '--init-rules', '--out', $initOut) | Out-Null
+$init = Get-Content $initOut -Raw | ConvertFrom-Json
+foreach ($rule in 'anonymous-screen', 'visible-disabled-button', 'reminder-comment', 'sql-count', 'large-image', 'complex-splash-screen') { Assert (@($init.rules | Where-Object id -eq $rule).Count -eq 1) "--init-rules does not list $rule" }
+Assert ((@($init.rules | Where-Object id -eq 'anonymous-screen')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'visible-disabled-button')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'too-much-disabled-code')[0]).enabled -eq $true) '--init-rules: anonymous-screen and visible-disabled-button are off, the rest of the Code Quality rules on'
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
 # an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
 $r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')

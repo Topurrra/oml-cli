@@ -978,10 +978,10 @@ The last seven rules come from `oml architecture`, with its layer guess from mod
 `oml check` covers these Code Quality patterns: the names in the "Code Quality pattern" column above (the `aiMentorName` field of a finding keeps the old product name). A rule with "-" has no Code Quality pattern with the same meaning. Some of the covered patterns are found in a simpler way than Code Quality may use, as the "Finds" column says. Where Service Studio has its own warning for a pattern (unused actions and queries, server requests in client loops, several server requests, SQL injection, HTML injection, render and fetch loops), the rule reports that warning, so it matches what developers see in Service Studio. Service Studio's warning is also what a Code Quality pattern often matches, but the Studio ids that `oml check` reads (the last twelve warning-based rules) have no Code Quality name unless the table gives one.
 
 Not covered:
-- Patterns that need data outside the module file: module classification in Discovery, team coupling, image and resource file sizes, finding counts and technical debt.
-- Traditional Web only patterns (ViewState, inline JavaScript) and Mobile offline and local storage patterns. JavaScript or HTML injection is covered by `escape-content-off` (Expression with Escape Content = No) and `javascript-injection`.
+- Patterns that need data outside the module file: module classification in Discovery, team coupling, finding counts and technical debt.
+- The Mobile heuristics (local storage use, network status, offline sync method). JavaScript or HTML injection is covered by `escape-content-off` (Expression with Escape Content = No) and `javascript-injection`.
 - Library and Service module content and dependency rules (for example a Library that uses a non-library module): Service Studio already reports them as errors.
-- Other patterns in the Code Quality list, such as inline CSS, inefficient empty list tests, visible disabled buttons, system entities in screen aggregates, deprecated elements and reminder comments.
+- Consuming deprecated elements: the model has no deprecation flag (see the Code Quality rules section for the rest of the single-module patterns).
 
 `oml check` reads the model statically: it has no runtime data, no data volumes, and it does not follow calls into blocks or other modules.
 
@@ -1031,6 +1031,37 @@ A finding is the same in both files when rule and `element` are equal. When `ele
 ```
 
 `rules` lists only the rules with a change, in the order of the rule table. `summary.unchanged` counts the findings in both files. `before`, `after`, `skipped` (only when something was not checked) and `elapsedSeconds` follow. Exit 0 when nothing is introduced, 1 when one finding or more is introduced (as `--fail-on` does), 2 for input errors and when a rule or module was skipped: a partial check cannot prove a fix. The module graph rules need several modules and do not run. With `--by-rule` each entry holds its rule's `title` and `detail` once, as `oml check --by-rule` prints.
+
+## Check: Code Quality rules
+
+Rules of `oml check` for the single-module Code Quality patterns (the rule table above has the others). Same columns and rules file. "Off" rules run only when the rules file enables them. Where Code Quality publishes no limit, the limit is oml's own and the rule's `detail` says why.
+
+| Id | Category | Default | Code Quality pattern | Finds | Fix |
+|---|---|---|---|---|---|
+| `anonymous-screen` (off) | Security | low | Avoid setting Anonymous Roles to access Screens | A screen with Anonymous, with or without a server call (sign-in screens are public: off by default). | Use a role. |
+| `anonymous-screen-system-entity` | Security | high | Screen aggregates exposing system entities on anonymous screens | A screen with Anonymous whose aggregate has a (System) entity such as User as a source. | Read only what is needed in a server action. |
+| `registered-screen-system-entity` | Security | medium | Screen aggregates exposing system entities on registered screens | The same on a screen with Registered and not Anonymous. | Use a custom role. |
+| `visible-disabled-button` (off) | Security | low | Visible disabled button | A visible Button whose Enabled is not True (many forms do this on purpose: off by default). | Check the permission in the action. |
+| `reminder-comment` | Maintainability | low | Reminder comments | A comment with Is Reminder = Yes, in a flow or a UI flow. | Do it, delete it. |
+| `constant-condition` | Maintainability | medium | Unreachable logic | An If or Switch condition that is the literal True or False. | Remove the node. |
+| `public-action-transaction` | Maintainability | low | Unidentified public action managing transaction | A public server or service action that calls CommitTransaction or AbortTransaction, with no "transaction" in its description. | Say it in the description. |
+| `too-much-disabled-code` | Maintainability | low | Too much disabled code | More than `maxDisabled` (10) disabled flow nodes in the module. | Delete them. |
+| `count-empty-test` | Performance | medium | Inefficient empty list test | `<Aggregate>.Count` compared with 0 (`= 0`, `<> 0`, `> 0`, `< 1`, `>= 1`). | Use `.List.Empty`. |
+| `sql-count` | Performance | medium | Inefficient query count | `.Count` read on a SQL query (it runs the query again). | Count with SQL. |
+| `server-timeout-long` | Performance | medium | Long server requests timeout | The module, a data action or a server action call with a server request timeout above `maxSeconds` (10). Reactive and Mobile. | Keep the default. |
+| `chained-aggregates` | Performance | medium | Sequence of connected Aggregates | An aggregate that uses `<Other>.List` or `.Current` of another aggregate of the same screen or flow, outside loops (`query-in-loop` has those). | Join them. |
+| `inline-css` | Maintainability | low | Inline CSS style | A widget whose `style` attribute is fixed text. A style built from variables is left out. | Use a class. |
+| `screen-css` | Maintainability | low | CSS in the screen's style sheet | A screen or block with its own style sheet (Reactive, Mobile). | Use the theme. |
+| `large-image` | Performance | medium | Large image | An image over `maxKbMobile` (150, Mobile) or `maxKbWeb` (500) KB, or over `maxPixels` (1024) in width or height. | Resize it. |
+| `large-resource` | Performance | medium | Large resource | A resource over `maxKbMobile` (150) or `maxKbWeb` (500) KB. | Compress or host it. |
+| `viewstate-query-data` | Performance | medium | Query data in ViewState | Traditional Web: a screen action that reads a query of the screen's preparation. | Query again. |
+| `viewstate-large-input` | Performance | medium | Large input parameter or local variable in ViewState | Traditional Web: a screen action that reads a record or list input or local of its screen. | Keep an identifier. |
+| `inline-javascript` | Security | medium | Inline JavaScript | An Expression with Escape Content = No whose value holds `<script` or `javascript:`. | Use a Script. |
+| `local-fetch-lifecycle` | Performance | low | Non-optimized local data fetch | Mobile: OnInitialize, OnReady or OnRender runs a local aggregate or a local entity action. | Use a screen aggregate. |
+| `sync-direct-call` | Performance | medium | No asynchronous offline sync | Mobile: a client action calls OfflineDataSync. | Use TriggerOfflineDataSync. |
+| `complex-splash-screen` | Performance | medium | Complex splash screen | Mobile: the splash screen uses the server or holds more than `maxBlocks` (3) blocks. | Keep a logo. |
+
+Not built: Consuming deprecated element (the model has no deprecation flag; `deprecated-feature` reads Studio's own deprecation warnings), and the Mobile heuristics.
 
 ## Review
 
