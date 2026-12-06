@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -432,8 +433,34 @@ internal sealed partial class Host
         return JsonNode.Parse(text);
     }
 
+    // oml code config --engine: this project's config translated to the engine's format (ConfigTranslator), as indented
+    // JSON on stdout; the old keys the project's own file uses and the keys the engine has no counterpart for go to stderr.
+    // Not a Python-host option: it exists only here, and the run path does not read it yet.
+    int CmdConfigEngine(string[] flags)
+    {
+        if (flags.Length != 1) throw new HostError("UsageError", "--engine takes no other argument", "oml code config --engine", 2);
+        var root = Environment.GetEnvironmentVariable("OML_CODE_PROJECT") is { Length: > 0 } p ? p : Environment.CurrentDirectory;
+        var runner = Path.Combine(Codemode, "codemode_runtime", "sandbox_runner.py");
+        var python = PythonLookup();
+        var context = new ConfigTranslator.Context(root, Home, python, File.Exists(runner) ? runner : null, null);
+        var own = Path.Combine(root, ".oml", "codemode.json");
+        try
+        {
+            if (File.Exists(own) && PyJson.Parse(File.ReadAllText(own)) is JsonObject project)
+                foreach (var warning in ConfigTranslator.OldKeyWarnings(project)) Err("warning: " + warning);
+            var unmapped = new List<string>();
+            var engine = ConfigTranslator.Translate(Config, context, unmapped);
+            foreach (var line in unmapped) Err("warning: " + line);
+            Out(engine.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return 0;
+        }
+        catch (ConfigTranslateException e) { throw new HostError("ConfigError", e.Message, e.Hint.Length > 0 ? e.Hint : null, 2); }
+        catch (JsonException e) { throw new HostError("ConfigError", $"{own} is not valid JSON: {e.Message}", "Fix the file, or remove it to use oml's defaults.", 2); }
+    }
+
     int? CmdConfig(List<string> rest, bool json)
     {
+        if (rest.Contains("--engine")) return CmdConfigEngine(rest.ToArray());
         if (ParseQuery(rest, [], [], 0) is null || !PlainConfig()) return null;
         if (new[] { "CODEMODE_BASE_URL", "CODEMODE_MODEL", "CODEMODE_API_KEY" }.Any(n => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n)))) return null;
         if (Config["guidance"] is { } && !PyJson.IsString(Config["guidance"], out _)) return null;
