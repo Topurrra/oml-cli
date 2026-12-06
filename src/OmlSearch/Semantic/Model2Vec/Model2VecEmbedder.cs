@@ -373,6 +373,59 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         SimdVectorMath.NormalizeInPlace(dest);
     }
 
+    /// <summary>The longest token list <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> reads from a text (longer texts are cut).</summary>
+    public const int MaxEmbedTokens = 512;
+
+    /// <summary>
+    /// The model's token ids of a text, exactly the ones <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> sums (special tokens
+    /// skipped, at most <see cref="MaxEmbedTokens"/>); 0 for a blank text. Keep them to embed the same text again with
+    /// <see cref="EmbedTokenIds"/> without tokenising it.
+    /// </summary>
+    public int TokenizeIds(ReadOnlySpan<char> text, Span<int> ids)
+    {
+        if (text.IsWhiteSpace())
+        {
+            return 0;
+        }
+
+        return _tokenizer.Tokenize(text, ids.Length > MaxEmbedTokens ? ids[..MaxEmbedTokens] : ids, skipSpecial: true);
+    }
+
+    /// <summary>
+    /// The embedding of a text from its token ids (see <see cref="TokenizeIds"/>): bit-identical to
+    /// <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> of that text.
+    /// </summary>
+    public void EmbedTokenIds(ReadOnlySpan<int> ids, Span<float> destination)
+    {
+        if (destination.Length < _dim)
+        {
+            throw new ArgumentException($"Destination span must have length >= {_dim}.", nameof(destination));
+        }
+
+        var dest = destination[.._dim];
+        dest.Clear();
+        var valid = 0;
+        for (var i = 0; i < ids.Length; i++)
+        {
+            var tid = ids[i];
+            if ((uint)tid >= (uint)_vocabRows) continue;
+
+            var scale = ScaleOf(tid);
+            if (scale == 0f) continue;
+
+            SimdVectorMath.AddInt8ScaledInPlace(dest, RowOf(tid), scale);
+            valid++;
+        }
+
+        if (valid == 0)
+        {
+            dest.Clear();
+            return;
+        }
+
+        SimdVectorMath.NormalizeInPlace(dest);
+    }
+
     public void EmbedBatch(IReadOnlyList<string> texts, float[] destinationFlat, int maxDegreeOfParallelism = -1)
     {
         ArgumentNullException.ThrowIfNull(texts);

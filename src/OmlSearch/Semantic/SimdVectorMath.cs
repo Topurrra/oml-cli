@@ -218,4 +218,69 @@ public static class SimdVectorMath
 
         return total * abScale;
     }
+
+    /// <summary>Sum of the elements, for <see cref="DotInt8Sum"/>'s <c>bSum</c>.</summary>
+    internal static int SumInt8(ReadOnlySpan<sbyte> v)
+    {
+        var s = 0;
+        foreach (var x in v) s += x;
+        return s;
+    }
+
+    /// <summary>
+    /// The exact integer dot product of two int8 vectors of length <paramref name="n"/> (what <see cref="DotInt8"/>
+    /// multiplies by the scales), so <c>DotInt8Sum(...) * (scaleA * scaleB)</c> is bit for bit <see cref="DotInt8"/>.
+    /// <paramref name="bSum"/> must be <see cref="SumInt8"/> of <paramref name="b"/>. With AVX-VNNI it adds
+    /// <c>(a XOR 0x80) * b</c> as unsigned times signed bytes (no saturation) and takes away <c>128 * bSum</c>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static unsafe long DotInt8Sum(sbyte* a, sbyte* b, int n, int bSum)
+    {
+        long total = 0;
+        var i = 0;
+        if (AvxVnni.IsSupported && n >= 64)
+        {
+            var flip = Vector256.Create((byte)0x80);
+            var acc0 = Vector256<int>.Zero;
+            var acc1 = Vector256<int>.Zero;
+            for (; i <= n - 64; i += 64)
+            {
+                var a0 = Avx.LoadVector256((byte*)(a + i)) ^ flip;
+                var a1 = Avx.LoadVector256((byte*)(a + i + 32)) ^ flip;
+                acc0 = AvxVnni.MultiplyWideningAndAdd(acc0, a0, Avx.LoadVector256(b + i));
+                acc1 = AvxVnni.MultiplyWideningAndAdd(acc1, a1, Avx.LoadVector256(b + i + 32));
+            }
+
+            long biased = Vector256.Sum(acc0 + acc1);
+            for (; i < n; i++)
+            {
+                biased += (byte)(a[i] ^ unchecked((sbyte)0x80)) * b[i];
+            }
+
+            return biased - 128L * bSum;
+        }
+        else if (Avx2.IsSupported && n >= 32)
+        {
+            var acc0 = Vector256<int>.Zero;
+            var acc1 = Vector256<int>.Zero;
+            for (; i <= n - 32; i += 32)
+            {
+                acc0 = Avx2.Add(acc0, Avx2.MultiplyAddAdjacent(
+                    Avx2.ConvertToVector256Int16(Sse2.LoadVector128(a + i)),
+                    Avx2.ConvertToVector256Int16(Sse2.LoadVector128(b + i))));
+                acc1 = Avx2.Add(acc1, Avx2.MultiplyAddAdjacent(
+                    Avx2.ConvertToVector256Int16(Sse2.LoadVector128(a + i + 16)),
+                    Avx2.ConvertToVector256Int16(Sse2.LoadVector128(b + i + 16))));
+            }
+
+            total = Vector256.Sum(acc0 + acc1);
+        }
+
+        for (; i < n; i++)
+        {
+            total += a[i] * b[i];
+        }
+
+        return total;
+    }
 }

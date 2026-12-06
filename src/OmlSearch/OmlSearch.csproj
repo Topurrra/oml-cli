@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The user's search engine (ForOmlCli\search, HEAD 0090959), vendored unchanged apart from this project file: net10.0 only
+  <!-- The user's search engine (ForOmlCli\search, commit 96d0c91), vendored unchanged apart from this project file: net10.0 only
        (oml's target), the shared properties inlined (the source tree's Directory.Build.props is not copied), no test projects. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -10,6 +10,8 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- CS0649: the engine's legacy A/B switches (static fields only its test and bench projects assign) are never assigned in oml's build. -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
 
 </Project>

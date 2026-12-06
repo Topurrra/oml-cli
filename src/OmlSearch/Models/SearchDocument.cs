@@ -10,7 +10,32 @@ public sealed class SearchDocument
     public required string Title { get; init; }
     public string Open { get; init; } = "";
     public string Keys { get; init; } = "";
-    public string Body { get; init; } = "";
+
+    private string _body = "";
+    private Func<string>? _pendingBody;
+
+    public string Body
+    {
+        get => Volatile.Read(ref _pendingBody) is { } pending ? ResolveBody(pending) : _body;
+        init => _body = value;
+    }
+
+    /// <summary>
+    /// A stored body decoded on first read of <see cref="Body"/> (search hits: most callers never read it). The function
+    /// must not depend on the index staying open; two threads may both run it and get the same text.
+    /// </summary>
+    internal Func<string>? PendingBody
+    {
+        init => _pendingBody = value;
+    }
+
+    private string ResolveBody(Func<string> pending)
+    {
+        var s = pending();
+        _body = s;
+        Volatile.Write(ref _pendingBody, null);
+        return s;
+    }
 
     /// <summary>
     /// Extra terms indexed for lexical (BM25) matching in the same field as <see cref="Keys"/>, but never put into the

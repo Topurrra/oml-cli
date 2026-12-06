@@ -199,6 +199,64 @@ public static partial class TextAnalyzer
     public static List<string> Terms(string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None) =>
         Tokens(text, normalize, mode).Select(static t => t.Term).ToList();
 
+    /// <summary>
+    /// Removes from <paramref name="remaining"/> every term of <paramref name="text"/> (the terms <see cref="Tokens"/>
+    /// returns, in the same order) and stops reading as soon as the set is empty. True when it emptied the set.
+    /// </summary>
+    internal static bool RemoveTerms(string text, bool normalize, AnalyzerMode mode, HashSet<string> remaining)
+    {
+        if (remaining.Count == 0)
+        {
+            return true;
+        }
+
+        if (!normalize)
+        {
+            var start = -1;
+            for (var i = 0; i <= text.Length; i++)
+            {
+                if (i < text.Length && char.IsLetterOrDigit(text[i]))
+                {
+                    if (start < 0) start = i;
+                    continue;
+                }
+
+                if (start >= 0)
+                {
+                    // Lower-cased per character, as Tokens builds it.
+                    var s = string.Create(i - start, (text, start), static (dest, st) =>
+                    {
+                        for (var k = 0; k < dest.Length; k++) dest[k] = char.ToLowerInvariant(st.text[st.start + k]);
+                    });
+                    start = -1;
+                    if (remaining.Remove(s) && remaining.Count == 0) return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (var word in Words(text, mode))
+        {
+            var parts = Parts(word);
+            foreach (var part in parts)
+            {
+                var lower = Lower(part, mode);
+                if (!Stop.Contains(lower) && remaining.Remove(Stem(lower, mode)) && remaining.Count == 0)
+                {
+                    return true;
+                }
+            }
+
+            if (parts.Count > 1 && remaining.Remove(Stem(Norm(word, mode), mode)) && remaining.Count == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static List<(string Raw, string Term)> Tokens(string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None)
     {
         var tokens = new List<(string, string)>();

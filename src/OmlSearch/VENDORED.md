@@ -1,6 +1,6 @@
 # OmlSearch, vendored
 
-Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 75582ff (src\OmlSearch and src\OmlSearch.Adapters.OutSystems; 75582ff = 1c8e1d9 plus HfTokenizer 30aac7b plus `SearchOptions.Analyzer` public and `SearchDocument.LexicalKeys`, unused by oml: index bytes unchanged; the Semantic\Model2Vec\HfTokenizer.cs line below is now part of the source). Earlier base:
+Source: the user's engine, C:\Users\user\Desktop\ForOmlCli\search at commit 96d0c91 (2026-12-07; src\OmlSearch and src\OmlSearch.Adapters.OutSystems; a plain `git archive` of both folders). Since 75582ff: index format v6 (position tables) is the default (`SearchOptions.PositionTable = true`; v5 bitpacking was already the default), faster cursors and candidate lists (results identical per the source's golden), a new `Rerank` folder (the cross-encoder reranker, unused by oml), `Model2VecEmbedder.TokenizeIds` and `EmbedTokenIds` (additive, for OmlMemory's rerank). **Index files written by this build are v6: oml 2.5.0 and older cannot open them ("Unsupported OML2 index version 6", an InvalidDataException; every oml cache catches it and rebuilds). Write older formats with `PositionTable = false` (v5) and `BitpackPostings = false` (v4).** Earlier base 75582ff (= 1c8e1d9 plus HfTokenizer 30aac7b plus `SearchOptions.Analyzer` public and `SearchDocument.LexicalKeys`, unused by oml: index bytes unchanged; the Semantic\Model2Vec\HfTokenizer.cs line below is now part of the source). Earlier base:
 0090959 plus f06ea83 (the one-argument `TextAnalyzer.Stem` overload kept, so `.Select(TextAnalyzer.Stem)` in OmlMemory compiles) and
 1c8e1d9 (`OutSystemsDomainPack.WithConcepts` / `WithoutConcepts`), plus `Semantic/Model2Vec/HfTokenizer.cs` from 30aac7b (88fa9d6's fix with a vectorised pre-check, so clean text costs nothing: noncharacters
 and lone surrogates become U+FFFD before normalizing: one U+FFFE in a document used to fail the whole embedding index build).
@@ -10,6 +10,8 @@ Differences from the source (everything else is byte for byte the same; checked 
 
 - `OmlSearch.csproj` and `OmlSearch.Adapters.OutSystems.csproj`: net10.0 only (the source multi-targets net10.0 and net11.0), the shared
   properties of the source's Directory.Build.props inlined, no `InternalsVisibleTo` for the test and bench projects (not vendored).
+  `OmlSearch.csproj` also has `<NoWarn>$(NoWarn);CS0649</NoWarn>` since 96d0c91: the engine's legacy A/B switches (about 23 static fields, set only by
+  its test and bench projects) would otherwise add 23 "never assigned" warnings to oml's build.
 
 There is no local patch any more: oml's earlier SymSpell-build patch (parallel delete hashes, one sort) is upstream since f35a3bf (feedback
 item 23, byte-identical output).

@@ -97,6 +97,52 @@ public sealed record SearchOptions
     /// </summary>
     public double LexicalConfidenceGap { get; init; }
 
+    /// <summary>
+    /// Build option. When false the index is written without its SymSpell typo table (about 45% of an index on
+    /// natural text). Searches over that index then have typo tolerance off unless <see cref="LazySymSpell"/> is set;
+    /// every other result is unchanged. Default true (the table is stored, as before).
+    /// </summary>
+    public bool BuildSymSpellTable { get; init; } = true;
+
+    /// <summary>
+    /// Query option. For an index written with <see cref="BuildSymSpellTable"/> false: build the identical table in
+    /// memory on the first query that needs it (a one-off wait, same corrections and scores as a stored table).
+    /// Ignored for indexes that store their table. Default false: such an index has typo tolerance off.
+    /// </summary>
+    public bool LazySymSpell { get; init; }
+
+    /// <summary>
+    /// Query option, with <see cref="LazySymSpell"/>, for an index opened from a file: keep the table built on first use in a
+    /// cache file next to the index (<c>.sym</c>), and load it from there in later processes instead of building it again.
+    /// It is only a cache: a read-only folder means it is not written, a stale or damaged file is rebuilt, and several
+    /// processes may write it at once (each writes a temporary file and renames it). It is about as big as the table the
+    /// index omitted. Default false: nothing is written.
+    /// </summary>
+    public bool PersistLazySymSpell { get; init; }
+
+    /// <summary>
+    /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on abstracts); the text is
+    /// decompressed when a hit is displayed. Everything else, including every score, is unchanged. Default false.
+    /// </summary>
+    public bool CompressStoredText { get; init; }
+
+    /// <summary>
+    /// Build option. When true, full posting blocks (128 documents) store document ids and term frequencies bit-packed
+    /// instead of as varints (format v5): faster to decode, every result and score unchanged. Builds before S16b cannot
+    /// open such an index (they report an unsupported version). Default true since S16c (owner decision 2026-12-06);
+    /// set false to write the v4 format that older builds can read.
+    /// </summary>
+    public bool BitpackPostings { get; init; } = true;
+
+    /// <summary>
+    /// Build option. When true, every posting block of 16 or more documents also stores where each document's positions
+    /// end (format v6), so phrase and proximity checks read one document's positions without walking the others before
+    /// it. Every result and score is unchanged; the index grows by the tables. Builds before S18b cannot open such an
+    /// index (they report an unsupported version). Default true since S18c (owner decision 2026-12-07); set false to
+    /// write v5 (or v4 with BitpackPostings = false) for older builds.
+    /// </summary>
+    public bool PositionTable { get; init; } = true;
+
     public ISearchDomainPack DomainPack { get; init; } = EmptyDomainPack.Instance;
 
     public static SearchOptions Mode(string mode, ISearchDomainPack? domainPack = null)

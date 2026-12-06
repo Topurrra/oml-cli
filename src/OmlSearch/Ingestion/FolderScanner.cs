@@ -26,7 +26,56 @@ public static partial class FolderScanner
         string folder,
         int maxFiles = 50_000,
         long maxBytes = 256L * 1024 * 1024,
-        IDocumentExtractor? extractor = null)
+        IDocumentExtractor? extractor = null) =>
+        ScanFolder(folder, maxFiles, maxBytes, extractor, skipped: null);
+
+    /// <summary>
+    /// Like the other overload; with <paramref name="skipped"/> set, a file or folder that cannot be read (locked by
+    /// another process, no permission, vanished) is left out and reported there as "relative/path: reason" instead of
+    /// ending the scan with an exception.
+    /// </summary>
+    public static List<SearchDocument> ScanFolder(
+        string folder,
+        int maxFiles,
+        long maxBytes,
+        IDocumentExtractor? extractor,
+        ICollection<string>? skipped) =>
+        EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, null).ToList();
+
+    /// <summary>Like the other overload; <paramref name="report"/> receives what was read and what a limit left out.</summary>
+    public static List<SearchDocument> ScanFolder(
+        string folder,
+        int maxFiles,
+        long maxBytes,
+        IDocumentExtractor? extractor,
+        ICollection<string>? skipped,
+        FolderScanReport? report) =>
+        EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, report).ToList();
+
+    /// <inheritdoc cref="EnumerateDocuments(string, int, long, IDocumentExtractor?, ICollection{string}?, FolderScanReport?)"/>
+    public static IEnumerable<SearchDocument> EnumerateDocuments(
+        string folder,
+        int maxFiles,
+        long maxBytes,
+        IDocumentExtractor? extractor,
+        ICollection<string>? skipped) =>
+        EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, null);
+
+    /// <summary>
+    /// The documents <see cref="ScanFolder(string, int, long, IDocumentExtractor?, ICollection{string}?)"/> returns, read one file
+    /// at a time while the caller enumerates, so a very large folder need not be held in memory. The folder is checked
+    /// at once (a missing one throws here, not at the first document); the files are listed up front, their content is
+    /// read lazily. <paramref name="skipped"/> fills as files are reached. With <paramref name="report"/> set, the counters
+    /// of files and bytes read fill as the caller enumerates, and a file or byte limit that stops the scan is recorded
+    /// there with how much was left out (the file-count part at once, the byte part when the enumeration ends).
+    /// </summary>
+    public static IEnumerable<SearchDocument> EnumerateDocuments(
+        string folder,
+        int maxFiles,
+        long maxBytes,
+        IDocumentExtractor? extractor,
+        ICollection<string>? skipped,
+        FolderScanReport? report)
     {
         var root = Path.GetFullPath(folder);
         if (!Directory.Exists(root))
@@ -35,36 +84,110 @@ public static partial class FolderScanner
         }
 
         var files = new List<string>();
-        EnumerateFiles(root, files, maxFiles, extractor);
+        EnumerateFiles(root, root, files, maxFiles, extractor, skipped, report);
         files.Sort(StringComparer.OrdinalIgnoreCase);
+        return ReadDocuments(root, files, maxBytes, extractor, skipped, report);
+    }
 
-        var docs = new List<SearchDocument>();
+    private static IEnumerable<SearchDocument> ReadDocuments(
+        string root,
+        List<string> files,
+        long maxBytes,
+        IDocumentExtractor? extractor,
+        ICollection<string>? skipped,
+        FolderScanReport? report)
+    {
+        var fileDocs = new List<SearchDocument>();
         long totalBytes = 0;
 
-        foreach (var file in files)
+        for (var fi = 0; fi < files.Count; fi++)
+        {
+            var file = files[fi];
+            var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
+            fileDocs.Clear();
+            bool more;
+            var before = totalBytes;
+            try
+            {
+                more = AddFile(file, rel, extractor, maxBytes, ref totalBytes, fileDocs);
+                if (report is not null && totalBytes != before)
+                {
+                    report.AddRead(totalBytes - before);
+                }
+            }
+            catch (Exception ex) when (skipped is not null && ex is IOException or UnauthorizedAccessException)
+            {
+                skipped.Add($"{rel}: {ex.Message}");
+                continue;
+            }
+
+            foreach (var doc in fileDocs)
+            {
+                yield return doc;
+            }
+
+            if (!more)
+            {
+                if (report is not null)
+                {
+                    // The file that did not fit and every file after it are left out.
+                    report.SizeLimitHit = true;
+                    for (var j = fi; j < files.Count; j++)
+                    {
+                        var length = ReadableLength(files[j]);
+                        if (length > 0)
+                        {
+                            report.FilesLeftOut++;
+                            report.BytesLeftOut += length;
+                        }
+                    }
+                }
+
+                yield break;
+            }
+        }
+    }
+
+    /// <summary>Size of a file the scan would have read (0 when it is empty, over 10 MB, gone or unreadable).</summary>
+    private static long ReadableLength(string file)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            return info.Exists && info.Length <= 10 * 1024 * 1024 ? info.Length : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Adds the documents of one file; false when the byte budget is used up (stop scanning).</summary>
+    private static bool AddFile(string file, string rel, IDocumentExtractor? extractor, long maxBytes, ref long totalBytes, List<SearchDocument> docs)
+    {
         {
             var info = new FileInfo(file);
             if (!info.Exists || info.Length == 0 || info.Length > 10 * 1024 * 1024)
             {
-                continue;
+                return true;
             }
 
             if (totalBytes + info.Length > maxBytes)
             {
-                break;
+                return false;
             }
 
-            totalBytes += info.Length;
-            var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
             var ext = Path.GetExtension(file);
 
             if (extractor is not null && extractor.CanHandle(ext))
             {
+                totalBytes += info.Length;
                 docs.AddRange(extractor.Extract(file, rel));
-                continue;
+                return true;
             }
 
             var text = File.ReadAllText(file, Encoding.UTF8);
+            totalBytes += info.Length;
 
             if (file.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
                 file.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase))
@@ -88,36 +211,63 @@ public static partial class FolderScanner
             }
         }
 
-        return docs;
+        return true;
     }
 
-    private static void EnumerateFiles(string dir, List<string> acc, int maxFiles, IDocumentExtractor? extractor)
+    private static void EnumerateFiles(string root, string dir, List<string> acc, int maxFiles, IDocumentExtractor? extractor, ICollection<string>? skipped, FolderScanReport? report)
     {
-        if (acc.Count >= maxFiles)
+        // Without a report the walk ends at the limit, as always; with one it goes on to count what is left out.
+        if (acc.Count >= maxFiles && report is null)
         {
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(dir))
+        string[] files, subs;
+        try
+        {
+            files = Directory.GetFiles(dir);
+            subs = Directory.GetDirectories(dir);
+        }
+        catch (Exception ex) when (skipped is not null && ex is IOException or UnauthorizedAccessException)
+        {
+            skipped.Add($"{Path.GetRelativePath(root, dir).Replace('\\', '/')}/: {ex.Message}");
+            return;
+        }
+
+        foreach (var file in files)
         {
             var ext = Path.GetExtension(file);
             if (SupportedExtensions.Contains(ext) || (extractor is not null && extractor.CanHandle(ext)))
             {
-                acc.Add(file);
                 if (acc.Count >= maxFiles)
+                {
+                    // Only reached with a report: this file is left out.
+                    report!.FileLimitHit = true;
+                    var length = ReadableLength(file);
+                    if (length > 0)
+                    {
+                        report.FilesLeftOut++;
+                        report.BytesLeftOut += length;
+                    }
+
+                    continue;
+                }
+
+                acc.Add(file);
+                if (acc.Count >= maxFiles && report is null)
                 {
                     return;
                 }
             }
         }
 
-        foreach (var sub in Directory.EnumerateDirectories(dir))
+        foreach (var sub in subs)
         {
             var name = Path.GetFileName(sub);
             if (!IgnoredDirectories.Contains(name))
             {
-                EnumerateFiles(sub, acc, maxFiles, extractor);
-                if (acc.Count >= maxFiles)
+                EnumerateFiles(root, sub, acc, maxFiles, extractor, skipped, report);
+                if (acc.Count >= maxFiles && report is null)
                 {
                     return;
                 }

@@ -57,6 +57,25 @@ internal readonly struct SegmentHeader
     /// </summary>
     public const int FormatVersion = 4;
     public const int MinReadableVersion = 2;
+
+    /// <summary>
+    /// v5 (S16b, opt-in with <see cref="Models.SearchOptions.BitpackPostings"/>): v4 plus <see cref="FlagBitpackedPostings"/>.
+    /// Written only when asked for, so builds that read up to v4 refuse such a file with their version message instead
+    /// of misreading its postings. Default writes stay v4.
+    /// </summary>
+    public const int BitpackVersion = 5;
+
+    /// <summary>
+    /// v6 (S18b, opt-in with <see cref="Models.SearchOptions.PositionTable"/>): v4 or v5 plus <see cref="FlagPositionTable"/>.
+    /// Written only when asked for, so builds that read up to v5 refuse such a file with their version message.
+    /// </summary>
+    public const int PositionTableVersion = 6;
+
+    /// <summary>Newest version this build reads.</summary>
+    public const int MaxReadableVersion = PositionTableVersion;
+
+    /// <summary>v6: blocks with fewer postings than this carry no position table (their positions are walked).</summary>
+    public const int PositionTableMinDocs = 16;
     public const int HeaderBytes = 512;
     public const int SectionCount = 15;
     public const int BlockSize = 128;
@@ -86,6 +105,45 @@ internal readonly struct SegmentHeader
     /// metadata count (possibly 0) and the lexical keys string. Readers that predate it ignore the trailer.
     /// </summary>
     public const int FlagHasLexicalKeys = 1 << 8;
+
+    /// <summary>The segment was written without its SymSpell table (<see cref="Models.SearchOptions.BuildSymSpellTable"/> false).</summary>
+    public const int FlagNoSymTable = 1 << 9;
+
+    /// <summary>Each stored body is a raw Deflate stream (<see cref="Models.SearchOptions.CompressStoredText"/>).</summary>
+    public const int FlagCompressedBody = 1 << 10;
+
+    /// <summary>
+    /// v5: every full posting block (128 postings) stores its document-id deltas and the three term frequencies
+    /// bit-packed (<see cref="BitPack"/>): count byte 128, four width bytes (delta, title, keys, body), the four packed
+    /// groups, then the positions exactly as before. Shorter blocks keep the varint layout.
+    /// </summary>
+    public const int FlagBitpackedPostings = 1 << 11;
+
+    public bool BitpackedPostings => (Flags & FlagBitpackedPostings) != 0;
+
+    /// <summary>
+    /// v6: every posting block of at least <see cref="PositionTableMinDocs"/> postings stores, between its doc/frequency
+    /// part (varint or bitpacked) and its positions, a table of where groups of postings' positions end: one width byte
+    /// <c>w</c> (0..32), one shift byte <c>s</c> (0..7), then for each group of <c>2^s</c> postings (the last may be
+    /// shorter) the end offset of its last posting's positions as a <c>w</c>-bit value, packed LSB first one after another
+    /// (entry <c>j</c> at bits <c>[j * w, j * w + w)</c>), padded to whole bytes. Offsets count from the first byte after
+    /// the table; the last one equals the length of the positions, which run to the end of the block. The positions
+    /// themselves are stored exactly as before, so a cursor jumps to a posting's group and walks at most <c>2^s - 1</c>
+    /// postings' positions instead of all before it.
+    /// </summary>
+    public const int FlagPositionTable = 1 << 12;
+
+    /// <summary>
+    /// The shift v6 writers use (postings per table entry = 2^shift). S18b, 300k game, kcycles/query: shift 0, 1 and 2 cost
+    /// TOP_10 854 / 841 / 854 and COUNT 427 / 422 / 435 (v5: 925 / 476) for +15.3% / +7.8% / +4.0% postings bytes.
+    /// </summary>
+    public const int DefaultPositionTableShift = 1;
+
+    public bool PositionTable => (Flags & FlagPositionTable) != 0;
+
+    public bool NoSymTable => (Flags & FlagNoSymTable) != 0;
+
+    public bool CompressedBody => (Flags & FlagCompressedBody) != 0;
 
     public bool HasMetadata => (Flags & FlagHasMetadata) != 0;
 
@@ -187,14 +245,23 @@ internal readonly struct SegmentHeader
         }
 
         var version = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[4..]);
-        if (version < MinReadableVersion || version > FormatVersion)
+        if (version < MinReadableVersion || version > MaxReadableVersion)
         {
             throw new InvalidDataException(
-                $"Unsupported OML2 index version {version} (this build reads {MinReadableVersion} to {FormatVersion}). " +
+                $"Unsupported OML2 index version {version} (this build reads {MinReadableVersion} to {MaxReadableVersion}). " +
                 "Rebuild the index with this version: omlsearch index <folder> --out <file>.");
         }
 
         var flags = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[8..]);
+        if ((flags & FlagBitpackedPostings) != 0 && version < BitpackVersion)
+        {
+            throw new InvalidDataException($"Corrupted OML2 header: bitpacked postings flag in a version {version} index.");
+        }
+
+        if ((flags & FlagPositionTable) != 0 && version < PositionTableVersion)
+        {
+            throw new InvalidDataException($"Corrupted OML2 header: position table flag in a version {version} index.");
+        }
         var docCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[12..]);
         var termCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[16..]);
         var vocabCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[20..]);

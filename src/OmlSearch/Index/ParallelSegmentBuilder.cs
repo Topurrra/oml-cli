@@ -16,7 +16,6 @@ namespace OmlSearch.Index;
 public static class ParallelSegmentBuilder
 {
     private const int MaxStoredPositionsPerDocTerm = 64;
-    private const int MaxSymEntriesPerBucket = 24;
 
     private readonly record struct ShardPosting(
         int DocId,
@@ -27,13 +26,84 @@ public static class ParallelSegmentBuilder
         int PosStart,
         int PosCount);
 
-    private readonly record struct SymPair(ulong Hash, int VocabId) : IComparable<SymPair>
+    /// <summary>
+    /// The doc/frequency part of a full bitpacked block (after its count byte): widths of the delta, title, keys and
+    /// body groups, then the four groups (<see cref="BitPack"/>). Deltas are doc - previous doc - 1, as in the varint blocks.
+    /// </summary>
+    private static void WritePackedBlock(ArrayBufferWriter<byte> w, List<ShardPosting> ordered, int startIdx)
     {
-        public int CompareTo(SymPair other)
+        Span<uint> deltas = stackalloc uint[BitPack.Count];
+        Span<uint> tfT = stackalloc uint[BitPack.Count];
+        Span<uint> tfK = stackalloc uint[BitPack.Count];
+        Span<uint> tfB = stackalloc uint[BitPack.Count];
+        var prev = -1;
+        for (var j = 0; j < BitPack.Count; j++)
         {
-            var cmp = Hash.CompareTo(other.Hash);
-            return cmp != 0 ? cmp : VocabId.CompareTo(other.VocabId);
+            var p = ordered[startIdx + j];
+            deltas[j] = (uint)(p.DocId - prev - 1);
+            prev = p.DocId;
+            tfT[j] = (uint)p.TfTitle;
+            tfK[j] = (uint)p.TfKeys;
+            tfB[j] = (uint)p.TfBody;
         }
+
+        var bd = BitPack.BitsNeeded(deltas);
+        var bt = BitPack.BitsNeeded(tfT);
+        var bk = BitPack.BitsNeeded(tfK);
+        var bb = BitPack.BitsNeeded(tfB);
+        var total = 4 + BitPack.PackedBytes(bd) + BitPack.PackedBytes(bt) + BitPack.PackedBytes(bk) + BitPack.PackedBytes(bb);
+        var span = w.GetSpan(total);
+        span[0] = (byte)bd;
+        span[1] = (byte)bt;
+        span[2] = (byte)bk;
+        span[3] = (byte)bb;
+        var at = 4;
+        BitPack.Pack(deltas, bd, span[at..]);
+        at += BitPack.PackedBytes(bd);
+        BitPack.Pack(tfT, bt, span[at..]);
+        at += BitPack.PackedBytes(bt);
+        BitPack.Pack(tfK, bk, span[at..]);
+        at += BitPack.PackedBytes(bk);
+        BitPack.Pack(tfB, bb, span[at..]);
+        w.Advance(total);
+    }
+
+    /// <summary>
+    /// Tests and benchmarks: log2 of the postings per v6 position table entry (0 = one entry per posting). Readers take
+    /// the value from each table, so any value written stays readable.
+    /// </summary>
+    internal static int PositionTableShift = SegmentHeader.DefaultPositionTableShift;
+
+    /// <summary>
+    /// The v6 position table of a block (<see cref="SegmentHeader.FlagPositionTable"/>): the width byte, the shift byte
+    /// <c>s</c>, then for every group of <c>2^s</c> postings the end offset of the group's last posting's positions in
+    /// that many bits, packed LSB first one after another, padded to whole bytes. <paramref name="ends"/> holds the end
+    /// offset of every posting.
+    /// </summary>
+    internal static void WritePositionTable(IBufferWriter<byte> w, ReadOnlySpan<uint> ends, int shift)
+    {
+        var bits = ends.Length == 0 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount(ends[^1]);
+        var entries = (ends.Length + (1 << shift) - 1) >> shift;
+        var bytes = (int)(((long)entries * bits + 7) / 8);
+        var span = w.GetSpan(2 + bytes);
+        span[0] = (byte)bits;
+        span[1] = (byte)shift;
+        var table = span.Slice(2, bytes);
+        table.Clear();
+        long bit = 0;
+        for (var j = 0; j < entries; j++)
+        {
+            var v = ends[Math.Min((j + 1) << shift, ends.Length) - 1];
+            for (var k = 0; k < bits; k++, bit++)
+            {
+                if (((v >> k) & 1) != 0)
+                {
+                    table[(int)(bit >> 3)] |= (byte)(1 << (int)(bit & 7));
+                }
+            }
+        }
+
+        w.Advance(2 + bytes);
     }
 
     private sealed class TermPostingBuilder
@@ -62,10 +132,28 @@ public static class ParallelSegmentBuilder
         string path,
         SearchOptions? options = null,
         string? signatureKey = null,
-        int? maxDegreeOfParallelism = null)
+        int? maxDegreeOfParallelism = null) =>
+        BuildToFileLimited(docs, path, options, signatureKey, maxDegreeOfParallelism, long.MaxValue);
+
+    /// <summary>
+    /// <see cref="BuildToFile"/> that refuses, before writing anything, a segment whose file would be larger than
+    /// <paramref name="maxBytes"/> (a file over 2 GB cannot be opened as one span): throws <see cref="SegmentTooLargeException"/>.
+    /// </summary>
+    public static void BuildToFileLimited(
+        IReadOnlyList<SearchDocument> docs,
+        string path,
+        SearchOptions? options,
+        string? signatureKey,
+        int? maxDegreeOfParallelism,
+        long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var bytes = BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism);
+        var parts = BuildParts(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.PositionTableVersion);
+        if (parts.TotalBytes > maxBytes)
+        {
+            throw new SegmentTooLargeException(parts.TotalBytes);
+        }
+
         var full = Path.GetFullPath(path);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir))
@@ -76,7 +164,11 @@ public static class ParallelSegmentBuilder
         var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, bytes);
+            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                WriteParts(parts, fs);
+            }
+
             File.Move(temp, full, overwrite: true);
         }
         finally
@@ -88,15 +180,33 @@ public static class ParallelSegmentBuilder
         }
     }
 
+    /// <summary>A built segment would be larger than the file size the caller allows.</summary>
+    public sealed class SegmentTooLargeException(long totalBytes) : Exception($"Segment file would be {totalBytes} bytes")
+    {
+        public long TotalBytes { get; } = totalBytes;
+    }
+
     public static byte[] BuildBytes(
         IReadOnlyList<SearchDocument> docs,
         SearchOptions? options = null,
         string? signatureKey = null,
         int? maxDegreeOfParallelism = null) =>
-        BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.FormatVersion);
+        BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.PositionTableVersion);
 
-    /// <summary>Internal: <paramref name="formatVersion"/> 2 writes the legacy SymSpell layout (compatibility tests).</summary>
+    /// <summary>
+    /// Internal: <paramref name="formatVersion"/> is the highest version to write (compatibility tests): 2 writes the legacy
+    /// SymSpell layout, 3 and 4 exactly those versions, 5 v5 when <see cref="SearchOptions.BitpackPostings"/> is on and v4
+    /// when it is off, 6 (the public default) also v6 when <see cref="SearchOptions.PositionTable"/> is on.
+    /// </summary>
     internal static byte[] BuildBytes(
+        IReadOnlyList<SearchDocument> docs,
+        SearchOptions? options,
+        string? signatureKey,
+        int? maxDegreeOfParallelism,
+        int formatVersion) =>
+        AssembleBytes(BuildParts(docs, options, signatureKey, maxDegreeOfParallelism, formatVersion));
+
+    private static SegmentParts BuildParts(
         IReadOnlyList<SearchDocument> docs,
         SearchOptions? options,
         string? signatureKey,
@@ -113,6 +223,7 @@ public static class ParallelSegmentBuilder
         var mode = formatVersion >= 4 ? options.Analyzer : AnalyzerMode.None;
         var hasMetadata = formatVersion >= 4 && effectiveDocs.Any(static d => d.Metadata.Count > 0);
         var hasLex = formatVersion >= 4 && effectiveDocs.Any(static d => d.LexicalKeys.Length > 0);
+        var compressBody = formatVersion >= 4 && options.CompressStoredText;
         var dop = maxDegreeOfParallelism is { } m && m > 0
             ? m
             : Math.Min(Environment.ProcessorCount, Math.Max(1, docCount / 256));
@@ -128,7 +239,7 @@ public static class ParallelSegmentBuilder
 
         if (shardCount == 1)
         {
-            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata, hasLex);
+            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata, hasLex, compressBody);
         }
         else
         {
@@ -137,7 +248,7 @@ public static class ParallelSegmentBuilder
                 var start = s * chunkSize;
                 var count = Math.Min(chunkSize, docCount - start);
                 shards[s] = count > 0
-                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata, hasLex)
+                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata, hasLex, compressBody)
                     : EmptyShard(s, start);
             });
         }
@@ -268,6 +379,8 @@ public static class ParallelSegmentBuilder
         }
 
         var encodedTerms = new (int Df, float TermMax, int BlockCount, byte[] BlockIdxBytes, byte[] PostingsBytes)[sortedTerms.Length];
+        var bitpack = formatVersion >= SegmentHeader.BitpackVersion && options.BitpackPostings;
+        var posTable = formatVersion >= SegmentHeader.PositionTableVersion && options.PositionTable;
 
         void EncodeSingleTerm(int tid)
         {
@@ -293,6 +406,8 @@ public static class ParallelSegmentBuilder
             var blockIdxBuf = new byte[blockCount * 16];
             var pWriter = new ArrayBufferWriter<byte>(Math.Max(64, df * 6));
             float termMaxScore = 0;
+            ArrayBufferWriter<byte>? posScratch = null;
+            var posEnds = posTable && df >= SegmentHeader.PositionTableMinDocs ? new uint[SegmentHeader.BlockSize] : [];
 
             for (var bi = 0; bi < blockCount; bi++)
             {
@@ -305,26 +420,34 @@ public static class ParallelSegmentBuilder
 
                 var prevDocId = -1;
                 double blockMaxDouble = 0;
+                var packBlock = bitpack && cnt == SegmentHeader.BlockSize;
+                if (packBlock)
+                {
+                    WritePackedBlock(pWriter, ordered, startIdx);
+                }
 
                 for (var j = 0; j < cnt; j++)
                 {
                     var p = ordered[startIdx + j];
-                    var delta = p.DocId - prevDocId - 1;
-                    prevDocId = p.DocId;
-                    Varint.WriteUInt32(pWriter, (uint)delta);
+                    if (!packBlock)
+                    {
+                        var delta = p.DocId - prevDocId - 1;
+                        prevDocId = p.DocId;
+                        Varint.WriteUInt32(pWriter, (uint)delta);
 
-                    if (p.TfTitle < 4 && p.TfKeys < 4 && p.TfBody < 15)
-                    {
-                        pWriter.GetSpan(1)[0] = (byte)((p.TfTitle << 6) | (p.TfKeys << 4) | p.TfBody);
-                        pWriter.Advance(1);
-                    }
-                    else
-                    {
-                        pWriter.GetSpan(1)[0] = 0xFF;
-                        pWriter.Advance(1);
-                        Varint.WriteUInt32(pWriter, (uint)p.TfTitle);
-                        Varint.WriteUInt32(pWriter, (uint)p.TfKeys);
-                        Varint.WriteUInt32(pWriter, (uint)p.TfBody);
+                        if (p.TfTitle < 4 && p.TfKeys < 4 && p.TfBody < 15)
+                        {
+                            pWriter.GetSpan(1)[0] = (byte)((p.TfTitle << 6) | (p.TfKeys << 4) | p.TfBody);
+                            pWriter.Advance(1);
+                        }
+                        else
+                        {
+                            pWriter.GetSpan(1)[0] = 0xFF;
+                            pWriter.Advance(1);
+                            Varint.WriteUInt32(pWriter, (uint)p.TfTitle);
+                            Varint.WriteUInt32(pWriter, (uint)p.TfKeys);
+                            Varint.WriteUInt32(pWriter, (uint)p.TfBody);
+                        }
                     }
 
                     double x = 0;
@@ -335,10 +458,19 @@ public static class ParallelSegmentBuilder
                     if (docScore > blockMaxDouble) blockMaxDouble = docScore;
                 }
 
+                var tableBlock = posTable && cnt >= SegmentHeader.PositionTableMinDocs;
+                var posWriter = pWriter;
+                if (tableBlock)
+                {
+                    posScratch ??= new ArrayBufferWriter<byte>(1024);
+                    posScratch.ResetWrittenCount();
+                    posWriter = posScratch;
+                }
+
                 for (var j = 0; j < cnt; j++)
                 {
                     var p = ordered[startIdx + j];
-                    Varint.WriteUInt32(pWriter, (uint)p.PosCount);
+                    Varint.WriteUInt32(posWriter, (uint)p.PosCount);
                     if (p.PosCount > 0)
                     {
                         var pool = shards[p.ShardIdx].PositionPool;
@@ -347,10 +479,22 @@ public static class ParallelSegmentBuilder
                         for (var pi = p.PosStart; pi < endPos; pi++)
                         {
                             var cur = pool[pi];
-                            Varint.WriteUInt32(pWriter, (uint)(cur - prevPos));
+                            Varint.WriteUInt32(posWriter, (uint)(cur - prevPos));
                             prevPos = cur;
                         }
                     }
+
+                    if (tableBlock)
+                    {
+                        posEnds[j] = (uint)posScratch!.WrittenCount;
+                    }
+                }
+
+                if (tableBlock)
+                {
+                    WritePositionTable(pWriter, posEnds.AsSpan(0, cnt), PositionTableShift);
+                    posScratch!.WrittenSpan.CopyTo(pWriter.GetSpan(posScratch.WrittenCount));
+                    pWriter.Advance(posScratch.WrittenCount);
                 }
 
                 var blockLen = pWriter.WrittenCount - relBlockOff;
@@ -461,148 +605,22 @@ public static class ParallelSegmentBuilder
             BinaryPrimitives.WriteInt32LittleEndian(entry[8..], termId);
             BinaryPrimitives.WriteInt32LittleEndian(entry[12..], count);
 
-            // Eligible for SymSpell delete keys: pure alphabetic words len 3..22
-            if (termId >= 0 && raw.Length >= 3 && raw.Length <= 22 && raw.All(char.IsLetter))
+            if (SymTableBuilder.IsEligible(termId, raw))
             {
                 symEligible.Add(vid);
             }
         }
 
-        // Parallel SymSpell delete generation + single flat sort (identical byte layout to dictionary build)
-        var symWorkers = maxDegreeOfParallelism is { } mSym && mSym > 0
-            ? mSym
-            : (symEligible.Count >= 512 ? Environment.ProcessorCount : 1);
-        symWorkers = symEligible.Count == 0 ? 1 : Math.Min(symWorkers, symEligible.Count);
-
-        // Exact pair count per word is known up front, so every worker writes straight into one array
-        // (no growing per-worker lists and no final copy; the sorted content is the same).
-        var pairOffsets = new int[symEligible.Count + 1];
-        for (var i = 0; i < symEligible.Count; i++)
-        {
-            pairOffsets[i + 1] = pairOffsets[i] + SymPairCount(sortedVocab[symEligible[i]].Length);
-        }
-
-        var allPairs = new SymPair[pairOffsets[symEligible.Count]];
-        if (symWorkers == 1)
-        {
-            FillSymPairs(sortedVocab, symEligible, pairOffsets, allPairs, 0, symEligible.Count);
-        }
-        else
-        {
-            var symChunk = (symEligible.Count + symWorkers - 1) / symWorkers;
-            Parallel.For(0, symWorkers, w =>
-            {
-                var start = w * symChunk;
-                var cnt = Math.Min(symChunk, symEligible.Count - start);
-                if (cnt > 0)
-                {
-                    FillSymPairs(sortedVocab, symEligible, pairOffsets, allPairs, start, cnt);
-                }
-            });
-        }
-
-        Array.Sort(allPairs);
-
-        // Compact SymSpell table (format v3, see SymLayout): one bucket per distinct 64-bit delete hash, as before,
-        // stored as a top-bits directory + 16-bit key + 32-bit value (single vid inline, else a pool reference).
-        var symBucketCount = 0;
-        for (var i = 0; i < allPairs.Length; i++)
-        {
-            if (i == 0 || allPairs[i].Hash != allPairs[i - 1].Hash) symBucketCount++;
-        }
-
+        // The SymSpell delete table is the biggest part of the index; a host that does not want it stored (or wants
+        // typo tolerance off) skips it, and a reader can build the identical table on first use (SymTableBuilder).
         var legacy = formatVersion == 2;
-        var symDirBits = legacy ? 0 : SymLayout.DirBitsFor(symBucketCount);
-        var dirLen = (1 << symDirBits) + 1;
-        var symDir = new int[dirLen];
-        var symVals = legacy ? [] : new uint[symBucketCount];
-        var symKeys = legacy ? [] : new ushort[symBucketCount];
-        var legacyBuckets = legacy ? new byte[symBucketCount * 16] : null;
-        var symPoolWriter = new ArrayBufferWriter<byte>(256);
-        var symPoolIntCount = 0;
-        var bucketVids = new List<int>(32);
-
-        var pairIdx = 0;
-        var bucketIdx = 0;
-        var nextPrefix = 0;
-        while (pairIdx < allPairs.Length)
-        {
-            var h = allPairs[pairIdx].Hash;
-            bucketVids.Clear();
-            var prevVid = -1;
-            while (pairIdx < allPairs.Length && allPairs[pairIdx].Hash == h)
-            {
-                var vid = allPairs[pairIdx].VocabId;
-                if (vid != prevVid)
-                {
-                    bucketVids.Add(vid);
-                    prevVid = vid;
-                }
-                pairIdx++;
-            }
-
-            if (bucketVids.Count > 1)
-            {
-                bucketVids.Sort((a, b) =>
-                {
-                    var cmp = vocabCounts[b].CompareTo(vocabCounts[a]);
-                    return cmp != 0 ? cmp : a.CompareTo(b);
-                });
-            }
-
-            var prefix = SymLayout.Prefix(h, symDirBits);
-            while (nextPrefix <= prefix) symDir[nextPrefix++] = bucketIdx;
-
-            var takeCount = Math.Min(bucketVids.Count, MaxSymEntriesPerBucket);
-            if (legacy)
-            {
-                // v2: 16-byte bucket (hash, pool offset, count); every bucket's vids are in the pool.
-                var e = legacyBuckets!.AsSpan(bucketIdx * 16, 16);
-                BinaryPrimitives.WriteUInt64LittleEndian(e, h);
-                BinaryPrimitives.WriteInt32LittleEndian(e[8..], symPoolIntCount);
-                BinaryPrimitives.WriteInt32LittleEndian(e[12..], takeCount);
-                var lp = symPoolWriter.GetSpan(takeCount * 4);
-                for (var j = 0; j < takeCount; j++) BinaryPrimitives.WriteInt32LittleEndian(lp[(j * 4)..], bucketVids[j]);
-                symPoolWriter.Advance(takeCount * 4);
-                symPoolIntCount += takeCount;
-                bucketIdx++;
-                continue;
-            }
-
-            symKeys[bucketIdx] = SymLayout.Key(h, symDirBits);
-            if (takeCount == 1)
-            {
-                symVals[bucketIdx] = (uint)bucketVids[0];
-            }
-            else
-            {
-                symVals[bucketIdx] = SymLayout.PoolFlag | (uint)symPoolIntCount;
-                var poolSpan = symPoolWriter.GetSpan((takeCount + 1) * 4);
-                BinaryPrimitives.WriteInt32LittleEndian(poolSpan, takeCount);
-                for (var j = 0; j < takeCount; j++)
-                {
-                    BinaryPrimitives.WriteInt32LittleEndian(poolSpan[((j + 1) * 4)..], bucketVids[j]);
-                }
-
-                symPoolWriter.Advance((takeCount + 1) * 4);
-                symPoolIntCount += takeCount + 1;
-            }
-
-            bucketIdx++;
-        }
-
-        while (nextPrefix < dirLen) symDir[nextPrefix++] = bucketIdx;
-
-        var symBucketsBytes = legacy ? legacyBuckets! : new byte[SymLayout.BucketsBytes(symBucketCount, symDirBits)];
-        if (!legacy)
-        {
-            var sb = symBucketsBytes.AsSpan();
-            for (var i = 0; i < dirLen; i++) BinaryPrimitives.WriteInt32LittleEndian(sb[(i * 4)..], symDir[i]);
-            var valsOff = dirLen * 4;
-            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt32LittleEndian(sb[(valsOff + i * 4)..], symVals[i]);
-            var keysOff = valsOff + symBucketCount * 4;
-            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt16LittleEndian(sb[(keysOff + i * 2)..], symKeys[i]);
-        }
+        var storeSym = formatVersion < 4 || options.BuildSymSpellTable;
+        // Without a table the section holds an empty one (zero buckets, an 8-byte directory), a valid table that older
+        // readers open and find no typo candidates in.
+        var symTable = SymTableBuilder.Build(sortedVocab, vocabCounts, storeSym ? symEligible : [], maxDegreeOfParallelism, legacy);
+        var symBucketCount = symTable.BucketCount;
+        var symDirBits = symTable.DirBits;
+        var symBucketsBytes = symTable.Buckets;
 
         var sigBytes = string.IsNullOrEmpty(signatureKey) ? [] : Encoding.UTF8.GetBytes(signatureKey);
 
@@ -664,7 +682,7 @@ public static class ParallelSegmentBuilder
             vocabIndex,
             vocabBytes.GetBuffer().AsMemory(0, (int)vocabBytes.Length),
             symBucketsBytes,
-            symPoolWriter.WrittenMemory,
+            symTable.Pool,
             sigBytes,
         ];
 
@@ -690,12 +708,16 @@ public static class ParallelSegmentBuilder
                     | ((mode & AnalyzerMode.Scripts) != 0 ? SegmentHeader.FlagScripts : 0)
                     | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
                     | (hasMetadata ? SegmentHeader.FlagHasMetadata : 0)
-                    | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0);
+                    | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0)
+                    | (storeSym ? 0 : SegmentHeader.FlagNoSymTable)
+                    | (compressBody ? SegmentHeader.FlagCompressedBody : 0)
+                    | (bitpack ? SegmentHeader.FlagBitpackedPostings : 0)
+                    | (posTable ? SegmentHeader.FlagPositionTable : 0);
 
         var header = new SegmentHeader
         {
             MagicValue = SegmentHeader.Magic,
-            Version = legacy ? 2 : Math.Min(formatVersion, SegmentHeader.FormatVersion),
+            Version = legacy ? 2 : posTable ? SegmentHeader.PositionTableVersion : bitpack ? SegmentHeader.BitpackVersion : Math.Min(formatVersion, SegmentHeader.FormatVersion),
             Flags = flags,
             DocCount = docCount,
             TermCount = sortedTerms.Length,
@@ -720,27 +742,68 @@ public static class ParallelSegmentBuilder
             VectorModelId = vectorModelSlice,
         };
 
-        var output = new byte[cursor];
-        header.WriteTo(output);
+        return new SegmentParts(header, payloads, vectorDataBytes, vectorModelBytes, cursor);
+    }
+
+    /// <summary>
+    /// A built segment before it is laid out: the header and the section payloads in file order (sections, then vector
+    /// data, then the vector model id). <see cref="BuildBytes(IReadOnlyList{SearchDocument}, SearchOptions?, string?, int?)"/>
+    /// copies them into one array; <see cref="BuildToFile"/> writes them one after the other, so the file is never held
+    /// a second time in memory and may be larger than an array can be.
+    /// </summary>
+    private sealed record SegmentParts(
+        SegmentHeader Header,
+        ReadOnlyMemory<byte>[] Payloads,
+        byte[] VectorData,
+        byte[] VectorModel,
+        long TotalBytes);
+
+    private static byte[] AssembleBytes(SegmentParts p)
+    {
+        if (p.TotalBytes > Array.MaxLength)
+        {
+            throw new InvalidOperationException(
+                $"The index would be {p.TotalBytes / 1048576} MB, more than one in-memory index can hold (about 2 GB). " +
+                "Write it to a file with ParallelSegmentBuilder.BuildToFile, or split it: IncrementalSearchStore.AppendDocuments " +
+                "(omlsearch index <folder> --out <directory>) builds several segments of bounded size.");
+        }
+
+        var output = new byte[p.TotalBytes];
+        p.Header.WriteTo(output);
         for (var i = 0; i < SegmentHeader.SectionCount; i++)
         {
-            if (payloads[i].Length > 0)
+            if (p.Payloads[i].Length > 0)
             {
-                payloads[i].Span.CopyTo(output.AsSpan((int)sections[i].Offset));
+                p.Payloads[i].Span.CopyTo(output.AsSpan((int)p.Header.Sections[i].Offset));
             }
         }
 
-        if (vectorDataBytes.Length > 0)
+        if (p.VectorData.Length > 0)
         {
-            vectorDataBytes.AsSpan().CopyTo(output.AsSpan((int)vectorDataSlice.Offset));
+            p.VectorData.AsSpan().CopyTo(output.AsSpan((int)p.Header.VectorData.Offset));
         }
 
-        if (vectorModelBytes.Length > 0)
+        if (p.VectorModel.Length > 0)
         {
-            vectorModelBytes.AsSpan().CopyTo(output.AsSpan((int)vectorModelSlice.Offset));
+            p.VectorModel.AsSpan().CopyTo(output.AsSpan((int)p.Header.VectorModelId.Offset));
         }
 
         return output;
+    }
+
+    private static void WriteParts(SegmentParts p, Stream stream)
+    {
+        var head = new byte[SegmentHeader.HeaderBytes];
+        p.Header.WriteTo(head);
+        stream.Write(head);
+        // Sections are laid out back to back in this order (see the cursor loop in BuildParts).
+        for (var i = 0; i < SegmentHeader.SectionCount; i++)
+        {
+            stream.Write(p.Payloads[i].Span);
+        }
+
+        stream.Write(p.VectorData);
+        stream.Write(p.VectorModel);
     }
 
     private static void EmbedSingleDoc(
@@ -809,7 +872,8 @@ public static class ParallelSegmentBuilder
         SearchOptions options,
         AnalyzerMode mode,
         bool hasMetadata,
-        bool hasLex)
+        bool hasLex,
+        bool compressBody)
     {
         var blobs = new byte[count][];
         var lenTitle = new int[count];
@@ -830,7 +894,7 @@ public static class ParallelSegmentBuilder
             var doc = docs[docId];
 
             blobWriter.Clear();
-            EncodeDocBlob(blobWriter, doc, hasMetadata, hasLex);
+            EncodeDocBlob(blobWriter, doc, hasMetadata, hasLex, compressBody);
             blobs[i] = blobWriter.WrittenSpan.ToArray();
 
             string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body;
@@ -1015,49 +1079,85 @@ public static class ParallelSegmentBuilder
         return tokenCount;
     }
 
-    /// <summary>Delete keys per word: itself, plus 1-deletes (length 4+), plus 2-deletes (length 6+).</summary>
-    private static int SymPairCount(int len) => 1 + (len >= 4 ? len : 0) + (len >= 6 ? len * (len - 1) / 2 : 0);
+    /// <summary>Stored bodies shorter than this are kept raw: a compressed frame would not pay for its tag.</summary>
+    private const int MinCompressedBodyBytes = 64;
 
-    private static void FillSymPairs(
-        string[] sortedVocab,
-        List<int> symEligible,
-        int[] pairOffsets,
-        SymPair[] dest,
-        int start,
-        int count)
+    private const byte BodyRaw = 0;
+    private const byte BodyCompressedTag = 1;
+
+    /// <summary>
+    /// Compressed-body form (segment flag <see cref="SegmentHeader.FlagCompressedBody"/>): the usual length-prefixed
+    /// field, whose bytes are empty for an empty body, else a tag (0 raw UTF-8, 1 Deflate), then for Deflate the raw
+    /// UTF-8 length as a varint and the raw Deflate stream. A body that does not shrink is stored raw.
+    /// </summary>
+    private static void WriteBodyCompressed(ArrayBufferWriter<byte> w, string body)
     {
-        var end = start + count;
-        for (var idx = start; idx < end; idx++)
+        if (string.IsNullOrEmpty(body))
         {
-            var vid = symEligible[idx];
-            var span = sortedVocab[vid].AsSpan();
-            var o = pairOffsets[idx];
-            dest[o++] = new SymPair(Varint.Fnv1a64(span), vid);
-            if (span.Length >= 4)
+            Varint.WriteUInt32(w, 0);
+            return;
+        }
+
+        var raw = Encoding.UTF8.GetBytes(body);
+        if (raw.Length >= MinCompressedBodyBytes)
+        {
+            var frame = BodyCodec.Compress(raw);
+            var lenPrefix = new ArrayBufferWriter<byte>(8);
+            Varint.WriteUInt32(lenPrefix, (uint)raw.Length);
+            var total = 1 + lenPrefix.WrittenCount + frame.Length;
+            if (total < 1 + raw.Length)
             {
-                for (var skip1 = 0; skip1 < span.Length; skip1++)
-                {
-                    dest[o++] = new SymPair(Varint.Fnv1a64WithSkip(span, skip1), vid);
-                    if (span.Length >= 6)
-                    {
-                        for (var skip2 = skip1 + 1; skip2 < span.Length; skip2++)
-                        {
-                            dest[o++] = new SymPair(Varint.Fnv1a64WithSkip(span, skip1, skip2), vid);
-                        }
-                    }
-                }
+                Varint.WriteUInt32(w, (uint)total);
+                var span = w.GetSpan(total);
+                span[0] = BodyCompressedTag;
+                lenPrefix.WrittenSpan.CopyTo(span[1..]);
+                frame.AsSpan().CopyTo(span[(1 + lenPrefix.WrittenCount)..]);
+                w.Advance(total);
+                return;
             }
+        }
+
+        Varint.WriteUInt32(w, (uint)(1 + raw.Length));
+        var s = w.GetSpan(1 + raw.Length);
+        s[0] = BodyRaw;
+        raw.CopyTo(s[1..]);
+        w.Advance(1 + raw.Length);
+    }
+
+    private static string ReadBodyCompressed(ReadOnlySpan<byte> blob, ref int off)
+    {
+        var len = (int)Varint.ReadUInt32(blob, ref off);
+        if (len == 0) return "";
+        var field = blob.Slice(off, len);
+        off += len;
+        if (field[0] == BodyRaw) return Encoding.UTF8.GetString(field[1..]);
+        var p = 1;
+        var rawLen = (int)Varint.ReadUInt32(field, ref p);
+        var rented = ArrayPool<byte>.Shared.Rent(rawLen);
+        try
+        {
+            if (!BodyCodec.TryDecompress(field[p..], rented, rawLen))
+            {
+                throw new InvalidDataException("Corrupt compressed document body.");
+            }
+
+            return Encoding.UTF8.GetString(rented, 0, rawLen);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
-    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata, bool hasLex)
+    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata, bool hasLex, bool compressBody = false)
     {
         WriteStr(w, doc.Id);
         WriteStr(w, doc.Kind);
         WriteStr(w, doc.Title);
         WriteStr(w, doc.Open);
         WriteStr(w, doc.Keys);
-        WriteStr(w, doc.Body);
+        if (compressBody) WriteBodyCompressed(w, doc.Body);
+        else WriteStr(w, doc.Body);
         WriteStr(w, doc.Shown);
         WriteStr(w, doc.Parent ?? "");
         w.GetSpan(1)[0] = doc.TitleIsName ? (byte)1 : (byte)0;
@@ -1105,6 +1205,8 @@ public static class ParallelSegmentBuilder
             }
         }
     }
+
+    private static int PeekLength(ReadOnlySpan<byte> blob, int off) => (int)Varint.ReadUInt32(blob, ref off);
 
     private static void SkipStr(ReadOnlySpan<byte> blob, ref int off)
     {
@@ -1180,7 +1282,10 @@ public static class ParallelSegmentBuilder
         w.Advance(len);
     }
 
-    internal static SearchDocument DecodeDocBlob(ReadOnlySpan<byte> blob, bool hasLex = false)
+    /// <summary>Bodies of at least this many stored bytes are decoded on first read when the caller asks for it.</summary>
+    internal const int LazyBodyMinBytes = 256;
+
+    internal static SearchDocument DecodeDocBlob(ReadOnlySpan<byte> blob, bool hasLex = false, bool compressedBody = false, bool skipBody = false, bool lazyBody = false)
     {
         var off = 0;
         var id = ReadStr(blob, ref off);
@@ -1188,7 +1293,29 @@ public static class ParallelSegmentBuilder
         var title = ReadStr(blob, ref off);
         var open = ReadStr(blob, ref off);
         var keys = ReadStr(blob, ref off);
-        var body = ReadStr(blob, ref off);
+        string body;
+        Func<string>? pendingBody = null;
+        if (skipBody)
+        {
+            // Metadata-only readers (kind, tag filters, facets): never inflate a body they do not read.
+            SkipStr(blob, ref off);
+            body = "";
+        }
+        else if (lazyBody && PeekLength(blob, off) >= LazyBodyMinBytes)
+        {
+            // Search hits: keep a copy of the stored bytes (no tie to the index) and decode them when Body is read.
+            var start = off;
+            SkipStr(blob, ref off);
+            var stored = blob[start..off].ToArray();
+            pendingBody = compressedBody
+                ? () => { var o = 0; return ReadBodyCompressed(stored, ref o); }
+                : () => { var o = 0; return ReadStr(stored, ref o); };
+            body = "";
+        }
+        else
+        {
+            body = compressedBody ? ReadBodyCompressed(blob, ref off) : ReadStr(blob, ref off);
+        }
         var shown = ReadStr(blob, ref off);
         var parent = ReadStr(blob, ref off);
         var titleIsName = blob[off++] != 0;
@@ -1241,6 +1368,7 @@ public static class ParallelSegmentBuilder
             Keys = keys,
             LexicalKeys = lexKeys,
             Body = body,
+            PendingBody = pendingBody,
             Shown = shown,
             Parent = parent.Length == 0 ? null : parent,
             TitleIsName = titleIsName,
