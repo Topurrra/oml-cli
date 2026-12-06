@@ -65,6 +65,8 @@ $env:OML_RECENT_PROJECTS = Join-Path $tmp 'recent-projects.json'
 # The person's global oml config (%APPDATA%\oml-cli\oml-config.json) applies to every project, so it would change every unit: the
 # run reads a file that is not there. Units that test the global config point OML_GLOBAL_CONFIG at their own file and restore it.
 $env:OML_GLOBAL_CONFIG = Join-Path $tmp 'no-global-oml-config.json'
+# The read store (src/Core/ReadStore.cs) of every module a unit reads goes to tmp, never to the person's %LOCALAPPDATA%\oml-cli\maps\_store.
+$env:OML_STORE = Join-Path $tmp 'store'
 # Every unit runs its commands cold, as they always did: what a unit checks (timing phases, the self-test record, process
 # and file behavior) is the behavior of a fresh oml process, and no unit then depends on which other units keep a warm
 # worker busy. warm-check turns warm workers on for its own commands and compares them with cold runs byte for byte.
@@ -533,6 +535,11 @@ Unit 'doc-check' {
 Unit 'search-check' {
   try { & (Join-Path $tests 'search-check.ps1') -Oml $oml -Tmp $tmp -Module $reactive }
   catch { $global:fail++; Write-Host "FAIL search checks: $_" }
+}
+# The read store: describe and find --text from a module's store equal live reading byte for byte; stale and damaged stores.
+Unit 'store-check' {
+  try { & (Join-Path $tests 'store-check.ps1') -Oml $oml -Tmp $tmp -Module $reactive }
+  catch { $global:fail++; Write-Host "FAIL store checks: $_" }
 }
 Unit 'doc-read-check' {
   try { & (Join-Path $tests 'doc-read-check.ps1') -Oml $oml -Tmp $tmp }
