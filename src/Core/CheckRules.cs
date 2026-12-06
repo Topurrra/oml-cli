@@ -486,7 +486,9 @@ static partial class CheckRules
         Try("unused-query", () => { foreach (var w in Warned("UnusedScreenData")) Add("unused-query", w.Owner!, w.Detail); });
 
         // The rules of CheckRulesStudio.cs: Service Studio's other warnings, and the flow rules built on the same walk.
-        StudioRules(new Scope(m, module, hits, all, flows, studio, Try, Add));
+        var scope = new Scope(m, module, hits, all, flows, studio, Try, Add, screenParts, option);
+        StudioRules(scope);
+        CodeQualityRules(scope);
         return new(hits, prints, failures);
     }
 

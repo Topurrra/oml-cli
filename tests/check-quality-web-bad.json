@@ -1,0 +1,20 @@
+{
+ "module": { "description": "Fixture for the Traditional Web rules of the Code Quality checks." },
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "screens": [
+  { "name": "Orders", "title": "\"Orders\"",
+   "inputs": [ { "name": "Rows", "type": "List of Customer", "mandatory": false } ],
+   "locals": [ { "name": "Picked", "type": "Customer" }, { "name": "Caption" } ],
+   "preparation": [ { "kind": "aggregate", "name": "FetchCustomers", "sources": [ "Customer" ], "maxRecords": 10 } ],
+   "actions": [
+    { "name": "Pick", "flow": [
+     { "kind": "assign", "name": "Take", "assign": { "Picked": "FetchCustomers.List.Current.Customer", "Caption": "FetchCustomers.List.Current.Customer.Name" } },
+     { "kind": "assign", "name": "Show", "assign": { "Caption": "IntegerToText(Rows.Length) + Caption" } } ] } ],
+   "widgets": [
+    { "type": "Button", "name": "PickButton", "onClick": "Pick", "children": [ { "type": "Text", "text": "Pick" } ] },
+    { "type": "Expression", "name": "RawScript", "value": "\"<script>alert(1)</script>\"", "escapeContent": false },
+    { "type": "Expression", "name": "ShowCaption", "value": "Caption" } ] }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "module": {
+  "description": "The same module as check-quality-bad.json with every pattern fixed (Reactive)."
+ },
+ "roles": [
+  { "name": "Clerk", "description": "Staff." }
+ ],
+ "entities": [
+  { "name": "Customer", "description": "Customers.", "attributes": [ { "name": "Name", "description": "Name." } ] }
+ ],
+ "images": [
+  { "name": "Banner", "file": "check-desc.svg", "public": false }
+ ],
+ "resources": [
+  { "name": "Payload", "file": "check-studio-big.js", "public": true }
+ ],
+ "uiFlows": [
+  { "name": "MainFlow", "comments": [ { "text": "The migration is done", "isReminder": false } ] }
+ ],
+ "serverActions": [
+  { "name": "Commit", "public": true, "description": "Saves the data and commits the transaction.",
+    "flow": [ { "kind": "execute", "name": "Done", "action": "CommitTransaction" } ] },
+  { "name": "Constant", "public": true, "description": "Branches on an input.",
+    "inputs": [ { "name": "Wanted", "type": "Boolean", "description": "Which branch." } ],
+    "flow": [
+      { "kind": "if", "name": "Choice", "condition": "Wanted", "true": "Work", "false": "Other" },
+      { "kind": "assign", "name": "Work", "assign": {}, "next": "End" },
+      { "kind": "assign", "name": "Other", "assign": {}, "next": "End" } ] },
+  { "name": "Chain", "public": true, "description": "One aggregate with a join.",
+    "outputs": [ { "name": "Found", "type": "Text", "description": "The name." } ],
+    "flow": [
+      { "kind": "aggregate", "name": "GetJoined", "sources": [ "Customer" ], "maxRecords": 5 },
+      { "kind": "assign", "name": "Keep", "assign": { "Found": "GetJoined.List.Current.Customer.Name" } } ] },
+  { "name": "CountRows", "public": true, "description": "Counts the rows with a count query.",
+    "outputs": [ { "name": "Total", "type": "Integer", "description": "Rows." } ],
+    "flow": [
+      { "kind": "sql", "name": "Rows", "sql": "SELECT {Customer}.* FROM {Customer}", "maxRecords": 5, "outputs": [ "Customer" ] },
+      { "kind": "assign", "name": "Count", "assign": { "Total": "Rows.List.Length" } } ] }
+ ],
+ "screens": [
+  { "name": "AnonUsers", "access": { "anonymous": true },
+    "widgets": [ { "type": "Expression", "value": "\"Welcome\"" } ] },
+  { "name": "RegUsers", "access": { "anonymous": false, "registered": true },
+    "aggregates": [ { "name": "GetCustomers", "sources": [ "Customer" ], "maxRecords": 5 } ],
+    "widgets": [ { "type": "Expression", "value": "GetCustomers.List.Length" } ] },
+  { "name": "Home", "access": { "roles": [ "Clerk" ] },
+    "locals": [ { "name": "Total", "type": "Integer" } ],
+    "aggregates": [ { "name": "GetItems", "sources": [ "Customer" ], "maxRecords": 5 } ],
+    "actions": [ { "name": "DoSave", "description": "Counts a save.", "flow": [ { "kind": "assign", "name": "Bump", "assign": { "Total": "Total + 1" } } ] } ],
+    "widgets": [
+      { "type": "Container", "name": "Box", "style": "\"box\"", "attributes": { "style": "\"\"" },
+        "children": [ { "type": "Expression", "name": "Empty", "value": "If(GetItems.List.Empty, \"None\", \"Some\")" } ] },
+      { "type": "Button", "name": "Save", "onClick": "DoSave", "children": [ { "type": "Text", "text": "Save" } ] } ] }
+ ]
+}
