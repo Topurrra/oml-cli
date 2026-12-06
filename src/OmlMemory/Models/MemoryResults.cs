@@ -25,6 +25,29 @@ public sealed record MemoryRecallResult(
     string Notice,
     string? Warning = null);
 
+/// <summary>
+/// How well a recall's hits fit its question (see <c>OmlMemoryEngine.ExplainRecall</c>). Coverages and
+/// <see cref="MissingIdf"/> count the question's analyzed terms; <see cref="TopCosine"/> is 0 without an embedder.
+/// </summary>
+/// <param name="QueryTerms">Distinct analyzed terms of the question.</param>
+/// <param name="TopCoverage">Share of those terms the top hit contains.</param>
+/// <param name="AnyCoverage">Share of those terms that any of the first five hits contains.</param>
+/// <param name="MissingIdf">Rarity (0..1 idf) of the rarest question term that no shown hit contains; 1 = no record has it, 0 = none missing.</param>
+/// <param name="TopCosine">Embedding cosine of the question and the top hit.</param>
+/// <param name="TopGap">(top score - second score) / top score.</param>
+/// <param name="AnswerProbability">Calibrated chance that the store holds the answer (fitted on a dev split, see RESULTS.md M9).</param>
+public sealed record MemoryRecallSignals(
+    int QueryTerms,
+    double TopCoverage,
+    double AnyCoverage,
+    double MissingIdf,
+    double TopCosine,
+    double TopGap,
+    double AnswerProbability)
+{
+    internal static MemoryRecallSignals Empty(int queryTerms) => new(queryTerms, 0, 0, queryTerms == 0 ? 0 : 1, 0, 0, 0);
+}
+
 public sealed record MemoryAddResult(
     MemoryRecord Record,
     bool Duplicate,

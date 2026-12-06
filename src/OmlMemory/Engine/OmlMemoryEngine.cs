@@ -70,6 +70,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
     }
     private readonly List<MemoryRecord> _liveTraps = [];
+    // The seqs in _liveTraps, so "already listed?" is a lookup instead of a scan of the list (hydration was quadratic in traps).
+    private readonly HashSet<int> _liveTrapsListed = [];
     private readonly HashSet<int> _liveTrapSeqs = [];
     private readonly HashSet<string> _hydratedScopes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MemoryRecord> _tailAppendedRecords = [];
@@ -84,6 +86,32 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     private bool _hasValidSnapFile;
     private int _totalRecordCount;
     private int _totalLiveCount;
+    // Records in _liveBySeq with a validity window (ValidFrom or ValidUntil): while there are none, every live record
+    // is live at any time, which lets a global recall skip the per-document live filter (see CanSkipLiveFilter).
+    private int _boundedLiveCount;
+    // Live records of kind "episode" (kept with CountBounded): more than half of the live records makes the store chat-shaped (MemoryOptions.Rerank auto).
+    private int _episodeLiveCount;
+
+    /// <summary>True when more than half of the live records are of kind "episode" (a chat import); read after the records are loaded (a global recall loads them).</summary>
+    public bool IsChatShaped
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _rwLock.EnterReadLock();
+            try
+            {
+                EnsureAllRecordsLoaded();
+                return _liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count;
+            }
+            finally
+            {
+                _rwLock.ExitReadLock();
+            }
+        }
+    }
+
+    private bool RerankActive => _options.Rerank ?? (_liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count);
     private int _unflushedTailCount;
 
     private byte[] _lastHash = new byte[16];
@@ -207,6 +235,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (_search is { } s)
             {
+                _indexEpoch++;
                 s.Flush();
                 SaveSyncMeta();
             }
@@ -235,6 +264,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         {
             EnsureAllRecordsLoaded();
             var s = EnsureSearchSynced();
+            _indexEpoch++;
             s.Compact();
             SaveSyncMeta();
             SaveSnapshot();
@@ -307,7 +337,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             try
             {
                 var sealOk = BeginOwnWrite();
-                var repaired = _wal.RepairTail();
+                var repaired = TailMayBeTorn(sealOk) ? _wal.RepairTail() : null;
                 if (repaired is not null)
                 {
                     _tailBytes = 0;
@@ -441,7 +471,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             try
             {
                 var sealOk = BeginOwnWrite();
-                _wal.RepairTail();
+                if (TailMayBeTorn(sealOk))
+                {
+                    _wal.RepairTail();
+                }
 
                 var target = GetRecordBySeq(seq);
                 if (target is null)
@@ -539,9 +572,11 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             EnsureAllRecordsLoaded();
 
-            bool Filter(SearchDocument doc)
+            // Looks at the document id alone, so it runs as a SearchScope.IdFilter: OmlSearch checks the id without
+            // decoding the stored document.
+            bool IdLive(string docId)
             {
-                if (!ParentSeq(doc.Id, out var id))
+                if (!ParentSeq(docId, out var id))
                 {
                     return false;
                 }
@@ -564,13 +599,41 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 return true;
             }
 
-            var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
+            var rerank = RerankActive;
+            var candidateTop = rerank ? RerankPool : Math.Min(Math.Max(top * 6, 30), 120);
             var search = EnsureSearchSynced();
-            var sr = search.Search(query, candidateTop, Filter);
+            // IdLive answers the same for the same live map and kind when no live record has a validity window (then the
+            // time does not matter): OmlSearch may then remember its answers between recalls.
+            var liveScope = new SearchScope
+            {
+                IdFilter = IdLive,
+                IdFilterKey = _boundedLiveCount == 0 ? new LiveFilterKey(Interlocked.Read(ref _liveVersion), kind) : null,
+            };
+            SearchResult sr;
+            var searchQuery = _options.QueryFocus ? QueryFocus.Rewrite(query) : query;
+            if (CanSkipLiveFilter(kind, search))
+            {
+                sr = search.Search(searchQuery, candidateTop);
+                if (sr.TotalDocuments != _liveBySeq.Count)
+                {
+                    sr = search.Search(searchQuery, liveScope, candidateTop);
+                }
+                else
+                {
+                    Interlocked.Increment(ref _liveFilterSkips);
+                }
+            }
+            else
+            {
+                sr = search.Search(searchQuery, liveScope, candidateTop);
+            }
+
             var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
             var scored = new List<(MemoryRecord Record, double Score, string Snippet)>(sr.Hits.Count);
             Dictionary<int, int>? scoredIdx = null; // only when fact documents can put one record in the hits twice
+            // A reranking pool is long and only the final hits show a snippet: the snippets of the others are not made.
+            Dictionary<int, SearchHit>? hitBySeq = rerank ? new Dictionary<int, SearchHit>(sr.Hits.Count) : null;
             foreach (var hit in sr.Hits)
             {
                 if (!ParentSeq(hit.Document.Id, out var id))
@@ -592,14 +655,20 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     if (scoredIdx.TryGetValue(id, out var at0))
                     {
                         // The record and one of its facts both matched: the better score counts, once.
-                        if (adjusted > scored[at0].Score) scored[at0] = (rec, adjusted, hit.Snippet);
+                        if (adjusted > scored[at0].Score)
+                        {
+                            if (hitBySeq is not null) hitBySeq[id] = hit;
+                            scored[at0] = (rec, adjusted, hitBySeq is not null ? LazySnippet : hit.Snippet);
+                        }
+
                         continue;
                     }
 
                     scoredIdx[id] = scored.Count;
                 }
 
-                scored.Add((rec, adjusted, hit.Snippet));
+                if (hitBySeq is not null) hitBySeq[id] = hit;
+                scored.Add((rec, adjusted, hitBySeq is not null ? LazySnippet : hit.Snippet));
             }
 
             var graphActivated = false;
@@ -672,6 +741,9 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 ExpandAlongEntities(scored, at, scope, kind, maxSeq);
             }
 
+            if (rerank) ApplyRerank(scored, query, at, scope, kind, maxSeq, search);
+            else ApplyChatLevers(scored, query, at, scope, kind);
+
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates)
             var kept = ResolveOverrides(scored, query, at);
 
@@ -679,7 +751,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 .OrderByDescending(static k => k.Score)
                 .ThenByDescending(static k => k.Record.Seq)
                 .Take(top)
-                .Select(k => new MemoryHit(MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(), _options.Redactor.Mask(k.Snippet)))
+                .Select(k => new MemoryHit(MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(), _options.Redactor.Mask(ReferenceEquals(k.Snippet, LazySnippet) ? hitBySeq![k.Record.Seq].Snippet : k.Snippet)))
                 .ToList();
 
             var weak = !graphActivated && ComputeWeak(query, finalHits, sr);
@@ -691,13 +763,33 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     .Concat(finalHits.SelectMany(static h => h.Overrides))
                     .ToHashSet();
 
-                foreach (var t in _liveTraps.OrderByDescending(static r => r.Seq))
+                bool Pick(MemoryRecord t)
+                {
+                    if (shownIds.Contains(t.Seq)) return false;
+                    if (!IsLiveAt(t, at)) return false;
+                    if (scope is not null && t.Scope.Length > 0 && !string.Equals(t.Scope, scope, StringComparison.OrdinalIgnoreCase)) return false;
+                    traps.Add(MaskRecord(t, _options.Redactor));
+                    return true;
+                }
+
+                // The newest traps first. Only the first TrapsShown + shownIds.Count are sorted out of the whole list
+                // (each shown id can skip one); the full sort runs only if records outside their validity window
+                // skipped more than that. Same traps, same order as sorting the whole list.
+                var newest = TopSorted(_liveTraps, TrapsShown + shownIds.Count, static (a, b) => b.Seq.CompareTo(a.Seq));
+                foreach (var t in newest)
                 {
                     if (traps.Count >= TrapsShown) break;
-                    if (shownIds.Contains(t.Seq)) continue;
-                    if (!IsLiveAt(t, at)) continue;
-                    if (scope is not null && t.Scope.Length > 0 && !string.Equals(t.Scope, scope, StringComparison.OrdinalIgnoreCase)) continue;
-                    traps.Add(MaskRecord(t, _options.Redactor));
+                    Pick(t);
+                }
+
+                if (traps.Count < TrapsShown && newest.Count < _liveTraps.Count)
+                {
+                    traps.Clear();
+                    foreach (var t in _liveTraps.OrderByDescending(static r => r.Seq))
+                    {
+                        if (traps.Count >= TrapsShown) break;
+                        Pick(t);
+                    }
                 }
             }
 
@@ -720,6 +812,73 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         finally
         {
             _rwLock.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// Whether a global recall may search without its live filter and get exactly the same result. The filter costs a
+    /// decoded document per scored document (all of them for a word like "the"), and it accepts every document when:
+    /// no kind is asked for, no live record has a validity window, no record failed its hash, there are no fact
+    /// documents, and the index holds exactly the live records (checked after the search: its live document count must
+    /// equal the live record count, else the caller searches again with the filter). The search must also not be
+    /// hybrid (the semantic scan keeps a shorter list without a filter, which can break exact-score ties differently)
+    /// and must already be exhaustive, i.e. the index has more than one segment or a buffer (one segment alone takes
+    /// the block-max path without a filter). Small stores keep the plain call: the check is not worth it there.
+    /// </summary>
+    private bool CanSkipLiveFilter(string? kind, IncrementalSearchStore search)
+    {
+        if (kind is not null || _liveBySeq.Count < LiveFilterSkipMinRecords || _boundedLiveCount != 0 || _badCount != 0 || _options.IndexFacts)
+        {
+            return false;
+        }
+
+        var opts = _options.SearchOptions;
+        if (opts.Hybrid && opts.Embedder is not null)
+        {
+            return false;
+        }
+
+        // The segment layout only changes when this engine writes to the index (each write bumps _indexEpoch), so it is
+        // read once per index state: GetStats counts every document and touches every segment file.
+        var probe = Volatile.Read(ref _sourceProbe);
+        var epoch = Volatile.Read(ref _indexEpoch);
+        if (probe is null || !ReferenceEquals(probe.Store, search) || probe.Epoch != epoch)
+        {
+            var stats = search.GetStats();
+            probe = new SourceProbe(search, epoch, stats.SegmentCount + (stats.BufferedCount > 0 ? 1 : 0) > 1);
+            Volatile.Write(ref _sourceProbe, probe);
+        }
+
+        return probe.MultiSource;
+    }
+
+    private sealed record SourceProbe(IncrementalSearchStore Store, long Epoch, bool MultiSource);
+
+    private SourceProbe? _sourceProbe;
+
+    // Bumped (under the write lock) before every change this engine makes to the search index.
+    private long _indexEpoch;
+
+    /// <summary>Smallest store that tries <see cref="CanSkipLiveFilter"/>. Either path gives the same result, so tests lower it to cover the skip on small stores.</summary>
+    internal static int LiveFilterSkipMinRecords = 2048;
+
+    private int _liveFilterSkips;
+
+    /// <summary>Global recalls that searched without the live filter (tests).</summary>
+    internal int LiveFilterSkips => Volatile.Read(ref _liveFilterSkips);
+
+    // Bumped on every change to _liveBySeq (each one goes through CountBounded): the live filter's key.
+    private long _liveVersion;
+
+    private readonly record struct LiveFilterKey(long Version, string? Kind);
+
+    private void CountBounded(MemoryRecord r, int delta)
+    {
+        Interlocked.Increment(ref _liveVersion);
+        if (string.Equals(r.Kind, MemoryKinds.Episode, StringComparison.Ordinal)) _episodeLiveCount += delta;
+        if (r.ValidFrom is not null || r.ValidUntil is not null)
+        {
+            _boundedLiveCount += delta;
         }
     }
 
@@ -779,17 +938,22 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var rec = match.Rec;
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
-                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text, Mode));
+                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text, Mode, Analysis(rec)));
             }
         }
         else
         {
-            var scopedDocs = scopedKindFiltered.Select(ToSearchDocument).ToList();
-            using ISearchEngine scopedSearch = searchOpts.Embedder is null
-                ? new BaselineSearchIndex(scopedDocs, searchOpts)
-                : SegmentSearchIndex.Build(scopedDocs, searchOpts);
+            var scopedEntry = AcquireScopedIndex(scopedKindFiltered, searchOpts);
+            SearchResult sr;
+            try
+            {
+                sr = scopedEntry.Index.Search(query, candidateTop);
+            }
+            finally
+            {
+                ReleaseScopedIndex(scopedEntry);
+            }
 
-            var sr = scopedSearch.Search(query, candidateTop);
             lexicalWeak = sr.Weak;
             scored = new List<OverrideCandidate>(sr.Hits.Count);
             foreach (var hit in sr.Hits)
@@ -807,7 +971,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
                 var adjusted = hit.Score * recencyFactor * confFactor;
-                scored.Add(new OverrideCandidate(rec, adjusted, hit.Snippet, Mode));
+                scored.Add(new OverrideCandidate(rec, adjusted, hit.Snippet, Mode, Analysis(rec)));
             }
         }
 
@@ -903,7 +1067,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                             }
                             else
                             {
-                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text, Mode));
+                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text, Mode, Analysis(gRec)));
                                 graphActivated = true;
                             }
                         }
@@ -1211,6 +1375,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (_options.FlushOnDispose && _search is not null)
             {
+                _indexEpoch++;
                 _search.Flush();
                 SaveSyncMeta();
             }
@@ -1221,6 +1386,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
 
         CloseSnapHandle();
+        DisposeScopedIndexes();
         _search?.Dispose();
         _rwLock.Dispose();
     }
@@ -1435,6 +1601,14 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         return len == _trustLen && mtime == _trustMtime;
     }
 
+    /// <summary>
+    /// Whether a write must first look for torn trailing bytes (<see cref="MemoryWalStore.RepairTail"/> reads the whole WAL).
+    /// Not when the WAL is exactly the state this engine verified or wrote itself (<paramref name="sealOk"/>: same length
+    /// and last-write time as after its last verified scan or own append, checked under the WAL lock) and that state
+    /// had no torn tail: every frame of it was verified or written whole, so the scan would find nothing to repair.
+    /// </summary>
+    private bool TailMayBeTorn(bool sealOk) => !sealOk || _tailBytes != 0;
+
     private void SealOwnWrite(bool trusted)
     {
         if (!trusted)
@@ -1552,8 +1726,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             }
 
             _liveBySeq[seq] = rec;
+            DropScanTable();
+            CountBounded(rec, 1);
             _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
-            if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+            if (rec.Kind == MemoryKinds.Trap && _liveTrapsListed.Add(rec.Seq))
             {
                 _liveTraps.Add(rec);
             }
@@ -1608,8 +1784,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                     scopeSet.Add(rec.Seq);
                     if (_liveBySeq.TryAdd(rec.Seq, rec))
                     {
+                        DropScanTable();
+                        CountBounded(rec, 1);
                         (_dedupPending ??= []).Add(rec);
-                        if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+                        if (rec.Kind == MemoryKinds.Trap && _liveTrapsListed.Add(rec.Seq))
                         {
                             _liveTraps.Add(rec);
                         }
@@ -1656,8 +1834,12 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                         scopeSet.Add(rec.Seq);
                         if (_liveBySeq.TryAdd(rec.Seq, rec))
                         {
-                            _dedupIndex[(rec.Scope.ToLowerInvariant(), NormText(rec.Text))] = rec.Seq;
-                            if (rec.Kind == MemoryKinds.Trap && !_liveTraps.Any(t => t.Seq == rec.Seq))
+                            DropScanTable();
+                            CountBounded(rec, 1);
+                            // Queued like a scoped hydration: a read never needs the duplicate index, and the first
+                            // write that does adds the queue in this order, so its content is the same.
+                            (_dedupPending ??= []).Add(rec);
+                            if (rec.Kind == MemoryKinds.Trap && _liveTrapsListed.Add(rec.Seq))
                             {
                                 _liveTraps.Add(rec);
                             }
@@ -1776,7 +1958,22 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             }
 
             Directory.CreateDirectory(_searchDir);
-            var search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+            IncrementalSearchStore search;
+            try
+            {
+                search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+            }
+            catch (InvalidDataException)
+            {
+                // The search folder is derived data (rebuilt from the WAL records below). One this build cannot read, such
+                // as a newer index format written by a later build or a damaged segment, is dropped and rebuilt instead
+                // of failing every recall.
+                Directory.Delete(_searchDir, recursive: true);
+                Directory.CreateDirectory(_searchDir);
+                search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+                _forceSearchRebuild = true;
+            }
+
             search.AutoFlushThreshold = Math.Max(1, _options.AutoFlushThreshold);
 
             var (syncedSeq, syncedModelId) = ReadSyncMeta();
@@ -1943,6 +2140,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             _liveTrapSeqs.Remove(r.Supersedes);
             if (_liveBySeq.Remove(r.Supersedes, out var superseded))
             {
+                NoteNotLive(r.Supersedes);
+                CountBounded(superseded, -1);
                 if (_liveByScope.TryGetValue(superseded.Scope, out var oldScopeSet))
                 {
                     oldScopeSet.Remove(superseded.Seq);
@@ -1956,7 +2155,10 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
                 if (superseded.Kind == MemoryKinds.Trap)
                 {
-                    _liveTraps.RemoveAll(t => t.Seq == superseded.Seq);
+                    if (_liveTrapsListed.Remove(superseded.Seq))
+                    {
+                        _liveTraps.RemoveAll(t => t.Seq == superseded.Seq);
+                    }
                 }
 
                 if (_dedupIndex.TryGetValue((superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)), out var dseq) && dseq == superseded.Seq)
@@ -1980,6 +2182,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (updateSearchIndex && _search is { } sDel)
             {
+                _indexEpoch++;
                 sDel.Delete(r.Supersedes.ToString(CultureInfo.InvariantCulture));
             }
 
@@ -1995,7 +2198,14 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         if (r.Kind != MemoryKinds.Retract && !_replaced.ContainsKey(r.Seq))
         {
+            if (_liveBySeq.TryGetValue(r.Seq, out var previous))
+            {
+                CountBounded(previous, -1);
+            }
+
             _liveBySeq[r.Seq] = r;
+            NoteLive(r);
+            CountBounded(r, 1);
             if (!_liveByScope.TryGetValue(r.Scope, out var scopeSet))
             {
                 _liveByScope[r.Scope] = scopeSet = [];
@@ -2011,6 +2221,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             if (r.Kind == MemoryKinds.Trap)
             {
                 _liveTraps.Add(r);
+                _liveTrapsListed.Add(r.Seq);
                 _liveTrapSeqs.Add(r.Seq);
             }
 
@@ -2024,6 +2235,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
             if (updateSearchIndex && _search is { } sUp)
             {
+                _indexEpoch++;
                 sUp.Upsert(IndexDocument(r));
                 foreach (var fact in FactDocuments(r)) sUp.Upsert(fact);
             }
@@ -2089,11 +2301,80 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 IsLiveAt(r, now));
         }
 
-        return candidates
-            .Where(r => _options.ContradictionDetector.WindowsOverlap(validFrom, validUntil, r.ValidFrom, r.ValidUntil) &&
-                        _options.ContradictionDetector.Classify(text, r.Text) == ContradictionRelation.Contradiction)
-            .Take(3)
-            .ToList();
+        // The built-in detector compares prepared texts: the new text is tokenized once, each record's tokens come
+        // from the analysis cache (same result as Classify(text, r.Text), which tokenizes both on every pair).
+        var detector = _options.ContradictionDetector;
+        var mine = ReferenceEquals(detector, LexicalContradictionDetector.Instance) ? new LexicalContradictionDetector.PreparedText(text) : null;
+        // Only a pair with crossed antonym words or a negation on one side can be a contradiction: a record whose
+        // signature rules both out is skipped before the full test (same clashes, same order). Only on the scan of the
+        // whole scope: the search path checks 8 candidates, where making their signatures costs more than it saves
+        // (phase2 warm add at 50k +0.2 ms with it).
+        var tooLong = mine is not null && mine.TokenSet.Count > LexicalContradictionDetector.MaxClaimTokens;
+        var tier = useSearch ? 0 : ScanTier(scope);
+        if (mine is not null && !tooLong && tier > 0 && LexicalContradictionDetector.MasksAvailable)
+        {
+            // The scan of the whole scope on word ids: from the scan table when it applies, else over the candidates.
+            return (tier == 2 ? ClashesFromTable(scope, mine, supersedes, validFrom, validUntil, now) : null)
+                ?? ScanClashesById(candidates, mine, detector, validFrom, validUntil);
+        }
+
+        var mySig = mine is null || tooLong || useSearch ? null : LexicalContradictionDetector.Signature(mine);
+
+        var clashes = new List<MemoryRecord>(3);
+        foreach (var r in candidates)
+        {
+            if (!detector.WindowsOverlap(validFrom, validUntil, r.ValidFrom, r.ValidUntil))
+            {
+                continue;
+            }
+
+            ContradictionRelation relation;
+            if (tooLong)
+            {
+                break; // the new text is longer than a claim: Classify is Neutral for every record
+            }
+
+            if (mine is not null && mySig is null)
+            {
+                relation = LexicalContradictionDetector.Classify(mine, Analysis(r).ClaimTokens, r.Text);
+            }
+            else if (mine is not null && mySig is not null)
+            {
+                // Two necessary conditions, cheapest first: a record whose signature is already made is tested on it
+                // (two ANDs) before the token count; otherwise the count-only early exits run first (as before the
+                // prefilter). The signature is made the second time a record passes them: it pays off only for a record
+                // that new texts are compared with again and again (chat turns in one scope), not for a one-off check.
+                var an = Analysis(r);
+                var tokens = an.ClaimTokens;
+                if (an.PolarityIfMade is { } known)
+                {
+                    if (!LexicalContradictionDetector.PolaritySignature.MayContradict(mySig, known) ||
+                        !LexicalContradictionDetector.PassesEarlyExits(mine, tokens))
+                    {
+                        continue;
+                    }
+                }
+                else if (!LexicalContradictionDetector.PassesEarlyExits(mine, tokens) ||
+                         (an.NoteEarlyPass() && !LexicalContradictionDetector.PolaritySignature.MayContradict(mySig, an.Polarity)))
+                {
+                    continue;
+                }
+
+                relation = LexicalContradictionDetector.Classify(mine, new LexicalContradictionDetector.PreparedText(r.Text, new HashSet<string>(tokens, StringComparer.Ordinal)));
+            }
+            else
+            {
+                relation = detector.Classify(text, r.Text);
+            }
+
+            if (relation == ContradictionRelation.Contradiction)
+            {
+                clashes.Add(r);
+                if (clashes.Count == 3) break;
+            }
+        }
+
+        return clashes;
     }
 
     private List<MemoryRecord> FindSimilar(
@@ -2151,16 +2432,48 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 IsLiveAt(r, now));
         }
 
-        return pool
-            .Select(r => (Record: r, Terms: TextAnalyzer.Terms(r.Text, true, mode).ToHashSet(StringComparer.Ordinal)))
-            .Where(static x => x.Terms.Count >= 3)
-            .Select(x => (x.Record, Share: x.Terms.Count(mine.Contains) / (double)x.Terms.Union(mine).Count()))
-            .Where(static x => x.Share >= SimilarShare)
+        // Jaccard share of distinct terms: |T and M| / |T or M|, the union counted as |T| + |M| - |T and M| (the same
+        // integers as building the union set), each record's terms from the analysis cache.
+        var tier = useSearch ? 0 : ScanTier(scope);
+        var similar = tier > 0
+            ? (tier == 2 ? SimilarFromTable(scope, mine, supersedes, clashSeqs, now) : null) ?? ScanSimilarById(pool, mine)
+            : SimilarByStrings(pool, mine);
+        if (!useSearch && ScanCandidates(scope) >= ScanMinCandidates) NoteBigScan(scope);
+
+        return similar
             .OrderByDescending(static x => x.Share)
             .ThenByDescending(static x => x.Record.Seq)
             .Take(3)
             .Select(static x => x.Record)
             .ToList();
+    }
+
+    /// <summary>The similar loop of <c>FindSimilar</c> on string sets (the search path's 8 candidates; the reference for the id scans).</summary>
+    private List<(MemoryRecord Record, double Share)> SimilarByStrings(IEnumerable<MemoryRecord> pool, HashSet<string> mine)
+    {
+        var similar = new List<(MemoryRecord Record, double Share)>();
+        foreach (var r in pool)
+        {
+            var terms = Analysis(r).Terms;
+            if (terms.Length < 3) continue;
+            // The share is at most min/max of the two term counts (all of the smaller set shared): computed exactly as
+            // the share below would be for that case, so a record skipped here could never reach SimilarShare.
+            var (lo, hi) = terms.Length < mine.Count ? (terms.Length, mine.Count) : (mine.Count, terms.Length);
+            if (lo / (double)hi < SimilarShare) continue;
+            var inter = 0;
+            foreach (var t in terms)
+            {
+                if (mine.Contains(t)) inter++;
+            }
+
+            var share = inter / (double)(terms.Length + mine.Count - inter);
+            if (share >= SimilarShare)
+            {
+                similar.Add((r, share));
+            }
+        }
+
+        return similar;
     }
 
     private bool ComputeWeakFromLexicalFlag(string query, List<MemoryHit> hits, bool lexicalWeak)
@@ -2807,7 +3120,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     /// One candidate in contradiction/slot-update resolution; caches the per-record text analysis so the
     /// pairwise comparisons tokenize each record once instead of once per pair.
     /// </summary>
-    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet, AnalyzerMode mode = AnalyzerMode.None)
+    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet, AnalyzerMode mode = AnalyzerMode.None, RecordAnalysis? analysis = null)
     {
         private LexicalContradictionDetector.PreparedText? _prepared;
         private HashSet<string>? _terms;
@@ -2820,9 +3133,287 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
 
         public List<int> Overrides { get; } = [];
 
-        public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= new LexicalContradictionDetector.PreparedText(Record.Text);
+        /// <summary>The claim tokens as ids local to one resolution (see ResolveOverrideCandidates), or null.</summary>
+        public int[]? ClaimIds;
 
-        public HashSet<string> Terms => _terms ??= TextAnalyzer.Terms(Record.Text, true, mode).ToHashSet(StringComparer.Ordinal);
+        public string[]? ClaimTokens => analysis?.ClaimTokens;
+
+        /// <summary>The polarity signature of the text (kept on the record's analysis), or null without an analysis.</summary>
+        public LexicalContradictionDetector.PolaritySignature? Polarity => analysis?.Polarity;
+
+        public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= analysis is not null
+            ? new LexicalContradictionDetector.PreparedText(Record.Text, new HashSet<string>(analysis.ClaimTokens, StringComparer.Ordinal))
+            : new LexicalContradictionDetector.PreparedText(Record.Text);
+
+        public HashSet<string> Terms => _terms ??= analysis is not null
+            ? new HashSet<string>(analysis.Terms, StringComparer.Ordinal)
+            : TextAnalyzer.Terms(Record.Text, true, mode).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// A record's text analysis for the pairwise checks (contradiction tokens, distinct search terms), computed on first
+    /// use and kept in a bounded cache, so repeated adds into one scope and repeated recalls do not tokenize the same
+    /// records again. Pure functions of the text (and of the engine's fixed analyzer mode); read only, races are benign.
+    /// </summary>
+    private sealed class RecordAnalysis(string text, OmlMemoryEngine owner)
+    {
+        private string[]? _claimTokens;
+        private string[]? _terms;
+
+        public string Text { get; } = text;
+
+        /// <summary>The members of the contradiction detector's token set of the text (distinct).</summary>
+        public string[] ClaimTokens => _claimTokens ??= [.. owner.PrepareClaim(Text).TokenSet];
+
+        /// <summary>The distinct search terms of the text.</summary>
+        public string[] Terms => _terms ??= [.. owner.DistinctTerms(Text)];
+
+        private LexicalContradictionDetector.PolaritySignature? _polarity;
+
+        /// <summary>What of the text can take part in a contradiction (antonym sides, negation), from the claim tokens (an immutable object, so the benign race publishes it whole).</summary>
+        public LexicalContradictionDetector.PolaritySignature Polarity =>
+            _polarity ??= LexicalContradictionDetector.Signature(ClaimTokens, Text);
+
+        /// <summary>The signature if it is already made, else null (nothing is computed).</summary>
+        public LexicalContradictionDetector.PolaritySignature? PolarityIfMade => Volatile.Read(ref _polarity);
+
+        /// <summary>The words as ids for the add-time scans (see OmlMemoryEngine.IdScan.cs).</summary>
+        internal RecordIds? Ids;
+
+        private int _earlyPasses;
+
+        /// <summary>Counts a pass of the clash early exits; true from the second one on (then the signature is worth making).</summary>
+        public bool NoteEarlyPass() => Interlocked.Increment(ref _earlyPasses) >= 2;
+    }
+
+    // Word-level caches behind RecordAnalysis: a word's contradiction tokens and its search terms (parts, stop words,
+    // stems) are made once; texts are then split and looked up. Both are pure functions of the word (and of the
+    // engine's fixed analyzer mode). They start over when they grow past WordCacheMax distinct words.
+    private const int WordCacheMax = 65536;
+    private readonly Dictionary<string, string[]> _claimWordCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string[]> _termWordCache = new(StringComparer.Ordinal);
+
+    /// <summary>Same as <c>new PreparedText(text)</c>, with the words' tokens from the word cache.</summary>
+    internal LexicalContradictionDetector.PreparedText PrepareClaim(string text)
+    {
+        HashSet<string> tokens;
+        lock (_claimWordCache)
+        {
+            if (_claimWordCache.Count > WordCacheMax) _claimWordCache.Clear();
+            tokens = LexicalContradictionDetector.Tokens(text, _claimWordCache);
+        }
+
+        return new LexicalContradictionDetector.PreparedText(text, tokens);
+    }
+
+    /// <summary>
+    /// The set of <c>TextAnalyzer.Terms(text, true, Mode)</c>: the words found exactly as TextAnalyzer.Words finds them
+    /// (the span scan below for text the script rules do not touch, the analyzer's own scan otherwise, as the scoped
+    /// scorer does), each word's terms made once as TextAnalyzer.Tokens makes them and kept in the word cache.
+    /// </summary>
+    internal HashSet<string> DistinctTerms(string text)
+    {
+        var mode = Mode;
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        lock (_termWordCache)
+        {
+            if (_termWordCache.Count > WordCacheMax) _termWordCache.Clear();
+            if (mode != AnalyzerMode.None && text.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
+            {
+                foreach (var w in TextAnalyzer.Words(text, mode))
+                {
+                    if (!_termWordCache.TryGetValue(w, out var wt))
+                    {
+                        wt = WordTerms(w, mode);
+                        _termWordCache[w] = wt;
+                    }
+
+                    foreach (var t in wt) set.Add(t);
+                }
+
+                return set;
+            }
+
+            var lookup = _termWordCache.GetAlternateLookup<ReadOnlySpan<char>>();
+            var start = -1;
+            for (var i = 0; i <= text.Length; i++)
+            {
+                var c = i < text.Length ? text[i] : ' ';
+                var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+                if (char.IsLetterOrDigit(c) || inner)
+                {
+                    if (start < 0) start = i;
+                    continue;
+                }
+
+                if (start >= 0)
+                {
+                    var span = text.AsSpan(start, i - start);
+                    if (!lookup.TryGetValue(span, out var wt))
+                    {
+                        var w = span.ToString();
+                        wt = WordTerms(w, mode);
+                        _termWordCache[w] = wt;
+                    }
+
+                    foreach (var t in wt) set.Add(t);
+                    start = -1;
+                }
+            }
+        }
+
+        return set;
+    }
+
+    /// <summary>The terms TextAnalyzer.Tokens(text, normalize: true, mode) makes for one word, in order.</summary>
+    private static string[] WordTerms(string word, AnalyzerMode mode)
+    {
+        var parts = TextAnalyzer.Parts(word);
+        var terms = new List<string>(parts.Count + 1);
+        foreach (var part in parts)
+        {
+            var lower = TextAnalyzer.Lower(part, mode);
+            if (TextAnalyzer.IsStopWord(lower)) continue;
+            terms.Add(TextAnalyzer.Stem(lower, mode));
+        }
+
+        if (parts.Count > 1)
+        {
+            terms.Add(TextAnalyzer.Stem(TextAnalyzer.Norm(word, mode), mode));
+        }
+
+        return [.. terms];
+    }
+
+    // At most this many records' analyses are kept (a few MB); the cache starts over when it is full.
+    /// <summary>A scoped recall's own search index over exactly <see cref="Seqs"/> (in that order), shared by recalls that see the same records.</summary>
+    private sealed class ScopedIndexEntry(int[] seqs, ISearchEngine index)
+    {
+        public int[] Seqs { get; } = seqs;
+
+        public ISearchEngine Index { get; } = index;
+
+        public int Refs { get; set; }
+
+        public bool Evicted { get; set; }
+    }
+
+    // The hybrid (or domain-pack) scoped recall builds an index of the scope's records for each query, which embeds
+    // every record again. The last few are kept, keyed by the exact record list: the same records in the same order
+    // give the same documents and so the same index and the same results; any change to the scope gives a new list.
+    private const int ScopedIndexCacheMax = 8;
+    private readonly List<ScopedIndexEntry> _scopedIndexes = [];
+    private int _scopedIndexBuilds;
+
+    /// <summary>Scoped indexes built so far (tests).</summary>
+    internal int ScopedIndexBuilds => Volatile.Read(ref _scopedIndexBuilds);
+
+    private ScopedIndexEntry AcquireScopedIndex(List<MemoryRecord> records, SearchOptions searchOpts)
+    {
+        var seqs = new int[records.Count];
+        for (var i = 0; i < seqs.Length; i++)
+        {
+            seqs[i] = records[i].Seq;
+        }
+
+        lock (_scopedIndexes)
+        {
+            for (var i = 0; i < _scopedIndexes.Count; i++)
+            {
+                var e = _scopedIndexes[i];
+                if (e.Seqs.AsSpan().SequenceEqual(seqs))
+                {
+                    _scopedIndexes.RemoveAt(i);
+                    _scopedIndexes.Insert(0, e);
+                    e.Refs++;
+                    return e;
+                }
+            }
+        }
+
+        var docs = new List<SearchDocument>(records.Count);
+        foreach (var r in records)
+        {
+            docs.Add(ToSearchDocument(r));
+        }
+
+        ISearchEngine index = searchOpts.Embedder is null
+            ? new BaselineSearchIndex(docs, searchOpts)
+            : SegmentSearchIndex.Build(docs, searchOpts);
+        Interlocked.Increment(ref _scopedIndexBuilds);
+        var entry = new ScopedIndexEntry(seqs, index) { Refs = 1 };
+        lock (_scopedIndexes)
+        {
+            _scopedIndexes.Insert(0, entry);
+            while (_scopedIndexes.Count > ScopedIndexCacheMax)
+            {
+                var old = _scopedIndexes[^1];
+                _scopedIndexes.RemoveAt(_scopedIndexes.Count - 1);
+                old.Evicted = true;
+                if (old.Refs == 0)
+                {
+                    old.Index.Dispose();
+                }
+            }
+        }
+
+        return entry;
+    }
+
+    private void ReleaseScopedIndex(ScopedIndexEntry entry)
+    {
+        lock (_scopedIndexes)
+        {
+            entry.Refs--;
+            if (entry.Evicted && entry.Refs == 0)
+            {
+                entry.Index.Dispose();
+            }
+        }
+    }
+
+    private void DisposeScopedIndexes()
+    {
+        lock (_scopedIndexes)
+        {
+            foreach (var e in _scopedIndexes)
+            {
+                e.Evicted = true;
+                if (e.Refs == 0)
+                {
+                    e.Index.Dispose();
+                }
+            }
+
+            _scopedIndexes.Clear();
+        }
+    }
+
+    // A plain dictionary under a lock (recalls run in parallel under the read lock): it shares its compiled code with
+    // the engine's other Dictionary<int, class> maps, which matters for a cold ReadyToRun process. At most this many
+    // records' analyses are kept (two small string arrays each, about 9 MB when full, the strings themselves shared
+    // through the word caches); the cache starts over when it is full.
+    private const int AnalysisCacheMax = 32768;
+    private readonly Dictionary<int, RecordAnalysis> _analysis = [];
+
+    private RecordAnalysis Analysis(MemoryRecord r)
+    {
+        lock (_analysis)
+        {
+            if (_analysis.TryGetValue(r.Seq, out var a) && ReferenceEquals(a.Text, r.Text))
+            {
+                return a;
+            }
+
+            if (_analysis.Count >= AnalysisCacheMax)
+            {
+                _analysis.Clear();
+            }
+
+            a = new RecordAnalysis(r.Text, this);
+            _analysis[r.Seq] = a;
+            return a;
+        }
     }
 
     // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates).
@@ -2832,7 +3423,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var candidates = new List<OverrideCandidate>(scored.Count);
         foreach (var s in scored)
         {
-            candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet, Mode));
+            candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet, Mode, Analysis(s.Record)));
         }
 
         ApplyTimeIntent(candidates, query, at);
@@ -2974,16 +3565,30 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var bySeqDesc = candidates.ToArray();
         InsertionSort(bySeqDesc, static (a, b) => b.Record.Seq.CompareTo(a.Record.Seq));
         var kept = new List<OverrideCandidate>(bySeqDesc.Length);
+
+        // A long list (a reranking pool) is compared by token ids: the two early exits of Classify (a text longer than a
+        // claim; nothing in common), which almost every pair takes, are decided from array reads, and only a pair that
+        // passes them goes to Classify. Same pairs, same answers.
+        var marks = lexical && bySeqDesc.Length > IdPrefilterMin ? AssignClaimIds(bySeqDesc) : null;
+        var stamp = 0;
         foreach (var item in bySeqDesc)
         {
             OverrideCandidate? newer = null;
+            if (marks is not null)
+            {
+                stamp++;
+                foreach (var id in item.ClaimIds!) marks[id] = stamp;
+            }
+
             foreach (var k in kept)
             {
                 if (SameScope(k.Record, item.Record) &&
                     detector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
-                    (lexical
-                        ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
-                        : detector.Classify(k.Record.Text, item.Record.Text)) == ContradictionRelation.Contradiction)
+                    (marks is not null && !MayClassify(k, item, marks, stamp)
+                        ? ContradictionRelation.Neutral
+                        : lexical
+                            ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
+                            : detector.Classify(k.Record.Text, item.Record.Text)) == ContradictionRelation.Contradiction)
                 {
                     newer = k;
                     break;
@@ -3019,6 +3624,56 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         return kept;
     }
 
+    /// <summary>Stands in for a search hit's snippet until a hit is shown (compared by reference; never a real snippet).</summary>
+    private static readonly string LazySnippet = new("\u0001lazy snippet".AsSpan());
+
+    /// <summary>Lists longer than this compare claim tokens by id before calling Classify.</summary>
+    internal static int IdPrefilterMin = 40;
+
+    /// <summary>
+    /// Gives each distinct claim token of the candidates an id (local to this call) and sets <see cref="OverrideCandidate.ClaimIds"/>;
+    /// returns the mark array (one slot per id) or null when a candidate has no analysis.
+    /// </summary>
+    private static int[]? AssignClaimIds(OverrideCandidate[] candidates)
+    {
+        var vocab = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var c in candidates)
+        {
+            if (c.ClaimTokens is not { } tokens || c.Polarity is null) return null;
+            var ids = new int[tokens.Length];
+            for (var i = 0; i < ids.Length; i++)
+            {
+                if (!vocab.TryGetValue(tokens[i], out var id))
+                {
+                    id = vocab.Count;
+                    vocab[tokens[i]] = id;
+                }
+
+                ids[i] = id;
+            }
+
+            c.ClaimIds = ids;
+        }
+
+        return new int[vocab.Count];
+    }
+
+    /// <summary>False when Classify is not Contradiction for the pair (its early exits, or no polarity to clash); <paramref name="marks"/> holds <paramref name="stamp"/> at the ids of <paramref name="item"/>.</summary>
+    private static bool MayClassify(OverrideCandidate k, OverrideCandidate item, int[] marks, int stamp)
+    {
+        var other = k.ClaimIds!;
+        var inter = 0;
+        foreach (var id in other)
+        {
+            if (marks[id] == stamp) inter++;
+        }
+
+        // The second necessary condition for a Contradiction (an antonym pair across the two texts, or one negated): the
+        // add path tests it the same way.
+        return LexicalContradictionDetector.PassesEarlyExits(item.ClaimIds!.Length, other.Length, inter) &&
+               LexicalContradictionDetector.PolaritySignature.MayContradict(item.Polarity!, k.Polarity!);
+    }
+
     private static bool IsSameSlotUpdate(OverrideCandidate newerCand, OverrideCandidate olderCand)
     {
         var newer = newerCand.Record;
@@ -3028,7 +3683,21 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             return false;
         }
 
-        var sharedEntity = newer.Entities.Any(e => older.Entities.Contains(e, StringComparer.OrdinalIgnoreCase));
+        var sharedEntity = false;
+        foreach (var e in newer.Entities)
+        {
+            foreach (var o in older.Entities)
+            {
+                if (string.Equals(e, o, StringComparison.OrdinalIgnoreCase))
+                {
+                    sharedEntity = true;
+                    break;
+                }
+            }
+
+            if (sharedEntity) break;
+        }
+
         if (!sharedEntity)
         {
             return false;
@@ -3041,8 +3710,14 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
             return false;
         }
 
-        var intersection = aTerms.Count(bTerms.Contains);
-        var union = aTerms.Union(bTerms).Count();
+        // Distinct sets: the union has |A| + |B| - |A and B| members (no union set built per pair).
+        var intersection = 0;
+        foreach (var t in aTerms)
+        {
+            if (bTerms.Contains(t)) intersection++;
+        }
+
+        var union = aTerms.Count + bTerms.Count - intersection;
         if (union == 0) return false;
         var threshold = newer.Kind == older.Kind && intersection >= 2 ? 0.35 : 0.45;
         return (intersection / (double)union) >= threshold;
@@ -3232,6 +3907,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 {
                     if (_search is { } s)
                     {
+                        _indexEpoch++;
                         s.Flush();
                         SaveSyncMeta();
                     }
@@ -3629,8 +4305,36 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         return result;
     }
 
-    private static string NormText(string s) =>
-        string.Join(' ', s.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>
+    /// Lower-cased, whitespace runs collapsed to one space, no leading or trailing whitespace: the same string as
+    /// <c>string.Join(' ', s.ToLowerInvariant().Split(null, RemoveEmptyEntries))</c>. Text that is already in that
+    /// shape (single spaces between words, the common case) is returned without splitting and joining it.
+    /// </summary>
+    internal static string NormText(string s)
+    {
+        var lower = s.ToLowerInvariant();
+        var prevSpace = true; // a leading space is not in the canonical form
+        foreach (var c in lower)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                if (c != ' ' || prevSpace)
+                {
+                    return string.Join(' ', lower.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                }
+
+                prevSpace = true;
+            }
+            else
+            {
+                prevSpace = false;
+            }
+        }
+
+        return prevSpace && lower.Length > 0
+            ? string.Join(' ', lower.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            : lower;
+    }
 
     private static HashSet<string> TrapTerms(string text) =>
         TextAnalyzer.Words(text)

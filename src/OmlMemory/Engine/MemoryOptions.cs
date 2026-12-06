@@ -65,6 +65,41 @@ public sealed record MemoryOptions
     public double ExpansionWeight { get; init; } = 0.5;
     /// <summary>Most records one query can add through the expansion.</summary>
     public int ExpansionMax { get; init; } = 3;
+    /// <summary>
+    /// A request for advice ("can you recommend ...", "any tips for ...?") searches with its focus words only (see
+    /// <c>QueryFocus</c>): the question and request frame is dropped before the index is searched, so the request matches
+    /// the speaker's own statements rather than other requests and advice replies. Other queries are untouched (global
+    /// recall only). Off by default so library hosts keep the old ranking: the measured gain is small (RESULTS.md, M9).
+    /// </summary>
+    public bool QueryFocus { get; init; }
+    /// <summary>
+    /// Chat-transcript recall (global recall only): records written as "Speaker: text", one per turn, added in order with
+    /// one timestamp per conversation session. Three small levers act on the candidates: turns whose speaker the query
+    /// names score <see cref="ChatSpeakerBoost"/> times higher; turns of a session that holds many strong candidates score
+    /// up to <see cref="ChatSessionBoost"/> higher; and the next turn of each of the best <see cref="ChatNeighbourSeeds"/>
+    /// hits (the reply) joins at <see cref="ChatNeighbourWeight"/> of that hit's score. Off by default so library hosts
+    /// keep the old ranking: neighbours are the records added right after with the same timestamp and kind, which means
+    /// nothing in a store of unrelated notes (see RESULTS.md, M10).
+    /// </summary>
+    public bool ChatContext { get; init; }
+    /// <summary>With <see cref="ChatContext"/>: score multiplier of a turn whose speaker the query names. Alone this lifts multi-hop and costs adversarial questions (their evidence is the other speaker's turn); the neighbour pays that back.</summary>
+    public double ChatSpeakerBoost { get; init; } = 1.2;
+    /// <summary>With <see cref="ChatContext"/>: largest extra multiplier (0.1 = 10 percent) for the session whose candidates add up to the most score, scaled down for the others.</summary>
+    public double ChatSessionBoost { get; init; } = 0.1;
+    /// <summary>With <see cref="ChatContext"/>: score of the next turn, relative to the hit it follows.</summary>
+    public double ChatNeighbourWeight { get; init; } = 0.75;
+    /// <summary>With <see cref="ChatContext"/>: how many of the best hits pull in their next turn.</summary>
+    public int ChatNeighbourSeeds { get; init; } = 5;
+    /// <summary>
+    /// Learned reranker (M15, auto since M18; set false for the old ranking). A global recall fetches up to 120 candidates, adds the next turn of the 5 best, scores each with
+    /// a small boosted-tree model over cheap features (fused rank and score, own BM25, query coverage, cosine, names, session, neighbours,
+    /// age) and returns them in the model's order. Replaces <see cref="ChatContext"/> when both are set.
+    /// Tri-state (M18): null (the default) is auto, on only for a chat-shaped store (more than half of the live records are of kind
+    /// "episode", the kind a chat import writes; agent notes are fact, decision, trap and so on); true always; false never (the old ranking).
+    /// </summary>
+    public bool? Rerank { get; init; }
+    /// <summary>Tests and training: weights to use instead of the embedded ones; an empty array keeps the fused scores (features only).</summary>
+    public byte[]? RerankModel { get; init; }
     public bool FlushOnDispose { get; init; } = true;
     public bool FastContradictionCheck { get; init; } = true;
     public bool EnableGraphRecall { get; init; } = true;

@@ -99,6 +99,13 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             TokenSet = Tokens(text);
         }
 
+        /// <summary>A text with its token set already made by <see cref="Tokens(string, Dictionary{string, string[]})"/>.</summary>
+        internal PreparedText(string text, HashSet<string> tokenSet)
+        {
+            Text = text;
+            TokenSet = tokenSet;
+        }
+
         internal string Text { get; }
 
         internal HashSet<string> TokenSet { get; }
@@ -119,6 +126,48 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             }
         }
     }
+
+    /// <summary>
+    /// What of a text can make <see cref="Classify(PreparedText, PreparedText)"/> say Contradiction: which side of each
+    /// antonym pair its token set holds (bit i of <see cref="A"/> / <see cref="B"/> = word A / B of pair i, English pairs
+    /// first, then the script pairs) and whether it has a negation. A pair of texts can only contradict when one holds
+    /// the A word and the other the B word of some pair, or when exactly one of them is negated (the only two ways
+    /// Classify reaches Contradiction), so <see cref="MayContradict"/> false means Classify is not Contradiction.
+    /// <see cref="Complete"/> is false if there are more than 64 pairs: then every pair may contradict.
+    /// </summary>
+    internal sealed record PolaritySignature(ulong A, ulong B, bool Negation, bool Complete)
+    {
+        internal static bool MayContradict(PolaritySignature x, PolaritySignature y) =>
+            !x.Complete || !y.Complete || ((x.A & y.B) | (x.B & y.A)) != 0 || x.Negation != y.Negation;
+    }
+
+    private static readonly bool PairsFitSignature = Antonyms.Length + ScriptAntonyms.Length <= 64;
+
+    /// <summary>The <see cref="PolaritySignature"/> of a text from its distinct claim tokens.</summary>
+    internal static PolaritySignature Signature(IReadOnlyCollection<string> tokenSet, string text, bool? negation = null)
+    {
+        var neg = negation ?? HasNegation(text.ToLowerInvariant());
+        if (!PairsFitSignature) return new PolaritySignature(0, 0, neg, Complete: false);
+        ulong a = 0, b = 0;
+        var set = tokenSet as HashSet<string> ?? new HashSet<string>(tokenSet, StringComparer.Ordinal);
+        for (var i = 0; i < Antonyms.Length; i++)
+        {
+            if (set.Contains(Antonyms[i].A)) a |= 1UL << i;
+            if (set.Contains(Antonyms[i].B)) b |= 1UL << i;
+        }
+
+        for (var j = 0; j < ScriptAntonyms.Length; j++)
+        {
+            var i = Antonyms.Length + j;
+            if (set.Contains(ScriptAntonyms[j].A)) a |= 1UL << i;
+            if (set.Contains(ScriptAntonyms[j].B)) b |= 1UL << i;
+        }
+
+        return new PolaritySignature(a, b, neg, Complete: true);
+    }
+
+    /// <summary>The <see cref="PolaritySignature"/> of a prepared text (its negation flag is cached on it).</summary>
+    internal static PolaritySignature Signature(PreparedText text) => Signature(text.TokenSet, text.Text, text.Negation);
 
     internal static ContradictionRelation Classify(PreparedText newer, PreparedText older)
     {
@@ -150,7 +199,7 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         {
             if ((ta.Contains(x) && tb.Contains(y)) || (ta.Contains(y) && tb.Contains(x)))
             {
-                return ContradictionRelation.Contradiction;
+                return SameClaimCore(ta, tb) ? ContradictionRelation.Contradiction : ContradictionRelation.Neutral;
             }
         }
 
@@ -158,7 +207,7 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         {
             if ((ta.Contains(x) && tb.Contains(y)) || (ta.Contains(y) && tb.Contains(x)))
             {
-                return ContradictionRelation.Contradiction;
+                return SameClaimCore(ta, tb) ? ContradictionRelation.Contradiction : ContradictionRelation.Neutral;
             }
         }
 
@@ -169,10 +218,113 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
         if (newer.Negation != older.Negation)
         {
-            return ContradictionRelation.Contradiction;
+            return SameClaimCore(ta, tb) ? ContradictionRelation.Contradiction : ContradictionRelation.Neutral;
         }
 
         return overlap >= EntailOverlap ? ContradictionRelation.Entailment : ContradictionRelation.Neutral;
+    }
+
+    /// <summary>Smallest overlap (Jaccard) of two texts once the polarity words are taken out for them to be one claim said both ways.</summary>
+    internal const double MinCoreOverlap = 0.5;
+
+    /// <summary>
+    /// The core test applies when either text has more distinct tokens than this. A shorter pair is one terse claim each
+    /// ("the cache is on", "the cache is not on"), where the polarity word is a large share of the text and, in scripts
+    /// without spaces or with suffixes, a negation cannot be taken out by token at all.
+    /// </summary>
+    internal const int CoreMinTokens = 10;
+
+    /// <summary>
+    /// A contradiction says the same thing with the opposite polarity ("the cache is on" against "the cache is off", "X does
+    /// not cache" against "X does cache"): taking the negation and antonym words out, what is left is nearly the same text.
+    /// Two chat turns that merely share a speaker, a greeting and one "not" or "on" are not such a pair.
+    /// </summary>
+    private static bool SameClaimCore(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count <= CoreMinTokens && b.Count <= CoreMinTokens) return true;
+        var (ca, cb, ci) = (0, 0, 0);
+        foreach (var t in a)
+        {
+            if (PolarityTokens.Contains(t)) continue;
+            ca++;
+            if (b.Contains(t)) ci++;
+        }
+
+        foreach (var t in b)
+        {
+            if (!PolarityTokens.Contains(t)) cb++;
+        }
+
+        var union = ca + cb - ci;
+        return union == 0 || ci / (double)union >= MinCoreOverlap;
+    }
+
+    private static readonly HashSet<string> PolarityTokens = BuildPolarityTokens();
+
+    private static HashSet<string> BuildPolarityTokens()
+    {
+        var set = new HashSet<string>(NegationWords, StringComparer.Ordinal);
+        foreach (var (x, y) in Antonyms)
+        {
+            set.Add(x);
+            set.Add(y);
+        }
+
+        foreach (var (x, y) in ScriptAntonyms)
+        {
+            set.Add(x);
+            set.Add(y);
+        }
+
+        return set;
+    }
+
+    /// <summary>
+    /// <see cref="Classify(PreparedText, PreparedText)"/> with the older text given as its distinct tokens (the members of
+    /// its token set, as an array): the two early exits (a text longer than a claim, nothing in common) are decided from
+    /// the counts alone, and only a pair that passes them builds the older text's set for the full test. Same result.
+    /// </summary>
+    internal static ContradictionRelation Classify(PreparedText newer, string[] olderTokens, string olderText) =>
+        PassesEarlyExits(newer, olderTokens)
+            ? Classify(newer, new PreparedText(olderText, new HashSet<string>(olderTokens, StringComparer.Ordinal)))
+            : ContradictionRelation.Neutral;
+
+    /// <summary>
+    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> decided from counts alone (a text longer
+    /// than a claim; nothing in common): false means Classify is Neutral for the pair.
+    /// </summary>
+    internal static bool PassesEarlyExits(PreparedText newer, string[] olderTokens)
+    {
+        var ta = newer.TokenSet;
+        var tbCount = olderTokens.Length;
+        if (ta.Count > MaxClaimTokens || tbCount > MaxClaimTokens)
+        {
+            return false;
+        }
+
+        var inter = 0;
+        foreach (var t in olderTokens)
+        {
+            if (ta.Contains(t)) inter++;
+        }
+
+        var overlap = ta.Count == 0 || tbCount == 0 ? 0 : inter / (double)(ta.Count + tbCount - inter);
+        return !(overlap < MinSubjectOverlap && inter < 2);
+    }
+
+    /// <summary>
+    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> from the token counts of the two texts and
+    /// the size of their intersection: false means Classify is Neutral for the pair.
+    /// </summary>
+    internal static bool PassesEarlyExits(int countA, int countB, int inter)
+    {
+        if (countA > MaxClaimTokens || countB > MaxClaimTokens)
+        {
+            return false;
+        }
+
+        var overlap = countA == 0 || countB == 0 ? 0 : inter / (double)(countA + countB - inter);
+        return !(overlap < MinSubjectOverlap && inter < 2);
     }
 
     public bool WindowsOverlap(DateTime? aFrom, DateTime? aUntil, DateTime? bFrom, DateTime? bUntil) =>
@@ -190,26 +342,69 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var w in Words(s))
         {
-            if (!w.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
-            {
-                if (w.Length >= 2) set.Add(w.ToLowerInvariant());
-                continue;
-            }
+            AddWordTokens(set, w);
+        }
 
-            var i = 0;
-            while (i < w.Length)
+        return set;
+    }
+
+    /// <summary>
+    /// The same set as <see cref="Tokens(string)"/>: the words are found the same way (runs of letters and digits), but
+    /// each distinct word's tokens are made once and kept in <paramref name="wordCache"/> (word to its tokens), and
+    /// words are looked up as spans, so a record of known words costs lookups instead of new strings. The caller owns
+    /// the cache and its locking.
+    /// </summary>
+    internal static HashSet<string> Tokens(string s, Dictionary<string, string[]> wordCache)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        var lookup = wordCache.GetAlternateLookup<ReadOnlySpan<char>>();
+        var start = -1;
+        for (var i = 0; i <= s.Length; i++)
+        {
+            if (i < s.Length && (char.IsLetter(s[i]) || char.IsNumber(s[i])))
             {
-                var j = i;
-                var cjk = ScriptText.IsCjk(w[i]);
-                while (j < w.Length && ScriptText.IsCjk(w[j]) == cjk) j++;
-                if (!cjk) AddScriptWord(set, w[i..j]);
-                else if (j - i == 1) set.Add(w.Substring(i, 1));
-                else for (var k = i; k < j - 1; k++) set.Add(w.Substring(k, 2));
-                i = j;
+                if (start < 0) start = i;
+            }
+            else if (start >= 0)
+            {
+                var span = s.AsSpan(start, i - start);
+                if (!lookup.TryGetValue(span, out var tokens))
+                {
+                    var word = span.ToString();
+                    var one = new HashSet<string>(StringComparer.Ordinal);
+                    AddWordTokens(one, word);
+                    tokens = [.. one];
+                    wordCache[word] = tokens;
+                }
+
+                foreach (var t in tokens) set.Add(t);
+                start = -1;
             }
         }
 
         return set;
+    }
+
+    /// <summary>The tokens of one word (a run of letters and digits), as <see cref="Tokens(string)"/> adds them.</summary>
+    private static void AddWordTokens(HashSet<string> set, string w)
+    {
+        if (!w.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
+        {
+            if (w.Length >= 2) set.Add(w.ToLowerInvariant());
+            return;
+        }
+
+        var i = 0;
+        while (i < w.Length)
+        {
+            var j = i;
+            var cjk = ScriptText.IsCjk(w[i]);
+            while (j < w.Length && ScriptText.IsCjk(w[j]) == cjk) j++;
+            if (!cjk) AddScriptWord(set, w[i..j]);
+            else if (j - i == 1) set.Add(w.Substring(i, 1));
+            else for (var k = i; k < j - 1; k++) set.Add(w.Substring(k, 2));
+            i = j;
+        }
     }
 
     private static void AddScriptWord(HashSet<string> set, string word)
