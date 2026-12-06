@@ -872,7 +872,7 @@ Read modules and packages without changing them. Repeat `--in`; folders are scan
 
 Default output: `architecture.html` in the current folder. `--json` writes schema version 1 data, also embedded in the HTML. Both outputs refuse existing paths (exit 2) unless you add `--force`, which replaces an existing output file. `--force` never overwrites an input (a file you named, a `.oml`, `.oap` or `.xif` file inside an input folder, or the `--layers` file) and never replaces a folder. Stdout reports modules, applications, edges, findings by severity, warnings, output paths and elapsed seconds. Modules load and dispose one at a time.
 
-Layers: `EndUser`, `Core`, `Foundation`. `--layers` accepts a JSON object such as `{ "Shop*": "Core", "Shop_CW": "EndUser" }`. Matching is case insensitive. Exact names win; wildcard patterns use descending non-wildcard length, then alphabetical order. Overrides precede library/extension/platform classification, then known suffixes, then content. Suffixes: End-user `_UI`, `_Portal`, `_App`; Core `_CW` (core widgets), `_CS`, `_BL`, `_Core`, `_API`, `_IS`, `_Sync`; Foundation `_Lib`, `_Th`, `_Theme`, `_Pat`, `_Ext`, `_Drv`. Screens suggest EndUser; entities, integrations or business logic suggest Core; utility actions, blocks, themes and scripts suggest Foundation. `layerReason` explains the guess. Review these guesses before changing a module.
+Layers: `EndUser`, `Core`, `Foundation`; `--layers` also takes `Orchestration` (a name ending `_Orch` is one too): it stays in the Core band, and only the check rules below read it. `--layers` accepts a JSON object such as `{ "Shop*": "Core", "Shop_CW": "EndUser" }`. Matching is case insensitive. Exact names win; wildcard patterns use descending non-wildcard length, then alphabetical order. Overrides precede library/extension/platform classification, then known suffixes, then content. Suffixes: End-user `_UI`, `_Portal`, `_App`; Core `_CW` (core widgets), `_CS`, `_BL`, `_Core`, `_API`, `_IS`, `_Sync`; Foundation `_Lib`, `_Th`, `_Theme`, `_Pat`, `_Ext`, `_Drv`. Screens suggest EndUser; entities, integrations or business logic suggest Core; utility actions, blocks, themes and scripts suggest Foundation. `layerReason` explains the guess. Review these guesses before changing a module.
 
 JSON includes module kind, description, own element counts, public contracts, entity attributes and identifier references, screens, exposed and consumed REST method counts and consumed base URLs, timers and processes. Strength follows the OutSystems docs. Imported server or client actions, blocks, themes, scripts, images, resources, roles or processes make a dependency strong: the consumer must be republished when the producer changes. A dependency on only entities, static entities, structures, service actions or screens is weak. `side-reference-enduser` fires for any reference between two EndUser modules, strong or weak, except one that uses only screens (screen destinations). Edges represent imported signatures rather than runtime call counts. External modules have only their name, application `(external)`, external flag, layer and reason.
 
@@ -1062,7 +1062,26 @@ Rules of `oml check` for the single-module Code Quality patterns (the rule table
 | `sync-direct-call` (off) | Performance | medium | No asynchronous offline sync | Mobile: a client action calls OfflineDataSync. | Use TriggerOfflineDataSync. |
 | `complex-splash-screen` (off) | Performance | medium | Complex splash screen | Mobile: the splash screen uses the server or holds more than `maxBlocks` (3) blocks. | Keep a logo. |
 
-Not built: Consuming deprecated element (the model has no deprecation flag; `deprecated-feature` reads Studio's own deprecation warnings), and the Mobile heuristics.
+Not built: Consuming deprecated element (the model has no deprecation flag; `deprecated-feature` reads Studio's own deprecation warnings). The Mobile and architecture patterns are in the next section.
+
+## Check: architecture and Mobile rules
+
+Code Quality's other Architecture patterns and three Mobile rules. All are off by default (`--all-rules`). The module and application rules run only with two or more modules. An application is what oml reads offline: the `.oap` a module is in, or `oml-applications.json` (`oml studio pull`); modules with no application are left out of the application rules (the finding's module column then holds the application). An application sits in the layer most of its modules are in. Orchestration is a layers-file value or a `_Orch` name suffix.
+
+| Id | Category | Default | Code Quality pattern | Finds | Fix |
+|---|---|---|---|---|---|
+| `orchestration-provides-services` (off) | Architecture | medium | Orchestration module providing services | An Orchestration module whose elements (not screens) a module that is not end-user uses. | Move them to Core. |
+| `orchestration-app-provides-services` (off) | Architecture | medium | Orchestration application providing services | The same between applications. | Move them to Core. |
+| `enduser-app-provides-services` (off) | Architecture | high | End-user application providing services | Another application uses elements (not screens) of an end-user application. | Move them to Core or Foundation. |
+| `core-app-used-by-foundation` (off) | Architecture | high | Core application consumed by Foundations | A Foundation application uses a Core application. | Remove the dependency. |
+| `app-cycle` (off) | Architecture | high | Cyclic references between applications | Applications that use each other in a cycle (any layer; Code Quality's module cycle rule is narrower). | Break one direction. |
+| `core-sublayer-upward` (off) | Architecture | medium | Core module providing services to sublayers | A `_CS` module uses a `_BL`, `_API`, `_Sync` or `_CW` module. | Move it to the lower sublayer. |
+| `foundation-ui` (off) | Architecture | medium | Foundation or Core module with screens | A Foundation module has screens (`core-ui` has the Core half). | Move the screens. |
+| `mobile-mixed-local-server` (off) | Architecture | medium | Client and server-side Entities and logic aren't isolated | A Mobile module with local storage entities and server entities. | Split the module. |
+| `mobile-monolithic-ui` (off) | Architecture | low | Monolithic mobile UI module | A Mobile module with more than `maxScreens` (25) screens and blocks under `minBlockPercent` (25) percent of them. | Use blocks. |
+| `mobile-local-entity-wide` (off) | Performance | low | Non-optimized local storage | A local entity with more than `maxAttributes` (20) attributes. | Keep what is needed. |
+
+The limits are oml's own guesses (Code Quality gives none). Not built: Foundation sublayers (no order is published for them); narrower copies of `cycle`, `upward-reference` and `side-reference-enduser` (they would report the same finding twice); Mobile heuristics for offline sync, network handling and unused local storage (they need the whole app: the check usually sits in a shared layout module); Discovery's classification and team coupling (data oml does not have).
 
 ## Check: best-practice rules
 

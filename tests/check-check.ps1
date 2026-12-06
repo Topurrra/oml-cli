@@ -596,6 +596,65 @@ $r = Invoke-Oml @('check', $flows, '--rules', $oneNode)
 Assert (@($r.summary.skipped).Count -eq 0) "duplicated-flow failed on odd flows: $(($r.summary.skipped | ConvertTo-Json -Compress))"
 Assert ((Count $r 'duplicated-flow') -eq 1 -and ($r.findings | Where-Object rule -eq 'duplicated-flow').element -eq 'RaiseTwin') "duplicated-flow on odd flows: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 
+# Cross-module and cross-application rules (CheckRulesArchitecture2.cs): off by default, each exactly once on a bad set of modules and never on a clean set.
+# Applications come from oml-applications.json; Orchestration from the module name suffix _Orch.
+$arch2 = Join-Path $dir 'arch2'
+New-Item -ItemType Directory (Join-Path $arch2 'bad'), (Join-Path $arch2 'clean'), (Join-Path $arch2 'work') | Out-Null
+function New-ArchModule([string]$Name, $Spec, [string]$Folder, [string]$Source = '') {
+    $blank = if ($Source) { $Source } else { $b = Join-Path $arch2 "work\$Name-blank.oml"; Invoke-Oml @('new', $b, '--name', $Name, '--kind', 'CrossDevice') | Out-Null; $b }
+    $specFile = Join-Path $arch2 "work\$Name-spec.json"
+    $Spec | ConvertTo-Json -Depth 40 | Set-Content $specFile
+    $out = if ($Folder) { Join-Path $Folder "$Name.oml" } else { Join-Path $arch2 "work\$Name.oml" }
+    $r = Invoke-Oml @('apply', $blank, $specFile, $out)
+    Assert ($r.saved -and $r.reopenNewErrors.Count -eq 0) "Fixture $Name did not save: $($r | ConvertTo-Json -Depth 8 -Compress)"
+    return $out
+}
+function Pub([string]$Action) { @{ name = $Action; public = $true; flow = @() } }
+$bad2 = Join-Path $arch2 'bad'; $clean2 = Join-Path $arch2 'clean'
+$lib0 = New-ArchModule 'Util_Lib' @{ serverActions = @(Pub 'Ping') } ''
+$bl = New-ArchModule 'Shop_BL' @{ serverActions = @(Pub 'Compute') } $bad2
+$orch = New-ArchModule 'Shop_Orch' @{ serverActions = @(Pub 'Plan') } $bad2
+$cs = New-ArchModule 'Shop_CS' @{ serverActions = @(Pub 'Save'); references = @(@{ producer = $lib0; elements = @('Ping') }, @{ producer = $bl; elements = @('Compute') }, @{ producer = $orch; elements = @('Plan') }) } $bad2
+New-ArchModule 'Util_Lib' @{ screens = @(@{ name = 'LibScreen'; widgets = @(@{ type = 'Text'; text = 'x' }) }); references = @(@{ producer = $cs; elements = @('Save') }) } $bad2 $lib0 | Out-Null
+$portal = New-ArchModule 'Portal_UI' @{ serverActions = @(Pub 'Greet'); screens = @(@{ name = 'Home'; widgets = @(@{ type = 'Text'; text = 'x' }) }) } $bad2
+New-ArchModule 'Admin_UI' @{ screens = @(@{ name = 'Admin'; widgets = @(@{ type = 'Text'; text = 'x' }) }); references = @(@{ producer = $portal; elements = @('Greet') }) } $bad2 | Out-Null
+@{ schema = 1; files = @{ 'Util_Lib.oml' = 'FoundApp'; 'Shop_BL.oml' = 'CoreApp'; 'Shop_CS.oml' = 'CoreApp'; 'Shop_Orch.oml' = 'OrchApp'; 'Portal_UI.oml' = 'PortalApp'; 'Admin_UI.oml' = 'AdminApp' } } | ConvertTo-Json | Set-Content (Join-Path $bad2 'oml-applications.json')
+$cLib = New-ArchModule 'Clean_Lib' @{ serverActions = @(Pub 'Ping') } $clean2
+$cCs = New-ArchModule 'Clean_CS' @{ serverActions = @(Pub 'Save'); references = @(@{ producer = $cLib; elements = @('Ping') }) } $clean2
+$cOrch = New-ArchModule 'Clean_Orch' @{ serverActions = @(Pub 'Plan'); references = @(@{ producer = $cCs; elements = @('Save') }) } $clean2
+New-ArchModule 'Clean_UI' @{ screens = @(@{ name = 'Home'; widgets = @(@{ type = 'Text'; text = 'x' }) }); references = @(@{ producer = $cOrch; elements = @('Plan') }) } $clean2 | Out-Null
+@{ schema = 1; files = @{ 'Clean_Lib.oml' = 'CleanLib'; 'Clean_CS.oml' = 'CleanCore'; 'Clean_Orch.oml' = 'CleanOrch'; 'Clean_UI.oml' = 'CleanUI' } } | ConvertTo-Json | Set-Content (Join-Path $clean2 'oml-applications.json')
+$newArch = @('orchestration-provides-services', 'orchestration-app-provides-services', 'enduser-app-provides-services', 'core-app-used-by-foundation', 'app-cycle', 'core-sublayer-upward', 'foundation-ui')
+$r = Invoke-Oml @('check', '--in', $bad2)
+foreach ($rule in $newArch) { Assert ((Count $r $rule) -eq 0) "$rule is on by default" }
+$r = Invoke-Oml @('check', '--in', $bad2, '--all-rules')
+foreach ($rule in $newArch) { Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on the bad set, expected 1: $(($r.findings | Where-Object rule -in $newArch | ForEach-Object { $_.rule + ' ' + $_.module + ' ' + $_.element }) -join '; ')" }
+$f = @{}; foreach ($x in @($r.findings | Where-Object rule -in $newArch)) { $f[$x.rule] = $x }
+Assert ($f['orchestration-provides-services'].module -eq 'Shop_Orch' -and $f['orchestration-provides-services'].element -eq 'Shop_CS') "orchestration-provides-services: $($f['orchestration-provides-services'] | ConvertTo-Json -Compress)"
+Assert ($f['orchestration-app-provides-services'].module -eq 'OrchApp' -and $f['orchestration-app-provides-services'].element -eq 'CoreApp') 'orchestration-app-provides-services'
+Assert ($f['enduser-app-provides-services'].module -eq 'PortalApp' -and $f['enduser-app-provides-services'].element -eq 'AdminApp') 'enduser-app-provides-services'
+Assert ($f['core-app-used-by-foundation'].module -eq 'FoundApp' -and $f['core-app-used-by-foundation'].element -eq 'CoreApp') 'core-app-used-by-foundation'
+Assert ($f['app-cycle'].module -eq 'CoreApp' -and $f['app-cycle'].element -eq 'FoundApp' -and $f['app-cycle'].detail -like 'Application cycle: *') 'app-cycle'
+Assert ($f['core-sublayer-upward'].module -eq 'Shop_CS' -and $f['core-sublayer-upward'].element -eq 'Shop_BL') 'core-sublayer-upward'
+Assert ($f['foundation-ui'].module -eq 'Util_Lib') 'foundation-ui'
+foreach ($rule in $newArch) { Assert ($f[$rule].category -eq 'Architecture' -and $f[$rule].fix -and $f[$rule].aiMentorName) "$rule has category, fix and a Code Quality name" }
+Assert-Lossless @('check', '--in', $bad2, '--all-rules') | Out-Null
+$r = Invoke-Oml @('check', '--in', $clean2, '--all-rules')
+Assert (@($r.findings | Where-Object rule -in $newArch).Count -eq 0) "False positives on the clean set: $(($r.findings | Where-Object rule -in $newArch | ForEach-Object { $_.rule + ' ' + $_.module }) -join '; ')"
+# oml architecture is unchanged: no new rule in its findings, Orchestration is a classification inside the Core band, and the layers file accepts it.
+$archJson = Join-Path $arch2 'arch.json'
+Invoke-Oml @('architecture', '--in', $bad2, '--json', $archJson, '--out', (Join-Path $arch2 'arch.html')) | Out-Null
+$ad = Get-Content $archJson -Raw | ConvertFrom-Json
+Assert (@($ad.findings | Where-Object id -in $newArch).Count -eq 0) 'oml architecture lists a check-only rule'
+$om = $ad.modules | Where-Object name -eq 'Shop_Orch'
+Assert ($om.layer -eq 'Core' -and $om.orchestration -eq $true -and -not (Has ($ad.modules | Where-Object name -eq 'Shop_CS') 'orchestration')) 'Orchestration classification of a _Orch module'
+$layers2 = Join-Path $arch2 'layers.json'; '{"Shop_BL":"Orchestration"}' | Set-Content $layers2
+$r = Invoke-Oml @('check', '--in', $bad2, '--all-rules', '--layers', $layers2)
+Assert ((Count $r 'orchestration-provides-services') -eq 2 -and (Count $r 'core-sublayer-upward') -eq 0) 'The layers file classifies a module as Orchestration'
+'{"Shop_BL":"Bogus"}' | Set-Content $layers2
+$e = Invoke-Oml @('check', '--in', $bad2, '--layers', $layers2) 2
+Assert ($e.error -like '*EndUser, Orchestration, Core, or Foundation*') 'Layers file error names Orchestration'
+
 # Input errors.
 Invoke-Oml @('check') 2 | Out-Null
 Invoke-Oml @('check', (Join-Path $dir 'missing.oml')) 2 | Out-Null

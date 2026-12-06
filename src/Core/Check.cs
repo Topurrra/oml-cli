@@ -103,7 +103,7 @@ static class Check
                 foreach (var (rule, reason) in result.Failures)
                     skipped.Add(new JsonObject { ["module"] = name, ["rule"] = rule, ["reason"] = $"Rule {rule} failed on module {name}: {reason}" });
                 timings.Add(new JsonObject { ["name"] = name, ["application"] = application, ["seconds"] = Math.Round(moduleWatch.Elapsed.TotalSeconds, 3) });
-            });
+            }, extraRules: Architecture.MoreRules.Any(Enabled));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         { throw new CliError(e.Message, 2); }

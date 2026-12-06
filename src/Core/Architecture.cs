@@ -10,7 +10,7 @@ using OutSystems.Model.UI;
 namespace OmlCli;
 
 // Only snapshots leave ReadModule: no model objects survive the per-file using scope.
-static class Architecture
+static partial class Architecture
 {
     internal sealed record Element(string kind, string name);
     internal sealed record Edge(string from, string to, bool strong, Element[] elements);
@@ -171,20 +171,35 @@ static class Architecture
         if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new CliError("Layers must be a JSON object mapping module patterns to EndUser, Core, or Foundation.", 2);
         foreach (var p in doc.RootElement.EnumerateObject())
         {
-            if (p.Value.ValueKind != JsonValueKind.String || !Layers.Contains(p.Value.GetString()))
-                throw new CliError($"Invalid layer for '{p.Name}'; use EndUser, Core, or Foundation.", 2);
+            if (p.Value.ValueKind != JsonValueKind.String || !(Layers.Contains(p.Value.GetString()) || p.Value.GetString() == Orchestration))
+                throw new CliError($"Invalid layer for '{p.Name}'; use EndUser, Orchestration, Core, or Foundation.", 2);
             if (!result.TryAdd(p.Name, p.Value.GetString()!)) throw new CliError($"Duplicate layer pattern '{p.Name}'.", 2);
         }
         return result;
     }
 
+    // Orchestration is a classification on top of the three bands, not a fourth band: only a layers-file value "Orchestration" or the
+    // name suffix _Orch sets it. Such a module is in the Core band (the architecture page and the existing rules see Core) and its
+    // data carries orchestration: true, which only the opt-in orchestration rules of oml check read.
+    internal const string Orchestration = "Orchestration";
+
+    // The layers-file value that applies to a name: the exact name, else the most specific wildcard, then lexical order.
+    static string? Override(string name, IReadOnlyDictionary<string, string> overrides)
+    {
+        if (overrides.TryGetValue(name, out var exact)) return exact;
+        foreach (var p in overrides.Where(p => p.Key.Contains('*')).OrderByDescending(p => p.Key.Count(c => c != '*')).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            if (Regex.IsMatch(name, "^" + Regex.Escape(p.Key).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return p.Value;
+        return null;
+    }
+
+    internal static bool IsOrchestration(string name, IReadOnlyDictionary<string, string> overrides) =>
+        Override(name, overrides) is { } value ? value == Orchestration : name.EndsWith("_Orch", StringComparison.OrdinalIgnoreCase);
+
     internal static (string layer, string reason) Layer(string name, string kind, int screens, int entities,
         int actions, IReadOnlyDictionary<string, string> overrides)
     {
-        if (overrides.TryGetValue(name, out var exact)) return (exact, "override");
-        // Exact names win; otherwise the most specific wildcard wins, then lexical order.
-        foreach (var p in overrides.Where(p => p.Key.Contains('*')).OrderByDescending(p => p.Key.Count(c => c != '*')).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-            if (Regex.IsMatch(name, "^" + Regex.Escape(p.Key).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return (p.Value, "override");
+        if (Override(name, overrides) is { } value) return value == Orchestration ? ("Core", "override: Orchestration") : (value, "override");
+        if (name.EndsWith("_Orch", StringComparison.OrdinalIgnoreCase)) return ("Core", "suffix _Orch (Orchestration)");
         if (kind is "Library" or "Extension" || name.Equals("OutSystemsUI", StringComparison.OrdinalIgnoreCase) || name.Trim('(', ')').Equals("System", StringComparison.OrdinalIgnoreCase))
             return ("Foundation", "content: " + (kind is "Library" or "Extension" ? kind.ToLowerInvariant() : "platform module"));
         var suffixes = new[] { new[] { "_UI", "_Portal", "_App" }, new[] { "_CW", "_CS", "_BL", "_Core", "_API", "_IS", "_Sync" }, new[] { "_Lib", "_Th", "_Theme", "_Pat", "_Ext", "_Drv" } };
@@ -199,7 +214,7 @@ static class Architecture
     // visit: called for each loaded .oml module while it is open (oml check reads its flows there).
     // fileOf: filled with the file of each module (a package member is shown as package.oap!member.oml).
     internal static Result Read(IReadOnlyList<string> sources, IReadOnlyList<string> apps, string? team,
-        IReadOnlyDictionary<string, string> overrides, Action<IESpace, string>? visit = null, Dictionary<string, string>? fileOf = null)
+        IReadOnlyDictionary<string, string> overrides, Action<IESpace, string>? visit = null, Dictionary<string, string>? fileOf = null, bool extraRules = false)
     {
         var warnings = new List<string>();
         var skipped = new List<(string input, string reason)>();
@@ -292,6 +307,8 @@ static class Architecture
                     modules[producer] = Obj(new { name = producer, application = "(external)", external = true, layer = layer.layer, layerReason = layer.reason });
                 }
             var findings = Analyze(snapshots, modules, allEdges);
+            // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml architecture` never lists them.
+            if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
             var document = Obj(new {
                 schema = 1, generatedAt = DateTimeOffset.UtcNow.ToString("O"), omlVersion = typeof(Cli).Assembly.GetName().Version?.ToString(3),
                 input = new { sources, apps, team },
@@ -402,6 +419,7 @@ static class Architecture
             restConsumed = restConsumed.OrderBy(i => Name(i), StringComparer.Ordinal).Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count(), baseUrl = Reflect.Get(i, "BaseURL") as string ?? "" }).ToArray(),
             timers = m.Timers.Select(Name).Order(StringComparer.Ordinal).ToArray(), processes = m.Processes.Select(Name).Order(StringComparer.Ordinal).ToArray()
         });
+        if (IsOrchestration(name, overrides)) data["orchestration"] = true;
         return new(data, publicElements, exports.Count(e => string.IsNullOrWhiteSpace(Reflect.Get(e, "Description") as string)));
     }
 

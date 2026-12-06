@@ -182,6 +182,13 @@ static class CheckSelfTest
             Check(MobileHits("complex-splash-screen").Count == 0, "a splash screen with no server call and few blocks is not reported");
             Check(MobileHits("sync-direct-call").Select(h => h.Element).SequenceEqual(["SyncNow/RunSync"]), "sync-direct-call must point at the call of OfflineDataSync");
             Check(MobileHits("local-fetch-lifecycle").Select(h => h.Element).SequenceEqual(["MainFlow/Home/ReadyLocal"]), "local-fetch-lifecycle must point at the OnReady handler that saves a local entity");
+            // The Mobile module rules of CheckRulesMobile.cs (the module has a local and a server entity, two screens, no blocks, a local entity of 2 attributes).
+            List<CheckRules.Hit> MobileHitsWith(string rule, string key, int value) => CheckRules.Run(mobileModule, _ => true, (r, k) => r == rule && k == key ? value : CheckCatalog.All.Single(x => x.Id == r).Options![k]).Hits.Where(h => h.Rule == rule).ToList();
+            Check(MobileHits("mobile-mixed-local-server").Select(h => h.Element).SequenceEqual(["LocalNote"]), "mobile-mixed-local-server must point at the local entity of a module that also has a server entity");
+            Check(MobileHits("mobile-monolithic-ui").Count == 0 && MobileHits("mobile-local-entity-wide").Count == 0, "two screens and a 2-attribute local entity are under the default limits");
+            Check(MobileHitsWith("mobile-monolithic-ui", "maxScreens", 1).Count == 1, "mobile-monolithic-ui: two screens without blocks are over a limit of 1");
+            Check(MobileHitsWith("mobile-local-entity-wide", "maxAttributes", 1).Select(h => h.Element).SequenceEqual(["LocalNote"]), "mobile-local-entity-wide must point at the local entity over the limit");
+            Check(!CheckRules.Run(module, _ => true, (r, k) => CheckCatalog.All.Single(x => x.Id == r).Options![k]).Hits.Any(h => h.Rule.StartsWith("mobile-", StringComparison.Ordinal)), "the Mobile module rules never fire on a Reactive module");
         }
         catch (Exception e) { failures.Add("check: " + (e.InnerException ?? e).Message); }
     }
