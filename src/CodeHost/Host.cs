@@ -36,7 +36,7 @@ namespace OmlCli.CodeHost;
 // for a named agent; a config with a connector other than mcp-stdio, an executor command, compact_results or anything
 // this host does not know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
-internal sealed class Host : IDisposable
+internal sealed partial class Host : IDisposable
 {
     public const string Version = "OmlCodeMode 397ca6d";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
@@ -222,6 +222,7 @@ internal sealed class Host : IDisposable
     public static int? TryRun(string[] args, string home, string configPath, string codemode, Func<string?> python)
     {
         if (Environment.GetEnvironmentVariable("OML_CODE_HOST") is { } chosen && chosen.Trim().Equals("python", StringComparison.OrdinalIgnoreCase)) return null;
+        if (PortedWord(args) is { } word) return RunPorted(word, args, home, configPath, codemode, python);
         Options? o;
         try { o = Parse(args); }
         catch (Exception e) when (e is HostError or FormatException) { return null; } // argparse says what is wrong, as before
