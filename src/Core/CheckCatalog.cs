@@ -10,7 +10,23 @@ namespace OmlCli;
 static class CheckCatalog
 {
     internal sealed record Rule(string Id, string Category, string Severity, string Title, string Detail, string Fix,
-        string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false);
+        string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false)
+    {
+        // Enabled is the rule's own choice (false: noisy by design). A rule added after 2.2.2 is off by default whatever Enabled says,
+        // so a new rule needs no extra step to be off: --all-rules or "allRules": true in the rules file turns on every rule with Enabled.
+        internal bool Default => Enabled && Classic.Contains(Id);
+    }
+
+    // The 36 rules of oml 2.2.2. Their defaults never change; every other rule is off by default.
+    internal static readonly HashSet<string> Classic = new(StringComparer.Ordinal)
+    {
+        "aggregate-unlimited", "sql-unlimited", "sql-column-order", "query-in-loop", "server-call-in-client-loop", "multiple-server-calls",
+        "server-call-in-client-event", "large-session-variable", "render-assign", "self-refreshing-aggregate", "site-property-update",
+        "timer-long-timeout", "anonymous-screen-server", "registered-screen", "escape-content-off", "sql-expand-inline", "sql-expand-inline-input",
+        "getuserid-client", "getuserid-block-argument", "site-property-secret", "client-variable-secret", "rest-no-auth", "public-entity-writable",
+        "long-flow", "deep-nesting", "duplicated-flow", "missing-description", "unused-action", "unused-query", "upward-reference",
+        "side-reference-enduser", "cycle", "core-ui", "foundation-business", "large-module", "unused-public",
+    };
 
     const string Perf = "Performance", Sec = "Security", Maint = "Maintainability", Arch = "Architecture";
 
@@ -259,17 +275,19 @@ static class CheckInput
         var init = false;
         var flat = false;
         var byRule = false;
+        var allRules = false;
         for (var i = 1; i < args.Count; i++)
         {
             var option = args[i];
             if (option == "--init-rules") { init = true; continue; }
+            if (option == "--all-rules") { allRules = true; continue; }
             // Flat (per finding) is the default shape; --by-rule groups the findings by rule. --flat is accepted and changes nothing.
             if (option == "--by-rule") { byRule = true; continue; }
             if (option == "--flat") { flat = true; continue; }
             if (!option.StartsWith("--") && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json" or "--fail-on" or "--team-label")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
-                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, or --init-rules [--out <oml-rules.json>].");
+                throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, --all-rules, or --init-rules [--out <oml-rules.json>].");
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);
@@ -278,7 +296,7 @@ static class CheckInput
         string? Full(string key) => singles.TryGetValue(key, out var v) ? Path.GetFullPath(v) : null;
         if (init)
         {
-            if (flat || byRule || sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
+            if (flat || byRule || allRules || sources.Count > 0 || apps.Count > 0 || singles.Keys.Any(k => k != "--out")) throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
             var target = Full("--out") ?? Path.GetFullPath("oml-rules.json");
             NewOutput(target);
             return new(sources, apps, null, null, null, null, null, null, null, target, ReadSettings(null), null);
@@ -294,7 +312,7 @@ static class CheckInput
         if (layers is not null && !File.Exists(layers)) throw new CheckInputError($"Layers file not found: {layers}");
         var rules = Full("--rules");
         var baseline = Full("--baseline");
-        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules), ReadBaseline(baseline), Flat: flat || !byRule);
+        return new(sources, apps, singles.GetValueOrDefault("--team-label"), layers, html, json, rules, baseline, failOn, null, ReadSettings(rules, allRules), ReadBaseline(baseline), Flat: flat || !byRule);
     }
 
     // Outputs are new files in an existing folder; both are checked before anything is read or written.
@@ -306,9 +324,10 @@ static class CheckInput
     }
 
     // The team rules file: every rule is optional, so a file from an older oml still works; anything unknown is an error.
-    internal static Settings ReadSettings(string? path)
+    // allRules: --all-rules, or "allRules": true in the file, turns on every rule that is on in the catalog (the rules added after 2.2.2 included).
+    internal static Settings ReadSettings(string? path, bool allRules = false)
     {
-        var rules = CheckCatalog.All.ToDictionary(x => x.Id, x => new RuleSetting(x.Enabled, x.Severity, new Dictionary<string, int>(x.Options ?? new())));
+        var rules = CheckCatalog.All.ToDictionary(x => x.Id, x => new RuleSetting(allRules ? x.Enabled : x.Default, x.Severity, new Dictionary<string, int>(x.Options ?? new())));
         var ignores = new List<Ignore>();
         if (path is null) return new(rules, ignores);
         CheckInputError Bad(string message) => new($"Rules file {path}: {message}");
@@ -320,7 +339,13 @@ static class CheckInput
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw Bad("expected a JSON object with \"rules\" and \"ignore\".");
             foreach (var p in root.EnumerateObject())
-                if (p.Name is not ("schema" or "rules" or "ignore")) throw Bad($"unknown key \"{p.Name}\"; use schema, rules and ignore.");
+                if (p.Name is not ("schema" or "allRules" or "rules" or "ignore")) throw Bad($"unknown key \"{p.Name}\"; use schema, allRules, rules and ignore.");
+            if (root.TryGetProperty("allRules", out var all))
+            {
+                if (all.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Bad("allRules must be true or false.");
+                if (all.GetBoolean() && !allRules)
+                    foreach (var x in CheckCatalog.All) rules[x.Id] = rules[x.Id] with { Enabled = x.Enabled };
+            }
             if (root.TryGetProperty("schema", out var schema) && !(schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var version) && version == 1))
                 throw Bad("schema must be 1.");
             var seen = new HashSet<string>();

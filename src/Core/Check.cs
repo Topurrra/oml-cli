@@ -137,8 +137,10 @@ static class Check
         var files = new List<string>();
         string? rulesFile = null;
         var flat = true;
+        var allRules = false;
         for (var i = 1; i < args.Count; i++)
             if (args[i] is "--diff" or "--flat") continue;
+            else if (args[i] == "--all-rules") allRules = true;
             else if (args[i] == "--by-rule") flat = false;
             else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count && !args[i + 1].StartsWith("--")) rulesFile = Path.GetFullPath(args[++i]);
             else if (!args[i].StartsWith("--")) files.Add(args[i]);
@@ -150,7 +152,7 @@ static class Check
             if (!File.Exists(f)) throw new CliError($"File not found: {Path.GetFullPath(f)}", 2);
         }
         CheckInput.Settings settings;
-        try { settings = CheckInput.ReadSettings(rulesFile); }
+        try { settings = CheckInput.ReadSettings(rulesFile, allRules); }
         catch (CheckInputError e) { throw new CliError(e.Message, 2); }
         Scanned Read(string file) => Scan(new([Path.GetFullPath(file)], [], null, null, null, null, rulesFile, null, null, null, settings, null), watch);
         var (before, after) = (Read(files[0]), Read(files[1]));
@@ -234,10 +236,11 @@ static class Check
     {
         var rules = CheckCatalog.All.Select(x => new JsonObject {
             ["id"] = x.Id, ["title"] = x.Title, ["category"] = x.Category, ["aiMentorName"] = x.AiMentorName,
-            ["enabled"] = x.Enabled, ["severity"] = x.Severity,
+            ["enabled"] = x.Default, ["severity"] = x.Severity,
             ["options"] = new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
         });
-        var document = new JsonObject { ["schema"] = 1, ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()), ["ignore"] = new JsonArray() };
+        // "allRules": true turns on every rule that is on in the catalog (the ones added after 2.2.2); a rule's own "enabled" still wins.
+        var document = new JsonObject { ["schema"] = 1, ["allRules"] = false, ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()), ["ignore"] = new JsonArray() };
         try { Write(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true })); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError(e.Message, 2); }
         return Cli.Emit(new { written = path, rules = CheckCatalog.All.Length });

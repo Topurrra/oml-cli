@@ -155,7 +155,10 @@ Assert ($r.findings.Count -eq 0) "False positives on check-clean.json: $(($r.fin
 # suite can build (measured: the id is in oml's catalog, but no module made them fire): they run on both fixtures and find nothing, and are not asserted positive.
 $studioBad = New-Fixture 'CheckStudioBad' 'CrossDevice' 'check-studio-bad.json'
 $studioClean = New-Fixture 'CheckStudioClean' 'CrossDevice' 'check-studio-clean.json'
+# Every rule added after 2.2.2 is off by default: the fixtures of those rules turn them on with --all-rules (or "allRules" in a rules file).
 $r = Invoke-Oml @('check', $studioBad)
+Assert (@($r.findings | Where-Object { $_.rule -in 'entity-action-in-loop', 'js-node-too-large', 'empty-exception-handler', 'deprecated-feature', 'lifecycle-screen-data', 'unused-variable', 'unused-parameter', 'unused-structure', 'unused-resource' }).Count -eq 0) 'a rule added after 2.2.2 fired with default settings'
+$r = Invoke-Oml @('check', $studioBad, '--all-rules')
 $studioWhere = [ordered]@{ 'entity-action-in-loop'='LoopWrite/Mk'; 'js-node-too-large'='BigJs/Script'; 'empty-exception-handler'='Swallow/OnAny'; 'deprecated-feature'=''
     'lifecycle-screen-data'='MainFlow/Home/OnInitialize[0]'; 'unused-variable'='LoopWrite/Spare'; 'unused-parameter'='Helper/Spare2'; 'unused-structure'='Lonely'; 'unused-resource'='Payload' }
 foreach ($rule in $studioWhere.Keys) {
@@ -165,7 +168,7 @@ foreach ($rule in $studioWhere.Keys) {
 Assert ($r.findings.Count -eq $studioWhere.Count) "Unexpected findings on check-studio-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
 Assert (($r.findings | Where-Object rule -eq 'entity-action-in-loop').detail -like 'CreateCustomer runs inside the loop Each.*' -and ($r.findings | Where-Object rule -eq 'entity-action-in-loop').severity -eq 'low') 'entity-action-in-loop detail and severity'
 Assert (($r.findings | Where-Object rule -eq 'deprecated-feature').module -eq 'CheckStudioBad') 'deprecated-feature is reported on the module'
-$r = Invoke-Oml @('check', $studioClean)
+$r = Invoke-Oml @('check', $studioClean, '--all-rules')
 Assert ($r.findings.Count -eq 0) "False positives on check-studio-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 # Public parameters and structures may be used by other modules: the public structure of the clean fixture is never reported.
 Assert (-not ($r.findings | Where-Object rule -eq 'unused-structure')) 'a public unused structure is reported'
@@ -179,11 +182,13 @@ $qClean = New-Fixture 'CheckQualityClean' 'CrossDevice' 'check-quality-clean.jso
 $qWebBad = New-Fixture 'CheckQualityWebBad' 'WebResponsive' 'check-quality-web-bad.json'
 $qWebClean = New-Fixture 'CheckQualityWebClean' 'WebResponsive' 'check-quality-web-clean.json'
 $qOn = Join-Path $dir 'quality-on.json'
-Set-Content $qOn -Encoding utf8 '{ "schema": 1, "rules": [ { "id": "anonymous-screen", "enabled": true }, { "id": "visible-disabled-button", "enabled": true }, { "id": "too-much-disabled-code", "options": { "maxDisabled": 1 } }, { "id": "large-image", "options": { "maxPixels": 1 } }, { "id": "large-resource", "options": { "maxKbWeb": 1 } } ] }'
+Set-Content $qOn -Encoding utf8 '{ "schema": 1, "allRules": true, "rules": [ { "id": "anonymous-screen", "enabled": true }, { "id": "visible-disabled-button", "enabled": true }, { "id": "too-much-disabled-code", "options": { "maxDisabled": 1 } }, { "id": "large-image", "options": { "maxPixels": 1 } }, { "id": "large-resource", "options": { "maxKbWeb": 1 } } ] }'
 $qWhere = [ordered]@{ 'anonymous-screen-system-entity'='MainFlow/AnonUsers'; 'registered-screen-system-entity'='MainFlow/RegUsers'; 'reminder-comment'='MainFlow/Comment[0]'
     'constant-condition'='Constant/Always'; 'public-action-transaction'='Commit'; 'count-empty-test'='MainFlow/Home/Box/content/Empty'; 'sql-count'='CountRows/Count'
     'server-timeout-long'=''; 'chained-aggregates'='Chain/GetSecond'; 'inline-css'='MainFlow/Home/Box'; 'screen-css'='MainFlow/Home' }
 $r = Invoke-Oml @('check', $qBad)
+Assert (@($r.findings | Where-Object { $_.rule -in $qWhere.Keys }).Count -eq 0 -and $r.findings.Count -eq 1) "Default settings on check-quality-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
+$r = Invoke-Oml @('check', $qBad, '--all-rules')
 foreach ($rule in $qWhere.Keys) {
     Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-quality-bad.json, expected 1"
     Assert (($r.findings | Where-Object rule -eq $rule).element -eq $qWhere[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($qWhere[$rule])'"
@@ -201,17 +206,17 @@ Assert ($r.findings.Count -eq $qWhere.Count + $qOnWhere.Count + 1) "Unexpected f
 Assert (($r.findings | Where-Object rule -eq 'public-action-transaction').severity -eq 'low' -and ($r.findings | Where-Object rule -eq 'constant-condition').aiMentorName -eq 'Unreachable logic' -and ($r.findings | Where-Object rule -eq 'sql-count').aiMentorName -eq 'Inefficient query count') 'Code Quality rule severity and name'
 Assert (($r.findings | Where-Object rule -eq 'server-timeout-long').module -eq 'CheckQualityBad' -and ($r.findings | Where-Object rule -eq 'too-much-disabled-code').detail -like '2 elements are disabled (limit 1).*') 'module-level Code Quality findings'
 $qSwitchOn = Join-Path $dir 'quality-clean-on.json'
-Set-Content $qSwitchOn -Encoding utf8 '{ "schema": 1, "rules": [ { "id": "visible-disabled-button", "enabled": true } ] }'
+Set-Content $qSwitchOn -Encoding utf8 '{ "schema": 1, "allRules": true, "rules": [ { "id": "visible-disabled-button", "enabled": true } ] }'
 $r = Invoke-Oml @('check', $qClean, '--rules', $qSwitchOn)
 Assert ($r.findings.Count -eq 0) "False positives on check-quality-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
-$r = Invoke-Oml @('check', $qWebBad)
+$r = Invoke-Oml @('check', $qWebBad, '--all-rules')
 $qWeb = [ordered]@{ 'viewstate-query-data'='MainFlow/Orders/Pick'; 'viewstate-large-input'='MainFlow/Orders/Pick'; 'inline-javascript'='MainFlow/Orders/RawScript' }
 foreach ($rule in $qWeb.Keys) {
     Assert ((Count $r $rule) -eq 1) "Rule $rule fired $(Count $r $rule) times on check-quality-web-bad.json, expected 1"
     Assert (($r.findings | Where-Object rule -eq $rule).element -eq $qWeb[$rule]) "Element of $rule is '$(($r.findings | Where-Object rule -eq $rule).element)', expected '$($qWeb[$rule])'"
 }
 Assert ($r.findings.Count -eq $qWeb.Count) "Unexpected findings on check-quality-web-bad.json: $(($r.findings | ForEach-Object rule) -join ', ')"
-$r = Invoke-Oml @('check', $qWebClean)
+$r = Invoke-Oml @('check', $qWebClean, '--all-rules')
 Assert ($r.findings.Count -eq 0) "False positives on check-quality-web-clean.json: $(($r.findings | ForEach-Object { $_.rule + ' ' + $_.element }) -join '; ')"
 # The Mobile rules and the Traditional Web rules stay quiet where their module kind is not the one.
 $r = Invoke-Oml @('check', $qBad, '--rules', $qOn)
@@ -222,7 +227,7 @@ $initOut = Join-Path $dir 'quality-init.json'
 Invoke-Oml @('check', '--init-rules', '--out', $initOut) | Out-Null
 $init = Get-Content $initOut -Raw | ConvertFrom-Json
 foreach ($rule in 'anonymous-screen', 'visible-disabled-button', 'reminder-comment', 'sql-count', 'large-image', 'complex-splash-screen') { Assert (@($init.rules | Where-Object id -eq $rule).Count -eq 1) "--init-rules does not list $rule" }
-Assert ((@($init.rules | Where-Object id -eq 'anonymous-screen')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'visible-disabled-button')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'too-much-disabled-code')[0]).enabled -eq $true) '--init-rules: anonymous-screen and visible-disabled-button are off, the rest of the Code Quality rules on'
+Assert ((@($init.rules | Where-Object id -eq 'anonymous-screen')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'visible-disabled-button')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'too-much-disabled-code')[0]).enabled -eq $false -and (@($init.rules | Where-Object id -eq 'long-flow')[0]).enabled -eq $true -and $init.allRules -eq $false) '--init-rules: the rules added after 2.2.2 are off, the 36 of 2.2.2 on (but registered-screen and rest-no-auth), allRules false'
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
 # an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
 $r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')
@@ -363,7 +368,7 @@ Assert ($r.findings.Count -eq 0) "Opt-in rules on check-clean.json: $(($r.findin
 $invalid = [ordered]@{
     'unknown rule' = '{"rules":[{"id":"no-such-rule"}]}'; 'severity' = '{"rules":[{"id":"long-flow","severity":"critical"}]}'
     'option name' = '{"rules":[{"id":"long-flow","options":{"maxLines":3}}]}'; 'option value' = '{"rules":[{"id":"long-flow","options":{"maxNodes":0}}]}'
-    'enabled' = '{"rules":[{"id":"long-flow","enabled":"yes"}]}'; 'duplicate' = '{"rules":[{"id":"long-flow"},{"id":"long-flow"}]}'
+    'enabled' = '{"rules":[{"id":"long-flow","enabled":"yes"}]}'; 'allRules' = '{"allRules":"yes"}'; 'duplicate' = '{"rules":[{"id":"long-flow"},{"id":"long-flow"}]}'
     'ignore reason' = '{"ignore":[{"rule":"long-flow","element":"X"}]}'; 'ignore rule' = '{"ignore":[{"rule":"nope","element":"X","reason":"r"}]}'
     'top key' = '{"rule":[]}'; 'json' = '{ not json'; 'array root' = '[]'; 'rules object' = '{"rules":{}}'
     'whole number' = '{"rules":[{"id":"long-flow","options":{"maxNodes":2.5}}]}'; 'null enabled' = '{"rules":[{"id":"long-flow","enabled":null}]}'
