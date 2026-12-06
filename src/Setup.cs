@@ -393,8 +393,9 @@ static class Setup
             else if (kind == "dashboard")
             {
                 // The dashboard needs its own window (closing it stops the dashboard); start it minimized.
-                using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"dashboard --module \"{path}\"")
-                    { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized });
+                var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized };
+                foreach (var arg in new[] { "dashboard", "--module", path }) start.ArgumentList.Add(arg); // each one quoted by .NET
+                using var p = Process.Start(start);
                 if (p is not null && p.WaitForExit(5000) && p.ExitCode != 0)
                     return $"oml dashboard stopped at once (exit code {p.ExitCode}). Run 'oml dashboard' in a terminal to see why.";
             }

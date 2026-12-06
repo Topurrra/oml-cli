@@ -128,13 +128,19 @@ internal static class Paths
                 return;
             }
 
-            var start = new System.Diagnostics.ProcessStartInfo("icacls", $"\"{path}\" /inheritance:r /grant:r \"*{user}:F\"")
+            // System32's icacls by full path (no PATH lookup), each argument passed on its own.
+            var start = new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "icacls.exe"))
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            foreach (var arg in new[] { path, "/inheritance:r", "/grant:r", $"*{user}:F" })
+            {
+                start.ArgumentList.Add(arg);
+            }
+
             using var process = System.Diagnostics.Process.Start(start);
             if (process == null)
             {

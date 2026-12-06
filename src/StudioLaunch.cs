@@ -471,6 +471,8 @@ static partial class StudioLaunch
             LogPermitLaunch("open " + path, pid);
             return;
         }
+        // Only a .oml file is ever shell-opened here (the callers check it already; this keeps any other file type from running).
+        if (!IsOmlFile(path)) throw new InvalidOperationException($"Only a .oml file opens in Service Studio, not {path}.");
         // "start" is cmd's ShellExecute: the same association the shell open used, with no parsing of the association's command.
         // cmd itself starts detached, so what it starts is not in the caller's job either. A path cmd would read as more than a
         // name (% ! ") is shell-opened as before.
