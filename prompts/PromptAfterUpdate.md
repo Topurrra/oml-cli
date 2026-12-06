@@ -1,7 +1,7 @@
 # PromptAfterUpdate
 
 After you update oml, run `oml skill refresh` in each project first: the project's `skill/` and `AGENTS.md` become this
-oml's (an edit you made to them is replaced; files only the project has stay). From 2.2.2 to 2.4.0, also run
+oml's (an edit you made to them is replaced; files only the project has stay). From 2.2.2 to 2.4.0 or later, also run
 `oml map build <project>` once where `oml doctor` names an older map. Then give your agent the prompt below
 once. It learns what is new and saves it, so later sessions use it without reading the whole command reference. Each
 version has its own section, newest first; the agent reads only the sections newer than the version it used before.
@@ -21,6 +21,25 @@ oml was updated. Do not change any module in this session.
      for each note, where `<note>` is the text after "Note: " (it starts with `oml <version>:`);
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
+
+## 2.5.0
+
+- Note: oml 2.5.0: browser script targets can be locators: `role:button[name="Save"]`, `label:`, `placeholder:`,
+  `testid:`, `shown:`, `xpath:`, `frame:#f >> ...`, `has:(..)`, `or:(..)`, nth; strict. Iframes of any origin work.
+- Note: oml 2.5.0: browser steps `check`, `uncheck`, `upload`, `drag`; expect `not`, `soft`, `enabled`, `checked`,
+  `attribute`, `screenshot`; `--retries`, `--trace`, `--junit`, `--update-snapshots`; `$unique:name`.
+- Note: oml 2.5.0: an `{"act": "..."}` step stops `oml browser run` with exit 3: do it with `oml browser do <action>
+  <target>` (or in your own browser with `oml browser recorder` + `oml browser cache save`), then run again: it replays
+  with no agent. `--strict-cache` exits 5 on a miss.
+- Note: oml 2.5.0: `inspect` no longer prints a script's JavaScript or a theme's style sheet over 8,192 characters: it
+  gives size, SHA-256 and the command; `oml describe <module> <Name> --js` (or `--css`) returns the body byte for byte.
+- Note: oml 2.5.0: `describe` and `find --text` answer from a read store when the module is unchanged (same output,
+  much faster). `OML_STORE=live` reads live.
+- Note: oml 2.5.0: in `oml batch`, a chained apply output that only the next apply reads is not written (only the last
+  file of the chain is). `OML_NO_CHAIN=1` writes every file. A failed chain reports saved false for unwritten outputs.
+- Note: oml 2.5.0: `oml check` default is 2.2.2's 36 rules; `--all-rules` adds the newer Code Quality-like rules.
+- Note: oml 2.5.0: `oml context <Module> [--task "<words>"]` gives the module's facts and memory within a budget, with a
+  LEFT OUT line. Ask for it before changing a module you do not know yet.
 
 ## 2.4.0
 

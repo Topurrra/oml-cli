@@ -2,6 +2,60 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.5.0
+
+oml tests the running app like a tester and reads faster. `oml browser` now carries the e2e test runner's locators,
+checks and evidence, iframes of any origin included, and an agent step is done once in the agent's own browser and then
+replays with no model. Reads come from a per-module store when the module has not changed: `describe` 639 to 63 ms,
+`find --text --in` over 18 modules 6.1 to 1.3 s, 20 describes in a code-mode program 1,598 to 52 ms, byte for byte the
+live answer. Memory recall on a large usage log 891 to 174 ms, chained applies in `oml batch` 40 to 62% faster, and a
+module with library scripts no longer fills an agent's context (`inspect --own` of a 5.5 MB module 6.6 MB to 131 KB).
+`oml check` keeps 2.2.2's 36 rules on by default and gains CHECKRULES more Code Quality-like rules you turn on with
+`--all-rules`. SECURITY.md says what leaves your PC, command by command.
+
+### Added
+
+- **Browser tests like a tester (`oml browser run`).** Locators `role:button[name="Save"]`, `label:`, `placeholder:`,
+  `testid:`, `shown:`, `xpath:`, `css:`, has-text, visible, nth/first/last, `frame:#f >> ...`, `has:(..)`, `or:(..)`,
+  strict by default, read with e2e's own in-page reader. Before each action oml waits for the element, re-reads it and
+  checks that nothing covers it. New steps `check`, `uncheck`, `upload` (input or file chooser, no dialog), `drag`;
+  `expect` gains `not`, `soft`, `enabled`, `checked`, `attribute` and `screenshot` (baselines next to the script,
+  `--update-snapshots`, pixel compare ported from pixelmatch, ISC). `--retries N` marks flaky steps, `--trace` writes
+  `trace.md` (kept on failure by default), `--junit` writes JUnit XML. `$unique:name` is new on every run.
+- **Agent steps that replay with no model.** `{"act": "<instruction>"}` stops the run (exit 3) for the agent, who does
+  it with `oml browser do <action> <target>` or in its own harness browser with the `oml browser recorder` snippet and
+  `oml browser cache save`. oml records how it found the target and replays it next time (testid, role and name,
+  label, placeholder; end anchors checked). `--strict-cache` fails on a miss (exit 5). Secrets are stored as `$env:`
+  references. `oml browser cache list|show|clear`.
+- **Iframes of any origin.** Locators, every step and check, agent steps, `oml browser page` (a `frames` list) and
+  `oml browser record` reach iframes of another origin and of another site (out of process), nested included.
+  `look` and `try` refuse an element of another origin with the reason.
+- **A read store.** `describe` and `find --text` answer from a per-module store when the module file is unchanged
+  (size, time and SHA-256 checked first), else read live and refresh it. At most 512 files and 256 MB, oldest out first;
+  nothing runs while idle. `OML_STORE=live` turns it off.
+- **`oml context <Module> [--task] [--budget]`:** the module's computed facts and memory records within a token budget,
+  with a LEFT OUT line naming what did not fit. Automatic injection (`context.session`, `context.firstTouch`,
+  `context.onError`) is built and OFF by default.
+- **`oml check --all-rules`** (or `"allRules": true` in the rules file) turns on CHECKRULES newer rules: Service Studio
+  warnings oml reads offline (entity action in a loop, empty exception handler, JavaScript and LDAP injection, unused
+  variables, parameters, structures and resources, ...), Code Quality patterns (system entities on anonymous or
+  registered screens, constant conditions, .Count as an empty test or on SQL, long server timeouts, chained aggregates,
+  inline and screen CSS, large images, ViewState, Mobile sync and splash screen, ...) and oml's own best practices.
+  `--init-rules` lists every rule with its default.
+- **`describe --js`** returns a script's JavaScript byte for byte; `oml --version` and `-v`; SECURITY.md.
+
+### Changed
+
+- **`inspect` leaves a script's JavaScript or a theme's style sheet over 8,192 characters to `describe`:** it keeps the
+  size, SHA-256 and the exact command (`describe <module> <Name> --js` or `--css`). Nothing is cut; it moved.
+- **`oml batch` holds a chained output in memory** when only the next apply reads it: only the last file of the chain
+  is written. A chain that fails says which outputs were not written (saved false, exit 1). `OML_NO_CHAIN=1` writes
+  every file as before.
+- **Memory ranking counts per project:** a recall in one project no longer raises a record in another (older log lines
+  still count everywhere). Recall and list read a small cache next to the usage log (`<log>.memuse`).
+- AI Mentor is called Code Quality in the docs. The commands reference no longer lists "missing index on a foreign key"
+  as a pattern, and JavaScript or HTML injection is covered by `escape-content-off`.
+
 ## 2.4.0
 
 oml reads more and finds more. Its parser, search, memory and code-mode engines are now the owner's own libraries,
