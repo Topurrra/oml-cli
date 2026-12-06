@@ -145,12 +145,21 @@ public static partial class Cli
             var project = ProjectModules();
             (from, modules, folders) = (project.from, project.files, true);
         }
+        // The read store: a module with a fresh store gives its stored documents and paths; one read live gets its store
+        // written while it is open (ReadStore). --timings reads live.
+        var useStore = !Timings.Enabled && !ReadStore.Live;
+        ReadStore.FindData? Stored(string f) => useStore ? ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart)?.Find() : null;
         if (modules.Count == 1 && !folders)
         {
+            if (Stored(modules[0]) is { } data)
+                return Emit(ModuleSearchRank.One(data.Documents(""), d => data.PathOf(d.Id), query.Trim(), top, System.Diagnostics.Stopwatch.StartNew()));
             using var open = Open(modules[0]);
-            return Emit(Timings.Measure("search", () => ModuleSearch.Find(open.Module, query.Trim(), top)));
+            var code = Emit(Timings.Measure("search", () => ModuleSearch.Find(open.Module, query.Trim(), top)));
+            if (useStore) ReadStoreBuild.RefreshFind(open.Module, modules[0]);
+            return code;
         }
-        var found = Timings.Measure("search", () => ModuleSearch.FindMany(modules, f => { var o = Open(f); return (o.Module, o); }, query.Trim(), top));
+        var found = Timings.Measure("search", () => ModuleSearch.FindMany(modules, f => { var o = Open(f); return (o.Module, o); }, query.Trim(), top,
+            stored: Stored, loaded: useStore ? (f, m) => ReadStoreBuild.RefreshFind(m, f) : null));
         if (from is null) return Emit(found);
         var shown = System.Text.Json.JsonSerializer.SerializeToNode(found)!.AsObject();
         shown["searched"] = new System.Text.Json.Nodes.JsonObject
@@ -289,6 +298,10 @@ public static partial class Cli
             return DescribeSql(sqlOpen.Module, names, outFile);
         }
         if (css && (depthGiven || searchIn.Count > 0 || history)) throw new CliError("describe --css prints only style sheets: it takes no --depth, --in or --history.", 2);
+        // The plain form (depth 1, nothing else) is what the read store holds: served from it when it is fresh, and the
+        // store written after a live read when it is not (ReadStore).
+        var storable = !js && !css && !history && searchIn.Count == 0 && depth == 1 && outFile is null && !Timings.Enabled && !ReadStore.Live;
+        if (storable && ReadStore.DescribeAnswer(args.ToArray(), Model.ServiceStudioDir) is { } stored) return Emit(stored);
         using var open = Open(args[1]); var module = open.Module;
         if (js)
         {
@@ -313,9 +326,16 @@ public static partial class Cli
             return Emit(sheets.Count == 1 ? sheets[0] : sheets);
         }
         // One name keeps the single-object shape and fails as before; several give an array, a bad name an error entry.
-        if (names.Count == 1) return Emit(Timings.Measure("describe", () => Describe.Run(module, names[0], depth, searchIn, history: history)));
+        if (names.Count == 1)
+        {
+            var answer = Timings.Measure("describe", () => Describe.Run(module, names[0], depth, searchIn, history: history));
+            var code = Emit(answer);
+            if (storable) ReadStoreBuild.Learn(module, args[1], names, [answer]);
+            return code;
+        }
         var results = Timings.Measure("describe", () => Describe.Many(module, names, depth, searchIn, collectErrors: true, history: history));
         Emit(results);
+        if (storable) ReadStoreBuild.Learn(module, args[1], names, results);
         return results.Any(r => r is Describe.DescribeError) ? 1 : 0;
     }
 

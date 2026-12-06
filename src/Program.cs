@@ -123,6 +123,8 @@ public static class Program
             filtered = adjusted;
         }
         // A model command goes to a warm worker when one is free (WarmPool); null: it runs here.
+        // describe and find --text from a fresh read store (ReadStore): the same answer with no worker and no model.
+        if (ReadStore.Serve(filtered, Locations.ServiceStudio) is { } stored) return stored;
         if (WarmPool.Run(args, filtered) is { } warm) return warm;
         return RunTail(args, filtered);
     }

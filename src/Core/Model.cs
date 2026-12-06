@@ -114,6 +114,9 @@ static class Model
     // The file each module was loaded from, for a message that names the next call (oml find --in <its folder>).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IESpace, string> loadedFrom = new();
     internal static string? FileOf(IESpace module) => loadedFrom.TryGetValue(module, out var file) ? file : null;
+    // The SHA-256 (hex) of the bytes each module was loaded from: the read store is written for those bytes only (ReadStoreBuild.Refresh).
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IESpace, string> loadedSha = new();
+    internal static string? ShaOf(IESpace module) => loadedSha.TryGetValue(module, out var sha) ? sha : null;
 
     public static IESpace Load(byte[] bytes, string phase = "load", string? path = null)
     {
@@ -122,6 +125,7 @@ static class Model
             RefuseForTest(path);
             var module = Timings.Measure(phase, () => Services().LoadESpace(bytes, null, null, null));
             if (path is not null) loadedFrom.AddOrUpdate(module, Path.GetFullPath(path));
+            loadedSha.AddOrUpdate(module, Sha256(bytes));
             return module;
         }
         // A module OutSystems protects (OutSystems Sample Data and other modules of its own): Service Studio's model refuses

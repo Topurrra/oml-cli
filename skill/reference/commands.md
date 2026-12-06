@@ -1524,6 +1524,7 @@ The output has `ready`: one row per step with `status` (`done`, `skipped`, `fail
 `oml map` is an application map of a whole project (for example the 24 applications of one domain), for agents that need to know what is where and what depends on what without loading modules.
 
 - `oml map build <project> --in <folder|file.oap|file.oml>... [--app <Name>]...` reads every module once (the same inputs as `oml architecture`).  Project names are lower-case letters, digits and hyphens, such as `falcon`. The map lives in `%LOCALAPPDATA%\oml-cli\maps\<project>` (`OML_MAPS` overrides it) and is shared by every folder that works on the project. A later `oml map build <project>` reuses the inputs and reads only the files whose bytes changed. A file no module could be read from stays out of the map (`failed`); when no file can be read, the exit code is 1.
+- Read store: `describe` (plain form) and `find --text` answers are kept per module file in `maps\_store` and served, byte for byte, while the file is unchanged; at most 512 files and 256 MB, oldest removed first; `OML_STORE=live` reads live.
 - The current folder remembers its project in `.oml/map.json`, so the queries there need no `--project`. Elsewhere, add `--project <name>`. `oml map list` lists the maps.
 - Every answer says when an input file changed or is gone since the build (`stale`).
 

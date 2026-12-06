@@ -10,90 +10,46 @@ namespace OmlCli;
 // weakest). Each hit has the path that describe, tree and edits accept, and says which fields matched.
 static class ModuleSearch
 {
-    // Always the words only (no Embedder): the semantic model made find --text about 70% slower on 15 modules (12,097 elements: the
-    // model embeds every element), over the 20% allowed, so search.semantic does not reach it.
-    // Code bodies can be long (JavaScript, SQL): a strong length normalization keeps them from outranking a matching name.
-    internal static readonly SearchOptions Options = new() { TitleWeight = 4, KeysWeight = 2, BodyWeight = 0.5, BodyB = 0.9, DomainPack = OmlCli.OmlDomainPack.Instance, ParseOperators = false };
-    static readonly string[] FieldNames = ["name", "description or kind", "text"];
-
-    // The top hits of one index, each with why it matched (the fields and a snippet).
-    static List<(SearchHit hit, string why)> Rank(List<SearchDocument> docs, string query, int top)
-    {
-        using var index = SegmentSearchIndex.Build(docs, Options);
-        var terms = index.AnalyzeQuery(query).WeightedTerms.Keys.ToHashSet(StringComparer.Ordinal);
-        return index.Ask(query, top).Hits.Select(h => (h, string.Join("; ", h.MatchedFields.Select(f => f == 0 ? FieldNames[f]
-            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Document.Keys : h.Document.Body, terms, true)}")))).ToList();
-    }
+    // The ranking and the answer are ModuleSearchRank's (no model types), shared with the read store (ReadStore).
+    internal static SearchOptions Options => ModuleSearchRank.Options;
 
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and
     // closed before the next (`open` gives it and its owner to dispose); a module that cannot be read is an error entry.
     // Only the hits get a path, from their module opened again: a path for every element of every module (2.2.2) grew
     // much faster than the module (a 5.5 MB module ran for minutes), and the hits are at most --top. `located` in the
     // output counts the paths worked out, so tests/search-check.ps1 holds it to --top.
-    public static object FindMany(List<string> files, Func<string, (IESpace module, IDisposable owner)> open, string query, int top)
+    // stored: a module's fresh read store with find (ReadStore), whose documents and paths are the ones Read and PathTo give;
+    // null reads the module. loaded: called with each module read live, while it is open (Cli refreshes its store there).
+    public static object FindMany(List<string> files, Func<string, (IESpace module, IDisposable owner)> open, string query, int top,
+        Func<string, ReadStore.FindData?>? stored = null, Action<string, IESpace>? loaded = null)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var unreadable = new Unreadable();
-        var docs = new List<SearchDocument>();
-        var where = new Dictionary<string, (string module, int file, string key)>(StringComparer.Ordinal);
-        var errors = new List<object>();
-        for (var i = 0; i < files.Count; i++)
+        var fromStore = new Dictionary<int, ReadStore.FindData?>();
+        ReadStore.FindData? Stored(int i) => fromStore.TryGetValue(i, out var s) ? s : fromStore[i] = stored?.Invoke(files[i]);
+        var result = ModuleSearchRank.Many(files, (i, prefix) =>
         {
-            try
+            if (Stored(i) is { } s) return new ModuleSearchRank.Source(s.Module, s.Documents(prefix));
+            var (m, owner) = open(files[i]);
+            using (owner)
             {
-                var (m, owner) = open(files[i]);
-                using (owner)
-                {
-                    foreach (var doc in Read(m, i + ":").docs)
-                    {
-                        where[doc.Id] = (m.Name, i, doc.Id[(i.ToString().Length + 1)..]);
-                        docs.Add(doc);
-                    }
-                }
+                var source = new ModuleSearchRank.Source(m.Name, Read(m, prefix).docs);
+                loaded?.Invoke(files[i], m);
+                return source;
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { errors.Add(new { file = files[i], error = e.Message }); }
-        }
-        var unread = errors.Count;
-        var ranked = Rank(docs, query, top);
-        var paths = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var located = 0;
-        foreach (var group in ranked.GroupBy(r => where[r.hit.Document.Id].file))
+        }, (i, hits) =>
         {
-            try
+            if (Stored(i) is { } s) return s.Paths(hits);
+            var (m, owner) = open(files[i]);
+            using (owner)
             {
-                var (m, owner) = open(files[group.Key]);
-                using (owner)
-                {
-                    var found = Locate(m, group.Select(r => where[r.hit.Document.Id].key).ToHashSet(StringComparer.Ordinal));
-                    foreach (var (hit, _) in group)
-                        paths[hit.Document.Id] = found.TryGetValue(where[hit.Document.Id].key, out var element)
-                            ? Unreadable.Try(() => "path of " + hit.Document.Title, () => { located++; return ElementPaths.PathTo(m, element); }, null) : null;
-                }
+                var found = Locate(m, hits.Select(h => h.key).ToHashSet(StringComparer.Ordinal));
+                var paths = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (var (key, title) in hits)
+                    if (found.TryGetValue(key, out var element)) paths[key] = Unreadable.Try(() => "path of " + title, () => ElementPaths.PathTo(m, element), null);
+                return paths;
             }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            { errors.Add(new { file = files[group.Key], error = "Read, but not again for the paths of its hits (they have none): " + e.Message }); }
-        }
-        var hits = ranked.Select(r => new
-        {
-            module = where[r.hit.Document.Id].module,
-            kind = r.hit.Document.Kind,
-            name = r.hit.Document.Title.Length > 0 ? r.hit.Document.Title : null,
-            path = paths.GetValueOrDefault(r.hit.Document.Id),
-            file = files[where[r.hit.Document.Id].file],
-            r.why,
-            score = r.hit.Score,
-        }).ToList();
-        var result = System.Text.Json.JsonSerializer.SerializeToNode(new
-        {
-            query,
-            hits,
-            modules = files.Count - unread,
-            searched = docs.Count,
-            located,
-            ms = watch.ElapsedMilliseconds,
-            errors = errors.Count > 0 ? errors : null,
-            hint = hits.Count == 0 ? "No element matches. Try other words, or 'oml inspect --in <folder> --own' for the overview." : null,
-        })!.AsObject();
+        }, query, top, watch);
         if (unreadable.Items() is { } items) result["unreadable"] = System.Text.Json.JsonSerializer.SerializeToNode(items);
         return result;
     }
@@ -120,22 +76,7 @@ static class ModuleSearch
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var unreadable = new Unreadable();
         var (docs, elements) = Read(m);
-        var hits = Rank(docs, query, top).Select(r => new
-        {
-            kind = r.hit.Document.Kind,
-            name = r.hit.Document.Title.Length > 0 ? r.hit.Document.Title : null,
-            path = Unreadable.Try(() => "path of " + r.hit.Document.Title, () => ElementPaths.PathTo(m, elements[r.hit.Document.Id]), null),
-            r.why,
-            score = r.hit.Score,
-        }).ToList();
-        var result = System.Text.Json.JsonSerializer.SerializeToNode(new
-        {
-            query,
-            hits,
-            searched = docs.Count,
-            ms = watch.ElapsedMilliseconds,
-            hint = hits.Count == 0 ? "No element matches. Try other words, or 'oml inspect <module.oml> --own' for the overview." : null,
-        })!.AsObject();
+        var result = ModuleSearchRank.One(docs, d => Unreadable.Try(() => "path of " + d.Title, () => ElementPaths.PathTo(m, elements[d.Id]), null), query, top, watch);
         if (unreadable.Items() is { } items) result["unreadable"] = System.Text.Json.JsonSerializer.SerializeToNode(items);
         return result;
     }

@@ -55,6 +55,9 @@
     <!-- No model types: oml studio check prints Service Studio's TrueChange messages as oml apply - -studio does. -->
     <Compile Include="Core\StudioAddin.cs" Link="StudioAddin.cs" />
     <Compile Include="Core\TrueChange.cs" Link="TrueChange.cs" />
+    <!-- No model types: the read store, served here before any warm worker or model (describe, find - -text). -->
+    <Compile Include="Core\ReadStore.cs" Link="ReadStore.cs" />
+    <Compile Include="Core\ModuleSearchRank.cs" Link="ModuleSearchRank.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- `oml browser`'s new locators: e2e's in-page reader (generated JavaScript, see Qa\E2e\VENDORED.md) and oml's resolver;

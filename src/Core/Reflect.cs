@@ -312,6 +312,18 @@ static class Refs
     // Every element a spec can point at, with the module that owns it.
     public static IEnumerable<(string owner, object element)> All(IESpace m)
     {
+        // Inside ElementPaths.Remember (a read store build): the list is read once for the module.
+        if (ElementPaths.Remembered.Refs is { } memo)
+        {
+            if (memo.TryGetValue(m, out var known)) return known;
+            try { return memo[m] = AllNow(m).ToList(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { return AllNow(m); }
+        }
+        return AllNow(m);
+    }
+
+    static IEnumerable<(string owner, object element)> AllNow(IESpace m)
+    {
         var own = ((OutSystems.Model.Applications.IModule)m).Name;
         foreach (var o in Owned(m)) yield return (own, o);
         foreach (var r in m.References)

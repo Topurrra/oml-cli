@@ -260,6 +260,8 @@ internal static class McpServer
     {
         var filtered = Filter(args);
         if (filtered.Contains("--timings") || Abandoned() is not null) return false;
+        // A read the read store holds runs here (InProcess serves it in a few milliseconds), not in a worker.
+        if (ReadStore.Holds(filtered)) return false;
         if (WarmPool.Prepare(args, filtered, args.Contains("--pretty")) is not { } call) return false;
         lock (Gate) reading++;
         try
@@ -406,7 +408,7 @@ internal static class McpServer
             else
             {
                 JsonOutput.Pretty = args.Contains("--pretty");
-                code = WarmPool.Run(args, filtered, fromMcp: true) ?? Program.Dispatch(args, filtered);
+                code = ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true) ?? Program.Dispatch(args, filtered);
             }
         }
         catch (Exception e)

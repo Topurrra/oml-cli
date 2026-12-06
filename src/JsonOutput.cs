@@ -19,6 +19,10 @@ static class JsonOutput
     public static JsonArray Keep(JsonArray array) { Kept.TryAdd(array, array); return array; }
     public static JsonArray Keep(IEnumerable<JsonNode?> items) => Keep(new JsonArray(items.ToArray()));
 
+    // The whole answer as compact JSON before Serialize's pruning and escaping: what the read store keeps (ReadStore), so
+    // Serialize gives the stored answer the same text as the live one, compact or --pretty.
+    public static string Whole(object value) => (value as JsonNode ?? JsonSerializer.SerializeToNode(value, Compact))?.ToJsonString(Compact) ?? "null";
+
     public static string Serialize(object value, bool progress = false)
     {
         var node = value as JsonNode ?? JsonSerializer.SerializeToNode(value, Compact);
