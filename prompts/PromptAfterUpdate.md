@@ -22,6 +22,17 @@ oml was updated. Do not change any module in this session.
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
 
+## 2.6.0
+
+- Note: oml 2.6.0: search indexes are written in format v6; oml 2.5.0 and older rebuild their own copy when they meet
+  one. Upgrade the whole team together so a shared `.oml/memory` is not rebuilt back and forth.
+- Note: oml 2.6.0: `oml doc read` of a PDF gives real tables and drops running page headers and page numbers; office
+  files read as before. Re-read a PDF you summarised with an older oml if its tables mattered.
+- Note: oml 2.6.0: `memory recall` hides an older record only when a newer one really contradicts it; records that used
+  to vanish under `overrides` now show. Treat them as current unless a newer record says otherwise.
+- Note: oml 2.6.0: `oml code` programs work exactly as before (same helpers, answers and exit codes); its host runs on
+  the newer code-mode engine.
+
 ## 2.5.0
 
 - Note: oml 2.5.0: browser script targets can be locators: `role:button[name="Save"]`, `label:`, `placeholder:`,

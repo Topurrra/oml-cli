@@ -2,6 +2,48 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.6.0
+
+oml's four engines are updated: search (OmlSearch 96d0c91), memory (OmlMemory 92945a5), the document parser (OmlDoc
+3.10.0) and code mode (OmlCodeMode 224bd7d). Answers stay the same where nothing should change: doc, spec, module and
+library searches byte-identical on 136 queries, `oml doc read` byte-identical on 197 non-PDF documents. PDFs read
+better, `find --text` over 18 modules is 9% faster (1,846 to 1,680 ms) and `oml doc --search` no longer rebuilds the
+frontend skills index on every call. **Upgrade the team together:** search indexes are now written in format v6, which
+2.5.0 and older cannot open; they rebuild their own copy silently, so a mixed team only pays rebuilds.
+
+### Changed
+
+- **Search engine (OmlSearch 75582ff to 96d0c91).** Faster query cursors, the same results (the engine's golden test:
+  303,462 lines, 0 differences; oml's: 136 of 136 identical). New indexes are format v6 (bitpacked postings and position
+  tables). Every oml file that holds one is a rebuildable cache: the docs index (`%LOCALAPPDATA%\oml-cli`), the library
+  index and a project's `.oml\memory\search`. 2.5.0 meeting a v6 file rebuilds it in its own format (tested on all three).
+- **PDF reading (OmlDoc 3.3.0 to 3.10.0).** Tables found from rules, whitespace and header rows, cleaner grids, running
+  page headers and page numbers dropped. Of 632 sample PDFs, 251 read differently (better tables and headings; charts
+  and figures can still come out as noisy tables). Word, Excel and other office files: output unchanged on 197 of 197
+  documents, larger sheets allowed. `--anydoc-compat` output is unchanged. Cached reads refresh by themselves (the cache
+  key carries the parser version).
+- **Memory (OmlMemory 6af6af4 to 92945a5).** A store whose search index cannot be read is rebuilt from its log by the
+  engine. The contradiction check is stricter: `memory recall` no longer hides unrelated records under a newer one as
+  `overrides` (on copies of six stores, 100 of 154 questions answer exactly as before; the other 54 show records that
+  were folded away by mistake). The engine's learned reranker is **not shipped**: its weights are trained partly on
+  LoCoMo (CC BY-NC 4.0, non-commercial); it would only run on chat-shaped stores, which oml never writes.
+- **Code mode (OmlCodeMode f7eb3bb to 224bd7d).** oml's host takes the engine's newer policy, approval, log and sandbox
+  code; `oml code` programs, answers and exit codes are unchanged (checked on four programs, the approval pause included).
+- **`oml doc --search`** keeps the frontend skills index next to the docs index instead of rebuilding it on every call
+  (137 to 100 ms on the same engine).
+- **Safer process launches:** the dashboard and `icacls` get their arguments one by one, `icacls` by full path, and only a
+  `.oml` file is ever opened in Service Studio by its file association. From a security scan of oml: no finding was
+  exploitable.
+
+### Speed
+
+ReadyToRun builds, interleaved runs on the same PC, medians of 9: before = 2.5.0 plus the two fixes above, after =
+2.6.0. Cold start 97 / 96 ms; `find --text` over 18 modules 1,846 / 1,680 ms; `doc read` of a 200-page docx 158 / 157 ms,
+a 50,000-row xlsx 326 / 316 ms, a 100-page PDF 158 / 169 ms; `oml code run` with 20 calls 278 / 256 ms. One cost: a new
+process that searches (`doc --search`, `spec --search`, `memory recall`) takes 17 to 22 ms longer (102 to 119-124 ms,
+184 to 203 ms), because the larger engines have more code to compile when oml runs on .NET 11; on .NET 10 the difference
+is 4 to 6 ms. Searches inside one process (`oml mcp`, `oml code`) are as fast as before.
+
 ## 2.5.0
 
 oml tests the running app like a tester and reads faster. `oml browser` now carries the e2e test runner's locators,
