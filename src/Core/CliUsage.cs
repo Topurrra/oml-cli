@@ -25,7 +25,7 @@ static class CliUsage
         oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build)
         oml version
         Read a module:
-        oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent] [--history] [--changed-since <yyyy-mm-dd>]
+        oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent,content,images,scripts,resources,themes,locales,translations,folders] [--history] [--changed-since <yyyy-mm-dd>]
         oml inspect --in <folder> [--recursive] [--own] [--only ...]   (every .oml in the folder in one process: {modules:[{file,...}]}, a broken file gives an error entry)
         oml inspect <module.oml> --stats [--own]   (how many of each element kind)
         oml inspect --header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)
