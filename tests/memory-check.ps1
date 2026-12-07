@@ -1033,6 +1033,42 @@ Set-Content (Join-Path $dd 'bad.json') '{ not json'
 $r = Mem 'dream', '--import', (Join-Path $dd 'bad.json'), '--dir', $dd; Require ($r.Exit -eq 2 -and $r.Json.error -match 'not valid JSON') "a bad ops file: $($r.Text)"
 Write-Host 'ok   memory: dream --prepare (new records, missing elements, repeated failures, contradictions; the same packet twice), --import (5 written, 8 rejected with reasons, no secret echoed), --status, endOfDay once a day'
 
+# ---- 13b2. dream and doctor: nested elements and module names are not missing; an old failure a newer oml fixed is not suggested ----
+$dn = Join-Path $work 'dream-nested'; New-Item -ItemType Directory -Force $dn | Out-Null
+$nestBlank = Join-Path $dn 'blank.oml'
+& $Oml new $nestBlank --name NestApp --kind CrossDevice | Out-Null
+$nestSpec = Join-Path $dn 'spec.json'
+Set-Content $nestSpec '{ "blocks": [{ "name": "Benchmark", "flow": "Common", "dataActions": [{ "name": "GetBenchmarkData", "outputs": [{ "name": "Rows", "type": "Text" }], "flow": [{ "kind": "assign", "name": "Fill", "assign": { "Rows": "\"x\"" } }] }] }], "screens": [{ "name": "Home", "flow": "Main", "actions": [{ "name": "OnClickSavePopup", "flow": [] }] }] }'
+$r = & $Oml apply $nestBlank $nestSpec (Join-Path $dn 'NestApp.oml') | ConvertFrom-Json
+Require ($r.saved) "the nested dream module did not save: $($r | ConvertTo-Json -Depth 4 -Compress)"
+Remove-Item $nestBlank
+Set-Content (Join-Path $dn 'Billing.oml') 'placeholder' # a module of the project: a name that is a module is not an element
+$r = Mem 'init', '--dir', $dn; Require ($r.Exit -eq 0) 'init for the nested dream project'
+$null = Add $dn 'The benchmark block loads its rows in a data action', '--module', 'NestApp', '--elements', 'GetBenchmarkData'
+$null = Add $dn 'Saving the popup is a screen action', '--module', 'NestApp', '--elements', 'OnClickSavePopup'
+$null = Add $dn 'Billing is a separate module', '--module', 'NestApp', '--elements', 'Billing'
+$null = Add $dn 'The Ghost entity holds archived orders', '--module', 'NestApp', '--elements', 'Ghost'
+# A usage log for the doctor part: 3 failures of inspect by oml 2.0.0 and by a line with no version (older, in 2 sessions), a pass by
+# oml 99.0.0 after them (fixed), and 3 failures of apply by 2.0.0 that no newer oml passed (still suggested, with their version).
+$nl = Join-Path $dn 'usage.jsonl'
+Set-Content $nl @(
+  '{"ts":"2026-11-20T09:00:00.000Z","cmd":"inspect","exit":1,"ms":5,"bytes":5,"session":"aa01","module":"NestApp.oml","v":"2.0.0","error":"Unknown section themes"}',
+  '{"ts":"2026-11-20T09:05:00.000Z","cmd":"inspect","exit":1,"ms":5,"bytes":5,"session":"aa01","module":"NestApp.oml","error":"Unknown section themes"}',
+  '{"ts":"2026-11-21T09:00:00.000Z","cmd":"inspect","exit":1,"ms":5,"bytes":5,"session":"bb02","module":"NestApp.oml","v":"2.0.0","error":"Unknown section themes"}',
+  '{"ts":"2026-11-22T09:00:00.000Z","cmd":"apply","exit":1,"ms":5,"bytes":5,"session":"aa01","module":"NestApp.oml","v":"2.0.0","error":"Unknown attribute type Money"}',
+  '{"ts":"2026-11-22T09:05:00.000Z","cmd":"apply","exit":1,"ms":5,"bytes":5,"session":"aa01","module":"NestApp.oml","v":"2.0.0","error":"Unknown attribute type Money"}',
+  '{"ts":"2026-11-23T09:00:00.000Z","cmd":"apply","exit":1,"ms":5,"bytes":5,"session":"bb02","module":"NestApp.oml","v":"2.0.0","error":"Unknown attribute type Money"}',
+  '{"ts":"2026-11-30T09:00:00.000Z","cmd":"inspect","exit":0,"ms":5,"bytes":5,"session":"cc03","module":"NestApp.oml","v":"99.0.0","opts":["--only"]}')
+$r = Mem 'dream', '--prepare', '--dir', $dn, '--file', $nl
+Require ($r.Exit -eq 0 -and $r.Json.missingElements -eq 1) "dream --prepare must flag only Ghost (nested elements and the module name Billing are not missing): $($r.Text)"
+$packet = Get-Content -Raw (Join-Path $dn '.oml/dream/packet.md')
+Require ($packet -match 'element `Ghost` is not in NestApp.oml' -and $packet -notmatch 'element `GetBenchmarkData`' -and $packet -notmatch 'element `OnClickSavePopup`' -and $packet -notmatch 'element `Billing`') "packet.md flags the wrong elements: $packet"
+$r = Mem 'doctor', '--module', (Join-Path $dn 'NestApp.oml'), '--dir', $dn, '--file', $nl
+Require ($r.Json.elements.missing.Count -eq 1 -and $r.Json.elements.missing[0].element -eq 'Ghost') "doctor --module must flag only Ghost: $($r.Text)"
+$s = @($r.Json.suggestedTraps)
+Require ($s.Count -eq 1 -and $s[0].command -eq 'oml apply' -and ($s[0].omlVersions -join ',') -eq '2.0.0') "doctor must skip the inspect failures a newer oml passed since, and show the version of the apply failure: $($r.Text)"
+Write-Host 'ok   memory: dream and doctor do not flag nested elements or module names as missing; doctor skips failures of an older oml that a newer one passed, and shows the oml version of the others'
+
 # ---- 13c. the usefulness cache (<log>.memuse) --------------------------------------------------------------------------------------
 # Recall and list rank by what the usage log says, from a cache next to the log instead of the whole log: built from an old log,
 # moved forward by the lines added later, rebuilt when missing, damaged or when the log was replaced, one copy with several

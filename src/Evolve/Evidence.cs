@@ -197,12 +197,21 @@ static class Evidence
 
     // A trap record for each repeated failure that no live trap covers. Never written here: the caller prints the
     // `oml memory add` command. A failure whose message holds a secret is skipped.
-    public static List<TrapSuggestion> TrapSuggestions(List<UsageLog.Row> rows, IEnumerable<MemRecord> liveTraps)
+    // A failure of an older oml (a line with no version counts as older) that a newer oml passed since, for the same command:
+    // the newer oml fixed it. Such rows are left out when ignoreFixed is set (memory doctor).
+    public static List<UsageLog.Row> WithoutFixed(List<UsageLog.Row> rows)
+    {
+        var passes = rows.Where(r => r.Exit == 0 && r.Version is not null).GroupBy(r => r.Cmd).ToDictionary(g => g.Key, g => g.ToList());
+        return rows.Where(r => r.Exit == 0 || !passes.TryGetValue(r.Cmd, out var later)
+            || !later.Any(p => p.Ts > r.Ts && UsageLog.OlderThan(r.Version, p.Version))).ToList();
+    }
+
+    public static List<TrapSuggestion> TrapSuggestions(List<UsageLog.Row> rows, IEnumerable<MemRecord> liveTraps, bool ignoreFixed = false)
     {
         var traps = liveTraps.ToList();
         var retries = Retries(rows);
         var result = new List<TrapSuggestion>();
-        foreach (var f in Repeated(rows))
+        foreach (var f in Repeated(ignoreFixed ? WithoutFixed(rows) : rows))
         {
             if (MemorySecrets.Find(f.Message) is not null || EvolveProposals.LooksLikeInstruction(f.Message)) continue;
             if (MemoryTraps.Find(traps, $"oml {f.Cmd} {f.Message}", null).Count > 0) continue;

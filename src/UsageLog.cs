@@ -104,6 +104,7 @@ static class UsageLog
             {
                 ["ts"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
                 ["cmd"] = CommandName(args), ["exit"] = exitCode, ["ms"] = ms, ["bytes"] = bytes,
+                ["v"] = OmlVersion, // memory doctor ignores a failure of an older oml that a newer one passed since
             };
             if (ModuleName(args) is { } module) line["module"] = module;
             if (exitCode != 0) line["error"] = Clean(Problem(stdout, stderr) ?? "(no message)");
@@ -261,7 +262,16 @@ static class UsageLog
         public string Group { get; set; } = "";
         // The project a memory recall ran in (hashed, see ProjectKey); null on older lines and on other commands.
         public string? Proj { get; init; }
+        // The oml version that wrote the line ("2.6.0"); null on lines written before 2.6.0 added it: those count as older.
+        public string? Version { get; init; }
     }
+
+    // The version a line records: the numbers of the assembly version, the same on every build of one release.
+    internal static string OmlVersion => typeof(UsageLog).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+
+    // True when version a is older than b; a missing or unreadable version is the oldest.
+    internal static bool OlderThan(string? a, string? b) =>
+        (System.Version.TryParse(a, out var x) ? x : new System.Version(0, 0)).CompareTo(System.Version.TryParse(b, out var y) ? y : new System.Version(0, 0)) < 0;
 
     // The lines of a usage log; a damaged line is skipped. Only the last maxBytes of a large file are read.
     internal static List<Row> Read(string file, long maxBytes = long.MaxValue)
@@ -293,7 +303,7 @@ static class UsageLog
             string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
             return new Row(n, ts, cmd, o["exit"]?.GetValue<int>() ?? 0, o["ms"]?.GetValue<long>() ?? 0, S("module"), S("error"), o["run"]?.GetValue<bool>() ?? false,
                 S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() ?? [],
-                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic")) { Proj = S("proj") };
+                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic")) { Proj = S("proj"), Version = S("v") };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; } // a damaged line is skipped
     }
