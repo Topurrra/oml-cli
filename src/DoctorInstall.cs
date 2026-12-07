@@ -234,10 +234,10 @@ static partial class Doctor
             }
             if (hit is null)
                 yield return new(name, "warn", $"{agent}'s MCP config ({string.Join(", ", present)}) has no oml server" + (unreadable is null ? "." : $"; one file could not be read: {unreadable}."), fix, watch.ElapsedMilliseconds);
-            else if (command.Length > 0 && Path.IsPathRooted(command) && !File.Exists(command))
+            else if (command is { Length: > 0 } && Path.IsPathRooted(command) && !File.Exists(command))
                 yield return new(name, "warn", $"{agent}'s oml server in {hit} runs {command}, which does not exist.", $"Change its command to {oml} (edit {hit}, or remove the entry and: {fix})", watch.ElapsedMilliseconds);
             else
-                yield return new(name, "ok", $"{agent} has an oml server in {hit}" + (command.Length > 0 ? $": {command} mcp" : "."), null, watch.ElapsedMilliseconds);
+                yield return new(name, "ok", $"{agent} has an oml server in {hit}" + (command is { Length: > 0 } ? $": {command} mcp" : "."), null, watch.ElapsedMilliseconds);
         }
     }
 
