@@ -33,6 +33,28 @@
     <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\studio\src\Hook\ServiceStudioBridge.Hook.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+  <!-- tools/pack-test.ps1 only (dotnet pack -p:PackTestTool=true): oml as a .NET global tool for a test on another PC. Without that
+       property none of this exists, so the build, the publish and the release are unchanged. A tool installs the publish output
+       under its tools folder; what oml finds next to it or above it (skill, codemode, models, prompts) is packed beside it; the studio add-on and the model
+       file already come with the publish output (PublishStudioAddin, CopyToPublishDirectory). -->
+  <PropertyGroup Condition="'$(PackTestTool)' == 'true'">
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>oml</ToolCommandName>
+    <PackageId>oml</PackageId>
+    <Description>oml: command line for OutSystems 11 modules (test package of a global tool).</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PackTestTool)' == 'true'">
+    <None Include="..\LICENSE" Pack="true" PackagePath="/" />
+    <None Include="..\README.md" Pack="true" PackagePath="/" />
+    <None Include="..\skill\**\*" Pack="true" PackagePath="tools/net10.0/any/skill/" />
+    <None Include="..\codemode\**\*" Exclude="..\codemode\VENDORED.md;..\codemode\**\__pycache__\**;..\codemode\**\tests\**" Pack="true" PackagePath="tools/net10.0/any/codemode/" />
+    <None Include="..\prompts\**\*" Pack="true" PackagePath="tools/net10.0/any/prompts/" />
+    <None Include="..\licenses\**\*" Pack="true" PackagePath="tools/net10.0/any/licenses/" />
+    <None Include="..\models\NOTICE.md" Pack="true" PackagePath="tools/net10.0/any/models/" />
+    <None Include="..\THIRD-PARTY-NOTICES.md;..\LICENSE;..\docs\oml-config.example.jsonc" Pack="true" PackagePath="tools/net10.0/any/" />
+  </ItemGroup>
   <Target Name="StudioAddinFiles">
     <ItemGroup>
       <StudioAddin Include="..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.dll;..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.deps.json;..\studio\src\Hook\bin\$(Configuration)\netstandard2.0\ServiceStudioBridge.Hook.dll" />
