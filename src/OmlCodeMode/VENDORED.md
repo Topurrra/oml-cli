@@ -21,7 +21,10 @@ oml code's host runtime: policy engine, approvals, the hash-chained execution lo
   `codemode.json`, `approval {standing, ttlMs}` -> `ApproveOptions` (MaxStanding, StandingTtl, MaxPausedAge,
   AllowStale), `agent` and `retention`). The engine refuses `approval.requireTerminal: false` and a non-empty
   `sandbox.envPassthrough`: oml keeps both on its own side (CodeHost/Host.cs).
-- Differences from upstream: none (sources only, see below).
+- Differences from upstream: one, in `OmlCodeMode.csproj`: net11.0 is added to the targets only on a .NET 11 SDK (the
+  condition OmlDoc's own project uses). Upstream targets `net10.0;net11.0` always, so a PC with only the .NET 10 SDK
+  failed restore with NETSDK1045 (2026-12-07, a work laptop on SDK 10.0.404). Keep this condition when copying again
+  until upstream has it.
 - Copied: 2026-12-07 (sources and OmlCodeMode.csproj only: no bin, obj, tests, CLI or pocketpy.dll)
 
 ## The engine's Python runner
