@@ -300,6 +300,17 @@ try {
     Require ($LASTEXITCODE -eq 0 -and @($w.applications[0].modules).Count -eq 1 -and -not $w.entryPoints.restExposed -and -not $w.data.'Shop.Order' -and @($w.notice.sameNameInSeveralModules) -contains 'Notify (ServerAction): Shop, Web' -and @($w.next) -contains 'oml check Web.oml') "brief --module: $($w | ConvertTo-Json -Compress -Depth 8)"
     $x = Json map brief --module Nope --project shop
     Require ($LASTEXITCODE -eq 1 -and $x.error -like "No module named 'Nope'*Shop, Web*") "brief unknown module: $($x | ConvertTo-Json -Compress)"
+    # docs.folders: with a notes folder set, brief adds the top 2 notes about the module (or the applications) as notes; not set, no field.
+    Require ($null -eq $b.notes -and $null -eq $w.notes) 'brief has notes without docs.folders'
+    $notesDir = Join-Path $Tmp 'brief-notes'; New-Item -ItemType Directory -Force $notesDir | Out-Null
+    Set-Content (Join-Path $notesDir 'Web notes.md') "# Web module`n`nThe Web module shows the Cart and Basket screens and takes payments.`n"
+    New-Item -ItemType Directory -Force (Join-Path $bw '.oml') | Out-Null
+    (@{ docs = @{ folders = @($notesDir) } } | ConvertTo-Json -Depth 4) | Set-Content (Join-Path $bw '.oml\oml-config.json') -Encoding utf8NoBOM
+    $savedGlobal = $env:OML_GLOBAL_CONFIG; $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'
+    $n = Json map brief --module Web --project shop
+    Require ($LASTEXITCODE -eq 0 -and @($n.notes).Count -ge 1 -and @($n.notes).Count -le 2 -and $n.notes[0].title -eq 'Web module' -and $n.notes[0].source -eq 'brief-notes' -and $n.notes[0].open -like 'oml doc open "*Web notes.md"') "brief notes: $($n | ConvertTo-Json -Compress -Depth 6)"
+    Remove-Item (Join-Path $bw '.oml') -Recurse -Force
+    if ($null -eq $savedGlobal) { Remove-Item env:OML_GLOBAL_CONFIG -ErrorAction SilentlyContinue } else { $env:OML_GLOBAL_CONFIG = $savedGlobal }
     # map impact Web.Refresh (a module client action) follows calls to it only, never the Cart screen's own Refresh;
     # the impact report from a names file too. The screen action by its path, and Load (only a screen action has that
     # name), still find OnReady.

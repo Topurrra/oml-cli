@@ -22,6 +22,8 @@ static class DocNotes
     // beyond reading the config) when docs.folders is not set.
     internal static List<Source> Folders(List<string> warnings, string? start = null)
     {
+        // No setting, no work: the files are only read as text for the word, before any JSON is parsed or any other code loads.
+        if (!Mentioned(start)) return [];
         var values = ProjectConfig.Load(start);
         var configured = values.Paths("docs.folders");
         if (configured.Length == 0) return [];
@@ -41,6 +43,17 @@ static class DocNotes
             found.Add(new Source(System.IO.Path.GetFileName(full.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : full, full));
         }
         return found;
+    }
+
+    // True when the project's or the global config file holds the word "folders" (cheap: one small read of each).
+    static bool Mentioned(string? start)
+    {
+        try
+        {
+            if (ProjectConfig.RootOf(start) is { } root && File.ReadAllText(ProjectConfig.ReadPathIn(root)).Contains("folders", StringComparison.Ordinal)) return true;
+            return ProjectConfig.GlobalExists() && File.ReadAllText(ProjectConfig.GlobalPath()).Contains("folders", StringComparison.Ordinal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; } // unreadable: Load reports it as it always does
     }
 
     // The ranked hits of the folders for a question, best first, and whether the best is weak. Read errors become notes.
@@ -69,6 +82,18 @@ static class DocNotes
 
     // A note's hit opens with `oml doc open`; a document (docx, pdf) already has its own `oml doc read` command.
     static string OpenCommand(string open) => open.StartsWith("oml ", StringComparison.Ordinal) ? open : $"oml doc open \"{open}\"";
+
+    // oml's own hits and the notes' hits as one list of at most `top` by score (each with its source: "oml" or the folder's name),
+    // but the best hit of each source stays in: a question about the notes is not drowned by oml's docs, nor the other way round.
+    internal static JsonArray Merge(List<SearchHit> own, List<Note> notes, int top)
+    {
+        var rows = own.Select(h => new Note("oml", h.Document.Kind, h.Document.Title, h.Document.Open, h.Snippet, h.Score)).ToList();
+        if (notes.Count == 0) return new JsonArray(rows.Select(r => (JsonNode)NodeOf(r)).ToArray());
+        var all = rows.Concat(notes).OrderByDescending(r => r.Score).Take(top).ToList();
+        if (top >= 2 && rows.Count > 0 && !all.Any(r => r.Source == "oml")) all[^1] = rows[0];
+        if (top >= 2 && !all.Any(r => r.Source != "oml")) all[^1] = notes[0];
+        return new JsonArray(all.OrderByDescending(r => r.Score).Select(r => (JsonNode)NodeOf(r)).ToArray());
+    }
 
     internal static JsonObject NodeOf(Note n) => new() { ["source"] = n.Source, ["kind"] = n.Kind, ["title"] = n.Title, ["open"] = n.Open, ["snippet"] = n.Snippet, ["score"] = n.Score };
 
