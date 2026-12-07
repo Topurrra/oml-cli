@@ -1465,7 +1465,6 @@ def _main():
         # folder, so this is how it names a file of the project.
         "project_root": str(job.get("project_root") or ""),
         "helpers": _Helpers(job.get("helpers") or {}),
-        "json": json,  # agents expect it in the globals, like helpers (the same in oml's engine guest)
         "ToolError": ToolError,
     }
     sys.modules["helpers"] = namespace["helpers"]  # so that "from helpers import name" works

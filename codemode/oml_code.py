@@ -423,9 +423,12 @@ def _patch_never_cut():
 
     # The sandbox is a separate Python process that gets the runner's source from the host: the error traceback keeps
     # its header and every frame, and a result's repr is not cut. A name that moved is an error here, not a silent miss.
+    # Also `json` in the program's globals without an import, as oml's engine guest (engine/oml_guest.py) has it.
     from codemode_runtime import executor as _executor
     source = Path(_executor.__file__).with_name("sandbox_runner.py").read_text(encoding="utf-8")
-    for old, new in (('"".join(lines)[-6000:]', '"".join(lines)'), ("_REPR_CAP = 1000000" + chr(10), "_REPR_CAP = 1 << 62" + chr(10))):
+    helpers_line = '"helpers": _Helpers(job.get("helpers") or {}),'
+    for old, new in (('"".join(lines)[-6000:]', '"".join(lines)'), ("_REPR_CAP = 1000000" + chr(10), "_REPR_CAP = 1 << 62" + chr(10)),
+                     (helpers_line, helpers_line + ' "json": json,')):
         if old not in source:
             raise RuntimeError("oml_code.py: the sandbox runner no longer has %r; update _patch_never_cut" % old)
         source = source.replace(old, new)
