@@ -23,8 +23,12 @@ namespace OmlCli.CodeHost;
 // does differently and what oml's records depend on: how a program runs (top-level return anywhere, the value of a
 // trailing if/with/try, SystemExit as an outcome, no special `result` variable), state across programs, steps, search,
 // describe, catalog, run(snippet), tools.ns.tool, the helpers object, and the outcome with oml's hints, so programs,
-// records, JSON fields and hints are as before. A record says which sandbox ran it (start.sandbox); a paused execution
-// of the older sandbox is not approved or rejected here (run it again), while show and verify still read it.
+// records, JSON fields and hints are as before. The guest process is what the 0.5.0 runner's was on main: a plain child
+// process (no job isolation: it may write files and start processes), `python -I`, an empty scratch folder as its
+// working folder, and a clean environment: the engine's cleanEnv list, which has COMSPEC, HOME and USERPROFILE (and
+// PYTHON* variables that -I ignores) where main's had only PATH, SYSTEMROOT, SYSTEMDRIVE, WINDIR, TEMP, TMP, TMPDIR,
+// LANG and LC_ALL. A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not
+// approved or rejected here (run it again), while show and verify still read it.
 //
 // Not taken from the engine (it does it differently, or refuses it):
 //   - The engine's step/state ($step.get/$step.put, a per-run dict) and session: oml's state is the session dict under
@@ -583,9 +587,11 @@ internal sealed partial class Host : IDisposable
 
     // The engine's executor, its runner and oml's helpers, ready before the first pass (and the Python started early, so
     // its start-up and the helpers' preload overlap reading the program and starting the oml server). One warm process
-    // (WarmSandboxPool) that serves this one command and is not replaced (replenish off), job isolation: a clean
-    // environment, a fresh scratch folder as the working folder, a low-integrity token, no child processes. No memory
-    // cap, as before. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
+    // (WarmSandboxPool) that serves this one command and is not replaced (replenish off). The guest gets what the 0.5.0
+    // runner's process got on main: a plain child process (isolation off: it may write files and start processes, as
+    // before), `python -I`, a clean environment (the engine's cleanEnv list; main's list was shorter, see the header)
+    // and an empty scratch folder of its own as its working folder, deleted afterwards. No memory cap, as before. The
+    // engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
     {
         if (_executor is not null) return _executor;
@@ -600,14 +606,18 @@ internal sealed partial class Host : IDisposable
         catch (HostError) { return new JsonObject(); } // the run reports it
     }
 
+    string? _scratch;
+
     ISandboxExecutor NewExecutor(string python, bool warm, IReadOnlyList<GuestHelper>? preload = null)
     {
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
-        var isolation = new GuestIsolationOptions(Mode: GuestIsolationLevel.Job, MemoryLimitMb: 0);
+        var isolation = new GuestIsolationOptions(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
+        _scratch ??= Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        string[] arguments = ["-I", runner];
         return warm
-            ? new WarmSandboxPool(python, [runner], null, 1, timeout, isolation, replenish: false, preloadHelpers: preload)
-            : new SubprocessSandboxExecutor(python, [runner], null, timeout, isolation);
+            ? new WarmSandboxPool(python, arguments, _scratch, 1, timeout, isolation, cleanEnv: true, replenish: false, preloadHelpers: preload)
+            : new SubprocessSandboxExecutor(python, arguments, _scratch, timeout, isolation, cleanEnv: true);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.
@@ -1246,5 +1256,12 @@ internal sealed partial class Host : IDisposable
     {
         (_executor as IDisposable)?.Dispose();
         foreach (var c in Connectors.Values) c.Dispose();
+        // The guest was its working folder: a killed guest may hold it for a moment.
+        for (var i = 0; _scratch is not null && i < 10; i++)
+        {
+            try { Directory.Delete(_scratch, recursive: true); break; }
+            catch (DirectoryNotFoundException) { break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(20); }
+        }
     }
 }
