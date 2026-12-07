@@ -249,7 +249,7 @@ internal sealed partial class Host
         try
         {
             var probe = new DoctorProbeGateway(OmlGuest());
-            var executor = NewExecutor(python, warm: false);
+            var executor = NewExecutor(python);
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(0.1, Limit("startup_timeout_s"))));
             executor.ExecuteAsync("helpers._oml.main()", probe, limit.Token).GetAwaiter().GetResult();
             return probe.Ok;

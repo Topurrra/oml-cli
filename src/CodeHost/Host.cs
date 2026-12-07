@@ -15,11 +15,11 @@ namespace OmlCli.CodeHost;
 // and `verify` run on OmlCodeMode (the user's C# runtime: approvals, the hash-chained execution log, the parallel batch
 // with one outcome per call, the execution id) with the same arguments, JSON fields, exit codes, records and hints as
 // the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
-// (WarmSandboxPool: one warm process per command, preloaded with oml's helpers, not replaced after the run) and its
+// (WarmSandboxPool: one process per command, started before the host is built, not replaced after the run) and its
 // runner (codemode/engine/sandbox_runner.py and sandbox_runner_lib.py, NDJSON v1, as vendored), on the engine's guest
 // API: tool calls (call_batch), repeat/grep/head/tail, summarize/shape/pick/table/diff, typed --arg text and its notes
-// (args + the run context), helper modules and their preload. oml's guest helper (codemode/engine/oml_guest.py, about a
-// third of the 0.5.0 library's size; the library itself no longer goes into the guest) keeps what the engine's guest
+// (args + the run context), helper modules. oml's guest helper (codemode/engine/oml_guest.py, about half the 0.5.0
+// library's size; the library itself no longer goes into the guest) keeps what the engine's guest
 // does differently and what oml's records depend on: how a program runs (top-level return anywhere, the value of a
 // trailing if/with/try, SystemExit as an outcome, no special `result` variable), state across programs, steps, search,
 // describe, catalog, run(snippet), tools.ns.tool, the helpers object, and the outcome with oml's hints, so programs,
@@ -36,7 +36,8 @@ namespace OmlCli.CodeHost;
 //     record replays and verifies on either host. The engine's result repr, notes and failed-program variables need a
 //     run context (a compile of the engine's report code on every run, 0.76 ms measured) and differ in detail (the
 //     engine computes every result's repr, adds reprs of variables, and its trailing-block rules are its own); oml's
-//     helper does those as the 0.5.0 runner did, at no cost per run. The engine's search/describe/describe_many/
+//     helper does those as the 0.5.0 runner did. The engine's preload of helper modules (sandbox.preloadHelpers) is not
+//     used: it measured slower for a one-shot command (Executor). The engine's search/describe/describe_many/
 //     catalog/snippet/skills read its own catalog and write no record; oml's are requests to oml's catalog.
 //   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
 //   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
@@ -270,9 +271,15 @@ internal sealed partial class Host : IDisposable
         var exe = o.Command is "run" or "approve" or "verify" ? python() : ""; // only a pass starts a sandbox
         if (exe is null) return null; // no Python: the Python host's path says so (PythonNotFound)
         Host host;
+        // A pass starts its sandbox first, while the host is built: the guest's start-up is most of a short run.
+        var sandbox = exe.Length > 0 ? Sandbox.Start(exe, codemode, config) : null;
         try { host = new Host(home, codemode, exe, config); }
-        catch (UnsupportedConfig) { return null; }
-        catch (HostError) { return null; } // a policy the Python host refuses: it says why
+        catch (Exception e) when (e is UnsupportedConfig or HostError) // the Python host runs it (a policy it refuses: it says why)
+        {
+            if (sandbox is not null) Stop(sandbox);
+            return null;
+        }
+        host._sandbox = sandbox;
         using (host)
         {
             host.Agent = o.Agent ?? Environment.GetEnvironmentVariable("CODEMODE_AGENT") ?? host.Agent;
@@ -560,11 +567,10 @@ internal sealed partial class Host : IDisposable
     public const string EngineSandbox = "OmlCodeMode NDJSON v1";
 
     // oml's guest helper (codemode/engine/oml_guest.py): runs the program in the engine's guest the way oml programs run.
-    internal GuestHelper OmlGuest() => _guest ??= new GuestHelper("_oml", ReadShipped("oml_guest.py"));
+    internal GuestHelper OmlGuest() => _guest ??= new GuestHelper("_oml", ReadShipped(Codemode, "oml_guest.py"));
 
     // The guest's helper modules for a pass: oml's own first, then the project's (helpers.<name>) as the execution
-    // started with them. The same list, from the helpers on disk now, is preloaded into the warm guest; a helper whose
-    // source changed since is loaded from the run frame instead (the engine compares name and hash).
+    // started with them (the record keeps their sources, so a resumed pass loads the same ones).
     internal IReadOnlyList<GuestHelper> GuestHelpers(JsonObject start) => HelperList(HelpersOf(start));
 
     List<GuestHelper> HelperList(JsonObject sources)
@@ -575,49 +581,79 @@ internal sealed partial class Host : IDisposable
         return list;
     }
 
-    string ReadShipped(string name)
+    static string ReadShipped(string codemode, string name)
     {
-        var path = Path.Combine(Codemode, "engine", name);
+        var path = Path.Combine(codemode, "engine", name);
         try { return File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new HostError("ConfigError", $"oml's sandbox file {path.Replace('\\', '/')} cannot be read: {e.Message}", "Reinstall oml: codemode/engine/ ships with it. Meanwhile OML_CODE_HOST=python runs programs on the Python host.", 2);
+            throw ShippedMissing(path, e.Message);
         }
     }
 
-    // The engine's executor, its runner and oml's helpers, ready before the first pass (and the Python started early, so
-    // its start-up and the helpers' preload overlap reading the program and starting the oml server). One warm process
-    // (WarmSandboxPool) that serves this one command and is not replaced (replenish off). The guest gets what the 0.5.0
-    // runner's process got on main: a plain child process (isolation off: it may write files and start processes, as
-    // before), `python -I`, a clean environment (the engine's cleanEnv list; main's list was shorter, see the header)
+    static HostError ShippedMissing(string path, string why) =>
+        new("ConfigError", $"oml's sandbox file {path.Replace('\\', '/')} cannot be read: {why}", "Reinstall oml: codemode/engine/ ships with it. Meanwhile OML_CODE_HOST=python runs programs on the Python host.", 2);
+
+    // The engine's executor and its runner. A pass command starts it before anything else (Sandbox.Start in TryRun, on
+    // another thread while the host is built), so the guest's start-up overlaps building the host, reading the program
+    // and starting the oml server. One warm process (WarmSandboxPool) that serves this one command and is not replaced
+    // (replenish off; with a replacement process 1 + 1 took 159.7 ms instead of 153.5, medians of 15). The helpers are
+    // not preloaded: the run frame reaches the
+    // guest before its Python has started, so a preload only adds the engine lib's compile to the start (interleaved
+    // medians of 15: 1 + 1 159.7 ms preloaded, 156.0 without; one oml call 215.6 and 211.7). The guest gets what the
+    // 0.5.0 runner's process got on main: a plain child process (isolation off: it may write files and start processes,
+    // as before), `python -I`, a clean environment (the engine's cleanEnv list; main's list was shorter, see the header)
     // and an empty scratch folder of its own as its working folder, deleted afterwards. No memory cap, as before. The
     // engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
     {
         if (_executor is not null) return _executor;
-        ReadShipped("sandbox_runner.py");
-        var preload = HelperList(CurrentHelpersOrEmpty());
-        return _executor = NewExecutor(_python, warm: true, preload);
+        _sandbox ??= Sandbox.Start(_python, Codemode, Config);
+        var started = _sandbox.GetAwaiter().GetResult();
+        _scratch = started.Scratch;
+        _guest ??= started.Guest;
+        if (started.Error is not null) throw started.Error;
+        return _executor = started.Pool!;
     }
 
-    JsonObject CurrentHelpersOrEmpty()
-    {
-        try { return CurrentHelpers(); }
-        catch (HostError) { return new JsonObject(); } // the run reports it
-    }
-
+    Task<Sandbox>? _sandbox;
     string? _scratch;
 
-    ISandboxExecutor NewExecutor(string python, bool warm, IReadOnlyList<GuestHelper>? preload = null)
+    sealed record Sandbox(ISandboxExecutor? Pool, string? Scratch, GuestHelper? Guest, HostError? Error)
+    {
+        // Everything the guest needs that does not wait on the host: the runner on disk, the config's time limit, oml's helper.
+        public static Task<Sandbox> Start(string python, string codemode, JsonObject config) => Task.Run(() =>
+        {
+            try
+            {
+                var runner = Path.Combine(codemode, "engine", "sandbox_runner.py");
+                if (!File.Exists(runner)) throw ShippedMissing(runner, "it does not exist");
+                var guest = new GuestHelper("_oml", ReadShipped(codemode, "oml_guest.py"));
+                var timeoutS = Number(config["limits"]?["timeout_s"]) ?? Number(DefaultLimits["timeout_s"]) ?? 60;
+                var timeout = (int)Math.Clamp(timeoutS * 1000 + 60_000, 200, int.MaxValue);
+                var scratch = NewScratch();
+                var pool = new WarmSandboxPool(python, ["-I", runner], scratch, 1, timeout, Isolation, cleanEnv: true, replenish: false);
+                return new Sandbox(pool, scratch, guest, null);
+            }
+            catch (HostError e) { return new Sandbox(null, null, null, e); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return new Sandbox(null, null, null, new HostError("ExecutorStartFailed", "could not make the sandbox's scratch folder: " + e.Message, "Check that the temp folder (TEMP) exists and can be written.", 1));
+            }
+        });
+    }
+
+    static readonly GuestIsolationOptions Isolation = new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
+
+    static string NewScratch() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+
+    // One process per check, for the doctor.
+    ISandboxExecutor NewExecutor(string python)
     {
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
-        var isolation = new GuestIsolationOptions(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
-        _scratch ??= Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
-        string[] arguments = ["-I", runner];
-        return warm
-            ? new WarmSandboxPool(python, arguments, _scratch, 1, timeout, isolation, cleanEnv: true, replenish: false, preloadHelpers: preload)
-            : new SubprocessSandboxExecutor(python, arguments, _scratch, timeout, isolation, cleanEnv: true);
+        _scratch ??= NewScratch();
+        return new SubprocessSandboxExecutor(python, ["-I", runner], _scratch, timeout, Isolation, cleanEnv: true);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.
@@ -1254,14 +1290,27 @@ internal sealed partial class Host : IDisposable
 
     public void Dispose()
     {
-        (_executor as IDisposable)?.Dispose();
+        if (_executor is null && _sandbox is not null) Stop(_sandbox); // started for a pass that never ran
+        else (_executor as IDisposable)?.Dispose();
         foreach (var c in Connectors.Values) c.Dispose();
-        // The guest was its working folder: a killed guest may hold it for a moment.
-        for (var i = 0; _scratch is not null && i < 10; i++)
+        DeleteScratch(_scratch);
+    }
+
+    static void Stop(Task<Sandbox> sandbox)
+    {
+        var started = sandbox.GetAwaiter().GetResult();
+        (started.Pool as IDisposable)?.Dispose();
+        DeleteScratch(started.Scratch);
+    }
+
+    // The guest had the folder as its working folder: a guest that is still exiting may hold it for a moment.
+    static void DeleteScratch(string? scratch)
+    {
+        for (var i = 0; scratch is not null && i < 40; i++)
         {
-            try { Directory.Delete(_scratch, recursive: true); break; }
-            catch (DirectoryNotFoundException) { break; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(20); }
+            try { Directory.Delete(scratch, recursive: true); return; }
+            catch (DirectoryNotFoundException) { return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(5); }
         }
     }
 }

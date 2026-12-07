@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 """oml's program surface on the OmlCodeMode engine's guest (codemode/engine/sandbox_runner.py, NDJSON v1).
 
-oml's host (src/CodeHost/Gateway.cs) hands this module to the engine as the guest helper "_oml"; a warm guest compiles
-it before the run (the engine's preload), so a run pays nothing for it. The engine's runner then runs one line,
-helpers._oml.main(), and main() runs the real program in the namespace oml programs have always had.
+oml's host (src/CodeHost/Gateway.cs) hands this module to the engine as the guest helper "_oml". The engine's runner
+loads it, then runs one line, helpers._oml.main(), and main() runs the real program in the namespace oml programs have
+always had.
 
 From the engine (its guest API, unchanged): the transport of every tool call (call_batch, so a batch is one host round
 trip with one outcome per call), repeat, grep, head, tail, summarize, shape, pick, table, diff, the program's args
 (numbers given with --arg remember their text: the engine's ArgInt/ArgFloat and their notes), ToolError, and oml's
-helper modules (helpers.oml), which the engine loads and preloads like this one.
+helper modules (helpers.oml), which the engine loads like this one.
 
 Kept here, because the engine's own guest does it differently and oml's records, replay and answers depend on it:
   - How a program runs: a top-level return anywhere, the value of a trailing if/with/try, the note for a value lost at
@@ -771,5 +771,10 @@ def main():
             frame["vars"], frame["vars_omitted"] = _snapshot(namespace, initial, int(job.get("vars_budget") or 0))
         except Exception:
             pass  # the snapshot is a courtesy; the error is the outcome
+    try:  # printed output reaches the host before the outcome, which the host may answer at once
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
     _E["call"]("$oml.out", frame)
     return None

@@ -12,7 +12,7 @@ namespace OmlCli.CodeHost;
 // One pass of one execution, between the Python sandbox and OmlCodeMode's runtime: the ISandboxExecutor the runtime
 // runs a program with. The sandbox is the engine's own: its executor (Host.Executor: WarmSandboxPool) starts
 // codemode/engine/sandbox_runner.py and speaks NDJSON v1 with it, and the program runs on the engine's guest API. oml's
-// guest helper (codemode/engine/oml_guest.py, preloaded into the warm guest like oml's helper modules) runs it the way
+// guest helper (codemode/engine/oml_guest.py, loaded by the engine like oml's helper modules) runs it the way
 // oml programs run (see the helper's header), so programs and records stay as they were. Bridge answers the guest:
 // tool calls arrive as the engine's call_batch (one outcome per call), the program's typed args and their text as the
 // engine's args and run context, and oml's own requests as reserved calls: $oml.job (the program, state, project root),
@@ -101,11 +101,18 @@ internal sealed class Gateway : ISandboxExecutor
         try
         {
             var bridge = new Bridge(this, gateway, Job(code), start);
-            var run = await _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
+            var running = _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
+            SandboxRunResult? run = null;
+            // The outcome is complete when the guest has handed it over ($oml.out; printed output was flushed before
+            // it). What the executor does after that (the guest's own exit, its process-tree kill: about 8 ms) does not
+            // hold up the answer; only a run whose report is wanted (typed --arg notes) waits for the guest's done frame.
+            if (bridge.RunContextJson is null && await Task.WhenAny(running, _outcome.Task) != running)
+                _ = running.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            else run = await running;
             if (bridge.Failure is { } failure) throw failure;
             limit.Token.ThrowIfCancellationRequested();
-            if (DoneFrame is null) throw Lost(run);
-            MergeReport(run.ReportJson);
+            if (DoneFrame is null) throw Lost(run!);
+            MergeReport(run?.ReportJson);
         }
         catch (AbortPass abort) { Abort = abort.Error(); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -208,7 +215,10 @@ internal sealed class Gateway : ISandboxExecutor
         var recorded = Record!.Calls.Count == 0 ? 0 : Record.Calls.Keys.Max();
         if (Verify && frame["ok"] is JsonValue okFrame && okFrame.TryGetValue<bool>(out var completed) && completed && _seq != recorded)
             throw new AbortPass("VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
+        _outcome.TrySetResult();
     }
+
+    readonly TaskCompletionSource _outcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // What the engine's executor sees as the host. Tool calls come as the engine's call_batch (oml's call and parallel
     // are built on it) and get one outcome per call; oml's own requests come as reserved calls. The engine runner's own
@@ -281,8 +291,7 @@ internal sealed class Gateway : ISandboxExecutor
 
         public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
         public ToolDescriptor? DescribeTool(string target) => null;
-        public void Log(string message) => owner._logs.Append(message);
-    }
+        public void Log(string message) => owner._logs.Append(message);    }
 
     void Finish()
     {
