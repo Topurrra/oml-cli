@@ -737,6 +737,7 @@ def main():
         "args": given,
         "project_root": str(job.get("project_root") or ""),
         "helpers": _Helpers(modules),
+        "json": json,  # agents expect it in the globals, like helpers
     }
     for name in _FROM_ENGINE:
         namespace[name] = env[name]

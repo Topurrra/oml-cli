@@ -285,6 +285,12 @@ before
   # oml never cuts what reaches the agent: a result and printed output far over the old 24,000 characters come back whole.
   $r = Invoke-Code @('run', '--json', '-') 'print("p" * 40000); return "x" * 60000'
   Assert ($r.Exit -eq 0 -and -not $r.Json.resultTruncated -and $r.Json.result.Length -eq 60000 -and ($r.Json.logs -replace '\s', '').Length -ge 40000) "a 60,000-character result and 40,000 printed characters, whole: resultTruncated=$($r.Json.resultTruncated) result=$($r.Json.result.Length) logs=$("$($r.Json.logs)".Length)"
+  # json is in the program's globals without an import, on the engine host and on the Python host.
+  $r = Invoke-Code @('run', '--json', '-') 'print(json.dumps({"a":1}))'
+  Assert ($r.Exit -eq 0 -and "$($r.Json.logs)".Contains('{"a": 1}')) "json without import (engine host): exit=$($r.Exit) $($r.Out)"
+  $env:OML_CODE_HOST = 'python'
+  try { $r = Invoke-Code @('run', '--json', '-') 'print(json.dumps({"a":1}))' } finally { Remove-Item Env:OML_CODE_HOST }
+  Assert ($r.Exit -eq 0 -and "$($r.Json.logs)".Contains('{"a": 1}')) "json without import (python host): exit=$($r.Exit) $($r.Out)"
   # The three keys a person sets in .oml/codemode.json win over oml's: a result over max_result_chars is cut, with the
   # command that reads the rest.
   $saved = Get-Content -Raw $own
