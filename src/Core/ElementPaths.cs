@@ -252,6 +252,19 @@ static class ElementPaths
         return null;
     }
 
+    // The whole path of an element from the top of the module (Common/Benchmark/GetBenchmarkData), through every
+    // ancestor that lists it; null when an ancestor has no path. Resolves like any other path.
+    public static string? FullPath(IObjectSignature root, IObjectSignature o)
+    {
+        for (var parent = o.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (!Children(parent).Contains(o)) continue;
+            if (ReferenceEquals(parent, root)) return Segment(o, parent);
+            return FullPath(root, parent) is { } above ? above + "/" + Segment(o, parent) : null;
+        }
+        return null;
+    }
+
     // `path` when it means this element alone under the write rules, else the shortest path that does, else `path`.
     // For messages: the path they print must work in describe, tree and edits.
     public static string Best(IObjectSignature root, IObjectSignature o, string path) =>

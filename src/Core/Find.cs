@@ -41,10 +41,14 @@ static class Finder
             seen.Add(path);
             using var borrowed = Model.Borrow(path); var m = borrowed.Module;
             var own = ((OutSystems.Model.Applications.IModule)m).Name;
-            foreach (var (owner, element) in Unreadable.Try("elements of " + own, () => Refs.All(m).ToArray(), []))
+            var all = Unreadable.Try("elements of " + own, () => Refs.All(m).ToArray(), []);
+            foreach (var (owner, element) in all)
                 if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
                     Add(() => Row(m, owner, element, owner == own ? "this module" : "referenced", path), owner, element, owner == own ? "this module" : "referenced");
                 else if (Model.NameOf(element) is { } other) Near(owner, element, other);
+            if (exact)
+                foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Where(c => c.owner == own).Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
+                    Add(() => Row(m, own, element, "this module", path, nested: true), own, element, "this module");
         }
 
         foreach (var file in searchIn.SelectMany(Files))
@@ -54,10 +58,14 @@ static class Finder
             {
                 using var m = Model.Load(file); // a folder scan: do not keep every file open
                 var own = ((OutSystems.Model.Applications.IModule)m).Name;
-                foreach (var (owner, element) in Unreadable.Try("elements of " + own, () => Refs.All(m).Where(c => c.owner == own).ToArray(), []))
+                var all = Unreadable.Try("elements of " + own, () => Refs.All(m).Where(c => c.owner == own).ToArray(), []);
+                foreach (var (owner, element) in all)
                     if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
                         Add(() => Row(m, owner, element, "producer file", file), owner, element, "producer file");
                     else if (Model.NameOf(element) is { } other) Near(owner, element, other);
+                if (exact)
+                    foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
+                        Add(() => Row(m, own, element, "producer file", file, nested: true), own, element, "producer file");
             }
             catch (Exception e) when (e is CliError or ModelError or InvalidOperationException or IOException or NotSupportedException)
             {
@@ -92,6 +100,27 @@ static class Finder
         })!.AsObject();
         if (unreadable.Items() is { } items) result["unreadable"] = System.Text.Json.JsonSerializer.SerializeToNode(items); // absent, not null, also with --pretty
         return result;
+    }
+
+    // The named elements of a module at any depth below its top level (a block's data action, a screen's client action,
+    // an aggregate, a local, a flow node), the way find --text walks it: widgets, expressions, references and generated
+    // elements left out. Elements the top-level list (Refs.All) already holds are skipped by their GlobalKey.
+    internal static IEnumerable<object> Nested(IESpace m, IEnumerable<object> top)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in top) if (t is IObjectSignature s && s.GlobalKey.ToString() is { } k) known.Add(k);
+        var seen = new HashSet<IObjectSignature>();
+        var pending = new Stack<IObjectSignature>();
+        pending.Push((IObjectSignature)m);
+        while (pending.TryPop(out var o))
+            foreach (var c in Unreadable.Try(() => "children of " + Unreadable.Where(o), () => ElementPaths.Children(o).ToArray(), []))
+            {
+                if (!seen.Add(c) || c is IReference or IExpression) continue;
+                pending.Push(c);
+                if (c is OutSystems.Model.UI.IWidgetSignature || ReviewModel.Generated(c) || Model.NameOf(c) is not { Length: > 0 }) continue;
+                if (c.GlobalKey.ToString() is { } key && known.Contains(key)) continue;
+                yield return c;
+            }
     }
 
     // Who calls an action that was found: the project map answers in one call (oml map uses), never a scan of every flow.
@@ -162,10 +191,17 @@ static class Finder
     // A text field of a row (an anonymous object), "" when it has none.
     static string Field(object row, string name) => row.GetType().GetProperty(name)?.GetValue(row) as string ?? "";
 
-    static object Row(IESpace m, string owner, object element, string source, string file)
+    static object Row(IESpace m, string owner, object element, string source, string file, bool nested = false)
     {
         var kind = Kind(element);
-        object? Params(string property) => Reflect.Get(element, property) is System.Collections.IEnumerable list
+        // A nested element (below the top level) gets its whole path; a body getter that a kind does not implement is no row part.
+        object? Read(string property)
+        {
+            if (!nested) return Reflect.Get(element, property);
+            try { return Reflect.Property(element, property)?.GetValue(element); }
+            catch (System.Reflection.TargetInvocationException e) when (e.InnerException is NotImplementedException or NotSupportedException) { return null; }
+        }
+        object? Params(string property) => Read(property) is System.Collections.IEnumerable list
             ? list.Cast<object>().Select(p => new { name = Model.NameOf(p), type = Model.Describe(m, Reflect.Get(p, "DataType") as OutSystems.Model.Types.ITypeSignature) }).ToArray()
             : null;
         return new
@@ -173,7 +209,7 @@ static class Finder
             module = owner,
             name = Model.NameOf(element),
             qualified = $"{owner}.{Model.NameOf(element)}",
-            path = element is IObjectSignature target ? ElementPaths.PathTo(m, target) : null, // what describe, tree and edits accept
+            path = element is IObjectSignature target ? (nested && ElementPaths.FullPath(m, target) is { } full && ElementPaths.Exact(m, full, target) ? full : ElementPaths.PathTo(m, target)) : null, // what describe, tree and edits accept
             kind,
             isPublic = source == "referenced" ? null : Reflect.Get(element, "Public") as bool?, // a reference proxy is never public itself
             inputs = Params("InputParameters"),

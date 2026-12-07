@@ -203,6 +203,19 @@ $twins = @(($first | ConvertFrom-Json).matches)
 $twinFiles = [string[]]@($twins | ForEach-Object { [IO.Path]::GetFileName($_.file) })
 Require ($twins.Count -eq 2 -and @($twins.path | Select-Object -Unique).Count -eq 1 -and ($twinFiles -join ',') -ceq 'B.oml,a.oml') "find matches that tie on module, name, kind and path are not ordered by file (ordinal): $($twinFiles -join ', ')"
 Write-Host 'ok   find: matches that tie on module, name, kind and path are ordered by file (ordinal), the same on every run'
+# An exact name finds elements at any depth: a block's data action and a screen's client action (find used to say "No match"
+# for them while find --text found them), with the whole path, which describe accepts.
+& $Oml new (Join-Path $Tmp 'PathsNest-blank.oml') --name PathsNest --kind CrossDevice | Out-Null
+$nested = Join-Path $Tmp 'PathsNest.oml'
+$r = Apply (Join-Path $Tmp 'PathsNest-blank.oml') '{ "blocks": [{ "name": "Benchmark", "flow": "Common", "dataActions": [{ "name": "GetBenchmarkData", "outputs": [{ "name": "Rows", "type": "Text" }], "flow": [{ "kind": "assign", "name": "Fill", "assign": { "Rows": "\"x\"" } }] }] }], "screens": [{ "name": "Home", "flow": "Main", "actions": [{ "name": "OnClickSavePopup", "flow": [] }] }] }' $nested
+Require $r.saved "the nested module did not save: $($r | ConvertTo-Json -Depth 4 -Compress)"
+foreach ($case in @(@('GetBenchmarkData', 'Common/Benchmark/GetBenchmarkData', 'DataAction'), @('OnClickSavePopup', 'Main/Home/OnClickSavePopup', 'ScreenAction'))) {
+  $f = Oml @('find', $case[0], $nested)
+  Require ($f.Code -eq 0 -and @($f.Json.matches).Count -eq 1 -and $f.Json.matches[0].path -ceq $case[1] -and $f.Json.matches[0].kind -ceq $case[2] -and -not $f.Json.unreadable) "exact find of nested $($case[0]): $($f.Text)"
+  $d = Oml @('describe', $nested, $f.Json.matches[0].path)
+  Require ($d.Code -eq 0) "the path find gave for $($case[0]) does not resolve: $($d.Text)"
+}
+Write-Host 'ok   find: an exact name resolves elements nested in screens and blocks, with the whole path'
 # A miss says so in words (2.4.0: compact output drops the empty matches, and a Haiku agent read the bare {"name"} as a hit):
 # a free name, a pattern with no match and a name others hold (close names) each get a hint that starts "No match:".
 $f = Oml @('find', 'ZzqFreeName', $m)
