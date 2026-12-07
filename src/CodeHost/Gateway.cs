@@ -10,13 +10,16 @@ using OmlCodeMode.Sandbox;
 namespace OmlCli.CodeHost;
 
 // One pass of one execution, between the Python sandbox and OmlCodeMode's runtime: the ISandboxExecutor the runtime
-// runs a program with. The sandbox is the engine's own: its executor (Host.Executor: WarmSandboxPool, job isolation)
-// starts codemode/engine/sandbox_runner.py and speaks NDJSON v1 with it. The program does not go to the engine's runner
-// as its program: oml's guest helper (codemode/engine/oml_guest.py) runs it with codemode-runtime 0.5.0's program library,
-// so programs and records stay as they were. The helper reaches this side through three reserved engine calls, which
-// Bridge answers: $oml.job (the run job of the 0.5.0 protocol plus the library's source), $oml.frame (one request of the
-// library: call / search / describe / catalog / snippet / step / step_set / state_get, answered as before) and $oml.done
-// (the 0.5.0 done frame). Printed output arrives as the engine's log frames.
+// runs a program with. The sandbox is the engine's own: its executor (Host.Executor: WarmSandboxPool) starts
+// codemode/engine/sandbox_runner.py and speaks NDJSON v1 with it, and the program runs on the engine's guest API. oml's
+// guest helper (codemode/engine/oml_guest.py, preloaded into the warm guest like oml's helper modules) runs it the way
+// oml programs run (see the helper's header), so programs and records stay as they were. Bridge answers the guest:
+// tool calls arrive as the engine's call_batch (one outcome per call), the program's typed args and their text as the
+// engine's args and run context, and oml's own requests as reserved calls: $oml.job (the program, state, project root),
+// $oml.req (search / describe / catalog / snippet / step / step_set / state_get, answered and recorded as before),
+// $oml.out (the outcome: the done frame oml has always recorded) and $oml.sources (helper sources for a traceback).
+// Printed output arrives as the engine's log frames; the engine's own report (notes about typed --arg numbers) is merged
+// into the outcome.
 //
 // Every tool call goes through the runtime's gateway (CallBatchAsync), in order, so OmlCodeMode decides replay, pauses
 // for approval, writes its hash-chained log, times each call out and runs a batch side by side, one outcome per call.
@@ -29,7 +32,7 @@ internal sealed class Gateway : ISandboxExecutor
     const int LazyStateThreshold = 8192;
     const string DivergenceHint = "A resumed execution runs the program again and must make the same requests in the same order. Wrap anything that changes between runs (time, randomness, file listings) in step(name, fn).";
 
-    const string EngineProgram = "None"; // what the engine's runner runs after oml's helper ran the real program
+    const string EngineProgram = "helpers._oml.main()"; // what the engine's runner runs: oml's helper runs the real program
 
     readonly Host _host;
     readonly ISandboxExecutor _executor;
@@ -97,11 +100,12 @@ internal sealed class Gateway : ISandboxExecutor
         });
         try
         {
-            var bridge = new Bridge(this, gateway, Job(code, start));
+            var bridge = new Bridge(this, gateway, Job(code), start);
             var run = await _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
             if (bridge.Failure is { } failure) throw failure;
             limit.Token.ThrowIfCancellationRequested();
             if (DoneFrame is null) throw Lost(run);
+            MergeReport(run.ReportJson);
         }
         catch (AbortPass abort) { Abort = abort.Error(); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -125,8 +129,10 @@ internal sealed class Gateway : ISandboxExecutor
         return new SandboxRunResult(true, PyJson.Canonical(DoneFrame["result"]), Logs);
     }
 
-    // The 0.5.0 runner's run job, plus the program library's source for oml's guest helper.
-    JsonObject Job(string code, JsonObject start)
+    // What oml's guest helper asks for at the start ($oml.job): the program, the session's state (keys over 8 KB stay
+    // here until the program reads one), the project root and the budget for a failed program's variables. The args
+    // and helper modules travel the engine's way (Bridge.ArgsJson, RunContextJson, Helpers).
+    JsonObject Job(string code)
     {
         var inline = new JsonObject();
         var lazy = new List<string>();
@@ -135,13 +141,20 @@ internal sealed class Gateway : ISandboxExecutor
         lazy.Sort(StringComparer.Ordinal);
         return new JsonObject
         {
-            ["runner"] = _host.RunnerSource(),
             ["code"] = code, ["state"] = inline, ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
-            ["args"] = start["args"]?.DeepClone() ?? new JsonObject(), ["helpers"] = _host.HelpersOf(start),
-            ["project_root"] = PyJson.Str(start["project_root"]) ?? "",
-            ["args_text"] = start["args_text"]?.DeepClone() ?? new JsonObject(),
+            ["project_root"] = PyJson.Str(Record!.Start["project_root"]) ?? "",
             ["vars_budget"] = (long)_host.Limit("max_value_bytes"),
         };
+    }
+
+    // The engine's report (the notes about numbers typed with --arg) goes after oml's own notes, as the 0.5.0 runner
+    // listed them.
+    void MergeReport(string? reportJson)
+    {
+        if (string.IsNullOrEmpty(reportJson) || DoneFrame is null || DoneFrame["ok"] is not JsonValue ok || !ok.TryGetValue<bool>(out var fine) || !fine) return;
+        if (PyJson.Parse(reportJson) is not JsonObject report || report["notes"] is not JsonArray more || more.Count == 0) return;
+        if (DoneFrame["notes"] is not JsonArray notes) DoneFrame["notes"] = notes = [];
+        foreach (var note in more) notes.Add(note?.DeepClone());
     }
 
     // The engine's sandbox ended without oml's done frame: the reason in the words oml used before.
@@ -197,16 +210,24 @@ internal sealed class Gateway : ISandboxExecutor
             throw new AbortPass("VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
     }
 
-    // What the engine's executor sees as the host: oml's three reserved calls, the printed output, and nothing else (the
-    // engine runner's own search at start gets an empty catalog, so it makes no namespace proxies). A failure decided here
-    // ends the pass: the executor turns any exception into a crash, so the reason is kept in Failure.
-    sealed class Bridge(Gateway owner, IHostGateway runtime, JsonObject job) : IHostGateway
+    // What the engine's executor sees as the host. Tool calls come as the engine's call_batch (oml's call and parallel
+    // are built on it) and get one outcome per call; oml's own requests come as reserved calls. The engine runner's own
+    // search at start gets an empty catalog, so it makes no namespace proxies (oml programs use tools.ns.tool), and its
+    // describe finds nothing (oml's describe is a request). A failure decided here ends the pass: the executor turns any
+    // exception into a crash, so the reason is kept in Failure.
+    sealed class Bridge(Gateway owner, IHostGateway runtime, JsonObject job, JsonObject start) : IHostGateway
     {
         public AbortPass? Failure { get; private set; }
         public string ExecutionId => runtime.ExecutionId;
         public int PassNumber => runtime.PassNumber;
-        public IReadOnlyList<GuestHelper> Helpers => [owner._host.OmlGuest()];
-        public string ArgsJson => "{}";
+        public IReadOnlyList<GuestHelper> Helpers => owner._host.GuestHelpers(start);
+        public string ArgsJson => start["args"] is JsonObject args ? PyJson.Dumps(args, compact: true) : "{}";
+
+        // Numbers typed with --arg keep their text (the engine's ArgInt/ArgFloat), and the notes about them come back in
+        // the report. Only a run with such numbers has a context, so a plain run compiles none of the engine's lib.
+        public string? RunContextJson => start["args_text"] is JsonObject { Count: > 0 } typed
+            ? PyJson.Dumps(new JsonObject { ["at"] = typed.DeepClone(), ["notes"] = true }, compact: true)
+            : null;
 
         public async Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default)
         {
@@ -216,26 +237,47 @@ internal sealed class Gateway : ISandboxExecutor
                 {
                     case "$oml.job":
                         return PyJson.Dumps(job, compact: true);
-                    case "$oml.frame":
+                    case "$oml.req":
                     {
                         var frame = PyJson.Parse(argsJson) as JsonObject ?? throw new AbortPass("ProtocolError", "the sandbox sent a request that is not an object");
                         return PyJson.Dumps(await owner.Dispatch(frame, runtime, ct), compact: true);
                     }
-                    case "$oml.done":
-                        owner.OnDone(PyJson.Parse(argsJson) as JsonObject ?? throw new AbortPass("ProtocolError", "the sandbox sent a done frame that is not an object"));
+                    case "$oml.out":
+                        owner.OnDone(PyJson.Parse(argsJson) as JsonObject ?? throw new AbortPass("ProtocolError", "the sandbox sent an outcome that is not an object"));
                         return "null";
+                    case "$oml.sources":
+                        return PyJson.Dumps(owner._host.HelpersOf(start), compact: true);
                     default:
-                        throw new AbortPass("ProtocolError", $"the sandbox asked for '{toolPath}' outside oml's program library", "Programs run through oml's helper; nothing else may write to the sandbox's protocol.");
+                        if (toolPath.StartsWith('$'))
+                            throw new ToolFailureException("UnknownTool", $"'{toolPath}' is not part of oml's program API", "Use search('words') to find a tool.");
+                        // The engine's call() (oml's own call goes through call_batch): one call of the batch path.
+                        var outcome = (await CallBatchAsync([(toolPath, argsJson)], ct))[0];
+                        if (outcome.Ok) return outcome.ResultJson ?? "null";
+                        throw new ToolFailureException(outcome.Error?.Type ?? "ToolError", outcome.Error?.Message ?? "", outcome.Error?.Hint);
                 }
             }
             catch (AbortPass abort) { Failure = abort; throw; }
         }
 
-        public Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
+        public async Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
         {
-            Failure = new AbortPass("ProtocolError", "the sandbox sent a batch outside oml's program library");
-            throw Failure;
+            try
+            {
+                var batch = new JsonArray();
+                foreach (var (path, args) in calls)
+                    batch.Add(new JsonObject { ["tool"] = path, ["args"] = PyJson.Parse(args) as JsonObject ?? new JsonObject() });
+                var reply = await owner.Dispatch(new JsonObject { ["op"] = "call", ["calls"] = batch }, runtime, ct);
+                // A batch refused as a whole (over limits.max_calls) is every call's error; oml's parallel raises it.
+                var results = reply["results"] as JsonArray ?? new JsonArray(calls.Select(_ => (JsonNode?)reply.DeepClone()).ToArray());
+                return results.Select(r => r is JsonObject o && o["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && ok
+                        ? new BatchCallOutcome(true, PyJson.Dumps(o["value"], compact: true))
+                        : new BatchCallOutcome(false, null, ErrorOf((r as JsonObject)?["error"] as JsonObject))).ToArray();
+            }
+            catch (AbortPass abort) { Failure = abort; throw; }
         }
+
+        static ExecutionError ErrorOf(JsonObject? e) =>
+            new(PyJson.Str(e?["type"]) ?? "ToolError", PyJson.Str(e?["message"]) ?? "", PyJson.Str(e?["hint"]));
 
         public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
         public ToolDescriptor? DescribeTool(string target) => null;

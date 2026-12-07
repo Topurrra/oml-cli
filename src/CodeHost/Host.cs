@@ -15,17 +15,25 @@ namespace OmlCli.CodeHost;
 // and `verify` run on OmlCodeMode (the user's C# runtime: approvals, the hash-chained execution log, the parallel batch
 // with one outcome per call, the execution id) with the same arguments, JSON fields, exit codes, records and hints as
 // the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
-// (WarmSandboxPool, one warm process, job isolation) and its runner (codemode/engine/sandbox_runner.py, NDJSON v1, as
-// vendored). oml's guest helper (codemode/engine/oml_guest.py) runs the program there with codemode-runtime 0.5.0's
-// program library (codemode/codemode_runtime/sandbox_runner.py, unchanged, sent as data) and talks to Gateway through
-// three reserved engine calls ($oml.job, $oml.frame, $oml.done), so programs, records, JSON fields and hints are as
-// before. A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not approved or
-// rejected here (run it again), while show and verify still read it.
+// (WarmSandboxPool: one warm process per command, preloaded with oml's helpers, not replaced after the run) and its
+// runner (codemode/engine/sandbox_runner.py and sandbox_runner_lib.py, NDJSON v1, as vendored), on the engine's guest
+// API: tool calls (call_batch), repeat/grep/head/tail, summarize/shape/pick/table/diff, typed --arg text and its notes
+// (args + the run context), helper modules and their preload. oml's guest helper (codemode/engine/oml_guest.py, about a
+// third of the 0.5.0 library's size; the library itself no longer goes into the guest) keeps what the engine's guest
+// does differently and what oml's records depend on: how a program runs (top-level return anywhere, the value of a
+// trailing if/with/try, SystemExit as an outcome, no special `result` variable), state across programs, steps, search,
+// describe, catalog, run(snippet), tools.ns.tool, the helpers object, and the outcome with oml's hints, so programs,
+// records, JSON fields and hints are as before. A record says which sandbox ran it (start.sandbox); a paused execution
+// of the older sandbox is not approved or rejected here (run it again), while show and verify still read it.
 //
-// Not taken from the engine yet (it has no such thing, or refuses it; the list for the engine is in the 2.6.x notes):
-//   - The engine runner's own program API: no session state in and out, no variables of a failed program, no notes, no
-//     result repr, no catalog/snippet/describe-many, no summarize/shape/pick/table/diff, no call(on_error=), no typed
-//     --arg text, no hook to run a program in a prepared namespace. Hence the helper and the 0.5.0 library.
+// Not taken from the engine (it does it differently, or refuses it):
+//   - The engine's step/state ($step.get/$step.put, a per-run dict) and session: oml's state is the session dict under
+//     the name `state`, and oml's step is one recorded step with no calls inside; both keep oml's record format so a
+//     record replays and verifies on either host. The engine's result repr, notes and failed-program variables need a
+//     run context (a compile of the engine's report code on every run, 0.76 ms measured) and differ in detail (the
+//     engine computes every result's repr, adds reprs of variables, and its trailing-block rules are its own); oml's
+//     helper does those as the 0.5.0 runner did, at no cost per run. The engine's search/describe/describe_many/
+//     catalog/snippet/skills read its own catalog and write no record; oml's are requests to oml's catalog.
 //   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
 //   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
 //   - McpStdioConnector: oml keeps McpConnector (its result shapes, inherit_env and masking match the Python host's).
@@ -76,7 +84,6 @@ internal sealed partial class Host : IDisposable
     readonly string _python;
     ISandboxExecutor? _executor;
     GuestHelper? _guest;
-    string? _runner;
 
     Host(string home, string codemode, string python, JsonObject config)
     {
@@ -544,28 +551,25 @@ internal sealed partial class Host : IDisposable
         }
     }
 
-    // The runner's source with oml's never-cut changes (oml_code.py _patch_never_cut): the error traceback keeps every
-    // frame and a result's repr is not cut. A change that no longer applies is an error, not a silent cut.
-    internal string RunnerSource()
-    {
-        if (_runner is not null) return _runner;
-        // Read as Python reads it (universal newlines): a checkout with CRLF is the same runner.
-        var source = File.ReadAllText(Path.Combine(Codemode, "codemode_runtime", "sandbox_runner.py"), Encoding.UTF8).Replace("\r\n", "\n");
-        foreach (var (old, @new) in new[] { ("\"\".join(lines)[-6000:]", "\"\".join(lines)"), ("_REPR_CAP = 1000000\n", "_REPR_CAP = 1 << 62\n") })
-        {
-            if (!source.Contains(old, StringComparison.Ordinal))
-                throw new HostError("ConfigError", $"the sandbox runner no longer has {old.Trim()}; oml's host cannot keep its output whole", "Update src/CodeHost/Host.cs (RunnerSource) and codemode/oml_code.py for this runner, or run with OML_CODE_HOST=python.", 2);
-            source = source.Replace(old, @new, StringComparison.Ordinal);
-        }
-        return _runner = source;
-    }
-
     // -- the engine's sandbox -------------------------------------------------------------------------------------
 
     public const string EngineSandbox = "OmlCodeMode NDJSON v1";
 
-    // oml's guest helper (codemode/engine/oml_guest.py): runs the program with the 0.5.0 library in the engine's guest.
+    // oml's guest helper (codemode/engine/oml_guest.py): runs the program in the engine's guest the way oml programs run.
     internal GuestHelper OmlGuest() => _guest ??= new GuestHelper("_oml", ReadShipped("oml_guest.py"));
+
+    // The guest's helper modules for a pass: oml's own first, then the project's (helpers.<name>) as the execution
+    // started with them. The same list, from the helpers on disk now, is preloaded into the warm guest; a helper whose
+    // source changed since is loaded from the run frame instead (the engine compares name and hash).
+    internal IReadOnlyList<GuestHelper> GuestHelpers(JsonObject start) => HelperList(HelpersOf(start));
+
+    List<GuestHelper> HelperList(JsonObject sources)
+    {
+        var list = new List<GuestHelper> { OmlGuest() };
+        foreach (var (name, source) in sources.OrderBy(p => p.Key, StringComparer.Ordinal))
+            if (PyJson.Str(source) is { } text) list.Add(new GuestHelper(name, text));
+        return list;
+    }
 
     string ReadShipped(string name)
     {
@@ -577,25 +581,33 @@ internal sealed partial class Host : IDisposable
         }
     }
 
-    // The engine's executor, its runner and oml's helper, ready before the first pass (and the Python started early, so
-    // its start-up overlaps reading the program and starting the oml server). One warm process (WarmSandboxPool), job
-    // isolation: a clean environment, a fresh scratch folder as the working folder, a low-integrity token, no child
-    // processes. No memory cap, as before. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
+    // The engine's executor, its runner and oml's helpers, ready before the first pass (and the Python started early, so
+    // its start-up and the helpers' preload overlap reading the program and starting the oml server). One warm process
+    // (WarmSandboxPool) that serves this one command and is not replaced (replenish off), job isolation: a clean
+    // environment, a fresh scratch folder as the working folder, a low-integrity token, no child processes. No memory
+    // cap, as before. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
     {
         if (_executor is not null) return _executor;
-        RunnerSource();
-        OmlGuest();
         ReadShipped("sandbox_runner.py");
-        return _executor = NewExecutor(_python, warm: true);
+        var preload = HelperList(CurrentHelpersOrEmpty());
+        return _executor = NewExecutor(_python, warm: true, preload);
     }
 
-    ISandboxExecutor NewExecutor(string python, bool warm)
+    JsonObject CurrentHelpersOrEmpty()
+    {
+        try { return CurrentHelpers(); }
+        catch (HostError) { return new JsonObject(); } // the run reports it
+    }
+
+    ISandboxExecutor NewExecutor(string python, bool warm, IReadOnlyList<GuestHelper>? preload = null)
     {
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
         var isolation = new GuestIsolationOptions(Mode: GuestIsolationLevel.Job, MemoryLimitMb: 0);
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
-        return warm ? new WarmSandboxPool(python, [runner], null, 1, timeout, isolation) : new SubprocessSandboxExecutor(python, [runner], null, timeout, isolation);
+        return warm
+            ? new WarmSandboxPool(python, [runner], null, 1, timeout, isolation, replenish: false, preloadHelpers: preload)
+            : new SubprocessSandboxExecutor(python, [runner], null, timeout, isolation);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.

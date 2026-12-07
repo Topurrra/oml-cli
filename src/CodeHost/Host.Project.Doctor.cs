@@ -243,22 +243,22 @@ internal sealed partial class Host
     }
 
     // engine.check_program(executor, "1 + 1"): the program compiles in the sandbox, the way the Python host asks it. The
-    // sandbox is the one programs run in: the engine's executor and runner, with oml's helper and the 0.5.0 library.
+    // sandbox is the one programs run in: the engine's executor and runner, with oml's guest helper.
     bool SandboxCompiles(string python)
     {
         try
         {
-            var probe = new DoctorProbeGateway(RunnerSource(), OmlGuest());
+            var probe = new DoctorProbeGateway(OmlGuest());
             var executor = NewExecutor(python, warm: false);
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(0.1, Limit("startup_timeout_s"))));
-            executor.ExecuteAsync("None", probe, limit.Token).GetAwaiter().GetResult();
+            executor.ExecuteAsync("helpers._oml.main()", probe, limit.Token).GetAwaiter().GetResult();
             return probe.Ok;
         }
         catch (Exception e) when (e is OperationCanceledException or HostError or CodemodeException or IOException) { return false; }
     }
 
     // The host side of the doctor's one check: the job asks only to compile "1 + 1"; no tool, no record.
-    sealed class DoctorProbeGateway(string runner, GuestHelper guest) : IHostGateway
+    sealed class DoctorProbeGateway(GuestHelper guest) : IHostGateway
     {
         public bool Ok { get; private set; }
         public string ExecutionId => "doctor";
@@ -268,8 +268,8 @@ internal sealed partial class Host
         public Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default)
         {
             if (toolPath == "$oml.job")
-                return Task.FromResult(PyJson.Dumps(new JsonObject { ["runner"] = runner, ["code"] = "1 + 1", ["check"] = true }, compact: true));
-            if (toolPath == "$oml.done")
+                return Task.FromResult(PyJson.Dumps(new JsonObject { ["code"] = "1 + 1", ["check"] = true }, compact: true));
+            if (toolPath == "$oml.out")
             {
                 Ok = PyJson.Parse(argsJson) is JsonObject done && done["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes;
                 return Task.FromResult("null");
