@@ -100,7 +100,7 @@ try {
     Invoke-SelfTestIn $loose
     foreach ($preset in 'careful', 'solo', 'devfast', 'readonly') {
         $folder = New-Item -ItemType Directory -Force (Join-Path $Tmp "selftest-$preset")
-        & $Oml config preset $preset --dir $folder | Out-Null
+        $null = Invoke-OmlAsPerson $Oml @('config', 'preset', $preset, '--dir', "$folder")   # solo and devfast lower an approval: a person's act
         Assert (Test-Path -LiteralPath (Join-Path $folder '.oml\oml-config.json')) "oml config preset $preset wrote no profile"
         Invoke-SelfTestIn $folder
     }

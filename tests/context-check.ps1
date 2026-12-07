@@ -86,7 +86,7 @@ try {
     $null = Run config set context.budget 90
     $r = Run context CtxOne
     Require ($r.Json.budget -eq 90 -and $r.Json.tokens -le 90) "context.budget 90 is the default size: $($r.Text)"
-    $null = Run config set context.budget 300
+    $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.budget', '300')   # a larger budget loosens a guard: a person sets it
     Write-Host 'ok   context: memory.recall off gives no record; the settings are listed, a budget below 50 is refused, context.budget is the default size'
 
     # 7. All switches off (the default): nothing is added, no marker, the session hook adds no project line, --session is refused.
@@ -107,7 +107,7 @@ try {
     Write-Host 'ok   context: default config: no output changes, no marker, no project line in the session hook, --session refused with the reason'
 
     # 8. context.session on: one project line after the profile, within the budget; off again: gone.
-    $null = Run config set context.session on
+    $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.session', 'on')
     $x = Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $proj }
     $text = ($x.Out | ConvertFrom-Json).additionalContext
     Require ($x.Exit -eq 0 -and $text -match 'oml project context' -and $text -match 'CtxOne' -and $text -match 'CtxTwo' -and $text.IndexOf('oml project profile') -ge 0 -and $text.IndexOf('oml project profile') -lt $text.IndexOf('oml project context') -and $text -match 'T#0') "context.session on: $($x.Out)"
@@ -118,13 +118,13 @@ try {
     $null = Run config set context.budget 60
     $r = Run context --session
     Require ($r.Json.context -match 'LEFT OUT \(budget 60\)') "a small project line names what it left out: $($r.Text)"
-    $null = Run config set context.budget 300
+    $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.budget', '300')   # a larger budget loosens a guard: a person sets it
     $null = Run config set context.session off
     Require ((Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $proj }).Out -notmatch 'oml project context') 'context.session off again still adds the line'
     Write-Host 'ok   context: context.session adds one project line after the profile within its budget; off again it is gone'
 
     # 9. context.firstTouch on: the first command on a module in a session carries the pack, once per module per session.
-    $null = Run config set context.firstTouch on
+    $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.firstTouch', 'on')
     $r = Run header CtxOne.oml
     Require ($r.Exit -eq 0 -and $r.Json.path -and $r.Json.context -match '^oml context CtxOne' -and $r.Json.context -match 'T#0') "first touch of CtxOne: $($r.Text.Substring(0, [Math]::Min(400, $r.Text.Length)))"
     $r = Run header CtxOne.oml
@@ -154,7 +154,7 @@ try {
 
     # 10. context.onError on (firstTouch off): a failed command carries its traps, a successful one nothing.
     Remove-Item $marker -Force -ErrorAction SilentlyContinue
-    $null = Run config set context.onError on
+    $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.onError', 'on')
     $r = Run header CtxOne.oml
     Require ($r.Exit -eq 0 -and $null -eq $r.Json.context -and -not (Test-Path $marker)) "onError only: a successful command changed: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
     $r = Run inspect Missing.oml

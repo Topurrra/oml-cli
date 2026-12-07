@@ -35,6 +35,11 @@ try {
     $d = Fresh "apply-$name"
     & $Oml config set author "Test Author" --dir $d | Out-Null
     & $Oml config set ui.targets desktop --dir $d | Out-Null
+    # solo and devfast lower an approval (autoApprove.*): a person applies them; the same preset an agent runs afterwards changes nothing.
+    if ($name -in 'solo', 'devfast') {
+      $pp = Invoke-OmlAsPerson $Oml @('config', 'preset', $name, '--dir', $d)
+      Require ($pp.Exit -eq 0) "a person applies preset $name : exit $($pp.Exit) $($pp.Error)"
+    }
     $r = Run $d @('config', 'preset', $name)
     Require ($r.Exit -eq 0 -and $r.Json.preset -eq $name -and @($r.Json.locked).Count -eq 0) "preset $name : $($r.Text)"
     Require (@($r.Json.set.PSObject.Properties).Count + @($r.Json.unchanged).Count -eq 9) "preset $name set + unchanged: $($r.Text)"
@@ -52,7 +57,7 @@ try {
   $r = Run (Join-Path $Tmp 'apply-careful') @('config', 'preset', 'careful')
   Require (@($r.Json.set.PSObject.Properties).Count -eq 0 -and @($r.Json.unchanged).Count -eq 9) "same preset twice: $($r.Text)"
   # One key changed by hand: no preset is current.
-  $d = Join-Path $Tmp 'apply-solo'; & $Oml config set autoApprove.publish on --dir $d | Out-Null
+  $d = Join-Path $Tmp 'apply-solo'; $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.publish', 'on', '--dir', $d)
   Require ((Run $d @('config', 'presets')).Json.current -eq $null) 'a hand-changed key leaves no current preset'
   Write-Host 'ok   config: each preset applies and is current; other settings untouched'
 
@@ -78,10 +83,10 @@ try {
   $careful = (Run $c @('config')).Json
   Require (@($careful.summary).Count -eq 4 -and $careful.PSObject.Properties.Name[0] -eq 'summary' -and @($careful.profile).Count -ge 1) "summary shape: $($careful | ConvertTo-Json -Compress)"
   Require ($careful.summary[0] -match 'staged copy' -and $careful.summary[1] -match 'ask first' -and $careful.summary[2] -match 'Publish: ask first') "careful summary: $($careful.summary -join ' | ')"
-  & $Oml config preset solo --dir $c | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'preset', 'solo', '--dir', $c)
   $solo = (Run $c @('config')).Json
   Require ($solo.summary[0] -match 'module itself after a backup' -and $solo.summary[1] -match 'no question' -and $solo.summary[2] -match 'Publish: ask first') "solo summary: $($solo.summary -join ' | ')"
-  & $Oml config preset devfast --dir $c | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'preset', 'devfast', '--dir', $c)
   Require (((Run $c @('config')).Json.summary[2]) -match 'Publish: no question .*References: no question') 'devfast summary'
   & $Oml config preset readonly --dir $c | Out-Null
   $ro = (Run $c @('config')).Json
@@ -89,8 +94,9 @@ try {
   Write-Host 'ok   config: the summary follows the profile'
 
   # 6. code.* settings: set and warn; they reach .oml/codemode/config.json; .oml/codemode.json wins.
-  $set = Run $c @('config', 'set', 'code.requireTerminal', 'off')
-  Require ($set.Exit -eq 0 -and $set.Text -match 'approve their own gated calls' -and $set.Json.warning) "requireTerminal off warns: $($set.Text)"
+  # requireTerminal off loosens approval: only a person does it (the agent's refusal is tested in section 8).
+  $set = Invoke-OmlAsPerson $Oml @('config', 'set', 'code.requireTerminal', 'off', '--dir', $c)
+  Require ($set.Exit -eq 0 -and -not (Get-Content (Join-Path $c '.oml\oml-config.json') -Raw | ConvertFrom-Json).code.requireTerminal) "a person turned requireTerminal off: exit $($set.Exit) $($set.Error)"
   Require ((Run $c @('config', 'set', 'code.maxResultChars', '0')).Exit -eq 0) 'maxResultChars 0 (the whole result) is accepted'
   $set = Run $c @('config', 'set', 'code.maxResultChars', '5000')
   Require ($set.Exit -eq 0 -and -not $set.Json.warning) 'maxResultChars set'
@@ -150,4 +156,51 @@ try {
   Require ($example -match '"folders": \[\]') 'config example has no docs.folders'
   Require (((Get-Content (Join-Path $PSScriptRoot '..\docs\oml-config.example.jsonc') -Raw) -replace "`r`n", "`n").TrimEnd() -ceq $example.TrimEnd()) 'docs/oml-config.example.jsonc is not oml config example'
   Write-Host 'ok   config: docs.folders is a list of folders, written as an array, cleared with "", in show and in the example'
+
+  # 8. Settings that loosen safety (ProjectConfig.Guarded) need a person at a terminal. The agent is this script's pipe (stdout
+  #    redirected), the person is oml in a hidden console of its own (Invoke-OmlAsPerson, as tests/studio-permit-check.ps1 plays
+  #    it). An agent gets exit 2, the command for the person and nothing written; everyday keys and turning a guard ON stay open.
+  $g = Fresh 'guarded'
+  $cfg = Join-Path $g '.oml\oml-config.json'
+  $before = Get-Content $cfg -Raw
+  foreach ($loosen in @(@('code.requireTerminal', 'off'), @('autoApprove.install', 'on'), @('autoApprove.deletes', 'on'), @('ask.testing', 'off'), @('hooks.bigDocs', 'off'), @('context.session', 'on'), @('context.onError', 'on'), @('context.budget', '4000'))) {
+    $r = Run $g @('config', 'set', $loosen[0], $loosen[1])
+    Require ($r.Exit -eq 2 -and $r.Json.error -match 'only a person at a terminal' -and $r.Json.error -match [regex]::Escape("oml config set $($loosen[0]) $($loosen[1])")) "agent loosening $($loosen -join ' '): exit $($r.Exit) $($r.Text)"
+    Require ((Get-Content $cfg -Raw) -ceq $before) "a refused $($loosen[0]) wrote the file"
+  }
+  # A preset that lowers an approval is refused as a whole (careful keeps everything and is allowed).
+  foreach ($name in 'solo', 'devfast') {
+    $r = Run $g @('config', 'preset', $name)
+    Require ($r.Exit -eq 2 -and $r.Json.error -match 'autoApprove\.install' -and (Get-Content $cfg -Raw) -ceq $before) "agent preset $name : exit $($r.Exit) $($r.Text)"
+  }
+  Require ((Run $g @('config', 'preset', 'solo', '--dry-run')).Exit -eq 0) 'a dry run of solo is only a preview, allowed for an agent'
+  Require ((Run $g @('config', 'preset', 'careful')).Exit -eq 0 -and (Run $g @('config', 'preset', 'readonly')).Exit -eq 0) 'presets that keep or tighten are allowed for an agent'
+  # Everyday keys stay open to an agent.
+  foreach ($everyday in @(@('author', 'Agent Name'), @('ui.targets', 'desktop'), @('docs.folders', 'notes'), @('checks.browser', 'off'), @('memory.recall', 'off'), @('output.color', 'never'))) {
+    $r = Run $g @('config', 'set', $everyday[0], $everyday[1])
+    Require ($r.Exit -eq 0) "agent set everyday key $($everyday -join ' '): exit $($r.Exit) $($r.Text)"
+  }
+  # A person turns the guards off; an agent turns them ON again, and may set a smaller context budget.
+  foreach ($loosen in @(@('code.requireTerminal', 'off'), @('autoApprove.install', 'on'), @('hooks.bigDocs', 'off'), @('context.session', 'on'), @('context.budget', '4000'))) {
+    $pp = Invoke-OmlAsPerson $Oml @('config', 'set', $loosen[0], $loosen[1], '--dir', $g)
+    Require ($pp.Exit -eq 0) "a person set $($loosen -join ' '): exit $($pp.Exit) $($pp.Error)"
+  }
+  $file = Get-Content $cfg -Raw | ConvertFrom-Json
+  Require ($file.code.requireTerminal -eq $false -and $file.autoApprove.install -eq $true -and $file.hooks.bigDocs -eq $false -and $file.context.session -eq $true -and $file.context.budget -eq 4000) "the person's changes: $($file | ConvertTo-Json -Compress -Depth 5)"
+  foreach ($tighten in @(@('code.requireTerminal', 'on'), @('autoApprove.install', 'off'), @('hooks.bigDocs', 'on'), @('context.session', 'off'), @('context.budget', '300'))) {
+    $r = Run $g @('config', 'set', $tighten[0], $tighten[1])
+    Require ($r.Exit -eq 0) "agent turning a guard on $($tighten -join ' '): exit $($r.Exit) $($r.Text)"
+  }
+  $file = Get-Content $cfg -Raw | ConvertFrom-Json
+  Require ($file.code.requireTerminal -eq $true -and $file.autoApprove.install -eq $false -and $file.hooks.bigDocs -eq $true -and $file.context.session -eq $false) 'the agent turned the guards back on'
+  # Not an agent's only by the variable: OML_ASK=1 and an agent variable around a console do not make a person.
+  $env:OML_ASK = '1'; $r = Run $g @('config', 'set', 'autoApprove.publish', 'on'); $env:OML_ASK = $null
+  Require ($r.Exit -eq 2) "OML_ASK=1 does not make a person: exit $($r.Exit) $($r.Text)"
+  # --global too: the command for the person carries it, and the global file is not written.
+  $globalSaved = $env:OML_GLOBAL_CONFIG; $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'global-guard.json'
+  try {
+    $r = Run $g @('config', 'set', 'autoApprove.publish', 'on', '--global')
+    Require ($r.Exit -eq 2 -and $r.Json.error -match '--global' -and -not (Test-Path $env:OML_GLOBAL_CONFIG)) "agent loosening in the global config: $($r.Text)"
+  } finally { $env:OML_GLOBAL_CONFIG = $globalSaved }
+  Write-Host 'ok   config: an agent cannot loosen a guarded key (exit 2, command for the person, nothing written); a person can; everyday keys and turning a guard on stay open'
 } finally { $env:OML_LOG = $savedLog }

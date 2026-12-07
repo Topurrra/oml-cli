@@ -30,7 +30,7 @@ try {
   $dir = Join-Path $Tmp ('p-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force $dir | Out-Null
   Set-Location $dir
-  & $Oml config set autoApprove.install on | Out-Null   # apply in place is allowed here, so only the guard refuses
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.install', 'on')   # apply in place is allowed here, so only the guard refuses
   $g = Join-Path $dir 'Guarded.oml'
   & $Oml new $g --name GuardMod --kind CrossDevice | Out-Null
   $key = (& $Oml inspect --header $g | ConvertFrom-Json).info.Key

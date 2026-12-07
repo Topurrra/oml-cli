@@ -51,6 +51,7 @@ internal static class MenuTest
         }
         var tmp = Path.Combine(Path.GetTempPath(), "oml-menu-test-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(tmp);
+        ProjectConfig.PersonInSelfTest = true;   // the scripted keys stand for a person at the menu
         try
         {
             // 1. Every task builds a command of the table or the usage text, with options of that command's usage lines only.
@@ -200,6 +201,7 @@ internal static class MenuTest
         }
         finally
         {
+            ProjectConfig.PersonInSelfTest = false;
             try { Directory.Delete(tmp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return bad.Count == 0 ? "ok" : string.Join(Environment.NewLine, bad.Select(b => "FAIL " + b));

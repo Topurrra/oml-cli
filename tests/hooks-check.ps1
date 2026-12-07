@@ -107,7 +107,7 @@ function Hook($verb, $payload) { $out = (($payload | ConvertTo-Json -Compress) |
 Require ((Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $prof }).Out -eq '') 'session hook printed a profile without a config file'
 Push-Location $prof
 try {
-  & $Oml config set ui.targets desktop | Out-Null; & $Oml config set browser agent | Out-Null; & $Oml config set ask.testing off | Out-Null
+  & $Oml config set ui.targets desktop | Out-Null; & $Oml config set browser agent | Out-Null; $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'ask.testing', 'off')
   Require (-not (Test-Path (Join-Path $prof '.oml\config.json'))) 'oml config set wrote the older file name'
   Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $prof '.oml\oml-config.json'))) 'oml config set writes .oml/oml-config.json'
   $x = Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $prof }
@@ -115,7 +115,7 @@ try {
   Require ($x.Exit -eq 0 -and $ctx.additionalContext -match 'desktop only' -and $ctx.additionalContext -match 'Do not ask whether to test' -and $ctx.hookSpecificOutput.additionalContext -eq $ctx.additionalContext) "session profile: $($x.Out)"
   Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 2) 'browser = agent did not refuse starting Edge'
   Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'oml browser page https://dev.example.com --screenshot a.png' } }).Exit -eq 0) 'browser = agent refused oml browser'
-  & $Oml config set hooks.bigDocs off | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'hooks.bigDocs', 'off')
   Require ((Hook 'check' @{ tool_name = 'Read'; cwd = $prof; tool_input = @{ file_path = 'skill/reference/commands.md' } }).Exit -eq 0) 'hooks.bigDocs off still refused the read'
   Require ((Hook 'check' @{ tool_name = 'Edit'; cwd = $prof; tool_input = @{ file_path = 'Orders.oml' } }).Exit -eq 2) 'the .oml write guard must stay on'
   & $Oml config set hooks.omlWrites off 2>&1 | Out-Null
@@ -123,7 +123,7 @@ try {
   & $Oml config set ui.targets watch 2>&1 | Out-Null
   Require ($LASTEXITCODE -eq 2) 'an unknown value was accepted'
   # autoApprove: the profile says what runs without a yes; commands.*: a command turned off is refused
-  & $Oml config set autoApprove.install on | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.install', 'on')
   $p = (& $Oml config) -join ' '
   Require ($p -match 'Change modules in place' -and $p -notmatch 'staged path first' -and $p -match 'Always ask before publish') "autoApprove.install is not in the profile: $p"
   & $Oml config set commands.publish off | Out-Null

@@ -38,7 +38,7 @@ try {
   Write-Host 'ok   staged apply, autoApprove.install off: next asks before install'
 
   # 2. autoApprove.install on: next says to install now with the exact command; the saved report has "profile" before next.
-  & $Oml config set autoApprove.install on | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.install', 'on')
   $report = Join-Path $Tmp 'report2.json'
   $staged = Join-Path $Tmp 's2.oml'
   $r = Oml-Json @('apply', $m, 'a.json', $staged, '--report', $report)
@@ -49,7 +49,7 @@ try {
   Write-Host 'ok   staged apply, autoApprove.install on: next installs now, the report has profile'
 
   # 3. No staged path with it on: the module itself changes. autoApprove.publish on: next names the publish.
-  & $Oml config set autoApprove.publish on | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.publish', 'on')
   $r = Oml-Json @('apply', $m, 'b.json')
   Require ($r.Code -eq 0 -and $r.Json.summary.saved -eq $true -and $r.Json.installed -eq $m -and $null -eq $r.Json.profile) "in place: $($r.Text)"
   Require ($r.Json.next -match [regex]::Escape("oml publish $m (project profile: autoApprove.publish)")) "in place, publish on: next $($r.Json.next)"

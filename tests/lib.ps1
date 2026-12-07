@@ -137,3 +137,23 @@ function Start-OnFreePorts([Parameter(Mandatory)][string]$Name, [Parameter(Manda
   }
   throw "The $Name did not start in $Tries tries ($why)"
 }
+
+# oml run by a person: in a hidden console of its own (stdin and stdout not redirected) and with no agent or CI variable
+# (Prompt.AgentVariables), the same way tests/studio-permit-check.ps1 plays the person; a plain `& $Oml ...` in a check is the
+# agent. The command's error line is read from its usage log (OML_LOG), as the console shows nothing to the test.
+# Returns Exit and Error.
+function Invoke-OmlAsPerson([string]$Oml, [string[]]$OmlArgs, [string]$WorkDir = (Get-Location).Path) {
+  $agent = 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
+  $log = Join-Path ([IO.Path]::GetTempPath()) ('oml-person-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+  $keep = @{}
+  foreach ($k in $agent + @('OML_LOG', 'OML_OUTPUT', 'OML_ASK')) { $keep[$k] = [Environment]::GetEnvironmentVariable($k) }
+  foreach ($k in $agent + @('OML_ASK')) { [Environment]::SetEnvironmentVariable($k, $null) }
+  $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'
+  try { $p = Start-Process -FilePath $Oml -ArgumentList ($OmlArgs | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory $WorkDir }
+  finally { foreach ($k in $keep.Keys) { [Environment]::SetEnvironmentVariable($k, $keep[$k]) } }
+  $null = $p.Handle
+  if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'a console oml did not end in 60 s' }
+  $line = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Select-Object -Last 1 | ConvertFrom-Json } else { $null }
+  Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+  [pscustomobject]@{ Exit = $p.ExitCode; Error = "$($line.error)" }
+}

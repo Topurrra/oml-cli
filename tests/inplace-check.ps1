@@ -32,7 +32,7 @@ try {
   Write-Host 'ok   apply in place: refused while install needs the user''s yes'
 
   # 2. autoApprove.install on: the module itself changes, after a backup of what it was.
-  & $Oml config set autoApprove.install on | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.install', 'on')
   $r = Oml-Json @('apply', $m, 'a.json')
   Require ($r.Code -eq 0 -and $r.Json.summary.saved -eq $true -and $r.Json.installed -eq $m -and $null -eq $r.Json.staged) "in place: $($r.Text)"
   $bak = $r.Json.backup

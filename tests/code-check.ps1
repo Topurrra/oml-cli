@@ -202,7 +202,7 @@ before
      policy = @{ allow = @('slow.sleep', 'slow.fail'); ask = @('slow.mark') }; limits = @{ call_timeouts = @{ 'slow.sleep' = 0.5 } }
      approval = @{ require_terminal = $false } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
   Push-Location $work
-  try { & $Oml config set code.requireTerminal off *> $null } finally { Pop-Location }
+  try { $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'code.requireTerminal', 'off') } finally { Pop-Location }   # lowers an approval: a person's act
   try {
     $r = Invoke-Code @('run', '--json', '-') "r = call('slow.sleep', {'s': 3}, on_error='return')`nf = call('slow.fail', {}, on_error='return')`nm = call('slow.mark', {})`nreturn {'sleep': str(r), 'fail': str(f), 'mark': m}"
     Assert ($r.Exit -eq 3 -and $r.Json.pending[0].tool -eq 'slow.mark' -and ((Get-Content -LiteralPath $slowLog) -join ',') -eq 'sleep,fail') "timeout then pause: exit $($r.Exit) $($r.Out)"

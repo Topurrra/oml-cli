@@ -104,6 +104,45 @@ static class ProjectConfig
         new("performance.warmIdleMinutes", "number", "20", null, "A warm worker stops after this many minutes without a command.", Max: 1440, Min: 1),
     ];
 
+    // Settings that loosen safety. An agent may still set everyday keys (author, ui.*, docs.folders, checks.*, ...) and may
+    // turn any guard ON, but a change in the loosening direction needs a person at a terminal (PersonAtTerminal, the test
+    // oml studio permit and code.requireTerminal use) or a dashboard a person started: an agent gets exit 2, nothing is
+    // written, and the command for the person. Key: a setting, or a prefix ending in ".*". Loosens: the direction that
+    // loosens it: "on" (turned on), "off" (turned off) or "up" (turned on, or a larger number). commands.* is guarded
+    // the other way round (TurnOnRefusal: only a person turns a switched-off command back on).
+    internal sealed record Guard(string Key, string Loosens, string Why);
+    internal static readonly Guard[] Guarded =
+    [
+        new("code.requireTerminal", "off", "Off lets an agent approve its own gated calls (install, publish, references) in oml code: the approval stops being a person's."),
+        new("autoApprove.*", "on", "On lets agents change modules, publish, refresh references or delete data without asking the user: it lowers an approval."),
+        new("ask.*", "off", "Off makes agents decide without asking the user (testing, producers, DEV url): it lowers an approval."),
+        new("hooks.*", "off", "Off switches a hook guard off (big docs, test-data API, external browser, session profile, .oml writes)."),
+        new("context.*", "up", "On (or a larger budget) makes oml add text to what the agent reads on its own, a way to inject text into the agent's context."),
+    ];
+
+    internal static Guard? GuardOf(string key) =>
+        Guarded.FirstOrDefault(g => g.Key.Equals(key, StringComparison.OrdinalIgnoreCase)
+            || g.Key.EndsWith(".*", StringComparison.Ordinal) && key.StartsWith(g.Key[..^1], StringComparison.OrdinalIgnoreCase));
+
+    static bool Loosens(Guard guard, string now, string value) => guard.Loosens switch
+    {
+        "on" => value == "true" && now != "true",
+        "off" => value == "false" && now != "false",
+        _ => long.TryParse(value, out var more) && long.TryParse(now, out var was) ? more > was : value == "true" && now != "true",
+    };
+
+    // The refusal when these changes would loosen a guarded setting and no person asks for it; null otherwise. root null:
+    // the global config. Turning a guard on, or setting a value that does not loosen, is always allowed.
+    internal static string? LoosenRefusal(string? root, Values current, IEnumerable<(string Key, string Value)> changes)
+    {
+        if (fromDashboard || PersonAtTerminal()) return null;
+        var loosening = changes.Where(c => Find(c.Key) is { } s && GuardOf(s.Key) is { } g && Loosens(g, current.Get(s.Key), c.Value)).ToList();
+        if (loosening.Count == 0) return null;
+        var where = root is null ? " --global" : $" --dir \"{root}\"";
+        var commands = string.Join("; ", loosening.Select(c => $"oml config set {c.Key} {(c.Value == "true" ? "on" : c.Value == "false" ? "off" : c.Value)}{where}"));
+        return $"{string.Join(", ", loosening.Select(c => c.Key))} would loosen a safety setting ({GuardOf(loosening[0].Key)!.Why}) and only a person at a terminal does that. Nothing was changed. Ask the user to run: {commands}";
+    }
+
     // Keys that were renamed: the old one still reads and sets the new one.
     static readonly Dictionary<string, string> OldKeys = new(StringComparer.OrdinalIgnoreCase) { ["checks.qa"] = "checks.browser" };
 
@@ -348,6 +387,7 @@ static class ProjectConfig
         var pinned = root is null || GlobalExists();
         if (current.Error is not null) return (current.Error + " Fix or remove the file first. Nothing was changed.", changed, unchanged, locked);
         if (!dryRun && TurnOnRefusal(current, preset.Set) is { } refused) return (refused, changed, unchanged, locked);
+        if (!dryRun && LoosenRefusal(root, current, preset.Set) is { } loosened) return (loosened, changed, unchanged, locked);
         foreach (var (key, value) in preset.Set)
         {
             var setting = Find(key)!;
@@ -792,8 +832,11 @@ static class ProjectConfig
     // Set while `oml config` runs from the command line (Run), not the menu's settings screen.
     [ThreadStatic] static bool askAtTerminal;
 
+    // True only inside the in-process menu self-test (MenuTest), whose scripted keys stand for a person; no command line sets it.
+    internal static bool PersonInSelfTest;
+
     internal static bool PersonAtTerminal() =>
-        fromDashboard || !McpServer.Active && !Console.IsInputRedirected && !Console.IsOutputRedirected && !Prompt.AgentSession();
+        fromDashboard || PersonInSelfTest || !McpServer.Active && !Console.IsInputRedirected && !Console.IsOutputRedirected && !Prompt.AgentSession();
 
     // The refusal when these changes would turn a commands.* gate on and no person asks for it; null otherwise. Turning
     // one off, or setting one that is already on, is always allowed.
@@ -968,6 +1011,7 @@ static class ProjectConfig
         var current = LoadTarget(root);
         if (current.Error is not null) return (current.Error, "Fix or remove the file first. Nothing was changed.", value, null);
         if (TurnOnRefusal(current, [(setting.Key, value)]) is { } refused) return (refused, $"{setting.Key}: {setting.About}", value, null);
+        if (LoosenRefusal(root, current, [(setting.Key, value)]) is { } loosened) return (loosened, $"{setting.Key}: {setting.About}", value, null);
         if (setting.Key.StartsWith("agents.models.", StringComparison.Ordinal) && !fromDashboard && !PersonAtTerminal())
             return ($"{setting.Key} names the model of the agent files, and only the user sets it: at their own terminal (oml config set {setting.Key} \"<id>\") or in the Settings page of a dashboard they started themselves. An agent must not change this setting. Nothing was changed.", setting.About, value, null);
         current.Put(setting.Key, value, root is null ? "global" : "project");
