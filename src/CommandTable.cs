@@ -70,6 +70,7 @@ internal static class CommandTable
         new("menu", (_, f) => MenuApp.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
         // `oml mcp`: a server on stdin and stdout. Taken in Main, before the usage log wraps it (each call is logged on its own).
         new("mcp", (_, f) => McpServer.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
+        new("plugin", (_, f) => PluginCommand.Run(Rest(f)), NoTimings: true),   // plugin export: writes files; no oml mcp tool runs it
         // Commands Core runs, listed here only for the tool of `oml mcp` that runs them.
         // Warm: the command may run in a warm worker (WarmPool); Warms has the exceptions per subcommand and option.
         new("version", null, Mcp: "read"), new("inspect", null, Mcp: "read", Warm: true), new("describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
