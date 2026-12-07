@@ -104,8 +104,10 @@ internal sealed class Gateway : ISandboxExecutor
             var running = _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
             SandboxRunResult? run = null;
             // The outcome is complete when the guest has handed it over ($oml.out; printed output was flushed before
-            // it). What the executor does after that (the guest's own exit, its process-tree kill: about 8 ms) does not
-            // hold up the answer; only a run whose report is wanted (typed --arg notes) waits for the guest's done frame.
+            // it). What the executor does after that (the guest's own exit and the wait for it, now short in the engine)
+            // does not hold up the answer: waiting for it anyway measured 2-3 ms slower a run (medians of 11, engine
+            // f52b9a1). The guest is in the executor's kill-on-close job, so no process outlives the run either way. Only
+            // a run whose report is wanted (typed --arg notes) waits for the guest's done frame.
             if (bridge.RunContextJson is null && await Task.WhenAny(running, _outcome.Task) != running)
                 _ = running.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             else run = await running;
