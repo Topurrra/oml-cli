@@ -630,6 +630,27 @@ internal static partial class WindowsGuestIsolation
         }
     }
 
+    /// <summary>
+    /// A plain job object with only KILL_ON_JOB_CLOSE (no other limit, so the isolation level "off" stays unconfined) holding the
+    /// process; closing the handle kills the process and every descendant, also after the process itself has exited.
+    /// Returns 0 when the job cannot be made or the process cannot be assigned (the caller falls back to a tree kill).
+    /// </summary>
+    internal static unsafe nint CreateKillOnCloseJob(nint hProcess)
+    {
+        var job = CreateJobObjectW(0, null);
+        if (job == 0) return 0;
+        var ext = default(JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
+        ext.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &ext, (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == 0
+            || AssignProcessToJobObject(job, hProcess) == 0)
+        {
+            CloseHandle(job);
+            return 0;
+        }
+
+        return job;
+    }
+
     /// <summary>Restricted (no privileges) copy of our own token at low integrity. Caller closes it.</summary>
     internal static unsafe nint CreateLowIntegrityToken()
     {

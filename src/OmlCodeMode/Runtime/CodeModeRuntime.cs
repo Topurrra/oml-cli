@@ -2046,7 +2046,7 @@ public sealed class CodeModeRuntime : IDisposable
                 {
                     outcomes[i] = new BatchCallOutcome(
                         false,
-                        Error: new ExecutionError(slot.Failure.Kind, slot.Failure.Message, slot.Failure.Hint));
+                        Error: new ExecutionError(slot.Failure.Kind, slot.Failure.Detail, slot.Failure.Hint));
                 }
                 else
                 {

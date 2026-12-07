@@ -25,9 +25,10 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         string? workingDir = null,
         int timeoutMs = 30_000,
         GuestIsolationOptions? isolation = null,
-        bool cleanEnv = false)
+        bool cleanEnv = false,
+        string[]? cleanEnvAllow = null)
     {
-        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation, cleanEnv);
+        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation, cleanEnv, cleanEnvAllow);
         _timeoutMs = Math.Max(200, timeoutMs);
     }
 
@@ -103,7 +104,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                     }
                     catch (ToolFailureException tf)
                     {
-                        await childIn.WriteLineAsync(BuildReplyError(id, tf.Kind, tf.Message, tf.Hint).AsMemory(), ct);
+                        await childIn.WriteLineAsync(BuildReplyError(id, tf.Kind, tf.Detail, tf.Hint).AsMemory(), ct);
                     }
 
                     await childIn.FlushAsync(ct);

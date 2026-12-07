@@ -158,6 +158,13 @@ public sealed class SandboxConfig
     /// <summary>Opt-in: with isolation off the guest gets only a safe base environment (PATH, SYSTEMROOT, TEMP and so on), not the whole parent environment. Job and appcontainer always run with a clean block.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CleanEnv { get; set; }
+    /// <summary>
+    /// Opt-in: the exact environment variable names a guest with isolation off inherits. It REPLACES the built-in list (PATH, SYSTEMROOT, COMSPEC, TEMP, TMP, HOME,
+    /// USERPROFILE, LANG, LC_ALL, SYSTEMDRIVE, WINDIR, PYTHONHOME, PYTHONPATH, PYTHONNOUSERSITE, PYTHONDONTWRITEBYTECODE) and implies <c>cleanEnv</c>; SYSTEMROOT is
+    /// always kept on Windows because Python cannot start without it. Unset: the built-in list. Job and appcontainer ignore it (they build their own block).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? CleanEnvAllow { get; set; }
     /// <summary>warm_pool only: start a replacement guest after each run (default true when unset). Set false for a one-shot CLI: one guest is warmed and none is started after the run.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Replenish { get; set; }
@@ -532,6 +539,13 @@ public sealed class CodemodeConfig
                 "Read the value on the host instead: a connector tool (commands env, or an mcp_stdio server with env ${NAME}) keeps the credential out of the program.");
         }
 
+        if (Sandbox.CleanEnvAllow is { } allowNames && allowNames.Any(n => string.IsNullOrWhiteSpace(n) || n.Contains('=')))
+        {
+            throw CodemodeException.ConfigError(
+                "sandbox.cleanEnvAllow must list environment variable names (non-empty, without '=').",
+                "For example [\"PATH\", \"SYSTEMROOT\", \"TEMP\"].");
+        }
+
         var sbKind = Sandbox.Type.ToLowerInvariant();
         if (sbKind is not ("dsl" or "subprocess" or "warm_pool" or "pocketpy"))
         {
@@ -718,10 +732,10 @@ public sealed class CodemodeConfig
                     string.Equals(Sandbox.Fallback, "warm_pool", StringComparison.OrdinalIgnoreCase)
                         ? new WarmSandboxPool(
                             Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir),
-                            Sandbox.CleanEnv, Sandbox.Replenish ?? true, preload)
+                            Sandbox.CleanEnv, Sandbox.Replenish ?? true, preload, Sandbox.CleanEnvAllow)
                         : new SubprocessSandboxExecutor(
                             Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir),
-                            Sandbox.CleanEnv),
+                            Sandbox.CleanEnv, Sandbox.CleanEnvAllow),
                     Sandbox.TimeoutMs),
             "subprocess" => new SubprocessSandboxExecutor(
                 Sandbox.Executable!,
@@ -729,7 +743,8 @@ public sealed class CodemodeConfig
                 Sandbox.WorkingDir,
                 Sandbox.TimeoutMs,
                 BuildIsolationOptions(configBaseDir, dataDir),
-                Sandbox.CleanEnv),
+                Sandbox.CleanEnv,
+                Sandbox.CleanEnvAllow),
             "warm_pool" => new WarmSandboxPool(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
@@ -739,7 +754,8 @@ public sealed class CodemodeConfig
                 BuildIsolationOptions(configBaseDir, dataDir),
                 Sandbox.CleanEnv,
                 Sandbox.Replenish ?? true,
-                preload),
+                preload,
+                Sandbox.CleanEnvAllow),
             _ => new DeterministicDslExecutor(),
         };
 

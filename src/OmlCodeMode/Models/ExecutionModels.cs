@@ -109,7 +109,9 @@ public sealed record ExecuteOptions(
     string? SessionJson = null,
     int MaxSessionBytes = 256 * 1024,
     string? NamespaceJson = null,
-    string? InjectHelper = null);
+    string? InjectHelper = null,
+    string? SessionName = null,
+    string[]? ExecRules = null);
 
 public sealed record ApproveOptions(
     bool HasTerminal = false,

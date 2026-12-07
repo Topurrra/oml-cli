@@ -45,12 +45,13 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
         GuestIsolationOptions? isolation = null,
         bool cleanEnv = false,
         bool replenish = true,
-        IReadOnlyList<GuestHelper>? preloadHelpers = null)
+        IReadOnlyList<GuestHelper>? preloadHelpers = null,
+        string[]? cleanEnvAllow = null)
     {
         _replenish = replenish;
         if (preloadHelpers is { Count: > 0 })
             _preloadFrame = SubprocessSandboxExecutor.BuildPreloadFrame(preloadHelpers);
-        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation, cleanEnv);
+        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation, cleanEnv, cleanEnvAllow);
         _poolSize = Math.Clamp(poolSize, 1, 16);
         _timeoutMs = Math.Max(200, timeoutMs);
         _pool = Channel.CreateBounded<WarmGuest>(new BoundedChannelOptions(_poolSize)

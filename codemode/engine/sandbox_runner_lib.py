@@ -539,7 +539,7 @@ def finish(ctx, value, code, env, notes_in):
         # Notes about the run: a result lost to a trailing block, and the text typed --arg numbers were read as.
         notes = []
         if result is None:
-            lost = lost_value_note(code)
+            lost = lost_value_note(code, ctx.get("rules"))
             if lost:
                 notes.append(lost)
         notes.extend(notes_in)
@@ -547,12 +547,13 @@ def finish(ctx, value, code, env, notes_in):
             report["notes"] = [str(note)[:600] for note in notes[:5]]
     if "session" in ctx:
         # The session the host passed in, as the program left it (a dict with text keys and JSON values).
-        kept = env.get("session")
+        sname = ctx.get("sname") or "session"
+        kept = env.get(sname)
         if not isinstance(kept, dict):
-            raise TypeError("session must be a dict, not %s" % type(kept).__name__)
+            raise TypeError("%s must be a dict, not %s" % (sname, type(kept).__name__))
         for key in kept:
             if not isinstance(key, str):
-                raise TypeError("session keys must be strings, got %r" % (key,))
+                raise TypeError("%s keys must be strings, got %r" % (sname, key))
         report["session"] = jsonable(kept)
     if report:
         _HOLD["report"] = report  # rides in the done frame
@@ -649,14 +650,17 @@ def _lost_in(node):
     return any(block and _lost_in(block[-1]) for block in blocks)
 
 
-def lost_value_note(code):
+def lost_value_note(code, rules=None):
     """The note for a program that ends with a block (a loop, an if, a with, a try) whose last statement is a bare
     value: only a trailing expression of the program itself is its result here, so that value is lost and the
     result is null. A program written that way expected it to count. Ported from oml's runner, which also keeps the
-    value of a trailing if, with or try; this runner does not, so those are noted too."""
+    value of a trailing if, with or try; this runner does not, so those are noted too (unless the host switched on
+    the "value" rule, which keeps them: then only a trailing loop is noted)."""
     try:
         tree = ast.parse(code, "<codemode>", "exec")
     except SyntaxError:
+        return None
+    if rules and "value" in rules and tree.body and not isinstance(tree.body[-1], (ast.For, ast.While)):
         return None
     if tree.body and _lost_in(tree.body[-1]):
         return (
@@ -864,9 +868,103 @@ def typed_args(values, typed_text):
     return out
 '''
 
+# -- oml's execution rules, opt-in from the run context ("rules": return, value, exit; ported from oml's runner) -------------
+
+_RULES_SRC = r'''
+_RETURN_NAME = "__codemode_return"  # names start with _: never among the kept variables
+_VALUE_NAME = "__codemode_value"
+_VALUE_BLOCKS = (ast.If, ast.With, ast.Try) + ((ast.TryStar,) if hasattr(ast, "TryStar") else ())
+_EXIT_HINT = "Do not call exit(); end the program with an expression, or with return VALUE."
+
+
+class _Return(BaseException):
+    """A top-level ``return``. Not an Exception, so ``except Exception`` in the program does not stop it; ``finally`` runs."""
+
+    def __init__(self, value=None):
+        BaseException.__init__(self)
+        self.value = value
+
+
+class _TopLevelReturns(ast.NodeTransformer):
+    """``return X`` in top-level code (inside an if, loop, with or try too) becomes ``raise __codemode_return(X)``.
+    A function, a lambda or a class keeps its own returns."""
+
+    def _leave(self, node):
+        return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_ClassDef = _leave
+
+    def visit_Try(self, node):
+        # A bare except or except BaseException would catch the return; a first handler that raises it again keeps it
+        # from every handler of the program. (try/except* is left alone: it cannot be done there.)
+        self.generic_visit(node)
+        if node.handlers:
+            again = ast.ExceptHandler(type=ast.Name(id=_RETURN_NAME, ctx=ast.Load()), name=None,
+                                      body=[ast.Raise(exc=None, cause=None)])
+            node.handlers.insert(0, ast.copy_location(again, node.handlers[0]))
+        return node
+
+    def visit_Return(self, node):
+        call = ast.Call(func=ast.Name(id=_RETURN_NAME, ctx=ast.Load()), args=[node.value] if node.value is not None else [],
+                        keywords=[])
+        return ast.copy_location(ast.Raise(exc=call, cause=None), node)
+
+
+def _branches(node):
+    """The blocks of a trailing if, with or try whose value is the result: the one that ran last (the else of a try that has one)."""
+    if isinstance(node, ast.If):
+        return [node.body, node.orelse] if node.orelse else [node.body]
+    if isinstance(node, ast.With):
+        return [node.body]
+    handlers = [handler.body for handler in node.handlers]
+    return [node.orelse] + handlers if node.orelse else [node.body] + handlers
+
+
+def _keep_branch_values(node):
+    """Rewrite a trailing block so the branch that runs stores its value (a branch that ends in anything else gives None)."""
+    for block in _branches(node):
+        last = block[-1]
+        if isinstance(last, ast.Expr):
+            store = ast.Assign(targets=[ast.Name(id=_VALUE_NAME, ctx=ast.Store())], value=last.value)
+            block[-1] = ast.copy_location(store, last)
+        elif isinstance(last, _VALUE_BLOCKS):
+            _keep_branch_values(last)
+        else:
+            store = ast.Assign(targets=[ast.Name(id=_VALUE_NAME, ctx=ast.Store())], value=ast.Constant(value=None))
+            block.append(ast.copy_location(store, last))
+
+
+def execute(code, env, rules):
+    """Run the program with the rules the host switched on, and give its value: a top-level ``return`` anywhere ("return"),
+    the value of a trailing if, with or try ("value"), exit() as an outcome ("exit"). Without a ``return``, a variable
+    named ``result`` is the value, as in the default rules."""
+    tree = ast.parse(code, "<codemode>", "exec")
+    if "return" in rules:
+        _TopLevelReturns().visit(tree)
+    last = None
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = tree.body.pop()
+    elif "value" in rules and tree.body and isinstance(tree.body[-1], _VALUE_BLOCKS):
+        _keep_branch_values(tree.body[-1])
+    ast.fix_missing_locations(tree)
+    env[_RETURN_NAME] = _Return
+    env[_VALUE_NAME] = None
+    try:
+        exec(compile(tree, "<codemode>", "exec"), env, env)
+        value = eval(compile(ast.Expression(last.value), "<codemode>", "eval"), env, env) if last is not None else env[_VALUE_NAME]
+    except _Return as done:
+        return done.value
+    except SystemExit as exc:
+        if "exit" not in rules:
+            raise
+        raise ToolError("SystemExit", str(exc), _EXIT_HINT)
+    return env["result"] if "result" in env else value
+'''
+
 # name -> the source it lives in; the runner's _LAZY_NAMES maps each program-visible name to one of these keys.
 _LAZY_SOURCES = {
     "pure": _PURE_SRC, "cpy": _PURE_CPY_SRC, "report": _REPORT_SRC, "catalog": _CATALOG_SRC, "argtext": _ARGTEXT_SRC,
+    "rules": _RULES_SRC,
 }
 _lazy_modules = {}
 

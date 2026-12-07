@@ -3,7 +3,11 @@
 oml code's host runtime: policy engine, approvals, the hash-chained execution log and the parallel batch.
 
 - Source: `C:/Users/user/Desktop/ForOmlCli/codemode/src/OmlCodeMode` (the owner's C# code-mode gateway)
-- Commit: 3ad3a60 (on top of 7825a34: oml's program surface in the guest, so a host needs no program library of its
+- Commit: f52b9a1 (on top of 3ad3a60: a guest tool error's kind is named once (883bc65), the runner leaves right after
+  the done frame and the host waits up to 200 ms before it kills (404436a), with isolation off the guest sits in a
+  kill-on-close job (f52b9a1), `sandbox.cleanEnvAllow` (a57a7e4), `ExecuteOptions.SessionName` (8f90055) and
+  `ExecuteOptions.ExecRules` (49077da).
+  3ad3a60 itself, on top of 7825a34: oml's program surface in the guest, so a host needs no program library of its
   own there: `call(on_error=)`, typed `--arg` text (`ExecuteOptions.ArgsTextJson`), summarize/shape/pick/table/diff,
   result repr (`ResultReprChars`), notes, the variables of a failed program (`VarsBudget`), describe_many/catalog/snippet,
   a session dict (`SessionJson`, `MaxSessionBytes`), a prepared namespace (`NamespaceJson`, `InjectHelper`), the run
@@ -23,7 +27,7 @@ oml code's host runtime: policy engine, approvals, the hash-chained execution lo
 ## The engine's Python runner
 
 - `codemode/engine/sandbox_runner.py` and `codemode/engine/sandbox_runner_lib.py` are the repo's
-  `sandbox/sandbox_runner.py` and `sandbox/sandbox_runner_lib.py` at the same commit (3ad3a60), unchanged (MIT, the
+  `sandbox/sandbox_runner.py` and `sandbox/sandbox_runner_lib.py` at the same commit (f52b9a1), unchanged (MIT, the
   engine's own licence). The runner speaks "OmlCodeMode NDJSON v1" and is the guest the engine's
   `SubprocessSandboxExecutor` and `WarmSandboxPool` start; it reads the lib, which must sit next to it, on first use of
   a feature that lives there. Both ship inside `codemode/` (release.ps1 copies the folder whole). Never edit them: copy

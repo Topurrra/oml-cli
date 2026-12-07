@@ -526,7 +526,10 @@ def main():
         # so do repeat, grep, head and tail, and the pure helpers and the catalog (a stub each, compiled on first call).
         shared = [("args", program_args), ("step", step), ("state", program_state)]
         if isinstance(run_ctx.get("session"), dict):
-            shared.append(("session", run_ctx["session"]))
+            if run_ctx.get("sname"):
+                shared.insert(0, (run_ctx["sname"], run_ctx["session"]))  # a name the host chose is the session, even "state"
+            else:
+                shared.append(("session", run_ctx["session"]))
         for name, value in shared + _LIB_SHARED:
             if name not in env:
                 env[name] = value
@@ -565,7 +568,7 @@ def main():
             _lazy("report").prepare(env, run_ctx.get("ns"), run_ctx.get("inject"), helpers_ns, _LAZY_NAMES)
         initial = dict(env)
 
-        value = _execute_code(code, env)
+        value = _lazy("rules").execute(code, env, run_ctx["rules"]) if run_ctx.get("rules") else _execute_code(code, env)
         # With a run context the end of the run also reports repr, notes and session (see _REPORT_SRC in the lib).
         result = _lazy("report").finish(run_ctx, value, code, env, _NOTES) if run_ctx else _jsonable(value)
         stdout_log.flush()
@@ -585,6 +588,15 @@ def main():
             error = {"type": type(exc).__name__, "message": str(exc)}
         error["traceback"] = traceback.format_exc()
         chan.send({"op": "done", "ok": False, "error": error})
+
+    # Everything the run wrote (log frames, the report, the done frame) is already sent on an unbuffered pipe. Leave now: a normal
+    # exit would join threads the program may have left running and tear the interpreter down, which the host would otherwise wait for.
+    try:
+        sys.__stdout__.flush()
+        sys.__stderr__.flush()
+    except Exception:
+        pass
+    os._exit(0)
 
 
 if __name__ == "__main__":

@@ -58,16 +58,39 @@ public sealed class GuestLauncher
     private readonly Lazy<GuestPlan> _plan;
 
     private readonly bool _cleanEnv;
+    private readonly string[]? _cleanEnvAllow;
 
     /// <param name="cleanEnv">Opt-in: a guest that is not confined by an isolation level gets only the safe base environment, not the whole parent environment. Confined levels always get a clean block.</param>
-    public GuestLauncher(string executable, string[]? arguments, string? workingDir, GuestIsolationOptions? options, bool cleanEnv = false)
+    /// <param name="cleanEnvAllow">
+    /// Opt-in: the exact variable names an unconfined guest inherits. When given it REPLACES the built-in list (and implies a clean environment).
+    /// Only SYSTEMROOT is kept besides (Windows): Python cannot start without it. Ignored by confined levels, which build their own block.
+    /// </param>
+    public GuestLauncher(string executable, string[]? arguments, string? workingDir, GuestIsolationOptions? options, bool cleanEnv = false, string[]? cleanEnvAllow = null)
     {
         _cleanEnv = cleanEnv;
+        _cleanEnvAllow = cleanEnvAllow;
         _executable = executable;
         _arguments = arguments ?? [];
         _workingDir = workingDir;
         _options = options;
         _plan = new Lazy<GuestPlan>(ResolvePlan, LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    /// <summary>
+    /// The variables a clean-environment guest without isolation gets: the names of <paramref name="allow"/> (replacing the built-in list when not null)
+    /// that <paramref name="lookup"/> finds, plus SYSTEMROOT on Windows when a list is given, because Python cannot start without it. Names match case-insensitively.
+    /// </summary>
+    public static Dictionary<string, string> BuildCleanEnv(Func<string, string?> lookup, string[]? allow = null)
+    {
+        var keep = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in allow ?? PlainGuestProcess.CleanEnvAllowList)
+        {
+            if (!string.IsNullOrWhiteSpace(name) && lookup(name.Trim()) is { } v) keep[name.Trim()] = v;
+        }
+
+        if (allow is not null && OperatingSystem.IsWindows() && !keep.ContainsKey("SYSTEMROOT") && lookup("SYSTEMROOT") is { } root)
+            keep["SYSTEMROOT"] = root;
+        return keep;
     }
 
     /// <summary>The level guests run at: off, job or appcontainer. Resolves the plan on first use (may throw a config error).</summary>
@@ -116,7 +139,7 @@ public sealed class GuestLauncher
     {
         var plan = _plan.Value;
         if (plan.Level == GuestIsolationLevel.Off || !OperatingSystem.IsWindows())
-            return PlainGuestProcess.Start(_executable, _arguments, _workingDir, _cleanEnv);
+            return PlainGuestProcess.Start(_executable, _arguments, _workingDir, _cleanEnv, _cleanEnvAllow);
 
         return WindowsGuestIsolation.Start(plan);
     }
@@ -158,9 +181,10 @@ internal sealed class PlainGuestProcess : IGuestProcess
     private readonly Process _proc;
     private readonly StringBuilder _stderr = new();
 
-    private PlainGuestProcess(Process proc)
+    private PlainGuestProcess(Process proc, nint job)
     {
         _proc = proc;
+        _job = job;
         Exited = proc.WaitForExitAsync();
         proc.ErrorDataReceived += (_, e) =>
         {
@@ -181,7 +205,7 @@ internal sealed class PlainGuestProcess : IGuestProcess
         "SYSTEMDRIVE", "WINDIR", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE",
     ];
 
-    public static PlainGuestProcess Start(string executable, string[] arguments, string? workingDir, bool cleanEnv = false)
+    public static PlainGuestProcess Start(string executable, string[] arguments, string? workingDir, bool cleanEnv = false, string[]? cleanEnvAllow = null)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -196,14 +220,9 @@ internal sealed class PlainGuestProcess : IGuestProcess
 
         foreach (var a in arguments) psi.ArgumentList.Add(a);
         if (!string.IsNullOrWhiteSpace(workingDir)) psi.WorkingDirectory = workingDir;
-        if (cleanEnv)
+        if (cleanEnv || cleanEnvAllow is not null)
         {
-            var keep = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in CleanEnvAllowList)
-            {
-                if (Environment.GetEnvironmentVariable(name) is { } v) keep[name] = v;
-            }
-
+            var keep = GuestLauncher.BuildCleanEnv(Environment.GetEnvironmentVariable, cleanEnvAllow);
             psi.Environment.Clear();
             foreach (var (k, v) in keep) psi.Environment[k] = v;
         }
@@ -212,7 +231,26 @@ internal sealed class PlainGuestProcess : IGuestProcess
 
         var proc = Process.Start(psi)
                    ?? throw CodemodeException.UsageError($"ExecutorStartFailed: Could not start '{executable}'.");
-        return new PlainGuestProcess(proc);
+        // Process.Start cannot start suspended, so the job is assigned right after start. The guest only runs
+        // program code (and so can only start children) after the host sends the run frame, which is later.
+        nint job = 0;
+        if (OperatingSystem.IsWindows())
+        {
+            try { job = WindowsGuestIsolation.CreateKillOnCloseJob(proc.Handle); } catch { job = 0; }
+        }
+
+        return new PlainGuestProcess(proc, job);
+    }
+
+    private nint _job;
+
+    /// <summary>Ends the whole job (guest and descendants), or false when there is none.</summary>
+    private bool CloseJob()
+    {
+        var job = Interlocked.Exchange(ref _job, 0);
+        if (job == 0) return false;
+        if (OperatingSystem.IsWindows()) WindowsGuestIsolation.CloseHandle(job);
+        return true;
     }
 
     public string Level => GuestIsolationLevel.Off;
@@ -230,6 +268,10 @@ internal sealed class PlainGuestProcess : IGuestProcess
 
     public void Kill()
     {
+        // Windows: closing the job kills the guest and any descendant, even after the guest exited by itself.
+        // Elsewhere (or if the job could not be made): a tree kill, which can only reach a guest that is still running;
+        // children of a guest that already exited are not found (best effort).
+        if (CloseJob()) return;
         try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
     }
 
@@ -273,6 +315,7 @@ internal static class GuestSession
             await guest.Input.FlushAsync(runCts.Token);
 
             var run = await SubprocessSandboxExecutor.RunProtocolLoopAsync(guest.Output, guest.Input, gateway, runCts.Token);
+            if (GotDoneFrame(run)) await WaitForOwnExitAsync(guest);
             return await FinishAsync(guest, run);
         }
         catch (PauseExecutionException)
@@ -295,6 +338,23 @@ internal static class GuestSession
             guest.Kill();
             return await FinishAsync(guest, new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", DescribeHostException(ex, guest))));
         }
+    }
+
+    /// <summary>How long a guest that sent its done frame gets to exit by itself before the host kills it.</summary>
+    internal const int ExitGraceMs = 200;
+
+    /// <summary>True when the guest ended the run with a done frame (a result or a reported error), not by dying or breaking the protocol.</summary>
+    private static bool GotDoneFrame(SandboxRunResult run) =>
+        run.Completed || run.Error?.Type is not ("SandboxCrashed" or "ProtocolError");
+
+    /// <summary>
+    /// The guest has said it is done, and the runner then leaves at once (os._exit), so a short wait lets it go by itself: ending a
+    /// process that is already exiting costs more than waiting for it. A guest that does not exit within the grace is killed by Dispose, as before.
+    /// </summary>
+    private static async Task WaitForOwnExitAsync(IGuestProcess guest)
+    {
+        try { await guest.Exited.WaitAsync(TimeSpan.FromMilliseconds(ExitGraceMs)); }
+        catch { /* still running: the caller kills it */ }
     }
 
     /// <summary>

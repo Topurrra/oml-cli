@@ -33,7 +33,8 @@ internal static class RunContext
         var hasSession = o.SessionJson is not null;
         var hasNamespace = !string.IsNullOrWhiteSpace(o.NamespaceJson);
         var hasInject = !string.IsNullOrWhiteSpace(o.InjectHelper);
-        if (!hasText && o.ResultReprChars <= 0 && !o.Notes && o.VarsBudget <= 0 && !hasSession && !hasNamespace && !hasInject)
+        var rules = NormalizeRules(o.ExecRules);
+        if (!hasText && o.ResultReprChars <= 0 && !o.Notes && o.VarsBudget <= 0 && !hasSession && !hasNamespace && !hasInject && rules.Length == 0)
             return null;
 
         using var ms = new MemoryStream();
@@ -59,6 +60,12 @@ internal static class RunContext
                     throw CodemodeException.UsageError($"The session is {o.SessionJson.Length} bytes; the limit is {o.MaxSessionBytes}.", "Keep less in the session, or raise MaxSessionBytes.");
                 w.WritePropertyName("session");
                 WriteObject(w, "SessionJson", o.SessionJson, requireStrings: false);
+                // A host-chosen name for the dict ("session" is the default and sends nothing, so such a run's context is unchanged).
+                if (!string.IsNullOrEmpty(o.SessionName) && o.SessionName != "session")
+                {
+                    CheckSessionName(o.SessionName);
+                    w.WriteString("sname", o.SessionName);
+                }
             }
 
             if (hasNamespace)
@@ -71,10 +78,58 @@ internal static class RunContext
 
             if (hasInject)
                 w.WriteString("inject", o.InjectHelper);
+            if (rules.Length > 0)
+            {
+                w.WriteStartArray("rules");
+                foreach (var rule in rules)
+                    w.WriteStringValue(rule);
+                w.WriteEndArray();
+            }
+
             w.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+
+    /// <summary>The execution rules a host can switch on (oml's): a top-level <c>return</c> anywhere, the value of a trailing if/with/try, exit() as an outcome.</summary>
+    public static readonly string[] AllRules = ["return", "value", "exit"];
+
+    /// <summary>The rules to send: the distinct known names in a fixed order ("all" is every rule); an unknown name is a usage error.</summary>
+    internal static string[] NormalizeRules(string[]? rules)
+    {
+        if (rules is not { Length: > 0 })
+            return [];
+        var on = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in rules)
+        {
+            var name = raw?.Trim().ToLowerInvariant() ?? "";
+            if (name == "all")
+                on.UnionWith(AllRules);
+            else if (Array.IndexOf(AllRules, name) >= 0)
+                on.Add(name);
+            else
+                throw CodemodeException.UsageError($"Unknown execution rule '{raw}'.", "Use any of: return, value, exit, all.");
+        }
+
+        return [.. AllRules.Where(on.Contains)];
+    }
+
+    /// <summary>Guest API names a session may not be called: the dict would hide them (or they would hide it) in the program.</summary>
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.Ordinal)
+    {
+        "args", "step", "call", "call_batch", "parallel", "search", "describe", "describe_many", "catalog", "snippet", "ToolError", "helpers",
+        "search_tools", "skills", "use_skill", "repeat", "grep", "head", "tail", "summarize", "diff", "shape", "pick", "table",
+    };
+
+    private static void CheckSessionName(string name)
+    {
+        if (!StubGenerator.IsIdentifier(name) || name.StartsWith('_') || ReservedNames.Contains(name))
+        {
+            throw CodemodeException.UsageError(
+                $"SessionName '{name}' cannot name the session.",
+                "Use a Python identifier without a leading underscore that is not part of the guest API (args, step, call, ...). \"state\" is allowed: the session then replaces the per-run state in the program.");
+        }
     }
 
     /// <summary>The context JSON a run recorded (the <c>context</c> entry's Text), or null.</summary>
