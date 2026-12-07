@@ -7,15 +7,28 @@ using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 using OmlCodeMode.Policy;
 using OmlCodeMode.Runtime;
+using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 // oml code's host in this process: `oml code run`, `get`, `approve`, `reject`, `cancel`, `wait`, `show`, `executions`
 // and `verify` run on OmlCodeMode (the user's C# runtime: approvals, the hash-chained execution log, the parallel batch
 // with one outcome per call, the execution id) with the same arguments, JSON fields, exit codes, records and hints as
-// the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs still run in Python: the guest is
-// codemode/codemode_runtime/sandbox_runner.py and codemode/oml_helpers, unchanged, and Gateway speaks the runner's
-// protocol (OmlCodeMode's own executors speak its NDJSON v1, not 0.5.0's).
+// the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
+// (WarmSandboxPool, one warm process, job isolation) and its runner (codemode/engine/sandbox_runner.py, NDJSON v1, as
+// vendored). oml's guest helper (codemode/engine/oml_guest.py) runs the program there with codemode-runtime 0.5.0's
+// program library (codemode/codemode_runtime/sandbox_runner.py, unchanged, sent as data) and talks to Gateway through
+// three reserved engine calls ($oml.job, $oml.frame, $oml.done), so programs, records, JSON fields and hints are as
+// before. A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not approved or
+// rejected here (run it again), while show and verify still read it.
+//
+// Not taken from the engine yet (it has no such thing, or refuses it; the list for the engine is in the 2.6.x notes):
+//   - The engine runner's own program API: no session state in and out, no variables of a failed program, no notes, no
+//     result repr, no catalog/snippet/describe-many, no summarize/shape/pick/table/diff, no call(on_error=), no typed
+//     --arg text, no hook to run a program in a prepared namespace. Hence the helper and the 0.5.0 library.
+//   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
+//   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
+//   - McpStdioConnector: oml keeps McpConnector (its result shapes, inherit_env and masking match the Python host's).
 //
 // Taken from OmlCodeMode 397ca6d (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
 //   - PolicyEngine decides every call (OmlPolicy builds it from the config; PyPolicy is gone).
@@ -38,7 +51,7 @@ namespace OmlCli.CodeHost;
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
 internal sealed partial class Host : IDisposable
 {
-    public const string Version = "OmlCodeMode 397ca6d";
+    public const string Version = "OmlCodeMode 7825a34";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {
@@ -60,8 +73,9 @@ internal sealed partial class Host : IDisposable
     public string Agent { get; private set; } = "anonymous";
     readonly List<(string Pattern, double Seconds)> _callTimeouts = [];
     readonly string _python;
-    readonly string[] _passthrough = [];
-    Sandbox? _sandbox;
+    ISandboxExecutor? _executor;
+    GuestHelper? _guest;
+    string? _runner;
 
     Host(string home, string codemode, string python, JsonObject config)
     {
@@ -97,7 +111,8 @@ internal sealed partial class Host : IDisposable
                 switch (k)
                 {
                     case "warm_pool_size": break;
-                    case "env_passthrough" when v is JsonArray list && list.All(x => PyJson.IsString(x, out _)): _passthrough = list.Select(x => x!.GetValue<string>()).ToArray(); break;
+                    // The engine's sandbox starts with a clean environment and passes nothing through: the Python host runs it.
+                    case "env_passthrough" when v is JsonArray { Count: 0 }: break;
                     case "command" when v is null: break;
                     default: throw Unsupported(); // a container or jail command: the Python host runs it
                 }
@@ -302,7 +317,7 @@ internal sealed partial class Host : IDisposable
     int Run(Options o, CancellationToken ct)
     {
         // Started first: the sandbox's Python and the oml server start while the program and the config are read.
-        _sandbox = new Sandbox(_python, RunnerSource(), _passthrough, 1);
+        Executor();
         var code = ReadCode(o);
         if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync();
         if (code.Trim().Length == 0) throw new HostError("UsageError", "the program is empty", "Pass Python source as the code.", 2);
@@ -329,7 +344,8 @@ internal sealed partial class Host : IDisposable
         start["connectors"] = new JsonArray(Connectors.Keys.Order(StringComparer.Ordinal).Select(k => (JsonNode?)k).ToArray());
         start["runtime_version"] = "0.5.0";
         start["host"] = Version;
-        var gateway = new Gateway(this, _sandbox) { StartEntry = start };
+        start["sandbox"] = EngineSandbox;
+        var gateway = new Gateway(this, Executor()) { StartEntry = start };
         var runtime = Runtime(gateway);
         ExecutionOutcome outcome;
         try { outcome = runtime.ExecuteAsync(code, RunOptions(), ct).GetAwaiter().GetResult(); }
@@ -530,8 +546,9 @@ internal sealed partial class Host : IDisposable
 
     // The runner's source with oml's never-cut changes (oml_code.py _patch_never_cut): the error traceback keeps every
     // frame and a result's repr is not cut. A change that no longer applies is an error, not a silent cut.
-    string RunnerSource()
+    internal string RunnerSource()
     {
+        if (_runner is not null) return _runner;
         // Read as Python reads it (universal newlines): a checkout with CRLF is the same runner.
         var source = File.ReadAllText(Path.Combine(Codemode, "codemode_runtime", "sandbox_runner.py"), Encoding.UTF8).Replace("\r\n", "\n");
         foreach (var (old, @new) in new[] { ("\"\".join(lines)[-6000:]", "\"\".join(lines)"), ("_REPR_CAP = 1000000\n", "_REPR_CAP = 1 << 62\n") })
@@ -540,7 +557,45 @@ internal sealed partial class Host : IDisposable
                 throw new HostError("ConfigError", $"the sandbox runner no longer has {old.Trim()}; oml's host cannot keep its output whole", "Update src/CodeHost/Host.cs (RunnerSource) and codemode/oml_code.py for this runner, or run with OML_CODE_HOST=python.", 2);
             source = source.Replace(old, @new, StringComparison.Ordinal);
         }
-        return source;
+        return _runner = source;
+    }
+
+    // -- the engine's sandbox -------------------------------------------------------------------------------------
+
+    public const string EngineSandbox = "OmlCodeMode NDJSON v1";
+
+    // oml's guest helper (codemode/engine/oml_guest.py): runs the program with the 0.5.0 library in the engine's guest.
+    internal GuestHelper OmlGuest() => _guest ??= new GuestHelper("_oml", ReadShipped("oml_guest.py"));
+
+    string ReadShipped(string name)
+    {
+        var path = Path.Combine(Codemode, "engine", name);
+        try { return File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new HostError("ConfigError", $"oml's sandbox file {path.Replace('\\', '/')} cannot be read: {e.Message}", "Reinstall oml: codemode/engine/ ships with it. Meanwhile OML_CODE_HOST=python runs programs on the Python host.", 2);
+        }
+    }
+
+    // The engine's executor, its runner and oml's helper, ready before the first pass (and the Python started early, so
+    // its start-up overlaps reading the program and starting the oml server). One warm process (WarmSandboxPool), job
+    // isolation: a clean environment, a fresh scratch folder as the working folder, a low-integrity token, no child
+    // processes. No memory cap, as before. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
+    ISandboxExecutor Executor()
+    {
+        if (_executor is not null) return _executor;
+        RunnerSource();
+        OmlGuest();
+        ReadShipped("sandbox_runner.py");
+        return _executor = NewExecutor(_python, warm: true);
+    }
+
+    ISandboxExecutor NewExecutor(string python, bool warm)
+    {
+        var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
+        var isolation = new GuestIsolationOptions(Mode: GuestIsolationLevel.Job, MemoryLimitMb: 0);
+        var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
+        return warm ? new WarmSandboxPool(python, [runner], null, 1, timeout, isolation) : new SubprocessSandboxExecutor(python, [runner], null, timeout, isolation);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.
@@ -724,11 +779,12 @@ internal sealed partial class Host : IDisposable
         if (standing is not null && (Standing == "off" || (standing == "all" && Standing != "all")))
             throw new HostError("StateError", $"this project does not allow an approval in advance for {(standing == "all" ? "every later call" : "later calls")} (approval.standing is '{Standing}')",
                 "Approve what is pending with: " + Cmd("approve", o.Id!) + "    " + (Standing == "same-tool" ? "Later calls to the same tools can be covered with --same-tool." : "Each later call then pauses for its own approval."), 2);
-        _sandbox = new Sandbox(_python, RunnerSource(), _passthrough, 1);
+        Executor();
         using var _ = Stores.FileLock(Path.Combine(Home, "executions", id + ".lock"), TimeSpan.FromSeconds(5),
             () => new HostError("Busy", $"execution {id} is in use by another process", "Try again in a moment.", 1));
         var record = Record.Open(Home, id);
         if (record.Status != "paused") throw new HostError("StateError", $"execution {id} is {record.Status}, not paused", "Only a paused execution has something to approve.", 2);
+        RefuseOldSandbox(record, "approved");
         var age = record.PausedFor();
         if (ApprovalTtl > 0 && age > ApprovalTtl && !o.Stale)
             throw new HostError("StateError", $"execution {id} has been paused for {Duration(age)}; approvals expire after {Duration(ApprovalTtl)} (approval.ttl_s)",
@@ -740,13 +796,22 @@ internal sealed partial class Host : IDisposable
         else if (standing == "same-tool") entry["standing"] = new JsonArray(pending.Select(p => PyJson.Str(p["name"])).Distinct().Order(StringComparer.Ordinal).Select(t => (JsonNode?)t).ToArray());
         if (Policy.Hash() != PyJson.Str(record.Start["policy_sha256"])) entry["policy_changed"] = true;
         record.Append(entry);
-        var gateway = new Gateway(this, _sandbox);
+        var gateway = new Gateway(this, Executor());
         var outcome = Runtime(gateway).ApproveAsync(id, new ApproveOptions(HasTerminal: true, SameTool: standing == "same-tool", AllRemaining: standing == "all", By: by,
             StandingTtl: ApprovalTtl > 0 ? TimeSpan.FromSeconds(ApprovalTtl) : null), RunOptions(), ct).GetAwaiter().GetResult();
         var code = Finish(gateway, outcome, o);
         if (!o.Json && PyJson.Str(Record.Open(Home, id).Status) == "paused" && standing is null && Standing != "off")
             Err("note: it paused again. To approve later calls to the same tools along with the pending ones, for this execution only: " + Cmd("approve", id, "--same-tool"));
         return code;
+    }
+
+    // An execution that oml's older sandbox (the 0.5.0 runner's own process) paused: this oml runs programs in the engine's
+    // sandbox, so it does not resume or settle one (the owner's decision). show and verify still read it.
+    void RefuseOldSandbox(Record record, string what)
+    {
+        if (PyJson.Str(record.Start["sandbox"]) == EngineSandbox) return;
+        throw new HostError("StateError", $"execution {record.Id} was paused by an older oml, whose sandbox this oml no longer runs, so it cannot be {what} here",
+            $"Run the program again with oml code run. What it did so far: {Cmd("show", record.Id)}", 2);
     }
 
     int Reject(string id, Options o, string how)
@@ -765,6 +830,7 @@ internal sealed partial class Host : IDisposable
         if (record.Status is not ("paused" or "running")) throw new HostError("StateError", $"execution {id} is already {record.Status}", null, 2);
         if (record.Status == "paused")
         {
+            RefuseOldSandbox(record, how == "cancel" ? "cancelled" : "rejected");
             var runtime = Runtime(new Gateway(this, null!));
             try { runtime.Reject(id, how == "cancel" ? "cancelled" : o.Reason ?? "", o.By ?? "human"); }
             catch (CodemodeException e) { throw new HostError(e.Type, e.Message, e.Hint, e.ExitCode); }
@@ -858,8 +924,7 @@ internal sealed partial class Host : IDisposable
         var record = Record.Open(Home, id);
         if (record.Status != "completed" || record.End is null)
             throw new HostError("StateError", $"execution {id} is {record.Status}; only a completed execution can be verified", null, 2);
-        _sandbox = new Sandbox(_python, RunnerSource(), _passthrough, 1);
-        var gateway = new Gateway(this, _sandbox) { Verify = true };
+        var gateway = new Gateway(this, Executor()) { Verify = true };
         ExecutionOutcome outcome;
         try { outcome = Runtime(gateway).VerifyAsync(id, RunOptions(), ct).GetAwaiter().GetResult(); }
         catch (CodemodeException e) { throw new HostError(e.Type, e.Message, e.Hint, 2); }
@@ -1167,7 +1232,7 @@ internal sealed partial class Host : IDisposable
 
     public void Dispose()
     {
-        _sandbox?.Dispose();
+        (_executor as IDisposable)?.Dispose();
         foreach (var c in Connectors.Values) c.Dispose();
     }
 }

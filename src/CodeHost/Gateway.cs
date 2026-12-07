@@ -10,10 +10,13 @@ using OmlCodeMode.Sandbox;
 namespace OmlCli.CodeHost;
 
 // One pass of one execution, between the Python sandbox and OmlCodeMode's runtime: the ISandboxExecutor the runtime
-// runs a program with. The guest is codemode_runtime/sandbox_runner.py, unchanged; this side speaks its protocol as the
-// Python host does (engine.py): the bootstrap reads {"op": "init", "runner": source}, the runner answers "ready", gets
-// one "run" job (code, state, args, helpers, project root), then sends call / search / describe / catalog / snippet /
-// step / step_set / state_get requests (one reply each, same id), log frames, and one done frame.
+// runs a program with. The sandbox is the engine's own: its executor (Host.Executor: WarmSandboxPool, job isolation)
+// starts codemode/engine/sandbox_runner.py and speaks NDJSON v1 with it. The program does not go to the engine's runner
+// as its program: oml's guest helper (codemode/engine/oml_guest.py) runs it with codemode-runtime 0.5.0's program library,
+// so programs and records stay as they were. The helper reaches this side through three reserved engine calls, which
+// Bridge answers: $oml.job (the run job of the 0.5.0 protocol plus the library's source), $oml.frame (one request of the
+// library: call / search / describe / catalog / snippet / step / step_set / state_get, answered as before) and $oml.done
+// (the 0.5.0 done frame). Printed output arrives as the engine's log frames.
 //
 // Every tool call goes through the runtime's gateway (CallBatchAsync), in order, so OmlCodeMode decides replay, pauses
 // for approval, writes its hash-chained log, times each call out and runs a batch side by side, one outcome per call.
@@ -26,8 +29,10 @@ internal sealed class Gateway : ISandboxExecutor
     const int LazyStateThreshold = 8192;
     const string DivergenceHint = "A resumed execution runs the program again and must make the same requests in the same order. Wrap anything that changes between runs (time, randomness, file listings) in step(name, fn).";
 
+    const string EngineProgram = "None"; // what the engine's runner runs after oml's helper ran the real program
+
     readonly Host _host;
-    readonly Sandbox _sandbox;
+    readonly ISandboxExecutor _executor;
     public Record? Record { get; private set; }
     public JsonObject? StartEntry { get; init; }    // the first pass writes it once the runtime named the execution
     public bool Verify { get; init; }               // `oml code verify`: every request must be in the record
@@ -50,7 +55,7 @@ internal sealed class Gateway : ISandboxExecutor
     DateTime _deadline;
     readonly StringBuilder _logs = new();
 
-    public Gateway(Host host, Sandbox sandbox) { _host = host; _sandbox = sandbox; }
+    public Gateway(Host host, ISandboxExecutor executor) { _host = host; _executor = executor; }
 
     sealed class AbortPass(string type, string message, string? hint = null) : Exception(message)
     {
@@ -90,83 +95,13 @@ internal sealed class Gateway : ISandboxExecutor
                 if (File.Exists(cancelFile)) { cancelled = true; limit.Cancel(); return; }
             }
         });
-        SandboxProcess? proc = null;
         try
         {
-            try { proc = _sandbox.Acquire(); }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            {
-                throw new AbortPass("ExecutorStartFailed", "could not start the sandbox: " + e.Message, "Check executor.command in the config; the default needs no setup.");
-            }
-            using (var ready = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
-            {
-                ready.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.1, _host.Limit("startup_timeout_s"))));
-                JsonObject first;
-                try { first = await proc.ReceiveAsync(ready.Token); }
-                catch (OperationCanceledException) when (!limit.IsCancellationRequested)
-                {
-                    throw new AbortPass("ExecutorStartFailed", $"the sandbox did not report ready within {_host.Limit("startup_timeout_s"):0.###}s", "The executor command must run the bootstrap: python -I -u -c {bootstrap}.");
-                }
-                catch (EndOfStreamException)
-                {
-                    throw new AbortPass("ExecutorStartFailed", $"the sandbox process exited (code {proc.ExitCode()}) before it started", "See the logs for its stderr.");
-                }
-                if (PyJson.Str(first["op"]) != "ready") throw new AbortPass("ProtocolError", "the sandbox did not start with a ready frame");
-            }
-            var inline = new JsonObject();
-            var lazy = new List<string>();
-            foreach (var (k, v) in _stateIn)
-                if (PyJson.Canonical(v).Length > LazyStateThreshold) lazy.Add(k); else inline[k] = v?.DeepClone();
-            lazy.Sort(StringComparer.Ordinal);
-            proc.Send(new JsonObject
-            {
-                ["op"] = "run", ["code"] = code, ["state"] = inline, ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
-                ["args"] = start["args"]?.DeepClone() ?? new JsonObject(), ["helpers"] = _host.HelpersOf(start),
-                ["project_root"] = PyJson.Str(start["project_root"]) ?? "",
-                ["args_text"] = start["args_text"]?.DeepClone() ?? new JsonObject(),
-                ["vars_budget"] = (long)_host.Limit("max_value_bytes"),
-            });
-            while (true)
-            {
-                JsonObject frame;
-                try { frame = await proc.ReceiveAsync(limit.Token); }
-                catch (EndOfStreamException)
-                {
-                    proc.WaitExit(500);
-                    throw new AbortPass("SandboxCrashed", $"the sandbox process exited (code {proc.ExitCode()}) before it finished", "See the logs for its stderr.");
-                }
-                catch (InvalidDataException e)
-                {
-                    throw new AbortPass("ProtocolError", e.Message, "The executor must run the bootstrap, and nothing else may write to its stdout.");
-                }
-                var op = PyJson.Str(frame["op"]);
-                if (op == "log") { _logs.Append(PyJson.Str(frame["text"]) ?? ""); continue; }
-                if (op == "done")
-                {
-                    DoneFrame = frame;
-                    proc.WaitExit(1000);
-                    var recorded = Record.Calls.Count == 0 ? 0 : Record.Calls.Keys.Max();
-                    if (Verify && frame["ok"] is JsonValue okFrame && okFrame.TryGetValue<bool>(out var completed) && completed && _seq != recorded)
-                        throw new AbortPass("VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
-                    break;
-                }
-                JsonObject reply = op switch
-                {
-                    "call" => await OnCall(frame, gateway, limit.Token),
-                    "search" => OnSearch(frame),
-                    "describe" => OnDescribe(frame),
-                    "catalog" => Simple("catalog", PyJson.Str(frame["namespace"]) ?? "*",
-                        PyJson.Str(frame["namespace"]) is { } ns ? new JsonObject { ["namespace"] = ns } : null, () => _host.Catalog.List(PyJson.Str(frame["namespace"]))),
-                    "snippet" => Simple("snippet", PyJson.Str(frame["name"]) ?? "", null,
-                        () => new JsonObject { ["code"] = Stores.GetSnippet(_host.Home, PyJson.Str(frame["name"]) ?? "")["code"]?.DeepClone() }),
-                    "state_get" => Simple("state_get", PyJson.Str(frame["key"]) ?? "", null, () => _stateIn[PyJson.Str(frame["key"]) ?? ""]?.DeepClone()),
-                    "step" => OnStep(frame),
-                    "step_set" => OnStepSet(frame),
-                    _ => throw new AbortPass("ProtocolError", $"the sandbox sent an unknown request '{op}'"),
-                };
-                reply["id"] = frame["id"]?.DeepClone();
-                proc.Send(reply);
-            }
+            var bridge = new Bridge(this, gateway, Job(code, start));
+            var run = await _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
+            if (bridge.Failure is { } failure) throw failure;
+            limit.Token.ThrowIfCancellationRequested();
+            if (DoneFrame is null) throw Lost(run);
         }
         catch (AbortPass abort) { Abort = abort.Error(); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -178,12 +113,6 @@ internal sealed class Gateway : ISandboxExecutor
         {
             watching.Cancel();
             try { File.Delete(cancelFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            if (proc is not null)
-            {
-                proc.Kill();
-                var stderr = proc.StderrTail().Trim();
-                if (stderr.Length > 0) _logs.Append("\n[sandbox stderr]\n" + stderr + "\n");
-            }
             Finish();
         }
         if (Abort is not null)
@@ -194,6 +123,123 @@ internal sealed class Gateway : ISandboxExecutor
             return new SandboxRunResult(false, null, Logs, new ExecutionError(PyJson.Str(error["type"]) ?? "ProgramError", PyJson.Str(error["message"]) ?? "the program failed", PyJson.Str(error["hint"]), PyJson.Str(error["traceback"])));
         }
         return new SandboxRunResult(true, PyJson.Canonical(DoneFrame["result"]), Logs);
+    }
+
+    // The 0.5.0 runner's run job, plus the program library's source for oml's guest helper.
+    JsonObject Job(string code, JsonObject start)
+    {
+        var inline = new JsonObject();
+        var lazy = new List<string>();
+        foreach (var (k, v) in _stateIn)
+            if (PyJson.Canonical(v).Length > LazyStateThreshold) lazy.Add(k); else inline[k] = v?.DeepClone();
+        lazy.Sort(StringComparer.Ordinal);
+        return new JsonObject
+        {
+            ["runner"] = _host.RunnerSource(),
+            ["code"] = code, ["state"] = inline, ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
+            ["args"] = start["args"]?.DeepClone() ?? new JsonObject(), ["helpers"] = _host.HelpersOf(start),
+            ["project_root"] = PyJson.Str(start["project_root"]) ?? "",
+            ["args_text"] = start["args_text"]?.DeepClone() ?? new JsonObject(),
+            ["vars_budget"] = (long)_host.Limit("max_value_bytes"),
+        };
+    }
+
+    // The engine's sandbox ended without oml's done frame: the reason in the words oml used before.
+    AbortPass Lost(SandboxRunResult run)
+    {
+        var error = run.Error;
+        switch (error?.Type)
+        {
+            case "ExecutorStartFailed" or "SandboxIsolationUnavailable":
+                return new AbortPass("ExecutorStartFailed", "could not start the sandbox: " + error.Message,
+                    error.Hint ?? "Check that the Python oml found runs (oml code doctor), or set OML_PYTHON to the full path of a python.exe.");
+            case "SandboxCrashed":
+            {
+                // The engine puts the exit code and the end of the sandbox's stderr in the message; oml shows the stderr in the logs.
+                var message = error.Message;
+                var code = System.Text.RegularExpressions.Regex.Match(message, @" Guest exit code (-?\d+)");
+                var stderr = message.IndexOf(" Guest stderr: ", StringComparison.Ordinal);
+                if (stderr >= 0) _logs.Append("\n[sandbox stderr]\n" + message[(stderr + 15)..].Trim() + "\n");
+                return new AbortPass("SandboxCrashed", $"the sandbox process exited{(code.Success ? $" (code {code.Groups[1].Value})" : "")} before it finished", "See the logs for its stderr.");
+            }
+            case null:
+                return new AbortPass("ProtocolError", "the sandbox ended without the program's outcome", "Run oml code doctor: codemode/engine/oml_guest.py must be next to the engine's sandbox_runner.py.");
+            default:
+                return new AbortPass(error.Type, error.Message, error.Hint);
+        }
+    }
+
+    // One request of the 0.5.0 program library, answered as the 0.5.0 runner's host answered it.
+    async Task<JsonObject> Dispatch(JsonObject frame, IHostGateway gateway, CancellationToken ct)
+    {
+        var op = PyJson.Str(frame["op"]);
+        return op switch
+        {
+            "call" => await OnCall(frame, gateway, ct),
+            "search" => OnSearch(frame),
+            "describe" => OnDescribe(frame),
+            "catalog" => Simple("catalog", PyJson.Str(frame["namespace"]) ?? "*",
+                PyJson.Str(frame["namespace"]) is { } ns ? new JsonObject { ["namespace"] = ns } : null, () => _host.Catalog.List(PyJson.Str(frame["namespace"]))),
+            "snippet" => Simple("snippet", PyJson.Str(frame["name"]) ?? "", null,
+                () => new JsonObject { ["code"] = Stores.GetSnippet(_host.Home, PyJson.Str(frame["name"]) ?? "")["code"]?.DeepClone() }),
+            "state_get" => Simple("state_get", PyJson.Str(frame["key"]) ?? "", null, () => _stateIn[PyJson.Str(frame["key"]) ?? ""]?.DeepClone()),
+            "step" => OnStep(frame),
+            "step_set" => OnStepSet(frame),
+            _ => throw new AbortPass("ProtocolError", $"the sandbox sent an unknown request '{op}'"),
+        };
+    }
+
+    void OnDone(JsonObject frame)
+    {
+        DoneFrame = frame;
+        var recorded = Record!.Calls.Count == 0 ? 0 : Record.Calls.Keys.Max();
+        if (Verify && frame["ok"] is JsonValue okFrame && okFrame.TryGetValue<bool>(out var completed) && completed && _seq != recorded)
+            throw new AbortPass("VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
+    }
+
+    // What the engine's executor sees as the host: oml's three reserved calls, the printed output, and nothing else (the
+    // engine runner's own search at start gets an empty catalog, so it makes no namespace proxies). A failure decided here
+    // ends the pass: the executor turns any exception into a crash, so the reason is kept in Failure.
+    sealed class Bridge(Gateway owner, IHostGateway runtime, JsonObject job) : IHostGateway
+    {
+        public AbortPass? Failure { get; private set; }
+        public string ExecutionId => runtime.ExecutionId;
+        public int PassNumber => runtime.PassNumber;
+        public IReadOnlyList<GuestHelper> Helpers => [owner._host.OmlGuest()];
+        public string ArgsJson => "{}";
+
+        public async Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default)
+        {
+            try
+            {
+                switch (toolPath)
+                {
+                    case "$oml.job":
+                        return PyJson.Dumps(job, compact: true);
+                    case "$oml.frame":
+                    {
+                        var frame = PyJson.Parse(argsJson) as JsonObject ?? throw new AbortPass("ProtocolError", "the sandbox sent a request that is not an object");
+                        return PyJson.Dumps(await owner.Dispatch(frame, runtime, ct), compact: true);
+                    }
+                    case "$oml.done":
+                        owner.OnDone(PyJson.Parse(argsJson) as JsonObject ?? throw new AbortPass("ProtocolError", "the sandbox sent a done frame that is not an object"));
+                        return "null";
+                    default:
+                        throw new AbortPass("ProtocolError", $"the sandbox asked for '{toolPath}' outside oml's program library", "Programs run through oml's helper; nothing else may write to the sandbox's protocol.");
+                }
+            }
+            catch (AbortPass abort) { Failure = abort; throw; }
+        }
+
+        public Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
+        {
+            Failure = new AbortPass("ProtocolError", "the sandbox sent a batch outside oml's program library");
+            throw Failure;
+        }
+
+        public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
+        public ToolDescriptor? DescribeTool(string target) => null;
+        public void Log(string message) => owner._logs.Append(message);
     }
 
     void Finish()
@@ -554,150 +600,5 @@ internal sealed class Gateway : ISandboxExecutor
         var error = new JsonObject { ["type"] = type, ["message"] = message };
         if (hint is not null) error["hint"] = hint;
         return new JsonObject { ["state"] = state, ["error"] = error };
-    }
-}
-
-// The Python sandbox processes: one is started (and handed the runner) as soon as the host starts, so its start-up
-// overlaps reading the config and starting the oml server; a program takes it, and a pass that needs another (an
-// approval's second pass) gets a fresh one. Each process runs one program once and is thrown away.
-internal sealed class Sandbox : IDisposable
-{
-    readonly string _python;
-    readonly string _runner;
-    readonly string[] _passthrough;
-    readonly List<SandboxProcess> _standby = [];
-    readonly int _warm;
-
-    public Sandbox(string python, string runner, string[] passthrough, int warm)
-    {
-        _python = python; _runner = runner; _passthrough = passthrough; _warm = Math.Max(0, warm);
-        for (var i = 0; i < _warm; i++) _standby.Add(Start());
-    }
-
-    public SandboxProcess Acquire()
-    {
-        lock (_standby)
-        {
-            while (_standby.Count > 0)
-            {
-                var p = _standby[0];
-                _standby.RemoveAt(0);
-                if (p.ExitCode() is null) return p;
-                p.Kill();
-            }
-        }
-        return Start();
-    }
-
-    SandboxProcess Start()
-    {
-        var start = new ProcessStartInfo(_python)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.ASCII, StandardErrorEncoding = new UTF8Encoding(false),
-        };
-        foreach (var a in new[] { "-I", "-u", "-c", Bootstrap() }) start.ArgumentList.Add(a);
-        start.Environment.Clear();
-        foreach (var name in SandboxEnvNames().Concat(_passthrough))
-            if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
-        var dir = Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(dir);
-        start.WorkingDirectory = dir;
-        var process = Process.Start(start) ?? throw new InvalidOperationException("the sandbox did not start");
-        var proc = new SandboxProcess(process, dir);
-        proc.Send(new JsonObject { ["op"] = "init", ["runner"] = _runner });
-        return proc;
-    }
-
-    static string Bootstrap() => "import sys,json;exec(compile(json.loads(sys.stdin.buffer.readline())['runner'],'codemode-runner','exec'))";
-    static IEnumerable<string> SandboxEnvNames() => ["PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
-
-    public void Dispose()
-    {
-        lock (_standby) { foreach (var p in _standby) p.Kill(); _standby.Clear(); }
-    }
-}
-
-// One sandbox process: frames in (ASCII JSON lines, written on its own thread so a sandbox that stops reading cannot
-// block the host), frames out, and the tail of its stderr.
-internal sealed class SandboxProcess
-{
-    readonly Process _process;
-    readonly string _dir;
-    readonly Channel<object> _frames = Channel.CreateUnbounded<object>();
-    readonly Channel<string?> _outbox = Channel.CreateUnbounded<string?>();
-    readonly StringBuilder _stderr = new();
-
-    public SandboxProcess(Process process, string dir)
-    {
-        _process = process;
-        _dir = dir;
-        new Thread(ReadFrames) { IsBackground = true, Name = "sandbox frames" }.Start();
-        new Thread(() =>
-        {
-            var buffer = new char[4096];
-            int read;
-            try
-            {
-                while ((read = _process.StandardError.Read(buffer, 0, buffer.Length)) > 0)
-                    lock (_stderr) { _stderr.Append(buffer, 0, read); if (_stderr.Length > 32000) _stderr.Remove(0, _stderr.Length - 32000); }
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
-        }) { IsBackground = true, Name = "sandbox stderr" }.Start();
-        _ = Task.Run(async () =>
-        {
-            var stream = _process.StandardInput.BaseStream;
-            await foreach (var line in _outbox.Reader.ReadAllAsync())
-            {
-                if (line is null) return;
-                try { var bytes = Encoding.ASCII.GetBytes(line); await stream.WriteAsync(bytes); await stream.FlushAsync(); }
-                catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { return; }
-            }
-        });
-    }
-
-    void ReadFrames()
-    {
-        try
-        {
-            while (_process.StandardOutput.ReadLine() is { } line)
-            {
-                JsonObject? frame;
-                try { frame = PyJson.Parse(line) as JsonObject ?? throw new JsonException("not an object"); }
-                catch (JsonException)
-                {
-                    _frames.Writer.TryWrite(new InvalidDataException("expected a JSON frame, got: " + (line.Length > 120 ? line[..120] : line).Trim()));
-                    return;
-                }
-                _frames.Writer.TryWrite(frame);
-            }
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
-        _frames.Writer.TryWrite(new EndOfStreamException());
-    }
-
-    public void Send(JsonObject frame) => _outbox.Writer.TryWrite(PyJson.Dumps(frame, compact: true) + "\n");
-
-    public async Task<JsonObject> ReceiveAsync(CancellationToken ct)
-    {
-        var item = await _frames.Reader.ReadAsync(ct);
-        if (item is Exception e) { _frames.Writer.TryWrite(e); throw e; }
-        return (JsonObject)item;
-    }
-
-    public int? ExitCode() { try { return _process.HasExited ? _process.ExitCode : null; } catch (InvalidOperationException) { return null; } }
-
-    public void WaitExit(int ms) { try { _process.WaitForExit(ms); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
-
-    public string StderrTail() { lock (_stderr) return _stderr.Length > 8000 ? _stderr.ToString(_stderr.Length - 8000, 8000) : _stderr.ToString(); }
-
-    public void Kill()
-    {
-        _outbox.Writer.TryWrite(null);
-        try { if (!_process.HasExited) _process.Kill(true); _process.WaitForExit(2000); }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        Thread.Sleep(0);
-        try { Directory.Delete(_dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

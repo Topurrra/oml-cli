@@ -24,6 +24,6 @@ Never edit these files: update by a fresh copy of `src/OmlCodeMode` (`git archiv
 the commit and date above. Build settings it takes from its own repository's Directory.Build.props (LangVersion,
 Nullable, ImplicitUsings) are in `src/Directory.Build.props`, for this project only.
 
-The glue is `src/CodeHost/` (at this commit `CodeHost/Gateway.cs` still runs programs in the 0.5.0 runner,
-`codemode/codemode_runtime/sandbox_runner.py`). What oml takes from the engine and what it keeps of its own is listed at the top of
+The glue is `src/CodeHost/`: programs run in this engine's sandbox (`WarmSandboxPool`, job isolation, the runner
+above) through oml's guest helper `codemode/engine/oml_guest.py` (oml's own file, not vendored). What oml takes from the engine and what it keeps of its own is listed at the top of
 `CodeHost/Host.cs`.
