@@ -182,11 +182,15 @@ static class ElementPaths
             throw parts.Length == 1 ? Ambiguous(root, path, several.group)
                 : Ambiguous(root, path, several.group, parts[several.part]);
         if (hits.Count == 0) throw new ModelError(Elsewhere(root, parts, failure) + failure.Message(path));
+        // A read: a logic folder can share its name with an action, and then the action is meant (Folder:Name still reads the folder).
+        if (hits.Count > 1 && !write && hits.Where(h => !IsFolder(h)).ToList() is [var element] && hits.Count(IsFolder) == hits.Count - 1) return element;
         if (hits.Count > 1) throw Ambiguous(root, path, hits);
         if (write && Referenced(hits[0]))
             throw ProductionRules.Consumed(hits[0]);
         return hits[0];
     }
+
+    static bool IsFolder(IObjectSignature o) => Kind(o).EndsWith("Folder", StringComparison.Ordinal);
 
     // A part that is missing under its parent may be elsewhere in the module (a screen in another UI flow): the full
     // path that works, first in the message, since an agent may keep only its start.

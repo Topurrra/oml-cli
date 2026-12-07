@@ -302,5 +302,18 @@ $tree = (Oml @('flow', $clash, 'MainFlow/WebItems')).Text
 Require ($tree -match 'WebPreparation\[0\]') "beside a local named Preparation, the preparation should be printed WebPreparation[0]: $tree"
 $r = Apply $clash '{ "edits": [{ "op": "rename", "element": "MainFlow/WebItems/Preparation", "to": "ItemName" }] }' (Join-Path $Tmp 'PathsWeb-clash2.oml')
 Require $r.saved "an edit through MainFlow/WebItems/Preparation beside the preparation: $($r | ConvertTo-Json -Depth 6 -Compress)"
+# A logic folder named like an action: a read takes the action, Folder:Name the folder, a change still needs an exact path.
+$fb = Join-Path $Tmp 'PathsFold-blank.oml'; $fm = Join-Path $Tmp 'PathsFold.oml'
+& $Oml new $fb --name PathsFold --kind CrossDevice | Out-Null
+$r = Apply $fb '{ "serverActions": [{ "name": "CalculateExposure" }, { "name": "Other" }], "folders": [{ "name": "CalculateExposure", "area": "ServerActions", "elements": ["Other"] }] }' $fm
+Require $r.saved "folder fixture: $($r | ConvertTo-Json -Depth 6 -Compress)"
+$d = Oml @('describe', $fm, 'CalculateExposure')
+Require ($d.Code -eq 0 -and $d.Json.kind -eq 'ServerAction') "describe of an action named like a folder should read the action: $($d.Text)"
+$d = Oml @('describe', $fm, 'Folder:CalculateExposure')
+Require ($d.Code -eq 0 -and $d.Json.kind -eq 'Folder') "Folder:Name should read the folder: $($d.Text)"
+$r = Apply $fm '{ "edits": [{ "op": "rename", "element": "CalculateExposure", "to": "Renamed" }] }' (Join-Path $Tmp 'PathsFold-2.oml')
+Require (!$r.saved -and ($r.problems -join ' ') -match "ambiguous path 'CalculateExposure'.*Folder:CalculateExposure.*ServerAction:CalculateExposure") "a change through the shared name must stay ambiguous: $($r | ConvertTo-Json -Depth 5 -Compress)"
+$r = Apply $fm '{ "edits": [{ "op": "rename", "element": "ServerAction:CalculateExposure", "to": "Renamed" }] }' (Join-Path $Tmp 'PathsFold-3.oml')
+Require $r.saved "a change through the exact path: $($r | ConvertTo-Json -Depth 6 -Compress)"
 Write-Host 'ok   element paths: top-level wins, no fall-through, no edits of references, ambiguous candidates work everywhere, stable index paths, a preparation is Preparation'
 } finally { Remove-TestWorkFolder $Tmp }
