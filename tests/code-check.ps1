@@ -240,43 +240,24 @@ before
   Assert ($LASTEXITCODE -eq 0) "policy table: $table"
   Write-Host ('ok   code: ' + ($table -split "`n")[0].Trim())
 
-  # 6b. code.daemon is off by default (2.4.0): the runs above started no daemon. Turned on, oml code run goes through
-  #     the project's daemon in .oml/codemode, and the next run is answered by it (its pass runs in the daemon's process).
-  #     (oml config set writes a project profile here; it stays with code.daemon on for the config-change check below.)
+  # 6b. The code daemon is retired (2.6.x): the C# host with the engine's warm sandbox answers faster. With code.daemon
+  #     on, a run still goes to the C# host in its own process and no daemon starts; --daemon runs here and says so, and
+  #     oml code daemon start refuses. (oml config set writes a project profile here.)
   Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'a daemon started with code.daemon at its default (off)'
   $profile = Join-Path $work '.oml/oml-config.json'
   $hadProfile = Test-Path $profile
   Push-Location $work
   try { $set = & $Oml config set code.daemon on --json 2>&1 | Out-String; $setExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($setExit -eq 0) "config set code.daemon on: $set"
-  $r = Invoke-Code @('run', '--json', '0')
-  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 0) "first run with code.daemon on: exit $($r.Exit) $($r.Out) $($r.Err)"
-  $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
-  Assert ($info.pid -and (Get-Process -Id $info.pid -ErrorAction SilentlyContinue)) "no daemon after the runs: $($info | ConvertTo-Json -Compress)"
   $r = Invoke-Code @('run', '--json', '1 + 1')
-  $log = Get-Content (Join-Path $work ".oml/codemode/executions/$($r.Json.executionId).jsonl") | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'pass_start' }
-  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2 -and @($log).Count -eq 1 -and $log[0].pid -eq $info.pid) "run through the daemon: exit $($r.Exit) $($r.Out) pass $($log | ConvertTo-Json -Compress)"
-  $daemonPid = $info.pid
-  # code.daemon off: the run is in its own process, the daemon is stopped, --daemon runs here and says so, and
-  # oml code daemon start refuses. Back on, the next run starts a new one.
-  Push-Location $work
-  try { $set = & $Oml config set code.daemon off --json 2>&1 | Out-String; $setExit = $LASTEXITCODE } finally { Pop-Location }
-  Assert ($setExit -eq 0) "config set code.daemon off: $set"
+  $first = Get-Content (Join-Path $work ".oml/codemode/executions/$($r.Json.executionId).jsonl") -TotalCount 1 | ConvertFrom-Json
+  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2 -and $first.host -like 'OmlCodeMode *' -and $first.sandbox -eq 'OmlCodeMode NDJSON v1') "run with code.daemon on: exit $($r.Exit) $($r.Out) $($r.Err) $($first | ConvertTo-Json -Compress)"
+  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'a daemon started with code.daemon on (retired)'
   $r = Invoke-Code @('run', '--json', '--daemon', '3')
-  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 3 -and $r.Err -match 'code\.daemon is off') "run --daemon with code.daemon off: exit $($r.Exit) $($r.Out) $($r.Err)"
-  # The daemon is told to stop; its process may take a moment to end (a run once saw it still there right after).
-  $until = (Get-Date).AddSeconds(5)
-  while ((Get-Process -Id $daemonPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
-  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) -and -not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) 'code.daemon off left the daemon running'
+  Assert ($r.Exit -eq 0 -and $r.Json.result -eq 3 -and $r.Err -match 'code\.daemon is off' -and $r.Err -match 'no longer runs a code daemon') "run --daemon: exit $($r.Exit) $($r.Out) $($r.Err)"
   $r = Invoke-Code @('daemon', 'start', '--json')
-  Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'UsageError' -and $r.Json.error.message -match 'code\.daemon is off') "daemon start with code.daemon off: exit $($r.Exit) $($r.Out)"
-  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'daemon start wrote daemon.json with code.daemon off'
-  Push-Location $work
-  try { & $Oml config set code.daemon on --json 2>&1 | Out-Null } finally { Pop-Location }
-  $r = Invoke-Code @('run', '--json', '4')
-  $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
-  Assert ($r.Json.result -eq 4 -and $info.pid -and $info.pid -ne $daemonPid) "code.daemon on again: $($r.Out) $($info | ConvertTo-Json -Compress)"
-  $daemonPid = $info.pid
+  Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'UsageError' -and $r.Json.error.message -match 'no longer runs a code daemon' -and $r.Json.error.hint -notmatch 'config set code\.daemon on') "daemon start: exit $($r.Exit) $($r.Out)"
+  Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'daemon start wrote daemon.json'
   # Only the daemon switch stays in the profile (and commands.server on, its default being off), so the policy checks
   # below see the rules of .oml/codemode.json alone.
   Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": true }, "commands": { "server": true } }' -Encoding utf8NoBOM
@@ -315,9 +296,6 @@ before
     Assert ($r.Json.limits.max_result_chars -eq 500 -and $r.Json.limits.max_value_bytes -eq 3000000 -and $r.Json.approval.require_terminal -eq $true -and $r.Err -match 'lowers approval') "override of the limits, approval pinned: $($r.Out) $($r.Err)"
     $r = Invoke-Code @('run', '--json', '-') 'return "y" * 3000'
     Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $r.Json.resultChars -ge 3000 -and $r.Json.result.Length -lt 1000 -and $r.Json.hint -match 'code get \S+ --select result') "max_result_chars from .oml/codemode.json: $($r.Out)"
-    # A change of the config reaches the daemon: the old one stopped and a new one answered.
-    $info = Get-Content -Raw (Join-Path $work '.oml/codemode/daemon.json') | ConvertFrom-Json
-    Assert ($info.pid -ne $daemonPid -and -not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) "the daemon of the old config still runs: $daemonPid, now $($info.pid)"
     # The file cannot replace oml's rules, switch the policy off or let an allow default reach oml.gated either.
     @{ approval = @{ require_terminal = $false }; policy = @{ replace = $true; mode = 'observe'; default = 'allow' } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
     $r = Invoke-Code @('config', '--json')
@@ -442,7 +420,7 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments, a timed-out and a failed call replayed on approve, never run again), the daemon (used, code.daemon off and on, a config change restarts it), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments, a timed-out and a failed call replayed on approve, never run again), the daemon retired (code.daemon on starts none, --daemon and daemon start say so), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
   $env:OML_PYTHON = $savedPython

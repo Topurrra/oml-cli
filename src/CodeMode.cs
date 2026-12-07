@@ -45,7 +45,9 @@ internal static class CodeMode
         // The variables the Python host gets below: the oml server's env names ${OML_EXE}, and hints print this oml.
         Environment.SetEnvironmentVariable("OML_EXE", Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
         Environment.SetEnvironmentVariable("OML_CODE_PROJECT", root);
-        Environment.SetEnvironmentVariable("OML_CODE_DAEMON", ProjectConfig.ConcernOf([], root).AllOn("code.daemon") ? "1" : "0");
+        // The code daemon is retired (2.6.x): the C# host with the engine's warm sandbox answers a run faster (interleaved
+        // medians: 1 + 1 211 vs 278 ms, one oml call 248 vs 304 ms, 20 calls 378 vs 422 ms). code.daemon has no effect.
+        Environment.SetEnvironmentVariable("OML_CODE_DAEMON", "0");
         // get, reject and cancel need no Python there; run starts its sandbox with the interpreter found last time while
         // that file is unchanged (KnownPython), which saves a Python start per command.
         if (CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done) return done;
@@ -57,8 +59,8 @@ internal static class CodeMode
         foreach (var a in args) start.ArgumentList.Add(a);
         start.Environment["OML_EXE"] = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe");
         start.Environment["OML_CODE_PROJECT"] = root;
-        // code.daemon: oml code run goes through the project's local daemon (oml_code.py adds --daemon); "0" turns every route to it off.
-        start.Environment["OML_CODE_DAEMON"] = ProjectConfig.ConcernOf([], root).AllOn("code.daemon") ? "1" : "0";
+        // "0" turns every route to the Python host's daemon off: the daemon is retired (see above), whatever code.daemon says.
+        start.Environment["OML_CODE_DAEMON"] = "0";
         // Ctrl+C reaches Python too, which stops its program and exits 130; oml waits for that exit code.
         ConsoleCancelEventHandler keep = (_, e) => e.Cancel = true;
         Console.CancelKeyPress += keep;

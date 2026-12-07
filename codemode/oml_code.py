@@ -694,7 +694,7 @@ def _patch_daemon():
 
     def via_daemon(rt, req):
         if not _daemon_on():
-            sys.stderr.write("note: code.daemon is off (oml config): this ran in this process\n")
+            sys.stderr.write("note: code.daemon is off: oml no longer runs a code daemon (a run is faster without one); this ran in this process\n")
             return None
         limits = rt.config.limits
         try:
@@ -718,8 +718,8 @@ def _patch_daemon():
     def daemon_command(rt, args, as_json):
         if not _daemon_on() and args.action in ("start", "run"):
             raise errors.UsageError(
-                "code.daemon is off here: oml code runs every program in its own process",
-                hint="A person turns it on with: oml config set code.daemon on")
+                "code.daemon is off: oml no longer runs a code daemon; oml code runs every program in its own process, with a warm sandbox",
+                hint="Nothing to start: oml code run needs no daemon. oml code daemon stop stops one that an older oml left running.")
         if args.action == "stop" and _FORCE["stop"]:
             cli._require_terminal(rt, "daemon stop --force", launcher.command("daemon", "stop", "--force"))
         idle = float(getattr(args, "idle_s", 300.0) or 0)

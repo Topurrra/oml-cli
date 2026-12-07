@@ -43,9 +43,10 @@ namespace OmlCli.CodeHost;
 //   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it now
 //     (one "pass" entry per resume), but a pass killed between the runtime's entry and oml's would leave a gap.
 //
-// Everything else stays on the Python host (oml_code.py): serve, daemon, doctor, config, prompt, instructions, search,
-// describe, init, demo, snippet, agent, bench, prune; run with --interactive, --detach, --check, --reuse or --daemon;
-// any run while code.daemon is on; executions while a listed one says running (the Python host settles it); "last"
+// Everything else stays on the Python host (oml_code.py): serve, daemon (retired: code.daemon has no effect, the Python
+// host is always told it is off), doctor, config, prompt, instructions, search, describe, init, demo, snippet, agent,
+// bench, prune; run with --interactive, --detach, --check, --reuse or --daemon; executions while a listed one says
+// running (the Python host settles it); "last"
 // for a named agent; a config with a connector other than mcp-stdio, an executor command, compact_results or anything
 // this host does not know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
@@ -242,7 +243,6 @@ internal sealed partial class Host : IDisposable
         try { o = Parse(args); }
         catch (Exception e) when (e is HostError or FormatException) { return null; } // argparse says what is wrong, as before
         if (o is null) return null;
-        if (o.Command == "run" && Environment.GetEnvironmentVariable("OML_CODE_DAEMON") == "1") return null; // the daemon is the Python host's
         string? id = null;
         if (o.Command is not ("run" or "executions"))
         {
