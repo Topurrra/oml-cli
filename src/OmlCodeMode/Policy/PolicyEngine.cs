@@ -338,7 +338,7 @@ public sealed class PolicyEngine
         {
             try
             {
-                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson, OmlCodeMode.Sandbox.GuestJson.ParseOptions);
                 var root = doc.RootElement;
 
                 foreach (var (path, rx) in argRegexes)

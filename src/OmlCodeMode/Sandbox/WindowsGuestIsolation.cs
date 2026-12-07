@@ -483,6 +483,9 @@ internal static partial class WindowsGuestIsolation
                 // The container cannot read the runner where it lives: give it a private copy.
                 var runnerCopy = Path.Combine(scratch, Path.GetFileName(args[plan.RunnerIndex]));
                 File.Copy(args[plan.RunnerIndex], runnerCopy);
+                // The runner reads its sibling sandbox_runner_lib.py on first use of a feature that lives there.
+                var libSource = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[plan.RunnerIndex]))!, "sandbox_runner_lib.py");
+                if (File.Exists(libSource)) File.Copy(libSource, Path.Combine(scratch, "sandbox_runner_lib.py"));
                 args[plan.RunnerIndex] = runnerCopy;
             }
             else

@@ -748,7 +748,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
     private static string BuildCallPayload(int id, string toolName, string argsJson)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { MaxDepth = 2 * MaxMessageDepth }))
         {
             w.WriteStartObject();
             w.WriteString("jsonrpc", "2.0");
@@ -757,7 +757,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
             w.WriteStartObject("params");
             w.WriteString("name", toolName);
             w.WritePropertyName("arguments");
-            using var argDoc = string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}") : JsonDocument.Parse(argsJson);
+            using var argDoc = string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}") : JsonDocument.Parse(argsJson, MessageParseOptions);
             argDoc.RootElement.WriteTo(w);
             w.WriteEndObject();
             w.WriteEndObject();

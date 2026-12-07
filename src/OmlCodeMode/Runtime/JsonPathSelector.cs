@@ -119,6 +119,7 @@ public static class JsonPathSelector
             "executionId" => JsonString(outcome.ExecutionId),
             "verification" => JsonString(outcome.Verification),
             "resultShape" => outcome.ResultShape is null ? "null" : JsonString(outcome.ResultShape),
+            "resultRepr" => outcome.ResultRepr is null ? "null" : JsonString(outcome.ResultRepr),
             "logs" => JsonString(outcome.Logs ?? string.Empty),
             "code" => JsonString(entries.FirstOrDefault(e => e.Kind == "start")?.Code ?? string.Empty),
             "calls" => BuildCallsJson(entries),

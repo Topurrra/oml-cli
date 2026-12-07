@@ -19,10 +19,20 @@ public static class ProgramArgs
     private static readonly UTF8Encoding Utf8NoBom = new(false);
 
     /// <summary>Compact JSON object for the run, or null when there are no arguments.</summary>
-    public static string? Combine(string? argsFile, string? argsJson, IEnumerable<(string Kind, string Item)> items)
+    public static string? Combine(string? argsFile, string? argsJson, IEnumerable<(string Kind, string Item)> items) =>
+        Combine(argsFile, argsJson, items, out _);
+
+    /// <summary>
+    /// As <see cref="Combine(string?, string?, IEnumerable{ValueTuple{string, string}})"/>, and also gives, for each name that
+    /// <c>--arg</c> read as a number, true, false or null, the text as it was typed (compact JSON object name to text;
+    /// null when there is none). A later source for the same name drops its entry. Pass it as
+    /// <see cref="Models.ExecuteOptions.ArgsTextJson"/> so a number remembers its text (oml's ArgInt and ArgFloat).
+    /// </summary>
+    public static string? Combine(string? argsFile, string? argsJson, IEnumerable<(string Kind, string Item)> items, out string? typedTextJson)
     {
         var names = new List<string>();
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var typed = new List<(string Name, string Text)>();
 
         void Set(string name, string rawJson)
         {
@@ -83,6 +93,7 @@ public static class ProgramArgs
 
             var name = item[..eq];
             var text = item[(eq + 1)..];
+            typed.RemoveAll(t => t.Name == name);
             if (kind == KindText)
             {
                 Set(name, QuoteString(text));
@@ -92,6 +103,9 @@ public static class ProgramArgs
             if (TryParseJson(text, out var raw))
             {
                 Set(name, raw);
+                // A number remembers how it was typed; true, false and null get a note from the guest (a bool cannot be subclassed).
+                if (kind == KindAuto && (raw is "null" or "true" or "false" || IsNumber(raw)))
+                    typed.Add((name, text));
             }
             else if (kind == KindJson)
             {
@@ -105,6 +119,7 @@ public static class ProgramArgs
             }
         }
 
+        typedTextJson = typed.Count == 0 ? null : WriteTyped(typed);
         if (names.Count == 0)
             return null;
 
@@ -122,6 +137,22 @@ public static class ProgramArgs
         using (var w = new Utf8JsonWriter(ms))
         {
             doc.RootElement.WriteTo(w);
+        }
+
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+
+    private static bool IsNumber(string rawJson) => rawJson.Length > 0 && (rawJson[0] == '-' || char.IsAsciiDigit(rawJson[0]));
+
+    private static string WriteTyped(List<(string Name, string Text)> typed)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            foreach (var (name, text) in typed)
+                w.WriteString(name, text);
+            w.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);

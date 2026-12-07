@@ -141,11 +141,24 @@ public sealed class CodeModeRuntime : IDisposable
         }
 
         var argsJson = CanonicalArgs(options.ArgsJson, options.MaxValueBytes);
+        if (!string.IsNullOrWhiteSpace(options.InjectHelper) && !_helpers.Any(h => h.Name == options.InjectHelper))
+        {
+            throw CodemodeException.UsageError(
+                $"InjectHelper '{options.InjectHelper}' is not a configured helper.",
+                _helpers.Length == 0 ? "No helpers are configured (sandbox.helpers)." : "Configured helpers: " + string.Join(", ", _helpers.Select(static h => h.Name)) + ".");
+        }
+
+        var contextJson = RunContext.Build(options);
         var id = ExecutionLog.GenerateId();
         using var log = ExecutionLog.Create(_dataDir, id, code, options.AgentName, argsJson: argsJson);
         if (HelpersEntry() is { } helpersEntry)
         {
             log.Append(helpersEntry);
+        }
+
+        if (contextJson is not null)
+        {
+            log.Append(new LogEntry { Kind = RunContext.EntryKind, Text = contextJson });
         }
 
         return await RunPassAsync(
@@ -159,7 +172,8 @@ public sealed class CodeModeRuntime : IDisposable
             liveAllowed: true,
             passNumber: 1,
             ct,
-            argsJson);
+            argsJson,
+            contextJson);
     }
 
     public ExecutionOutcome Get(string idOrPrefix)
@@ -308,7 +322,8 @@ public sealed class CodeModeRuntime : IDisposable
             liveAllowed: true,
             passNumber: passNumber,
             ct,
-            startEntry.ArgsJson);
+            startEntry.ArgsJson,
+            RunContext.FromLog(entries));
     }
 
     /// <summary>
@@ -321,13 +336,15 @@ public sealed class CodeModeRuntime : IDisposable
             return null;
         try
         {
-            using var doc = JsonDocument.Parse(argsJson);
+            using var doc = JsonDocument.Parse(argsJson, GuestJson.ParseOptions);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 throw CodemodeException.UsageError("The program arguments must be one JSON object.", "For example {\"app\": \"web\"}.");
             if (!doc.RootElement.EnumerateObject().Any())
                 return null;
+            if (doc.RootElement.TryGetProperty(RunContext.Key, out _))
+                throw CodemodeException.UsageError($"'{RunContext.Key}' is reserved and cannot be a program argument name.", "Rename the argument.");
             using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms))
+            using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
             {
                 doc.RootElement.WriteTo(w);
             }
@@ -444,11 +461,13 @@ public sealed class CodeModeRuntime : IDisposable
             liveAllowed: false,
             executionId: id,
             passNumber: 1,
-            argsJson: start.ArgsJson);
+            argsJson: start.ArgsJson,
+            contextJson: RunContext.FromLog(entries));
 
         try
         {
             var run = await _sandbox.ExecuteAsync(start.Code ?? "", gateway, ct);
+            gateway.AcceptReport(run.ReportJson);
             if (!run.Completed || run.Error is not null)
             {
                 return recorded with
@@ -462,6 +481,13 @@ public sealed class CodeModeRuntime : IDisposable
             var normRecorded = NormalizeJson(recorded.ResultJson ?? "null");
             var normReplayed = NormalizeJson(run.ResultJson ?? "null");
             var ok = string.Equals(normRecorded, normReplayed, StringComparison.Ordinal);
+            // What the guest reported besides the result (repr, notes, variables, session) must replay the same.
+            var recordedOut = RunContext.OutFromLog(entries);
+            if (ok && (recordedOut is null != gateway.RunOutJson is null
+                       || recordedOut is not null && !string.Equals(NormalizeJson(recordedOut), NormalizeJson(gateway.RunOutJson!), StringComparison.Ordinal)))
+            {
+                ok = false;
+            }
 
             return recorded with
             {
@@ -737,7 +763,8 @@ public sealed class CodeModeRuntime : IDisposable
         bool liveAllowed,
         int passNumber,
         CancellationToken ct,
-        string? argsJson = null)
+        string? argsJson = null,
+        string? contextJson = null)
     {
         var sw = Stopwatch.StartNew();
         var gateway = new HostGatewaySession(
@@ -751,7 +778,8 @@ public sealed class CodeModeRuntime : IDisposable
             liveAllowed,
             log.ExecutionId,
             passNumber,
-            argsJson);
+            argsJson,
+            contextJson);
 
         using var timeoutCts = options.TimeoutMs > 0
             ? CancellationTokenSource.CreateLinkedTokenSource(ct)
@@ -766,6 +794,8 @@ public sealed class CodeModeRuntime : IDisposable
         {
             var run = await _sandbox.ExecuteAsync(code, gateway, passCt);
             sw.Stop();
+            if (gateway.AcceptReport(run.ReportJson) is { } reportError && run.Completed && run.Error is null)
+                run = run with { Completed = false, ResultJson = null, Error = reportError };
 
             var scrubbedLogs = ScrubOutput(run.Logs, gateway, "stdout", options.EnableSecretFirewall);
             string? cutLogs = null;
@@ -807,7 +837,7 @@ public sealed class CodeModeRuntime : IDisposable
                 });
 
                 var errWarnings = gateway.SnapshotWarnings();
-                return new ExecutionOutcome(
+                return RunContext.ApplyOut(new ExecutionOutcome(
                     ExecutionStatus.Error,
                     log.ExecutionId,
                     Error: err,
@@ -817,7 +847,7 @@ public sealed class CodeModeRuntime : IDisposable
                     // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
                     Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
                     Warnings: errWarnings.Length > 0 ? errWarnings : null,
-                    ExitCode: ExitCodes.Failed);
+                    ExitCode: ExitCodes.Failed), gateway.RunOutJson);
             }
 
             var scrubbedResult = ScrubOutput(run.ResultJson ?? "null", gateway, "result", options.EnableSecretFirewall);
@@ -829,7 +859,7 @@ public sealed class CodeModeRuntime : IDisposable
 
             var (finalRes, truncated, fullChars, shape) = ShapeAndTruncate(scrubbedResult, options.MaxResultChars);
             var okWarnings = gateway.SnapshotWarnings();
-            return new ExecutionOutcome(
+            return RunContext.ApplyOut(new ExecutionOutcome(
                 ExecutionStatus.Completed,
                 log.ExecutionId,
                 ResultJson: finalRes,
@@ -843,7 +873,7 @@ public sealed class CodeModeRuntime : IDisposable
                 // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
                 Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
                 Warnings: okWarnings.Length > 0 ? okWarnings : null,
-                ExitCode: ExitCodes.Ok);
+                ExitCode: ExitCodes.Ok), gateway.RunOutJson);
         }
         catch (OperationCanceledException) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -1004,26 +1034,26 @@ public sealed class CodeModeRuntime : IDisposable
 
         if (error is not null && (finish is null || error.Index > finish.Index))
         {
-            return new ExecutionOutcome(
+            return RunContext.ApplyOut(new ExecutionOutcome(
                 ExecutionStatus.Error,
                 id,
                 Error: new ExecutionError(error.ErrorType ?? "Error", error.ErrorMessage ?? "Failed"),
                 StandingApprovals: standings.Count > 0 ? standings.ToArray() : null,
                 Logs: logsOut,
                 Stats: new ExecutionStats(calls, 0, 0, bytes, 0),
-                ExitCode: ExitCodes.Failed);
+                ExitCode: ExitCodes.Failed), RunContext.OutFromLog(entries));
         }
 
         if (finish is not null)
         {
-            return new ExecutionOutcome(
+            return RunContext.ApplyOut(new ExecutionOutcome(
                 ExecutionStatus.Completed,
                 id,
                 ResultJson: finish.ResultJson,
                 StandingApprovals: standings.Count > 0 ? standings.ToArray() : null,
                 Logs: logsOut,
                 Stats: new ExecutionStats(calls, 0, 0, bytes, 0),
-                ExitCode: ExitCodes.Ok);
+                ExitCode: ExitCodes.Ok), RunContext.OutFromLog(entries));
         }
 
         var lastBoundaryIdx = -1;
@@ -1111,7 +1141,7 @@ public sealed class CodeModeRuntime : IDisposable
     {
         try
         {
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(json, GuestJson.ParseOptions);
             return doc.RootElement.ToString();
         }
         catch
@@ -1140,6 +1170,7 @@ public sealed class CodeModeRuntime : IDisposable
         public int PassNumber { get; }
         public IReadOnlyList<GuestHelper> Helpers => _rt._helpers;
         public string ArgsJson { get; }
+        public string? RunContextJson { get; }
         public int ToolCalls { get; private set; }
         public int Replayed { get; private set; }
         public int Reused { get; private set; }
@@ -1156,10 +1187,12 @@ public sealed class CodeModeRuntime : IDisposable
             bool liveAllowed,
             string? executionId = null,
             int passNumber = 1,
-            string? argsJson = null)
+            string? argsJson = null,
+            string? contextJson = null)
         {
             _rt = rt;
             ArgsJson = argsJson ?? "{}";
+            RunContextJson = contextJson;
             _log = log;
             _opts = opts;
             _replayBySeq = replayBySeq;
@@ -1220,7 +1253,7 @@ public sealed class CodeModeRuntime : IDisposable
                 {
                     if (e.Kind != "call" || e.Tool != StepTools.PutPath || e.Seq is not { } putSeq || e.ArgsJson is null)
                         continue;
-                    using var doc = JsonDocument.Parse(e.ArgsJson);
+                    using var doc = JsonDocument.Parse(e.ArgsJson, GuestJson.ParseOptions);
                     var root = doc.RootElement;
                     if (!root.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || !root.TryGetProperty("from", out var f) || !f.TryGetInt32(out var from))
                         continue;
@@ -1234,7 +1267,7 @@ public sealed class CodeModeRuntime : IDisposable
 
         private static (string Name, JsonDocument Doc) ReadStepArgs(string canonArgs)
         {
-            var doc = JsonDocument.Parse(canonArgs);
+            var doc = JsonDocument.Parse(canonArgs, GuestJson.ParseOptions);
             if (doc.RootElement.ValueKind == JsonValueKind.Object &&
                 doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
             {
@@ -1323,7 +1356,7 @@ public sealed class CodeModeRuntime : IDisposable
             }
 
             using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms))
+            using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
             {
                 w.WriteStartObject();
                 w.WriteNumber("from", from);
@@ -1365,6 +1398,50 @@ public sealed class CodeModeRuntime : IDisposable
             return "null";
         }
 
+        /// <summary>What the guest reported at the end of the run (the <c>report</c> of its <c>done</c> frame, see <see cref="AcceptReport"/>); null when it reported nothing.</summary>
+        public string? RunOutJson { get; private set; }
+
+        private ToolDescriptor? FindTool(string path)
+        {
+            try
+            {
+                return _rt.DescribeTool(path);
+            }
+            catch (CodemodeException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Takes what the guest reported besides the result (its <c>done</c> frame's <c>report</c>): scrubs it, checks the size limits, keeps it as
+        /// <see cref="RunOutJson"/> and records it in one <c>run_out</c> log entry (not a policy-gated tool and no Seq, like <c>finish</c>).
+        /// Returns the error the run must fail with when the report breaks a limit (the report is then dropped), else null.
+        /// </summary>
+        public ExecutionError? AcceptReport(string? reportJson)
+        {
+            if (reportJson is null)
+                return null;
+            var text = _rt.ScrubOutput(reportJson, this, "run output", _opts.EnableSecretFirewall);
+            if (text.Length > _opts.MaxValueBytes)
+                return new ExecutionError("ValueTooLarge", $"The run's report is {text.Length} bytes; the limit is {_opts.MaxValueBytes}.");
+
+            if (text.Contains("\"session\"", StringComparison.Ordinal))
+            {
+                using var doc = JsonDocument.Parse(text, GuestJson.ParseOptions);
+                if (doc.RootElement.TryGetProperty("session", out var session) && session.GetRawText().Length > _opts.MaxSessionBytes)
+                {
+                    return new ExecutionError("SessionTooLarge",
+                        $"The session is {session.GetRawText().Length} bytes; the limit is {_opts.MaxSessionBytes}.",
+                        "Keep less in the session: drop what a later run will not read, or keep big data where a tool can fetch it.");
+                }
+            }
+
+            RunOutJson = text;
+            _log?.Append(new LogEntry { Kind = RunContext.OutEntryKind, Text = text });
+            return null;
+        }
+
         public async Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default)
         {
             var canonArgs = NormalizeJson(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
@@ -1378,6 +1455,12 @@ public sealed class CodeModeRuntime : IDisposable
             if (toolPath == StepTools.PutPath)
             {
                 return HandleStepPut(canonArgs);
+            }
+
+            // describe([..]), catalog() and snippet(tool): reads of the tool list in one round trip, like search and describe.
+            if (CatalogTools.IsCatalogPath(toolPath))
+            {
+                return CatalogTools.Handle(toolPath, canonArgs, ns => _rt.ListAllTools(ns), FindTool);
             }
 
             var seq = _nextSeq++;
@@ -1568,7 +1651,7 @@ public sealed class CodeModeRuntime : IDisposable
             {
                 try
                 {
-                    using var doc = JsonDocument.Parse(canonArgs);
+                    using var doc = JsonDocument.Parse(canonArgs, GuestJson.ParseOptions);
                     if (doc.RootElement.ValueKind == JsonValueKind.Object &&
                         doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
                     {

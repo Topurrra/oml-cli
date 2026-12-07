@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using OmlCodeMode.Connectors;
 using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 
@@ -56,8 +57,12 @@ public sealed class GuestLauncher
     private readonly GuestIsolationOptions? _options;
     private readonly Lazy<GuestPlan> _plan;
 
-    public GuestLauncher(string executable, string[]? arguments, string? workingDir, GuestIsolationOptions? options)
+    private readonly bool _cleanEnv;
+
+    /// <param name="cleanEnv">Opt-in: a guest that is not confined by an isolation level gets only the safe base environment, not the whole parent environment. Confined levels always get a clean block.</param>
+    public GuestLauncher(string executable, string[]? arguments, string? workingDir, GuestIsolationOptions? options, bool cleanEnv = false)
     {
+        _cleanEnv = cleanEnv;
         _executable = executable;
         _arguments = arguments ?? [];
         _workingDir = workingDir;
@@ -111,7 +116,7 @@ public sealed class GuestLauncher
     {
         var plan = _plan.Value;
         if (plan.Level == GuestIsolationLevel.Off || !OperatingSystem.IsWindows())
-            return PlainGuestProcess.Start(_executable, _arguments, _workingDir);
+            return PlainGuestProcess.Start(_executable, _arguments, _workingDir, _cleanEnv);
 
         return WindowsGuestIsolation.Start(plan);
     }
@@ -169,7 +174,14 @@ internal sealed class PlainGuestProcess : IGuestProcess
         proc.BeginErrorReadLine();
     }
 
-    public static PlainGuestProcess Start(string executable, string[] arguments, string? workingDir)
+    /// <summary>What a clean-environment guest may inherit: the MCP safe list plus what Python and the py launcher need to start.</summary>
+    internal static readonly string[] CleanEnvAllowList =
+    [
+        .. McpStdioConnector.DefaultSafeInheritEnv,
+        "SYSTEMDRIVE", "WINDIR", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE",
+    ];
+
+    public static PlainGuestProcess Start(string executable, string[] arguments, string? workingDir, bool cleanEnv = false)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -184,6 +196,18 @@ internal sealed class PlainGuestProcess : IGuestProcess
 
         foreach (var a in arguments) psi.ArgumentList.Add(a);
         if (!string.IsNullOrWhiteSpace(workingDir)) psi.WorkingDirectory = workingDir;
+        if (cleanEnv)
+        {
+            var keep = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in CleanEnvAllowList)
+            {
+                if (Environment.GetEnvironmentVariable(name) is { } v) keep[name] = v;
+            }
+
+            psi.Environment.Clear();
+            foreach (var (k, v) in keep) psi.Environment[k] = v;
+        }
+
         Utf8Environment.Apply(psi);
 
         var proc = Process.Start(psi)
@@ -245,7 +269,7 @@ internal static class GuestSession
 
         try
         {
-            await guest.Input.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code, gateway.Helpers, gateway.ArgsJson).AsMemory(), runCts.Token);
+            await guest.Input.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code, gateway.Helpers, gateway.ArgsJson, gateway.RunContextJson).AsMemory(), runCts.Token);
             await guest.Input.FlushAsync(runCts.Token);
 
             var run = await SubprocessSandboxExecutor.RunProtocolLoopAsync(guest.Output, guest.Input, gateway, runCts.Token);
@@ -269,8 +293,43 @@ internal static class GuestSession
         catch (Exception ex)
         {
             guest.Kill();
-            return await FinishAsync(guest, new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", ex.Message)));
+            return await FinishAsync(guest, new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", DescribeHostException(ex, guest))));
         }
+    }
+
+    /// <summary>
+    /// The message of a host-side exception plus why it happened: its type, the inner exception's message and a code where one exists
+    /// (JSON position, Win32 error, HRESULT of an I/O error, the guest's exit code when it already ended).
+    /// </summary>
+    internal static string DescribeHostException(Exception ex, IGuestProcess? guest = null)
+    {
+        var parts = new List<string> { "host exception: " + ex.GetType().FullName };
+
+        if (ex.InnerException is { } inner)
+            parts.Add("inner: " + inner.GetType().Name + ": " + inner.Message);
+
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            switch (e)
+            {
+                case System.Text.Json.JsonException je:
+                    parts.Add("JSON parse error at line " + (je.LineNumber + 1) + ", byte " + je.BytePositionInLine);
+                    break;
+                case System.ComponentModel.Win32Exception we:
+                    parts.Add("Win32 error " + we.NativeErrorCode);
+                    break;
+                case IOException ioe:
+                    parts.Add("HRESULT 0x" + ioe.HResult.ToString("X8"));
+                    break;
+                default:
+                    continue;
+            }
+
+            break;
+        }
+
+        if (guest?.ExitCode is { } code) parts.Add("guest exit code " + code);
+        return ex.Message + " [" + string.Join("; ", parts) + "]";
     }
 
     private static async Task<SandboxRunResult> FinishAsync(IGuestProcess guest, SandboxRunResult run)

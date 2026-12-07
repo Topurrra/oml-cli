@@ -52,7 +52,7 @@ namespace OmlCli.CodeHost;
 // (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
 internal sealed partial class Host : IDisposable
 {
-    public const string Version = "OmlCodeMode 7825a34";
+    public const string Version = "OmlCodeMode 3ad3a60";
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {

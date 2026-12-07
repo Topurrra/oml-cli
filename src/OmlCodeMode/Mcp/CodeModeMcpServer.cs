@@ -311,6 +311,47 @@ public static class CodeModeMcpServer
                 }
             }
 
+            if (o.ResultRepr is not null) w.WriteString("resultRepr", o.ResultRepr);
+            if (o.ResultIsRepr) w.WriteBoolean("resultIsRepr", true);
+            if (o.SessionJson is not null)
+            {
+                w.WritePropertyName("session");
+                w.WriteRawValue(o.SessionJson);
+            }
+
+            if (o.VariablesJson is not null)
+            {
+                w.WritePropertyName("variables");
+                w.WriteRawValue(o.VariablesJson);
+            }
+
+            if (o.VariableReprsJson is not null)
+            {
+                w.WritePropertyName("variableReprs");
+                w.WriteRawValue(o.VariableReprsJson);
+            }
+
+            if (o.VariablesOmitted is { Length: > 0 })
+            {
+                w.WriteStartArray("variablesOmitted");
+                foreach (var v in o.VariablesOmitted)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", v.Name);
+                    w.WriteNumber("chars", v.Chars);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+            }
+
+            if (o.Notes is { Length: > 0 })
+            {
+                w.WriteStartArray("notes");
+                foreach (var note in o.Notes) w.WriteStringValue(note);
+                w.WriteEndArray();
+            }
+
             if (o.Pending is { Length: > 0 })
             {
                 w.WriteStartArray("pending");

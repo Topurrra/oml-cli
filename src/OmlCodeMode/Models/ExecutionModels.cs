@@ -72,7 +72,17 @@ public sealed record ExecutionOutcome(
     ExecutionStats? Stats = null,
     string? Hint = null,
     string[]? Warnings = null,
-    int ExitCode = 0);
+    int ExitCode = 0,
+    string? ResultRepr = null,
+    bool ResultIsRepr = false,
+    string[]? Notes = null,
+    string? VariablesJson = null,
+    string? VariableReprsJson = null,
+    OmittedVariable[]? VariablesOmitted = null,
+    string? SessionJson = null);
+
+/// <summary>A top-level variable of a failed program that was left out of the kept variables (over the budget): its name and size in characters.</summary>
+public sealed record OmittedVariable(string Name, int Chars);
 
 public sealed record BatchCallOutcome(
     bool Ok,
@@ -91,7 +101,15 @@ public sealed record ExecuteOptions(
     bool EnableSecretFirewall = false,
     int CallTimeoutMs = 0,
     IReadOnlyDictionary<string, int>? ToolTimeoutsMs = null,
-    string? ArgsJson = null);
+    string? ArgsJson = null,
+    string? ArgsTextJson = null,
+    int ResultReprChars = 0,
+    bool Notes = false,
+    int VarsBudget = 0,
+    string? SessionJson = null,
+    int MaxSessionBytes = 256 * 1024,
+    string? NamespaceJson = null,
+    string? InjectHelper = null);
 
 public sealed record ApproveOptions(
     bool HasTerminal = false,

@@ -155,6 +155,15 @@ public sealed class SandboxConfig
     /// <summary>Guest CPU hard cap in percent of the machine under job/appcontainer (0 = no cap).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int CpuRatePercent { get; set; }
+    /// <summary>Opt-in: with isolation off the guest gets only a safe base environment (PATH, SYSTEMROOT, TEMP and so on), not the whole parent environment. Job and appcontainer always run with a clean block.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CleanEnv { get; set; }
+    /// <summary>warm_pool only: start a replacement guest after each run (default true when unset). Set false for a one-shot CLI: one guest is warmed and none is started after the run.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Replenish { get; set; }
+    /// <summary>warm_pool only: compile and run the configured helpers in each warm guest before any run (default true when unset); false loads them in the run, as the subprocess executor does.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PreloadHelpers { get; set; }
     /// <summary>
     /// Helper modules the guest loads before the program, each as <c>helpers.&lt;name&gt;</c> (for example <c>oml = helpers.oml</c>).
     /// Paths are relative to the config file. A helper is ordinary guest code: it gets the guest's restrictions and no host access of its own.
@@ -696,6 +705,8 @@ public sealed class CodemodeConfig
         // The folder tool paths hang off: the worktree root when the config was found in the main checkout, else the config's folder.
         var toolRoot = repoRoot ?? configBaseDir;
         var policy = BuildPolicy();
+        var helpers = LoadHelpers(configBaseDir);
+        var preload = Sandbox.PreloadHelpers ?? true ? helpers : null;
 
         ISandboxExecutor sandbox = Sandbox.Type.ToLowerInvariant() switch
         {
@@ -706,23 +717,29 @@ public sealed class CodemodeConfig
                 : fastTier(
                     string.Equals(Sandbox.Fallback, "warm_pool", StringComparison.OrdinalIgnoreCase)
                         ? new WarmSandboxPool(
-                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir))
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.PoolSize, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir),
+                            Sandbox.CleanEnv, Sandbox.Replenish ?? true, preload)
                         : new SubprocessSandboxExecutor(
-                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir)),
+                            Sandbox.Executable!, Sandbox.Arguments, Sandbox.WorkingDir, Sandbox.TimeoutMs, BuildIsolationOptions(configBaseDir, dataDir),
+                            Sandbox.CleanEnv),
                     Sandbox.TimeoutMs),
             "subprocess" => new SubprocessSandboxExecutor(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
                 Sandbox.TimeoutMs,
-                BuildIsolationOptions(configBaseDir, dataDir)),
+                BuildIsolationOptions(configBaseDir, dataDir),
+                Sandbox.CleanEnv),
             "warm_pool" => new WarmSandboxPool(
                 Sandbox.Executable!,
                 Sandbox.Arguments,
                 Sandbox.WorkingDir,
                 Sandbox.PoolSize,
                 Sandbox.TimeoutMs,
-                BuildIsolationOptions(configBaseDir, dataDir)),
+                BuildIsolationOptions(configBaseDir, dataDir),
+                Sandbox.CleanEnv,
+                Sandbox.Replenish ?? true,
+                preload),
             _ => new DeterministicDslExecutor(),
         };
 
@@ -784,7 +801,7 @@ public sealed class CodemodeConfig
             builtConnectors.Add(new DemoConnector());
 
         var skills = new OmlCodeMode.Skills.SkillStore(OmlCodeMode.Skills.SkillStore.DefaultDir(dataDir), ResolveSharedSkillsDir(configBaseDir));
-        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills, helpers: LoadHelpers(configBaseDir));
+        return new CodeModeRuntime(dataDir, policy, sandbox, envLookup, builtConnectors, knownSecrets: knownSecrets, skills: skills, helpers: helpers);
     }
 
     /// <summary>Replaces the <c>{repoRoot}</c> placeholder with the tool root; with no root it stays as written.</summary>

@@ -3,7 +3,14 @@
 oml code's host runtime: policy engine, approvals, the hash-chained execution log and the parallel batch.
 
 - Source: `C:/Users/user/Desktop/ForOmlCli/codemode/src/OmlCodeMode` (the owner's C# code-mode gateway)
-- Commit: 7825a34 (on top of 224bd7d: guest helper modules `sandbox.helpers [{name, path}]` / `GuestHelper`, program
+- Commit: 3ad3a60 (on top of 7825a34: oml's program surface in the guest, so a host needs no program library of its
+  own there: `call(on_error=)`, typed `--arg` text (`ExecuteOptions.ArgsTextJson`), summarize/shape/pick/table/diff,
+  result repr (`ResultReprChars`), notes, the variables of a failed program (`VarsBudget`), describe_many/catalog/snippet,
+  a session dict (`SessionJson`, `MaxSessionBytes`), a prepared namespace (`NamespaceJson`, `InjectHelper`), the run
+  context (`IHostGateway.RunContextJson` -> the run frame's `ctx`, the done frame's `report` -> `SandboxRunResult.ReportJson`);
+  guest values nested up to 1024 levels; `sandbox.cleanEnv`, `sandbox.replenish`, `sandbox.preloadHelpers`
+  (`WarmSandboxPool(..., preloadHelpers:)`); a host exception's reason in `SandboxCrashed`; the runner split in two files.
+  7825a34 itself, on top of 224bd7d: guest helper modules `sandbox.helpers [{name, path}]` / `GuestHelper`, program
   arguments (`ExecuteOptions.ArgsJson`, `ProgramArgs`), `step(name, fn)` and `state` surviving approve and verify,
   `parallel(return_errors=)`, `repeat`/`head`/`tail`/`grep`, `McpStdioOptions` (InheritEnvPatterns, MaskSecrets,
   UnwrapSingleText, StructuredReplies, StartupTimeoutMs, MaxConcurrency), the `mcp_stdio` connector type in
@@ -15,10 +22,12 @@ oml code's host runtime: policy engine, approvals, the hash-chained execution lo
 
 ## The engine's Python runner
 
-- `codemode/engine/sandbox_runner.py` is the repo's `sandbox/sandbox_runner.py` at the same commit (7825a34), unchanged
-  (MIT, the engine's own licence). It speaks "OmlCodeMode NDJSON v1" and is the guest the engine's
-  `SubprocessSandboxExecutor` and `WarmSandboxPool` start. It ships inside `codemode/` (release.ps1 copies the folder
-  whole). Never edit it: copy it again with `git show <commit>:sandbox/sandbox_runner.py`.
+- `codemode/engine/sandbox_runner.py` and `codemode/engine/sandbox_runner_lib.py` are the repo's
+  `sandbox/sandbox_runner.py` and `sandbox/sandbox_runner_lib.py` at the same commit (3ad3a60), unchanged (MIT, the
+  engine's own licence). The runner speaks "OmlCodeMode NDJSON v1" and is the guest the engine's
+  `SubprocessSandboxExecutor` and `WarmSandboxPool` start; it reads the lib, which must sit next to it, on first use of
+  a feature that lives there. Both ship inside `codemode/` (release.ps1 copies the folder whole). Never edit them: copy
+  them again with `git archive <commit> sandbox/sandbox_runner.py sandbox/sandbox_runner_lib.py`.
 
 Never edit these files: update by a fresh copy of `src/OmlCodeMode` (`git archive <commit> src/OmlCodeMode`), then change
 the commit and date above. Build settings it takes from its own repository's Directory.Build.props (LangVersion,

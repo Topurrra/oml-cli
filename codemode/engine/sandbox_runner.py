@@ -2,12 +2,25 @@
 # SPDX-License-Identifier: MIT
 """Standalone Python guest runner for OmlCodeMode (stdlib-only, Python 3.8+).
 
+Two files: this script, which every run needs, and sandbox_runner_lib.py in the same folder, which is read and compiled
+only when a program (or the warm pool's preload) uses one of its features: shape, pick, table, summarize, diff,
+describe([targets]), catalog, snippet, repeat, grep, head, tail, typed --arg text, the run context's report, helper preload.
+CPython compiles a __main__ script on every start, so what a plain program never touches stays out of it. Vendor both files.
+
 Speaks the OmlCodeMode NDJSON v1 stdio protocol (distinct from codemode-runtime 0.5.0's
 bootstrap init/ready/step/state protocol):
-  Host -> Guest : {"op":"run","code":"...","args":{...},"helpers":[{"name":"oml","source":"..."}]}
+  Host -> Guest : {"op":"preload","helpers":[{"name":"oml","sha256":"...","source":"..."}]}
+                    optional, at most once, before the run frame (a warm pool sends it as soon as the guest starts): the
+                    guest compiles and runs each helper module now and keeps it, so the run starts without that work. A
+                    helper that cannot run yet (its top level calls the guest API, reads args, prints, or raises) is
+                    dropped, and the run loads it from the run frame as usual. No reply.
+                  {"op":"run","code":"...","args":{...},"ctx":{...},"helpers":[{"name":"oml","sha256":"...","source":"..."}]}
                     args (optional, default {}) is the program's typed arguments: the program sees it as the dict `args`.
+                    ctx (optional) is the host's run context, which the program never sees: typed --arg text ("at"),
+                    "repr", "notes", "vars" (budget), "session", "ns", "inject".
                     helpers (optional) are host-injected modules: each runs in its own namespace with this same API and is
-                    reachable as helpers.<name> (loaded in order, so a later one can use an earlier one).
+                    reachable as helpers.<name> (loaded in order, so a later one can use an earlier one). A helper that was
+                    preloaded with the same name and sha256 is reused as it is; otherwise it loads from `source`.
   Guest -> Host : {"op":"call","id":1,"tool":"ns.tool","args":{...}}
                   {"op":"call_batch","id":2,"calls":[{"tool":"...","args":{...}},...]}
                     -> {"id":2,"ok":true,"results":[{"ok":true,"value":...},{"ok":false,"error":{...}}]}
@@ -26,8 +39,16 @@ bootstrap init/ready/step/state protocol):
                     step(name, fn) -> the JSON form of fn()'s result; a step the run already finished returns its stored
                       result (and restores `state`) without running fn again; names must be unique per program
                     state -> a small dict saved with each finished step and restored on a resumed pass
+                  oml's program surface (all additive; see README "oml's program surface in the guest"):
+                    call(path, args, on_error="return") gives a failed call's ToolError back as the value
+                    summarize, shape, pick, table, diff: pure helpers, compiled on first use
+                    describe([targets]) / describe_many, catalog(namespace), snippet(tool): reserved "$catalog.*" call
+                      paths, read-only, no Seq and no log entry
+                    run context: the run frame's "ctx" (see above). What the run reports besides its result rides in
+                      the done frame's "report" object ({"repr","isRepr","notes","vars","reprs","omitted","session"}),
+                      which the host records.
                   {"op":"log","stream":"stdout","text":"..."}
-                  {"op":"done","ok":true,"result":...}
+                  {"op":"done","ok":true,"result":...,"report":{...}}
 """
 
 import ast
@@ -35,7 +56,6 @@ import io
 import json
 import os
 import queue
-import re
 import sys
 import threading
 import traceback
@@ -44,13 +64,6 @@ import types
 _LOG_FLUSH_AT = 8192
 _LOG_FRAME = 32768
 _UNSET = object()  # "argument not given" marker (None and False are real values)
-
-
-class _Listing(list):
-    """A list of lines that carries .total and .more (see grep)."""
-
-    total = 0
-    more = 0
 
 
 class ToolError(Exception):
@@ -95,6 +108,8 @@ class _Channel(object):
             self._inbox.put(frame)
 
     def send(self, frame):
+        if frame.get("op") == "done" and _HOLD.get("report"):
+            frame["report"] = _HOLD["report"]  # what the run reports besides its result (see finish in the lib's _REPORT_SRC)
         data = (json.dumps(frame, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
         view = memoryview(data)
         with self._lock:
@@ -173,37 +188,75 @@ def _jsonable(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
+_NOTES = []  # lines for the host about this run (reported with the outcome; see finish in the lib's _REPORT_SRC)
+_HOLD = {}  # the channel and call_batch, for the lib
+
+# name -> the lib source it lives in (see sandbox_runner_lib.py). The program's namespace gets a small stub per name that
+# loads the lib and compiles that source on first call.
+_LAZY_NAMES = {
+    "shape": "pure", "pick": "pure", "table": "pure", "summarize": "cpy", "diff": "cpy",
+    "describe_many": "catalog", "catalog": "catalog", "snippet": "catalog",
+}
 _PY_KEYWORDS = frozenset((
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
     "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
     "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
 ))
+_lib_module = []
+
+
+def _lib():
+    # sandbox_runner_lib.py sits next to this script; it is read and compiled once, on first use.
+    if _lib_module:
+        return _lib_module[0]
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sandbox_runner_lib.py")
+    try:
+        with open(path, "rb") as handle:
+            source = handle.read()
+    except OSError as exc:
+        raise RuntimeError("The guest runner library %s could not be read (%s): copy it next to sandbox_runner.py." % (path, exc))
+    module = types.ModuleType("sandbox_runner_lib")
+    module.__dict__.update(
+        ToolError=ToolError, _jsonable=_jsonable, _HOLD=_HOLD, _NOTES=_NOTES, _LAZY_NAMES=_LAZY_NAMES,
+        _PY_KEYWORDS=_PY_KEYWORDS)
+    exec(compile(source, path, "exec"), module.__dict__)
+    _lib_module.append(module)
+    return module
+
+
+def _lazy(which):
+    return _lib().lazy(which)
+
+
+def _stub(name, source):
+    # What the program's namespace holds for a lib name: loads the lib (and compiles that source) on its first call.
+    def stub(*args, **kwargs):
+        lib = _lib()
+        return (getattr(lib.lazy(source), name) if source else lib.tool(name))(*args, **kwargs)
+
+    stub.__name__ = name
+    return stub
+
+
+# Always in the namespace (a connector namespace of the same name does not replace them); then the names that yield to one.
+_LIB_FIXED = dict((name, _stub(name, None)) for name in ("search_tools", "skills", "use_skill"))
+_LIB_SHARED = [(name, _stub(name, None)) for name in ("repeat", "grep", "head", "tail")]
+_LIB_SHARED += [(name, _stub(name, source)) for name, source in _LAZY_NAMES.items()]
+
+
+def _report_failure(run_ctx, env, initial):
+    # The program's variables at the failure, when the host asked for them (the results of calls that finished often
+    # sit in them). A courtesy: the error is the outcome, so nothing here may replace it.
+    if run_ctx.get("vars") and env is not None:
+        try:
+            _lazy("report").report_failure(run_ctx, env, initial)
+        except Exception:
+            pass
 
 
 def _is_identifier(name):
     # Must agree with StubGenerator.IsIdentifier on the host: ASCII only, not a keyword.
-    if not name or name in _PY_KEYWORDS:
-        return False
-    for i, ch in enumerate(name):
-        alpha = ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ch == "_"
-        digit = "0" <= ch <= "9"
-        if not (alpha or (digit and i > 0)):
-            return False
-    return True
-
-
-def _sanitize(name):
-    # Must agree with StubGenerator.SanitizeName on the host.
-    out = []
-    for ch in name:
-        ok = ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ("0" <= ch <= "9") or ch == "_"
-        out.append(ch if ok else "_")
-    text = "".join(out)
-    if not text:
-        return "_"
-    if "0" <= text[0] <= "9":
-        text = "_" + text
-    return text + "_" if text in _PY_KEYWORDS else text
+    return bool(name) and name.isascii() and name.isidentifier() and name not in _PY_KEYWORDS
 
 
 class _NamespaceProxy(object):
@@ -225,7 +278,7 @@ class _NamespaceProxy(object):
             for n in names:
                 if _is_identifier(n):
                     continue
-                cand = _sanitize(n)
+                cand = _lib().sanitize(n)
                 if cand not in taken:
                     taken.add(cand)
                     alias[cand] = n
@@ -244,11 +297,7 @@ class _NamespaceProxy(object):
             if len(pos) == 1 and isinstance(pos[0], dict):
                 payload = dict(pos[0])
             elif pos:
-                # Positional arguments follow the stub: required first, then optional.
-                names = channel.request({"op": "describe", "target": path}).get("result", {}).get("params", [])
-                if len(pos) > len(names):
-                    raise TypeError("%s takes at most %d positional arguments (%d given)" % (path, len(names), len(pos)))
-                payload = dict(zip(names, pos))
+                payload = _lib().positional(channel, path, pos)
             elif isinstance(kwargs.get("args"), dict):
                 payload = dict(kwargs.pop("args"))
             if kwargs:
@@ -312,30 +361,56 @@ def _execute_code(code, env):
 
 def main():
     chan = _Channel()
+    _HOLD["chan"] = chan
     stdout_log = _LogStream(chan, "stdout")
     stderr_log = _LogStream(chan, "stderr")
     sys.stdout = stdout_log
     sys.stderr = stderr_log
 
+    preloaded = None  # the lib's Preloaded, made only when a preload frame comes
     while True:
         frame = chan.recv()
-        if frame.get("op") == "run":
+        op = frame.get("op")
+        if op == "preload":
+            try:
+                if preloaded is None:
+                    preloaded = _lib().Preloaded()
+                preloaded.load(frame.get("helpers") or [])
+            except Exception:
+                pass  # a courtesy: the run loads its helpers from the run frame (and reports a missing lib if it needs it)
+        elif op == "run":
             code = frame.get("code", "")
             helper_specs = frame.get("helpers") or []
             program_args = frame.get("args")
             if not isinstance(program_args, dict):
                 program_args = {}
+            # The host's run context (see RunContext on the host); the program never sees it.
+            run_ctx = frame.get("ctx")
+            if not isinstance(run_ctx, dict):
+                run_ctx = {}
             break
 
-    def call(tool_path, args=None, **kwargs):
+    if run_ctx.get("at"):
+        program_args = _lazy("argtext").typed_args(program_args, run_ctx["at"])
+
+    def call(tool_path, args=None, on_error="raise", **kwargs):
+        # on_error="return" gives a failed call's ToolError back as the value instead of raising it (as call_batch does);
+        # check with isinstance(value, ToolError). A tool argument named on_error cannot be passed by keyword: use args={...}.
+        if on_error not in ("raise", "return"):
+            raise ValueError("on_error must be 'raise' or 'return', not %r" % (on_error,))
         payload = dict(args) if isinstance(args, dict) else {}
         if kwargs:
             payload.update(kwargs)
-        reply = chan.request({
-            "op": "call",
-            "tool": str(tool_path),
-            "args": _jsonable(payload),
-        })
+        try:
+            reply = chan.request({
+                "op": "call",
+                "tool": str(tool_path),
+                "args": _jsonable(payload),
+            })
+        except ToolError as exc:
+            if on_error == "return":
+                return exc
+            raise
         return reply.get("result")
 
     def call_batch(calls, on_error=_UNSET, return_errors=_UNSET):
@@ -384,81 +459,7 @@ def main():
                 values.append(item)
         return values
 
-    def _run_failed(value, ok):
-        # Why one run of repeat() counts as failed, or None.
-        if isinstance(value, ToolError):
-            return {"error": value.kind, "message": value.message}
-        if ok is not None:
-            try:
-                if ok(value):
-                    return None
-            except Exception as exc:
-                return {"result": value, "check_raised": "%s: %s" % (type(exc).__name__, exc)}
-            return {"result": value}
-        if isinstance(value, dict) and value.get("ok") is False:
-            return {"result": value}
-        return None
-
-    def repeat(path, args=None, n=5, ok=None, until_fail=False, concurrency=1, keep=5):
-        # Runs one tool call n times and returns only what failed. A run fails when the call raises ToolError, when
-        # ok(result) is false, or, with no ok, when the result is a dict whose "ok" is false. until_fail=True stops at the
-        # first failure; concurrency runs that many at a time. Built on parallel(), so every call is gated and logged.
-        n = int(n)
-        concurrency = max(1, int(concurrency))
-        if n < 1:
-            raise ValueError("repeat(): n must be at least 1")
-        runs = 0
-        failures = []
-        failed = 0
-        while runs < n and not (until_fail and failed):
-            size = min(concurrency, n - runs)
-            for value in call_batch([(path, dict(args or {}))] * size, return_errors=True):
-                runs += 1
-                why = _run_failed(value, ok)
-                if why is not None:
-                    failed += 1
-                    if len(failures) < keep:
-                        failures.append(dict(why, run=runs))
-        return {
-            "runs": runs,
-            "passed": runs - failed,
-            "failed": failed,
-            "failures": failures,
-            "failures_omitted": failed - len(failures),
-            "stopped_early": runs < n,
-        }
-
-    def _rows(text):
-        if text is None:
-            return []
-        if isinstance(text, (list, tuple)):
-            return [str(row) for row in text]
-        return str(text).splitlines()
-
-    def grep(text, pattern, context=0, limit=50, ignore_case=False, invert=False):
-        # The lines of text (a string or a list of lines) that match a regular expression; context adds lines around
-        # each match. The result is a list with .total (all matching lines) and .more (matches beyond limit, not shown).
-        rows = _rows(text)
-        matcher = re.compile(pattern, re.IGNORECASE if ignore_case else 0)
-        matches = [i for i, row in enumerate(rows) if bool(matcher.search(row)) != bool(invert)]
-        shown = matches[: max(0, int(limit))]
-        picked = []
-        last = -1
-        for i in shown:
-            for j in range(max(last + 1, i - int(context)), min(len(rows), i + int(context) + 1)):
-                picked.append(rows[j])
-                last = j
-        out = _Listing(picked)
-        out.total = len(matches)
-        out.more = len(matches) - len(shown)
-        return out
-
-    def tail(text, n=20):
-        rows = _rows(text)
-        return "\n".join(rows[-int(n):] if int(n) > 0 else [])
-
-    def head(text, n=20):
-        return "\n".join(_rows(text)[: max(0, int(n))])
+    _HOLD["call_batch"] = call_batch  # repeat() in the lib is built on it
 
     def search(query="", namespace=None, limit=20):
         req ={"op": "search", "query": str(query), "limit": int(limit)}
@@ -466,54 +467,15 @@ def main():
             req["namespace"] = str(namespace)
         return chan.request(req).get("result", [])
 
-    def describe(target):
+    def describe(target, compact=None):
+        # A list of targets, or compact=True, is answered by describe_many in one round trip (see _CATALOG_SRC in the lib).
+        if compact or isinstance(target, (list, tuple)):
+            return _lazy("catalog").describe(target, compact)
         return chan.request({"op": "describe", "target": str(target)}).get("result")
 
-    def search_tools(query="", namespace=None, limit=20, detail="summary"):
-        # Progressive disclosure: "names" -> ["ns.tool", ...]; "summary" -> path, typed signature,
-        # one-line description, policy; "full" -> also the whole description, JSON Schema and Python stub.
-        mode = str(detail).strip().lower().replace("-", "_").replace(" ", "_")
-        if mode == "schema" or mode == "full_schema":
-            mode = "full"
-        if mode not in ("names", "summary", "full"):
-            raise ValueError("detail must be 'names', 'summary' or 'full', not %r" % (detail,))
-        hits = search(query, namespace, limit)
-        if mode == "names":
-            return [h.get("path", "") for h in hits]
-        out = []
-        for h in hits:
-            d = describe(h.get("path", ""))
-            item = {
-                "path": d.get("path"),
-                "signature": d.get("typed", d.get("signature")),
-                "description": d.get("summary", "") if mode == "summary" else d.get("description", ""),
-                "policy": d.get("policy"),
-            }
-            if mode == "full":
-                item["schema"] = d.get("schema")
-                item["stub"] = d.get("stub")
-            out.append(item)
-        return out
-
-    def skills(query=""):
-        # Saved skills as [{"name", "description"}], optionally filtered by a case-insensitive substring.
-        listing = chan.request({"op": "call", "tool": "$skills.list", "args": {}}).get("result") or []
-        needle = str(query).strip().lower()
-        if needle:
-            listing = [s for s in listing
-                       if needle in s.get("name", "").lower() or needle in s.get("description", "").lower()]
-        return listing
-
-    def use_skill(name):
-        # The host reads <home>/skills/<name>/skill.py (logged with its SHA-256); it runs here in a fresh
-        # namespace with the same guest API. The result is a module: m = use_skill("x"); m.run(...).
-        info = chan.request({"op": "call", "tool": "$skills.load", "args": {"name": str(name)}}).get("result") or {}
-        skill_name = info.get("name", str(name))
-        module = types.ModuleType(skill_name)
-        module.__dict__.update(make_env())
-        module.__dict__["__name__"] = skill_name
-        exec(compile(info.get("source", ""), "<skill:%s>" % skill_name, "exec"), module.__dict__)
-        return module
+    # search_tools, skills and use_skill live in the lib (they are rarely used): see _LIB_FIXED.
+    _HOLD["search"] = search
+    _HOLD["describe"] = describe
 
     program_state = {}
 
@@ -552,85 +514,77 @@ def main():
             "call_batch": call_batch,
             "parallel": call_batch,
             "search": search,
-            "search_tools": search_tools,
             "describe": describe,
-            "skills": skills,
-            "use_skill": use_skill,
         }
+        env.update(_LIB_FIXED)
         if helper_specs:
             env["helpers"] = helpers_ns
         for ns, proxy in proxies.items():
             if ns not in env:
                 env[ns] = proxy
-        # args, step and state yield to a connector namespace of the same name, so existing programs are unaffected.
-        for name, value in (
-            ("args", program_args), ("step", step), ("state", program_state),
-            ("repeat", repeat), ("grep", grep), ("head", head), ("tail", tail),
-        ):
+        # args, step and state yield to a connector namespace of the same name, so existing programs are unaffected;
+        # so do repeat, grep, head and tail, and the pure helpers and the catalog (a stub each, compiled on first call).
+        shared = [("args", program_args), ("step", step), ("state", program_state)]
+        if isinstance(run_ctx.get("session"), dict):
+            shared.append(("session", run_ctx["session"]))
+        for name, value in shared + _LIB_SHARED:
             if name not in env:
                 env[name] = value
         return env
 
+    _HOLD["make_env"] = make_env  # use_skill() in the lib runs a skill in a fresh copy of this API
+
+    env = None
+    initial = None
     try:
-        catalog = search("", limit=200)
-        for item in catalog:
+        listing = search("", limit=200)
+        for item in listing:
             path = item.get("path", "")
             if "." in path:
                 ns = path.split(".", 1)[0]
                 if ns and ns not in proxies:
                     proxies[ns] = _NamespaceProxy(ns, chan)
 
+        reuse = True  # a preloaded helper is reused only while every helper before it was too (it may have bound them)
         for spec in helper_specs:
             helper_name = str(spec.get("name", ""))
-            module = types.ModuleType("helpers." + helper_name)
-            module.__dict__.update(make_env())
-            module.__dict__["__name__"] = "helpers." + helper_name
-            exec(compile(spec.get("source", ""), "<helper:%s>" % helper_name, "exec"), module.__dict__)
+            entry = preloaded.take(helper_name, spec.get("sha256")) if reuse and preloaded is not None else None
+            if entry is not None:
+                module = entry[1]
+                preloaded.attach(entry, make_env())
+            else:
+                reuse = False
+                module = types.ModuleType("helpers." + helper_name)
+                module.__dict__.update(make_env())
+                module.__dict__["__name__"] = "helpers." + helper_name
+                exec(compile(spec.get("source", ""), "<helper:%s>" % helper_name, "exec"), module.__dict__)
             setattr(helpers_ns, helper_name, module)
 
         env = make_env()
+        if run_ctx.get("inject") or run_ctx.get("ns"):
+            _lazy("report").prepare(env, run_ctx.get("ns"), run_ctx.get("inject"), helpers_ns, _LAZY_NAMES)
+        initial = dict(env)
 
-        result = _execute_code(code, env)
+        value = _execute_code(code, env)
+        # With a run context the end of the run also reports repr, notes and session (see _REPORT_SRC in the lib).
+        result = _lazy("report").finish(run_ctx, value, code, env, _NOTES) if run_ctx else _jsonable(value)
         stdout_log.flush()
         stderr_log.flush()
-        chan.send({"op": "done", "ok": True, "result": _jsonable(result)})
-    except ToolError as exc:
-        stdout_log.flush()
-        stderr_log.flush()
-        chan.send({
-            "op": "done",
-            "ok": False,
-            "error": {
-                "type": exc.kind,
-                "message": exc.message,
-                "hint": exc.hint,
-                "traceback": traceback.format_exc(),
-            },
-        })
-    except SyntaxError as exc:
-        stdout_log.flush()
-        stderr_log.flush()
-        chan.send({
-            "op": "done",
-            "ok": False,
-            "error": {
-                "type": "SyntaxError",
-                "message": "%s (line %s)" % (exc.msg, exc.lineno),
-                "traceback": traceback.format_exc(),
-            },
-        })
+        chan.send({"op": "done", "ok": True, "result": result})
     except Exception as exc:
+        syntax = isinstance(exc, SyntaxError)
+        if not syntax:
+            _report_failure(run_ctx, env, initial)
         stdout_log.flush()
         stderr_log.flush()
-        chan.send({
-            "op": "done",
-            "ok": False,
-            "error": {
-                "type": type(exc).__name__,
-                "message": str(exc),
-                "traceback": traceback.format_exc(),
-            },
-        })
+        if isinstance(exc, ToolError):
+            error = {"type": exc.kind, "message": exc.message, "hint": exc.hint}
+        elif syntax:
+            error = {"type": "SyntaxError", "message": "%s (line %s)" % (exc.msg, exc.lineno)}
+        else:
+            error = {"type": type(exc).__name__, "message": str(exc)}
+        error["traceback"] = traceback.format_exc()
+        chan.send({"op": "done", "ok": False, "error": error})
 
 
 if __name__ == "__main__":

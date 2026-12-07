@@ -24,9 +24,10 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         string[]? arguments = null,
         string? workingDir = null,
         int timeoutMs = 30_000,
-        GuestIsolationOptions? isolation = null)
+        GuestIsolationOptions? isolation = null,
+        bool cleanEnv = false)
     {
-        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation);
+        _launcher = new GuestLauncher(executable, arguments, workingDir, isolation, cleanEnv);
         _timeoutMs = Math.Max(200, timeoutMs);
     }
 
@@ -76,7 +77,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
 
             if (string.IsNullOrWhiteSpace(line)) continue;
 
-            using var doc = JsonDocument.Parse(line);
+            using var doc = JsonDocument.Parse(line, GuestJson.ParseOptions);
             var root = doc.RootElement;
             var op = root.TryGetProperty("op", out var opProp) ? opProp.GetString() ?? "" : "";
             var id = root.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.Number ? idProp.GetInt32() : 0;
@@ -159,10 +160,11 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                 case "done":
                 {
                     var ok = !root.TryGetProperty("ok", out var okProp) || okProp.ValueKind != JsonValueKind.False;
+                    var report = root.TryGetProperty("report", out var repProp) && repProp.ValueKind == JsonValueKind.Object ? repProp.GetRawText() : null;
                     if (ok)
                     {
                         var resJson = root.TryGetProperty("result", out var rp) ? rp.GetRawText() : "null";
-                        return new SandboxRunResult(true, resJson, logs.ToString());
+                        return new SandboxRunResult(true, resJson, logs.ToString(), ReportJson: report);
                     }
 
                     ExecutionError err;
@@ -179,7 +181,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                         err = new ExecutionError("Error", "Sandbox reported failure.");
                     }
 
-                    return new SandboxRunResult(false, null, logs.ToString(), err);
+                    return new SandboxRunResult(false, null, logs.ToString(), err, ReportJson: report);
                 }
 
                 default:
@@ -188,10 +190,10 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         }
     }
 
-    internal static string BuildRunFrame(string code, IReadOnlyList<GuestHelper>? helpers = null, string? argsJson = null)
+    internal static string BuildRunFrame(string code, IReadOnlyList<GuestHelper>? helpers = null, string? argsJson = null, string? contextJson = null)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteString("op", "run");
@@ -199,23 +201,19 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             if (!string.IsNullOrEmpty(argsJson) && argsJson != "{}")
             {
                 w.WritePropertyName("args");
-                using var argsDoc = JsonDocument.Parse(argsJson);
+                using var argsDoc = JsonDocument.Parse(argsJson, GuestJson.ParseOptions);
                 argsDoc.RootElement.WriteTo(w);
             }
 
-            if (helpers is { Count: > 0 })
+            if (!string.IsNullOrEmpty(contextJson))
             {
-                w.WriteStartArray("helpers");
-                foreach (var h in helpers)
-                {
-                    w.WriteStartObject();
-                    w.WriteString("name", h.Name);
-                    w.WriteString("source", h.Source);
-                    w.WriteEndObject();
-                }
-
-                w.WriteEndArray();
+                w.WritePropertyName("ctx");
+                using var ctxDoc = JsonDocument.Parse(contextJson, GuestJson.ParseOptions);
+                ctxDoc.RootElement.WriteTo(w);
             }
+
+            if (helpers is { Count: > 0 })
+                WriteHelpers(w, helpers);
 
             w.WriteEndObject();
         }
@@ -223,10 +221,43 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    /// <summary>
+    /// The frame that hands a warm guest its helper modules before any run (see sandbox_runner.py, op "preload"). The guest compiles and
+    /// runs them then and keeps them; a later run frame names each helper with the same name and sha256 and the guest reuses the module.
+    /// </summary>
+    internal static string BuildPreloadFrame(IReadOnlyList<GuestHelper> helpers)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
+        {
+            w.WriteStartObject();
+            w.WriteString("op", "preload");
+            WriteHelpers(w, helpers);
+            w.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void WriteHelpers(Utf8JsonWriter w, IReadOnlyList<GuestHelper> helpers)
+    {
+        w.WriteStartArray("helpers");
+        foreach (var h in helpers)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", h.Name);
+            w.WriteString("sha256", h.Sha256);
+            w.WriteString("source", h.Source);
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+    }
+
     private static string BuildBatchReplyOkJson(int id, BatchCallOutcome[] outcomes)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteNumber("id", id);
@@ -240,7 +271,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                 {
                     w.WritePropertyName("value");
                     var raw = item.ResultJson;
-                    using var doc = string.IsNullOrWhiteSpace(raw) ? JsonDocument.Parse("null") : JsonDocument.Parse(raw);
+                    using var doc = string.IsNullOrWhiteSpace(raw) ? JsonDocument.Parse("null") : JsonDocument.Parse(raw, GuestJson.ParseOptions);
                     doc.RootElement.WriteTo(w);
                 }
                 else
@@ -264,13 +295,13 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
     private static string BuildReplyOkJson(int id, string rawJson)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteNumber("id", id);
             w.WriteBoolean("ok", true);
             w.WritePropertyName("result");
-            using var doc = string.IsNullOrWhiteSpace(rawJson) ? JsonDocument.Parse("null") : JsonDocument.Parse(rawJson);
+            using var doc = string.IsNullOrWhiteSpace(rawJson) ? JsonDocument.Parse("null") : JsonDocument.Parse(rawJson, GuestJson.ParseOptions);
             doc.RootElement.WriteTo(w);
             w.WriteEndObject();
         }
@@ -281,7 +312,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
     private static string BuildReplyError(int id, string type, string message, string? hint)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteNumber("id", id);
@@ -300,7 +331,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
     private static string BuildSearchReply(int id, IReadOnlyList<ToolDescriptor> tools)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteNumber("id", id);
@@ -325,7 +356,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
     private static string BuildDescribeReply(int id, ToolDescriptor t)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms))
+        using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
         {
             w.WriteStartObject();
             w.WriteNumber("id", id);
