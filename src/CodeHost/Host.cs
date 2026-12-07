@@ -25,9 +25,8 @@ namespace OmlCli.CodeHost;
 // describe, catalog, run(snippet), tools.ns.tool, the helpers object, and the outcome with oml's hints, so programs,
 // records, JSON fields and hints are as before. The guest process is what the 0.5.0 runner's was on main: a plain child
 // process (no job isolation: it may write files and start processes), `python -I`, an empty scratch folder as its
-// working folder, and a clean environment: the engine's cleanEnv list, which has COMSPEC, HOME and USERPROFILE (and
-// PYTHON* variables that -I ignores) where main's had only PATH, SYSTEMROOT, SYSTEMDRIVE, WINDIR, TEMP, TMP, TMPDIR,
-// LANG and LC_ALL. A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not
+// working folder, and a clean environment: exactly the names main's had (PATH, SYSTEMROOT, SYSTEMDRIVE, WINDIR, TEMP,
+// TMP, TMPDIR, LANG, LC_ALL; sandbox.cleanEnvAllow). A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not
 // approved or rejected here (run it again), while show and verify still read it.
 //
 // Not taken from the engine (it does it differently, or refuses it):
@@ -602,7 +601,7 @@ internal sealed partial class Host : IDisposable
     // guest before its Python has started, so a preload only adds the engine lib's compile to the start (interleaved
     // medians of 15: 1 + 1 159.7 ms preloaded, 156.0 without; one oml call 215.6 and 211.7). The guest gets what the
     // 0.5.0 runner's process got on main: a plain child process (isolation off: it may write files and start processes,
-    // as before), `python -I`, a clean environment (the engine's cleanEnv list; main's list was shorter, see the header)
+    // as before), `python -I`, a clean environment (main's exact list)
     // and an empty scratch folder of its own as its working folder, deleted afterwards. No memory cap, as before. The
     // engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
@@ -632,7 +631,7 @@ internal sealed partial class Host : IDisposable
                 var timeoutS = Number(config["limits"]?["timeout_s"]) ?? Number(DefaultLimits["timeout_s"]) ?? 60;
                 var timeout = (int)Math.Clamp(timeoutS * 1000 + 60_000, 200, int.MaxValue);
                 var scratch = NewScratch();
-                var pool = new WarmSandboxPool(python, ["-I", runner], scratch, 1, timeout, Isolation, cleanEnv: true, replenish: false);
+                var pool = new WarmSandboxPool(python, ["-I", runner], scratch, 1, timeout, Isolation, cleanEnv: true, replenish: false, cleanEnvAllow: GuestEnv);
                 return new Sandbox(pool, scratch, guest, null);
             }
             catch (HostError e) { return new Sandbox(null, null, null, e); }
@@ -643,7 +642,11 @@ internal sealed partial class Host : IDisposable
         });
     }
 
-    static readonly GuestIsolationOptions Isolation = new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
+    // The guest's environment: exactly the names the 0.5.0 runner's process got on main (the engine replaces its own
+    // list by this one; SYSTEMROOT is always kept).
+    static readonly string[] GuestEnv = ["PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
+
+    static readonly GuestIsolationOptions Isolation =new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
 
     static string NewScratch() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
 
@@ -653,7 +656,7 @@ internal sealed partial class Host : IDisposable
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
         _scratch ??= NewScratch();
-        return new SubprocessSandboxExecutor(python, ["-I", runner], _scratch, timeout, Isolation, cleanEnv: true);
+        return new SubprocessSandboxExecutor(python, ["-I", runner], _scratch, timeout, Isolation, cleanEnv: true, cleanEnvAllow: GuestEnv);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.
