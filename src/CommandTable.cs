@@ -160,6 +160,7 @@ internal static class CommandTable
         if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
         if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
         if (cmd == "team-rules" && sub is "add" or "remove") return ["write"];   // installs or removes a company skill
+        if (cmd == "team-rules" && sub == "sync") return ["gated"];   // copies skills in; a git source is fetched over the network
         if (cmd == "outsystems-docs") return sub is "fetch" or "update" ? ["gated"] : ["read"];   // doc library: status reads; fetch and update download
         if (cmd == "test" && sub == "data" && a.Length > 2 && a[2] is "allow" or "create" or "update" or "cleanup") return ["gated"];   // changes data on a server
         var tools = All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];

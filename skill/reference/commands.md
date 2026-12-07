@@ -60,6 +60,7 @@ oml doc library fetch [--source product|support|howtos]... [--from <unzipped rep
 oml team-rules [list]   (your company skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
 oml team-rules add <file.md> [--force]   (check a skill file (name and description frontmatter, size, secrets) and install it for this user)
 oml team-rules remove <name>   (uninstall one company skill; the source file stays)
+oml team-rules sync [<git-url|folder>] [--force] [--dry-run]   (pull the team's skills from a shared repository or folder; remembers the source, so no argument repeats it; never deletes a local skill)
 oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
 oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)
 oml memory init [--module <file.oml> | --dir <folder>] [--force]   (create .oml/memory/memory.wal in the project root, the current folder; only init does)
@@ -107,6 +108,7 @@ oml image <input> --to ico [--sizes 16,32,48]   (multi-size Windows icon or favi
 oml image batch <folder> [same options] [--out folder]
 
 oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
+oml doctor --install [--text]   (checks for a fresh install: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, the MCP config of Copilot and Claude Code; one fix per problem; changes nothing)
 oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build; stops with exit 2 after 10 minutes)
 oml menu   (for people: an interactive menu of everyday tasks that shows the command it runs; agents never use it)
 oml dashboard [--port N] [--no-open] [--module <file.oml>]   (local web dashboard for developers; reads only, on 127.0.0.1)
@@ -1781,6 +1783,8 @@ Core modules end with _CS. ...
 **Use.** `oml team-rules` lists name, description and size. `oml doc` lists them after the topics, and `oml doc <name>` prints one. `oml doc --search` puts company hits first (`kind: "company"`): all of them when they match well, else only one that scores at least as high as the best oml hit. The Standard loop's read call ends with `; oml team-rules`, so the agent sees them at the start of every task.
 
 **remove.** `oml team-rules remove <name>` deletes the installed copy; your source file stays.
+
+**sync.** `oml team-rules sync <git-url|folder>` pulls a team's skills from one shared place into the same per-user folder `add` fills. A folder is copied; a git URL (or a bare repository folder) is cloned shallowly with the git on this machine into `%LOCALAPPDATA%\oml-cli\team-rules-cache` and fetched again on later runs (no new dependency; without git the error says to install it or give a folder). Every `.md` file at any depth (not in dot folders) goes through the `add` checks and installs under its skill name; a file without frontmatter is listed in `skipped`. The JSON has `added`, `updated`, `unchanged` (a count), `stale`, `conflicts`, `refused` (`file`, `reason`: a bad name, too big, or a secret), `skipped`, `remembered`. Exit 0, or 1 when something is in `conflicts` or `refused` (the rest was still synced), or 2 for a bad source or git failure. Nothing is deleted: a skill that left the source is `stale` and stays (`oml team-rules remove <name>` deletes it), and a local skill with the same name that did not come from the source is a `conflict` until `--force`. What came from a source is recorded in `sync.json` next to the skills. The source is saved in the config (`teamRules.source`: the project's file, else the global one), so `oml team-rules sync` with no argument repeats it. `--dry-run` shows the result and installs nothing, remembers nothing (a git source is still fetched into the cache). Through `oml mcp` it is a gated tool.
 
 ## Learn
 

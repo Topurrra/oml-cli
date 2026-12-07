@@ -21,6 +21,7 @@ static class CliUsage
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
         oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (the specialist agents oml-data, oml-logic, oml-ui, oml-review as files for each harness; edited files stay; tiers: cheap, mid)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
+        oml doctor --install [--text]   (checks for a fresh install: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, the MCP config of Copilot and Claude Code; one fix per problem; changes nothing)
         oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build)
         oml version
         Read a module:
@@ -72,6 +73,7 @@ static class CliUsage
         oml team-rules [list]   (your company skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
         oml team-rules add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
         oml team-rules remove <name>   (uninstall one company skill; the source file stays)
+        oml team-rules sync [<git-url|folder>] [--force] [--dry-run]   (pull the team's skills from a shared repository or folder; remembers the source, so no argument repeats it; never deletes a local skill)
         Service Studio:
         oml pull [Module] [--out file.oml]  (save the module open in Service Studio to a file; needs 11.55.93+)
         oml install <staged.oml> <target.oml> [--allow-existing-errors]

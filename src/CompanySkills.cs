@@ -7,9 +7,9 @@ namespace OmlCli;
 // Markdown file with `name` and `description` frontmatter, as SKILL.md has. `add` checks it and copies it into
 // %LOCALAPPDATA%\oml-cli\skills (OML_SKILLS overrides it, for tests). Then `oml doc <name>` prints it, `oml doc` lists it,
 // and `oml doc --search` ranks it before oml's own docs: company rules override OutSystems best practices, never rules.md.
-static class CompanySkills
+static partial class CompanySkills
 {
-    const string Usage = "Usage: oml team-rules [list]\n       oml team-rules add <file.md> [--force]\n       oml team-rules remove <name>";
+    const string Usage = "Usage: oml team-rules [list]\n       oml team-rules add <file.md> [--force]\n       oml team-rules remove <name>\n       oml team-rules sync [<git-url|folder>] [--force] [--dry-run]";
     const int WarnTokens = 2000, MaxTokens = 8000, LongSentence = 25;
     internal const string Kind = "company";
 
@@ -43,6 +43,7 @@ static class CompanySkills
         ["add", var file, "--force"] => Add(file, force: true),
         ["add", "--force", var forced] => Add(forced, force: true),
         ["remove", var name] => Remove(name),
+        ["sync", .. var rest] => Sync(rest),
         ["--help" or "-h"] => Help(),
         _ => Fail(Usage),
     };
@@ -68,16 +69,8 @@ static class CompanySkills
         if (!File.Exists(path)) return Fail($"File not found: {path}");
         if (!path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return Fail("A company skill is a Markdown file (.md). Save a Confluence or Word page as Markdown first.");
         var text = File.ReadAllText(path);
-        if (Header(text) is not { } header)
-            return Fail("The file needs frontmatter with name and description at the top:\n---\nname: acme-naming\ndescription: Use when you name modules, entities or actions in Acme projects.\n---");
-        if (!Regex.IsMatch(header.Name, "^[a-z0-9]+(-[a-z0-9]+)*$") || header.Name.Length > 40)
-            return Fail($"Name '{header.Name}': use 1-40 lower-case letters, digits and hyphens (acme-naming).");
-        if (DocCommand.Topics().Contains(header.Name, StringComparer.OrdinalIgnoreCase))
-            return Fail($"'{header.Name}' is an oml doc topic. Choose another name, for example 'acme-{header.Name}'.");
-        if (header.Description.Length < 10) return Fail("The description must say when to use the skill (at least 10 characters).");
-        var tokens = Tokens(text);
-        if (tokens > MaxTokens) return Fail($"The skill is {tokens} tokens; the limit is {MaxTokens}. Split it into smaller skills.");
-        if (MemorySecrets.Find(text) is { } secret) return Fail($"The file holds a {secret}. Remove it: skills are plain text that agents read.");
+        var (header, tokens, problem) = Check(text);
+        if (problem is not null) return Fail(problem);
         var installed = Installed();
         var target = Path.Combine(Root, header.Name + ".md");
         var replaced = installed.ContainsKey(header.Name);
@@ -91,6 +84,22 @@ static class CompanySkills
         if (warnings.Count > 0) output["warnings"] = new JsonArray(warnings.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray());
         TerminalOutput.PrintNode(output);
         return 0;
+    }
+
+    // The checks a skill must pass to be installed, by `add` and by `sync`: the problem (null when none), else its header and size.
+    static ((string Name, string Description) Header, int Tokens, string? Problem) Check(string text)
+    {
+        if (Header(text) is not { } header)
+            return (default, 0, "The file needs frontmatter with name and description at the top:\n---\nname: acme-naming\ndescription: Use when you name modules, entities or actions in Acme projects.\n---");
+        if (!Regex.IsMatch(header.Name, "^[a-z0-9]+(-[a-z0-9]+)*$") || header.Name.Length > 40)
+            return (header, 0, $"Name '{header.Name}': use 1-40 lower-case letters, digits and hyphens (acme-naming).");
+        if (DocCommand.Topics().Contains(header.Name, StringComparer.OrdinalIgnoreCase))
+            return (header, 0, $"'{header.Name}' is an oml doc topic. Choose another name, for example 'acme-{header.Name}'.");
+        if (header.Description.Length < 10) return (header, 0, "The description must say when to use the skill (at least 10 characters).");
+        var tokens = Tokens(text);
+        if (tokens > MaxTokens) return (header, tokens, $"The skill is {tokens} tokens; the limit is {MaxTokens}. Split it into smaller skills.");
+        if (MemorySecrets.Find(text) is { } secret) return (header, tokens, $"The file holds a {secret}. Remove it: skills are plain text that agents read.");
+        return (header, tokens, null);
     }
 
     static int Remove(string name)

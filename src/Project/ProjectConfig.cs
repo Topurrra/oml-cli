@@ -100,6 +100,7 @@ static class ProjectConfig
         new("hooks.omlWrites", "bool", "true", null, "The hook refuses editing or writing .oml files with a tool or a shell.", Locked: true),
         new("performance.warm", "bool", "true", null, "Model commands (inspect, describe, apply, check, ...) run in a warm oml worker that keeps Service Studio loaded, so they take a fraction of a second instead of 2 to 5. Off: every command starts Service Studio itself."),
         new("performance.warmWorkers", "number", "2", null, "How many warm workers may run at once. A command that finds every worker busy runs on its own, so parallel agents never wait.", Max: 8, Min: 1),
+        new("teamRules.source", "text", "", null, "Where oml team-rules sync gets the company skills: a git URL or a folder. oml team-rules <source> sets it; with no source, sync repeats it."),
         new("performance.warmIdleMinutes", "number", "20", null, "A warm worker stops after this many minutes without a command.", Max: 1440, Min: 1),
     ];
 
@@ -300,7 +301,7 @@ static class ProjectConfig
             default:
                 if (value.Length > s.Max || value.Any(char.IsControl)) return $"a text of at most {s.Max} characters on one line.";
                 // Only when a person sets it: the hooks load this file on every tool call, and the secret patterns are slow to build.
-                if (!fromFile && value.Length > 0 && MemorySecrets.Find(value) is not null) return "this looks like a secret; the config file holds no secrets.";
+                if (!fromFile && value.Length > 0 && s.Key != "teamRules.source" && MemorySecrets.Find(value) is not null) return "this looks like a secret; the config file holds no secrets.";
                 return null;
         }
     }
