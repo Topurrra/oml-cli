@@ -43,6 +43,31 @@ Keep a Changelog style: one section per release, newest first.
 - **`oml batch` runs the read-only `map` commands** (brief, overview, uses, impact, data, api, list); `map build` and
   `impact --html` are refused there.
 - **`json` in `oml code` programs without `import json`**, on both hosts.
+- **oml as a plugin for GitHub Copilot and Claude Code:** `oml plugin export --out <dir>` writes one folder with both
+  layouts (manifest, the `oml mcp` server, oml's skill, the team rules, and four read-only helper agents for documents,
+  search, memory and code mode, written from the usage text so their flags never drift; `--agents <dir>` adds your own,
+  `--marketplace <dir>` a local marketplace). `tools/pack-test.ps1` builds a test zip (oml, the plugin, `install.ps1`,
+  install steps) and a `dotnet tool` package, to try oml on another PC without the repo. Checked against both tools'
+  documentation, not yet in a running Copilot or Claude Code.
+- **`oml team-rules sync <git-url|folder>`** pulls a team's skills from one shared repository or folder (git already on
+  the PC, shallow), remembers the source (`teamRules.source`) so a plain `oml team-rules sync` repeats it, never deletes
+  (a skill that left the source is listed as stale), and refuses files with secrets, like `add`.
+- **`oml doctor --install`** checks a fresh install in about 150 ms and gives one fix for each problem: the .NET
+  runtime, which `oml` is on PATH, Service Studio 11, the studio add-on, Python for code mode, whether `oml mcp`
+  answers, and whether Copilot and Claude Code have an `oml` server in their MCP config (read only).
+- **An agent cannot loosen safety with `oml config`:** turning off `code.requireTerminal`, `ask.*` or `hooks.*`,
+  turning on `autoApprove.*` or `context.*`, and the presets that do that (`solo`, `devfast`) need a person at a terminal
+  (the same test as `oml studio permit`); the agent gets exit 2 and the command to hand over. Turning a guard on and
+  everyday settings (author, ui, docs.folders) stay open to agents.
+- **Notes index kept between calls:** with `docs.folders` set, a repeated search takes about 175 ms instead of 237 ms
+  (164 notes) and 182 ms instead of 471 ms (2,000 notes); a changed note is picked up on the next call. Notes are found
+  by meaning too, under the same `search.semantic` switch as oml's docs.
+- **`oml find 'Get*'` matches nested elements too** (a bare `*` is still the top-level list); on a 6 MB module that
+  costs about 200 ms (1,024 to 1,231 ms) and finds 11 more matches.
+- **`oml review`'s row-exclusion check follows join chains** (a source joined from an optional one) **and reads SQL
+  nodes** (`LEFT JOIN {X}` with a null-rejecting `WHERE {X}.[Attr]`, aliases and subqueries ignored).
+- **Unknown options are refused everywhere** (exit 2): `oml version`, `new` (it used to create a file named
+  `--bogus`), `validate`, `openapi`, `selftest` and others ignored them; `oml log` names itself in its usage error.
 
 ## 2.6.0
 
