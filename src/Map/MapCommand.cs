@@ -60,7 +60,7 @@ static partial class MapCommand
     static string One(List<string> words, string usage) =>
         words.Count == 1 ? words[0] : throw new MapException($"Usage: oml map {usage} [--project <name>]", 2);
 
-    static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
+    internal static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
         ? Path.GetFullPath(root)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "maps");
 

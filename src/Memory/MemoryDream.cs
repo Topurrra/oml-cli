@@ -154,21 +154,54 @@ static partial class MemoryCommand
         {
             if (elements.Length == 0) return [];
             static string Last(string e) => e[(e.LastIndexOfAny(['/', '.']) + 1)..];
+            // A record about a module or an integration names it in --elements: a module of the project (a file in the folder,
+            // a --module file, a module of the project map) is not a missing element.
+            bool IsModule(string e) => KnownModules().Contains(e) || KnownModules().Contains(Last(e));
             if (module.Length == 0)
             {
                 if (!Explicit) return null;
                 var all = given.Keys.Select(k => loaded[k].Names).Where(n => n is not null).ToList();
-                return all.Count == 0 ? null : elements.Where(e => !all.Any(n => n!.Contains(Last(e)))).ToList();
+                return all.Count == 0 ? null : elements.Where(e => !all.Any(n => n!.Contains(Last(e))) && !IsModule(e) && !given.Values.Any(f => FindsElement(f, Last(e)))).ToList();
             }
-            if (Load(module) is not { Names: { } names }) return null;
-            return elements.Where(e => !names.Contains(Last(e))).ToList();
+            if (Load(module) is not { Names: { } names } checkedModule) return null;
+            return elements.Where(e => !names.Contains(Last(e)) && !names.Contains(e) && !IsModule(e) && !FindsElement(checkedModule.File, Last(e))).ToList();
         }
+
+        HashSet<string>? modules;
+
+        // The names of the modules of the project: the .oml and .oap files of the folder (3 levels), the --module files and
+        // the modules of the project's map (.oml/map.json names it).
+        HashSet<string> KnownModules() => modules ??= ProjectModuleNames(folder, given.Keys);
 
         public string? FileName(string module) => loaded.TryGetValue(module, out var l) ? Path.GetFileName(l.File) : null;
 
         public IEnumerable<string> Notes() => loaded.Where(l => l.Value.Error is not null).Select(l => l.Value.Error!).Order(StringComparer.Ordinal);
 
         public IEnumerable<string> Checked() => loaded.Where(l => l.Value.Names is not null).Select(l => $"{l.Key} ({Path.GetFileName(l.Value.File)})").Order(StringComparer.Ordinal);
+    }
+
+    // The names of the modules of a project folder: the .oml and .oap files in it (3 levels), `extra` (the --module files)
+    // and the modules of the project's map (.oml/map.json names it). A record about a module or an integration may name it
+    // in --elements; that is not a missing element. For dream and doctor.
+    internal static HashSet<string> ProjectModuleNames(string folder, IEnumerable<string> extra)
+    {
+        var modules = new HashSet<string>(extra, StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true }))
+                if (Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".oap") modules.Add(Path.GetFileNameWithoutExtension(f));
+            var pointer = Path.Combine(folder, ".oml", "map.json");
+            if (File.Exists(pointer) && JsonNode.Parse(File.ReadAllText(pointer))?["project"]?.GetValue<string>() is { Length: > 0 } project
+                && Path.Combine(MapCommand.Root, project, "sources") is var sources && Directory.Exists(sources))
+                foreach (var file in Directory.EnumerateFiles(sources, "*.json"))
+                    if (JsonNode.Parse(File.ReadAllText(file)) is JsonObject doc)
+                    {
+                        foreach (var m in (doc["modules"] as JsonArray)?.OfType<JsonObject>() ?? []) if (m["name"]?.GetValue<string>() is { Length: > 0 } n) modules.Add(n);
+                        foreach (var f in (doc["facts"] as JsonArray)?.OfType<JsonObject>() ?? []) if (f["name"]?.GetValue<string>() is { Length: > 0 } n) modules.Add(n);
+                    }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { /* what was read stands */ }
+        return modules;
     }
 
     // ---- prepare ----

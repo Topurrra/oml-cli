@@ -616,12 +616,13 @@ static partial class MemoryCommand
             else
             {
                 var checkedCount = 0;
+                var projectNames = ProjectModuleNames(store.Folder, [Path.GetFileNameWithoutExtension(module)]);
                 foreach (var r in state.Candidates.Where(r => r.Elements.Length > 0 && (r.Module.Length == 0 || string.Equals(r.Module, moduleName, StringComparison.OrdinalIgnoreCase))))
                     foreach (var element in r.Elements)
                     {
                         checkedCount++;
                         var name = element[(element.LastIndexOfAny(['/', '.']) + 1)..];
-                        if (!names.Contains(name)) missing.Add(new { id = r.Seq, module = Opt(r.Module), element });
+                        if (!names.Contains(name) && !projectNames.Contains(name) && !projectNames.Contains(element) && !FindsElement(Path.GetFullPath(module), name)) missing.Add(new { id = r.Seq, module = Opt(r.Module), element });
                     }
                 elements = new { module = moduleName, @checked = checkedCount, missing };
             }
@@ -651,8 +652,14 @@ static partial class MemoryCommand
         catch (IOException) { }
         var suggested = usage is null ? [] : Evidence.TrapSuggestions(
                 Evidence.Load([usage], null).Where(r => r.Module is { } m && projectModules.Contains(Path.GetFileNameWithoutExtension(m))).ToList(),
-                state.LiveNow().Where(r => r.Kind == "trap"))
-            .Select(t => (object)new { command = "oml " + t.Failure.Cmd, message = t.Failure.Message, seen = t.Failure.Rows.Count, sessions = t.Failure.Sessions, passedWith = t.PassedWith, add = t.Command }).ToList();
+                state.LiveNow().Where(r => r.Kind == "trap"), ignoreFixed: true)
+            .Select(t => (object)new
+            {
+                command = "oml " + t.Failure.Cmd, message = t.Failure.Message, seen = t.Failure.Rows.Count, sessions = t.Failure.Sessions, passedWith = t.PassedWith,
+                // The oml versions that logged the failure ("unknown" for lines from before the log held a version), so an old failure shows as old.
+                omlVersions = t.Failure.Rows.Select(r => r.Version ?? "unknown").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                add = t.Command,
+            }).ToList();
         var index = store.IndexState();
         Print(new
         {
@@ -699,7 +706,30 @@ static partial class MemoryCommand
             }
         }
         Walk(json);
+        // inspect --own leaves out the references: the producer modules and integrations a module consumes, and their
+        // elements, are names a record may give too. Read apart; a module whose references cannot be read keeps what it has.
+        var (refCode, refOutput) = Program.RunCoreCaptured(["inspect", file, "--only", "references"]);
+        try
+        {
+            if (refCode == 0 && JsonNode.Parse(refOutput) is JsonObject refs)
+                foreach (var reference in (refs["references"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                {
+                    if (reference["module"]?.GetValue<string>() is { Length: > 0 } producer) names.Add(producer);
+                    Walk(reference);
+                }
+        }
+        catch (JsonException) { /* the names of inspect --own stand */ }
         return (names, json["name"]?.GetValue<string>(), null);
+    }
+
+    // True when `oml find <name> <module>` finds the element at any depth (a block's data action, a screen's client
+    // action, a local, an element of a referenced module): inspect lists only the top level of a module.
+    static bool FindsElement(string file, string name)
+    {
+        if (name.Length == 0 || name.Contains('*')) return false;
+        var (code, output) = Program.RunCoreCaptured(["find", name, file]);
+        try { return code == 0 && JsonNode.Parse(output)?["matches"] is JsonArray { Count: > 0 }; }
+        catch (JsonException) { return false; }
     }
 
     // ---- traps ---------------------------------------------------------------------------------------------------
