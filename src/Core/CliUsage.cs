@@ -136,7 +136,8 @@ static class CliUsage
         oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)
         Look things up:
         oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them; no Service Studio needed)
-        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings, commands; --in: .md files and documents; --library: OutSystems 11 docs; compact JSON)
+        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings, commands; --in: .md files and documents; --library: OutSystems 11 docs; docs.folders notes are searched too; compact JSON)
+        oml doc open "<note | [[Note#Heading]]>"   (a note of docs.folders, or one section of it; lists its [[links]])
         oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter] [--full]   (Office, OpenDocument, RTF, EPUB, PDF text, HTML, email, CSV, text as Markdown; --anydoc-compat: the 2.2.2 output)
         oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)

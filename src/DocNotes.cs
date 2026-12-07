@@ -1,0 +1,212 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using OmlSearch.Index;
+using OmlSearch.Models;
+
+namespace OmlCli;
+
+// docs.folders: folders of the user's notes (an Obsidian vault) that oml reads and never writes. They are searched with the
+// same reader as `oml doc --search --in` (DocSearch.Folder), so oml doc --search without --in, oml memory recall and oml map brief
+// find them, and `oml doc open` prints a note, or one section of it, following [[wikilinks]] and #heading anchors.
+// Nothing is stored: the index is built in memory per call, as --in does (converted documents use the doc cache, DocRead.Cached).
+static class DocNotes
+{
+    internal sealed record Source(string Label, string Path);
+    // A note hit: where it is from, its title, the command that opens it, a snippet and its score.
+    internal sealed record Note(string Source, string Kind, string Title, string Open, string Snippet, double Score);
+
+    const int MaxFiles = 10000;
+    const long MaxBytes = 64 * 1024 * 1024;
+
+    // The configured folders that exist. A missing one adds a warning with the one fix to `warnings`. Empty (and no work done
+    // beyond reading the config) when docs.folders is not set.
+    internal static List<Source> Folders(List<string> warnings, string? start = null)
+    {
+        var values = ProjectConfig.Load(start);
+        var configured = values.Paths("docs.folders");
+        if (configured.Length == 0) return [];
+        var root = ProjectConfig.RootOf(start) ?? Environment.CurrentDirectory;
+        var found = new List<Source>();
+        foreach (var entry in configured)
+        {
+            string full;
+            try { full = Path.GetFullPath(Path.IsPathRooted(entry) ? entry : Path.Combine(root, entry)); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            { warnings.Add($"docs.folders: '{entry}' is not a folder path. Fix: oml config set docs.folders <existing folder> (\"\" clears the list)."); continue; }
+            if (!Directory.Exists(full))
+            {
+                warnings.Add($"docs.folders: folder not found: {full}. Fix: create it, or run: oml config set docs.folders <existing folder> (\"\" clears the list).");
+                continue;
+            }
+            found.Add(new Source(System.IO.Path.GetFileName(full.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : full, full));
+        }
+        return found;
+    }
+
+    // The ranked hits of the folders for a question, best first, and whether the best is weak. Read errors become notes.
+    internal static (List<Note> Hits, bool Weak) Search(List<Source> folders, string query, int top, List<string> notes)
+    {
+        var owner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var docs = new List<SearchDoc>();
+        foreach (var f in folders)
+        {
+            try
+            {
+                var part = DocSearch.Folder(f.Path, notes, MaxFiles, MaxBytes, "file");
+                foreach (var d in part) owner.TryAdd(d.Id, f.Label);
+                docs.AddRange(part);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { notes.Add($"docs.folders: cannot read {f.Path}: {e.Message}"); }
+        }
+        if (docs.Count == 0) return ([], false);
+        using var index = SegmentSearchIndex.Build(SearchDoc.All(docs), SearchCache.Options);
+        var result = index.Ask(query, top);
+        var hits = result.Hits.Where(h => owner.ContainsKey(h.Document.Id))
+            .Select(h => new Note(owner[h.Document.Id], h.Document.Kind, h.Document.Title, OpenCommand(h.Document.Open), h.Snippet, h.Score)).ToList();
+        return (hits, hits.Count > 0 && result.Weak);
+    }
+
+    // A note's hit opens with `oml doc open`; a document (docx, pdf) already has its own `oml doc read` command.
+    static string OpenCommand(string open) => open.StartsWith("oml ", StringComparison.Ordinal) ? open : $"oml doc open \"{open}\"";
+
+    internal static JsonObject NodeOf(Note n) => new() { ["source"] = n.Source, ["kind"] = n.Kind, ["title"] = n.Title, ["open"] = n.Open, ["snippet"] = n.Snippet, ["score"] = n.Score };
+
+    // The top `count` note hits for `query` as a JSON array, or null when no folder is set or nothing matches. Warnings and read
+    // problems go to `warnings`. Used by oml memory recall and oml map brief.
+    internal static JsonArray? Top(string query, int count, List<string> warnings, string? start = null)
+    {
+        var folders = Folders(warnings, start);
+        if (folders.Count == 0 || query.Trim().Length == 0) return null;
+        var (hits, _) = Search(folders, query, count, warnings);
+        return hits.Count == 0 ? null : new JsonArray(hits.Take(count).Select(h => (JsonNode)NodeOf(h)).ToArray());
+    }
+
+    // ------------------------------------------------------------------ oml doc open
+
+    const string OpenUsage = "Usage: oml doc open \"<note path | [[Note name]] | [[Note#Heading]] | path#heading>\"   (a note of docs.folders, whole or one section; its [[links]] are listed with the command that opens each)";
+
+    static int Fail(string message) { Console.Error.WriteLine(message); return 2; }
+
+    public static int Open(string[] args)
+    {
+        if (args is ["--help" or "-h"]) { Console.WriteLine(OpenUsage); return 0; }
+        if (args.Length == 0) return Fail(OpenUsage);
+        var warnings = new List<string>();
+        var folders = Folders(warnings);
+        foreach (var w in warnings) Console.Error.WriteLine("oml: " + w);
+        if (folders.Count == 0)
+            return Fail(warnings.Count > 0 ? "No folder of docs.folders can be read." : "No notes folder is set. Fix: oml config set docs.folders <folder of notes>");
+        var target = string.Join(" ", args).Trim();
+        if (target.StartsWith("[[") && target.EndsWith("]]")) target = target[2..^2];
+        var bar = target.IndexOf('|');
+        if (bar >= 0) target = target[..bar]; // [[Note|alias]]
+        var hash = target.IndexOf('#');
+        var name = (hash < 0 ? target : target[..hash]).Trim();
+        var anchors = hash < 0 ? [] : target[(hash + 1)..].Split('#', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(a => !a.StartsWith('^')).ToArray();
+        if (name.Length == 0) return Fail("Name the note: [[Note#Heading]], or the path of a hit. " + OpenUsage);
+        var file = Resolve(folders, name, out var problem);
+        if (file is null) return Fail(problem!);
+        string text;
+        try { text = File.ReadAllText(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Fail($"Cannot read {file}: {e.Message}"); }
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var from = 0;
+        var to = lines.Length;
+        foreach (var anchor in anchors)
+        {
+            var heads = Headings(lines, from, to);
+            var q = SpecDocs.Norm(anchor);
+            var slug = anchor.ToLowerInvariant();
+            var match = heads.Where(h => SpecDocs.Norm(h.Title) == q || SpecDocs.Slug(h.Title) == slug).ToList();
+            if (match.Count == 0 && q.Length >= 3) match = heads.Where(h => SpecDocs.Slug(h.Title).StartsWith(slug) || SpecDocs.Norm(h.Title).StartsWith(q)).ToList();
+            if (match.Count == 0)
+                return Fail($"No heading '{anchor}' in {Display(file)}. Headings: {(heads.Count == 0 ? "(none)" : string.Join(", ", heads.Select(h => h.Title)))}.");
+            var start = match[0];
+            var after = heads.FirstOrDefault(h => h.Index > start.Index && h.Level <= start.Level);
+            (from, to) = (start.Index, after.Index > start.Index ? after.Index : to);
+        }
+        var shown = string.Join("\n", lines[from..to]).TrimEnd();
+        Console.WriteLine(shown);
+        var links = Links(shown);
+        if (links.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Links:");
+            foreach (var link in links)
+                Console.WriteLine(Resolve(folders, LinkName(link), out _) is null ? $"  [[{link}]]  (no such note in docs.folders)" : $"  [[{link}]]  oml doc open \"[[{link}]]\"");
+        }
+        return 0;
+    }
+
+    static string Display(string file) => Path.GetRelativePath(Environment.CurrentDirectory, file).Replace('\\', '/');
+
+    // The note's file: an existing path inside a configured folder, else a wikilink name (a file name without .md, or folders/Name
+    // as Obsidian writes it, any case). Only .md files inside the folders open: oml doc open is not a file reader. Null with the reason.
+    static string? Resolve(List<Source> folders, string name, out string? problem)
+    {
+        problem = null;
+        var withoutExt = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? name[..^3] : name;
+        string? candidate = null;
+        try { candidate = Path.GetFullPath(name); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        if (candidate is not null && candidate.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
+        {
+            if (!folders.Any(f => Inside(f.Path, candidate)))
+            { problem = $"{name} is not a note of docs.folders ({string.Join(", ", folders.Select(f => f.Path))}). oml doc open opens only the .md notes there."; return null; }
+            return candidate;
+        }
+        var wanted = withoutExt.Replace('\\', '/').Trim('/');
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System };
+        var matches = new List<string>();
+        var names = new List<string>();
+        foreach (var f in folders)
+            foreach (var file in Directory.EnumerateFiles(f.Path, "*.md", options))
+            {
+                var relative = Path.GetRelativePath(f.Path, file).Replace('\\', '/');
+                var key = relative[..^3];
+                names.Add(Path.GetFileNameWithoutExtension(file));
+                if (key.Equals(wanted, StringComparison.OrdinalIgnoreCase) || key.EndsWith("/" + wanted, StringComparison.OrdinalIgnoreCase)) matches.Add(file);
+            }
+        if (matches.Count > 0) return matches.OrderBy(m => m.Length).ThenBy(m => m, StringComparer.Ordinal).First();
+        var close = names.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => (n, d: SpecDocs.Norm(n).Contains(SpecDocs.Norm(wanted)) ? 0 : SpecDocs.Distance(SpecDocs.Norm(n), SpecDocs.Norm(wanted))))
+            .OrderBy(x => x.d).ThenBy(x => x.n.Length).Take(3).Select(x => x.n).ToList();
+        problem = $"No note '{name}' in docs.folders. Closest: {(close.Count == 0 ? "(no notes)" : string.Join(", ", close))}. oml doc --search \"<words>\" finds a note.";
+        return null;
+    }
+
+    static bool Inside(string folder, string file)
+    {
+        var relative = Path.GetRelativePath(folder, file);
+        return !relative.StartsWith("..") && !Path.IsPathRooted(relative);
+    }
+
+    // Every heading of level 1 to 6 in lines[from..to] (a note's title is often a level 1).
+    static List<(int Index, int Level, string Title)> Headings(string[] lines, int from, int to)
+    {
+        var list = new List<(int, int, string)>();
+        var fence = false;
+        for (var i = from; i < to; i++)
+        {
+            if (lines[i].TrimStart().StartsWith("```")) fence = !fence;
+            if (!fence && Regex.Match(lines[i], @"^(#{1,6}) (.+?)\s*$") is { Success: true } m) list.Add((i, m.Groups[1].Length, m.Groups[2].Value));
+        }
+        return list;
+    }
+
+    // The [[targets]] of a text, with their #heading, in order, once each.
+    static List<string> Links(string text)
+    {
+        var list = new List<string>();
+        var fence = false;
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.TrimStart().StartsWith("```")) { fence = !fence; continue; }
+            if (fence) continue;
+            foreach (Match m in Regex.Matches(line, @"(?<!!)\[\[([^\[\]|]+)(?:\|[^\[\]]*)?\]\]"))
+                if (m.Groups[1].Value.Trim() is { Length: > 0 } link && !link.StartsWith('#') && !list.Contains(link, StringComparer.OrdinalIgnoreCase)) list.Add(link);
+        }
+        return list;
+    }
+
+    static string LinkName(string link) => link.Contains('#') ? link[..link.IndexOf('#')].Trim() : link;
+}

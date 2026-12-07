@@ -440,6 +440,10 @@ static partial class MemoryCommand
         if (engineResult.Warning is { } engineWarning) result["warning"] = engineWarning + " memory.log was changed outside oml. Run: oml memory doctor";
         else if (engineResult.TotalSearched == 0 && hits.Count == 0 && TamperWarning(store.Load(useIndex: false)) is { } scanWarning) result["warning"] = scanWarning;
         if (EndOfDayNudge(store, store.Count) is { } nudge) result["endOfDay"] = nudge;
+        // docs.folders: the top 2 notes of the user's folders for the question (read only); nothing is added when no folder is set.
+        var noteWarnings = new List<string>();
+        if (DocNotes.Top(query, 2, noteWarnings, folder) is { } noteHits) result["notes"] = noteHits;
+        if (noteWarnings.Count > 0) result["notesWarning"] = noteWarnings;
         Print(result);
         return 0;
     }

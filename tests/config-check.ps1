@@ -136,4 +136,18 @@ try {
   Require ((Get-Content (Join-Path $u '.oml\oml-config.json') -Raw) -ceq $before) 'a refused option wrote to the config'
   Require ((Run $u @('config', 'preset', 'solo', '--dry-run')).Exit -eq 0) '--dry-run is still valid for preset'
   Write-Host 'ok   config: unknown options refused with exit 2, nothing written'
+  # docs.folders: a list of folders (not a fixed set of choices): several words are several folders, the file holds an array, a
+  # path with a comma stays one folder, "" clears, show and the example name it.
+  $f = Fresh 'folders'
+  $r = Run $f @('config', 'set', 'docs.folders', 'notes one', 'C:/a,b/vault')
+  Require ($r.Exit -eq 0) "set docs.folders: $($r.Text)"
+  $saved = (Get-Content (Join-Path $f '.oml\oml-config.json') -Raw | ConvertFrom-Json).docs.folders
+  Require (@($saved).Count -eq 2 -and $saved[0] -eq 'notes one' -and $saved[1] -eq 'C:/a,b/vault') "docs.folders in the file: $($saved -join ' | ')"
+  $r = Run $f @('config', 'show')
+  Require (@($r.Json.settings | Where-Object { $_.key -eq 'docs.folders' -and $_.source -eq 'project' }).Count -eq 1) "config show docs.folders: $($r.Text)"
+  Require ((Run $f @('config', 'set', 'docs.folders', '""')).Exit -eq 0 -and @((Get-Content (Join-Path $f '.oml\oml-config.json') -Raw | ConvertFrom-Json).docs.folders).Count -eq 0) 'docs.folders "" clears the list'
+  $example = (& $Oml config example) -join "`n"
+  Require ($example -match '"folders": \[\]') 'config example has no docs.folders'
+  Require (((Get-Content (Join-Path $PSScriptRoot '..\docs\oml-config.example.jsonc') -Raw) -replace "`r`n", "`n").TrimEnd() -ceq $example.TrimEnd()) 'docs/oml-config.example.jsonc is not oml config example'
+  Write-Host 'ok   config: docs.folders is a list of folders, written as an array, cleared with "", in show and in the example'
 } finally { $env:OML_LOG = $savedLog }

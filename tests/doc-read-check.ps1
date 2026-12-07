@@ -122,6 +122,78 @@ $r = Call 'doc', '--search', 'zorblaxian', '--in', $folder
 Require ($r.Exit -eq 0 -and $r.Json.hits.Count -ge 1 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-rich.docx"') "second search did not read the cache: $($r.Text)"
 $r = Call 'doc', '--search', 'quarterly widgets', '--in', $folder
 Require ($r.Exit -eq 0 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-rich.docx"') "second search: $($r.Text)"
+
+# 7. docs.folders: a vault of notes in a temp folder (never a real one). Without --in the search covers oml's docs and the vault, each hit with
+# its source; recall and map brief add notes; oml doc open follows [[wikilinks]] and #headings; a missing folder warns with the fix; the vault is never written;
+# with no folders the output is byte for byte what it was before the setting existed.
+$env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'
+$proj = Join-Path $Tmp 'proj'; $vault = Join-Path $Tmp 'vault'
+New-Item -ItemType Directory -Force (Join-Path $proj '.oml'), (Join-Path $vault 'sub') | Out-Null
+Set-Content (Join-Path $proj '.oml/oml-config.json') '{}' -Encoding utf8NoBOM
+Set-Content (Join-Path $proj 'Orders.oml') 'placeholder' # memory init wants a module file; it is never read
+Set-Content (Join-Path $vault 'Billing.md') "# Billing flow`n`nInvoices are rounded per line by the zorbquux rule. See [[Tax rules#VAT rates]] and [[Missing note]].`n`n## Retry policy`n`nRetry payment three times.`n`n## Other`n`nNothing.`n"
+Set-Content (Join-Path $vault 'sub/Tax rules.md') "# Tax rules`n`nIntro.`n`n## VAT rates`n`nStandard 21 percent, reduced 9 percent.`n`n## Exemptions`n`nNone.`n"
+function Snapshot { (Get-ChildItem $vault -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+$vaultBefore = Snapshot
+Push-Location $proj
+try {
+  $none = (& $Oml doc --search 'invoice rounding zorbquux' 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  Require ($none -notmatch '"source"' -and $none -notmatch 'Billing') "no folders: the output has a source or a note: $none"
+  $r = Call 'config', 'set', 'docs.folders', $vault
+  Require ($r.Exit -eq 0 -and $r.Json.value -eq $vault) "config set docs.folders: $($r.Text)"
+  Require ((Get-Content -Raw (Join-Path $proj '.oml/oml-config.json') | ConvertFrom-Json).docs.folders -contains $vault) 'docs.folders is not a list in the file'
+  $r = Call 'config', 'show'
+  Require (@($r.Json.settings | Where-Object { $_.key -eq 'docs.folders' -and $_.value -eq $vault }).Count -eq 1) "config show: docs.folders: $($r.Text)"
+  $r = Call 'config'
+  Require ($r.Text -match 'The user.s notes \(read-only') "oml config does not name the notes folders: $($r.Text)"
+  # first call (the vault is read) and the warm call both find the note; oml's own docs stay in the answer
+  foreach ($call in 'first', 'warm') {
+    $r = Call 'doc', '--search', 'invoice rounding zorbquux'
+    $note = @($r.Json.hits | Where-Object { $_.source -eq 'vault' })
+    Require ($r.Exit -eq 0 -and $note.Count -ge 1 -and $note[0].title -eq 'Billing flow' -and $note[0].open -like 'oml doc open "*Billing.md"') "$call search: no vault hit: $($r.Text)"
+    Require (@($r.Json.hits | Where-Object { $_.source -eq 'oml' }).Count -ge 1) "$call search: oml's own docs are gone: $($r.Text)"
+  }
+  $r = Call 'doc', '--search', 'zorbquux', '--in', $vault
+  Require ($r.Exit -eq 0 -and -not ($r.Text -match '"source"')) "--in output changed: $($r.Text)"
+  # oml doc open: a wikilink, a heading of it, a path with a heading, the links of a note, a link that goes nowhere
+  $r = Call 'doc', 'open', '[[Tax rules#VAT rates]]'
+  Require ($r.Exit -eq 0 -and $r.Text -match '## VAT rates' -and $r.Text -match 'reduced 9 percent' -and $r.Text -notmatch 'Exemptions') "open [[Tax rules#VAT rates]]: $($r.Text)"
+  $r = Call 'doc', 'open', ($note[0].open.Substring(13).Trim('"') + '#retry-policy')
+  Require ($r.Exit -eq 0 -and $r.Text -match 'Retry payment three times' -and $r.Text -notmatch 'Nothing\.') "open path#heading: $($r.Text)"
+  $r = Call 'doc', 'open', '[[billing]]'
+  Require ($r.Exit -eq 0 -and $r.Text -match '# Billing flow' -and $r.Text -match 'oml doc open "\[\[Tax rules#VAT rates\]\]"' -and $r.Text -match 'Missing note\]\]\s+\(no such note') "open [[billing]] and its links: $($r.Text)"
+  $r = Call 'doc', 'open', '[[Tax rules#No such heading]]'
+  Require ($r.Exit -eq 2 -and $r.Text -match 'No heading' -and $r.Text -match 'VAT rates') "open a missing heading: $($r.Text)"
+  $r = Call 'doc', 'open', '[[Missing note]]'
+  Require ($r.Exit -eq 2 -and $r.Text -match "No note 'Missing note'") "open a missing note: $($r.Text)"
+  $r = Call 'doc', 'open', (Join-Path $proj 'Orders.oml')
+  Require ($r.Exit -eq 2) "open a file outside the folders: $($r.Text)"
+  # recall adds the top notes; a memory store is made for it
+  $r = Call 'memory', 'init', '--dir', $proj
+  Require ($r.Exit -eq 0) "memory init: $($r.Text)"
+  $r = Call 'memory', 'recall', 'invoice rounding zorbquux', '--dir', $proj
+  Require ($r.Exit -eq 0 -and @($r.Json.notes).Count -ge 1 -and @($r.Json.notes).Count -le 2 -and $r.Json.notes[0].title -eq 'Billing flow' -and $r.Json.notes[0].source -eq 'vault') "recall notes: $($r.Text)"
+  # a missing folder: a warning with the one fix, the search still works
+  $r = Call 'config', 'set', 'docs.folders', $vault, (Join-Path $Tmp 'not-there')
+  Require ($r.Exit -eq 0) "config set two folders: $($r.Text)"
+  $r = Call 'doc', '--search', 'invoice rounding zorbquux'
+  Require ($r.Exit -eq 0 -and @($r.Json.notes | Where-Object { $_ -match 'folder not found: .*not-there' -and $_ -match 'oml config set docs\.folders' }).Count -eq 1 -and @($r.Json.hits | Where-Object { $_.source -eq 'vault' }).Count -ge 1) "missing folder: $($r.Text)"
+  $r = Call 'memory', 'recall', 'invoice rounding zorbquux', '--dir', $proj
+  Require ($r.Exit -eq 0 -and $r.Text -match 'notesWarning' -and $r.Text -match 'not-there') "recall with a missing folder: $($r.Text)"
+  $r = Call 'config', 'set', 'docs.folders', (Join-Path $Tmp 'not-there')
+  $r = Call 'doc', '--search', 'invoice rounding zorbquux'
+  Require ($r.Exit -eq 0 -and $r.Json.hits.Count -ge 1 -and $r.Text -match 'folder not found') "only a missing folder: $($r.Text)"
+  # cleared: the same bytes as before the setting
+  $r = Call 'config', 'set', 'docs.folders', '""'
+  Require ($r.Exit -eq 0) "clearing docs.folders: $($r.Text)"
+  $after = (& $Oml doc --search 'invoice rounding zorbquux' 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  Require ($after -ceq $none) "cleared folders: the output differs from before: $after"
+  $r = Call 'memory', 'recall', 'invoice rounding zorbquux', '--dir', $proj
+  Require ($r.Exit -eq 0 -and $r.Text -notmatch '"notes"' -and $r.Text -notmatch 'notesWarning') "recall without folders has notes: $($r.Text)"
+} finally { Pop-Location }
+Require ((Snapshot) -ceq $vaultBefore) 'oml wrote into the notes folder'
+Remove-Item env:OML_GLOBAL_CONFIG -ErrorAction SilentlyContinue
+Write-Host 'ok   doc search: docs.folders hits with a source, recall notes, doc open follows wikilinks and headings, a missing folder warns, no folders = unchanged output, the vault is never written'
 Write-Host 'ok   doc read: docx, xls, xlsx, ppt, html, eml, tsv convert; a scanned pdf is needsOcr; a .txt is text; io error; a long document whole, --full accepted; --format; --out, --force, --assets; refusals; doc --search --in finds a docx, notes the pdf, and reads the cache the second time'
 }
 finally {

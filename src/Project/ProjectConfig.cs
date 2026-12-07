@@ -90,6 +90,7 @@ static class ProjectConfig
         new("context.onError", "bool", "false", null, "On: a failed oml command carries a context field with the memory traps that match it. Off (the default): no command's output is changed."),
         new("context.budget", "number", "300", null, "Tokens (4 characters each) of the context oml adds on its own and the default size of oml context; what does not fit is named in a LEFT OUT line.", Max: 8000, Min: 50),
         new("docs.library", "bool", "true", null, "Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected."),
+        new("docs.folders", "paths", "", null, "Folders of notes (an Obsidian vault, a wiki export) that oml searches read-only next to its own docs: oml doc --search without --in also searches them, oml memory recall and oml map brief add the top 2 hits as notes, and oml doc open follows [[wikilinks]] and #headings in them. oml never writes into them. Relative paths count from the project root.", Max: 1000),
         new("search.semantic", "choice", "gated", ["off", "gated", "on"], "Search also by meaning (hybrid search) with the Model2Vec model that ships next to oml.exe (models/potion-base-8M.omlv, 8 MB, offline, no network): oml doc --search (also --in and --library) and oml spec --search; oml find --text always ranks by words (the model made it about 70% slower). off: the model is never loaded by any route and searches rank by words only. on: every search ranks by words and meaning. gated: a search ranks by words and only a weak result is searched again by words and meaning, which is then the answer (the model is opened on the first weak result). A missing or broken model file also means words only, with one note."),
         new("map.use", "bool", "true", null, "Agents use the application map (oml map ...) for questions across modules."),
         new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole."),
@@ -174,6 +175,8 @@ static class ProjectConfig
         public string Get(string key) => set.TryGetValue(key, out var v) ? v : Find(key)?.Default ?? "";
         public bool On(string key) => Get(key) == "true";
         public string[] List(string key) => Get(key).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // A "paths" setting: folders, stored with | between them (a path may hold a comma; Windows paths never hold |).
+        public string[] Paths(string key) => Get(key).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         internal void Put(string key, string value, string source = "project") { set[key] = value; from[key] = source; }
         // Where the value comes from: "project", "global" or "default".
         public string Origin(string key) => from.TryGetValue(key, out var s) ? s : "default";
@@ -239,7 +242,7 @@ static class ProjectConfig
             if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); continue; }
             var text = node switch
             {
-                JsonArray a => string.Join(",", a.Select(x => x?.ToString() ?? "")),
+                JsonArray a => string.Join(setting.Kind == "paths" ? "|" : ",", a.Select(x => x?.ToString() ?? "")),
                 JsonValue v when v.TryGetValue<bool>(out var b) => b ? "true" : "false",
                 null => "",
                 _ => node.ToString(),
@@ -273,6 +276,13 @@ static class ProjectConfig
                 if (items.FirstOrDefault(i => !s.Choices!.Contains(i)) is { } bad) return $"'{bad}' is not one of {string.Join(", ", s.Choices!)}.";
                 value = string.Join(",", s.Choices!.Where(items.Contains)); // always in the order of Choices
                 return null;
+            case "paths":
+                // Folders, separated by | (a file's array holds one per item). Empty clears the list. A missing folder is not an error here:
+                // the search warns with the fix, so a vault on a drive that is not connected today does not block the config.
+                var folders = value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(f => f.Trim('"')).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (folders.Any(f => f.Any(char.IsControl))) return "a folder path on one line.";
+                value = string.Join("|", folders);
+                return value.Length > s.Max ? $"at most {s.Max} characters of folder paths." : null;
             case "number":
                 if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) || number < s.Min || number > s.Max)
                     return $"'{text}' is not a whole number from {s.Min} to {s.Max}.";
@@ -426,6 +436,8 @@ static class ProjectConfig
         if (!v.On("memory.recall")) lines.Add("Do not run oml memory recall.");
         if (!v.On("memory.write")) lines.Add("Do not write project memory.");
         if (!v.On("docs.library")) lines.Add("Do not search the OutSystems docs library.");
+        if (v.Paths("docs.folders") is { Length: > 0 } noteFolders)
+            lines.Add($"The user's notes (read-only, never write there): {Join(noteFolders)}. oml doc --search also searches them (each hit names its source), oml memory recall and oml map brief add the top 2 as notes, and oml doc open \"[[Note#Heading]]\" or a hit's path opens one.");
         if (!v.On("map.use")) lines.Add("Do not use oml map.");
 
         var off = Commands.Where(c => !v.On(c.Key)).Select(c => c.Command).ToList();
@@ -864,7 +876,7 @@ static class ProjectConfig
                     settings = Settings.Select(s => new
                     {
                         key = s.Key, value = ValueOf(all, s.Key), source = SourceOf(all, s.Key), @default = all.Get(s.Key) == s.Default ? null : s.Default,
-                        choices = s.Kind switch { "bool" => "on, off", "text" => null, "number" => $"a whole number from {s.Min} to {s.Max}", "url" or "url-local" => "an address, or \"\" to clear it", _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : "") },
+                        choices = s.Kind switch { "bool" => "on, off", "text" => null, "number" => $"a whole number from {s.Min} to {s.Max}", "url" or "url-local" => "an address, or \"\" to clear it", "paths" => "one or more folders (oml config set docs.folders <folder> [<folder> ...]); \"\" clears the list", _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : "") },
                         locked = s.Locked ? true : (bool?)null, about = s.About,
                     }),
                     next = "oml config set <key> <value> changes one; agents read the result with oml config.",
@@ -935,7 +947,7 @@ static class ProjectConfig
             }
             case ["set", var key, .. var words] when words.Count > 0:
                 if (Find(key) is not { } setting) return Fail($"Unknown setting '{key}'.", "oml config show lists the settings.");
-                var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : " ", words));
+                var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : setting.Kind == "paths" ? "|" : " ", words));
                 if (bad is not null) return Fail(bad, hint);
                 if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
                 TerminalOutput.PrintObject(new { file = targetFile, key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = Overridden(global, start, setting.Key) ?? "Agents see it in a new session (the session-start hook), or at once with oml config." });
@@ -988,6 +1000,7 @@ static class ProjectConfig
         string Value(Setting s) => s.Kind switch
         {
             "bool" or "number" => s.Default,
+            "paths" => "[]",
             "list" => "[" + string.Join(", ", s.Default.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => "\"" + x + "\"")) + "]",
             _ => System.Text.Json.JsonSerializer.Serialize(s.Default),
         };
@@ -1028,6 +1041,7 @@ static class ProjectConfig
             {
                 "bool" => JsonValue.Create(value == "true"),
                 "number" => JsonValue.Create(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                "paths" => new JsonArray(value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
                 "list" => new JsonArray(value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
                 _ => JsonValue.Create(value),
             };

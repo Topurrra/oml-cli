@@ -106,17 +106,36 @@ static class DocSearch
         }
         if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged) (hits, weak) = (merged.Hits, weak && !merged.Strong);
         if (!specOnly && !library && folder is null) hits = FrontendSkills.WithBest(query, hits);
+        // docs.folders: the user's notes folders are searched too; each hit then says its source ("oml" or the folder's name).
+        List<DocNotes.Note>? noteHits = null;
+        if (!specOnly && !library && folder is null && DocNotes.Folders(notes) is { Count: > 0 } noteFolders)
+        {
+            var (found2, noteWeak) = DocNotes.Search(noteFolders, query, top, notes);
+            noteHits = found2;
+            if (noteHits.Count > 0) weak = weak && noteWeak;
+        }
+        var rows = hits.Select(h => (Source: noteHits is null ? null : "oml", Kind: h.Document.Kind, Title: h.Document.Title, Open: h.Document.Open, Snippet: h.Snippet, Score: h.Score)).ToList();
+        if (noteHits is { Count: > 0 })
+        {
+            // By score, but the best hit of each source stays in: a question about the notes is not drowned by oml's docs, nor the other way round.
+            var all = rows.Concat(noteHits.Select(n => (Source: (string?)n.Source, n.Kind, n.Title, n.Open, n.Snippet, n.Score))).OrderByDescending(r => r.Score).Take(top).ToList();
+            if (top >= 2 && rows.Count > 0 && !all.Any(r => r.Source == "oml")) all[^1] = rows[0];
+            if (top >= 2 && !all.Any(r => r.Source != "oml")) all[^1] = (noteHits[0].Source, noteHits[0].Kind, noteHits[0].Title, noteHits[0].Open, noteHits[0].Snippet, noteHits[0].Score);
+            rows = all.OrderByDescending(r => r.Score).ToList();
+        }
         var result = new JsonObject
         {
             ["query"] = query,
-            ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
+            ["hits"] = new JsonArray(rows.Select(h =>
             {
-                ["kind"] = h.Document.Kind, ["title"] = h.Document.Title, ["open"] = h.Document.Open, ["snippet"] = h.Snippet, ["score"] = h.Score,
+                var hit = new JsonObject { ["kind"] = h.Kind, ["title"] = h.Title, ["open"] = h.Open, ["snippet"] = h.Snippet, ["score"] = h.Score };
+                if (h.Source is not null) hit["source"] = h.Source;
+                return (JsonNode)hit;
             }).ToArray()),
         };
         if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
         if (notes.Count > 0) result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
-        if (hits.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
+        if (rows.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
         else if (weak)
         {
             result["weak"] = true;
@@ -385,7 +404,7 @@ static class DocSearch
     // does not convert (a scanned PDF: needsOcr; damaged, encrypted, too large) is skipped with a note "<path>: <code>".
     // --library: the same reader over each fetched source; a hit opens the file's full path (the library is outside the
     // project), and the kind is "library".
-    static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)
+    internal static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)
     {
         var root = Path.GetFullPath(folder);
         var docs = new List<SearchDoc>();

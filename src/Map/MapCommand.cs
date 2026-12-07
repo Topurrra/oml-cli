@@ -498,6 +498,11 @@ static partial class MapCommand
             ["consumedApis"] = All(consumed),
             ["next"] = new JsonArray(nextList.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
         };
+        // docs.folders: the top 2 notes about this module (or about the applications) when the user set note folders; nothing otherwise.
+        var noteWarnings = new List<string>();
+        var noteQuery = only is not null ? S(facts[0]["name"]) : string.Join(" ", apps.Select(a => ((JsonObject)a)["name"]!.GetValue<string>()).Take(3));
+        if (DocNotes.Top(noteQuery, 2, noteWarnings) is { } noteHits) body["notes"] = noteHits;
+        if (noteWarnings.Count > 0) body["notesWarning"] = new JsonArray(noteWarnings.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray());
         return Print(map, body);
     }
 

@@ -186,7 +186,9 @@
 
   "docs": {
     // Agents may search the downloaded OutSystems docs (oml doc --search ... --library). Off: that search is refused, however it is called (oml mcp, oml code, oml batch); the fetch and update commands are not affected.
-    "library": true
+    "library": true,
+    // Folders of notes (an Obsidian vault, a wiki export) that oml searches read-only next to its own docs: oml doc --search without --in also searches them, oml memory recall and oml map brief add the top 2 hits as notes, and oml doc open follows [[wikilinks]] and #headings in them. oml never writes into them. Relative paths count from the project root.
+    "folders": []
   },
 
   "search": {
