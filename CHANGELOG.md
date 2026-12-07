@@ -2,6 +2,18 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## Unreleased
+
+- **oml runs on .NET 10 when it is installed** (RollForward Major; before: the newest runtime, .NET 11 where present,
+  where oml's precompiled code is mostly unused). Same build, interleaved medians: `spec --search` 123 to 86 ms,
+  `version` 103 to 94 ms. A PC with only .NET 11 or later still runs oml.
+- **More of `oml code` in C#:** `search`, `describe`, `prompt`, `instructions`, `config`, `doctor`, `init`, `prune` and
+  `snippet` run in oml's C# host with the same output as the Python host (compared case by case; anything it cannot
+  match exactly still goes to Python). `oml code config --engine` prints the project's code-mode config in the C#
+  engine's format, with a warning for each old key. `demo`, `bench`, `agent`, `serve` and `daemon` stay on Python.
+- **Code-mode engine 7825a34** vendored (helper modules, program args, `step()`/state, MCP connector options, approval
+  options); oml's programs still run on the 0.5.0 runner, so nothing changes for them yet.
+
 ## 2.6.0
 
 oml's four engines are updated: search (OmlSearch 96d0c91), memory (OmlMemory 92945a5), the document parser (OmlDoc
