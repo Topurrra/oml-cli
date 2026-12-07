@@ -64,6 +64,7 @@ try {
     'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
     'CodeMode.cs'                = 'finds the project root by the files there (no value read)'
     'Core\Commands.Read.cs'      ='finds the project root by the files there for find over the project (no value read; Core cannot reach ProjectConfig)'
+    'DocNotes.cs'                = 'a cheap text test for the word "folders" before loading the profile, so a search without docs.folders costs nothing (no decision)'
   }
   $rules = @(
     @{ re = '\.On\("|\.List\("ui\.'; what = 'reads a switch or a list setting of one profile'; allow = @('Menu\MenuTest.cs') },

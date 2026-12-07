@@ -20,6 +20,7 @@ export const cookbook = [
     ['oml agents install --agent claude', 'Write the specialist agents oml-data, oml-logic, oml-ui and oml-review as files for Claude Code (or copilot, codex, gemini, qwen, cursor): edited files stay yours.'],
     ['oml agents status', 'Show for each harness and role whether the agent file is installed, current, stale or edited, and whether oml hooks guard it.'],
     ['oml agents remove --agent claude', 'Delete the agent files that oml wrote and nobody edited, and nothing else.'],
+    ['oml plugin export --out C:\\Work\\oml-plugin', 'Write oml as one plugin folder for GitHub Copilot and Claude Code: the oml server, the skill, your team rules and four helper agents.'],
   ] },
   { group: 'Read a module', items: [
     ['oml inspect C:\\Work\\Orders.oml --own --only entities,actions,screens', 'List the entities, actions and screens that the module owns.'],
@@ -62,6 +63,7 @@ export const cookbook = [
     ['oml doc ui-reactive#forms', 'Read one section of a topic.'],
     ['oml doc --search "confirm popup before delete"', 'Find the most likely sections, spec keys, recipes, warnings or commands.'],
     ['oml doc read C:\\Work\\Requirements.docx', 'Read a Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF (text), HTML, email, CSV or text file as Markdown.'],
+    ['oml doc open "[[Release checklist#Before publish]]"', 'Open a note of your knowledge folders (docs.folders), or one heading of it, with its links.'],
     ['oml spec --search "block event"', 'Search the spec keys and sections.'],
     ['oml doc warning NoErrorHandlingInFlow', 'Read the cause and fix of a validation message.'],
   ] },
@@ -216,6 +218,7 @@ export const cookbook = [
   ] },
   { group: 'Company skills', items: [
     ['oml team-rules add C:\\Team\\acme-naming.md', 'Install your team rules (Markdown with name and description frontmatter). They override OutSystems best practices, never the production rules.'],
+    ['oml team-rules sync https://git.example.com/team/oml-rules.git', 'Pull your team\'s rules from one shared repository or folder; next time a plain oml team-rules sync repeats it. Nothing local is deleted.'],
     ['oml team-rules', 'List the installed company skills.'],
     ['oml team-rules remove acme-naming', 'Uninstall one company skill. Your source file stays.'],
   ] },

@@ -12,6 +12,7 @@ $skip = [ordered]@{
   'create'         = 'makes a project folder in the current folder; tests/create-check.ps1 covers its bad inputs'
   'skill'          = 'rewrites a project''s skill/ folder; tests/create-check.ps1 covers it'
   'dashboard'      = 'starts a web server'
+  'plugin'         = 'takes no module path (export --out writes a folder); tests/plugin-check.ps1 covers its bad inputs'
   'show-change'    = 'starts a web server'
   'upskill'        = 'reads the agent session history of this machine (every harness) and writes .upskill/ with --write; tests/upskill-check.ps1 covers it on a made-up home folder'
   'afk'            = 'plan writes .afk in the project folder and runs oml on the modules it finds; tests/afk-check.ps1 covers its refusals'
