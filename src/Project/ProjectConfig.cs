@@ -815,6 +815,17 @@ static class ProjectConfig
             else if (args[i] == "--from-dashboard" && i + 1 < args.Length) token = args[++i];
             else rest.Add(args[i]);
         }
+        // An option this command does not take is refused, never ignored: `config set k v --dry-run` must not write.
+        var takesDryRun = rest is ["preset", ..];
+        if (dryRun && !takesDryRun)
+            return Fail($"Unknown option --dry-run for oml config{(rest.Count > 0 ? " " + rest[0] : "")}. Valid options: --dir <project folder>, --global. Nothing was changed.", Usage);
+        foreach (var word in rest)
+        {
+            if (!word.StartsWith("--") || word is "--help") continue;
+            var valid = takesDryRun ? "--dir <project folder>, --global, --dry-run" : "--dir <project folder>, --global";
+            return Fail(word is "--dir" or "--from-dashboard" ? $"{word} needs a value. Nothing was changed."
+                : $"Unknown option {word} for oml config{(rest.Count > 0 && !rest[0].StartsWith("--") ? " " + rest[0] : "")}. Valid options: {valid}. Nothing was changed.", Usage);
+        }
         if (token is not null && token != DashboardToken)
             return Fail("--from-dashboard is for the dashboard's own Settings page; its proof is valid only inside that dashboard. Nothing was changed.");
         var previous = fromDashboard;

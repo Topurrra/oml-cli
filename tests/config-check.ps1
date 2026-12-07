@@ -125,4 +125,15 @@ try {
     } finally { Pop-Location }
   }
   Write-Host 'ok   config: code.* keys reach the code mode config, and .oml/codemode.json wins'
+
+  # An option the subcommand does not take is refused with exit 2 and the valid options, and nothing is written.
+  $u = Fresh 'unknown'
+  $before = Get-Content (Join-Path $u '.oml\oml-config.json') -Raw
+  foreach ($bad in @(@('config', 'set', 'context.onError', 'on', '--dry-run'), @('config', 'set', 'context.onError', 'on', '--bogus'), @('config', 'show', '--bogus'), @('config', 'init', '--dry-run'), @('config', 'preset', 'solo', '--bogus'), @('config', '--bogus'))) {
+    $r = Run $u $bad
+    Require ($r.Exit -eq 2 -and $r.Text -match 'Unknown option' -and $r.Text -match '--dir' -and $r.Text -match 'Valid options') "unknown option in '$($bad -join ' ')': exit $($r.Exit) $($r.Text)"
+  }
+  Require ((Get-Content (Join-Path $u '.oml\oml-config.json') -Raw) -ceq $before) 'a refused option wrote to the config'
+  Require ((Run $u @('config', 'preset', 'solo', '--dry-run')).Exit -eq 0) '--dry-run is still valid for preset'
+  Write-Host 'ok   config: unknown options refused with exit 2, nothing written'
 } finally { $env:OML_LOG = $savedLog }
