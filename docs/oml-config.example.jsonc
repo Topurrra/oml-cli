@@ -160,7 +160,7 @@
     "maxValueBytes": 67108864,
     // oml code: a gated call (install, publish, references) is approved only by a person at a terminal (approval.require_terminal). Off: agents can approve their own gated calls in code mode. .oml/codemode.json cannot turn it off (it can only tighten).
     "requireTerminal": true,
-    // On: oml code run goes through a local daemon per project folder (.oml/codemode/daemon.json) that keeps oml's tool server and a sandbox warm between runs and stops after 5 minutes without a call; a change to the config or to oml starts a new one; it holds oml.exe open, so stop it (oml code daemon stop) before you rebuild or replace oml. Off (the default): every run starts in its own process, --daemon runs there too and oml code daemon start refuses.
+    // Retired: no longer has an effect. oml code runs every program in its own process with the engine's warm sandbox, which answers faster than the daemon did; --daemon runs there too and oml code daemon start refuses. oml code daemon stop still stops a daemon that an older oml left running.
     "daemon": false
   },
 

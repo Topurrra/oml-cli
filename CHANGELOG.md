@@ -11,8 +11,13 @@ Keep a Changelog style: one section per release, newest first.
   `snippet` run in oml's C# host with the same output as the Python host (compared case by case; anything it cannot
   match exactly still goes to Python). `oml code config --engine` prints the project's code-mode config in the C#
   engine's format, with a warning for each old key. `demo`, `bench`, `agent`, `serve` and `daemon` stay on Python.
-- **Code-mode engine 7825a34** vendored (helper modules, program args, `step()`/state, MCP connector options, approval
-  options); oml's programs still run on the 0.5.0 runner, so nothing changes for them yet.
+- **`oml code` programs run in the code-mode engine** (OmlCodeMode 3ad3a60 and its runner, `codemode/engine/`) instead
+  of the old 0.5.0 runner: same helpers, answers, records and exit codes, and no slower (release builds, medians of 11:
+  a trivial program 156 to 155 ms, one oml call 219 to 213 ms, 20 calls 260 to 255 ms, an approval resume 312 to 311 ms).
+  Programs can still write files and start processes, in their own scratch folder per command. The code daemon is
+  retired (the engine's warm sandbox answers faster); a run paused by an older oml cannot be approved (run it again).
+  `OML_CODE_HOST=python` keeps the old path for one release; `--check` and configs that pass environment variables
+  through still use it.
 
 ## 2.6.0
 
