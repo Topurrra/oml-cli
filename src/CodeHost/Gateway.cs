@@ -14,7 +14,7 @@ namespace OmlCli.CodeHost;
 // codemode/engine/sandbox_runner.py and speaks NDJSON v1 with it, and the program runs on the engine's guest API. oml's
 // guest helper (codemode/engine/oml_guest.py, loaded by the engine like oml's helper modules) runs it the way
 // oml programs run (see the helper's header), so programs and records stay as they were. Bridge answers the guest:
-// tool calls arrive as the engine's call_batch (one outcome per call), the program's typed args and their text as the
+// tool calls arrive as the engine's call (one) or call_batch (parallel: one outcome per call), the program's typed args and their text as the
 // engine's args and run context, and oml's own requests as reserved calls: $oml.job (the program, state, project root),
 // $oml.req (search / describe / catalog / snippet / step / step_set / state_get, answered and recorded as before),
 // $oml.out (the outcome: the done frame oml has always recorded) and $oml.sources (helper sources for a traceback).
@@ -220,8 +220,8 @@ internal sealed class Gateway : ISandboxExecutor
 
     readonly TaskCompletionSource _outcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // What the engine's executor sees as the host. Tool calls come as the engine's call_batch (oml's call and parallel
-    // are built on it) and get one outcome per call; oml's own requests come as reserved calls. The engine runner's own
+    // What the engine's executor sees as the host. Tool calls come as the engine's call (oml's call) or call_batch (oml's
+    // parallel) and get one outcome per call; oml's own requests come as reserved calls. The engine runner's own
     // search at start gets an empty catalog, so it makes no namespace proxies (oml programs use tools.ns.tool), and its
     // describe finds nothing (oml's describe is a request). A failure decided here ends the pass: the executor turns any
     // exception into a crash, so the reason is kept in Failure.
@@ -260,7 +260,7 @@ internal sealed class Gateway : ISandboxExecutor
                     default:
                         if (toolPath.StartsWith('$'))
                             throw new ToolFailureException("UnknownTool", $"'{toolPath}' is not part of oml's program API", "Use search('words') to find a tool.");
-                        // The engine's call() (oml's own call goes through call_batch): one call of the batch path.
+                        // The engine's call(): oml's call() uses it for one call, and it takes the batch path for one call.
                         var outcome = (await CallBatchAsync([(toolPath, argsJson)], ct))[0];
                         if (outcome.Ok) return outcome.ResultJson ?? "null";
                         throw new ToolFailureException(outcome.Error?.Type ?? "ToolError", outcome.Error?.Message ?? "", outcome.Error?.Hint);

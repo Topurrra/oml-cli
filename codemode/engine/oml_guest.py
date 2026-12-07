@@ -5,8 +5,8 @@ oml's host (src/CodeHost/Gateway.cs) hands this module to the engine as the gues
 loads it, then runs one line, helpers._oml.main(), and main() runs the real program in the namespace oml programs have
 always had.
 
-From the engine (its guest API, unchanged): the transport of every tool call (call_batch, so a batch is one host round
-trip with one outcome per call), repeat, grep, head, tail, summarize, shape, pick, table, diff, the program's args
+From the engine (its guest API, unchanged): the transport of tool calls (call for one, call_batch for parallel: a batch is
+one host round trip with one outcome per call), repeat, grep, head, tail, summarize, shape, pick, table, diff, the program's args
 (numbers given with --arg remember their text: the engine's ArgInt/ArgFloat and their notes), ToolError, and oml's
 helper modules (helpers.oml), which the engine loads like this one.
 
@@ -112,7 +112,12 @@ def call(path, args=None, on_error="raise", **kwargs):
         raise ValueError("on_error must be 'raise' or 'return', not %r" % (on_error,))
     merged = dict(args or {})
     merged.update(kwargs)
-    return parallel([(path, merged)], return_errors=(on_error == "return"))[0]
+    if not isinstance(path, str):
+        raise TypeError("a tool path must be a string like 'namespace.tool'")
+    if _S["in_step"]:
+        raise RuntimeError("no tool calls, search or step inside step(); do them outside and pass the values in")
+    # The engine's own single call: its error carries the kind once (it did twice before codemode 883bc65).
+    return _E["call"](path, _jsonable(merged, "arguments of %s" % path), on_error=on_error)
 
 
 class _Tool(object):
@@ -126,7 +131,7 @@ class _Tool(object):
             if len(args) == 1 and isinstance(args[0], dict) and not kwargs:
                 return call(self._path, args[0])
             raise TypeError("%s takes keyword arguments; see describe(%r)" % (self._path, self._path))
-        return parallel([(self._path, kwargs)])[0]
+        return call(self._path, kwargs)
 
     def __repr__(self):
         return "<tool %s>" % self._path
