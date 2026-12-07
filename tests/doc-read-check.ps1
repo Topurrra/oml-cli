@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'docread'
 $docs = Join-Path $PSScriptRoot 'fixtures/docs'
-$saved = @{ OML_DOC_CACHE = $env:OML_DOC_CACHE }
+$saved = @{ OML_DOC_CACHE = $env:OML_DOC_CACHE; OML_SEARCH_CACHE = $env:OML_SEARCH_CACHE; OML_SEARCH_SEMANTIC = $env:OML_SEARCH_SEMANTIC; OML_SEARCH_MODEL = $env:OML_SEARCH_MODEL }
 try {
 function Fail($m) { throw "doc read: $m" }
 function Require($condition, $message) { if (-not $condition) { Fail $message } }
@@ -127,6 +127,9 @@ Require ($r.Exit -eq 0 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-
 # its source; recall and map brief add notes; oml doc open follows [[wikilinks]] and #headings; a missing folder warns with the fix; the vault is never written;
 # with no folders the output is byte for byte what it was before the setting existed.
 $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'
+# oml's search indexes (its own docs and the notes) go to a test folder, never the user's cache
+$searchCache = Join-Path $Tmp 'search-cache'
+$env:OML_SEARCH_CACHE = Join-Path $searchCache 'idx.oml2'
 $proj = Join-Path $Tmp 'proj'; $vault = Join-Path $Tmp 'vault'
 New-Item -ItemType Directory -Force (Join-Path $proj '.oml'), (Join-Path $vault 'sub') | Out-Null
 Set-Content (Join-Path $proj '.oml/oml-config.json') '{}' -Encoding utf8NoBOM
@@ -183,6 +186,90 @@ try {
   $r = Call 'config', 'set', 'docs.folders', (Join-Path $Tmp 'not-there')
   $r = Call 'doc', '--search', 'invoice rounding zorbquux'
   Require ($r.Exit -eq 0 -and $r.Json.hits.Count -ge 1 -and $r.Text -match 'folder not found') "only a missing folder: $($r.Text)"
+  # 7b. the notes index is kept in oml's cache between calls (never inside the folder) and follows the notes: a second call reuses the
+  # saved file (its size and write time do not change), an added, changed or removed note is found by the next call, the folder is untouched.
+  # Then the meaning: with search.semantic on (or gated and the words-only result weak) a note is found by what it says, with it off it is not.
+  $vault2 = Join-Path $Tmp 'vault2'
+  New-Item -ItemType Directory -Force $vault2 | Out-Null
+  Set-Content (Join-Path $vault2 'Alpha.md') "# Alpha`n`nThe quasarwhistle handler resets the counters." -Encoding utf8NoBOM
+  Set-Content (Join-Path $vault2 'Hibernation.md') "# Hibernation`n`nBears sleep through the winter months in a den and live off stored fat." -Encoding utf8NoBOM
+  Set-Content (Join-Path $vault2 'Gardening.md') "# Gardening`n`nWater the tomatoes every morning and pull the weeds." -Encoding utf8NoBOM
+  Set-Content (Join-Path $vault2 'Budget.md') "# Budget`n`nMonthly spending on rent and groceries is tracked in a sheet." -Encoding utf8NoBOM
+  function Snap2 { (Get-ChildItem $vault2 -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+  function NotesCache([switch]$Hybrid) {
+    @(Get-ChildItem $searchCache -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.notes-[0-9A-F]+(\.hybrid)?$' -and (($_.Name -match '\.hybrid$') -eq [bool]$Hybrid) })
+  }
+  function Stamp($f) { "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)" }
+  function VaultHit($r, $title) { @($r.Json.hits | Where-Object { $_.source -eq 'vault2' -and $_.title -eq $title }).Count }
+  $r = Call 'config', 'set', 'docs.folders', $vault2
+  Require ($r.Exit -eq 0) "config set vault2: $($r.Text)"
+  $env:OML_SEARCH_SEMANTIC = 'off'
+  Get-ChildItem $searchCache -Filter '*.notes-*' | Remove-Item -Force # the vault's index of the steps before: only the one of vault2 is counted
+  $snap = Snap2
+  $r = Call 'doc', '--search', 'quasarwhistle'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Alpha') -eq 1) "vault2 search: $($r.Text)"
+  $saved1 = NotesCache
+  Require ($saved1.Count -eq 1 -and $saved1[0].Length -gt 0) "no notes index saved in the cache folder: $(@(Get-ChildItem $searchCache).Name -join ', ')"
+  Require (@(Get-ChildItem $vault2 -Recurse -File | Where-Object { $_.Name -match 'oml|index|cache' }).Count -eq 0) 'oml wrote an index into the notes folder'
+  $stamp1 = Stamp $saved1[0]
+  Start-Sleep -Milliseconds 50
+  $r = Call 'doc', '--search', 'quasarwhistle'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Alpha') -eq 1 -and (Stamp (NotesCache)[0]) -ceq $stamp1) "a warm call rebuilt the notes index: $stamp1 -> $(Stamp (NotesCache)[0])"
+  # a note added
+  Set-Content (Join-Path $vault2 'Gamma.md') "# Gamma`n`nThe nebulafizz job runs nightly." -Encoding utf8NoBOM
+  $snap = Snap2
+  $r = Call 'doc', '--search', 'nebulafizz'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Gamma') -eq 1) "an added note is not found: $($r.Text)"
+  $stamp2 = Stamp (NotesCache)[0]
+  Require ($stamp2 -cne $stamp1) 'an added note did not make a new notes index'
+  # a note changed (another size)
+  Set-Content (Join-Path $vault2 'Alpha.md') "# Alpha`n`nThe zephyrmoth handler resets all of the counters at midnight." -Encoding utf8NoBOM
+  $snap = Snap2
+  $r = Call 'doc', '--search', 'zephyrmoth'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Alpha') -eq 1) "a changed note is not found: $($r.Text)"
+  $r = Call 'doc', '--search', 'quasarwhistle'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Alpha') -eq 0) "the old text of a changed note is still found: $($r.Text)"
+  Require ((Stamp (NotesCache)[0]) -cne $stamp2) 'a changed note did not make a new notes index'
+  # a note removed
+  Remove-Item (Join-Path $vault2 'Gamma.md')
+  $snap = Snap2
+  $r = Call 'doc', '--search', 'nebulafizz'
+  Require ($r.Exit -eq 0 -and (VaultHit $r 'Gamma') -eq 0) "a removed note is still found: $($r.Text)"
+  Require ((Snap2) -ceq $snap) 'oml wrote into the notes folder (vault2)'
+  # the notes cache is a cache only: a damaged file is rebuilt, the answer is the same
+  $first = Call 'doc', '--search', 'zephyrmoth'
+  [IO.File]::WriteAllBytes((NotesCache)[0].FullName, [byte[]](1..40))
+  $r = Call 'doc', '--search', 'zephyrmoth'
+  Require ($r.Exit -eq 0 -and $r.Text -ceq $first.Text) "a damaged notes index changed the answer: $($r.Text)"
+  # by meaning. The model is the bundled one (next to oml.exe) or the repository's.
+  $model = Join-Path (Split-Path $PSScriptRoot -Parent) 'models/potion-base-8M.omlv'
+  if (Test-Path $model) {
+    $env:OML_SEARCH_MODEL = $model
+    $by = 'plants need watering'
+    $env:OML_SEARCH_SEMANTIC = 'off'
+    $off = Call 'doc', '--search', $by, '--top', '3'
+    Require ($off.Exit -eq 0 -and -not (@($off.Json.hits)[0].source -eq 'vault2' -and @($off.Json.hits)[0].title -eq 'Gardening')) "semantic off: the note was found by meaning: $($off.Text)"
+    Require ((NotesCache -Hybrid).Count -eq 0) 'semantic off saved a notes index with vectors'
+    foreach ($state in 'on', 'gated') {
+      $env:OML_SEARCH_SEMANTIC = $state
+      $r = Call 'doc', '--search', $by, '--top', '3'
+      Require ($r.Exit -eq 0 -and @($r.Json.hits)[0].source -eq 'vault2' -and @($r.Json.hits)[0].title -eq 'Gardening') "semantic $state`: Gardening is not the first hit for '$by': $($r.Text)"
+      $hybrid = NotesCache -Hybrid
+      Require ($hybrid.Count -eq 1) "semantic $state`: no notes index with vectors saved"
+      $hs = Stamp $hybrid[0]
+      $again = Call 'doc', '--search', $by, '--top', '3'
+      Require ($again.Text -ceq $r.Text -and (Stamp (NotesCache -Hybrid)[0]) -ceq $hs) "semantic $state`: the warm call differs or rebuilt the vectors"
+    }
+    $env:OML_SEARCH_SEMANTIC = 'off'
+    $r = Call 'doc', '--search', $by, '--top', '3'
+    Require ($r.Text -ceq $off.Text) "semantic off again: the answer changed: $($r.Text)"
+    Require ((Snap2) -ceq $snap) 'oml wrote into the notes folder (vault2) by the semantic search'
+    Write-Host 'ok   doc search: notes by meaning with search.semantic on and gated (weak words-only result), not with it off; the vectors are cached'
+  } else { Write-Host "skip doc search: notes by meaning ($model is not there)" }
+  $env:OML_SEARCH_SEMANTIC = $saved.OML_SEARCH_SEMANTIC; if ($null -eq $saved.OML_SEARCH_SEMANTIC) { Remove-Item env:OML_SEARCH_SEMANTIC -ErrorAction SilentlyContinue }
+  $env:OML_SEARCH_MODEL = $saved.OML_SEARCH_MODEL; if ($null -eq $saved.OML_SEARCH_MODEL) { Remove-Item env:OML_SEARCH_MODEL -ErrorAction SilentlyContinue }
+  Write-Host 'ok   doc search: the notes index is cached in oml cache, reused by a warm call, follows an added, changed and removed note, a damaged file is rebuilt, the folder is untouched'
+  $r = Call 'config', 'set', 'docs.folders', (Join-Path $Tmp 'not-there')
   # cleared: the same bytes as before the setting
   $r = Call 'config', 'set', 'docs.folders', '""'
   Require ($r.Exit -eq 0) "clearing docs.folders: $($r.Text)"
