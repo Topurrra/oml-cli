@@ -1,0 +1,120 @@
+# oml doctor --install: the JSON shape, every check present with a status, detail and (when not ok) a fix, the time
+# budget, and the missing-thing cases simulated with environment variables and scratch folders only (PATH, OML_PYTHON,
+# OML_SERVICE_STUDIO, OML_STUDIO_ADDIN, USERPROFILE and APPDATA): several oml.exe on PATH, no Python, no Service Studio
+# (exit 1), no add-on files, MCP configs with and without an oml server (read only: the files stay as written).
+# The real system is never changed. Throws on the first failure.
+param([string]$Oml, [string]$Tmp)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib.ps1')
+$Tmp = New-TestFolder $Tmp 'doctor-install'
+function Fail($m) { throw "doctor --install: $m" }
+function Require($condition, $message) { if (-not $condition) { Fail $message } }
+function Call([string[]]$a) {
+  $out = & $Oml doctor @a 2>&1
+  $text = ($out | ForEach-Object { "$_" }) -join "`n"
+  $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
+  [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
+}
+function Check($r, [string]$name) { $r.Json.checks | Where-Object { $_.name -eq $name } }
+$names = 'PATH', 'OML_PYTHON', 'OML_SERVICE_STUDIO', 'OML_STUDIO_ADDIN', 'USERPROFILE', 'APPDATA', 'OML_STUDIO_CANARY', 'OML_MAPS'
+$saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+Push-Location
+try {
+  $home1 = Join-Path $Tmp 'home'; $app = Join-Path $Tmp 'appdata'; $work = Join-Path $Tmp 'work'
+  foreach ($d in $home1, $app, $work) { New-Item -ItemType Directory -Force $d | Out-Null }
+  Set-Location $work
+  $env:USERPROFILE = $home1; $env:APPDATA = $app
+  $expected = 'dotnet,omlOnPath,serviceStudio,studioAddon,python,mcpServer,mcpConfigCopilot,mcpConfigClaudeCode'
+
+  # 1. This machine: the shape. Several checks may warn here; none of them may lack its fix.
+  $r = Call '--install'
+  Require ($r.Json -and $r.Json.mode -eq 'install') "no JSON: $($r.Text)"
+  Require ((@($r.Json.checks | ForEach-Object { $_.name }) -join ',') -eq $expected) "check names or order: $(@($r.Json.checks | ForEach-Object { $_.name }) -join ',')"
+  foreach ($c in $r.Json.checks) {
+    Require ($c.status -in 'ok', 'warn', 'fail') "$($c.name) status '$($c.status)'"
+    Require ([bool]$c.detail) "$($c.name) has no detail"
+    Require ($c.ms -ge 0) "$($c.name) has no ms"
+    if ($c.status -in 'warn', 'fail') { Require ([bool]$c.fix) "$($c.name) is $($c.status) without a fix" }
+  }
+  Require ($r.Json.ok -is [bool] -and $r.Exit -eq $(if ($r.Json.ok) { 0 } else { 1 })) "exit $($r.Exit) does not match ok=$($r.Json.ok)"
+  Require ($r.Json.totalMs -lt 8000) "total $($r.Json.totalMs) ms is over the budget"
+  Require ((Check $r 'mcpServer').status -eq 'ok' -and (Check $r 'mcpServer').detail -match 'read, write, gated') "oml mcp: $((Check $r 'mcpServer').detail)"
+  Require ((Check $r 'dotnet').status -eq 'ok' -and (Check $r 'dotnet').detail -match '\.NET 1\d') "dotnet: $((Check $r 'dotnet').detail)"
+  Write-Host "ok   doctor --install shape: 8 checks, detail and fix, exit code agrees with ok, total $($r.Json.totalMs) ms"
+
+  # 2. A scratch PATH: none on it, one that is not this oml, then several.
+  $a = Join-Path $Tmp 'binA'; $b = Join-Path $Tmp 'binB'; $none = Join-Path $Tmp 'empty'
+  foreach ($d in $a, $b, $none) { New-Item -ItemType Directory -Force $d | Out-Null }
+  Set-Content (Join-Path $a 'oml.exe') 'x'; Set-Content (Join-Path $b 'oml.exe') 'x'
+  $env:PATH = $none
+  $c = Check (Call '--install') 'omlOnPath'
+  Require ($c.status -eq 'warn' -and $c.detail -match 'not on PATH' -and $c.fix -match 'PATH') "none on PATH: $($c | ConvertTo-Json -Compress)"
+  $env:PATH = "$a;$b"
+  $c = Check (Call '--install') 'omlOnPath'
+  Require ($c.status -eq 'warn' -and $c.detail -match '2 oml.exe on PATH' -and $c.detail.IndexOf($a) -lt $c.detail.IndexOf($b) -and $c.fix -match 'Keep one') "several on PATH: $($c | ConvertTo-Json -Compress)"
+  $env:PATH = $a
+  $c = Check (Call '--install') 'omlOnPath'
+  Require ($c.status -eq 'warn' -and $c.detail -match 'The oml on PATH is' -and $c.detail -match [regex]::Escape($a)) "another oml on PATH: $($c | ConvertTo-Json -Compress)"
+  $env:PATH = (Split-Path $Oml) + ";$a"
+  $c = Check (Call '--install') 'omlOnPath'
+  Require ($c.status -eq 'warn' -and $c.detail -match '2 oml.exe') "this one first plus another: $($c | ConvertTo-Json -Compress)"
+  $env:PATH = Split-Path $Oml
+  $c = Check (Call '--install') 'omlOnPath'
+  Require ($c.status -eq 'ok' -and $c.detail -match 'oml is on PATH') "only this one: $($c | ConvertTo-Json -Compress)"
+  Write-Host 'ok   doctor --install PATH: none, one other, several (first wins), this one first, only this one'
+
+  # 3. Python, Service Studio, add-on missing (fresh machine): each with its fix; Service Studio fails the run.
+  $env:OML_PYTHON = Join-Path $Tmp 'no-python.exe'
+  $env:OML_SERVICE_STUDIO = Join-Path $Tmp 'no-studio'
+  $env:OML_STUDIO_ADDIN = Join-Path $Tmp 'no-addin'
+  $r = Call '--install'
+  $c = Check $r 'python'
+  Require ($c.status -eq 'warn' -and $c.detail -match 'OML_PYTHON' -and $c.fix -match 'Python 3\.9') "no python: $($c | ConvertTo-Json -Compress)"
+  $c = Check $r 'serviceStudio'
+  Require ($c.status -eq 'fail' -and $c.fix -match 'OML_SERVICE_STUDIO' -and $r.Exit -eq 1 -and -not $r.Json.ok) "no Service Studio: $($c | ConvertTo-Json -Compress) exit $($r.Exit)"
+  $c = Check $r 'studioAddon'
+  Require ($c.status -eq 'warn' -and $c.detail -match 'ServiceStudioBridge.dll' -and $c.fix -match 'release zip') "no add-on: $($c | ConvertTo-Json -Compress)"
+  $addin = Join-Path $Tmp 'addin'; New-Item -ItemType Directory -Force $addin | Out-Null
+  Set-Content (Join-Path $addin 'ServiceStudioBridge.dll') 'x'; Set-Content (Join-Path $addin 'ServiceStudioBridge.Hook.dll') 'x'
+  $env:OML_STUDIO_ADDIN = $addin
+  Require ((Check (Call '--install') 'studioAddon').status -eq 'ok') 'add-on files present were not ok'
+  Write-Host 'ok   doctor --install: no Python (warn, install hint), no Service Studio (fail, exit 1), add-on files missing and present'
+
+  # 4. MCP configs: none, then with an oml server (Copilot: VS Code user mcp.json with comments; Claude Code: .claude.json
+  # with a project entry for this folder), then an oml server whose command does not exist. The files stay as written.
+  $r = Call '--install'
+  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'warn' -and $c.fix -and $c.detail -match 'no oml server|No ') "$n without config: $($c | ConvertTo-Json -Compress)" }
+  Require ((Check $r 'mcpConfigClaudeCode').fix -match 'claude mcp add oml') 'Claude Code fix is not the claude mcp add command'
+  Require ((Check $r 'mcpConfigCopilot').fix -match '"servers"') 'Copilot fix has no servers snippet'
+  New-Item -ItemType Directory -Force (Join-Path $app 'Code\User') | Out-Null
+  $copilot = Join-Path $app 'Code\User\mcp.json'
+  $omlExe = $Oml.Replace('\', '\\')
+  Set-Content $copilot "{`n  // my servers`n  `"servers`": { `"oml`": { `"type`": `"stdio`", `"command`": `"$omlExe`", `"args`": [`"mcp`"], }, `"other`": { `"command`": `"x`" } }`n}"
+  $claudeJson = Join-Path $home1 '.claude.json'
+  $folderKey = ($work).Replace('\', '\\')
+  Set-Content $claudeJson "{ `"mcpServers`": { `"other`": { `"command`": `"x`" } }, `"projects`": { `"$folderKey`": { `"mcpServers`": { `"oml`": { `"command`": `"$omlExe`", `"args`": [`"mcp`"] } } }, `"C:\\elsewhere`": { `"mcpServers`": { `"oml2`": { `"command`": `"x`" } } } } }"
+  $before = (Get-FileHash $copilot).Hash + (Get-FileHash $claudeJson).Hash
+  $r = Call '--install'
+  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'ok' -and $c.detail -match 'has an oml server') "$n with config: $($c | ConvertTo-Json -Compress)" }
+  Require ($before -eq ((Get-FileHash $copilot).Hash + (Get-FileHash $claudeJson).Hash)) 'doctor changed an MCP config file'
+  Set-Content $copilot '{ "servers": { "oml": { "command": "C:\\no\\such\\oml.exe", "args": ["mcp"] } } }'
+  $c = Check (Call '--install') 'mcpConfigCopilot'
+  Require ($c.status -eq 'warn' -and $c.detail -match 'does not exist' -and $c.fix -match 'Change its command') "oml server with a missing command: $($c | ConvertTo-Json -Compress)"
+  Set-Content $copilot '{ "servers": { "other": {} } }'
+  Set-Content $claudeJson '{ "projects": { "C:\\elsewhere": { "mcpServers": { "oml": { "command": "x" } } } } }'
+  $r = Call '--install'
+  Require ((Check $r 'mcpConfigCopilot').status -eq 'warn' -and (Check $r 'mcpConfigClaudeCode').status -eq 'warn') 'an oml server of another project counted'
+  Write-Host 'ok   doctor --install MCP configs: none (exact fix), Copilot with comments, Claude Code project entry, missing command, other project ignored, files untouched'
+
+  # 5. Options.
+  $r = Call '--install', '--selftest'
+  Require ($r.Exit -eq 2) "--install --selftest: $($r.Text)"
+  $r = Call '--install', '--text'
+  Require ($r.Exit -in 0, 1 -and $r.Text -match '^\[(ok|warn|fail)\]') "--install --text: $($r.Text)"
+  Write-Host 'ok   doctor --install options: --text, refuses --selftest'
+}
+finally {
+  foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+  Pop-Location
+  Remove-TestWorkFolder $Tmp
+}

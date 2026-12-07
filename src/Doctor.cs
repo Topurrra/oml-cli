@@ -9,9 +9,9 @@ namespace OmlCli;
 
 // `oml doctor`: checks the setup and says what to fix. It lives in the launcher, so it still runs when Service Studio's
 // assemblies do not load. Only the model and self-test checks load them, through the same context the normal path uses.
-static class Doctor
+static partial class Doctor
 {
-    const string Usage = "oml doctor [--text] [--selftest]";
+    const string Usage = "oml doctor [--text] [--selftest | --install]";
     const string InitializeRequest = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"oml-doctor","version":"1"}}}""";
     static readonly Version McpWritesFrom = new(11, 55, 91); // publish and Refresh All need this Service Studio build or later
 
@@ -19,11 +19,16 @@ static class Doctor
 
     public static int Run(string[] args)
     {
-        var unknown = args.FirstOrDefault(a => a is not ("--text" or "--selftest"));
+        var unknown = args.FirstOrDefault(a => a is not ("--text" or "--selftest" or "--install"));
         if (unknown is not null)
         {
             Console.Error.WriteLine(CliUsage.UnknownOption("doctor", unknown));
             return 2;
+        }
+        if (args.Contains("--install"))
+        {
+            if (args.Contains("--selftest")) { Console.Error.WriteLine("oml doctor: --install and --selftest are separate checks. Run one, then the other."); return 2; }
+            return RunInstall(args);
         }
         var selfTest = args.Contains("--selftest");
         ProjectConfig.ApplyEnvironment(); // check the Service Studio MCP address this project uses

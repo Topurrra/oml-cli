@@ -767,6 +767,21 @@ It runs these checks, in this order. Each one has a `status` (`ok`, `warn`, `fai
 `--selftest` runs the self-test now. Without it, the check reads the saved result. `oml doctor --selftest --show` prints the whole self-test report instead of the checks (old name, still works: `oml selftest`).
 A self-test that does not finish in 10 minutes stops the process with exit 2 and an error (`OML_SELFTEST_LIMIT_SECONDS` changes the limit, and `OML_SELFTEST_RECORD` names another file for the record of checked builds; both for tests only).
 
+**`oml doctor --install`.** The checks for a fresh install, each with the one exact fix. It reads only: it starts `oml mcp` and Python to ask them a question and stops them, and it never edits an MCP config. The JSON has `mode: "install"`, `checks` (`name`, `status`, `detail`, `fix` when not `ok`, `ms`), `ok`, `totalMs` and `slow` (the checks over one second; left out when none; each check is bounded to 5 seconds and the two that start a process run at once, so the whole run takes about 0.1 s on a working machine). Exit 0 unless a check fails (`1`), 2 with `--selftest` (a separate check).
+
+| Check | What it looks at |
+|---|---|
+| dotnet | The .NET runtime oml runs on (10 or newer), and the runtimes installed in `DOTNET_ROOT` or Program Files. |
+| omlOnPath | Every `oml.exe` on PATH: none (warn, the PATH command), another one than this (warn), several (warn: which runs first, how to keep one). |
+| serviceStudio | Service Studio 11 and its version at `OML_SERVICE_STUDIO` or the default folder. `fail` when it is missing. |
+| studioAddon | `ServiceStudioBridge.dll` and `ServiceStudioBridge.Hook.dll` in `bin\studio` (what `oml studio start` copies). |
+| python | The Python for `oml code`: `OML_PYTHON`, then `py -3`, `python`, `python3`; 3.9 or newer. |
+| mcpServer | `oml mcp` starts, answers `initialize` and lists its tools. `fail` when it does not. |
+| mcpConfigCopilot | An `oml` server in VS Code's user `mcp.json`, the project's `.vscode/mcp.json` or `~/.copilot/mcp-config.json` (comments allowed). The fix is the JSON to add. |
+| mcpConfigClaudeCode | An `oml` server (or one that runs `oml mcp`) in `~/.claude.json` (also this project's entry) or the project's `.mcp.json`. The fix is `claude mcp add oml -- <oml.exe> mcp`. |
+
+A server entry whose command file does not exist is a `warn` too. The tests set `DOTNET_ROOT`, `OML_STUDIO_ADDIN`, `USERPROFILE` and `APPDATA` to scratch values to simulate a machine.
+
 #### Service Studio publishing and reference refresh
 
 Requires Service Studio 11.55.91 or later, running with its MCP server started.
