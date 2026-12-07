@@ -1,3 +1,7 @@
+using System.IO.Enumeration;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlSearch.Index;
@@ -8,7 +12,7 @@ namespace OmlCli;
 // docs.folders: folders of the user's notes (an Obsidian vault) that oml reads and never writes. They are searched with the
 // same reader as `oml doc --search --in` (DocSearch.Folder), so oml doc --search without --in, oml memory recall and oml map brief
 // find them, and `oml doc open` prints a note, or one section of it, following [[wikilinks]] and #heading anchors.
-// Nothing is stored: the index is built in memory per call, as --in does (converted documents use the doc cache, DocRead.Cached).
+// Nothing is written into the folders. The index is kept in oml's own cache (see Search); converted documents use the doc cache (DocRead.Cached).
 static class DocNotes
 {
     internal sealed record Source(string Label, string Path);
@@ -57,27 +61,121 @@ static class DocNotes
     }
 
     // The ranked hits of the folders for a question, best first, and whether the best is weak. Read errors become notes.
+    // The index is saved in oml's own cache (SearchCache.PartFile: search-index.oml2.notes-<folders>), never inside a folder. Its key holds
+    // the format, the build, the model, the working directory (hit paths are relative to it) and a stamp of every wanted file (path, size,
+    // write time: one directory walk, no file is read), so an added, removed or changed note makes the next call build it again.
+    // Gated semantic search (search.semantic): when the words-only result of the notes is weak, they are searched again by words and
+    // meaning, in the index of words and meaning (its own file); with search.semantic on, the one index holds the vectors already.
     internal static (List<Note> Hits, bool Weak) Search(List<Source> folders, string query, int top, List<string> notes)
     {
-        var owner = new Dictionary<string, string>(StringComparer.Ordinal);
-        var docs = new List<SearchDoc>();
+        var readable = new List<Source>();
+        var stamp = new StringBuilder();
         foreach (var f in folders)
         {
-            try
-            {
-                var part = DocSearch.Folder(f.Path, notes, MaxFiles, MaxBytes, "file");
-                foreach (var d in part) owner.TryAdd(d.Id, f.Label);
-                docs.AddRange(part);
-            }
+            try { Stamp(f.Path, stamp); readable.Add(f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             { notes.Add($"docs.folders: cannot read {f.Path}: {e.Message}"); }
         }
-        if (docs.Count == 0) return ([], false);
-        using var index = SegmentSearchIndex.Build(SearchDoc.All(docs), SearchCache.Options);
+        if (readable.Count == 0) return ([], false);
+        var stampHash = Hex(stamp.ToString());
+        var cwd = Directory.GetCurrentDirectory();
+        // A hit's id starts with its file's path relative to the working directory: the folder with the longest such prefix owns it.
+        var prefixes = readable.Select(f => (f.Label, Prefix: Path.GetRelativePath(cwd, Path.GetFullPath(f.Path)).Replace('\\', '/') is var r && r == "." ? "" : r.TrimEnd('/') + "/"))
+            .OrderByDescending(p => p.Prefix.Length).ToList();
+        string? OwnerOf(string id) => prefixes.FirstOrDefault(p => id.StartsWith(p.Prefix, StringComparison.OrdinalIgnoreCase)) is { Label: not null } p ? p.Label : null;
+        var name = "notes-" + Hex(string.Join("|", readable.Select(f => f.Path)))[..16];
+        var read = new Lazy<(List<SearchDoc> Docs, List<string> Notes)>(() =>
+        {
+            var built = new List<string>();
+            var docs = new List<SearchDoc>();
+            foreach (var f in readable)
+            {
+                try { docs.AddRange(DocSearch.Folder(f.Path, built, MaxFiles, MaxBytes, "file")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                { built.Add($"docs.folders: cannot read {f.Path}: {e.Message}"); }
+            }
+            return (docs, built);
+        });
+        List<Note> Hits(SearchResult result) => result.Hits.Where(h => OwnerOf(h.Document.Id) is not null)
+            .Select(h => new Note(OwnerOf(h.Document.Id)!, h.Document.Kind, h.Document.Title, OpenCommand(h.Document.Open), h.Snippet, h.Score)).ToList();
+
+        var options = SearchCache.Options;
+        using var index = Saved(name, cwd + "|" + stampHash, options, read, notes);
+        if (index is null) return ([], false);
         var result = index.Ask(query, top);
-        var hits = result.Hits.Where(h => owner.ContainsKey(h.Document.Id))
-            .Select(h => new Note(owner[h.Document.Id], h.Document.Kind, h.Document.Title, OpenCommand(h.Document.Open), h.Snippet, h.Score)).ToList();
-        return (hits, hits.Count > 0 && result.Weak);
+        var hits = Hits(result);
+        var weak = hits.Count > 0 && result.Weak;
+        if (weak && options.Embedder is null && SemanticModel.GatedEmbedder is { } meaning)
+        {
+            try
+            {
+                using var second = Saved(name, cwd + "|" + stampHash, options with { Embedder = meaning }, read, []);
+                if (second is not null)
+                {
+                    hits = Hits(second.Ask(query, top));
+                    weak = hits.Count > 0; // as the docs: the answer stays weak
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+            { notes.Add($"Semantic search (gated) of the notes could not run ({e.Message}); the words-only result stands."); }
+        }
+        return (hits, weak);
+    }
+
+    const int Format = 1;
+
+    static string Hex(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // The saved index when its key matches (and the notes of the build beside it), else a new one saved for the next call. Null when
+    // there is nothing to search. A cache only: any problem with the file means "build as before", a failed save is ignored.
+    static SegmentSearchIndex? Saved(string name, string stamp, SearchOptions options, Lazy<(List<SearchDoc> Docs, List<string> Notes)> read, List<string> notes)
+    {
+        var file = SearchCache.PartFile(name, options.Embedder is not null);
+        var key = $"{Format}|{typeof(DocNotes).Module.ModuleVersionId}|{SemanticModel.KeyPartOf(options.Embedder)}|{stamp}";
+        if (file is not null)
+        {
+            try
+            {
+                var saved = JsonSerializer.Deserialize<string[]>(File.ReadAllText(file + ".json")) ?? throw new InvalidDataException("no notes");
+                var opened = SegmentSearchIndex.OpenFile(file, options, key);
+                notes.AddRange(saved);
+                return opened;
+            }
+            catch (Exception) { } // missing, stale, locked or damaged: build it again
+        }
+        var (docs, built) = read.Value;
+        notes.AddRange(built);
+        if (docs.Count == 0) return null;
+        var all = SearchDoc.All(docs);
+        if (file is not null)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file + ".json", JsonSerializer.Serialize(built.ToArray()));
+                ParallelSegmentBuilder.BuildToFile(all, file, options, key);
+                return SegmentSearchIndex.OpenFile(file, options, key);
+            }
+            catch (Exception) { } // a failed save is ignored: the index lives in memory for this call
+        }
+        return SegmentSearchIndex.Build(all, options);
+    }
+
+    // Adds the files DocSearch.Folder would read (the same skips) with size and write time, in path order. Reads no file.
+    static void Stamp(string folder, StringBuilder into)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System,
+        };
+        var files = new FileSystemEnumerable<(string Path, long Size, long Ticks)>(Path.GetFullPath(folder),
+            (ref FileSystemEntry e) => (e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks), options)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory && Path.GetExtension(e.FileName.ToString()) is var x && (x.Equals(".md", StringComparison.OrdinalIgnoreCase) || DocRead.Extensions.Contains(x)),
+        };
+        into.Append(Path.GetFullPath(folder)).Append('\n');
+        foreach (var f in files.OrderBy(f => f.Path, StringComparer.Ordinal)) into.Append(f.Path).Append('|').Append(f.Size).Append('|').Append(f.Ticks).Append('\n');
     }
 
     // A note's hit opens with `oml doc open`; a document (docx, pdf) already has its own `oml doc read` command.

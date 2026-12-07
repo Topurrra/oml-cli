@@ -37,6 +37,10 @@ static class SearchCache
         }
     }
 
+    // The saved file of another index of this cache (the notes of docs.folders: DocNotes), next to the docs one, or null when the
+    // cache is off. Same naming as Get's part and hybrid.
+    internal static string? PartFile(string part, bool hybrid) => File is { } f ? f + "." + part + (hybrid ? ".hybrid" : "") : null;
+
     // hybrid: the words-and-meaning index of the gated search (options.Embedder is the model): its own file next to the words-only one,
     // so a gated search that is weak twice reads it again instead of embedding the docs, and the two never replace each other.
     // part: another index of oml's own embedded files (FrontendSkills: "frontend") in its own file next to the docs one
