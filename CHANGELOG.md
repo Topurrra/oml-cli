@@ -20,6 +20,29 @@ Keep a Changelog style: one section per release, newest first.
   retired (the engine's warm sandbox answers faster); a run paused by an older oml cannot be approved (run it again).
   `OML_CODE_HOST=python` keeps the old path for one release; `--check` and configs that pass environment variables
   through still use it.
+- **Knowledge folders:** `oml config set docs.folders <folder>...` (an Obsidian vault, a notes folder). `oml doc
+  --search` then searches oml's docs and these folders without `--in` (each hit names its source), `oml memory recall`
+  and `oml map brief` add the top 2 folder hits as `notes`, and `oml doc open "[[Note#Heading]]"` follows wikilinks and
+  headings. Folders are read only. Without the setting nothing changes (doc --search 133 ms before and after); with a
+  164-note folder a search takes about 190 ms. A missing folder is a warning with the fix, not an error.
+- **`oml review` warns of lost rows:** a filter added or changed on the optional side of a "with or without" join turns
+  it into an inner join and drops the rows without a match. Review lists this first as "possible row exclusion (static
+  analysis)", with the aggregate, the source and the filter. Guarded filters (`or`, `NullIdentifier()`, `IsNull`...) and
+  filters on the required side stay quiet.
+- **`oml find <name>` finds nested elements** (a block's data action, a screen's client action) with their whole path;
+  wildcards still search the top level. `oml memory dream` and `doctor` no longer call those, module names or
+  references "elements that no longer exist".
+- **`oml memory doctor` forgets fixed failures:** the usage log records the oml version, and doctor skips a failure
+  of an older oml when the same command passed later on a newer one; each suggestion shows the oml versions.
+- **Reads prefer the element over a folder of the same name** (`oml describe CalculateExposure` with a folder and an
+  action of that name gives the action; `Folder:CalculateExposure` gives the folder). Writes still need the exact path.
+- **`oml inspect --only themes`** (and images, scripts, resources, locales, translations, folders: the keys of
+  `content`) returns just that part; an unknown name lists the valid ones.
+- **`oml config` refuses options it does not take** (exit 2, nothing written): `config set ... --dry-run` used to write
+  the setting.
+- **`oml batch` runs the read-only `map` commands** (brief, overview, uses, impact, data, api, list); `map build` and
+  `impact --html` are refused there.
+- **`json` in `oml code` programs without `import json`**, on both hosts.
 
 ## 2.6.0
 
