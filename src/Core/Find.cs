@@ -18,6 +18,9 @@ static class Finder
         // A whole name that finds nothing (Dispatch when the module has DispatchRpc): the names that start with or contain
         // it, offered as close names, never as matches.
         var exact = !name.Contains('*');
+        // Nested elements (below the top level) match an exact name and any wildcard with a literal part (Get*, *Popup); a bare
+        // '*' keeps its meaning, the top-level list, so it does not dump every node of the module.
+        var deep = exact || name.Trim('*').Length > 0;
         var close = new List<(string module, string name, string kind, bool starts)>();
         void Near(string owner, object element, string n)
         {
@@ -46,7 +49,7 @@ static class Finder
                 if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
                     Add(() => Row(m, owner, element, owner == own ? "this module" : "referenced", path), owner, element, owner == own ? "this module" : "referenced");
                 else if (Model.NameOf(element) is { } other) Near(owner, element, other);
-            if (exact)
+            if (deep)
                 foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Where(c => c.owner == own).Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
                     Add(() => Row(m, own, element, "this module", path, nested: true), own, element, "this module");
         }
@@ -63,7 +66,7 @@ static class Finder
                     if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
                         Add(() => Row(m, owner, element, "producer file", file), owner, element, "producer file");
                     else if (Model.NameOf(element) is { } other) Near(owner, element, other);
-                if (exact)
+                if (deep)
                     foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
                         Add(() => Row(m, own, element, "producer file", file, nested: true), own, element, "producer file");
             }

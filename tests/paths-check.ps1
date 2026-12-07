@@ -216,6 +216,17 @@ foreach ($case in @(@('GetBenchmarkData', 'Common/Benchmark/GetBenchmarkData', '
   Require ($d.Code -eq 0) "the path find gave for $($case[0]) does not resolve: $($d.Text)"
 }
 Write-Host 'ok   find: an exact name resolves elements nested in screens and blocks, with the whole path'
+# A wildcard with a literal part matches nested elements too, with the whole path; a bare '*' stays the top-level list.
+foreach ($case in @(@('Get*', 'Common/Benchmark/GetBenchmarkData', 'DataAction'), @('*Popup', 'Main/Home/OnClickSavePopup', 'ScreenAction'), @('*SavePop*', 'Main/Home/OnClickSavePopup', 'ScreenAction'))) {
+  $f = Oml @('find', $case[0], $nested)
+  $hit = @($f.Json.matches | Where-Object { $_.path -ceq $case[1] })
+  Require ($f.Code -eq 0 -and $hit.Count -eq 1 -and $hit[0].kind -ceq $case[2] -and $hit[0].qualified -ceq "PathsNest.$($hit[0].name)" -and -not $f.Json.unreadable) "wildcard find '$($case[0])' misses the nested element with its path: $($f.Text)"
+  $d = Oml @('describe', $nested, $hit[0].path)
+  Require ($d.Code -eq 0) "the path wildcard find gave for $($case[0]) does not resolve: $($d.Text)"
+}
+$all = Oml @('find', '*', $nested)
+Require ($all.Code -eq 0 -and @($all.Json.matches).Count -gt 0 -and -not (@($all.Json.matches | Where-Object { $_.name -in 'GetBenchmarkData', 'OnClickSavePopup', 'Fill' }))) "find '*' must stay the top-level list: $($all.Text)"
+Write-Host 'ok   find: Get* and *Popup match nested elements with their paths; * alone is still the top-level list'
 # A miss says so in words (2.4.0: compact output drops the empty matches, and a Haiku agent read the bare {"name"} as a hit):
 # a free name, a pattern with no match and a name others hold (close names) each get a hint that starts "No match:".
 $f = Oml @('find', 'ZzqFreeName', $m)
