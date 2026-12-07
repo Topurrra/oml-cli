@@ -326,14 +326,13 @@ static class UsageLog
         return rows;
     }
 
-    const string SummaryUsage = "Usage: oml learn usage [--hours N] [--file <usage.jsonl>]";
-
     // `oml learn usage [--hours N] [--file f]`: per command count, failures, median and total seconds and the 5 most
     // common failure messages. With --hours, only the last N hours, plus each session's time split: seconds oml spent
     // running commands, and the rest of the session, which is the agent thinking between commands (or the user away).
     // A session is the agent's logged session id, else commands with no 30-minute gap (Sessions).
-    public static int Summary(string[] args)
+    public static int Summary(string[] args, string command = "learn usage")
     {
+        var SummaryUsage = $"Usage: oml {command}{(command == "log" ? " summary" : "")} [--hours N] [--file <usage.jsonl>]";
         string? file = null;
         double? hours = null;
         for (var i = 0; i < args.Length; i++)
@@ -341,7 +340,7 @@ static class UsageLog
             if (args[i] == "--file" && i + 1 < args.Length) file = args[++i];
             else if (args[i] == "--hours" && i + 1 < args.Length && double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0) hours = h;
             else if (i == 0 && args[i] == "summary") continue;
-            else return Fail(SummaryUsage);
+            else return Fail(args[i].StartsWith('-') && args[i] is not ("--file" or "--hours") ? $"Unknown option {args[i]}. {SummaryUsage}" : SummaryUsage);
         }
         if (args.Length == 0 || args[0] != "summary") return Fail(SummaryUsage);
         file = Path.GetFullPath(file ?? FilePath ?? DefaultPath);

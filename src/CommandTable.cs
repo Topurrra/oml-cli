@@ -65,7 +65,7 @@ internal static class CommandTable
         // The launcher only prints image's help and refuses --timings; Core converts the image.
         new("image", null, NoTimings: true),
         // Taken in Main, before the usage log wraps the call (a summary of the log is not itself logged); --help goes to Core.
-        new("log", (_, f) => UsageLog.Summary(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true, Hidden: true),   // learn usage
+        new("log", (_, f) => UsageLog.Summary(Rest(f), "log"), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true, Hidden: true),   // learn usage
         // Taken in Main (a person's terminal; the usage log does not copy it); --help goes to the launcher's help.
         new("menu", (_, f) => MenuApp.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
         // `oml mcp`: a server on stdin and stdout. Taken in Main, before the usage log wraps it (each call is logged on its own).

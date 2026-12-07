@@ -5,6 +5,9 @@ public static partial class Cli
 {
     static int? CmdVersion(List<string> args)
     {
+        // oml version takes no option: one given is refused, never ignored.
+        if (args.FirstOrDefault(a => a.StartsWith('-') && a is not ("--pretty" or "--json" or "--human" or "--ask" or "--no-profile" or "--timings")) is { } option)
+            throw new CliError(CliUsage.UnknownOption("version", option), 2);
         var build = Model.InstalledBuild();
         return Emit(new { oml = typeof(Cli).Assembly.GetName().Version?.ToString(3), serviceStudio = build,
             selfTestPassed = SelfTest.Passed(build), runtime = Environment.Version.ToString() });

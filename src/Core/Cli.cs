@@ -103,6 +103,11 @@ public static partial class Cli
                 Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
             if (command is null) { Console.Error.WriteLine(Usage); return 2; }
             if (!Dispatch.TryGetValue(command, out var handler)) return Unknown(args);
+            // An option the command's usage does not list is refused before anything runs: a parser that takes any word as a
+            // file or a name (oml new --bogus made a file called --bogus) must never read it as one.
+            // Only for the commands that take any word as a file or a name: other commands take options their usage does not list
+            // (check --flat) or word an unknown one by the form they read (find), so they answer themselves.
+            if (command is "new" or "validate" or "openapi" or "selftest" or "batch" or "publish" or "pull" or "references" && CliUsage.UnknownOptionIn(args.ToArray()) is { } early) { Emit(new { error = CliUsage.UnknownOption(args.ToArray(), early) }); return 2; }
             if (handler(args) is { } code) return code;
             // An unknown option: the closest real one and its usage line, so the next call is right.
             if (CliUsage.UnknownOptionIn(args.ToArray()) is { } unknown) { Emit(new { error = CliUsage.UnknownOption(args.ToArray(), unknown) }); return 2; }
