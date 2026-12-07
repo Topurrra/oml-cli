@@ -13,12 +13,14 @@ public static partial class Cli
     // Set by the launcher: the commands that live there and need no Service Studio (`spec`, `doc`, `warn`). It takes
     // the whole step, command name first.
     public static Func<string[], int>? LauncherRun;
-    static readonly string[] LauncherCommands = ["spec", "doc", "explain-warning", "memory"];
+    static readonly string[] LauncherCommands = ["spec", "doc", "explain-warning", "memory", "map"];
+    // `oml map` in a run reads the stored map only: `build` writes it and `impact --html` writes a page.
+    static readonly string[] MapReads = ["brief", "overview", "uses", "impact", "data", "api", "list"];
     // `oml memory` in a run reads only: the other subcommands write the project's memory file and need the agent to decide, outside a batch.
     static readonly string[] MemoryReads = ["recall", "list", "show", "history", "handoff", "traps", "pack", "graph"];
 
     static readonly string[] RunAllowed =
-        ["apply", "tidy", "architecture", "check", "describe", "doc", "explain-warning", "export", "find", "flow", "inspect", "memory", "openapi", "query", "review", "spec", "stats", "test", "tree", "validate"];
+        ["apply", "tidy", "architecture", "check", "describe", "doc", "explain-warning", "export", "find", "flow", "inspect", "map", "memory", "openapi", "query", "review", "spec", "stats", "test", "tree", "validate"];
 
     static readonly Dictionary<string, string> RunRefused = new()
     {
@@ -269,6 +271,10 @@ public static partial class Cli
             return Refuse("'query --live' is not allowed inside 'oml batch': it reaches Service Studio. Run it as its own command, or drop --live to query the .oml file.");
         if (command == "memory" && (step.Length < 2 || !MemoryReads.Contains(step[1])))
             return Refuse($"'memory {(step.Length > 1 ? step[1] : "")}' is not allowed inside 'oml batch': a run may only read memory ({string.Join(", ", MemoryReads)}). Run it as its own command.");
+        if (command == "map" && (step.Length < 2 || !MapReads.Contains(step[1])))
+            return Refuse($"'map {(step.Length > 1 ? step[1] : "")}' is not allowed inside 'oml batch': a run may only read the map ({string.Join(", ", MapReads)}). Run it as its own command.");
+        if (command == "map" && step.Contains("--html"))
+            return Refuse("'map impact --html' is not allowed inside 'oml batch': it writes a page. Run it as its own command, or drop --html to get the answer as JSON.");
         if (LauncherCommands.Contains(command))
         {
             if (step.Contains("--timings")) return Refuse($"--timings is not available for {command}.");

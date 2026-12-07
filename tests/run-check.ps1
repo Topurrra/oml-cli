@@ -105,6 +105,14 @@ $specStep = Run-Steps @(@('spec', 'check', (Join-Path $PSScriptRoot 'datamodel.j
 Require ($specStep.Code -eq 0 -and $specStep.Json.results[0].output.ok -eq $true -and $specStep.Json.results[1].output -is [string]) 'run: spec steps'
 Write-Host 'ok   run: spec steps'
 
+# map runs in the launcher: its read subcommands work in a run; build and impact --html (they write) are refused.
+$mapStep = Run-Steps @(@('map', 'list'), @('map', 'build', 'x', '--in', $dir), @('map', 'impact', 'Foo', '--html', (Join-Path $dir 'impact.html')), @('map', 'overview', '--project', 'nosuchmap')) @('--continue')
+Require ($mapStep.Json.results.Count -eq 4 -and $mapStep.Json.results[0].exitCode -eq 0 -and $null -ne $mapStep.Json.results[0].output) "run: map list in a run: $($mapStep.Json.results[0] | ConvertTo-Json -Compress -Depth 5)"
+Require ($mapStep.Json.results[1].exitCode -eq 2 -and $mapStep.Json.results[1].output.error -match "'map build' is not allowed inside 'oml batch'") 'run: map build refusal'
+Require ($mapStep.Json.results[2].exitCode -eq 2 -and $mapStep.Json.results[2].output.error -match '--html' -and -not (Test-Path (Join-Path $dir 'impact.html'))) 'run: map impact --html refusal'
+Require ($mapStep.Json.results[3].exitCode -ne 0 -and $mapStep.Json.results[3].output.error -and $mapStep.Json.results[3].output.error -notmatch 'not supported inside') 'run: map overview reaches the map command'
+Write-Host 'ok   run: map reads work, map build and impact --html refused'
+
 # stdin, and bad input.
 $stdin = Run-Steps @(@('inspect', $mod, '--own'), @('validate', $mod)) @() $true
 Require ($stdin.Code -eq 0 -and $stdin.Json.results.Count -eq 2 -and $stdin.Json.results[0].output.name -eq 'RunApp') 'run: steps from stdin'

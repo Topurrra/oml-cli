@@ -186,6 +186,7 @@ public static class Program
             "spec" => SpecCommand.Run(step[1..]),
             "doc" => DocCommand.Run(step[1..]),
             "memory" => MemoryCommand.Run(step[1..]),
+            "map" => MapCommand.Run(step[1..]),
             _ => DocCommand.Warn(step[1..]),
         }));
         var run = cli.GetMethod("Run")!;
