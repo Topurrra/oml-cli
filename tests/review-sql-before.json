@@ -1,0 +1,22 @@
+// The module before the change for the SQL part of tests/review-check.ps1: five SQL nodes with joins and no WHERE.
+{
+  "structures": [{ "name": "OrderDto", "attributes": [{ "name": "Id", "type": "Long Integer" }] }],
+  "entities": [
+    { "name": "Customer", "attributes": [{ "name": "Name", "length": 100 }] },
+    { "name": "Order", "attributes": [{ "name": "CustomerId", "type": "Customer Identifier" }, { "name": "Total", "type": "Decimal" }] }
+  ],
+  "serverActions": [
+    { "name": "SqlWarn", "outputs": [{ "name": "Rows", "type": "List of OrderDto" }], "flow": [
+      { "kind": "sql", "name": "ReadWarn", "outputs": ["OrderDto"], "maxRecords": 100,
+        "sql": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId]" }] },
+    { "name": "SqlGuarded", "outputs": [{ "name": "Rows", "type": "List of OrderDto" }], "flow": [
+      { "kind": "sql", "name": "ReadGuarded", "outputs": ["OrderDto"], "maxRecords": 100,
+        "sql": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId]" }] },
+    { "name": "SqlInner", "outputs": [{ "name": "Rows", "type": "List of OrderDto" }], "flow": [
+      { "kind": "sql", "name": "ReadInner", "outputs": ["OrderDto"], "maxRecords": 100,
+        "sql": "SELECT {Order}.[Id] FROM {Order} INNER JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId]" }] },
+    { "name": "SqlKnown", "outputs": [{ "name": "Rows", "type": "List of OrderDto" }], "flow": [
+      { "kind": "sql", "name": "ReadKnown", "outputs": ["OrderDto"], "maxRecords": 100,
+        "sql": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann'" }] }
+  ]
+}

@@ -1,0 +1,10 @@
+// The change for the SQL part of tests/review-check.ps1: a null-rejecting WHERE on the LEFT JOINed entity (warns), a guarded
+// WHERE, a WHERE on an INNER JOINed entity, and a changed statement whose WHERE on the LEFT JOINed entity was already there.
+{
+  "edits": [
+    { "op": "set", "element": "SqlWarn/ReadWarn", "properties": { "statement": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann'" } },
+    { "op": "set", "element": "SqlGuarded/ReadGuarded", "properties": { "statement": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann' OR {Customer}.[Id] IS NULL" } },
+    { "op": "set", "element": "SqlInner/ReadInner", "properties": { "statement": "SELECT {Order}.[Id] FROM {Order} INNER JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann'" } },
+    { "op": "set", "element": "SqlKnown/ReadKnown", "properties": { "statement": "SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann' ORDER BY {Order}.[Id]" } }
+  ]
+}

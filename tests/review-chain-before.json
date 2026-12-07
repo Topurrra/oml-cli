@@ -1,0 +1,18 @@
+// The module before the change for the chain part of tests/review-check.ps1: Order joined "with or without" to Customer,
+// and Customer joined "only with" to Region, so Region is optional through Customer. No filters yet.
+{
+  "entities": [
+    { "name": "Region", "attributes": [{ "name": "Name", "length": 100 }] },
+    { "name": "Customer", "attributes": [{ "name": "Name", "length": 100 }, { "name": "RegionId", "type": "Region Identifier" }] },
+    { "name": "Order", "attributes": [{ "name": "CustomerId", "type": "Customer Identifier" }, { "name": "Total", "type": "Decimal" }] }
+  ],
+  "serverActions": [
+    { "name": "ListChain", "flow": [
+      { "kind": "aggregate", "name": "GetChained", "sources": ["Order", "Customer", "Region"],
+        "joins": [{ "type": "with or without", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" },
+                  { "type": "only with", "left": "Customer", "right": "Region", "condition": "Customer.RegionId = Region.Id" }] },
+      { "kind": "aggregate", "name": "GetInner", "sources": ["Order", "Customer", "Region"],
+        "joins": [{ "type": "only with", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" },
+                  { "type": "only with", "left": "Customer", "right": "Region", "condition": "Customer.RegionId = Region.Id" }] } ] }
+  ]
+}

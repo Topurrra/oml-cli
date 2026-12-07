@@ -1,0 +1,8 @@
+// The change for the chain part of tests/review-check.ps1: a filter on Region, optional through the chain (warns), and the
+// same filter where every join is "only with" (no warning).
+{
+  "edits": [
+    { "op": "addToAggregate", "aggregate": "ListChain/GetChained", "filters": ["Region.Name = \"North\""] },
+    { "op": "addToAggregate", "aggregate": "ListChain/GetInner", "filters": ["Region.Name = \"North\""] }
+  ]
+}

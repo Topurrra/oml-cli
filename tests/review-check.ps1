@@ -342,4 +342,33 @@ Assert ((Get-Content (Join-Path $dir 'join.md') -Raw).Contains('| 0 (possible ro
 $jSame = Invoke-Oml @('review', $jBefore, $jBefore) | ConvertFrom-Json
 Assert ($jSame.risks.Count -eq 0) 'No filter changed, no row exclusion'
 Write-Host 'ok   review: possible row exclusion on the optional side only, guarded and required-side filters stay quiet'
+
+# A chain: Order with-or-without Customer, Customer only-with Region. Region is optional through Customer, so a filter on it
+# warns; the same filter where every join is "only with" does not.
+$cBlank = Join-Path $dir 'chain-blank.oml'; $cBefore = Join-Path $dir 'ChainBefore.oml'; $cAfter = Join-Path $dir 'ChainAfter.oml'
+Invoke-Oml @('new', $cBlank, '--name', 'ReviewChain', '--kind', 'CrossDevice') | Out-Null
+foreach ($step in @(@($cBlank, 'review-chain-before.json', $cBefore), @($cBefore, 'review-chain-after.json', $cAfter))) {
+    $ca = Invoke-Oml @('apply', $step[0], (Join-Path $PSScriptRoot $step[1]), $step[2]) | ConvertFrom-Json
+    Assert ($ca.saved -and $ca.newErrors.Count -eq 0) "$($step[1]) did not apply: $($ca | ConvertTo-Json -Depth 8 -Compress)"
+}
+$cr = Invoke-Oml @('review', $cBefore, $cAfter) | ConvertFrom-Json
+$cx = @($cr.risks | Where-Object rule -eq 0)
+Assert ($cx.Count -eq 1 -and $cx[0].element -eq 'ListChain/GetChained') "Chain risks: $($cr.risks | ConvertTo-Json -Depth 5 -Compress)"
+Assert ($cx[0].text.Contains('Region.Name = "North"') -and $cx[0].text.Contains('optional through a chain of joins') -and $cx[0].text.Contains('joined from Customer') -and $cx[0].text.Contains('join from Order')) "Chain text: $($cx[0].text)"
+Write-Host 'ok   review: a source joined from an optional source is optional too (chain), all-inner chain stays quiet'
+
+# SQL nodes: a null-rejecting WHERE on a LEFT JOINed entity in new or changed text warns (rule 0, node name and predicate);
+# a guarded WHERE, an INNER JOIN and a WHERE the node already had (statement changed elsewhere) stay quiet.
+$sBlank = Join-Path $dir 'sql-blank.oml'; $sBefore = Join-Path $dir 'SqlBefore.oml'; $sAfter = Join-Path $dir 'SqlAfter.oml'
+Invoke-Oml @('new', $sBlank, '--name', 'ReviewSql', '--kind', 'CrossDevice') | Out-Null
+foreach ($step in @(@($sBlank, 'review-sql-before.json', $sBefore), @($sBefore, 'review-sql-after.json', $sAfter))) {
+    $sa = Invoke-Oml @('apply', $step[0], (Join-Path $PSScriptRoot $step[1]), $step[2]) | ConvertFrom-Json
+    Assert ($sa.saved -and $sa.newErrors.Count -eq 0) "$($step[1]) did not apply: $($sa | ConvertTo-Json -Depth 8 -Compress)"
+}
+$sr = Invoke-Oml @('review', $sBefore, $sAfter) | ConvertFrom-Json
+$sx = @($sr.risks | Where-Object rule -eq 0)
+Assert ($sx.Count -eq 1 -and $sx[0].element -eq 'SqlWarn/ReadWarn') "SQL row exclusion risks: $($sr.risks | ConvertTo-Json -Depth 5 -Compress)"
+Assert ($sx[0].text.Contains("{Customer}.[Name] = 'Ann'") -and $sx[0].text.Contains('LEFT JOIN') -and $sx[0].text.Contains('not a confirmed defect')) "SQL row exclusion text: $($sx[0].text)"
+Assert ((Invoke-Oml @('review', $sBefore, $sBefore) | ConvertFrom-Json).risks.Count -eq 0) 'Unchanged SQL gives no row exclusion'
+Write-Host 'ok   review: SQL LEFT JOIN + null-rejecting WHERE warns; guarded, inner-join and unchanged-predicate SQL stay quiet'
 } finally { Remove-TestWorkFolder $Tmp }
