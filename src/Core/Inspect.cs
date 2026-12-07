@@ -12,7 +12,9 @@ static class Inspect
 {
     // The sections --only reads: the plain ones, then the groups and the output keys that also work as filters.
     static readonly string[] Plain = ["entities", "structures", "screens", "blocks", "references", "timers", "roles", "processes", "siteProperties", "sessionVariables", "exceptions", "uiFlows", "otherContent"];
-    internal static readonly string[] SectionNames = [.. Plain, "actions", "rest", "static", "serverActions", "serviceActions", "clientActions", "restClients", "restServices", "staticEntities"];
+    // The parts of the content section; each also works as an --only filter and then returns just that part under content.
+    internal static readonly string[] ContentKeys = ["images", "scripts", "resources", "themes", "locales", "translations", "folders"];
+    internal static readonly string[] SectionNames = [.. Plain, "actions", "rest", "static", "serverActions", "serviceActions", "clientActions", "restClients", "restServices", "staticEntities", "content", .. ContentKeys];
 
     // only: the output keys to build (null: all). A section that is not asked for is neither walked nor serialized.
     // Every section key of the module's output (name and kind are always there).
@@ -263,6 +265,8 @@ static class Inspect
         using var unreadable = new Unreadable();
         // The sections asked for are worked out first, so that Module builds only those (a name that is not a section fails before the module is read).
         HashSet<string>? keep = null;
+        var contentParts = new HashSet<string>(StringComparer.Ordinal);
+        var wholeContent = false;
         if (only is not null)
         {
             var groups = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -278,7 +282,9 @@ static class Inspect
             {
                 if (groups.TryGetValue(key, out var sections)) keep.UnionWith(sections);
                 else if (Plain.Contains(key, StringComparer.OrdinalIgnoreCase)) keep.Add(key);
-                else throw new CliError($"Unknown inspect section '{key}'.", 2);
+                else if (key.Equals("content", StringComparison.OrdinalIgnoreCase)) { keep.Add("content"); wholeContent = true; }
+                else if (ContentKeys.FirstOrDefault(c => c.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } part) { keep.Add("content"); contentParts.Add(part); }
+                else throw new CliError($"Unknown inspect section '{key}'. Valid --only names: {string.Join(", ", SectionNames)}. Flow details are not in inspect: use oml flow <module.oml> <element>.", 2);
             }
             if (since is not null && keep.All(k => k.Equals("references", StringComparison.OrdinalIgnoreCase)))
                 throw new CliError("--changed-since cannot list references: they have no change date. Name other sections with --only.", 2);
@@ -301,6 +307,10 @@ static class Inspect
         if (keep is not null)
             foreach (var key in result.Select(p => p.Key).ToArray())
                 if (!keep.Contains(key)) result.Remove(key);
+        // Only parts of content were named (not content itself): content holds just those.
+        if (keep is not null && !wholeContent && contentParts.Count > 0 && result["content"] is JsonObject whole)
+            foreach (var key in whole.Select(p => p.Key).ToArray())
+                if (!contentParts.Contains(key)) whole.Remove(key);
         if (since is not null) result["changedSince"] = since;
         if (own) result.Remove("references");
         MoveLargeBodies(result, file);
