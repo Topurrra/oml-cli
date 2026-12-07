@@ -178,8 +178,9 @@ foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contain
 # 7e. the command reference (commands.md, about 47k tokens) is read by section only: oml doc commands lists the
 # sections, each one prints within its budget (the largest, check with its rule table, is about 5.6k tokens; the usage lines
 # went from 5600 to 6200 for the 2.4.0 lines (agents, upskill, afk, watch, studio verbs, map impact): measured 7113 tokens, 7113 / 1.15 rounded up to the next 50; 6250 for the oml studio port: the api and watch usage
-# lines and the human view's null fields and indentation, measured 7159), and no
-# skill file sends an agent to the whole file. oml --help is the overview (budget 700 tokens, +15%); oml help --all is the whole usage.
+# lines and the human view's null fields and indentation, measured 7159; 6600 for 2.7.0, the owner's choice over a split
+# (2026-12-08): doc open, docs.folders, plugin export, team-rules sync, doctor --install, the inspect --only names, measured 7566),
+# and no skill file sends an agent to the whole file. oml --help is the overview (budget 700 tokens, +15%); oml help --all is the whole usage.
 $r = Run 'doc', 'commands'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'Sections: ' -or $r.Text.Length -gt 2500) { Fail "oml doc commands: exit $($r.Exit), $($r.Text.Length) characters" }
 $sections = @(($r.Text -split 'Sections: ')[1].Trim() -split ', ')
@@ -189,7 +190,7 @@ foreach ($s in $sections) {
   $t = Run 'doc', "commands#$s"
   if ($t.Exit -ne 0) { Fail "oml doc commands#${s}: exit $($t.Exit), $($t.Text)" }
   $n = [math]::Ceiling($t.Text.Length / 4)
-  if ($n -gt 6250 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 6250 (+15%)" }
+  if ($n -gt 6600 * 1.15) { Fail "oml doc commands#$s is $n tokens; budget 6600 (+15%)" }
   $biggest = [math]::Max($biggest, $n)
 }
 $r = Run 'doc', 'commands#no-such-section'

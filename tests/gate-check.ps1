@@ -57,6 +57,8 @@ try {
     'Menu\MenuTest.cs'        = 'reads back what the settings editor wrote'
     'Project\CreateCommand.cs' = 'writes the profile of a new project'
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
+    'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
+    'CompanySkillsSync.cs'    = 'teamRules.source, the remembered sync source, read and written back (no decision; sync is gated through oml mcp)'
   }
   $readers = [ordered]@{   # files that name the profile file without ProjectConfig, and why
     'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
