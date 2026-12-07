@@ -1,0 +1,17 @@
+// The module before the change for the row-exclusion part of tests/review-check.ps1: three aggregates that join Customer
+// to Order "with or without" (Customer is the optional side), none of them filtered.
+{
+  "entities": [
+    { "name": "Customer", "attributes": [{ "name": "Name", "length": 100 }] },
+    { "name": "Order", "attributes": [{ "name": "CustomerId", "type": "Customer Identifier" }, { "name": "Total", "type": "Decimal" }] }
+  ],
+  "serverActions": [
+    { "name": "ListOrders", "flow": [
+      { "kind": "aggregate", "name": "GetOptional", "sources": ["Order", "Customer"],
+        "joins": [{ "type": "with or without", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" }] },
+      { "kind": "aggregate", "name": "GetRequired", "sources": ["Order", "Customer"],
+        "joins": [{ "type": "with or without", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" }] },
+      { "kind": "aggregate", "name": "GetGuarded", "sources": ["Order", "Customer"],
+        "joins": [{ "type": "with or without", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" }] } ] }
+  ]
+}

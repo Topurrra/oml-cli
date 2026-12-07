@@ -52,6 +52,7 @@ static class Review
     // Rule numbers of skill/rules.md with a short name for reports.
     internal static readonly Dictionary<int, string> RuleNames = new()
     {
+        [ReviewRowExclusion.Rule] = ReviewRowExclusion.RuleName, // not a production rule: a static-analysis risk, listed first
         [1] = "production data", [2] = "entity data stays", [3] = "deletes need a yes", [4] = "breaks public consumers", [5] = "data-risk settings need a yes",
         [6] = "data-changing SQL needs a yes", [7] = "security stays",
     };
@@ -173,7 +174,7 @@ static class Review
         with?.Invoke(before, after, a, b);
         var kinds = new Dictionary<string, int>(); // Compare counts each changed property by name, for the summary.
         var changes = Timings.Measure("compare", () => Compare(a, b, kinds));
-        var risks = Timings.Measure("risks", () => ProductionRules.ForReview(before).Risks(after)
+        var risks = Timings.Measure("risks", () => ProductionRules.ForReview(before).Risks(after).Concat(ReviewRowExclusion.Risks(before, after))
             .OrderBy(r => r.Info).ThenBy(r => r.Rule).ThenBy(r => r.Element, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Text, StringComparer.Ordinal).ToList());
         var skipped = new List<string>();
         List<JsonObject> Findings(IESpace module, string label)

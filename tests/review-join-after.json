@@ -1,0 +1,9 @@
+// The change for the row-exclusion part of tests/review-check.ps1, applied to the module made from review-join-before.json:
+// a filter on the optional side (warns), one on the required side (no warning), one guarded with NullIdentifier (no warning).
+{
+  "edits": [
+    { "op": "addToAggregate", "aggregate": "ListOrders/GetOptional", "filters": ["Customer.Name = \"Ann\""] },
+    { "op": "addToAggregate", "aggregate": "ListOrders/GetRequired", "filters": ["Order.Total > 0"] },
+    { "op": "addToAggregate", "aggregate": "ListOrders/GetGuarded", "filters": ["Customer.Id = NullIdentifier() or Customer.Id = Order.CustomerId"] }
+  ]
+}

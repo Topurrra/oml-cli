@@ -322,4 +322,24 @@ Assert ($e.error -like 'review accepts*') "Unknown option: $($e.error)"
 $help = Invoke-Oml @('review', '--help')
 Assert ($help -match '^oml review ') "review --help: $help"
 Write-Host 'ok   review: --rules, same file, oml batch step, input errors'
+
+# Possible row exclusion: a filter added on the optional side of a "with or without" join warns (listed first, rule 0,
+# naming the source and the predicate); a filter on the required side and one guarded with NullIdentifier do not.
+$jBlank = Join-Path $dir 'join-blank.oml'; $jBefore = Join-Path $dir 'JoinBefore.oml'; $jAfter = Join-Path $dir 'JoinAfter.oml'
+Invoke-Oml @('new', $jBlank, '--name', 'ReviewJoin', '--kind', 'CrossDevice') | Out-Null
+foreach ($step in @(@($jBlank, 'review-join-before.json', $jBefore), @($jBefore, 'review-join-after.json', $jAfter))) {
+    $ja = Invoke-Oml @('apply', $step[0], (Join-Path $PSScriptRoot $step[1]), $step[2]) | ConvertFrom-Json
+    Assert ($ja.saved -and $ja.newErrors.Count -eq 0) "$($step[1]) did not apply: $($ja | ConvertTo-Json -Depth 8 -Compress)"
+}
+$jText = Invoke-Oml @('review', $jBefore, $jAfter, '--md', (Join-Path $dir 'join.md'))
+$jr = $jText | ConvertFrom-Json
+$rx = @($jr.risks | Where-Object rule -eq 0)
+Assert ($rx.Count -eq 1 -and $rx[0].element -eq 'ListOrders/GetOptional') "Row exclusion risks: $($jr.risks | ConvertTo-Json -Depth 5 -Compress)"
+Assert ($rx[0].text.Contains('Customer.Name = "Ann"') -and $rx[0].text.Contains("optional side of a 'with or without' join from Order") -and $rx[0].text.Contains('not a confirmed defect')) "Row exclusion text: $($rx[0].text)"
+Assert ($jr.risks[0].rule -eq 0 -and $jr.summary.risks -eq 1) "Row exclusion is listed first: $($jr.risks | ConvertTo-Json -Depth 5 -Compress)"
+Assert (@($jr.changes | Where-Object name -eq 'ListOrders').Count -eq 1) 'The full diff stays with the warning'
+Assert ((Get-Content (Join-Path $dir 'join.md') -Raw).Contains('| 0 (possible row exclusion (static analysis)) | ListOrders/GetOptional |')) 'Row exclusion in the Markdown'
+$jSame = Invoke-Oml @('review', $jBefore, $jBefore) | ConvertFrom-Json
+Assert ($jSame.risks.Count -eq 0) 'No filter changed, no row exclusion'
+Write-Host 'ok   review: possible row exclusion on the optional side only, guarded and required-side filters stay quiet'
 } finally { Remove-TestWorkFolder $Tmp }
