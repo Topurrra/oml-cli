@@ -384,6 +384,10 @@ Unit 'mcp-check' {
   try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL mcp checks: $_" }
 }
+Unit 'plugin-check' {
+  try { & (Join-Path $tests 'plugin-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL plugin checks: $_" }
+}
 Unit 'timings-check' {
   try { & (Join-Path $tests 'timings-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL timings checks: $_" }
