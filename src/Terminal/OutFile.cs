@@ -32,6 +32,9 @@ internal static class OutFile
         if (line[0] == "describe") return !line.Any(a => a is "--css" or "--js" or "--sql");
         // doc: only `doc read` has one (its other usage lines are written `doc commands[#<section>]`, which no subcommand lookup finds).
         if (line[0] == "doc") return line.Length < 2 || line[1] != "read";
+        // browser: run, recorder, the tools and the session commands take --out as their own file or folder; its one
+        // usage line in CliUsage cannot say which, so browser keeps --out for itself everywhere.
+        if (line[0] == "browser") return false;
         return !CliUsage.Names(line, Option);
     }
 

@@ -112,7 +112,9 @@ try {
   Require ($r.Exit -eq 0 -and $null -eq $r.Json.savedTo -and (Test-Path (Join-Path $work 'rules.json'))) "check --init-rules --out: exit $($r.Exit) $($r.Out)"
   $r = Invoke-Oml @('check', 'S.oml', '--out', 'check.html')
   Require ($null -eq $r.Json.savedTo -and (Test-Path (Join-Path $work 'check.html')) -and (Read-Saved (Join-Path $work 'check.html')) -match '<html') "check --out page.html: exit $($r.Exit) $($r.Out)"
-  Write-Host 'ok   out: spec schema, check --init-rules and check keep their own --out'
+  $r = Invoke-Oml @('browser', 'recorder', '--out', 'recorder.js')
+  Require ($r.Exit -eq 0 -and $null -eq $r.Json.savedTo -and (Test-Path (Join-Path $work 'recorder.js'))) "browser recorder --out: exit $($r.Exit) $($r.Out)"
+  Write-Host 'ok   out: spec schema, check --init-rules, check and browser recorder keep their own --out'
 
   # 8. A batch step with --out (and --select), the other steps whole.
   $steps = @{ steps = @(
