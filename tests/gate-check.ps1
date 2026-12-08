@@ -57,6 +57,7 @@ try {
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
     'CompanySkillsSync.cs'    = 'teamRules.source, the remembered sync source, read and written back (no decision; sync is gated through oml mcp)'
+    'McpServer.cs'            = 'mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
   }
   $readers = [ordered]@{   # files that name the profile file without ProjectConfig, and why
     'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
