@@ -389,6 +389,11 @@ Unit 'select-check' {
   try { & (Join-Path $tests 'select-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL select checks: $_" }
 }
+# out-check: --out <file> (the CLI, batch and mcp routes) and oml mcp's automatic save of a big answer (mcp.maxAnswerKb).
+Unit 'out-check' {
+  try { & (Join-Path $tests 'out-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL out checks: $_" }
+}
 Unit 'plugin-check' {
   try { & (Join-Path $tests 'plugin-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL plugin checks: $_" }

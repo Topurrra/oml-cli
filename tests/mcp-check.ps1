@@ -295,6 +295,7 @@ function Wait-Ready([int]$Count) {
   for ($i = 0; $i -lt 300 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
   Require ((Ready-Workers).Count -ge $Count) "mcp warm: no $Count ready worker(s) after 60 s: $(Warm @('warm', 'status'))"
 }
+$env:OML_MCP_SAVE = '0'   # this server answers an 80-step batch whole (over mcp.maxAnswerKb, which out-check.ps1 covers)
 $psi = [Diagnostics.ProcessStartInfo]::new($warmOml)
 $psi.ArgumentList.Add('mcp')
 $psi.UseShellExecute = $false
