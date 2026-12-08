@@ -333,7 +333,7 @@ internal sealed partial class Host : IDisposable
 
     int Run(Options o, CancellationToken ct)
     {
-        // Started first: the sandbox's Python and the oml server start while the program and the config are read.
+        // Started first: the sandbox's Python and the oml MCP server start while the program and the config are read.
         Executor();
         var code = ReadCode(o);
         if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync();
@@ -595,7 +595,7 @@ internal sealed partial class Host : IDisposable
 
     // The engine's executor and its runner. A pass command starts it before anything else (Sandbox.Start in TryRun, on
     // another thread while the host is built), so the guest's start-up overlaps building the host, reading the program
-    // and starting the oml server. One warm process (WarmSandboxPool) that serves this one command and is not replaced
+    // and starting the oml MCP server. One warm process (WarmSandboxPool) that serves this one command and is not replaced
     // (replenish off; with a replacement process 1 + 1 took 159.7 ms instead of 153.5, medians of 15). The helpers are
     // not preloaded: the run frame reaches the
     // guest before its Python has started, so a preload only adds the engine lib's compile to the start (interleaved

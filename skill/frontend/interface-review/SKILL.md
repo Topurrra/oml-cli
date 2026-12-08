@@ -1,6 +1,6 @@
 ---
 name: interface-review
-description: Reviews a change to an OutSystems module (a staged copy against its source, two exports or two server versions) for the UI problems it introduced or made worse. User-invoked.
+description: Reviews a change to an OutSystems module (a staged copy against its source, or two exports) for the UI problems it introduced or made worse. User-invoked.
 disable-model-invocation: true
 ---
 
@@ -90,9 +90,9 @@ Start with the scope block:
 
 | Field | Value |
 | --- | --- |
-| Target | staged copy, two exports, or server versions |
-| Before | `Orders.oml`, or `Orders` version 41 |
-| After | `Orders.staged-3.oml`, or version 42 |
+| Target | staged copy or two exports |
+| Before | `Orders.oml` |
+| After | `Orders.staged-3.oml` |
 | UI changes | from `oml review`: 4 screens, 2 blocks, theme sheet |
 | Screens expanded | `OrdersList`, `OrderDetail`; 3 more `OrderCard` users not expanded |
 

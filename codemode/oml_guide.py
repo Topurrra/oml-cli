@@ -123,7 +123,7 @@ def drop_own_connector(path, report):
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(raw, indent=2, ensure_ascii=True) + "\n")
     report.get("connectors", {}).pop("oml", None)
-    report.setdefault("notes", []).append("The server list names an oml server; it is left out: oml code adds its own oml connector.")
+    report.setdefault("notes", []).append("The server list names an oml MCP server; it is left out: oml code adds its own oml connector.")
 
 
 def _for_oml(rule):

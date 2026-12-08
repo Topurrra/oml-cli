@@ -42,7 +42,7 @@ internal static class CodeMode
 
         // run, get, approve, reject, cancel, wait, show, executions and verify run here, on OmlCodeMode (CodeHost/Host.cs); what it does not take
         // (and everything with OML_CODE_HOST=python) goes on to the Python host below, unchanged.
-        // The variables the Python host gets below: the oml server's env names ${OML_EXE}, and hints print this oml.
+        // The variables the Python host gets below: the oml MCP server's env names ${OML_EXE}, and hints print this oml.
         Environment.SetEnvironmentVariable("OML_EXE", Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
         Environment.SetEnvironmentVariable("OML_CODE_PROJECT", root);
         // The code daemon is retired (2.6.x): the C# host with the engine's warm sandbox answers a run faster (interleaved

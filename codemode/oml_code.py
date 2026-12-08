@@ -460,7 +460,7 @@ class OmlDaemonRetired(errors.CodemodeError):
 
 
 def _own_variables():
-    """oml's own environment as (NAME, value), in name order: what the oml server reads when it starts."""
+    """oml's own environment as (NAME, value), in name order: what the oml MCP server reads when it starts."""
     pairs = [(name.upper(), value) for name, value in os.environ.items()
              if (name.upper().startswith("OML_") or name.upper().startswith("DOTNET_")) and name.upper() != DAEMON_ENV]
     return sorted(pairs)
@@ -482,7 +482,7 @@ def _secrets_changed(req):
 
 def _code_stamp():
     """What a daemon depends on besides its config file: this Python, oml's own environment (OML_*, DOTNET_*: the
-    oml server reads them when it starts) and the files of oml (oml.exe and the DLLs beside it) and of this folder (an
+    oml MCP server reads them when it starts) and the files of oml (oml.exe and the DLLs beside it) and of this folder (an
     update of oml). A secret's value stays out (only its name counts): the stamp is written to daemon.json. A
     changed secret is caught by `_secret_digest`, which every request carries."""
     digest = hashlib.sha256(sys.executable.encode("utf-8", "replace"))

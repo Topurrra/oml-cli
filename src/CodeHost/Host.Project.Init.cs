@@ -173,7 +173,7 @@ internal sealed partial class Host
                 if (policy[key] is JsonArray list) Filter(list);
                 if (reportPolicy[key] is JsonArray shown) Filter(shown);
             }
-            notes.Add("The server list names an oml server; it is left out: oml code adds its own oml connector.");
+            notes.Add("The server list names an oml MCP server; it is left out: oml code adds its own oml connector.");
         }
 
         var text2 = PrjIndented(raw, 0) + "\n";

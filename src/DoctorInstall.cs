@@ -201,7 +201,7 @@ static partial class Doctor
         }
     }
 
-    // 7. mcpConfig*: does the MCP config of Copilot and of Claude Code on this machine have an oml server? Read only.
+    // 7. mcpConfig*: does the MCP config of Copilot and of Claude Code on this machine have an oml MCP server? Read only.
     static IEnumerable<InstallCheck> CheckMcpConfigs()
     {
         var home = Environment.GetEnvironmentVariable("USERPROFILE") is { Length: > 0 } u ? u : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -221,7 +221,7 @@ static partial class Doctor
             var watch = Stopwatch.StartNew();
             var name = "mcpConfig" + agent.Replace(" ", "");
             var present = files.Where(File.Exists).ToList();
-            if (present.Count == 0) { yield return new(name, "warn", $"No {agent} MCP config found ({string.Join(", ", files)}), so {agent} has no oml server.", fix, watch.ElapsedMilliseconds); continue; }
+            if (present.Count == 0) { yield return new(name, "warn", $"No {agent} MCP config found ({string.Join(", ", files)}), so {agent} has no oml MCP server.", fix, watch.ElapsedMilliseconds); continue; }
             string? hit = null, command = null, unreadable = null;
             foreach (var file in present)
             {
@@ -233,11 +233,11 @@ static partial class Doctor
                 catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { unreadable ??= $"{file} ({e.Message.Split('\n')[0]})"; }
             }
             if (hit is null)
-                yield return new(name, "warn", $"{agent}'s MCP config ({string.Join(", ", present)}) has no oml server" + (unreadable is null ? "." : $"; one file could not be read: {unreadable}."), fix, watch.ElapsedMilliseconds);
+                yield return new(name, "warn", $"{agent}'s MCP config ({string.Join(", ", present)}) has no oml MCP server" + (unreadable is null ? "." : $"; one file could not be read: {unreadable}."), fix, watch.ElapsedMilliseconds);
             else if (command is { Length: > 0 } && Path.IsPathRooted(command) && !File.Exists(command))
-                yield return new(name, "warn", $"{agent}'s oml server in {hit} runs {command}, which does not exist.", $"Change its command to {oml} (edit {hit}, or remove the entry and: {fix})", watch.ElapsedMilliseconds);
+                yield return new(name, "warn", $"{agent}'s oml MCP server in {hit} runs {command}, which does not exist.", $"Change its command to {oml} (edit {hit}, or remove the entry and: {fix})", watch.ElapsedMilliseconds);
             else
-                yield return new(name, "ok", $"{agent} has an oml server in {hit}" + (command is { Length: > 0 } ? $": {command} mcp" : "."), null, watch.ElapsedMilliseconds);
+                yield return new(name, "ok", $"{agent} has an oml MCP server in {hit}" + (command is { Length: > 0 } ? $": {command} mcp" : "."), null, watch.ElapsedMilliseconds);
         }
     }
 

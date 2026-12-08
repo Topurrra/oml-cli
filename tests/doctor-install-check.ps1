@@ -1,7 +1,7 @@
 # oml doctor --install: the JSON shape, every check present with a status, detail and (when not ok) a fix, the time
 # budget, and the missing-thing cases simulated with environment variables and scratch folders only (PATH, OML_PYTHON,
 # OML_SERVICE_STUDIO, OML_STUDIO_ADDIN, USERPROFILE and APPDATA): several oml.exe on PATH, no Python, no Service Studio
-# (exit 1), no add-on files, MCP configs with and without an oml server (read only: the files stay as written).
+# (exit 1), no add-on files, MCP configs with and without an oml MCP server (read only: the files stay as written).
 # The real system is never changed. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -80,10 +80,10 @@ try {
   Require ((Check (Call '--install') 'studioAddon').status -eq 'ok') 'add-on files present were not ok'
   Write-Host 'ok   doctor --install: no Python (warn, install hint), no Service Studio (fail, exit 1), add-on files missing and present'
 
-  # 4. MCP configs: none, then with an oml server (Copilot: VS Code user mcp.json with comments; Claude Code: .claude.json
-  # with a project entry for this folder), then an oml server whose command does not exist. The files stay as written.
+  # 4. MCP configs: none, then with an oml MCP server (Copilot: VS Code user mcp.json with comments; Claude Code: .claude.json
+  # with a project entry for this folder), then an oml MCP server whose command does not exist. The files stay as written.
   $r = Call '--install'
-  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'warn' -and $c.fix -and $c.detail -match 'no oml server|No ') "$n without config: $($c | ConvertTo-Json -Compress)" }
+  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'warn' -and $c.fix -and $c.detail -match 'no oml MCP server|No ') "$n without config: $($c | ConvertTo-Json -Compress)" }
   Require ((Check $r 'mcpConfigClaudeCode').fix -match 'claude mcp add oml') 'Claude Code fix is not the claude mcp add command'
   Require ((Check $r 'mcpConfigCopilot').fix -match '"servers"') 'Copilot fix has no servers snippet'
   New-Item -ItemType Directory -Force (Join-Path $app 'Code\User') | Out-Null
@@ -95,15 +95,15 @@ try {
   Set-Content $claudeJson "{ `"mcpServers`": { `"other`": { `"command`": `"x`" } }, `"projects`": { `"$folderKey`": { `"mcpServers`": { `"oml`": { `"command`": `"$omlExe`", `"args`": [`"mcp`"] } } }, `"C:\\elsewhere`": { `"mcpServers`": { `"oml2`": { `"command`": `"x`" } } } } }"
   $before = (Get-FileHash $copilot).Hash + (Get-FileHash $claudeJson).Hash
   $r = Call '--install'
-  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'ok' -and $c.detail -match 'has an oml server') "$n with config: $($c | ConvertTo-Json -Compress)" }
+  foreach ($n in 'mcpConfigCopilot', 'mcpConfigClaudeCode') { $c = Check $r $n; Require ($c.status -eq 'ok' -and $c.detail -match 'has an oml MCP server') "$n with config: $($c | ConvertTo-Json -Compress)" }
   Require ($before -eq ((Get-FileHash $copilot).Hash + (Get-FileHash $claudeJson).Hash)) 'doctor changed an MCP config file'
   Set-Content $copilot '{ "servers": { "oml": { "command": "C:\\no\\such\\oml.exe", "args": ["mcp"] } } }'
   $c = Check (Call '--install') 'mcpConfigCopilot'
-  Require ($c.status -eq 'warn' -and $c.detail -match 'does not exist' -and $c.fix -match 'Change its command') "oml server with a missing command: $($c | ConvertTo-Json -Compress)"
+  Require ($c.status -eq 'warn' -and $c.detail -match 'does not exist' -and $c.fix -match 'Change its command') "oml MCP server with a missing command: $($c | ConvertTo-Json -Compress)"
   Set-Content $copilot '{ "servers": { "other": {} } }'
   Set-Content $claudeJson '{ "projects": { "C:\\elsewhere": { "mcpServers": { "oml": { "command": "x" } } } } }'
   $r = Call '--install'
-  Require ((Check $r 'mcpConfigCopilot').status -eq 'warn' -and (Check $r 'mcpConfigClaudeCode').status -eq 'warn') 'an oml server of another project counted'
+  Require ((Check $r 'mcpConfigCopilot').status -eq 'warn' -and (Check $r 'mcpConfigClaudeCode').status -eq 'warn') 'an oml MCP server of another project counted'
   Write-Host 'ok   doctor --install MCP configs: none (exact fix), Copilot with comments, Claude Code project entry, missing command, other project ignored, files untouched'
 
   # 5. Options.

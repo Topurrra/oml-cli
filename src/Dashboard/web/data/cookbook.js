@@ -20,7 +20,7 @@ export const cookbook = [
     ['oml agents install --agent claude', 'Write the specialist agents oml-data, oml-logic, oml-ui and oml-review as files for Claude Code (or copilot, codex, gemini, qwen, cursor): edited files stay yours.'],
     ['oml agents status', 'Show for each harness and role whether the agent file is installed, current, stale or edited, and whether oml hooks guard it.'],
     ['oml agents remove --agent claude', 'Delete the agent files that oml wrote and nobody edited, and nothing else.'],
-    ['oml plugin export --out C:\\Work\\oml-plugin', 'Write oml as one plugin folder for GitHub Copilot and Claude Code: the oml server, the skill, your team rules and four helper agents.'],
+    ['oml plugin export --out C:\\Work\\oml-plugin', 'Write oml as one plugin folder for GitHub Copilot and Claude Code: the oml MCP server, the skill, your team rules and four helper agents.'],
   ] },
   { group: 'Read a module', items: [
     ['oml inspect C:\\Work\\Orders.oml --own --only entities,actions,screens', 'List the entities, actions and screens that the module owns.'],

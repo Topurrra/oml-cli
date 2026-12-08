@@ -22,7 +22,7 @@ Read one with `oml doc <name>` (or `skill/frontend/<name>/SKILL.md`). A linked f
 
 | Skill | What it does |
 | --- | --- |
-| `interface-review` | Reviews a change (a staged copy against its source, two exports or two server versions) for the UI problems it introduced |
+| `interface-review` | Reviews a change (a staged copy against its source, or two exports) for the UI problems it introduced |
 | `explain-interface` | Explains how a screen, an effect or an animation was built, from a URL or a screenshot |
 | `break` | Stress tests one block with worst-case content, injected into the DEV page with `oml browser try` |
 | `state-machine` | Shows every state of one block on a test screen with mock data and a switcher |
