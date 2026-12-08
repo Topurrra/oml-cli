@@ -156,7 +156,7 @@ static class Studio
         var published = Flag(result, "published", "omlPublish");
         var concurrent = StudioGuards.ConcurrentPublication(result);
         if (concurrent)
-            warnings.Add($"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from oml server pull or a package is version 0 to Service Studio). " +
+            warnings.Add($"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from a package is version 0 to Service Studio). " +
                          $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it.");
         // First only when it may be the cause: after 'concurrent publication' or a blocked publish, that warning leads.
         if (StudioGuards.VersionZeroAfter(name, zero, published, concurrent) is { } zeroAfter)

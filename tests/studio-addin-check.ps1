@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-addin'
-$names = @('OML_ASK', 'OML_STUDIO_LAUNCH_LOCK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_SERVER_USER_VARIABLES')
+$names = @('OML_ASK', 'OML_STUDIO_LAUNCH_LOCK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 # The agent and CI variables (Prompt.AgentVariables): cleared only where a person is played (--ask counts only without them).
 $agentNames = @('OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
@@ -45,7 +45,6 @@ function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
 }
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    $env:OML_SERVER_USER_VARIABLES = '0'
     # oml studio writes what it saw of Service Studio to its local record: keep this run's mock out of the real one.
     $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'
     # No project profile above the test folder decides for these commands.
@@ -67,18 +66,13 @@ try {
         [ordered]@{ Name = 'Twin'; Key = 'k-twin'; App = 'Shop_ Main__'; Version = 1; Published = 1; Fixture = '' })
     Set-State $mods
 
-    # 1. No oml studio: no token, nothing listening. Exit 2 with what to do, and the oml server command when it could run.
+    # 1. No oml studio: no token, nothing listening. Exit 2 with what to do.
     Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
     $r = Studio @('apps') 2
     Assert ($r.error -match 'not running in Service Studio: no token' -and $r.error -match 'oml studio start' -and $r.next -eq 'oml studio start') "no token: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome (Join-Path $Tmp 'dead-home') 'abc123' 9
     $r = Studio @('modules') 2
     Assert ($r.error -match 'does not answer on http://127\.0\.0\.1:9/mcp' -and $r.error -match 'Start Service Studio with oml studio start') "no answer: $($r.error)"
-    Assert ($null -eq $r.server) 'no oml server hint without its settings'
-    $env:OML_SERVER_HOST = 'dev.example.com'; $env:OML_SERVER_USER = 'u'; $env:OML_SERVER_PASSWORD = 'secret-pw'
-    $r = Studio @('modules', '--app', 'Orders') 2
-    Assert ($r.server -eq 'oml server modules --app Orders') "the matching oml server command when its settings exist: $($r | ConvertTo-Json -Compress)"
-    foreach ($n in 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD') { Remove-Item -LiteralPath "Env:$n" }
     # Bad input is refused before any call (no oml studio needed for that either).
     $r = Studio @('pull', 'Reg', '--out', 'x.txt') 2
     Assert ($r.error -match '^--out must be an .oml file') "pull to a non-.oml file: $($r.error)"
@@ -96,7 +90,7 @@ try {
     Assert ($r.error -match 'oml studio start takes no options') "start with an option: $($r.error)"
     $r = Studio @('setup', '--all') 2
     Assert ($r.error -match 'oml studio setup takes --remove or nothing') "setup with an option: $($r.error)"
-    Write-Host 'ok   studio-addin: no token, no answer (with the oml server command), bad input before any call'
+    Write-Host 'ok   studio-addin: no token, no answer, bad input before any call'
 
     # The mock: three servers on three ports (this oml's version; an older one; not signed in).
     $omlVersion = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Directory.Build.props') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
@@ -469,12 +463,8 @@ try {
     Set-Location $project
     $r = Studio @('modules') 2
     Assert ($r.setting -eq 'commands.studio' -and $r.error -match 'commands.studio is off') "commands.studio off: $($r | ConvertTo-Json -Compress)"
-    # Skipped: oml server and review --server do not exist (see noserver-lib.ps1); they answer as unknown commands and options.
-    Set-Content -LiteralPath (Join-Path $project '.oml/oml-config.json') -Value '{"version": 1}'
-    $r = (& $Oml server modules --app Orders) | ConvertFrom-Json
-    Assert ($LASTEXITCODE -eq 2 -and $r.error -match "^Unknown command 'server'") "oml server is unknown: $($r | ConvertTo-Json -Compress)"
     Set-Location $Tmp
-    Write-Host 'ok   studio-addin: commands.studio off refuses the oml studio commands; oml server is an unknown command'
+    Write-Host 'ok   studio-addin: commands.studio off refuses the oml studio commands'
 
     # 12. OutSystems applications (src/Data/platform-apps.json): pull --all leaves them out (skipped, with the reason,
     #     exit 0), --app names one and pulls it, marked protected in the manifest and the applications file; pull <Module>

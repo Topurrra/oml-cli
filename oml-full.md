@@ -238,7 +238,7 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 | Command | What it does |
 |---|---|
 | `menu` | Type `oml` in a terminal: everyday tasks in groups, each showing the command it runs, so you learn as you go. Agents never see it. |
-| `dashboard` | A local web page with the same tools: today at a glance (setup, environment score, commands run, programs waiting for approval), module explorer, check and review reports, code-mode programs, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes or approves. |
+| `dashboard` | A local web page with the same tools: today at a glance (setup, commands run, programs waiting for approval), module explorer, check and review reports, code-mode programs, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes or approves. |
 | `dashboard --change` | An agent's change walkthrough on the dashboard: call stacks, flows, element links, the review, and comments to send back. Idea from [diffmap](https://github.com/tanishqkancharla/diffmap) (MIT). |
 | `menu explorer` | Right-click entries in Windows Explorer: fonts to WOFF2, optimize images, convert to ICO, trace to SVG, OpenAPI and dashboard for `.oml` files, architecture report for folders. No admin rights. |
 

@@ -95,7 +95,7 @@ static partial class Architecture
     static int PublishOrderRun(List<string> sources, List<string> apps, Dictionary<string, string> singles, bool force)
     {
         if (force || singles.ContainsKey("--out") || singles.ContainsKey("--json") || singles.ContainsKey("--team-label"))
-            throw new CliError("--publish-order prints the order and writes no file; it does not take --out, --json, --force or --team.", 2);
+            throw new CliError("--publish-order prints the order and writes no file; it does not take --out, --json, --force or --team-label.", 2);
         try
         {
             var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

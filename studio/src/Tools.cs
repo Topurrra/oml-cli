@@ -153,7 +153,7 @@ internal static class Tools
             a => Studio.ListChanges(Text(a, "host"), Required(a, "since"), Number(a, "limit"), Flag(a, "refresh"))),
         new("forgetKept",
             "Drops what oml studio keeps of the environments (the lists the read tools answer from, see refresh) that was fetched before a time, " +
-            "as after a publish or deploy made outside oml studio (Service Studio's own server, LifeTime), which it cannot see: the next read " +
+            "as after a publish or deploy made outside oml studio (Service Studio's own server), which it cannot see: the next read " +
             "fetches those lists again, and what was fetched after that time stays kept. Changes nothing on the server or in Service Studio.",
             [new("before", "string", "A time, ISO 8601 (UTC unless it says otherwise), such as 2026-12-04T10:00:00Z: what was fetched before it is dropped.", Required: true)],
             a => Studio.ForgetKept(Required(a, "before"))),

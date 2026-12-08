@@ -117,7 +117,7 @@ static partial class Dashboard
         if (text.StartsWith('-')) throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} cannot start with '-'.");
         if (text.Any(c => char.IsControl(c) && c != '\n')) throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} has a control character.");
         if (MemorySecrets.Find(text) is { } secret)
-            throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} holds what looks like a secret ({secret}). Nothing was written. Write what it is for instead, such as \"the token is in OML_LIFETIME_TOKEN\".");
+            throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} holds what looks like a secret ({secret}). Nothing was written. Write what it is for instead, such as \"the token is in an environment variable\".");
         return text.Replace('\n', ' ');
     }
 

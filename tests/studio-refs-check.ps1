@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-refs'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $cwd = Get-Location
@@ -34,7 +34,7 @@ function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
 }
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    $env:OML_SERVER_USER_VARIABLES = '0'; $env:OML_LOG = '0'
+    $env:OML_LOG = '0'
     $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'
     $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server (oml doctor asks it): nothing there
     $env:OML_MAPS = Join-Path $Tmp 'maps'

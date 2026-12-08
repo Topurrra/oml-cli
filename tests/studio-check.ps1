@@ -9,7 +9,7 @@ function Assert($ok, $what) { if (-not $ok) { throw $what } }
 $savedPort = $env:OML_STUDIO_PORT
 # The agent and CI variables (Prompt.AgentVariables) are cleared for the launch part: a console counts only without them.
 $launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO',
-  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES',
+  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL',
   'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $addinJob = $null; $tokens = @(); $launchRecord = $null; $cwd = Get-Location
@@ -402,7 +402,7 @@ for (var i = 0; i < 600 && p.Status == 0; i++) WScript.Sleep(100);
   Set-Content -LiteralPath (Join-Path $studioHome 'token') -Value 'mock-addin-token' -NoNewline
   Set-Content -LiteralPath (Join-Path $studioHome 'config.json') -Value "{`"port`": $($addin.Port)}"
   foreach ($n in $launchNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
-  $env:OML_STUDIO_HOME = $studioHome; $env:OML_SERVER_USER_VARIABLES = '0'
+  $env:OML_STUDIO_HOME = $studioHome
   $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'   # keep this mock out of the real record of Service Studio
   Set-Location $Tmp   # no project profile above the test folder decides for these commands
   function Addin([string[]]$a, [int]$exit) {

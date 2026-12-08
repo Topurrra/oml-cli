@@ -21,8 +21,7 @@ def r(path, glob):
     return {"tool": "oml.gated", "args": {path: glob}}
 
 
-OFF = dict(OML, deny=[r("args.0", "lifetime"), r("args.0", "lt"), r("args", '[[]"check",*"--team"*'), r("args", '[[]"architecture",*"--team"*'),
-                      r("args.0", "server"), r("args", '[[]"review",*"--server"*'), r("args.0", "publish")])
+OFF = dict(OML, deny=[r("args.0", "publish")])
 POLICIES = {
     "oml default": OML,
     "repo .oml/codemode.json": REPO,
@@ -44,7 +43,7 @@ POLICIES = {
     "arg glob over a newline": dict(OML, deny=[r("args.0", "pub*")]),
     "top-level arg glob over a newline": dict(OML, deny=[{"tool": "kanzo.update_task", "args": {"status": "do*"}}]),
     "non-string arg value": dict(OML, deny=[{"tool": "kanzo.get_task", "args": {"id": "1"}}, {"tool": "kanzo.update_task", "args": {"meta": '{"a":1,"b":2}'}}]),
-    "nested and indexed arg paths": dict(OML, deny=[{"tool": "kanzo.update_task", "args": {"meta.a": "1"}}, r("args.-1", "--team"),
+    "nested and indexed arg paths": dict(OML, deny=[{"tool": "kanzo.update_task", "args": {"meta.a": "1"}}, r("args.-1", "M.oml"),
                                                     {"tool": "kanzo.update_task", "args": {"tags.1": "x*"}}]),
     "values as JSON text": dict(OML, deny=[{"tool": "kanzo.update_task", "args": {"flag": "true"}}, {"tool": "kanzo.update_task", "args": {"none": "null"}},
                                            {"tool": "kanzo.update_task", "args": {"ratio": "0.5"}}, {"tool": "kanzo.update_task", "args": {"tags": '["*"x"*'}},
@@ -56,14 +55,9 @@ CALLS = [
     ("oml.write", {"args": ["apply", "M.oml", "s.json"]}, None),
     ("oml.write", {"args": ["new", "W.oml"]}, None),
     ("oml.gated", {"args": ["references", "--help"]}, None),
-    ("oml.gated", {"args": ["lifetime", "deploy", "M"]}, None),
-    ("oml.gated", {"args": ["lt", "x"]}, None),
-    ("oml.gated", {"args": ["check", "M.oml", "--team"]}, None),
-    ("oml.gated", {"args": ["architecture", "--team", "x"]}, None),
-    ("oml.gated", {"args": ["review", "M.oml", "--server"]}, None),
     ("oml.gated", {"args": ["publish", "M.oml"]}, None),
     ("oml.gated", {"args": ["pub\nlish", "M.oml"]}, None),
-    ("oml.gated", {"args": ["check", "café", "--team"]}, None),
+    ("oml.gated", {"args": ["publish", "café"]}, None),
     ("oml.gated", {}, None),
     ("oml.nope", {}, None),
     ("kanzo.list_tasks", {"status": "doing"}, None),

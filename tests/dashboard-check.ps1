@@ -189,22 +189,20 @@ try {
     $checklist = Api 'doc/checklist'
     Require ($checklist.markdown -match '^# UI checklist') 'checklist endpoint'
     Require ((Api 'doc/best-practices').markdown -match '^# ') 'best practices endpoint'
-    # Platform server and LifeTime are not part of the dashboard: every endpoint they had answers 404, and neither info
-    # nor the Home overview names them.
-    foreach ($gone in 'server/history', 'server/report', 'server/check', 'server/modules', 'server/versions', 'server/pull', 'server/review',
-            'lt/environments', 'lt/apps', 'lt/status', 'lt/teams', 'lt/team-apps', 'lt/download', 'lt/report', 'evolve', 'evolve/report', 'upskill') {
+    # The learn and upskill endpoints are not part of the dashboard: they answer 404.
+    foreach ($gone in 'evolve', 'evolve/report', 'upskill') {
         foreach ($method in 'GET', 'POST') {
             try { Invoke-WebRequest "$base/api/$gone" -Method $method -Headers $headers -UseBasicParsing | Out-Null; throw "$method $gone answered" }
             catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "$method /api/$gone must be 404: $_" }
         }
     }
     $info = Api 'info'
-    Require ($null -eq $info.PSObject.Properties['server'] -and $null -eq $info.PSObject.Properties['lifeTime'] -and $info.project -eq $startProject) "info still names the server or LifeTime: $($info | ConvertTo-Json -Compress)"
+    Require ($info.project -eq $startProject) "info: $($info | ConvertTo-Json -Compress)"
     $code = Api "code?dir=$([uri]::EscapeDataString($codeProject))"
     Require ($code.folder -eq $codeProject -and @($code.programs).Count -eq 2 -and $code.programs[0].status -eq 'paused' -and $code.programs[0].pending[0].command -eq 'oml publish C:/Work/Orders.oml' -and
         $code.programs[0].calls -eq 2 -and $code.programs[1].status -eq 'completed' -and $code.programs[1].failed -eq 1) "code endpoint: $($code | ConvertTo-Json -Depth 5 -Compress)"
     $overview = Api 'overview'
-    Require ($null -eq $overview.PSObject.Properties['score'] -and $null -eq $overview.PSObject.Properties['server'] -and $null -eq $overview.PSObject.Properties['lifeTime'] -and $overview.log.enabled -eq $true) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
+    Require ($null -eq $overview.PSObject.Properties['score'] -and $overview.log.enabled -eq $true) "overview: $($overview | ConvertTo-Json -Depth 4 -Compress)"
     # Usage numbers: this project by default (the commands on its modules), every project with ?scope=all.
     Require ($overview.log.scope -eq 'project' -and $overview.log.modules -eq 1 -and $overview.log.project -eq $startProject -and (Api 'overview?scope=all').log.scope -eq 'all') "overview scope: $($overview.log | ConvertTo-Json -Compress)"
     $mine = Api 'log'; $everyone = Api 'log?scope=all'
@@ -213,7 +211,7 @@ try {
     # Waiting programs reach Home with the approve command's id; approving stays in a terminal (no endpoint, below).
     $codeHome = Api "overview"
     Require ($null -ne $codeHome.code.paused) "overview.code.paused missing: $($codeHome.code | ConvertTo-Json -Compress)"
-    Write-Host 'ok   dashboard: server, LifeTime and learn endpoints 404; code-mode programs; Home overview; usage scoped to the project with an all-projects switch'
+    Write-Host 'ok   dashboard: learn and upskill endpoints 404; code-mode programs; Home overview; usage scoped to the project with an all-projects switch'
 
     # The folder picker: GET fs lists places, then one folder's subfolders and the asked file kinds. Read only, no POST,
     # hidden entries only with hidden=1, the path normalized (".." cannot hide where it lands), and network, device,
@@ -534,7 +532,7 @@ try {
     Write-Host 'ok   dashboard: module sources (folder, package, upload), /download key and expiry, architecture --json, extension inspect'
 
     # No write endpoint exists, not even a hidden one.
-    foreach ($path in 'lt/deploy', 'lt/tag', 'lt/abort', 'lt/continue', 'install', 'publish', 'references', 'apply', 'run', 'openapi', 'check', 'check/init-rules', 'test/scaffold', 'translations/export', 'approve', 'code/approve', 'code/run', 'server/login', 'lt/token') {
+    foreach ($path in 'install', 'publish', 'references', 'apply', 'run', 'openapi', 'check', 'check/init-rules', 'test/scaffold', 'translations/export', 'approve', 'code/approve', 'code/run') {
         foreach ($method in 'GET', 'POST') {
             try { Invoke-WebRequest "$base/api/$path" -Method $method -Headers $headers -UseBasicParsing | Out-Null; throw "$method $path answered" }
             catch { Require ($_.Exception.Response.StatusCode.value__ -eq 404) "$method /api/$path must be 404: $_" }
@@ -778,8 +776,7 @@ try {
             @(@{ page = 'activity'; hash = '#/afk'; themes = @('dark'); shot = 'activity-session'; expect = 'No session report yet' }) +
             # Old addresses of removed pages open where the thing is now.
             @(@{ page = 'tools'; hash = '#/assets'; themes = @('light'); expect = 'Fonts to WOFF2'; shot = 'assets-moved' },
-              @{ page = 'check'; hash = "#/explorer?module=$m"; themes = @('light'); shot = 'explorer-moved' },
-              @{ page = 'home'; hash = '#/server'; themes = @('light'); shot = 'server-moved' })
+              @{ page = 'check'; hash = "#/explorer?module=$m"; themes = @('light'); shot = 'explorer-moved' })
         foreach ($target in $targets) {
             foreach ($theme in $(if ($target.themes) { $target.themes } else { 'light', 'dark' })) {
                 $png = Join-Path $Tmp "dashboard-$(if ($target.shot) { $target.shot } else { $target.page })-$theme.png"
@@ -838,7 +835,6 @@ try {
         Require ($configDom -match 'id="cfg-project"' -and $configDom -match [regex]::Escape("data-project=`"$startProject`"") -and $configDom -match [regex]::Escape("<option value=`"$recentProject`"") -and
             $configDom -match 'data-presets="(on|off)"' -and $configDom -match 'id="cfg-filter"' -and $configDom -match 'data-group="top"') "Settings page: picker, picked project, search, Most used or presets missing"
         Require ($configDom -match 'data-selftest="ok"') "Settings self-test (a save keeps the scroll and the focus): $([regex]::Match($configDom, 'data-selftest="[^"]*"').Value)"
-        Require ($configDom -notmatch 'data-key="(commands\.server|commands\.lifetime|outsystems\.serverHost|outsystems\.lifetimeHost)"') 'Settings shows a platform server or LifeTime setting'
         $activityDom = Get-Content (Join-Path $Tmp 'dashboard-activity-light.html') -Raw
         Require ($activityDom -match 'data-log="usage"' -and $activityDom -match 'data-log="code"') 'Agent activity: a Clear button per log is missing'
         Require ($activityDom -match 'id="activity-scope-all"' -and $activityDom -match 'usage log · 1 module of') 'Agent activity: the all-projects switch or the scope line is missing'
@@ -847,16 +843,14 @@ try {
         $checkDom = Get-Content (Join-Path $Tmp 'dashboard-check-light.html') -Raw
         Require ($checkDom -match 'id="check-picker"' -and $checkDom -match 'class="module-chooser"' -and $checkDom -match 'Choose a file' -and $checkDom -match 'From a folder') 'Check a module: its own module picker is missing'
         # Home: the five actions, the setup line, the figures with their provenance; no approve button anywhere; no
-        # Connect panel, environment score, server or LifeTime anywhere in the pages.
+        # Connect panel or environment score anywhere in the pages.
         $homeDom = Get-Content (Join-Path $Tmp 'dashboard-home-light.html') -Raw
         foreach ($act in 'act-watch', 'act-check', 'act-impact', 'act-agent', 'act-settings') { Require ($homeDom -match "id=`"$act`"") "Home: action $act missing" }
         Require ($homeDom -match 'id="home-scope-all"' -and $homeDom -match 'class="setup-details"' -and $homeDom -match 'class="prov"' -and $homeDom -match 'id="setup-studio"') 'Home: scope switch, setup line, Service Studio line or provenance line missing'
         $allDom = @(Get-ChildItem $Tmp -Filter 'dashboard-*.html' | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
         Require ($allDom -notmatch '>\s*Approve\s*<' -and $allJs -notmatch "api\('code/approve") 'An approve button or call exists: approving a code-mode program stays in the terminal'
-        # (Setting and preset descriptions come from oml config itself and may still name LifeTime steps.)
-        $traces = [regex]::Matches($allDom, '(?i)(platform server|environment score|connect-panel|module explorer|working set|>\s*LifeTime\s*<|href="#/(server|lifetime|explorer)")') | ForEach-Object Value | Sort-Object -Unique
+        $traces = [regex]::Matches($allDom, '(?i)(environment score|connect-panel|module explorer|working set|href="#/explorer")') | ForEach-Object Value | Sort-Object -Unique
         Require (@($traces).Count -eq 0) "Pages still name: $($traces -join ', ')"
-        Require ($allJs -notmatch "api\('(server|lt)/") 'The web files still call a server or LifeTime endpoint'
         # No page has a field for a typed path: the folder picker gives every path.
         Require ($allDom -notmatch 'placeholder="C:\\') 'A page still asks for a typed path'
         # Developer tools: back in the sidebar, no spec check, XML right under JSON.
@@ -874,7 +868,7 @@ try {
         foreach ($theme in 'light', 'dark') {
             Require ((Get-Content (Join-Path $Tmp "dashboard-modules-$theme.html") -Raw) -match 'Modules in use') "Get modules page ($theme)"
         }
-        Write-Host "ok   dashboard pages (home, tools with its self-test of every tool and the shared table, agents, dif, modules, architecture, impact, memories, settings with its save self-test; the rest in light; old #/assets, #/explorer and #/server links): no JavaScript errors, screenshots $($shots -join ', ')"
+        Write-Host "ok   dashboard pages (home, tools with its self-test of every tool and the shared table, agents, dif, modules, architecture, impact, memories, settings with its save self-test; the rest in light; old #/assets and #/explorer links): no JavaScript errors, screenshots $($shots -join ', ')"
     } else { Write-Host 'skip dashboard screenshots: no Edge or Chrome' }
 
     Require ((Token-State) -eq $tokensBefore) 'The dashboard created or changed a Service Studio session token without a click'

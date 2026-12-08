@@ -239,7 +239,7 @@ static partial class Dashboard
 
     // The Check action: `oml check <module.oml>`, the read-only form (it prints findings and writes nothing). Only the
     // module path is taken; any other field is refused, so the page can never reach --out, --json, --init-rules, --rules,
-    // --team or another command through it.
+    // another command through it.
     static readonly string[] CheckFields = ["path", "timings"];
 
     static async Task<Reply> ModuleCheck(JsonObject body)

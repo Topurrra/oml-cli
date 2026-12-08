@@ -75,7 +75,7 @@
     <Compile Include="Core\CliUsage.cs" Link="CliUsage.cs" />
     <!-- No model types: `oml spec check` resolves {"file": ...} spec values as apply does. -->
     <Compile Include="Core\SpecFiles.cs" Link="SpecFiles.cs" />
-    <!-- No model types: the next steps that follow the project profile, for lifetime's next step. -->
+    <!-- No model types: the next steps that follow the project profile. -->
     <Compile Include="Core\ProfileSteps.cs" Link="ProfileSteps.cs" />
     <!-- No model types: oml studio check prints Service Studio's TrueChange messages as oml apply - -studio does. -->
     <Compile Include="Core\StudioAddin.cs" Link="StudioAddin.cs" />

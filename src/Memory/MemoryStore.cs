@@ -27,7 +27,7 @@ sealed class MemState
     public List<MemRecord> LiveNow() { var now = DateTime.UtcNow; return Candidates.Where(r => (r.From is null || r.From <= now) && (r.Until is null || now < r.Until)).ToList(); }
 }
 
-// oml's secret rules (MemorySecrets: its patterns, the LifeTime token and server password of the environment, the 2 second
+// oml's secret rules (MemorySecrets: its patterns, the 2 second
 // fail-closed regex timeout) as the engine's redaction provider: the engine masks every record it returns and refuses a
 // record that holds a secret, by oml's rules and not by its own.
 sealed class OmlRedactionProvider : IRedactionProvider

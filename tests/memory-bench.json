@@ -67,7 +67,6 @@
     { "q": "catalog search performance with LIKE", "expect": 22 },
     { "q": "how do I write an audit entry", "expect": 23 },
     { "q": "what was done last on the warehouse call", "expect": 24 },
-    { "q": "how to deploy to production with a LifeTime tag", "expect": null },
     { "q": "push notifications on the mobile app", "expect": null },
     { "q": "database backup schedule", "expect": null },
     { "q": "colour of the primary button", "expect": null },

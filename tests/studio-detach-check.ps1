@@ -33,7 +33,7 @@ public static class DetachJob {
 }
 '@
 $agentNames = 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS', 'OML_ASK', 'OML_GATED_APPROVED'
-$names = $agentNames + 'OML_SERVICE_STUDIO', 'OML_STUDIO_HOME', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_PERMIT', 'OML_WARM', 'OML_LOG', 'OML_OUTPUT', 'OML_SERVER_USER_VARIABLES'
+$names = $agentNames + 'OML_SERVICE_STUDIO', 'OML_STUDIO_HOME', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_PERMIT', 'OML_WARM', 'OML_LOG', 'OML_OUTPUT'
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $launchRecord = $null; $fake = Join-Path $Tmp 'fake-studio'
 function Fake-Studios { @(Get-Process -Name ServiceStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fake, [StringComparison]::OrdinalIgnoreCase) }) }
@@ -44,7 +44,7 @@ try {
   Assert (Test-Path -LiteralPath (Join-Path $fake 'ServiceStudio.exe')) 'the fake Service Studio builds'
   Assert (@(Fake-Studios).Count -eq 0) 'no fake Service Studio runs before the check'
   foreach ($n in $agentNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }   # a console counts as a person only without them
-  $env:OML_SERVICE_STUDIO = $fake; $env:OML_WARM = '0'; $env:OML_SERVER_USER_VARIABLES = '0'
+  $env:OML_SERVICE_STUDIO = $fake; $env:OML_WARM = '0'
   Remove-Item -LiteralPath 'Env:OML_STUDIO_OPEN_WITH' -ErrorAction SilentlyContinue
   foreach ($breakawayOk in $true, $false) {
     $label = if ($breakawayOk) { 'a job that allows breakaway' } else { 'a job that does not allow breakaway' }

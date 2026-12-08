@@ -178,10 +178,6 @@ static class ProjectConfig
     internal static string FileFor(string? root) => root is null ? GlobalPath() : PathIn(root);
     internal static Values LoadTarget(string? root) => root is null ? LoadGlobal() : Load(root);
 
-    // Keys of settings oml no longer has: read from an old file and ignored without a word.
-    static readonly HashSet<string> Dropped = new(StringComparer.OrdinalIgnoreCase)
-        { "autoApprove.deploy", "ask.deploy", "commands.lifetime", "commands.server", "outsystems.serverHost", "outsystems.lifetimeHost" };
-
     // Settings that were renamed or replaced: the message a file that still has them gets.
     static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -278,7 +274,6 @@ static class ProjectConfig
             var key = prefix + name;
             if (key == "version") continue;
             if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values, source); continue; }
-            if (Dropped.Contains(key)) continue;
             if (Replaced.TryGetValue(key, out var replaced)) { values.Problems.Add($"{key}: {replaced} (ignored)"); continue; }
             if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); continue; }
             var text = node switch
@@ -549,25 +544,6 @@ static class ProjectConfig
         return $"oml project profile ({(v.File is null ? v.GlobalFile + ", the user's global config" : ".oml/oml-config.json")}, set by the user; follow it: it overrides the defaults of the skill and AGENTS.md):\n- " + string.Join("\n- ", Profile(v));
     }
 
-    // The platform server host: OML_SERVER_HOST as it is (oml server refuses a scheme or a path there), else
-    // outsystems.serverHost of the project with any scheme and path dropped.
-    internal static string ServerHost(Values v) =>
-        ServerApi.Variable("OML_SERVER_HOST") is { Length: > 0 } host ? host : Host("OML_SERVER_HOST", v, "outsystems.serverHost");
-    // The same for the project oml runs in (the current folder).
-    internal static string ServerHostHere() => ServerHost(Load(null));
-
-    // The LifeTime host: OML_LIFETIME_HOST as it is, else outsystems.lifetimeHost of the project (the folder oml
-    // runs in) with any scheme and path dropped. The token is only ever read from OML_LIFETIME_TOKEN.
-    internal static string LifeTimeHost() => Host("OML_LIFETIME_HOST", Load(null), "outsystems.lifetimeHost");
-
-    static string Host(string variable, Values v, string key)
-    {
-        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } env) return env;
-        var text = v.Get(key).Trim();
-        if (text.Contains("://")) text = text[(text.IndexOf("://") + 3)..];
-        return text.Split('/')[0];
-    }
-
     // The author name for what oml creates or changes: OML_AUTHOR when it is a valid name, else the profile's `author`;
     // "" when neither is set.
     internal static string Author(Values v) =>
@@ -616,7 +592,7 @@ static class ProjectConfig
     // The variable that overrides a setting today (a person's own: not one ApplyEnvironment set from a file); null for the rest.
     static string? EnvOverride(string key)
     {
-        var name = key switch { "author" => "OML_AUTHOR", "outsystems.serverHost" => "OML_SERVER_HOST", "outsystems.lifetimeHost" => "OML_LIFETIME_HOST", "outsystems.mcpServer" => "OML_STUDIO_URL", _ => null };
+        var name = key switch { "author" => "OML_AUTHOR", "outsystems.mcpServer" => "OML_STUDIO_URL", _ => null };
         return name is not null && !fromConfig.Contains(name) && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
     }
 

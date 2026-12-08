@@ -17,7 +17,7 @@ static class UpskillRedact
         (new(@"\b(?:server|data source|host|initial catalog|user id|uid)\s*=[^;\r\n""']*;(?:\s*[A-Za-z ]{2,30}=[^;\r\n""']*;?)+", O, Limit), "[connection string]"),
         (new(@"\bAuthorization:\s*\S+(?:\s+\S+)?", O, Limit), "Authorization: [REDACTED]"),
         (new(@"\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PWD|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*)\s*=\s*(?:""[^""]*""|'[^']*'|\S+)", O, Limit), "$1=[REDACTED]"),
-        (new(@"\b(OML_SERVER_USER|OML_SERVER_HOST|OML_LIFETIME_HOST|OML_STUDIO_URL)\s*=\s*(?:""[^""]*""|'[^']*'|\S+)", O, Limit), "$1=[REDACTED]"),
+        (new(@"\b(OML_STUDIO_URL)\s*=\s*(?:""[^""]*""|'[^']*'|\S+)", O, Limit), "$1=[REDACTED]"),
         (new(@"(--?(?:password|passwd|pwd|token|secret|api-?key)\s+)(?:""[^""]*""|'[^']*'|\S+)", O, Limit), "$1[REDACTED]"),
         // user:password of curl and the like: -u user:pass, --user=user:pass, -uuser:pass, and the whole pair quoted ("user:pass", 'user:pass').
         (new(@"((?<![\w-])-u(?=[^\s=-])|(?<![\w-])--?(?:u|user|proxy-user)(?:\s+|=))(?:""[^""]*:[^""]*""|'[^']*:[^']*'|(?:""[^"":]*""|'[^':]*'|[^\s:""']+):(?:""[^""]*""|'[^']*'|\S+))", O, Limit), "$1[REDACTED]"),

@@ -10,7 +10,7 @@ function Require($condition, $message) { if (-not $condition) { throw $message }
 $dir = Join-Path $Tmp ('log-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $dir | Out-Null
 $default = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_LIFETIME_TOKEN', 'OML_LIFETIME_HOST') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'OML_LOG', 'OML_LOG_CHECK_TOKEN') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Lines($file) { if (Test-Path $file) { @(Get-Content $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
 try {
   $mod = Join-Path $dir 'LogApp.oml'
@@ -39,21 +39,21 @@ try {
   $log = Join-Path $dir 'nested\folder\usage.jsonl'
   $secretFolder = Join-Path $dir 'secret folder with spaces'
   $token = 'fake-token-' + [guid]::NewGuid().ToString('N')
-  $env:OML_LOG = $log; $env:OML_LIFETIME_TOKEN = $token; $env:OML_LIFETIME_HOST = ''
+  $env:OML_LOG = $log; $env:OML_LOG_CHECK_TOKEN = $token
   $version = & $Oml version
   & $Oml inspect $mod --own --only entities | Out-Null
   & $Oml describe $mod 'NoSuchThing' | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: describe should fail'
   & $Oml inspect (Join-Path $secretFolder 'Missing.oml') | Out-Null
   & $Oml spec check (Join-Path $PSScriptRoot 'datamodel.json') | Out-Null
-  & $Oml lifetime environments | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: an unknown command fails'
+  & $Oml no-such-command | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: an unknown command fails'
   & $Oml bogus-command 2>$null | Out-Null
   $steps = Join-Path $dir 'steps.json'
   Set-Content $steps (@{ steps = @(@('inspect', $mod, '--own'), @('install', 'a.oml', 'b.oml'), @('validate', $mod)) } | ConvertTo-Json -Depth 5 -Compress) -Encoding utf8
   & $Oml batch $steps --continue | Out-Null
   $rows = Lines $log
-  # version, inspect, describe, inspect (missing), spec check, lt environments, bogus-command, run + 3 steps = 11
+  # version, inspect, describe, inspect (missing), spec check, no-such-command, bogus-command, run + 3 steps = 11
   Require ($rows.Count -eq 11) "log: expected 11 lines, got $($rows.Count): $(($rows.cmd) -join ', ')"
-  Require ((($rows.cmd) -join ',') -ceq 'version,inspect,describe,inspect,spec check,lifetime,bogus-command,inspect,install,validate,batch') `
+  Require ((($rows.cmd) -join ',') -ceq 'version,inspect,describe,inspect,spec check,no-such-command,bogus-command,inspect,install,validate,batch') `
     "log: command names are $(($rows.cmd) -join ',')"
   foreach ($row in $rows) {
     Require ($row.ts -and $row.exit -ge 0 -and $row.ms -ge 0 -and $row.bytes -ge 0) "log: line shape: $($row | ConvertTo-Json -Compress)"

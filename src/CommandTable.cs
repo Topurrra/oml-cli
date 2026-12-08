@@ -19,9 +19,6 @@ internal static class CommandTable
     [
         new("hooks", (_, f) => AgentHooks.Run(Rest(f)), NoTimings: true),
         new("agents", (_, f) => AgentFiles.Run(Rest(f)), NoTimings: true),
-        // The platform server and LifeTime commands are off (Features.PlatformServer): never taken here, so Core answers as for any unknown command.
-        new("lifetime", (_, f) => LifeTime.Run(Rest(f), Program.RunCore), _ => Features.PlatformServer, NoTimings: true, Hidden: true),
-        new("server", (_, f) => ServerApi.Run(Rest(f)), _ => Features.PlatformServer, NoTimings: true, Hidden: true),
         new("font", (_, f) => FontAssets.Run(Rest(f)), NoTimings: true),
         new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
@@ -52,9 +49,7 @@ internal static class CommandTable
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
         new("explorer-menu", (_, f) => Setup.Run(Rest(f)), _ => OperatingSystem.IsWindows(), NoTimings: true, Hidden: true),   // menu explorer
-        new("architecture", TeamRun, f => Features.PlatformServer && f.Contains("--team"), Mcp: "read", Warm: true),
-        new("check", TeamRun, f => Features.PlatformServer && f.Contains("--team"), Mcp: "read", Warm: true),
-        new("review", (_, f) => ServerApi.Review(Rest(f)), f => Features.PlatformServer && f.Contains("--server"), Mcp: "read", Warm: true),
+        new("architecture", null, Mcp: "read", Warm: true), new("check", null, Mcp: "read", Warm: true), new("review", null, Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part inside Service
         // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service
         // Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close) talk to that server (Core).
@@ -212,23 +207,6 @@ internal static class CommandTable
     // Every command a tool of `oml mcp` runs, for the tool's description.
     // A hidden command (an old name) still runs, but is not named.
     public static string[] McpCommands(string tool) => All.Where(c => !c.Hidden && c.Mcp?.Split(' ').Contains(tool) == true).Select(c => c.Name).ToArray();
-
-    // `check --team` and `architecture --team`: refuse bad input before the team's applications are downloaded.
-    static int TeamRun(string[] args, string[] filtered)
-    {
-        if (filtered[0] == "check" && Program.CheckPreflight(filtered) is { } error)
-        {
-            TerminalOutput.PrintObject(new { error });
-            return 2;
-        }
-        if (filtered[0] == "architecture" && filtered.Contains("--publish-order"))
-        {
-            // Core refuses this too, but only after the team's applications are downloaded; a package has no .oml file to publish anyway.
-            TerminalOutput.PrintObject(new { error = "--publish-order does not take --team: export the .oml files into a folder and use --in <folder>." });
-            return 2;
-        }
-        return LifeTime.Architecture(args, Program.RunCore);
-    }
 
     // Every command of the usage text once, in its order: the first word of each "oml <command> ..." line.
     static string[] UsageCommands() => CliUsage.Text.Split('\n').Select(l => l.Trim())

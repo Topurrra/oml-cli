@@ -149,7 +149,7 @@ export default {
     const runDoctor = async fresh => {
       const data = await task(again, doctorOut, 'Checking your setup…', async () => needCode(await api('doctor' + (fresh ? '?fresh=1' : '')), [0, 1]));
       if (!data || !data.output || !data.output.checks) { statusText.textContent = 'The setup check did not finish. Open Details'; statusDot.className = 'status warn'; return; }
-      const checks = data.output.checks.filter(c => !['lifeTime', 'lifetime', 'server'].includes(c.name)); // not part of the dashboard
+      const checks = data.output.checks;
       const open = checks.filter(c => c.status === 'warn' || c.status === 'fail');
       const failed = checks.filter(c => c.status === 'fail');
       const ok = checks.filter(c => c.status === 'ok').length;

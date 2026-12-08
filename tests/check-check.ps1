@@ -519,11 +519,11 @@ Assert (@($r.summary.skipped).Count -eq 1) 'Skipped input with --fail-on'
 $e = Invoke-Oml @('check', $clean, '--json', (Join-Path (Join-Path $dir 'no-such-folder') 'r.json'), '--out', (Join-Path $dir 'x.html')) 2
 Assert ($e.error -like 'Output folder does not exist:*' -and -not (Test-Path (Join-Path $dir 'x.html'))) 'Missing output folder'
 
-# Inside oml batch; --team is an unknown option.
+# Inside oml batch; --bogus is an unknown option.
 $steps = Join-Path $dir 'steps.json'
-[ordered]@{ steps = @(, [string[]]@('check', $clean)) + @(, [string[]]@('check', $clean, '--team', 'X')) } | ConvertTo-Json -Depth 5 | Set-Content $steps
+[ordered]@{ steps = @(, [string[]]@('check', $clean)) + @(, [string[]]@('check', $clean, '--bogus', 'X')) } | ConvertTo-Json -Depth 5 | Set-Content $steps
 $run = Invoke-Oml @('batch', $steps, '--continue') 2
-Assert ($run.results[0].exitCode -eq 0 -and $run.results[0].output.summary.findings -eq 0 -and $run.results[1].output.error -like '*Unknown option --team*') 'check inside oml batch'
+Assert ($run.results[0].exitCode -eq 0 -and $run.results[0].output.summary.findings -eq 0 -and $run.results[1].output.error -like '*Unknown option --bogus*') 'check inside oml batch'
 
 # missing-description: every kind once without and once with a description, the well-known names, allNames and attributes.
 Copy-Item (Join-Path $tests 'check-desc.svg') $dir

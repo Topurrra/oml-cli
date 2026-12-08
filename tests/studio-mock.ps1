@@ -11,7 +11,7 @@
 # $Scenario 'traps' (studio-traps-check.ps1) adds: on $Port a reference row named Orders with version 0 before the open
 # Orders; on both ports an open module Locked (version 0 on $Port + 1) whose omlPublish answers "blocked", and a first runQuery of Orders that
 # fails with "OML not found: ...-in.oml" (the snapshot race of parallel live reads); on $Port + 1 two more open modules of
-# version 0 (as a file Service Studio opened from oml server pull or a package): Fresh publishes, Copied answers "A concurrent
+# version 0 (as a file Service Studio opened from oml studio pull or a package): Fresh publishes, Copied answers "A concurrent
 # publication was detected" (published false).
 # $Scenario 'addin' (studio-check.ps1, part 5) is instead oml's own part inside Service Studio (studio/, oml studio start) on
 # $Port alone, with the answers the live check of Service Studio 11.55.99 got: Bearer mock-addin-token; Independent Modules

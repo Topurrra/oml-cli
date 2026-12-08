@@ -21,7 +21,7 @@ $Tmp = New-TestFolder $Tmp 'studio-permit'
 function Assert($ok, $what) { if (-not $ok) { throw "studio-permit: $what" } }
 $savedPort = $env:OML_STUDIO_PORT
 $launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO',
-  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL', 'OML_STUDIO_PERMIT', 'OML_SERVER_USER_VARIABLES', 'OML_LOG', 'OML_OUTPUT',
+  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL', 'OML_STUDIO_PERMIT', 'OML_LOG', 'OML_OUTPUT',
   'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $addinJob = $null; $launchRecord = $null; $cwd = Get-Location
@@ -51,7 +51,7 @@ try {
   $permitFile = Join-Path $Tmp 'permit\studio-permit.json'; $permitLog = Join-Path $Tmp 'permit\studio-permit-log.txt'
   $envRecord = Join-Path $home1 'environment.json'
   $env:OML_WARM = '0'; $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '4'
-  $env:OML_STUDIO_HOME = $home1; $env:OML_STUDIO_PERMIT = $permitFile; $env:OML_STUDIO_CANARY = Join-Path $Tmp 'canary.json'; $env:OML_SERVER_USER_VARIABLES = '0'
+  $env:OML_STUDIO_HOME = $home1; $env:OML_STUDIO_PERMIT = $permitFile; $env:OML_STUDIO_CANARY = Join-Path $Tmp 'canary.json'
 
   function Run([string[]]$a, [int]$offset = 1) {
     $env:OML_STUDIO_PORT = "$($port + $offset)"

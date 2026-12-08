@@ -115,7 +115,7 @@ $embedded = @(foreach ($proj in (Join-Path $src 'OmlCli.csproj'), (Join-Path $sr
 $bad = @($embedded | Where-Object { @([IO.File]::ReadAllBytes($_.FullName) | Where-Object { $_ -gt 0x7F }).Count -gt 0 } | ForEach-Object Name)
 Require ($embedded.Count -ge 15 -and $bad.Count -eq 0) "encoding: embedded docs with non-ASCII text: $($bad -join ', ') ($($embedded.Count) checked)"
 $usage = Join-Path $dir 'usage.out'
-foreach ($c in '--help', 'lifetime --help', 'spec --help', 'doc --help', 'doctor --help', 'dashboard --help', 'font --help', 'image --help', 'spec', 'doc', 'model-types') {
+foreach ($c in '--help', 'spec --help', 'doc --help', 'doctor --help', 'dashboard --help', 'font --help', 'image --help', 'spec', 'doc', 'model-types') {
   cmd /c "`"%ENC_OML%`" $c > `"$usage`" 2>&1"
   Require (@([IO.File]::ReadAllBytes($usage) | Where-Object { $_ -gt 0x7F }).Count -eq 0) "encoding: 'oml $c' printed non-ASCII text"
 }

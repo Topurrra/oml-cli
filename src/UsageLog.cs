@@ -32,8 +32,6 @@ static class UsageLog
     // The agent's own session variables, read in this order; the value is hashed before it is written.
     internal static readonly string[] SessionVariables = ["OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
     static readonly Regex OptionName = new(@"^--[a-z][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
-    // Environment values that must never reach the file, even inside an error message.
-    static readonly string[] Secrets = ["OML_LIFETIME_TOKEN", "OML_LIFETIME_HOST", "OML_SERVER_PASSWORD", "OML_SERVER_USER", "OML_SERVER_HOST"];
 
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "usage.jsonl");
@@ -243,9 +241,6 @@ static class UsageLog
     // One short line without folders or secrets.
     internal static string Clean(string message)
     {
-        foreach (var name in Secrets)
-            if (Environment.GetEnvironmentVariable(name) is { Length: >= 4 } secret)
-                message = message.Replace(secret, "[removed]", StringComparison.OrdinalIgnoreCase);
         // A drive or UNC path, however many folders (spaces allowed), shrinks to its last part.
         message = Regex.Replace(message, @"(?:[A-Za-z]:|\\\\[^\\/\s]+)[\\/](?:[^\\/:*?""<>|\r\n]*[\\/])*", "");
         message = Regex.Replace(message, @"\s+", " ").Trim();

@@ -6,14 +6,13 @@
 # Service Studio's own predicates (OutSystems.RuntimeCommon.Constants) are asked first on the header key, in Core, with no
 # Studio running (oml platform-predicates-test reads them on real keys); the list always counts too and is the fallback
 # when the predicates cannot be read (OML_STUDIO_PREDICATES=off, tests only), and it adds Maps, which Studio's predicates
-# miss. No switch turns the list off. StudioFlags [] / [x] / null of a bridge row: oml platform-flags-test. oml lifetime tag and
-# deploy refuse an OutSystems application before any request (section 6).
+# miss. No switch turns the list off. StudioFlags [] / [x] / null of a bridge row: oml platform-flags-test.
 # publish and references are refused before Service Studio is asked anything (OML_STUDIO_PORT points nowhere here).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'platform-guard'
-$names = @('OML_PLATFORM_MODULE_KEYS', 'OML_STUDIO_PORT', 'OML_STUDIO_PREDICATES', 'OML_LIFETIME_HOST', 'OML_LIFETIME_TOKEN')
+$names = @('OML_PLATFORM_MODULE_KEYS', 'OML_STUDIO_PORT', 'OML_STUDIO_PREDICATES')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $cwd = Get-Location
 function Require($condition, $message) { if (-not $condition) { throw "platform-guard: $message" } }
@@ -127,29 +126,6 @@ try {
   $t = & $Oml platform-flags-test 2>&1
   Require ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "StudioFlags [] / [x] / null in Flagged: $($t -join "`n")"
   Write-Host "ok   platform-guard: StudioFlags [] / [x] / null / missing in Flagged; a module that is not OutSystems' is not refused"
-
-  # 6. oml lifetime tag and deploy: an OutSystems application is refused with exit 2 before any request (the host and
-  #    token point at a port nothing listens on, so a request would fail with a connection error instead).
-  # Skipped: oml lifetime does not exist (the old cases stay, switched off).
-  if ($false) {
-  $env:OML_LIFETIME_HOST = '127.0.0.1:1'; $env:OML_LIFETIME_TOKEN = 'unused-test-token'
-  $one = 'OutSystems UI is an OutSystems application: oml never tags or deploys it\. Do it in LifeTime if you must\.'
-  $r = Oml-Json @('lifetime', 'tag', 'OutSystems UI', '--version', '1.0.0')
-  Require ($r.Code -eq 2 -and $r.Json.error -match "^$one$") "lifetime tag: $($r.Code) $($r.Text)"
-  $r = Oml-Json @('lifetime', 'tag', '992ce6c4-c3c4-4021-930a-ecd2a103cead', '--version', '1.0.0')
-  Require ($r.Code -eq 2 -and $r.Json.error -match 'OutSystems UI is an OutSystems application') "lifetime tag by key: $($r.Code) $($r.Text)"
-  $r = Oml-Json @('lifetime', 'deploy', 'OutSystems UI', '--from', 'Development', '--to', 'Test')
-  Require ($r.Code -eq 2 -and $r.Json.error -match "^$one$") "lifetime deploy: $($r.Code) $($r.Text)"
-  $r = Oml-Json @('lifetime', 'deploy', 'MyShop, Users ,OutSystems Maps', '--from', 'Development', '--to', 'Test')
-  Require ($r.Code -eq 2 -and $r.Json.error -eq 'Users, OutSystems Maps are OutSystems applications: oml never tags or deploys them. Do it in LifeTime if you must.') "lifetime deploy plan with two: $($r.Code) $($r.Text)"
-  $env:OML_LIFETIME_HOST = ''; $env:OML_LIFETIME_TOKEN = ''
-  $r = Oml-Json @('lifetime', 'tag', 'Service Center', '--version', '1.0.0')
-  Require ($r.Code -eq 2 -and $r.Json.error -match 'Service Center is an OutSystems application' -and $r.Text -notmatch 'LifeTime host') "the refusal comes before the host check: $($r.Text)"
-  $env:OML_LIFETIME_HOST = '127.0.0.1:1'; $env:OML_LIFETIME_TOKEN = 'unused-test-token'
-  $r = Oml-Json @('lifetime', 'tag', 'MyShop', '--version', '1.0.0')
-  Require ($r.Text -notmatch 'OutSystems application') "a user's own application is not refused: $($r.Text)"
-  Write-Host 'ok   platform-guard: lifetime tag and deploy refuse OutSystems applications (by name or key, a plan naming several) before any request'
-  }
 } finally {
   Set-Location $cwd
   foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

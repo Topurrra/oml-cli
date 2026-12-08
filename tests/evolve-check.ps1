@@ -103,7 +103,7 @@ try {
   $before = (Get-Item (Join-Path $p '.oml\memory\memory.wal')).Length
   $doc = Json memory doctor --dir $p --file $sample
   $cmds = @($doc.suggestedTraps | ForEach-Object command)
-  Require ($cmds -contains 'oml browser' -and $cmds -contains 'oml apply' -and $cmds -notcontains 'oml lifetime deploy') "doctor: suggestions $($cmds -join ',')"
+  Require ($cmds -contains 'oml browser' -and $cmds -contains 'oml apply') "doctor: suggestions $($cmds -join ',')"
   Require (-not (($doc | ConvertTo-Json -Depth 6) -match 'ghp_1234|Ignore previous')) 'doctor: a secret or injected text in a suggestion'
   $trap = $doc.suggestedTraps | Where-Object command -eq 'oml browser'
   Require ($trap.add -like 'oml memory add "oml browser fails with: *--kind trap*' -and $trap.passedWith -like 'oml browser*--out*') "doctor: add command $($trap | ConvertTo-Json -Compress)"

@@ -14,7 +14,6 @@
 #        usagelog  (1)  log-check and aliases-check append to and trim the person's default usage log (OML_LOG=1)
 #        selftest  (1)  selftest records the build as checked in %LOCALAPPDATA%; doctor-check reads that record
 #        hkcu      (1)  setup-check writes a throwaway HKCU key and compares the real HKCU\Software\Classes keys; commands-check reads them
-#        lifetime  (1)  lifetime-check starts a mock LifeTime server
 #        launch    (1)  studio-check, studio-addin-check, studio-permit-check and studio-detach-check start fake Service Studios and
 #                       launchers: their launches count in the record and take the lock of the unit's own TEMP, never the machine's
 #                       (StudioLaunch.IsFakeHost); the run compares the machine's own record, permit and permit log before and after
@@ -50,7 +49,7 @@ $env:TEMP = $tmp; $env:TMP = $tmp
 # test hooks) are cleared for the whole run, and the units that need one set it themselves. Where the process runs is the
 # other way in: a project profile in the repository or any folder above it applies to every unit (they run below tmp), so
 # the run stops and names the file. (-Warm writes its own, below, after this check.)
-foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_AUTO_APPROVE_DEPLOY','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_JS_CHECK','OML_STUDIO_HOME','OML_STUDIO_URL','OML_STUDIO_PORT','OML_STUDIO_PERMIT','OML_STUDIO_CANARY','OML_SELFTEST_RECORD','OML_SELFTEST_LIMIT_SECONDS','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_SERVER_HOST','OML_SERVER_USER','OML_SERVER_PASSWORD','OML_OUTPUT','OML_ASK','OML_DEBUG','OML_TEST','OML_TEST_LOAD_REFUSED','OML_TEST_NOW','OML_MAPS','OML_STAGED_DIR','OML_SKILLS','OML_LIBRARY','OML_DOC_CACHE','OML_SEARCH_CACHE','OML_MEMORY_REMINDER','OML_BROWSER','OML_BROWSER_SESSION','OML_STACK','OML_GLOBAL_CONFIG') {
+foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_JS_CHECK','OML_STUDIO_HOME','OML_STUDIO_URL','OML_STUDIO_PORT','OML_STUDIO_PERMIT','OML_STUDIO_CANARY','OML_SELFTEST_RECORD','OML_SELFTEST_LIMIT_SECONDS','OML_OUTPUT','OML_ASK','OML_DEBUG','OML_TEST','OML_TEST_LOAD_REFUSED','OML_TEST_NOW','OML_MAPS','OML_STAGED_DIR','OML_SKILLS','OML_LIBRARY','OML_DOC_CACHE','OML_SEARCH_CACHE','OML_MEMORY_REMINDER','OML_BROWSER','OML_BROWSER_SESSION','OML_STACK','OML_GLOBAL_CONFIG') {
   [Environment]::SetEnvironmentVariable($name, $null)
 }
 for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
@@ -97,9 +96,6 @@ function Disable-WarmPool {
   if ($script:warmConfigFile) { Remove-Item -LiteralPath $script:warmConfigFile -Force -ErrorAction SilentlyContinue; $script:warmConfigFile = $null }
   if ($script:warmConfigDirMade) { $d = Join-Path $repo '.oml'; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }; $script:warmConfigDirMade = $false }
 }
-# The tests set OML_SERVER_* themselves (a local mock server, made-up logins). oml would otherwise fill a missing one from
-# the person's Windows user variables, and a test that clears them on purpose would log in to their real server.
-$env:OML_SERVER_USER_VARIABLES = '0'
 # Test what the sources say, never a stale build: an incremental build takes a few seconds when nothing changed.
 $repo = Split-Path $tests -Parent
 & dotnet build (Join-Path $repo 'src\OmlCli.csproj') -c Release --nologo -v q -clp:ErrorsOnly | Out-Host
@@ -180,7 +176,7 @@ $units = [System.Collections.Generic.List[object]]::new()
 function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group, [int]$Minutes = 0) {
   $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false; Minutes = [math]::Max($Minutes, $UnitMinutes) })
 }
-$groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; lifetime = 1; launch = 1 }
+$groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; launch = 1 }
 
 # Real applications (OML_CORPUS or corpus.txt): no module may be skipped and no command may crash on them.
 Unit 'corpus-check' {
@@ -414,13 +410,6 @@ Unit 'encoding-check' {
 Unit 'content-check' {
   try { & (Join-Path $tests 'content-check.ps1') $oml $tmp $reactive }
   catch { $global:fail++; Write-Host "FAIL content checks: $_" }
-}
-Unit 'lifetime-check' -Group lifetime {
-  try { & (Join-Path $tests "lifetime-check.ps1") -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL LifeTime checks: $_" }
-}
-# server-check starts its own mock of the platform server's REST API on free loopback ports; no Service Studio needed.
-Unit 'server-check' {
-  try { & (Join-Path $tests "server-check.ps1") -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL server checks: $_" }
 }
 # code-check runs the code-mode runtime in codemode/ with Python 3.9+ (skips without it); its oml calls go to oml mcp.
 Unit 'code-check' {

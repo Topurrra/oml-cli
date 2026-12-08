@@ -97,18 +97,6 @@ static partial class StudioBridge
             Expect(line.Contains("references oml inspect could not read") && line.Contains("see warnings; 1 module that changed could not be downloaded"), $"failed download with another gap: {line}");
             Expect(WatchNext(false, 0, 0, 0, "", "", folder, folder).StartsWith("No module changed since the last run")
                 && WatchNext(false, 1, 0, 0, Coverage(new JsonArray(clean.DeepClone())).Line, "", folder, folder).StartsWith("Nothing new to fix"), "nothing failed: next as before");
-
-            // 5. server check and review --server run Core inside the same guard: a Core that throws is one JSON error, not an
-            //    exception through their capture (it had no guard).
-            var savedServer = ServerApi.CoreRunner;
-            ServerApi.CoreRunner = _ => throw new NullReferenceException("a server bug");
-            try
-            {
-                var (code, text) = ServerApi.CaptureCore(["check", "x.oml"]);
-                Expect(code == CrashGuard.ExitCode && text.Contains("a server bug"), $"server capture: {code} {text}");
-            }
-            catch (Exception e) { failures.Add($"server capture: the exception left CaptureCore: {e.Message}"); }
-            finally { ServerApi.CoreRunner = savedServer; UsageLog.CrashType = null; }   // the crash above was this test's own
         }
         finally
         {

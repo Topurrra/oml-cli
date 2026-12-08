@@ -133,7 +133,6 @@ $jwt = ('{"alg":"HS256"}', '{"sub":"test"}' | ForEach-Object { [Convert]::ToBase
 $jwt += '.' + ('abcdefgh' * 2)
 $github = 'gh' + 'p_' + ('a1B2' * 9)
 $bearer = 'Bear' + 'er ' + ('Zz9' * 8)
-$ltAssign = 'OML_LIFETIME' + '_TOKEN=' + ('q7' * 12)
 $card = '4242' + ' 4242 4242 ' + '4242'
 $password = 'pass' + 'word: ' + 'Sup3rS3cretValue99'
 $hex = 'a1b2c3d4' * 8                                              # a 64-character hex token
@@ -394,15 +393,10 @@ Write-Host 'ok   memory: supersede, retract, history, list --all, duplicates, va
 $p6 = NewProject 'secrets'
 $null = Add $p6 'A safe record before the tests'
 $size = (Get-Item (LogOf $p6)).Length
-$fakeToken = 'tok' + ('9f' * 16)
-$fakePassword = 'Sv' + ('7k' * 5)
-[Environment]::SetEnvironmentVariable('OML_LIFETIME_TOKEN', $fakeToken)
-[Environment]::SetEnvironmentVariable('OML_SERVER_PASSWORD', $fakePassword)
 try {
   foreach ($case in @(
-      @('AWS key', "the key is $aws"), @('JWT', "token for the test: $jwt"), @('GitHub token', "use $github"), @('bearer token', "send $bearer to LifeTime"),
-      @('LifeTime variable', "set $ltAssign before the call"), @('card number', "pay with $card"), @('password', "the $password"),
-      @('LifeTime token (environment value)', "the value is $fakeToken"), @('server password (environment value)', "log in with $fakePassword on the server"),
+      @('AWS key', "the key is $aws"), @('JWT', "token for the test: $jwt"), @('GitHub token', "use $github"), @('bearer token', "send $bearer to the API"),
+      @('card number', "pay with $card"), @('password', "the $password"),
       @('private key', ('the key is -----BEGIN RSA ' + 'PRIVATE KEY-----' + ' MIIEowIBAAKCAQEA'))) + $more) {
     $r = Mem 'add', $case[1], '--dir', $p6
     Require ($r.Exit -eq 2 -and $r.Json.error -match 'looks like a secret' -and $r.Json.error -match 'Do not store keys or tokens' -and $r.Json.hint) "secret not refused ($($case[0])): exit $($r.Exit) $($r.Text)"
@@ -411,7 +405,7 @@ try {
   $r = Mem 'add', 'fine', '--why', "see $aws", '--dir', $p6; Require ($r.Exit -eq 2) 'a secret in --why'
   $r = Mem 'add', 'fine', '--tags', $github, '--dir', $p6; Require ($r.Exit -eq 2) 'a secret in --tags'
   $r = Mem 'retract', '0', '--why', "because $aws", '--dir', $p6; Require ($r.Exit -eq 2) 'a secret in retract --why'
-} finally { [Environment]::SetEnvironmentVariable('OML_LIFETIME_TOKEN', $null); [Environment]::SetEnvironmentVariable('OML_SERVER_PASSWORD', $null) }
+} finally { }
 Require ((Get-Item (LogOf $p6)).Length -eq $size) 'a refused record must write nothing'
 # plain words that look like secrets are not refused
 foreach ($ok in 'The password policy needs 12 characters', 'Set the token expiry to 30 minutes', 'Authentication: Basic is not allowed', 'The order number is 1234567890123456',
@@ -435,7 +429,7 @@ $r = Mem 'recall', 'second key card Orders module', '--dir', $p6; Require ($r.Te
 $r = Mem 'history', "$n", '--dir', $p6; Require ($r.Text -notmatch [regex]::Escape($aws)) 'history must mask the secret'
 $r = Mem 'handoff', '--dir', $p6; Require ($r.Text -notmatch [regex]::Escape($aws) -and $r.Text -notmatch [regex]::Escape($github)) 'handoff must mask the secret'
 Require ((Mem 'doctor', '--dir', $p6).Json.ok -eq $true) 'records written by the script in the documented format pass doctor (the format and the chain match the documentation)'
-Write-Host 'ok   memory: 10 secret forms refused at write (text, why, tags, retract why, LifeTime token and server password values, a private key), no false refusal of plain words, secrets masked in recall, show, list, history and handoff'
+Write-Host 'ok   memory: 7 secret forms refused at write (text, why, tags, retract why, a private key), no false refusal of plain words, secrets masked in recall, show, list, history and handoff'
 
 # ---- 5. the file format, checked from outside -------------------------------------------------------------------------------
 $fp = NewProject 'format'
@@ -1226,7 +1220,7 @@ Write-Host "ok   memory: speed at 1k and 10k records$(if ($Speed) { ', 100k reco
 # The fixtures are made up. This scan fails on anything that has the form of a token, a key or a card number, so a real one pasted
 # into a test file is found. The secrets the tests need are put together at run time (see the top of this script).
 $patterns = 'AKIA[0-9A-Z]{16}', 'ASIA[0-9A-Z]{16}', 'eyJ[A-Za-z0-9_-]{8,}\.eyJ', 'gh[opusr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{30}', 'xox[abprs]-[A-Za-z0-9-]{10}', '\bsk-[A-Za-z0-9_-]{20}', '-----BEGIN [A-Z ]*PRIVATE KEY',
-  '(postgres|mysql|mongodb|redis|amqp)://[^\s:/]+:[^\s@]+@', 'Bearer\s+[A-Za-z0-9._~+/=-]{16}', 'OML_LIFETIME_TOKEN\s*=\s*\S{6}', '\b\d{3}-\d{2}-\d{4}\b'
+  '(postgres|mysql|mongodb|redis|amqp)://[^\s:/]+:[^\s@]+@', 'Bearer\s+[A-Za-z0-9._~+/=-]{16}','\b\d{3}-\d{2}-\d{4}\b'
 $files = Get-ChildItem $PSScriptRoot -Filter 'memory-*' -File
 Require ($files.Count -ge 2) 'no memory test files to scan'
 function Luhn([string]$digits) { $sum = 0; $double = $false; for ($i = $digits.Length - 1; $i -ge 0; $i--) { $d = [int]::Parse($digits[$i]); if ($double) { $d *= 2; if ($d -gt 9) { $d -= 9 } }; $sum += $d; $double = -not $double }; $sum % 10 -eq 0 }

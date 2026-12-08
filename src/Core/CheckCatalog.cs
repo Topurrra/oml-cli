@@ -333,8 +333,8 @@ static class CheckInput
     internal sealed record Request(List<string> Sources, List<string> Apps, string? TeamLabel, string? Layers, string? Html, string? Json,
         string? RulesPath, string? BaselinePath, string? FailOn, string? InitRules, Settings Settings, Dictionary<string, int>? Baseline, bool Flat = true);
 
-    // args[0] is "check". teamPreflight: the launcher's check (no input module yet).
-    public static Request Parse(IReadOnlyList<string> args, bool teamPreflight = false)
+    // args[0] is "check".
+    public static Request Parse(IReadOnlyList<string> args)
     {
         var sources = new List<string>();
         var apps = new List<string>();
@@ -368,7 +368,7 @@ static class CheckInput
             NewOutput(target);
             return new(sources, apps, null, null, null, null, null, null, null, target, ReadSettings(null), null);
         }
-        if (sources.Count == 0 && !teamPreflight) throw new CheckInputError("check requires a module .oml or --in <folder|file.oml|file.oap>.");
+        if (sources.Count == 0) throw new CheckInputError("check requires a module .oml or --in <folder|file.oml|file.oap>.");
         var failOn = singles.GetValueOrDefault("--fail-on");
         if (failOn is not null && !Severities.Contains(failOn)) throw new CheckInputError("--fail-on must be high, medium or low.");
         var html = Full("--out");

@@ -17,7 +17,7 @@ import { hashParams } from '../core/state.js';
 
 const TOP = ['checks.browser', 'checks.review', 'autoApprove.install', 'autoApprove.publish', 'memory.write', 'code.use', 'ui.targets', 'app.devUrl', 'author'];
 // Not part of the dashboard.
-const HIDDEN = new Set(['commands.server', 'commands.lifetime', 'outsystems.serverHost', 'outsystems.lifetimeHost', 'autoApprove.deploy']);
+const HIDDEN = new Set([]);
 const GROUPS = [
   ['ui', 'Screens and UI'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
   ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['hooks', 'Hooks'],

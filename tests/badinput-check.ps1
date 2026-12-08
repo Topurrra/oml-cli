@@ -7,7 +7,7 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 
-# Not run, and why: these start a server, open a window, or reach the network, Service Studio's MCP server or LifeTime.
+# Not run, and why: these start a server, open a window, reach the network, or reach Service Studio's MCP server.
 $skip = [ordered]@{
   'create'         = 'makes a project folder in the current folder; tests/create-check.ps1 covers its bad inputs'
   'skill'          = 'rewrites a project''s skill/ folder; tests/create-check.ps1 covers it'
@@ -18,8 +18,6 @@ $skip = [ordered]@{
   'afk'            = 'plan writes .afk in the project folder and runs oml on the modules it finds; tests/afk-check.ps1 covers its refusals'
   'context'        = 'takes a module name and reads the stored map and the project memory, not a path; tests/context-check.ps1 covers its inputs'
   'explorer-menu'  = 'writes Explorer registry entries'
-  'lifetime'       = 'reaches the LifeTime server'
-  'server'         = 'reaches the platform server; tests/server-check.ps1 covers its bad inputs against a local mock'
   'publish'        = 'publishes through Service Studio'
   'references'     = 'refreshes references through Service Studio'
   'pull'           = 'reads a module from Service Studio'
@@ -203,8 +201,8 @@ try {
 
   # 3. A subcommand's help is only its own lines (oml map impact --help: the map impact line); the command alone, a
   #    word that is no subcommand, or -h before the subcommand gives every line of the command. Commands that print a
-  #    fuller help of their own (CommandTable OwnHelp) and lifetime (its own usage text) are left out.
-  $own = @('help', 'spec', 'doc', 'explain-warning', 'code', 'lifetime')
+  #    fuller help of their own (CommandTable OwnHelp) are left out.
+  $own = @('help', 'spec', 'doc', 'explain-warning', 'code')
   $narrow = [Collections.Generic.List[string]]::new()
   $subs = 0
   foreach ($a in $answers) {

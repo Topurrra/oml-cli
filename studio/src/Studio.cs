@@ -905,7 +905,7 @@ internal static partial class Studio
     /// </summary>
     private static BridgeException NotOpenOrMissing(string module, string? host, Func<bool, (List<object> Data, int? Age)> modules)
     {
-        // The names close to a word, as oml's own ServerApi.ClosestNames finds them (a name that contains it or is contained
+        // The names close to a word, as oml's own ClosestNames finds them (a name that contains it or is contained
         // in it first, then the nearest spellings), every one of them.
         static List<string> ClosestNames(string word, IEnumerable<string> names)
         {

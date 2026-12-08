@@ -81,13 +81,12 @@ try {
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'gamma'))) 'bad input creates nothing'
   Write-Host 'ok   create: refuses a folder with files, a bad name and a bad input (and creates nothing)'
 
-  # A path is the parent folder and the name; missing folders are made. --hooks installs one agent's hooks; --server is an unknown option.
+  # A path is the parent folder and the name; missing folders are made. --hooks installs one agent's hooks.
   $deep = Join-Path $Tmp 'deep\er'
   $r = Json create (Join-Path $deep 'gamma') --hooks copilot --no-library --no-doctor
   $gamma = Join-Path $deep 'gamma'
   Require ($LASTEXITCODE -eq 0 -and $r.folder -eq $gamma -and (Test-Path (Join-Path $gamma '.github\hooks\oml.json'))) "create <path> --hooks copilot: $($r | ConvertTo-Json -Compress)"
-  Require (-not ((Get-Content (Join-Path $gamma '.oml\oml-config.json') -Raw) -match 'serverHost')) 'create writes no server setting'
-  Require (@($r.ready | Where-Object { $_.step -eq 'hooks' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.optional | Where-Object { $_ -like 'oml hooks install*' -or $_ -like '*serverHost*' }).Count -eq 0) "create hooks step and optional: $($r | ConvertTo-Json -Compress)"
+  Require (@($r.ready | Where-Object { $_.step -eq 'hooks' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.optional | Where-Object { $_ -like 'oml hooks install*' }).Count -eq 0) "create hooks step and optional: $($r | ConvertTo-Json -Compress)"
   $r = Json create (Join-Path $Tmp 'Upper')
   Require ($LASTEXITCODE -eq 2 -and $r.hint -eq 'Use upper.') "a path with an upper-case name: $($r | ConvertTo-Json -Compress)"
   # A bare oml create: the usage and the line that names --ask (a person learns it without reading the reference).

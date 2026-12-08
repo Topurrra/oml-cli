@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'map'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_STUDIO_HOME', 'OML_SERVER_USER_VARIABLES') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_STUDIO_HOME') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "map: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
@@ -326,7 +326,6 @@ try {
     Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a name only a screen action has: $($i | ConvertTo-Json -Compress -Depth 6)"
     # oml studio uses, map half alone (no Service Studio): an action whose referers the model could not give is notCovered,
     # never answered; a timer in another module that runs a referenced action is a use (only the producer's timers counted).
-    $env:OML_SERVER_USER_VARIABLES = '0'
     $env:OML_STUDIO_HOME = Join-Path $Tmp 'no-studio'; New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
     $s = Json studio uses Shop.Quiet --kind ServerAction --project shop
     $e = $s.elements[0]

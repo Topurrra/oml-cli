@@ -26,7 +26,7 @@ This page says what leaves your PC when you run oml, command by command. It was 
 | `oml afk`, `memory`, `learn`, `agents`, `hooks`, `map`, `review`, `check` | Nothing. `afk report --open` opens a file in your default app | Not applicable | Not applicable | Not applicable |
 | `oml doctor` | One local request that asks whether Service Studio's MCP server answers (an MCP initialize, no session token) | `127.0.0.1` | When run | Do not run it |
 
-Not wired in this release: the platform server and LifeTime commands (`oml server`, `oml lifetime`). They exist in the code, but an internal switch is off in the build, and no option, variable or setting reaches them. `outsystems.odcMcpServer` is only a note for agents: oml itself does not call it.
+`outsystems.odcMcpServer` is only a note for agents: oml itself does not call it.
 
 `oml code` can use a Python the oml tool downloads once from `python.org` (a pinned embeddable package, checked against a hash) only when you run its separate `setup-python` step. oml does not run that step by itself.
 

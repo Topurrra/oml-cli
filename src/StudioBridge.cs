@@ -10,7 +10,7 @@ namespace OmlCli;
 // `oml studio apps|modules|versions|consumers|search|deps|pull|check`: the environment read through oml's part inside Service
 // Studio (studio/ in this repo; it started from o11-mcp, MIT), a startup hook `oml studio start` loads into the one
 // Service Studio process it starts, serving MCP on 127.0.0.1. It uses Studio's signed-in session, so it needs no login
-// and none of the API permissions `oml server` needs. oml finds it from its data folder: OML_STUDIO_HOME, else
+// and no API permissions. oml finds it from its data folder: OML_STUDIO_HOME, else
 // %LOCALAPPDATA%\oml-cli\studio, with the bearer token in `token` and the port in config.json ("port", default 48720).
 // Only its read tools are called (status, listApplications, listModules, getModuleVersions, getConsumers,
 // getElementConsumers, searchPublicElements, getApplicationDependencies, downloadModule, downloadModules, getTrueChange), by name: a
@@ -98,7 +98,6 @@ static partial class StudioBridge
             var o = new JsonObject { ["error"] = e.Message };
             if (e.MissingTool is not null) o["missingTool"] = e.MissingTool;
             if (e.Next is not null) o["next"] = e.Next;
-            if (e.NotRunning && ServerInstead(args) is { } server) o["server"] = server;
             TerminalOutput.PrintNode(o);
             return 2;
         }
@@ -1092,7 +1091,7 @@ static partial class StudioBridge
             {
                 ["module"] = got.Module ?? module, ["version"] = got.Version, ["published"] = got.Published, ["uploadedBy"] = got.UploadedBy,
                 ["file"] = outFile, ["bytes"] = new FileInfo(outFile).Length, ["sha256"] = got.Sha256,
-                ["next"] = $"oml inspect --header \"{outFile}\"", ["publish"] = ServerApi.PublishNote(got.Module ?? module, null),
+                ["next"] = $"oml inspect --header \"{outFile}\"", ["publish"] = PublishNote(got.Module ?? module),
             };
             // A module of an OutSystems application: pulled because it was named, for reading only (PlatformApps).
             if (PlatformApps.ModuleApplication(null, got.Module ?? module) is { } app)
@@ -1632,20 +1631,12 @@ static partial class StudioBridge
         return (verb, positional, options, flags);
     }
 
-    // The matching oml server command when oml studio is not there, commands.server is on and its settings are set.
-    static string? ServerInstead(string[] args)
-    {
-        if (!ProjectConfig.ConcernOf(["studio", .. args]).AllOn("commands.server")) return null;
-        if (ProjectConfig.ServerHostHere() is not { Length: > 0 } || ServerApi.Variable("OML_SERVER_USER") is null || ServerApi.Variable("OML_SERVER_PASSWORD") is null) return null;
-        return args.FirstOrDefault() switch
-        {
-            "modules" => "oml server modules" + (Array.IndexOf(args, "--app") is var a and >= 0 && a + 1 < args.Length ? $" --app {Quote(args[a + 1])}" : ""),
-            "versions" when args.Length > 1 => $"oml server versions {Quote(args[1])}",
-            "pull" when args.Length > 1 && !args[1].StartsWith("--") => "oml server " + string.Join(" ", args.Where(x => x != "latest" && x != "published").Select(Quote)),
-            "pull" => "oml server pull --app <Name> --out <folder> (one application at a time)",
-            _ => null,
-        };
-    }
+    // A file pulled from the environment is for reading, comparing, checking and reviewing. Service Studio publishes only a module it
+    // opened from the server itself (it knows that module's version); the file is version 0 to it, and a publish of a change
+    // built on it ends in "A concurrent publication was detected".
+    static string PublishNote(string module) =>
+        $"To publish a change to {module}, do not build it on this file. Open it in Service Studio from the server: oml studio open {module} --environment <server host> " +
+        $"(Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {module} --out <file.oml>, apply the spec to that file, and publish it.";
 
     static string Quote(string s) => s.Length > 0 && s.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.' or ',' or '<' or '>' or ':' or '\\' or '/') ? s : "\"" + s.Replace("\"", "\\\"") + "\"";
 

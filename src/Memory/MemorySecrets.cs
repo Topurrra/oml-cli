@@ -5,8 +5,7 @@ namespace OmlCli;
 
 // The secret check of oml memory: a record that holds a secret is refused at write, and a secret that reached the file
 // anyway is masked at recall. A C# port of voli's disclosure firewall (crate stela, firewall.rs: the structured token
-// patterns, Luhn-checked card numbers and structural SSNs), with the same JWT pattern, plus the forms of oml's world:
-// the LifeTime bearer token and the value of OML_LIFETIME_TOKEN. voli's crypto-wallet patterns are left out: a long
+// patterns, Luhn-checked card numbers and structural SSNs), with the same JWT pattern. voli's crypto-wallet patterns are left out: a long
 // CamelCase element name can look like a wallet address, and an OutSystems project has no use for them.
 // Deterministic, no model, no network. A record is at most 500 bytes and every pattern is simple, so the ordinary regular
 // expression engine is fast; each match has a 2 second limit, and a text that hits it counts as a secret (fail closed).
@@ -28,8 +27,6 @@ static class MemorySecrets
         ("anthropic key", @"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
         ("openai key", @"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}"),
         ("npm token", @"\bnpm_[A-Za-z0-9]{36,}"),
-        // oml's own world: the LifeTime API v2 takes a bearer token, and oml reads it from OML_LIFETIME_TOKEN.
-        ("LifeTime token", @"\bOML_LIFETIME_TOKEN\s*[=:]\s*[""']?[^\s""']{4,}"),
         ("bearer token", @"\bBearer\s+[A-Za-z0-9._~+/=-]{16,}"),
         // name = value, where the name says it is a secret. The value has 6 or more characters, none of them a space, a quote or ';'.
         // A password may be any such value ("Password: hunter2", "P@ssw0rd!"); the other names need a digit in the value ("token: expired" is a sentence).
@@ -48,11 +45,6 @@ static class MemorySecrets
     static readonly Regex Ssn = new(@"\b(\d{3})-(\d{2})-(\d{4})\b", RegexOptions.CultureInvariant, Timeout);
 
     sealed record Finding(string Kind, int Start, int End);
-
-    // The value of OML_LIFETIME_TOKEN, when it is set and long enough to be a token (a short value would match words).
-    static string? EnvToken => Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN") is { Length: >= 8 } t ? t : null;
-    // The value of OML_SERVER_PASSWORD (oml server), when it is long enough not to match ordinary words.
-    static string? EnvPassword => Environment.GetEnvironmentVariable("OML_SERVER_PASSWORD") is { Length: >= 6 } p ? p : null;
 
     static List<Finding> Scan(string text)
     {
@@ -75,12 +67,6 @@ static class MemorySecrets
             if (Luhn(new string(m.Value.Where(char.IsAsciiDigit).ToArray()))) found.Add(new Finding("card number", m.Index, m.Index + m.Length));
         foreach (Match m in Ssn.Matches(text))
             if (ValidSsn(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)) found.Add(new Finding("social security number", m.Index, m.Index + m.Length));
-        if (EnvToken is { } token)
-            for (var at = text.IndexOf(token, StringComparison.Ordinal); at >= 0; at = text.IndexOf(token, at + token.Length, StringComparison.Ordinal))
-                found.Add(new Finding("LifeTime token", at, at + token.Length));
-        if (EnvPassword is { } password)
-            for (var at = text.IndexOf(password, StringComparison.Ordinal); at >= 0; at = text.IndexOf(password, at + password.Length, StringComparison.Ordinal))
-                found.Add(new Finding("server password", at, at + password.Length));
         return found;
     }
 

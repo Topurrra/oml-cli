@@ -12,7 +12,7 @@ rules:
     path: "SKILL.md"
     message: "*reference/commands.md*"
     reason: "Scanner limit: commands.md (about 240 KB) has many 'remove/delete ... `name`' phrases and reaches the marker and runtime limits."
-  # EA2: approval lines. The project profile is set by a person (oml config set autoApprove.<step> true); it is off by default for install, publish, references and LifeTime.
+  # EA2: approval lines. The project profile is set by a person (oml config set autoApprove.<step> true); it is off by default for install, publish and references.
   - id: "EA2"
     path: "SKILL.md"
     message: "*Do not ask before*"

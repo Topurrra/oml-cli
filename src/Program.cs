@@ -81,7 +81,7 @@ public static class Program
         return UsageLog.Enabled ? UsageLog.Measure(filtered, () => Dispatch(args, filtered)) : Dispatch(args, filtered);
     }
 
-    internal static readonly string[] TimingsRefused = CommandTable.All.Where(c => c.NoTimings && (c.Name is not ("lifetime" or "server") || Features.PlatformServer)).Select(c => c.Name).ToArray(); // from the table
+    internal static readonly string[] TimingsRefused = CommandTable.All.Where(c => c.NoTimings).Select(c => c.Name).ToArray(); // from the table
     internal static string TimingsRefusal(string command) => $"--timings is not available for {command}.";
     // Output encoding (commands.md, "Output encoding"). A console window gets UTF-16 through WriteConsoleW: every
     // character shows, and the console code page is not changed (.NET never sets code page 1200 on the console).
@@ -169,15 +169,6 @@ public static class Program
     // The command itself, after help and the project profile: in this process, or in a warm worker for another one.
     internal static int RunTail(string[] args, string[] filtered) =>
         CommandTable.Find(filtered) is { } cmd ? cmd.Run!(args, filtered) : RunCore(args);
-
-    // `check --team`: refuse bad outputs, rules file or baseline before the team's applications are downloaded.
-    internal static string? CheckPreflight(string[] args)
-    {
-        var team = System.Array.IndexOf(args, "--team");
-        if (team + 1 >= args.Length || args[team + 1].StartsWith("--")) return null;
-        try { CheckInput.Parse(args.Where((_, i) => i != team && i != team + 1).ToList(), teamPreflight: true); return null; }
-        catch (CheckInputError e) { return e.Message; }
-    }
 
     // RunCore with stdout and stderr collected (a command of the launcher that needs a model answer, such as `memory doctor`).
     internal static (int Code, string Output) RunCoreCaptured(string[] args)

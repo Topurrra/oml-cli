@@ -10,14 +10,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Tmp = New-TestFolder $Tmp 'gate'
-$names = 'OML_LOG', 'OML_WARM', 'OML_SERVER_USER_VARIABLES', 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_LIFETIME_HOST', 'OML_LIFETIME_TOKEN', 'OML_STUDIO_PORT', 'OML_ASK', 'OML_RECENT_PROJECTS'
+$names = 'OML_LOG', 'OML_WARM', 'OML_STUDIO_PORT', 'OML_ASK', 'OML_RECENT_PROJECTS'
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $mcp = $null; $dash = $null
 Push-Location $Tmp
 try {
   function Require($condition, $message) { if (-not $condition) { throw "gate: $message" } }
-  $env:OML_LOG = '0'; $env:OML_SERVER_USER_VARIABLES = '0'; $env:OML_ASK = $null
-  foreach ($n in 'OML_SERVER_HOST', 'OML_SERVER_USER', 'OML_SERVER_PASSWORD', 'OML_LIFETIME_HOST', 'OML_LIFETIME_TOKEN') { [Environment]::SetEnvironmentVariable($n, $null) }
+  $env:OML_LOG = '0'; $env:OML_ASK = $null
   $env:OML_STUDIO_PORT = '9'   # a closed port: nothing reaches a real Service Studio
   $env:OML_RECENT_PROJECTS = Join-Path $Tmp 'recent.json'
   New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml') | Out-Null
@@ -38,7 +37,6 @@ try {
     @{ a = @('install', 'S.oml', 'M.oml'); s = 'commands.install' }, @{ a = @('publish', 'M.oml'); s = 'commands.publish' },
     @{ a = @('references', 'M'); s = 'commands.references' }, @{ a = @('pull', 'M', '--out', 'P.oml'); s = 'commands.pull' },
     @{ a = @('studio', 'tabs'); s = 'commands.studio' }, @{ a = @('migrate', 'plan', 'M.oml'); s = 'commands.migrate' })
-  # Skipped (oml server, oml lifetime, review --server and check/architecture --team do not exist; see noserver-lib.ps1): lifetime environments, lt apps, check --team T, architecture --team T, server modules, review --server M 1 2.
   function Run([string[]]$a) {
     $all = & $Oml @a 2>&1; $exit = $LASTEXITCODE
     $o = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Out-String)
@@ -169,7 +167,7 @@ try {
   Write-Host 'ok   gate: fails closed: the current folder and every --dir project count (agents, upskill, watch --dir/--dir=, pull and migrate with --dir, oml mcp)'
 
   # 1c. --help or -h anywhere only prints the usage, for every command (CommandTable.OnlyHelp): the gate lets it by, and
-  # nothing runs, also where -h stands as an option's value (review --server --keep -h, check --team T -h).
+  # nothing runs, also where -h stands as an option's value (check --keep -h).
   foreach ($a in @(@('install', '--help'), @('pull', 'M', '-h'), @('migrate', '-h'))) {
     $r = Run $a
     Require ($r.Exit -eq 0 -and $r.Json.setting -eq $null -and $r.Text -notmatch 'is off for this project' -and $r.Text -match "oml $($a[0])") "oml $($a -join ' ') only prints the usage: exit $($r.Exit) $($r.Text)"
@@ -274,7 +272,7 @@ return out
     $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(240000)) { try { $p.Kill($true) } catch { }; throw 'gate: oml code run did not end in 240 s' }
     $p.WaitForExit()
-    # oml code run went through the folder's daemon, which keeps this oml.exe (its oml server) until it idles out.
+    # oml code run went through the folder's daemon, which keeps this oml.exe (its oml mcp server) until it idles out.
     Push-Location $Tmp; try { & $Oml code daemon stop --json 2>&1 | Out-Null } finally { Pop-Location }
     $r = $out.Result | ConvertFrom-Json -Depth 30
     Require ($p.ExitCode -eq 0 -and $r.status -eq 'completed' -and -not $r.pending) "oml code: exit $($p.ExitCode) $($out.Result) $($err.Result)"
@@ -308,14 +306,12 @@ return out
   Require ($r.Exit -eq 0) "setting a command that is already on: $($r.Text)"
   Write-Host 'ok   gate: an agent cannot turn a command on (set, OML_ASK=1, preset, made-up proof); off and already-on are allowed'
 
-  # 6. The dashboard: its server and pull endpoints are refused by the gates inside oml server and Core. This dashboard
+  # 6. The dashboard: its pull endpoint is refused by the gate inside Core. This dashboard
   #    was started by a script (its output is a file), as an agent would start it, so its Settings page cannot turn a
   #    command on; turning one off still works.
   Set-Commands $false
-  $env:OML_SERVER_HOST = '127.0.0.1:9'   # a closed port, should a gate ever let the call through
   $dashOut = Join-Path $Tmp 'dash.out'
   $dash = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open' -WorkingDirectory $Tmp -RedirectStandardOutput $dashOut -RedirectStandardError "$dashOut.err" -PassThru -WindowStyle Hidden
-  $env:OML_SERVER_HOST = $null
   $first = $null
   for ($i = 0; $i -lt 100 -and -not $first; $i++) {
     Start-Sleep -Milliseconds 200
@@ -344,10 +340,7 @@ return out
   $null = Api 'shutdown' @{}
   Require ($dash.WaitForExit(15000)) 'oml dashboard did not stop'
   $dash = $null
-  Write-Host 'ok   gate: the dashboard refuses server and pull (gates inside oml server and Core); one an agent started cannot turn a command on'
-
-  # 7. (was: commands.server on lets oml server run.)
-  # Skipped: oml server does not exist.
+  Write-Host 'ok   gate: the dashboard refuses pull (the gate inside Core); one an agent started cannot turn a command on'
 
   # 8. A profile that cannot be read never lets a gated command run: breaking the file is no way past a gate.
   Set-Content $config '{ broken' -Encoding utf8NoBOM

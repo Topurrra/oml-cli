@@ -353,7 +353,7 @@ static class AgentFiles
         var warnings = new List<string>();
         foreach (var h in targets)
         {
-            if (h.HooksAgent is null) warnings.Add($"{h.For}: oml has no hook for it, so the tool lists in its agent files are not a boundary: oml's gates (commands.*, the .oml write refusals) still hold, and the agents' instructions say never to run install, publish, references, pull, lifetime, server or studio.");
+            if (h.HooksAgent is null) warnings.Add($"{h.For}: oml has no hook for it, so the tool lists in its agent files are not a boundary: oml's gates (commands.*, the .oml write refusals) still hold, and the agents' instructions say never to run install, publish, references, pull or studio.");
             else if (AgentHooks.HooksInstalled(dir, h.HooksAgent) != true) warnings.Add($"{h.For}: tool lists are not a boundary; run oml hooks install --agent {h.HooksAgent}");
         }
         return warnings;

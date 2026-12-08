@@ -17,7 +17,7 @@ $aliases = [ordered]@{
   census = 'stats'; meta = 'header'; expr = 'expression'; api = 'model-types'; widgets = 'widget-types'; setup = 'explorer-menu'
   run = 'batch'; evolve = 'learn'; skills = 'team-rules'; library = 'outsystems-docs'; warn = 'explain-warning'; dif = 'show-change'
 }
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_SKILLS', 'OML_LIBRARY', 'OML_LIFETIME_HOST', 'OML_LIFETIME_TOKEN') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'OML_LOG', 'OML_SKILLS', 'OML_LIBRARY') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Lines($file) { if (Test-Path $file) { @(Get-Content $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
 function Call([string[]]$a) {
   $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -33,7 +33,6 @@ try {
   $env:OML_LOG = '0'
   $env:OML_SKILLS = Join-Path $dir 'skills'
   $env:OML_LIBRARY = Join-Path $dir 'library'
-  $env:OML_LIFETIME_HOST = ''; $env:OML_LIFETIME_TOKEN = ''
   $mod = Join-Path $dir 'Alias.oml'
   & $Oml new $mod --name Alias --kind CrossDevice | Out-Null
   Require ($LASTEXITCODE -eq 0) 'could not build the test module'

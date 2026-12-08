@@ -223,11 +223,6 @@ static partial class Dashboard
     static async Task Json(HttpListenerResponse response, int status, JsonNode body)
     {
         var text = body.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        // Last line of defence: a secret kept in these environment variables never leaves this process, even inside an
-        // error message.
-        foreach (var (secret, shortest) in new[] { (Environment.GetEnvironmentVariable("OML_LIFETIME_TOKEN"), 4), (Environment.GetEnvironmentVariable("OML_SERVER_PASSWORD"), 6) })
-            if (secret is not null && secret.Length >= shortest)
-                text = text.Replace(secret, "[removed]", StringComparison.Ordinal).Replace(JsonEncodedText.Encode(secret, System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString(), "[removed]", StringComparison.Ordinal);
         response.StatusCode = status;
         response.ContentType = "application/json; charset=utf-8";
         await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(text));

@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'watch'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_SERVER_USER_VARIABLES', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
+$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null
 $proxyJob = $null
@@ -63,7 +63,6 @@ $proxyScript = {
 }
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    $env:OML_SERVER_USER_VARIABLES = '0'
     Set-Location $Tmp
     foreach ($f in 'r0.oml', 's0.oml', 'w0.oml', 'references-producer.oml') { Require-TestFile (Join-Path $Fixtures $f) }
     $state = Join-Path $Tmp 'mock-state.json'

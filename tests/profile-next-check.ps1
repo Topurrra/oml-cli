@@ -2,7 +2,7 @@
 # install by default, says to install now (with the command) when autoApprove.install is on and adds "profile" (the
 # shorter way) to its report, leaves the install to the user when commands.install is off; apply without a staged path
 # changes the module; install and apply in place name the publish when autoApprove.publish is on; and every sentence of
-# the helper under each profile (oml profile-steps-test, for the steps that need a server: publish, references, LifeTime).
+# the helper under each profile (oml profile-steps-test, for the steps that need a server: publish, references).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')

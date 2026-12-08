@@ -6,7 +6,7 @@ import { state, setModule } from './state.js';
 let renderId = 0;
 let moved = false;
 // Pages that were removed or merged: an old link or bookmark opens where the thing is now.
-const RENAMED = { assets: '#/tools?tool=images', review: '#/home', openapi: '#/check', explorer: '#/check', prompt: '#/agents', server: '#/home', lifetime: '#/home', afk: '#/activity?tab=session' };
+const RENAMED = { assets: '#/tools?tool=images', review: '#/home', openapi: '#/check', explorer: '#/check', prompt: '#/agents', afk: '#/activity?tab=session' };
 
 // Render the page for the current hash, or Home. `pages` is the registry, `ctx` is passed to each page's render.
 export async function route(pages, ctx) {

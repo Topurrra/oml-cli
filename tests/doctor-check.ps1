@@ -1,9 +1,9 @@
 # Checks `oml doctor`: the JSON shape, the checks that must pass on a working machine, the failure and warning cases,
-# and that LifeTime settings never reach the output. Run from the repo root after a build.
+# Run from the repo root after a build.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'))
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
-$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_LIFETIME_HOST','OML_LIFETIME_TOKEN','OML_STUDIO_CANARY','OML_MAPS')
+$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_STUDIO_CANARY','OML_MAPS')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $errFile = Join-Path ([IO.Path]::GetTempPath()) ('doctor-err-' + [guid]::NewGuid().ToString('N') + '.txt')
 $noCanary = Join-Path ([IO.Path]::GetTempPath()) ('no-studio-canary-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -116,15 +116,6 @@ try {
     $textMissing = (Invoke-Doctor @('--text')).Text
     Assert ($textMissing -match '(?m)^\[fail\] Service Studio not found') 'the failure line is not in --text'
     Write-Host 'ok   missing Service Studio folder fails cleanly'
-
-    # 4. LifeTime settings in the environment add no check and print nothing (the feature does not exist).
-    $secret = 'doctor-' + [guid]::NewGuid().ToString('N')
-    Set-Env @{ OML_LIFETIME_HOST = 'lifetime.example.test'; OML_LIFETIME_TOKEN = $secret }
-    foreach ($mode in @(@(), @('--text'))) {
-        $run = Invoke-Doctor $mode
-        Assert (-not $run.Text.Contains($secret) -and -not $run.Error.Contains($secret) -and $run.Text -notmatch '(?i)lifetime') "doctor $($mode -join ' ') names LifeTime or leaks the token"
-    }
-    Write-Host 'ok   doctor has no LifeTime check'
 
     # 5. Service Studio's MCP server not answering: a warning with the optional fix, not a failure.
     $port = (Start-OnFreePorts 'closed Studio MCP port' -Start { } -Ready { $true }).Port

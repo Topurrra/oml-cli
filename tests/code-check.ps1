@@ -271,13 +271,10 @@ before
   $merged.policy = @{ deny = @('oml.write'); allow = @('oml.read') }
   $merged.limits = @{ max_calls = 50 }
   $merged | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $own -Encoding utf8NoBOM
-  # oml's own settings reach the oml server (the runtime starts servers with a short list of host variables), as
-  # ${NAME} references: a password is never written into the generated config.
-  $savedPassword = $env:OML_SERVER_PASSWORD
-  $env:OML_SERVER_PASSWORD = 'code-check-' + [guid]::NewGuid().ToString('N')
-  try { $r = Invoke-Code @('config', '--json') } finally { $written = Get-Content -Raw (Join-Path $work '.oml\codemode\config.json'); $secret = $env:OML_SERVER_PASSWORD; $env:OML_SERVER_PASSWORD = $savedPassword }
-  Assert ($r.Json.connectors.oml.env.OML_SERVER_PASSWORD -eq '${OML_SERVER_PASSWORD}' -and $r.Json.connectors.oml.env.OML_EXE -eq '${OML_EXE}' -and @($r.Json.connectors.oml.secrets) -contains 'OML_SERVER_PASSWORD') "config env: $($r.Out)"
-  Assert (!$written.Contains($secret) -and !$r.Out.Contains($secret) -and !$r.Err.Contains($secret)) 'the password reached the generated config or the output'
+  # oml's own settings reach oml mcp (the runtime starts servers with a short list of host variables), as
+  # ${NAME} references: nothing is written into the generated config as a value.
+  $r = Invoke-Code @('config', '--json')
+  Assert ($r.Json.connectors.oml.env.OML_EXE -eq '${OML_EXE}') "config env: $($r.Out)"
   $p = $r.Json.policy
   Assert ($r.Exit -eq 0 -and ($p.allow -join ',') -eq 'oml.read,oml.write' -and ($p.ask -join ',') -eq 'oml.gated' -and ($p.deny -join ',') -eq 'oml.write' -and $r.Json.limits.max_calls -eq 50 -and $r.Json.limits.timeout_s -eq 1800) "config merge: $($r.Out)"
   Assert ($r.Json.connectors.oml.cwd -eq ($work -replace '\\', '/') -and $r.Json.approval.require_terminal -eq $true) "config: cwd or approval $($r.Out)"
@@ -430,7 +427,7 @@ before
 }
 finally {
   $env:OML_PYTHON = $savedPython
-  # The daemon holds this oml.exe (its oml server) and the work folder until it idles out: stop it first.
+  # The daemon holds this oml.exe (its oml mcp server) and the work folder until it idles out: stop it first.
   if (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) { Push-Location $work; try { & $Oml code daemon stop --json 2>&1 | Out-Null } finally { Pop-Location } }
   Remove-TestWorkFolder $work
 }

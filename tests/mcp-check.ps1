@@ -136,7 +136,7 @@ $r = Receive
 Require ($r.id -eq 32 -and $r.result.isError -eq $true) "args as a string: $($r | ConvertTo-Json -Depth 10 -Compress)"
 $r = Ask 33 'read' @('memory', 'add', 'a fact')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'write') "memory add through read: $($r.result.content[0].text)"
-foreach ($pair in @(@(9034, 'read', 'lifetime', 'apps'), @(9035, 'gated', 'lifetime', 'apps'), @(9036, 'gated', 'server', 'modules'))) {
+foreach ($pair in @(@(9034, 'read', 'nosuchcommand', 'apps'), @(9035, 'gated', 'nosuchcommand', 'apps'))) {
   $r = Ask $pair[0] $pair[1] @($pair[2], $pair[3])
   Require ($r.result.isError -eq $true -and (Body $r).output.error -match 'not a command of oml mcp') "$($pair[2]) through $($pair[1]) is not a command: $($r.result.content[0].text)"
 }

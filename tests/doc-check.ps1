@@ -211,8 +211,8 @@ if ($help -gt 700 * 1.15) { Fail "oml --help is $help tokens; budget 700 (+15%)"
 # and oml mock lines; 2900 for the longer renamed commands and the test scenarios and test data lines; 2950 for oml skill refresh and browser page --style-conflicts; 3050 for oml config and the create options; 3150 for oml export and the --template and --plan options of oml migrate. Agents read the overview
 # (oml --help), not this.
 $helpAll = [math]::Ceiling((Run 'help', '--all').Text.Length / 4)
-# 3350 for oml browser look, sweep and diff; 3450 for oml browser try and oml migrate check; 3500 for oml server; 3550 for oml browser raw and --attach;
-# 3600 for oml server pull --app, oml server check and oml review --server; 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0); 3800 for the oml doc read line and documents in doc --search --in; 3850 for oml config presets and preset; 4000 for the oml studio lines of oml studio inside Service Studio; 4050 for oml studio start and setup (2.2.2).
+# 3350 for oml browser look, sweep and diff; 3450 for oml browser try and oml migrate check; 3550 for oml browser raw and --attach;
+# 3620 for oml mcp; 3690 for the two oml code lines; 3700 for oml studio open; 3750 for find --text over several modules (2.2.0); 3800 for the oml doc read line and documents in doc --search --in; 3850 for oml config presets and preset; 4000 for the oml studio lines of oml studio inside Service Studio; 4050 for oml studio start and setup (2.2.2).
 # 4750 for 2.4.0: the agents, upskill, afk, watch, studio status/uses/layout/api/check and map impact lines, the find and flow callers hints
 # (measured 5455 tokens, 5455 / 1.15 rounded up to the next 50); 4800 for the oml studio port: api's consumedBy and consumes,
 # exit 1 on problems, and watch's --since (measured 5484); 5050 for 2.7.0 with the usage-lines budget the owner raised

@@ -25,7 +25,7 @@ internal static class WarmPool
     const int Protocol = 1;
     internal const int MaxWorkers = 8;
     // Never sent to a worker, and removed from a worker's own environment: the warm commands do not use them.
-    internal static readonly string[] Secrets = ["OML_LIFETIME_TOKEN", "OML_LIFETIME_HOST", "OML_SERVER_PASSWORD", "OML_SERVER_USER", "OML_SERVER_HOST", "OML_TESTDATA_KEY"];
+    internal static readonly string[] Secrets = ["OML_TESTDATA_KEY"];
 
     internal static string StateDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "warm");
     internal static string PipeName(string key, int slot) => $"oml-warm-{key}-{slot}";
