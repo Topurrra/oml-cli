@@ -196,6 +196,11 @@
     "semantic": "gated"
   },
 
+  "mcp": {
+    // oml mcp: an answer bigger than this many KB is saved whole to .oml/out/<command>-<time>-<id>.json and the tool returns a short summary (where, size, keys, the --select paths to read parts of it); nothing is cut. 0: never save, always answer whole. A call with its own --select or --out is never saved this way. A whole number from 0 to 1048576.
+    "maxAnswerKb": 32
+  },
+
   "map": {
     // Agents use the application map (oml map ...) for questions across modules.
     "use": true

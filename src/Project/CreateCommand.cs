@@ -149,7 +149,7 @@ static class CreateCommand
             "staged/", "*.staged.oml", "browser/out/", "*.blank.oml",
             "# oml: caches and local state (memory.wal itself is kept)",
             ".oml/memory/search/", ".oml/memory/.lock", ".oml/memory/.wal.lock", ".oml/memory/memory.wal.torn-*", ".oml/memory/memory.idx", ".oml/memory/memory.log.torn-*", ".oml/testdata/", ".oml/evolve/*/", ".oml/codemode/", ".oml/code/", ".oml/test-accounts.local.json",
-            ".oml/work/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", "") );
+            ".oml/work/", ".oml/out/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", "") );
         created.Add(".gitignore");
 
         // Modules and the application map.

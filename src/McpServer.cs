@@ -132,7 +132,7 @@ internal static class McpServer
                 ["args"] = new JsonObject
                 {
                     ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["minItems"] = 1,
-                    ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"].",
+                    ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"]. \"--out\", \"<file>\" (write tool) saves the whole answer to a file and returns a short summary; an answer over 32 KB (mcp.maxAnswerKb) is saved the same way under .oml/out, whole.",
                 },
             },
             ["required"] = new JsonArray("args"),
@@ -174,10 +174,14 @@ internal static class McpServer
         }
         var args = CliUsage.Normalize(list.Select(a => a!.GetValue<string>()).ToArray());
         // --select <path> in the args: the command runs without it and the answer's output is selected (SelectPath).
+        // --out <file> (a command with no --out of its own): the answer is saved there and a summary comes back (OutFile). The
+        // file is a write, so the tool is checked with --out still in the line (read refuses it), and the command runs without it.
         string? select;
-        try { args = SelectPath.Take(args, out select); }
+        OutRequest? saveTo;
+        try { args = SelectPath.Take(args, out select); OutFile.Take(args, out saveTo); }
         catch (SelectError e) { Refuse(id, e.Message); return; }
         if (args.Length == 0) { Refuse(id, "args must name a command; --select is an option of one."); return; }
+        var asked = saveTo is null ? args : OutFile.Strip(args);   // the command as asked, for the --select lines of a summary
         string? temp = null;
         try
         {
@@ -186,11 +190,21 @@ internal static class McpServer
             if (refusal is not null) { Refuse(id, refusal, useTool); Delete(temp); return; }
         }
         catch (Exception e) { Refuse(id, e.Message); Delete(temp); return; }
+        if (saveTo is not null) args = OutFile.Strip(args);
 
         Interlocked.Increment(ref pending);
         void Answer(JsonObject envelope)
         {
-            try { Send(id, Result(select is null ? envelope : Selected(envelope, select), false)); }
+            try
+            {
+                if (select is not null || saveTo is not null) envelope = Reduced(envelope, select, saveTo);
+                else if (!OutFile.Has(args)) envelope = SavedWhole(envelope, asked);
+                Send(id, Result(envelope, false));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Send(id, Result(Envelope(CrashGuard.ExitCode, JsonOutput.Serialize(new { error = $"oml mcp could not shape the answer: {e.Message}", hint = "This is a bug in oml. Report the command and this message." }), ""), true));
+            }
             finally { Delete(temp); Interlocked.Decrement(ref pending); }
         }
         if (InChild(tool, args)) Task.Run(() => Answer(Guarded(() => Child(args, tool == "gated"))));
@@ -480,18 +494,68 @@ internal static class McpServer
 
     // --select: the answer's output reduced to the path (SelectPath); an error answer stays whole, and a path that fits
     // nothing, or a command that printed text, becomes exit 2 with the fix.
-    static JsonObject Selected(JsonObject envelope, string path)
+    // --out <file>: then the (selected) answer is saved and the output is the summary (OutFile).
+    static JsonObject Reduced(JsonObject envelope, string? path, OutRequest? request)
     {
         var output = envelope["output"];
         if (output is JsonObject { } o && o["error"] is not null) return envelope;
         var code = envelope["exit"]?.GetValue<int>() ?? 2;
-        // oml mcp's envelope holds a command's text output as a string: no JSON to select from.
-        var (newCode, text) = output is null ? SelectPath.Apply(path, code, "")
-            : output is JsonValue v && v.TryGetValue<string>(out var plain) ? SelectPath.Apply(path, code, plain.Length > 0 ? "text: " + plain : "")   // "text: " never parses as JSON
-            : SelectPath.Apply(path, code, output.ToJsonString());
+        if (code != 0 && output is not (JsonObject or JsonArray)) return envelope;   // a failure that printed text keeps its own message
+        // oml mcp's envelope holds a command's text output as a string: no JSON to select from ("text: " never parses as JSON).
+        var plainText = output is JsonValue v && v.TryGetValue<string>(out var plain) ? (plain.Length > 0 ? "text: " + plain : "") : null;
+        int newCode;
+        string text;
+        if (path is not null)
+            (newCode, text) = output is null ? SelectPath.Apply(path, code, "")
+                : plainText is not null ? SelectPath.Apply(path, code, plainText)
+                : SelectPath.Apply(path, code, output.ToJsonString());
+        else (newCode, text) = (code, output is null ? "" : plainText ?? JsonOutput.Write(output));
+        if (request is not null) (newCode, text) = OutFile.Finish(request, newCode, text);
         envelope["exit"] = newCode;
         envelope["output"] = JsonNode.Parse(text, null, Deep);
         return envelope;
+    }
+
+    // An answer over mcp.maxAnswerKb is saved whole to .oml/out and the answer is the summary (OutFile.Save). Not for an error,
+    // text, or a call that carries its own --select or --out (the caller asked for the part or the file). 0: never.
+    static JsonObject SavedWhole(JsonObject envelope, string[] command)
+    {
+        var output = envelope["output"];
+        if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null) return envelope;
+        if (Environment.GetEnvironmentVariable("OML_MCP_SAVE") == "0") return envelope;   // oml code's server: the program holds the whole answer
+        var limit = ProjectConfig.Load(ProjectConfig.StartedIn).Get("mcp.maxAnswerKb");
+        if (!long.TryParse(limit, out var kb) || kb <= 0) return envelope;
+        var text = JsonOutput.Write(output);
+        if (text.Length <= kb * 1024 && Encoding.UTF8.GetByteCount(text) <= kb * 1024) return envelope;
+        var root = ProjectConfig.RootOf(ProjectConfig.StartedIn) ?? Environment.CurrentDirectory;
+        var folder = Path.Combine(root, ".oml", "out");
+        var name = new string(command[0].Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray());
+        var path = Path.Combine(folder, $"{(name.Length > 0 ? name : "answer")}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.json");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var size = (Encoding.UTF8.GetByteCount(text) + 1023) / 1024;
+            var summary = OutFile.Save(path, true, text, output, command, $"the answer is {size} KB, over mcp.maxAnswerKb; it is whole in the file");
+            DeleteOld(folder, path);
+            envelope["output"] = JsonNode.Parse(summary, null, Deep);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // Nothing is lost when the file cannot be written: the answer goes whole, as before.
+            envelope["stderr"] = ((envelope["stderr"]?.GetValue<string>() ?? "") + $" mcp.maxAnswerKb: could not save the answer to {path} ({e.Message}); it is whole here.").Trim();
+        }
+        return envelope;
+    }
+
+    // Saved answers older than 7 days go when a new one is written (only then: reading costs nothing).
+    static void DeleteOld(string folder, string keep)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+                if (file != keep && File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-7)) File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static JsonObject Result(JsonObject envelope, bool isError) => new()

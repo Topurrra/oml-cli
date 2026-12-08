@@ -297,6 +297,8 @@ internal static class CodeMode
             env[Identifier.IsMatch(name) ? upper : name] = Identifier.IsMatch(name) ? "${" + upper + "}" : (string?)entry.Value;
             if (SecretName.IsMatch(name)) secrets.Add(upper);
         }
+        // A program holds the whole answer in a variable (it costs the agent nothing), so oml mcp does not save a big one to a file here (McpServer.SavedWhole).
+        env["OML_MCP_SAVE"] = "0";
         var oml = new JsonObject { ["type"] = "mcp-stdio" };
         if (mcp) oml["command"] = new JsonArray(Slash(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe")), "mcp");
         oml["cwd"] = Slash(root);
