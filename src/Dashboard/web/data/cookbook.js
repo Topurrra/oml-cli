@@ -31,6 +31,8 @@ export const cookbook = [
     ['oml describe C:\\Work\\Orders.oml Order_Save --depth 1 --in C:\\Work\\Producers', 'Also show the bodies of called actions from producer modules.'],
     ['oml find Customer_Validate C:\\Work\\Orders.oml --in C:\\Work\\Producers', 'Find which module owns an element.'],
     ['oml find "Order*" C:\\Work\\Orders.oml', 'Find every element whose name starts with Order.'],
+    ['oml find Customer C:\\Work\\Orders.oml --select "matches[*].{name,path}"', 'Keep only the fields you need of any JSON output: --select takes a path (a.b, [0], [*], [?kind=Screen], {name,path}, keys, length). No jq, and it works in a batch step, oml mcp and oml code too.'],
+    ['oml inspect C:\\Work\\Orders.oml --own --only screens --select "screens[*].name"', 'List only the names of the screens. A path that does not exist exits 2 and lists the keys that are there.'],
     ['oml find C:\\Work\\Orders.oml --text "invoice total"', 'Search inside the module: names, descriptions, expressions, SQL and labels.'],
     ['oml inspect C:\\Work\\Orders.oml --own --history', 'Also show who changed each element last, and when.'],
     ['oml inspect C:\\Work\\Orders.oml --own --changed-since 2026-10-01', 'List only the elements changed on or after a day.'],

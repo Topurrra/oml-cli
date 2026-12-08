@@ -118,6 +118,7 @@ oml menu explorer [--remove | --status]   (Explorer right-click entries for the 
 oml learn usage [--hours N] [--file <usage.jsonl>]   (the usage log per command: count, failures, median ms, top failures; --hours: oml vs agent time per session)
 Output is compact JSON on stdout. Global --pretty includes empty fields and indents. Exit 0 ok, 1 model/validation failure, 2 usage/environment, 4 oml crashed (a bug).
 --timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings": milliseconds per phase.
+--select <path> keeps part of any JSON output: a.b [n] [*] [?f=v] {a,b} keys length
 ```
 
 All commands use compact JSON by default. Null fields and empty arrays or objects are omitted.
@@ -169,6 +170,23 @@ Entities list their custom indexes and the options that differ from the defaults
 Entities created by oml get Expose Read Only Yes and Update Behavior All Attributes (the model API defaults on 11.55.93). The OutSystems docs list No and Changed Attributes as the defaults, so entities made in Service Studio may differ; set both keys when it matters.
 Queries show named groups (`group by Year = Year(Order.PlacedOn)`), `having`, `[dynamic]` sorts, `[on demand]`, `cache N min`, `timeout N s` and `on after fetch -> Action`; data actions show the same fetch, timeout and handler.
 `describe --history` adds a `history` object to each described element and one line to `text`, right after the element's own text (before any called body that `--depth` adds): `Changed by <name> on <date>; created by <name>`. The object has `createdBy`, `lastModifiedBy`, `lastModifiedDate`, `lastMergedBy` and `lastMergedDate`; empty values are left out, and an element without history gets no object and no line. Only the element you named has history, not the called actions printed after it. Without `--history` the output does not change, also with `--pretty`.
+
+#### Selecting fields (`--select`)
+
+`--select <path>` (also `--select=<path>`) on any command that prints JSON keeps only that part of the output: stdout is the selected JSON value and nothing else (a string prints as a JSON string, a list as a JSON list). It needs no `jq` and no pipe, so it works the same in PowerShell, cmd and bash, in an `oml batch` step (each step may carry its own `--select`), in `oml mcp` (put it in the `args` list) and in `oml code` (`helpers.oml.read(["inspect", "A.oml", "--select", "screens[*].name"])` returns the selected value). The command runs and computes its whole output as always; the path only decides what is printed. Without `--select` nothing changes, byte for byte.
+
+| Path form | Meaning |
+|---|---|
+| `a.b.c` | keys, one after the other (a leading `.` is allowed; `"a.b"` in double quotes is one key with a dot) |
+| `[n]`, `[-n]` | item n of a list (0 first), or from the end (`[-1]` is the last) |
+| `[*]` | every item: the rest of the path runs on each item, and the result is a list |
+| `[?field=value]`, `[?field!=value]` | the items whose field, as text, is (or is not) value; case-sensitive, so `[?rule=0]`, `[?ok=true]` and `[?x=null]` work too. Quotes are optional; use `"..."` for a value with a dot or a bracket. A missing field is not equal to anything |
+| `{a,b}` | an object of only those fields (of each item after `[*]` or a filter) |
+| `keys`, `length` | the names of an object; the count of a list, an object or a string (a real key of that name wins) |
+
+Examples: `screens[*].name`, `risks[?rule=0]`, `matches[*].{name,path}`, `modules.length`, `settings[?source=project].key`. Right after `[*]` or a filter, `[n]` and `length` act on the list of matches (`risks[?rule=0][0]` is the first match, `risks[?rule=0].length` the count); further on they act on each item. Inside a list of items, an item without the key is skipped (empty values are left out of the output).
+
+A path that does not exist exits 2 and says which part failed and what is there: `{"error": "--select: no key 'nmae' at 'screens[*]'. Keys there: name, kind, actions."}` (or the length of the list). Bad syntax exits 2 with the position and the forms above. An error answer of the command itself (`{"error": ...}`) is never filtered: it prints whole, with the command's own exit code. `--select` is a JSON feature: `--human` prints JSON with it, and a command that prints text or runs until stopped (`doc <topic>`, `help`, `oml mcp`, `dashboard`) refuses it with exit 2. `oml code get` and `oml code run` keep their own `--select`.
 
 #### Export: oml export
 

@@ -15,7 +15,8 @@ public static class Program
         SetUpConsole();
         args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
         // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
-        return SelectPath.Has(args) && args.FirstOrDefault(a => !a.StartsWith('-')) != "code" ? RunSelected(args) : Run(args);
+        // A request for help prints the usage as it always did, whatever else is on the line.
+        return SelectPath.Has(args) && args.FirstOrDefault(a => !a.StartsWith('-')) is not ("code" or "help") && !args.Contains("--help") && !args.Contains("-h") ? RunSelected(args) : Run(args);
     }
 
     // --select <path>: the command runs as always with its stdout collected, and what it printed is selected (SelectPath).

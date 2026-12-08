@@ -114,9 +114,14 @@ try {
   Write-Host 'ok   select: --human and --pretty'
 
   # 7. A command that prints text, or runs until stopped: refused, exit 2, nothing else on stdout.
-  foreach ($line in @(@('doc', 'rules'), @('help', '--all'), @('mcp'), @('dashboard'))) {
+  foreach ($line in @(@('doc', 'rules'), @('mcp'), @('dashboard'))) {
     $r = Invoke-Oml ($line + @('--select', 'x'))
-    Require ($r.Exit -eq 2 -and $r.Json.error -match 'print JSON' ) "oml $($line -join ' ') --select x: exit $($r.Exit) $($r.Out)"
+    Require ($r.Exit -eq 2 -and ($r.Json.error -match 'print JSON' -or $r.Json.error -match 'printed text')) "oml $($line -join ' ') --select x: exit $($r.Exit) $($r.Out)"
+  }
+  # A request for help prints the usage as always, whatever else is on the line (the dashboard's cookbook lines are checked with --help).
+  foreach ($line in @(@('help', '--all'), @('find', '--help'), @('inspect', 'S.oml', '--select', 'name', '--help'))) {
+    $r = Invoke-Oml ($line + @('--select', 'x'))
+    Require ($r.Exit -eq 0 -and $r.Out -match 'oml ') "oml $($line -join ' ') --select x prints the usage: exit $($r.Exit) $($r.Out)"
   }
   # oml code has a --select of its own; the global one does not take it over.
   $r = Invoke-Oml @('code', 'get', 'no-such-execution', '--select', 'result')

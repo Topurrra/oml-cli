@@ -454,7 +454,7 @@ try {
     # in an empty folder; placeholders do not matter), and each of its options is in that usage, so a row for an option
     # this release lacks (apply --studio, check --flat) fails here. "> file" ends a line.
     $helpDir = Join-Path $Tmp "dash-$id-cookbook-help"; New-Item -ItemType Directory -Force $helpDir | Out-Null
-    $globalOptions = @('--json', '--human', '--pretty', '--timings', '--ask', '--no-profile', '--help')
+    $globalOptions = @('--json', '--human', '--pretty', '--timings', '--ask', '--no-profile', '--help', '--select')
     $cookLines = foreach ($m in [regex]::Matches($dataJs, "(?m)^\s*\['((?:[^'\\]|\\.)*)'")) {
         $text = [regex]::Replace($m.Groups[1].Value, '\\(.)', '$1')
         $words = @(foreach ($t in [regex]::Matches($text, '"([^"]*)"|(\S+)')) { if ($t.Groups[1].Success) { $t.Groups[1].Value } else { $t.Groups[2].Value } })

@@ -384,6 +384,11 @@ Unit 'mcp-check' {
   try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL mcp checks: $_" }
 }
+# select-check: --select <path> (unit tests of the parser, then the CLI, batch, mcp and code routes; code skips without Python).
+Unit 'select-check' {
+  try { & (Join-Path $tests 'select-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL select checks: $_" }
+}
 Unit 'plugin-check' {
   try { & (Join-Path $tests 'plugin-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL plugin checks: $_" }

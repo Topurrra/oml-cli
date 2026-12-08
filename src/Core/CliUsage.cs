@@ -169,6 +169,7 @@ static class CliUsage
         oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
         Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people; --ask asks a person for a missing argument (oml create --ask, oml config set --ask). Exit 0 ok, 1 model/validation failure, 2 usage/environment, 4 oml crashed (a bug).
         --timings on a command that loads a module adds "timings": milliseconds per phase.
+        --select <path> keeps part of any JSON output: a.b [n] [*] [?f=v] {a,b} keys length
         """;
 
     // `oml`, `oml help` and `oml --help`: the overview, about 600 tokens. The areas of Text in its order, each with every
@@ -191,6 +192,7 @@ static class CliUsage
         Every usage line, by area: oml help --all
         Output is compact JSON on stdout. Global --pretty includes empty fields and indents; --human prints the terminal view for people; --ask asks a person for a missing argument (oml create --ask, oml config set --ask). Exit 0 ok, 1 model/validation failure, 2 usage/environment, 4 oml crashed (a bug).
         --timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings": milliseconds per phase.
+        --select <path> keeps only the fields you need of any JSON output, also in batch steps, oml mcp and oml code: oml find X A.oml --select "matches[*].{name,path}" (syntax: oml help --all)
         """;
 
     // Usage lines of commands that were merged into another one (the new form is in Text). Only `oml <old> --help` and
