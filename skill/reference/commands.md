@@ -117,8 +117,8 @@ oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change wal
 oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
 oml learn usage [--hours N] [--file <usage.jsonl>]   (the usage log per command: count, failures, median ms, top failures; --hours: oml vs agent time per session)
 Output is compact JSON on stdout. Global --pretty includes empty fields and indents. Exit 0 ok, 1 model/validation failure, 2 usage/environment, 4 oml crashed (a bug).
---timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings": milliseconds per phase.
---select <path> keeps part of any JSON output: a.b [n] [*] [?f=v] {a,b} keys length
+--timings on a command that loads a module (apply, inspect, describe, validate, install, batch, ...) adds "timings" (ms per phase).
+--out <file> saves JSON output; --select <path> keeps part: a.b [n] [*] [?f=v] {a,b} keys length
 ```
 
 All commands use compact JSON by default. Null fields and empty arrays or objects are omitted.
@@ -187,6 +187,10 @@ Queries show named groups (`group by Year = Year(Order.PlacedOn)`), `having`, `[
 Examples: `screens[*].name`, `risks[?rule=0]`, `matches[*].{name,path}`, `modules.length`, `settings[?source=project].key`. Right after `[*]` or a filter, `[n]` and `length` act on the list of matches (`risks[?rule=0][0]` is the first match, `risks[?rule=0].length` the count); further on they act on each item. Inside a list of items, an item without the key is skipped (empty values are left out of the output).
 
 A path that does not exist exits 2 and says which part failed and what is there: `{"error": "--select: no key 'nmae' at 'screens[*]'. Keys there: name, kind, actions."}` (or the length of the list). Bad syntax exits 2 with the position and the forms above. An error answer of the command itself (`{"error": ...}`) is never filtered: it prints whole, with the command's own exit code. `--select` is a JSON feature: `--human` prints JSON with it, and a command that prints text or runs until stopped (`doc <topic>`, `help`, `oml mcp`, `dashboard`) refuses it with exit 2. `oml code get` and `oml code run` keep their own `--select`.
+
+**Saving answers to a file (`--out`).** `--out <file>` (also `--out=<file>`) on any command that prints JSON saves the whole answer to the file (UTF-8, no BOM, the parent folder is made) and prints a short summary instead: `{"savedTo": "<absolute path>", "bytes": 3321, "kind": "object", "keys": ["name", "entities", ...], "next": ["oml inspect A.oml --own --select 'entities[*].{name,public}'", ...]}`. For a list, `length` and the `keys` of its first item. Read parts of the file with the `next` lines (the command runs again, or read the file with your own tools). It works the same in the CLI, in an `oml batch` step, in `oml mcp` (the write tool: a file is a write; read refuses it and names write) and in `oml code`. With `--select` the selected part is saved. An existing file is refused with exit 2 before the command runs, unless `--force`. An error answer is never saved: it prints whole with its own exit code. A command that prints text refuses `--out` with exit 2. A command with an `--out` of its own (`doc read`, `check`, `review`, `architecture`, `spec schema`, `openapi`, `image`, `font`, `migrate plan`, `map mock`, `test bdd`, `test scenarios`, `test data module`, `studio pull`, `pull`, `afk report`, `upskill collect`, `plugin export`, `browser run`, `describe --css`) keeps its own meaning.
+
+In `oml mcp` an answer bigger than `mcp.maxAnswerKb` (default 32 KB; `oml config set mcp.maxAnswerKb 0` never saves) is saved on its own to `.oml/out/<command>-<yyyyMMdd-HHmmss>-<id>.json` under the project root (`.oml/out/` is in the `.gitignore` of `oml create`; files older than 7 days are deleted when a new one is saved). The tool result is the same summary plus `why` (`the answer is 165 KB, over mcp.maxAnswerKb; it is whole in the file`): nothing is cut, and the whole answer is in the file. A call that carries its own `--select` or `--out` is not saved this way, and neither is a program of `oml code` (it holds the whole answer in a variable).
 
 #### Export: oml export
 

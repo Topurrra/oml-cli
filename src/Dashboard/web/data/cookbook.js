@@ -33,6 +33,7 @@ export const cookbook = [
     ['oml find "Order*" C:\\Work\\Orders.oml', 'Find every element whose name starts with Order.'],
     ['oml find Customer C:\\Work\\Orders.oml --select "matches[*].{name,path}"', 'Keep only the fields you need of any JSON output: --select takes a path (a.b, [0], [*], [?kind=Screen], {name,path}, keys, length). No jq, and it works in a batch step, oml mcp and oml code too.'],
     ['oml inspect C:\\Work\\Orders.oml --own --only screens --select "screens[*].name"', 'List only the names of the screens. A path that does not exist exits 2 and lists the keys that are there.'],
+    ['oml inspect C:\\Work\\Orders.oml --out C:\\Work\\orders.json', 'Save a big JSON answer to a file and print only a short summary: where it is, its size, its keys and the --select lines that read parts of it. oml mcp does the same for any answer over 32 KB (mcp.maxAnswerKb), under .oml/out.'],
     ['oml find C:\\Work\\Orders.oml --text "invoice total"', 'Search inside the module: names, descriptions, expressions, SQL and labels.'],
     ['oml inspect C:\\Work\\Orders.oml --own --history', 'Also show who changed each element last, and when.'],
     ['oml inspect C:\\Work\\Orders.oml --own --changed-since 2026-10-01', 'List only the elements changed on or after a day.'],
