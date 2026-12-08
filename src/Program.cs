@@ -16,21 +16,24 @@ public static class Program
         args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
         // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
         // A request for help prints the usage as it always did, whatever else is on the line.
-        return SelectPath.Has(args) && args.FirstOrDefault(a => !a.StartsWith('-')) is not ("code" or "help") && !args.Contains("--help") && !args.Contains("-h") ? RunSelected(args) : Run(args);
+        return (SelectPath.Has(args) || OutFile.Wants(args)) && args.FirstOrDefault(a => !a.StartsWith('-')) is not ("code" or "help") && !args.Contains("--help") && !args.Contains("-h") ? RunSelected(args) : Run(args);
     }
 
     // --select <path>: the command runs as always with its stdout collected, and what it printed is selected (SelectPath).
-    // Commands that run until stopped have no output to select.
+    // --out <file> (a command with no --out of its own): what it printed, selected or whole, is saved and a summary printed (OutFile).
+    // Commands that run until stopped have no output to select or save.
     static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks", "log"];
     static int RunSelected(string[] args)
     {
         string[] rest;
         string? path;
-        try { rest = SelectPath.Take(args, out path); }
+        OutRequest? request;
+        try { rest = OutFile.Take(SelectPath.Take(args, out path), out request); }
         catch (SelectError e) { Console.WriteLine(JsonOutput.Serialize(new { error = e.Message })); return 2; }
         if (rest.FirstOrDefault(a => !a.StartsWith('-')) is { } command && SelectRefused.Contains(command))
         {
-            Console.WriteLine(JsonOutput.Serialize(new { error = $"--select works on commands that print JSON, and oml {command} does not. Run it without --select." }));
+            var option = path is not null ? "--select" : "--out";
+            Console.WriteLine(JsonOutput.Serialize(new { error = $"{option} works on commands that print JSON, and oml {command} does not. Run it without {option}." }));
             return 2;
         }
         var real = Console.Out;
@@ -40,7 +43,8 @@ public static class Program
         int code;
         try { code = Run([.. rest, "--json"]); }
         finally { Console.SetOut(real); }
-        var (selectedCode, text) = SelectPath.Apply(path!, code, collected.ToString());
+        var (selectedCode, text) = path is null ? (code, collected.ToString()) : SelectPath.Apply(path, code, collected.ToString());
+        if (request is not null) (selectedCode, text) = OutFile.Finish(request, selectedCode, text);
         Console.WriteLine(text);
         return selectedCode;
     }

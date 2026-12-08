@@ -105,7 +105,7 @@ public static partial class Cli
     // The positional arguments of an apply step (no flags and no flag values), or null when the step is not an apply.
     static List<string>? ApplyPaths(string[] step)
     {
-        step = SelectPath.Strip(step); // the value of --select is no path
+        step = OutFile.Strip(SelectPath.Strip(step)); // the values of --select and --out are no path
         if (step.Length < 4 || step[0] != "apply") return null;
         var paths = new List<string>();
         for (var i = 1; i < step.Length; i++)
@@ -184,10 +184,11 @@ public static partial class Cli
         // A step may carry its own --select <path>: the step runs without it and its output is selected (SelectPath).
         var logged = step;
         string? select = null;
-        if (SelectPath.Has(step))
+        OutRequest? saveTo = null;   // --out <file>: the output is saved and a summary is the step's output (OutFile)
+        if (SelectPath.Has(step) || OutFile.Wants(step))
         {
-            try { step = SelectPath.Take(step, out select); }
-            catch (SelectError e) { step = logged = [.. logged.Where(a => a != SelectPath.Option)]; var message = e.Message; command = _ => { Emit(new { error = message }); return 2; }; }
+            try { step = OutFile.Take(SelectPath.Take(step, out select), out saveTo); }
+            catch (SelectError e) { step = logged = [.. logged.Where(a => a != SelectPath.Option && a != OutFile.Option)]; var message = e.Message; command = _ => { Emit(new { error = message }); return 2; }; }
         }
         var (output, error) = (new StringWriter(), new StringWriter());
         var (previousOut, previousError) = (Console.Out, Console.Error);
@@ -222,6 +223,7 @@ public static partial class Cli
         }
         var (stdout, stderr) = (output.ToString(), error.ToString());
         if (select is not null) (code, stdout) = SelectPath.Apply(select, code, stdout);
+        if (saveTo is not null) (code, stdout) = OutFile.Finish(saveTo, code, stdout);
         if (command is null) UsageLog.Record(logged, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr, inRun: true);
         return (code, stdout, stderr, watch.ElapsedMilliseconds);
     }
