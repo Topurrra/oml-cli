@@ -132,7 +132,7 @@ internal static class McpServer
                 ["args"] = new JsonObject
                 {
                     ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["minItems"] = 1,
-                    ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"].",
+                    ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"].",
                 },
             },
             ["required"] = new JsonArray("args"),
