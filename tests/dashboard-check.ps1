@@ -473,7 +473,8 @@ try {
     try { foreach ($w in @($cookLines | ForEach-Object { $_[0] } | Sort-Object -Unique)) { $wholeHelp[$w] = (& $Oml $w --help 2>&1 | Out-String) } }
     finally { Pop-Location }
     # Accepted by the command but missing from its usage line (src/Core/CliUsage.cs): add it there, then drop it here.
-    $usageGaps = @{ 'test' = @('--file') }
+    # inspect --out is the generic --out (any command that prints JSON and has none of its own; see oml help --all).
+    $usageGaps = @{ 'test' = @('--file'); 'inspect' = @('--out') }
     $cookWrong = @(foreach ($a in $cookAnswers) {
         $known = $a.Text + $wholeHelp[$a.Words[0]]
         $unknown = @($a.Words | Where-Object { $_ -match '^--[a-z][a-z0-9-]*$' -and $_ -notin $globalOptions -and $_ -notin $usageGaps[$a.Words[0]] -and $known -notmatch ([regex]::Escape($_) + '(?![a-z0-9-])') })
