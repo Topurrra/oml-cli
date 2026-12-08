@@ -71,6 +71,11 @@ Keep a Changelog style: one section per release, newest first.
   in `oml batch` steps, through `oml mcp` and in `oml code`, with no shell quoting of a jq filter. A wrong path is exit 2
   with the keys that exist there; error answers stay whole. Without it the output is byte for byte as before and as
   fast; with it about 3-4 ms more. On a small module `inspect --select 'entities[*].name'` is 34 bytes instead of 4,035.
+- **`--out <file>` saves the whole JSON answer** (or the `--select` part) to a file and prints a short summary: where
+  it went, its size, its shape and the next commands to read it. It works on the command line, in `oml batch` steps and
+  through `oml mcp` (its `write` tool); commands with their own `--out` keep it. Through `oml mcp`, an answer over
+  `mcp.maxAnswerKb` (default 32; 0 never saves) is saved whole to `.oml/out` with the same summary instead of filling the
+  agent's context; files there older than 7 days are deleted when a new one is saved. `oml code` keeps answers whole.
 - **Unknown options are refused everywhere** (exit 2): `oml version`, `new` (it used to create a file named
   `--bogus`), `validate`, `openapi`, `selftest` and others ignored them; `oml log` names itself in its usage error.
 
