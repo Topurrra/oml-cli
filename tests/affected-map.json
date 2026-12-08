@@ -27,7 +27,7 @@
     { "id": "harness-lib", "paths": ["tests/lib.ps1"], "units": ["*"], "why": "helpers every unit dot-sources" },
     { "id": "harness-regress", "paths": ["tests/regress.ps1"], "units": ["affected-map-check"], "why": "tests/affected.ps1 reads regress.ps1 by Unit block (changed blocks run, a change outside the blocks runs the full suite); this rule only keeps the file mapped" },
     { "id": "affected-tooling", "paths": ["tests/affected*"], "units": ["affected-map-check"], "why": "the tool and its map" },
-    { "id": "routing", "paths": ["src/CommandTable.cs", "src/Core/CliUsage.cs", "src/Features.cs"], "sets": ["routing"], "why": "command routing and usage text: help, aliases, errors, terminal, mcp" },
+    { "id": "routing", "paths": ["src/CommandTable.cs", "src/Core/CliUsage.cs"], "sets": ["routing"], "why": "command routing and usage text: help, aliases, errors, terminal, mcp" },
     { "id": "entry", "paths": ["src/Program.cs", "src/Core/Cli.cs", "src/JsonOutput.cs", "src/Locations.cs"], "sets": ["model", "routing", "studio"], "why": "every command starts here" },
 
     { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
