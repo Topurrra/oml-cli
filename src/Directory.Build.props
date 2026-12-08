@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.6.0</Version>
+    <Version>2.7.0</Version>
   </PropertyGroup>
   <!-- The vendored OmlCodeMode (src\OmlCodeMode, never edited) takes these from its own repository's Directory.Build.props. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OmlCodeMode'">

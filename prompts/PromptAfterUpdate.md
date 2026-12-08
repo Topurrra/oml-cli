@@ -22,6 +22,21 @@ oml was updated. Do not change any module in this session.
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
 
+## 2.7.0
+
+- Note: oml 2.7.0: `--select <path>` on any command that prints JSON returns just that part (`a.b`, `[n]`, `[*]`,
+  `[?field=value]`, `{a,b}`, `keys`, `length`); use it instead of jq, on the command line, in `oml batch` and `oml mcp`.
+- Note: oml 2.7.0: `--out <file>` saves the whole JSON answer to a file and prints a short summary; through `oml mcp`,
+  an answer over `mcp.maxAnswerKb` (default 32) is saved to `.oml/out` on its own. Read the saved file with `--select`.
+- Note: oml 2.7.0: `oml doc --search`, `memory recall` and `map brief` also search the folders in `docs.folders` (notes,
+  an Obsidian vault); `oml doc open "[[Note#Heading]]"` opens one.
+- Note: oml 2.7.0: `oml review` lists "possible row exclusion" first: a filter on the optional side of a "with or
+  without" join (or a SQL LEFT JOIN) that drops the rows without a match.
+- Note: oml 2.7.0: `oml find <name>` finds nested elements with their whole path; `oml inspect --only <part>` returns
+  one part of `content` (themes, images, scripts, ...).
+- Note: oml 2.7.0: turning a safety setting off with `oml config` (`code.requireTerminal`, `ask.*`, `hooks.*`, or on:
+  `autoApprove.*`) needs a person at a terminal; hand the command to the user.
+
 ## 2.6.0
 
 - Note: oml 2.6.0: search indexes are written in format v6; oml 2.5.0 and older rebuild their own copy when they meet

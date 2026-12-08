@@ -2,7 +2,13 @@
 
 Keep a Changelog style: one section per release, newest first.
 
-## Unreleased
+## 2.7.0
+
+oml for teams and their agents: oml ships as a plugin for GitHub Copilot and Claude Code (`oml plugin export`), a
+team's skills come from one shared place (`oml team-rules sync`), and a fresh install checks itself (`oml doctor
+--install`). Agents get `--select` and `--out` for JSON answers, so a big answer no longer fills their context, and
+`docs.folders` makes a team's notes searchable. Also the fixes from the team's feedback. **After updating:** a code
+program paused by an older oml cannot be approved; run it again.
 
 - **oml runs on .NET 10 when it is installed** (RollForward Major; before: the newest runtime, .NET 11 where present,
   where oml's precompiled code is mostly unused). Same build, interleaved medians: `spec --search` 123 to 86 ms,
@@ -54,7 +60,7 @@ Keep a Changelog style: one section per release, newest first.
   (a skill that left the source is listed as stale), and refuses files with secrets, like `add`.
 - **`oml doctor --install`** checks a fresh install in about 150 ms and gives one fix for each problem: the .NET
   runtime, which `oml` is on PATH, Service Studio 11, the studio add-on, Python for code mode, whether `oml mcp`
-  answers, and whether Copilot and Claude Code have an `oml` server in their MCP config (read only).
+  answers, and whether Copilot and Claude Code have oml's MCP server in their MCP config (read only).
 - **An agent cannot loosen safety with `oml config`:** turning off `code.requireTerminal`, `ask.*` or `hooks.*`,
   turning on `autoApprove.*` or `context.*`, and the presets that do that (`solo`, `devfast`) need a person at a terminal
   (the same test as `oml studio permit`); the agent gets exit 2 and the command to hand over. Turning a guard on and
