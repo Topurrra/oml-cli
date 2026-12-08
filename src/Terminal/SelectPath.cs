@@ -59,6 +59,9 @@ internal static class SelectPath
     public static (int Code, string Text) Apply(string path, int code, string stdout)
     {
         var text = stdout.Trim();
+        // A command that failed before printing JSON (its usage or error went to stderr, or is plain text) keeps its own
+        // answer and exit code: --select has nothing to select, and its own message would hide the real problem.
+        if (code != 0 && (text.Length == 0 || text[0] is not ('{' or '['))) return (code, stdout);
         if (text.Length == 0) return (2, Error("--select works on commands that print JSON, and this one printed nothing. Run it without --select to see what it prints."));
         JsonNode? root;
         try { root = JsonNode.Parse(text, null, new JsonDocumentOptions { MaxDepth = 1024 }); }

@@ -66,6 +66,11 @@ Keep a Changelog style: one section per release, newest first.
   costs about 200 ms (1,024 to 1,231 ms) and finds 11 more matches.
 - **`oml review`'s row-exclusion check follows join chains** (a source joined from an optional one) **and reads SQL
   nodes** (`LEFT JOIN {X}` with a null-rejecting `WHERE {X}.[Attr]`, aliases and subqueries ignored).
+- **`--select <path>` on every command that prints JSON**, in place of jq: `a.b`, `[n]`, `[*]`, `[?field=value]`,
+  `{a,b}`, `keys`, `length` (`oml inspect App.oml --select 'entities[*].name'`). It works the same on the command line,
+  in `oml batch` steps, through `oml mcp` and in `oml code`, with no shell quoting of a jq filter. A wrong path is exit 2
+  with the keys that exist there; error answers stay whole. Without it the output is byte for byte as before and as
+  fast; with it about 3-4 ms more. On a small module `inspect --select 'entities[*].name'` is 34 bytes instead of 4,035.
 - **Unknown options are refused everywhere** (exit 2): `oml version`, `new` (it used to create a file named
   `--bogus`), `validate`, `openapi`, `selftest` and others ignored them; `oml log` names itself in its usage error.
 
