@@ -14,6 +14,38 @@ public static class Program
         CrashGuard.Install(); // before Core or any Service Studio assembly loads: an unhandled exception ends the process here, never in Studio's crash handler
         SetUpConsole();
         args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
+        // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
+        return SelectPath.Has(args) && args.FirstOrDefault(a => !a.StartsWith('-')) != "code" ? RunSelected(args) : Run(args);
+    }
+
+    // --select <path>: the command runs as always with its stdout collected, and what it printed is selected (SelectPath).
+    // Commands that run until stopped have no output to select.
+    static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks", "log"];
+    static int RunSelected(string[] args)
+    {
+        string[] rest;
+        string? path;
+        try { rest = SelectPath.Take(args, out path); }
+        catch (SelectError e) { Console.WriteLine(JsonOutput.Serialize(new { error = e.Message })); return 2; }
+        if (rest.FirstOrDefault(a => !a.StartsWith('-')) is { } command && SelectRefused.Contains(command))
+        {
+            Console.WriteLine(JsonOutput.Serialize(new { error = $"--select works on commands that print JSON, and oml {command} does not. Run it without --select." }));
+            return 2;
+        }
+        var real = Console.Out;
+        var collected = new StringWriter();
+        Console.SetOut(collected);
+        TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (Core has its own copy of this state: --json reaches it)
+        int code;
+        try { code = Run([.. rest, "--json"]); }
+        finally { Console.SetOut(real); }
+        var (selectedCode, text) = SelectPath.Apply(path!, code, collected.ToString());
+        Console.WriteLine(text);
+        return selectedCode;
+    }
+
+    static int Run(string[] args)
+    {
         JsonOutput.Pretty = args.Contains("--pretty");
         var filtered = args.Where(a => a != "--pretty").ToArray();
         // JSON by default; `--human` (or OML_OUTPUT=human) asks for the terminal view, `--json` forces JSON; see TerminalOutput.

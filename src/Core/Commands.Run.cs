@@ -105,6 +105,7 @@ public static partial class Cli
     // The positional arguments of an apply step (no flags and no flag values), or null when the step is not an apply.
     static List<string>? ApplyPaths(string[] step)
     {
+        step = SelectPath.Strip(step); // the value of --select is no path
         if (step.Length < 4 || step[0] != "apply") return null;
         var paths = new List<string>();
         for (var i = 1; i < step.Length; i++)
@@ -180,6 +181,14 @@ public static partial class Cli
     static (int code, string stdout, string stderr, long ms) RunStep(string[] step, Func<string[], int>? command = null)
     {
         step = CliUsage.Normalize(step);
+        // A step may carry its own --select <path>: the step runs without it and its output is selected (SelectPath).
+        var logged = step;
+        string? select = null;
+        if (SelectPath.Has(step))
+        {
+            try { step = SelectPath.Take(step, out select); }
+            catch (SelectError e) { step = logged = [.. logged.Where(a => a != SelectPath.Option)]; var message = e.Message; command = _ => { Emit(new { error = message }); return 2; }; }
+        }
         var (output, error) = (new StringWriter(), new StringWriter());
         var (previousOut, previousError) = (Console.Out, Console.Error);
         Console.SetOut(output);
@@ -212,7 +221,8 @@ public static partial class Cli
             Console.SetError(previousError);
         }
         var (stdout, stderr) = (output.ToString(), error.ToString());
-        if (command is null) UsageLog.Record(step, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr, inRun: true);
+        if (select is not null) (code, stdout) = SelectPath.Apply(select, code, stdout);
+        if (command is null) UsageLog.Record(logged, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr, inRun: true);
         return (code, stdout, stderr, watch.ElapsedMilliseconds);
     }
 

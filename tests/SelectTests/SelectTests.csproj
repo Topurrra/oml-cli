@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests of the select option (src/Terminal/SelectPath.cs): the parser and the evaluator, on JSON text, with no oml.exe. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Terminal\SelectPath.cs" />
+    <Compile Include="..\..\src\Terminal\ConsoleFacts.cs" />
+    <Compile Include="..\..\src\JsonOutput.cs" />
+  </ItemGroup>
+</Project>

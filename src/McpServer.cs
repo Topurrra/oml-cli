@@ -173,6 +173,11 @@ internal static class McpServer
             return;
         }
         var args = CliUsage.Normalize(list.Select(a => a!.GetValue<string>()).ToArray());
+        // --select <path> in the args: the command runs without it and the answer's output is selected (SelectPath).
+        string? select;
+        try { args = SelectPath.Take(args, out select); }
+        catch (SelectError e) { Refuse(id, e.Message); return; }
+        if (args.Length == 0) { Refuse(id, "args must name a command; --select is an option of one."); return; }
         string? temp = null;
         try
         {
@@ -185,7 +190,7 @@ internal static class McpServer
         Interlocked.Increment(ref pending);
         void Answer(JsonObject envelope)
         {
-            try { Send(id, Result(envelope, false)); }
+            try { Send(id, Result(select is null ? envelope : Selected(envelope, select), false)); }
             finally { Delete(temp); Interlocked.Decrement(ref pending); }
         }
         if (InChild(tool, args)) Task.Run(() => Answer(Guarded(() => Child(args, tool == "gated"))));
@@ -369,7 +374,7 @@ internal static class McpServer
         {
             if (steps[i] is not JsonArray step || step.Count == 0 || !step.All(a => a is JsonValue value && value.TryGetValue<string>(out _)))
                 return ($"Step {i + 1} must be a non-empty list of strings: the arguments of an oml command.", null, args, null);
-            var stepArgs = CliUsage.Normalize(step.Select(a => a!.GetValue<string>()).ToArray());
+            var stepArgs = SelectPath.Strip(CliUsage.Normalize(step.Select(a => a!.GetValue<string>()).ToArray())); // a step's own --select is no part of the command
             var tools = CommandTable.McpTools(stepArgs);
             if (tools.Contains("read")) continue;
             if (tools.Contains("write")) { needs = "write"; continue; }
@@ -471,6 +476,22 @@ internal static class McpServer
         catch (JsonException) { output = JsonValue.Create(text); }
         var err = stderr.Trim();
         return new JsonObject { ["exit"] = code, ["output"] = output, ["stderr"] = err };
+    }
+
+    // --select: the answer's output reduced to the path (SelectPath); an error answer stays whole, and a path that fits
+    // nothing, or a command that printed text, becomes exit 2 with the fix.
+    static JsonObject Selected(JsonObject envelope, string path)
+    {
+        var output = envelope["output"];
+        if (output is JsonObject { } o && o["error"] is not null) return envelope;
+        var code = envelope["exit"]?.GetValue<int>() ?? 2;
+        // oml mcp's envelope holds a command's text output as a string: no JSON to select from.
+        var (newCode, text) = output is null ? SelectPath.Apply(path, code, "")
+            : output is JsonValue v && v.TryGetValue<string>(out var plain) ? SelectPath.Apply(path, code, plain.Length > 0 ? "text: " + plain : "")   // "text: " never parses as JSON
+            : SelectPath.Apply(path, code, output.ToJsonString());
+        envelope["exit"] = newCode;
+        envelope["output"] = JsonNode.Parse(text, null, Deep);
+        return envelope;
     }
 
     static JsonObject Result(JsonObject envelope, bool isError) => new()
