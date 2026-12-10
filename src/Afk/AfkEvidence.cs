@@ -149,29 +149,8 @@ static partial class AfkEvidence
 
         CollectBrowserResults(root, folder, o, items, notices, sources);
 
-        // Memory: traps, and what was recorded in the window.
-        var traps = new JsonArray();
-        var recent = new JsonArray();
-        var trapRun = Oml(root, "memory", "traps");
-        if (trapRun.Code == 0 && trapRun.Json is JsonObject tj)
-        {
-            foreach (var t in (tj["traps"] as JsonArray ?? []).OfType<JsonObject>()) traps.Add(t.DeepClone());
-            Source("memory", "ok", null, traps.Count);
-            var list = Oml(root, "memory", "list");
-            if (list.Json is { } lj && FirstArray(lj, "text") is { } records)
-                foreach (var r in records.OfType<JsonObject>())
-                    if (DateTime.TryParse(S(r["date"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) && d.Date >= since.Date) recent.Add(r.DeepClone());
-        }
-        else Source("memory", "missing", trapRun.Message.Length > 0 ? trapRun.Message : "No memory store here: oml memory init");
-
-        var rulesRun = Oml(root, "skills", "list");
-        var teamRules = new JsonArray();
-        if (rulesRun.Code == 0 && rulesRun.Json is JsonObject rj)
-        {
-            foreach (var r in (rj["skills"] as JsonArray ?? []).OfType<JsonObject>()) teamRules.Add(new JsonObject { ["name"] = r["name"]?.DeepClone(), ["description"] = r["description"]?.DeepClone() });
-            Source("teamRules", "ok", teamRules.Count == 0 ? "No skills are installed." : null, teamRules.Count);
-        }
-        else Source("teamRules", "failed", rulesRun.Message);
+        var (traps, recent) = ReadMemory(root, since, sources);
+        var teamRules = ReadTeamRules(root, sources);
 
         // Items to candidates.
         var all = items.OrderBy(i => i.Module, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Source, StringComparer.Ordinal).ThenBy(i => i.Group, StringComparer.Ordinal)
@@ -327,6 +306,38 @@ static partial class AfkEvidence
         foreach (var item in browserItems) items.Add(item);
         if (browserFiles.Count == 0) AddSource(sources, "browser", "missing", "No browser results. Save them read only into " + AfkCommand.Rel(root, Path.Combine(folder, "browser")) + "/ (oml browser page <url> > page.json, oml browser sweep <url> > sweep.json) and run oml afk plan again.");
         else AddSource(sources, "browser", "ok", null, browserFiles.Count);
+    }
+
+    // Memory: traps, and what was recorded in the window.
+    static (JsonArray Traps, JsonArray Recent) ReadMemory(string root, DateTime since, ConcurrentBag<JsonObject> sources)
+    {
+        var traps = new JsonArray();
+        var recent = new JsonArray();
+        var trapRun = Oml(root, "memory", "traps");
+        if (trapRun.Code == 0 && trapRun.Json is JsonObject tj)
+        {
+            foreach (var t in (tj["traps"] as JsonArray ?? []).OfType<JsonObject>()) traps.Add(t.DeepClone());
+            AddSource(sources, "memory", "ok", null, traps.Count);
+            var list = Oml(root, "memory", "list");
+            if (list.Json is { } lj && FirstArray(lj, "text") is { } records)
+                foreach (var r in records.OfType<JsonObject>())
+                    if (DateTime.TryParse(S(r["date"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) && d.Date >= since.Date) recent.Add(r.DeepClone());
+        }
+        else AddSource(sources, "memory", "missing", trapRun.Message.Length > 0 ? trapRun.Message : "No memory store here: oml memory init");
+        return (traps, recent);
+    }
+
+    static JsonArray ReadTeamRules(string root, ConcurrentBag<JsonObject> sources)
+    {
+        var rulesRun = Oml(root, "skills", "list");
+        var teamRules = new JsonArray();
+        if (rulesRun.Code == 0 && rulesRun.Json is JsonObject rj)
+        {
+            foreach (var r in (rj["skills"] as JsonArray ?? []).OfType<JsonObject>()) teamRules.Add(new JsonObject { ["name"] = r["name"]?.DeepClone(), ["description"] = r["description"]?.DeepClone() });
+            AddSource(sources, "teamRules", "ok", teamRules.Count == 0 ? "No skills are installed." : null, teamRules.Count);
+        }
+        else AddSource(sources, "teamRules", "failed", rulesRun.Message);
+        return teamRules;
     }
 
     static int IdNumber(string id) => id.Length > 1 && int.TryParse(id.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0;
