@@ -113,8 +113,7 @@ static partial class AfkEvidence
     {
         var now = Evidence.Now;
         var sources = new ConcurrentBag<JsonObject>();
-        void Source(string name, string status, string? note = null, int? count = null) =>
-            sources.Add(new JsonObject { ["name"] = name, ["status"] = status, ["note"] = note, ["count"] = count });
+        void Source(string name, string status, string? note = null, int? count = null) => AddSource(sources, name, status, note, count);
 
         // The usage log first: it says when the session started and what it did.
         var rows = new List<UsageLog.Row>();
@@ -124,26 +123,7 @@ static partial class AfkEvidence
             rows = Evidence.Load(File.Exists(logFile + ".1") ? [logFile + ".1", logFile] : [logFile], null);
             Source("usage", "ok", null, rows.Count);
         }
-        DateTime since;
-        string basis;
-        if (o.Get("--since") is { } sinceText)
-        {
-            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new CommandException($"--since {sinceText} is not a date or a date and time.");
-            basis = "--since " + sinceText;
-        }
-        else if (o.Get("--hours") is { } hoursText)
-        {
-            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new CommandException($"--hours {hoursText} must be a number above 0.");
-            since = now.AddHours(-hours);
-            basis = "--hours " + hoursText;
-        }
-        else if (rows.Count > 0)
-        {
-            var group = rows[^1].Group;
-            since = rows.Where(r => r.Group == group).Min(r => r.Ts);
-            basis = "the last session in the usage log";
-        }
-        else (since, basis) = (now.AddHours(-8), "the last 8 hours (no usage log)");
+        var (since, basis) = SessionWindow(o, now, rows);
 
         var inWindow = rows.Where(r => r.Ts >= since).ToList();
         var session = SessionFacts(inWindow);
@@ -165,82 +145,9 @@ static partial class AfkEvidence
         var rules = Path.Combine(root, "oml-rules.json");
 
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = ParallelChildren }, file =>
-        {
-            var header = Oml(root, "inspect", "--header", file).Json;
-            var name = Find(header, "name") ?? Path.GetFileNameWithoutExtension(file);
-            string? app = null;
-            // Broad on purpose: the platform list is embedded data and any failure reading it only leaves the application unknown.
-            try { app = PlatformApps.ModuleApplication(Find(header, "key"), name); } catch (Exception e) when (e is not OutOfMemoryException) { /* app stays null */ }
-            var info = new JsonObject { ["file"] = AfkCommand.Rel(root, file), ["name"] = name, ["touched"] = touchedModules.Contains(name) || touchedModules.Contains(Path.GetFileNameWithoutExtension(file)) };
-            if (app is not null)
-            {
-                info["platform"] = app;
-                info["note"] = $"Part of {app}, a platform application: read only. It is not a source for ideas.";
-                modules.Add(info);
-                return;
-            }
-            modules.Add(info);
-            if (skipModules) return;
-            var args = new List<string> { "check", file };
-            if (File.Exists(rules)) args.AddRange(["--rules", rules]);
-            var check = Oml(root, [.. args]);
-            if (check.Json is JsonObject cj && cj["findings"] is JsonArray)
-            {
-                // Read by rule (the default) or flat: CheckShape gives each finding its title, detail, fix and AI Mentor name.
-                var findings = CheckShape.Findings(cj);
-                foreach (var f in findings)
-                {
-                    var severity = S(f["severity"]).ToLowerInvariant();
-                    var kind = KindOfCheck(f);
-                    var weight = SeverityWeight(severity) + (kind == "perf" ? 6 : kind == "fix" ? 4 : 0);
-                    if (kind == "polish") weight *= 0.4;   // maintainability: the person who uses the app does not feel it
-                    items.Add(new Item("check", S(f["module"]).Length > 0 ? S(f["module"]) : name, S(f["element"]), S(f["rule"]), kind, severity, S(f["title"]), S(f["detail"]),
-                        S(f["fix"]) is { Length: > 0 } fix ? fix : null, weight, $"oml check {AfkCommand.Rel(root, file)}", S(f["aiMentorName"]) is { Length: > 0 } ai ? ai : null));
-                }
-                Source("check", "ok", name, findings.Count);
-            }
-            else Source("check", "failed", $"{name}: {check.Message}");
+            ReadModule(root, file, rules, skipModules, touchedModules, modules, items, notices, sources));
 
-            var validate = Oml(root, "validate", file, "--warnings");
-            if (validate.Json is JsonObject vj && (vj["errors"] is not null || vj["summary"] is not null))
-            {
-                foreach (var (list, severity) in new[] { ("errors", "high"), ("warnings", "low") })
-                    foreach (var g in (vj[list] as JsonArray ?? []).OfType<JsonObject>())
-                    {
-                        var count = g["count"]?.GetValue<int>() ?? 1;
-                        var id = S(g["id"]);
-                        items.Add(new Item("validate", name, id, id, "fix", severity, id + (count > 1 ? $" ({count})" : ""), S(g["samples"]), S(g["hint"]) is { Length: > 0 } hint ? hint : null,
-                            severity == "high" ? 28 : 6 + Math.Min(count, 10) * 0.5, $"oml validate {AfkCommand.Rel(root, file)} --warnings", null));
-                    }
-                Source("validate", "ok", name);
-            }
-            else Source("validate", "failed", $"{name}: {validate.Message}");
-
-            var brief = Oml(root, "map", "brief", "--module", name);
-            if (brief.Code == 0 && brief.Json is JsonObject bj)
-            {
-                foreach (var (key, value) in bj["notice"] as JsonObject ?? new JsonObject())
-                    if (key != "note" && value is JsonArray list)
-                        foreach (var entry in list) notices.Add(new JsonObject { ["module"] = name, ["kind"] = key, ["text"] = S(entry) });
-                Source("map", "ok", name);
-            }
-            else Source("map", "missing", $"{name}: {brief.Message}");
-        });
-
-        // Browser results saved in the run folder (or named with --browser): oml browser page and sweep output.
-        var browserFiles = new List<string>();
-        foreach (var path in new[] { Path.Combine(folder, "browser") }.Concat(o.All("--browser").Select(b => AfkCommand.Abs(root, b))))
-        {
-            if (Directory.Exists(path)) browserFiles.AddRange(Directory.GetFiles(path, "*.json", SearchOption.AllDirectories));
-            else if (File.Exists(path)) browserFiles.Add(path);
-            else Source("browser", "missing", $"--browser {path}: not found.");
-        }
-        var browserItems = new List<Item>();
-        foreach (var file in browserFiles.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-            browserItems.AddRange(BrowserItems(root, file, notices));
-        foreach (var item in browserItems) items.Add(item);
-        if (browserFiles.Count == 0) Source("browser", "missing", "No browser results. Save them read only into " + AfkCommand.Rel(root, Path.Combine(folder, "browser")) + "/ (oml browser page <url> > page.json, oml browser sweep <url> > sweep.json) and run oml afk plan again.");
-        else Source("browser", "ok", null, browserFiles.Count);
+        CollectBrowserResults(root, folder, o, items, notices, sources);
 
         // Memory: traps, and what was recorded in the window.
         var traps = new JsonArray();
@@ -272,28 +179,8 @@ static partial class AfkEvidence
         var platform = modules.Where(m => m["platform"] is not null).Select(m => S(m["name"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidates = Candidates(all.Where(i => !platform.Contains(i.Module)).ToList(), touchedModules, traps);
 
-        // A second plan (after browser results were saved) keeps the id of a candidate it already had: an idea's `from` points at it.
         var previous = AfkCommand.Load(Path.Combine(folder, "evidence.json"));
-        if (previous?["candidates"] is JsonArray old)
-        {
-            var known = old.OfType<JsonObject>().Where(c => c["key"] is not null).GroupBy(c => S(c["key"])).ToDictionary(g => g.Key, g => S(g.First()["id"]), StringComparer.Ordinal);
-            var used = old.OfType<JsonObject>().Select(c => S(c["id"])).ToHashSet(StringComparer.Ordinal);
-            // An id an idea already points at (`from`) and the highest id any earlier plan handed out stay taken, even when their candidate dropped out of this plan.
-            var ideasFile = AfkCommand.Load(Path.Combine(folder, "ideas.json"));
-            foreach (var idea in (ideasFile?["ideas"] as JsonArray ?? []).OfType<JsonObject>()) if (S(idea["from"]) is { Length: > 0 } f) used.Add(f);
-            var next = used.Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max();
-            if (previous?["idMax"] is JsonValue mv && mv.TryGetValue<int>(out var idMax)) next = Math.Max(next, idMax);
-            foreach (var c in candidates.OfType<JsonObject>())
-            {
-                if (known.TryGetValue(S(c["key"]), out var id)) c["id"] = id;
-                else { do next++; while (used.Contains("c" + next)); c["id"] = "c" + next; used.Add("c" + next); }
-            }
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var c in candidates.OfType<JsonObject>()) if (!seen.Add(S(c["id"]))) c["id"] = "c" + (++next);
-        }
-        var highId = candidates.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max();
-        if (previous?["idMax"] is JsonValue pm && pm.TryGetValue<int>(out var pmv)) highId = Math.Max(highId, pmv);
-        if (previous?["candidates"] is JsonArray oldIds) highId = Math.Max(highId, oldIds.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max());
+        var highId = KeepCandidateIds(folder, candidates, previous);
         var coverage = Coverage(candidates, out var cluster);
         var doc = new JsonObject
         {
@@ -317,6 +204,158 @@ static partial class AfkEvidence
         if (cluster is not null) doc["clusterWarning"] = cluster;
         doc["next"] = Next(doc, date);
         return doc;
+    }
+
+    static void AddSource(ConcurrentBag<JsonObject> sources, string name, string status, string? note = null, int? count = null) =>
+        sources.Add(new JsonObject { ["name"] = name, ["status"] = status, ["note"] = note, ["count"] = count });
+
+    static (DateTime Since, string Basis) SessionWindow(ParsedOptions o, DateTime now, List<UsageLog.Row> rows)
+    {
+        DateTime since;
+        string basis;
+        if (o.Get("--since") is { } sinceText)
+        {
+            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new CommandException($"--since {sinceText} is not a date or a date and time.");
+            basis = "--since " + sinceText;
+        }
+        else if (o.Get("--hours") is { } hoursText)
+        {
+            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new CommandException($"--hours {hoursText} must be a number above 0.");
+            since = now.AddHours(-hours);
+            basis = "--hours " + hoursText;
+        }
+        else if (rows.Count > 0)
+        {
+            var group = rows[^1].Group;
+            since = rows.Where(r => r.Group == group).Min(r => r.Ts);
+            basis = "the last session in the usage log";
+        }
+        else (since, basis) = (now.AddHours(-8), "the last 8 hours (no usage log)");
+        return (since, basis);
+    }
+
+    static void ReadModule(string root, string file, string rules, bool skipModules, HashSet<string> touchedModules, ConcurrentBag<JsonObject> modules,
+        ConcurrentBag<Item> items, ConcurrentBag<JsonObject> notices, ConcurrentBag<JsonObject> sources)
+    {
+        var header = Oml(root, "inspect", "--header", file).Json;
+        var name = Find(header, "name") ?? Path.GetFileNameWithoutExtension(file);
+        string? app = null;
+        // Broad on purpose: the platform list is embedded data and any failure reading it only leaves the application unknown.
+        try { app = PlatformApps.ModuleApplication(Find(header, "key"), name); } catch (Exception e) when (e is not OutOfMemoryException) { /* app stays null */ }
+        var info = new JsonObject { ["file"] = AfkCommand.Rel(root, file), ["name"] = name, ["touched"] = touchedModules.Contains(name) || touchedModules.Contains(Path.GetFileNameWithoutExtension(file)) };
+        if (app is not null)
+        {
+            info["platform"] = app;
+            info["note"] = $"Part of {app}, a platform application: read only. It is not a source for ideas.";
+            modules.Add(info);
+            return;
+        }
+        modules.Add(info);
+        if (skipModules) return;
+        ReadCheck(root, file, rules, name, items, sources);
+        ReadValidate(root, file, name, items, sources);
+        ReadMapNotices(root, name, notices, sources);
+    }
+
+    static void ReadCheck(string root, string file, string rules, string name, ConcurrentBag<Item> items, ConcurrentBag<JsonObject> sources)
+    {
+        var args = new List<string> { "check", file };
+        if (File.Exists(rules)) args.AddRange(["--rules", rules]);
+        var check = Oml(root, [.. args]);
+        if (check.Json is JsonObject cj && cj["findings"] is JsonArray)
+        {
+            // Read by rule (the default) or flat: CheckShape gives each finding its title, detail, fix and AI Mentor name.
+            var findings = CheckShape.Findings(cj);
+            foreach (var f in findings)
+            {
+                var severity = S(f["severity"]).ToLowerInvariant();
+                var kind = KindOfCheck(f);
+                var weight = SeverityWeight(severity) + (kind == "perf" ? 6 : kind == "fix" ? 4 : 0);
+                if (kind == "polish") weight *= 0.4;   // maintainability: the person who uses the app does not feel it
+                items.Add(new Item("check", S(f["module"]).Length > 0 ? S(f["module"]) : name, S(f["element"]), S(f["rule"]), kind, severity, S(f["title"]), S(f["detail"]),
+                    S(f["fix"]) is { Length: > 0 } fix ? fix : null, weight, $"oml check {AfkCommand.Rel(root, file)}", S(f["aiMentorName"]) is { Length: > 0 } ai ? ai : null));
+            }
+            AddSource(sources, "check", "ok", name, findings.Count);
+        }
+        else AddSource(sources, "check", "failed", $"{name}: {check.Message}");
+    }
+
+    static void ReadValidate(string root, string file, string name, ConcurrentBag<Item> items, ConcurrentBag<JsonObject> sources)
+    {
+        var validate = Oml(root, "validate", file, "--warnings");
+        if (validate.Json is JsonObject vj && (vj["errors"] is not null || vj["summary"] is not null))
+        {
+            foreach (var (list, severity) in new[] { ("errors", "high"), ("warnings", "low") })
+                foreach (var g in (vj[list] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    var count = g["count"]?.GetValue<int>() ?? 1;
+                    var id = S(g["id"]);
+                    items.Add(new Item("validate", name, id, id, "fix", severity, id + (count > 1 ? $" ({count})" : ""), S(g["samples"]), S(g["hint"]) is { Length: > 0 } hint ? hint : null,
+                        severity == "high" ? 28 : 6 + Math.Min(count, 10) * 0.5, $"oml validate {AfkCommand.Rel(root, file)} --warnings", null));
+                }
+            AddSource(sources, "validate", "ok", name);
+        }
+        else AddSource(sources, "validate", "failed", $"{name}: {validate.Message}");
+    }
+
+    static void ReadMapNotices(string root, string name, ConcurrentBag<JsonObject> notices, ConcurrentBag<JsonObject> sources)
+    {
+        var brief = Oml(root, "map", "brief", "--module", name);
+        if (brief.Code == 0 && brief.Json is JsonObject bj)
+        {
+            foreach (var (key, value) in bj["notice"] as JsonObject ?? new JsonObject())
+                if (key != "note" && value is JsonArray list)
+                    foreach (var entry in list) notices.Add(new JsonObject { ["module"] = name, ["kind"] = key, ["text"] = S(entry) });
+            AddSource(sources, "map", "ok", name);
+        }
+        else AddSource(sources, "map", "missing", $"{name}: {brief.Message}");
+    }
+
+    // Browser results saved in the run folder (or named with --browser): oml browser page and sweep output.
+    static void CollectBrowserResults(string root, string folder, ParsedOptions o, ConcurrentBag<Item> items, ConcurrentBag<JsonObject> notices, ConcurrentBag<JsonObject> sources)
+    {
+        var browserFiles = new List<string>();
+        foreach (var path in new[] { Path.Combine(folder, "browser") }.Concat(o.All("--browser").Select(b => AfkCommand.Abs(root, b))))
+        {
+            if (Directory.Exists(path)) browserFiles.AddRange(Directory.GetFiles(path, "*.json", SearchOption.AllDirectories));
+            else if (File.Exists(path)) browserFiles.Add(path);
+            else AddSource(sources, "browser", "missing", $"--browser {path}: not found.");
+        }
+        var browserItems = new List<Item>();
+        foreach (var file in browserFiles.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+            browserItems.AddRange(BrowserItems(root, file, notices));
+        foreach (var item in browserItems) items.Add(item);
+        if (browserFiles.Count == 0) AddSource(sources, "browser", "missing", "No browser results. Save them read only into " + AfkCommand.Rel(root, Path.Combine(folder, "browser")) + "/ (oml browser page <url> > page.json, oml browser sweep <url> > sweep.json) and run oml afk plan again.");
+        else AddSource(sources, "browser", "ok", null, browserFiles.Count);
+    }
+
+    static int IdNumber(string id) => id.Length > 1 && int.TryParse(id.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0;
+
+    // A second plan (after browser results were saved) keeps the id of a candidate it already had: an idea's `from` points at it.
+    // Returns the highest id any plan handed out.
+    static int KeepCandidateIds(string folder, JsonArray candidates, JsonObject? previous)
+    {
+        if (previous?["candidates"] is JsonArray old)
+        {
+            var known = old.OfType<JsonObject>().Where(c => c["key"] is not null).GroupBy(c => S(c["key"])).ToDictionary(g => g.Key, g => S(g.First()["id"]), StringComparer.Ordinal);
+            var used = old.OfType<JsonObject>().Select(c => S(c["id"])).ToHashSet(StringComparer.Ordinal);
+            // An id an idea already points at (`from`) and the highest id any earlier plan handed out stay taken, even when their candidate dropped out of this plan.
+            var ideasFile = AfkCommand.Load(Path.Combine(folder, "ideas.json"));
+            foreach (var idea in (ideasFile?["ideas"] as JsonArray ?? []).OfType<JsonObject>()) if (S(idea["from"]) is { Length: > 0 } f) used.Add(f);
+            var next = used.Select(IdNumber).DefaultIfEmpty(0).Max();
+            if (previous?["idMax"] is JsonValue mv && mv.TryGetValue<int>(out var idMax)) next = Math.Max(next, idMax);
+            foreach (var c in candidates.OfType<JsonObject>())
+            {
+                if (known.TryGetValue(S(c["key"]), out var id)) c["id"] = id;
+                else { do next++; while (used.Contains("c" + next)); c["id"] = "c" + next; used.Add("c" + next); }
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var c in candidates.OfType<JsonObject>()) if (!seen.Add(S(c["id"]))) c["id"] = "c" + (++next);
+        }
+        var highId = candidates.OfType<JsonObject>().Select(c => IdNumber(S(c["id"]))).DefaultIfEmpty(0).Max();
+        if (previous?["idMax"] is JsonValue pm && pm.TryGetValue<int>(out var pmv)) highId = Math.Max(highId, pmv);
+        if (previous?["candidates"] is JsonArray oldIds) highId = Math.Max(highId, oldIds.OfType<JsonObject>().Select(c => IdNumber(S(c["id"]))).DefaultIfEmpty(0).Max());
+        return highId;
     }
 
     // A gated command is one the command table classes as gated (the same rule `oml mcp` applies: CommandTable.McpTools),
