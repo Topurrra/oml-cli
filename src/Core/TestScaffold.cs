@@ -44,7 +44,7 @@ static class TestScaffold
         if (actions.Count == 0) throw new CliError("test bdd needs at least one <ServerAction> after <module.oml>.", 2);
         if (bdd is null)
             throw new CliError("test bdd needs --bdd <BDDFramework.oml>: the framework module the test module references. oml cannot download it. "
-                + "Install BDDFramework Client Side from Forge in Service Studio, open it, and save it with 'oml pull --out BDDFramework.oml'.", 2);
+                + "Install BDDFramework Client Side from Forge in Service Studio (once), open it there, then run: oml pull --out BDDFramework.oml. Run this command again with --bdd BDDFramework.oml.", 2);
         var source = Path.GetFullPath(module);
         var framework = Path.GetFullPath(bdd);
         foreach (var file in new[] { source, framework })

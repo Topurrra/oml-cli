@@ -27,10 +27,10 @@ static class StudioTabs
     internal static (Tab? tab, string? refusal) Pick(IReadOnlyList<Tab> tabs, string module)
     {
         var hits = tabs.Where(t => t.Label is not null && ParseLabel(t.Label).module == module).ToList();
-        if (hits.Count > 1) return (null, $"{hits.Count} tabs are labelled '{module}'. oml cannot tell them apart, so it closed nothing. Close the one you mean in Service Studio.");
+        if (hits.Count > 1) return (null, $"{hits.Count} tabs are labelled '{module}': {string.Join("; ", hits.Select(t => $"tab {t.Index} \"{t.Label}\""))}. oml cannot tell them apart, so it closed nothing. Close the one you mean in Service Studio (right-click its tab, Close), then run this again.");
         if (hits.Count == 0) return (null, $"No tab has the label '{module}' (labels read: {string.Join(", ", tabs.Select(t => t.Label ?? "(none)"))}). oml closed nothing.");
         return ParseLabel(hits[0].Label!).unsaved
-            ? (null, $"'{module}' has unsaved changes (its tab is marked \"* \"). Closing it shows a save prompt that oml cannot answer, so oml closed nothing. Save or publish it in Service Studio first.")
+            ? (null, $"'{module}' has unsaved changes (tab {hits[0].Index} \"{hits[0].Label}\" is marked \"* \"). Closing it shows a save prompt that oml cannot answer, so oml closed nothing. Save or publish it in Service Studio first.")
             : (hits[0], null);
     }
 
@@ -47,7 +47,7 @@ static class StudioTabs
     // Why there is nothing to read, or null: Service Studio does not run, or runs with no window oml found. A window with no
     // module tab is not an error (Service Studio starts that way): oml studio tabs answers an empty list.
     internal static string? NoWindow(int processes, int windows, int tabs) =>
-        processes == 0 ? "Service Studio is not running (no ServiceStudio process). Start it with oml studio start, or ask the user to start it."
+        processes == 0 ? "Service Studio is not running (no ServiceStudio process). Run `oml studio start`."
         : windows == 0 && tabs == 0 ? $"Service Studio is running ({processes} ServiceStudio process{(processes == 1 ? "" : "es")}), but no Service Studio window was found: it may still be starting, or show only a dialog or the sign-in. Look at Service Studio, then run this again."
         : null;
 

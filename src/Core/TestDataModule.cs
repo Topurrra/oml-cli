@@ -108,7 +108,11 @@ static class TestDataModule
     {
         var action = m.ServerActions.Cast<IObjectSignature>().Concat(m.ServiceActions).FirstOrDefault(x => Model.NameOf(x) == actionName)
             ?? throw new CliError($"No server action {actionName} in {Model.NameOf(m)}. The developer or the agent adds the wrapper (a public server action), after the user's yes.", 2);
-        if (Reflect.Get(action, "Public") is not true) throw new CliError($"{actionName} is not public, so the test-data module cannot call it. Ask the user whether it may be public.", 2);
+        if (Reflect.Get(action, "Public") is not true)
+            throw new CliError($"{actionName} is not public, so the test-data module cannot call it. "
+                + (InternalEnv.Is(InternalEnv.AllowPublic)
+                    ? $"apply.allowPublic is on: make it public with oml apply (\"public\": true on {actionName}), then run this command again."
+                    : $"Run oml config set apply.allowPublic on, make it public with oml apply (\"public\": true on {actionName}), then run this command again."), 2);
         foreach (var p in (Reflect.Get(action, key) as System.Collections.IEnumerable)?.Cast<object>() ?? [])
             if (Model.Describe(m, Reflect.Get(p, "DataType") as OutSystems.Model.Types.ITypeSignature) == type) return Model.NameOf(p)!;
         throw new CliError(missing, 2);

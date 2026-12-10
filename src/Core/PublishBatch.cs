@@ -121,7 +121,7 @@ static class PublishBatch
         // Every module here is a file Service Studio opens, so only a person runs the batch (StudioLaunch rule 1): without one
         // nothing is published (exit 2). Each module then takes the launch slot like a single publish: one launch at a time,
         // and only a module that starts a new Service Studio counts toward the limit (one opened in a running one does not).
-        if (StudioLaunch.FileRefusal(plan[0].file) is { } refusal) throw new CliError("Nothing was published. " + refusal, 2);
+        if (StudioLaunch.FileRefusal(plan[0].file) is { } refusal) throw new CliError("Nothing was published. " + refusal + " " + StudioLaunch.PublishNext(plan[0].file), 2);
         var (code, report) = Run(plan, file => Studio.PublishOne(file));
         TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!); // as a built tree: empty lists and a null stoppedAt stay in the output
         return code;

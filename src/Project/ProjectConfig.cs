@@ -48,6 +48,8 @@ static class ProjectConfig
         new("testing.ask", "bool", "true", null, "Agents may ask whether to test, about test scenarios and for the DEV URL; off: they decide from testing.*, never ask, and end with one line \"Not run: ...\"; guidance for agents only."),
         new("testing.devUrl", "text", "", null, "Base URL of the app in DEV, such as https://dev.example.com/Orders; agents build screen URLs from it, and oml does not read it."),
         new("testing.dataUrl", "url", "", null, "Address of the test-data API in a DEV environment, such as https://dev.example.com/OrdersTestData/rest/TestDataApi (oml test data module builds it). oml test data calls only this address, and only on a host you allowed with oml test data allow. The API has no key: it is for DEV only."),
+        new("testing.dataHosts", "text", "", null, "DEV hosts, comma-separated, that oml test data may call without a per-host oml test data allow, such as dev.example.com,dev2.example.com. Set it once for the project. Only DEV environments: the test-data API has no key. Plain http stays refused outside localhost."),
+        new("apply.allowPublic", "bool", "false", null, "oml apply keeps a public server action and reports it (PublicServerAction). Off: the warning says to remove public or turn this on. oml test data module also asks for it when a wrapper action is not public."),
         new("checks.review", "bool", "true", null, "Write the oml review file (.md) for a staged change."),
         new("checks.uiChecklist", "bool", "true", null, "Follow oml doc ui-checklist for UI work."),
         new("checks.bestPractices", "bool", "true", null, "Read oml doc best-practices before adding entities, screens or flows no recipe covers."),
@@ -125,6 +127,8 @@ static class ProjectConfig
         new("autoApprove.*", "on", "On lets agents change modules, publish, refresh references or delete data without asking the user: it lowers an approval."),
         new("ask.*", "off", "Off makes agents decide without asking the user (producers): it lowers an approval."),
         new("testing.ask", "off", "Off makes agents decide without asking the user (whether to test, test scenarios, the DEV url): it lowers an approval."),
+        new("apply.allowPublic", "on", "On lets agents keep public server actions that other modules can call: it lowers an approval."),
+        new("testing.dataHosts", "hosts", "A new host lets oml test data call that host without the user's yes: it lowers an approval."),
         new("hooks.*", "off", "Off switches a hook guard off (big docs, test-data API, external browser, session profile, .oml writes)."),
         new("context.*", "up", "On (or a larger budget) makes oml add text to what the agent reads on its own, a way to inject text into the agent's context."),
     ];
@@ -137,6 +141,8 @@ static class ProjectConfig
     {
         "on" => value == "true" && now != "true",
         "off" => value == "false" && now != "false",
+        "hosts" => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(h => !now.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(h, StringComparer.OrdinalIgnoreCase)),
         _ => long.TryParse(value, out var more) && long.TryParse(now, out var was) ? more > was : value == "true" && now != "true",
     };
 
@@ -625,7 +631,8 @@ static class ProjectConfig
         Set(InternalEnv.StudioPort, uri?.Port.ToString()); // the token file is named after the port
         Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
         Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
-        Set(InternalEnv.StrictExpressions, v.On("apply.strictExpressions") ? "1" : null);
+        Set(InternalEnv.AllowPublic, v.On("apply.allowPublic") ? "1" : null);
+        Set(InternalEnv.StrictExpressions,v.On("apply.strictExpressions") ? "1" : null);
         Set(InternalEnv.ChainOff, v.On("batch.chainInMemory") ? null : "1");
         Set(InternalEnv.StoreMaxKb, v.Get("performance.storeMaxKb"));
         Set(InternalEnv.OpenWaitSeconds, v.Get("outsystems.openWaitSeconds"));
@@ -822,7 +829,7 @@ static class ProjectConfig
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         if (Value("--width") is { } w && int.TryParse(w, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
             return (args, new { error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
-                : $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", narrow.List("ui.targets"))} (ui.targets in {narrow.FileOf("ui.targets") ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this size in this task." });
+                : $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", narrow.List("ui.targets"))} (ui.targets in {narrow.FileOf("ui.targets") ?? "the defaults"}). To test this size, add the target: oml config set ui.targets {string.Join(",", narrow.List("ui.targets").Append(SizeOf(width)))} (then run this command again). Or leave --width out." });
         if (Value("--theme") is { } theme && theme is "light" or "dark" && c.NotSupporting("ui.themes", theme) is { } plain)
             return (args, new { error = plain.Error is not null ? Unreadable(plain, $"--theme {theme} is not used")
                 : $"--theme {theme}: this project supports only the {string.Join(", ", plain.List("ui.themes"))} theme (ui.themes in {plain.FileOf("ui.themes") ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this theme in this task." });

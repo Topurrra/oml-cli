@@ -30,7 +30,8 @@ static class InternalEnv
     public const string UsageLogOff = "oml.mirror.usageLogOff";
     public const string Output = "oml.mirror.output";
     public const string StrictExpressions = "oml.mirror.strictExpressions";
-    public const string ChainOff = "oml.mirror.chainOff";
+    public const string AllowPublic = "oml.mirror.apply.allowPublic";
+    public const string ChainOff ="oml.mirror.chainOff";
     public const string StoreMaxKb = "oml.mirror.storeMaxKb";
     public const string OpenWaitSeconds = "oml.mirror.openWaitSeconds";
 

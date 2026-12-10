@@ -32,7 +32,13 @@ try {
   $a2 = Json apply (Join-Path $Tmp 'min0.oml') $minimal (Join-Path $Tmp 'ContactsMin.oml')
   Require ($a2.saved -and $a2.summary.newErrors -eq 0 -and -not (@($a2.created) -contains 'restService TestDataApi.UpdateContact')) "minimal module: $($a2.summary | ConvertTo-Json -Compress)"
   $bad = Json test data module $producer --entity Contact:Create=PrivateAdd,Delete=RemoveContact --out (Join-Path $Tmp 'x.json')
-  Require ($LASTEXITCODE -eq 2 -and $bad.error -like '*not public*') 'a private action is refused'
+  Require ($LASTEXITCODE -eq 2 -and $bad.error -like '*not public*' -and $bad.error -like '*oml config set apply.allowPublic on*' -and $bad.error -notlike '*Ask the user*') "a private action is refused with the key: $($bad.error)"
+  # apply.allowPublic on: the message no longer asks to turn it on.
+  Set-TestConfig $Tmp @{ 'apply.allowPublic' = $true }
+  Push-Location $Tmp
+  try { $bad = Json test data module $producer --entity Contact:Create=PrivateAdd,Delete=RemoveContact --out (Join-Path $Tmp 'x.json') } finally { Pop-Location }
+  Require ($LASTEXITCODE -eq 2 -and $bad.error -like '*apply.allowPublic is on*' -and $bad.error -notlike '*config set apply.allowPublic*') "allowPublic on: $($bad.error)"
+  Remove-Item (Join-Path $Tmp '.oml') -Recurse -Force
   $bad = Json test data module $producer --out (Join-Path $Tmp 'y.json')
   Require ($LASTEXITCODE -eq 2 -and $bad.error -like '*--entity*') 'no entity'
   $bad = Json test data module $producer --entity Contact:Create=AddContact --out (Join-Path $Tmp 'z.json')
@@ -83,8 +89,17 @@ try {
     # 3. Only an allowed host.
     $x = Json test data create Contact --values '{"Name":"Ana"}'
     Require ($LASTEXITCODE -eq 2 -and $x.error -like '*not an allowed*' -and $x.hint -like '*oml test data allow 127.0.0.1*') "not allowed: $($x | ConvertTo-Json -Compress)"
+    Require ($x.hint -notlike '*Ask the user whether*' -and $x.hint -like '*oml config set testing.dataHosts 127.0.0.1*') "the hint names the key: $($x.hint)"
+    # testing.dataHosts: a host on the list is allowed with no `allow`; another host is still refused.
+    Set-TestConfig $work @{ 'testing.dataUrl' = "http://127.0.0.1:$port/api"; 'testing.dataHosts' = 'dev.example.com, 127.0.0.1' }
+    $listed = Json test data status
+    Require (@($listed.allowedHosts) -contains '127.0.0.1' -and @($listed.allowedHosts) -contains 'dev.example.com' -and -not (Test-Path (Join-Path $work '.oml\testdata.json'))) "testing.dataHosts: $($listed | ConvertTo-Json -Compress)"
+    Set-TestConfig $work @{ 'testing.dataUrl' = "http://127.0.0.1:$port/api"; 'testing.dataHosts' = 'other.example.com' }
+    $other = Json test data create Contact --values '{"Name":"Ana"}'
+    Require ($LASTEXITCODE -eq 2 -and $other.error -like '*not an allowed*') "another host stays refused: $($other | ConvertTo-Json -Compress)"
+    Set-TestConfig $work @{ 'testing.dataUrl' = "http://127.0.0.1:$port/api" }
     Json test data allow 127.0.0.1 | Out-Null
-    Write-Host 'ok   test data: refused until the user allows the host'
+    Write-Host 'ok   test data: refused until the user allows the host (or testing.dataHosts lists it)'
 
     # 4. Create, check, a wrong value, a wrong key, a secret.
     $c1 = Json test data create Contact --values '{"Name":"Ana","Email":"ana@example.com"}'

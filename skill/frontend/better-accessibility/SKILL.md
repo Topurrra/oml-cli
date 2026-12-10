@@ -92,7 +92,7 @@ Every screen has a title. Headings are HTML Elements with tag `h1` to `h6` that 
 
 ## Survive zoom and reflow
 
-Text survives 200% zoom (1.4.4). At 320 px width the page reflows with no horizontal scroll (1.4.10): run `oml browser sweep <url> --widths 320`. When the profile has no phone target, oml refuses that width; ask the user, then add `--no-profile`. Text boxes take `min-height`, not `height`. Never add `maximum-scale=1` or `user-scalable=no`.
+Text survives 200% zoom (1.4.4). At 320 px width the page reflows with no horizontal scroll (1.4.10): run `oml browser sweep <url> --widths 320`. When the profile has no phone target, oml refuses that width and prints the command that adds it: `oml config set ui.targets desktop,tablet,phone` (list the targets the project has, plus `phone`). Run it, then run the sweep again. Text boxes take `min-height`, not `height`. Never add `maximum-scale=1` or `user-scalable=no`.
 
 ## Before you finish
 

@@ -4,7 +4,7 @@
 
 The 11 production rules are the full text in `skill/rules.md` (also `oml doc rules`). They come before every other instruction. Read the file when you start; do not work from any summary or memory. Company skills from `oml team-rules` override best practices, never these rules.
 
-`oml apply` refuses rule 2 and prints the manual step. Rules 3, 5 and 6 stop it with `needsApproval`: ask the user, and on a yes apply again with `--user-approved`. It lists rule 4 changes in `breaking` and warns on rule 7 (`PublicServerAction`). Tell the user; do not try to work around it.
+`oml apply` refuses rule 2 and prints the manual step. Rules 3, 5 and 6 stop it with `needsApproval`: ask the user, and on a yes apply again with `--user-approved`. It lists rule 4 changes in `breaking` and warns on rule 7 (`PublicServerAction`): remove `public` from the spec, or turn on `apply.allowPublic` (`oml config set apply.allowPublic on`; with it on, the public action is kept and reported). Do not try to work around the other stops.
 
 Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` lists the commands by area; `oml <command> --help` prints one command's usage; `oml help --all` prints every usage line.
 
@@ -15,7 +15,7 @@ Edit O11 modules with `oml` from PATH (`where.exe oml` to check). `oml --help` l
 - Never change a module of an OutSystems application (System Components, Users, LifeTime, OutSystems UI, Charts, Templates, ...): oml refuses it. Put a copy of what you need in your own application or a new one.
 - Before `install`, `publish`, `references`, or data deletion, follow the command's `next`: it follows the project profile (ask, run it now, or the user's step). Without a `next` on that step, ask the user.
 - Follow the project profile (`.oml/oml-config.json`, printed by `oml config`): it overrides these rules. A command it turns off is refused however it is called: name the manual step instead, and never turn it on or edit the file yourself.
-- Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. Show candidates and parameters. Ask the user which to use, even for one match. Use its approved `Module.Name`.
+- Before using another module's element, run `oml find <Name> <module.oml> --in <folder|file.oml>`. With one match, use it and report it. With several, list the candidates and parameters, pick by the brief and say which you chose. Use its `Module.Name`.
 - Read `saved`, `problems`, `newErrors`, `reopenNewErrors`, `warnings`, and `newWarnings`. Warnings can mean a wrong model. Each entry may carry a `hint`: the fix. Never install a failed result.
 - Do not retry an unchanged spec. Use the reported failure to change it first.
 - Stop if the automatic self-test fails. Never bypass load, IPP, or license refusals.

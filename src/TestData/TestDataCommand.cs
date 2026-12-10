@@ -57,7 +57,16 @@ static class TestDataCommand
 
     // ---- configuration ----
 
+    // The hosts oml test data may call: the ones set with oml test data allow plus testing.dataHosts (set once, in the config).
     internal static List<string> AllowedHosts(string folder)
+    {
+        var hosts = FileHosts(folder);
+        foreach (var h in (ProjectConfig.Load(folder).Get("testing.dataHosts") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (h.ToLowerInvariant() is var host && !hosts.Contains(host)) hosts.Add(host);
+        return hosts;
+    }
+
+    static List<string> FileHosts(string folder)
     {
         var file = Path.Combine(folder, ".oml", "testdata.json");
         try { return File.Exists(file) ? (JsonNode.Parse(File.ReadAllText(file))?["allowedHosts"] as JsonArray)?.Select(h => h?.GetValue<string>() ?? "").Where(h => h.Length > 0).ToList() ?? [] : []; }
@@ -70,7 +79,7 @@ static class TestDataCommand
         var host = args[0].Trim().ToLowerInvariant();
         if (Uri.TryCreate(host, UriKind.Absolute, out var u)) host = u.Host.ToLowerInvariant();
         if (!System.Text.RegularExpressions.Regex.IsMatch(host, @"^[a-z0-9.-]+$")) throw new TestDataException($"'{args[0]}' is not a host name.", 2);
-        var hosts = AllowedHosts(Environment.CurrentDirectory);
+        var hosts = FileHosts(Environment.CurrentDirectory);
         if (!hosts.Contains(host)) hosts.Add(host);
         Directory.CreateDirectory(Folder);
         File.WriteAllText(ConfigFile, new JsonObject { ["allowedHosts"] = new JsonArray(hosts.Select(h => (JsonNode)JsonValue.Create(h)!).ToArray()) }.ToJsonString(Indented) + "\n");
@@ -88,7 +97,7 @@ static class TestDataCommand
         var local = baseUri.Host is "localhost" or "127.0.0.1" or "[::1]";
         if (baseUri.Scheme != "https" && !local) throw new TestDataException("testing.dataUrl must use https (http only for localhost).", 2);
         if (!AllowedHosts(Environment.CurrentDirectory).Contains(baseUri.Host.ToLowerInvariant()))
-            throw new TestDataException($"{baseUri.Host} is not an allowed test-data host for this project. The test-data API has no key: only a DEV host the user allowed protects it.", 2, $"Ask the user whether {baseUri.Host} is a DEV environment. If yes: oml test data allow {baseUri.Host}");
+            throw new TestDataException($"{baseUri.Host} is not an allowed test-data host for this project. The test-data API has no key: only a DEV host the user allowed protects it.", 2, $"If {baseUri.Host} is a DEV environment (ask the user only if that is unknown): oml config set testing.dataHosts {baseUri.Host} (once, for every DEV host), or oml test data allow {baseUri.Host}");
         return baseUri;
     }
 

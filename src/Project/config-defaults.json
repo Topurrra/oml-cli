@@ -82,6 +82,8 @@
     "teamRules.source": "",
     "performance.warmIdleMinutes": "20",
     "testing.dataUrl": "",
+    "testing.dataHosts": "",
+    "apply.allowPublic": "false",
     "output.format": "auto",
     "usage.log": "true",
     "apply.strictExpressions": "false",
