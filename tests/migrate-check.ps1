@@ -1,6 +1,7 @@
-# oml migrate: the pure decisions (selftest: plan, specs, wrappers, 2-source.json repoint edits, screens export and translation wiring, session
-# variables, layout, css, other content, status on a built-in sample) and the refusals that need no module (missing file, missing --name, bad name,
-# existing output folder, a --template that is not an .oml file, a missing file or plan folder for status). Nothing here needs Service Studio.
+# oml migrate: the refusals that need no module (missing file, missing --name, bad name, existing output folder, a --template that is not an
+# .oml file, a missing file or plan folder for status). The pure decisions (plan, specs, wrappers, 2-source.json repoint edits, screens export and
+# translation wiring, session variables, layout, css, other content, status, the screen translator) are unit tests in tests/OmlCli.Tests/Migrate.
+# Nothing here needs Service Studio.
 # Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -17,13 +18,7 @@ function Call([string[]]$a) {
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
 
-# 1. the built-in sample: ok and exit 0
-$r = Call @('migrate', 'selftest')
-Require ($r.Exit -eq 0 -and $r.Text.Trim() -eq 'ok') "selftest: exit $($r.Exit), $($r.Text)"
-$r = Call @('migrate', 'selftest', '--show')
-Require ($r.Exit -eq 0 -and $r.Text -match '"op": "repoint"' -and $r.Text -match 'Order_CreateOrUpdate' -and $r.Text -match '2-source.json' -and $r.Text -match '3-new-module.json' -and $r.Text -match 'migrate-source' -and $r.Text -match '4-screens.json' -and $r.Text -match '4-screens.md' -and $r.Text -match 'clientVariables' -and $r.Text -match 'coverage|screens: ' -and $r.Text -match 'css/README.md') "selftest --show: $($r.Text)"
-
-# 2. refusals: one JSON error and exit 2, before any child process (Service Studio is not needed)
+# 1. refusals: one JSON error and exit 2, before any child process (Service Studio is not needed)
 $old = Join-Path $work 'Old.oml'; Set-Content -LiteralPath $old -Value 'x'
 $full = Join-Path $work 'full'; New-Item -ItemType Directory -Force $full | Out-Null; Set-Content -LiteralPath (Join-Path $full 'f.txt') -Value 'x'
 $cases = @(
