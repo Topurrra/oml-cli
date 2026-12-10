@@ -175,6 +175,20 @@ public sealed class Package : IDisposable
 
     public XmlElement RequiredXmlPart(string name) => XmlParser.ParseXml(RequiredPart(name));
 
+    /// Open an OOXML document; a file that is no zip but an OLE container (encrypted or legacy binary Office) is
+    /// named as such instead of as a corrupt archive.
+    internal static Package OpenDocument(byte[] bytes)
+    {
+        try
+        {
+            return Open(bytes);
+        }
+        catch (ConvertException e)
+        {
+            throw ProbeOle(bytes) ?? e;
+        }
+    }
+
     /// Distinguish an OLE compound document (legacy binary Office) from a
     /// corrupt ZIP, and detect encrypted OOXML-in-OLE wrappers.
     public static ConvertException? ProbeOle(byte[] bytes)

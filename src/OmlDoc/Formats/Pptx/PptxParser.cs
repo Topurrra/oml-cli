@@ -122,22 +122,7 @@ internal static partial class PptxParser
     public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
     {
         var opts = options ?? ConvertOptions.Default;
-        Package pkg;
-        if (existingZip is not null)
-        {
-            pkg = existingZip;
-        }
-        else
-        {
-            try
-            {
-                pkg = Package.Open(bytes);
-            }
-            catch (ConvertException e)
-            {
-                throw Package.ProbeOle(bytes) ?? e;
-            }
-        }
+        var pkg = existingZip ?? Package.OpenDocument(bytes);
 
         using (pkg)
         {
@@ -157,19 +142,7 @@ internal static partial class PptxParser
 
             var defaultText = Cascade.ParseLevelStyles(pres.FirstDescendant(Ns.P, "defaultTextStyle"));
 
-            var slidePaths = new List<string>();
-            if (pres.FirstDescendant(Ns.P, "sldIdLst") is { } list)
-            {
-                foreach (var s in list.FindAll(Ns.P, "sldId"))
-                {
-                    if (s.AttrQualified(Ns.R, "id") is { } rid &&
-                        presRels.InternalTarget(rid) is { } target &&
-                        TryResolve(presPart, target) is { } path)
-                    {
-                        slidePaths.Add(path);
-                    }
-                }
-            }
+            var slidePaths = ReadSlidePaths(pres, presRels, presPart);
             if (slidePaths.Count == 0)
                 throw ConvertException.MalformedPart(presPart, "presentation has no slide list");
 
@@ -194,16 +167,7 @@ internal static partial class PptxParser
             foreach (var p in slidePaths)
                 allRels.Add(Relationships.ReadRels(pkg, Relationships.RelsPartFor(p)));
 
-            var targeted = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < slidePaths.Count; i++)
-            {
-                foreach (var (_, r) in allRels[i].Iter())
-                {
-                    if (r.RelType != SlideRel || r.Mode != TargetMode.Internal) continue;
-                    if (TryResolve(slidePaths[i], r.Target) is { } t && slideAnchors.ContainsKey(t))
-                        targeted.Add(t);
-                }
-            }
+            var targeted = SlidesTargetedByLinks(slidePaths, allRels, slideAnchors);
 
             bool checkHidden = opts.IncludeHidden || opts.EmitHiddenNotice;
             var hiddenShapes = new int[1];
@@ -275,11 +239,10 @@ internal static partial class PptxParser
                 if (RelTargetOfType(slideRels, slidePath, NotesRel) is { } notesPath &&
                     pkg.OptionalXmlPart(notesPath) is { } notesTree)
                 {
-                    var notesRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(notesPath));
                     var notesCtx = new SlideCtx
                     {
                         Pkg = pkg,
-                        Rels = notesRels,
+                        Rels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(notesPath)),
                         BasePart = notesPath,
                         Assets = assets,
                         DefaultText = defaultText,
@@ -288,24 +251,7 @@ internal static partial class PptxParser
                         InstanceCounter = instanceCounter,
                         SlideAnchors = slideAnchors,
                     };
-                    var notesBlocks = new List<Block>();
-                    foreach (var sp in notesTree.Descendants(Ns.P, "sp"))
-                    {
-                        // Keep note text bodies (real producers use a body
-                        // placeholder; LibreOffice writes plain text boxes) but
-                        // skip the slide-image and chrome placeholders.
-                        if (PlaceholderType(sp) is "sldImg" or "sldNum" or "hdr" or "ftr" or "dt")
-                            continue;
-                        if (sp.Find(Ns.P, "txBody") is { } tx)
-                            ParseTextBody(tx, notesCtx, null, notesBlocks);
-                    }
-                    if (notesBlocks.Count != 0)
-                    {
-                        var quote = new Block.BlockQuote(notesBlocks);
-                        if (opts.Provenance)
-                            quote.Source = new Provenance { Part = notesPath, Page = slideIndex + 1 };
-                        blocks.Add(quote);
-                    }
+                    AppendSpeakerNotes(notesTree, notesCtx, opts.Provenance ? slideIndex + 1 : null, blocks);
                 }
 
                 if (opts.IncludeComments &&
@@ -334,6 +280,60 @@ internal static partial class PptxParser
             }
             return doc;
         }
+    }
+
+    private static List<string> ReadSlidePaths(XmlElement pres, Relationships presRels, string presPart)
+    {
+        var slidePaths = new List<string>();
+        if (pres.FirstDescendant(Ns.P, "sldIdLst") is not { } list) return slidePaths;
+        foreach (var s in list.FindAll(Ns.P, "sldId"))
+        {
+            if (s.AttrQualified(Ns.R, "id") is { } rid &&
+                presRels.InternalTarget(rid) is { } target &&
+                TryResolve(presPart, target) is { } path)
+            {
+                slidePaths.Add(path);
+            }
+        }
+        return slidePaths;
+    }
+
+    /// Slides that another slide links to: only these get an anchor node.
+    private static HashSet<string> SlidesTargetedByLinks(
+        List<string> slidePaths, List<Relationships> allRels, Dictionary<string, string> slideAnchors)
+    {
+        var targeted = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < slidePaths.Count; i++)
+        {
+            foreach (var (_, r) in allRels[i].Iter())
+            {
+                if (r.RelType != SlideRel || r.Mode != TargetMode.Internal) continue;
+                if (TryResolve(slidePaths[i], r.Target) is { } t && slideAnchors.ContainsKey(t))
+                    targeted.Add(t);
+            }
+        }
+        return targeted;
+    }
+
+    /// Adds the notes page's text as one quote block; `page` is set only when provenance is on.
+    private static void AppendSpeakerNotes(XmlElement notesTree, SlideCtx notesCtx, int? page, List<Block> blocks)
+    {
+        var notesBlocks = new List<Block>();
+        foreach (var sp in notesTree.Descendants(Ns.P, "sp"))
+        {
+            // Keep note text bodies (real producers use a body
+            // placeholder; LibreOffice writes plain text boxes) but
+            // skip the slide-image and chrome placeholders.
+            if (PlaceholderType(sp) is "sldImg" or "sldNum" or "hdr" or "ftr" or "dt")
+                continue;
+            if (sp.Find(Ns.P, "txBody") is { } tx)
+                ParseTextBody(tx, notesCtx, null, notesBlocks);
+        }
+        if (notesBlocks.Count == 0) return;
+        var quote = new Block.BlockQuote(notesBlocks);
+        if (page is { } p)
+            quote.Source = new Provenance { Part = notesCtx.BasePart, Page = p };
+        blocks.Add(quote);
     }
 
     private static Dictionary<string, string> ReadCommentAuthors(Package pkg)
