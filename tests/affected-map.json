@@ -28,7 +28,7 @@
     { "id": "harness-regress", "paths": ["tests/regress.ps1"], "units": ["affected-map-check"], "why": "tests/affected.ps1 reads regress.ps1 by Unit block (changed blocks run, a change outside the blocks runs the full suite); this rule only keeps the file mapped" },
     { "id": "affected-tooling", "paths": ["tests/affected*"], "units": ["affected-map-check"], "why": "the tool and its map" },
     { "id": "routing", "paths": ["src/CommandTable.cs", "src/Core/CliUsage.cs"], "sets": ["routing"], "why": "command routing and usage text: help, aliases, errors, terminal, mcp" },
-    { "id": "entry", "paths": ["src/Program.cs", "src/Core/Cli.cs", "src/JsonOutput.cs", "src/Locations.cs"], "sets": ["model", "routing", "studio"], "why": "every command starts here" },
+    { "id": "entry", "paths": ["src/Program.cs", "src/Core/Cli.cs", "src/JsonOutput.cs", "src/Locations.cs", "src/InternalEnv.cs"], "sets": ["model", "routing", "studio"], "why": "every command starts here" },
 
     { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
     { "id": "src-assets", "paths": ["src/AssetFiles.cs", "src/FontAssets.cs", "src/Core/Commands.Assets.cs", "src/Core/Image*.cs", "src/Core/Svg*.cs", "src/Core/ScreenshotSize.cs"], "sets": ["image"], "units": ["crash-check", "setup-check"] },
@@ -36,7 +36,7 @@
     { "id": "src-codehost", "paths": ["src/CodeHost/**", "src/OmlCodeMode/**"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "mcp-check", "dashboard-check"], "why": "oml code's C# host and the vendored OmlCodeMode it runs on" },
     { "id": "src-skills", "paths": ["src/CompanySkills.cs", "src/FrontendSkills.cs"], "units": ["skills-check", "create-check", "doc-check", "agents-check", "upskill-check", "afk-check"] },
     { "id": "src-crash", "paths": ["src/CrashGuard.cs", "src/Core/CrashTest.cs"], "units": ["crash-check", "selftest"] },
-    { "id": "src-doc", "paths": ["src/DocCommand.cs", "src/DocRead.cs", "src/DocSearch.cs", "src/Search*.cs", "src/SemanticModel.cs", "src/WarningTable.cs"], "sets": ["docs"], "units": ["library-check", "evolve-check"] },
+    { "id": "src-doc", "paths": ["src/DocCommand.cs", "src/RecipesCommand.cs", "src/DocRead.cs", "src/DocSearch.cs", "src/Search*.cs", "src/SemanticModel.cs", "src/WarningTable.cs"], "sets": ["docs"], "units": ["library-check", "evolve-check"] },
     { "id": "src-omlsearch", "paths": ["src/OmlSearch/**", "src/OmlSearch.Adapters.OutSystems/**"], "units": ["search-check", "library-check", "doc-read-check", "memory-check", "evolve-check", "selftest"], "why": "the vendored search engine (index, query, semantic, storage) and its OutSystems domain pack" },
     { "id": "src-omlmemory", "paths": ["src/OmlMemory/**", "src/OmlMemory.Adapters.OutSystems/**"], "units": ["memory-check", "evolve-check", "hooks-check", "code-check", "prompts-check", "selftest"], "why": "the vendored memory engine (WAL store, snapshot, search sync, graph, import) and its OutSystems adapter" },
     { "id": "src-omldoc", "paths": ["src/OmlDoc/**"], "units": ["doc-read-check", "parsers-check", "search-check", "library-check", "selftest"] },

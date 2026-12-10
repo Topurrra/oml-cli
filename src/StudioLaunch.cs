@@ -90,11 +90,6 @@ static partial class StudioLaunch
             + Ending(permitNote);
     }
 
-    // The one line after a refused publish from an agent shell: the two ways forward.
-    internal static string PublishNext(string file) => $"Next: call `oml.gated` via `oml mcp`, or run `oml publish {file}` in your own terminal.";
-    // Whether an error text is one of the file refusals above (they all say oml does not open Service Studio).
-    internal static bool IsFileRefusal(string message) => message.Contains("does not open Service Studio", StringComparison.Ordinal);
-
     // What follows an agent refusal: why a permit does not cover the launch (when one exists), then how the person allows it.
     static string Ending(string? permitNote) => (permitNote is null ? "" : " " + permitNote) + " " + PermitHint;
 

@@ -132,9 +132,7 @@ static class Studio
     static PublishBatch.PublishResult PublishOneGuarded(string target, bool close) => Guard("Publishing through Service Studio", ManualPublish, () =>
     {
         string name, how; List<string> pushed;
-        try { (name, how, pushed) = OpenModule(target, close: close); }
-        catch (CliError e) when (e.ExitCode == 2 && StudioLaunch.IsFileRefusal(e.Message))
-        { throw new CliError(e.Message + " " + StudioLaunch.PublishNext(target), 2); }
+        (name, how, pushed) = OpenModule(target, close: close);
         JsonNode? apps = null;
         try { apps = ListApps(); } catch (CliError) { } // only for the warning: a failed lookup never blocks a publish
         var warnings = new List<string>();

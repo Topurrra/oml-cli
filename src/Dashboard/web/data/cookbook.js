@@ -69,6 +69,7 @@ export const cookbook = [
     ['oml doc open "[[Release checklist#Before publish]]"', 'Open a note of your knowledge folders (docs.folders), or one heading of it, with its links.'],
     ['oml spec --search "block event"', 'Search the spec keys and sections.'],
     ['oml doc warning NoErrorHandlingInFlow', 'Read the cause and fix of a validation message.'],
+    ['oml doc recipes', 'List the ready spec recipes; oml doc recipes <name> prints one.'],
   ] },
   { group: 'Change a module', items: [
     ['oml new C:\\Work\\Sandbox.oml --name Sandbox --kind CrossDevice', 'Create a new blank Reactive module.'],
