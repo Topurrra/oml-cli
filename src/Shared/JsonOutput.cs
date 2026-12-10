@@ -16,6 +16,9 @@ static class JsonOutput
     public static readonly JsonSerializerOptions RelaxedIndented = new(Relaxed) { WriteIndented = true };
     public static JsonSerializerOptions EscapedIndented => escapedIndented ??= new() { WriteIndented = true };
     static JsonSerializerOptions? escapedIndented;   // built on first use: most commands write no such file
+    // Reads the specs agents write, whose property names may be camelCase or PascalCase.
+    public static JsonSerializerOptions CaseInsensitive => caseInsensitive ??= new() { PropertyNameCaseInsensitive = true };
+    static JsonSerializerOptions? caseInsensitive;
 
     // A built JSON tree as it is, with empty values kept (Serialize drops them).
     public static string Write(JsonNode node) => Safe(node.ToJsonString(Pretty ? RelaxedIndented : Relaxed), Pretty);

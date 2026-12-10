@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OmlCli.Shared;
 using OutSystems.Model;
 
 namespace OmlCli.Core.Authoring;
@@ -34,7 +35,7 @@ partial class Builder
                 Reflect.Property(site, "URL", writable: true)!.SetValue(site, url.GetString());
             if (s.TryGetProperty("inputs", out var inputs))
             {
-                var wanted = JsonSerializer.Deserialize<List<VarSpec>>(inputs.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!
+                var wanted = JsonSerializer.Deserialize<List<VarSpec>>(inputs.GetRawText(), JsonOutput.CaseInsensitive)!
                     .Where(v => !Elements(Reflect.Get(site, "InputParameters")).Any(x => Model.NameOf(x) == v.Name)).ToList();   // an existing site keeps its inputs
                 Variables(site, "CreateInputParameter", wanted, label);
             }

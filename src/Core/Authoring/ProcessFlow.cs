@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Processes.Nodes;
 
@@ -210,7 +211,7 @@ partial class Builder
             if (spec.TryGetProperty(key, out var cb)) Callback(process, key, cb, $"{label}.{key}");
         if (spec.TryGetProperty("inputs", out var inputs))
         {
-            var parameters = JsonSerializer.Deserialize<List<VarSpec>>(inputs.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!
+            var parameters = JsonSerializer.Deserialize<List<VarSpec>>(inputs.GetRawText(), JsonOutput.CaseInsensitive)!
                 .Where(p => !Elements(Reflect.Get(process, "InputParameters")).Any(x => Model.NameOf(x) == p.Name)).ToList();   // an existing process keeps its inputs
             Variables(process, "CreateInputParameter", parameters, label);
             // Process inputs default to mandatory, unlike action inputs. Launch On allows only its implicit input to be mandatory.

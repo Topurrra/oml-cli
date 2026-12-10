@@ -55,38 +55,12 @@ csharp_preserve_single_line_statements = true
 csharp_preserve_single_line_blocks = true
 
 # Analyzers. AnalysisMode=Recommended (Directory.Build.props) turns the rules on as warnings and the build treats a
-# warning as an error. A rule below is at suggestion only while its fix waits for the phase named; that phase moves it
-# back to warning (delete the line).
+# warning as an error. A rule is turned off only for the files named below, each with its reason.
 
-# Phase 6: modern C#, mechanical.
-dotnet_diagnostic.CA1051.severity = suggestion
-dotnet_diagnostic.CA1822.severity = suggestion
-dotnet_diagnostic.CA1825.severity = suggestion
-dotnet_diagnostic.CA1852.severity = suggestion
-dotnet_diagnostic.CA1859.severity = suggestion
-dotnet_diagnostic.CA1861.severity = suggestion
-# Phase 6: the Windows interop calls (cannot be exercised without a desktop); CA1512 changes an exception message.
-dotnet_diagnostic.CA1512.severity = suggestion
-dotnet_diagnostic.CA1838.severity = suggestion
-dotnet_diagnostic.CA2020.severity = suggestion
-dotnet_diagnostic.CA2101.severity = suggestion
+# "Shared" is a Visual Basic keyword (CA1716); oml has no Visual Basic callers, and the name is the project's.
+dotnet_diagnostic.CA1716.severity = none
 
-# Phase 5: names. Splitting the big files and the Core folders renames types and namespaces.
-dotnet_diagnostic.CA1707.severity = suggestion
-dotnet_diagnostic.CA1716.severity = suggestion
-dotnet_diagnostic.CA1720.severity = suggestion
-
-# Phase 4: error handling and async lifetimes.
-dotnet_diagnostic.CA2016.severity = suggestion
-dotnet_diagnostic.CA2027.severity = suggestion
-
-# Phase 3: every JSON write goes through JsonOutput, which owns the one shared set of options.
-dotnet_diagnostic.CA1869.severity = suggestion
-
-# Phase 2: the launcher reaches Core's Gate, Isolate and LauncherRun fields by name; the typed seam replaces that.
-dotnet_diagnostic.CA2211.severity = suggestion
-
-# Fixed in Phase 1 and kept as warnings.
+# Kept as warnings (they were off in the first analyzer pass).
 dotnet_diagnostic.CA1416.severity = warning
 dotnet_diagnostic.CA1715.severity = warning
 dotnet_diagnostic.CA1725.severity = warning
@@ -117,9 +91,27 @@ dotnet_diagnostic.CA1305.severity = suggestion
 dotnet_diagnostic.CA1310.severity = suggestion
 dotnet_diagnostic.CA1862.severity = suggestion
 
-# FakeOnException stands in for Service Studio's own type of that name.
-[studio/tests/fake-host/Fakes.cs]
+# The fake host stands in for Service Studio's own types, public fields and names included.
+[studio/tests/fake-host/*.cs]
 dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1051.severity = none
+dotnet_diagnostic.CA1861.severity = none
+
+# OmlDoc's public API: XmlElement's fields, the List.Decimal enum member and Chunker's exception message are what callers use.
+[src/OmlDoc/Package/Xml/XmlElement.cs]
+dotnet_diagnostic.CA1051.severity = none
+[src/OmlDoc/Model/List.cs]
+dotnet_diagnostic.CA1720.severity = none
+[src/OmlDoc/Render/Chunking/Chunker.cs]
+dotnet_diagnostic.CA1512.severity = none
+
+# Windows interop that fills a caller's buffer; changing the marshalling needs a desktop to test.
+[src/Shared/Studio/StudioLaunch.{Approval,Open}.cs]
+dotnet_diagnostic.CA1838.severity = none
+
+# Search and recall hot paths: the interface types are kept on purpose (measured, OmlMemory).
+[src/OmlMemory/{Engine/OmlMemoryEngine.Scoring,Graph/MemoryGraphIndex}.cs]
+dotnet_diagnostic.CA1859.severity = none
 
 # The COM interface and member names are Windows' own.
 [src/Qa/UiaInterop.cs]

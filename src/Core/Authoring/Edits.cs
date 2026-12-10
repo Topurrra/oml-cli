@@ -5,6 +5,7 @@ using OmlCli.Core.Inspection;
 using OmlCli.Core.Reviews;
 using OmlCli.Core.Specs;
 using OmlCli.Core.Visuals;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 
@@ -122,7 +123,7 @@ partial class Builder
         return found;
     }
 
-    static T Read<T>(JsonElement edit) => JsonSerializer.Deserialize<T>(edit.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    static T Read<T>(JsonElement edit) => JsonSerializer.Deserialize<T>(edit.GetRawText(), JsonOutput.CaseInsensitive)!;
 
     // A setting set on the element that does not carry it, naming the one that does (as the code does, SpecCode.WrongPlace):
     // a local's length, Max Length or Mandatory (the widget bound to it), a variable's label, a widget's default (its
@@ -232,7 +233,7 @@ partial class Builder
         if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
         {
             List<VarSpec>? Vars(string key) => node.TryGetProperty(key, out var v)
-                ? JsonSerializer.Deserialize<List<VarSpec>>(v.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) : null;
+                ? JsonSerializer.Deserialize<List<VarSpec>>(v.GetRawText(), JsonOutput.CaseInsensitive) : null;
             ReuseVariables(target, where, null, ("inputs", "InputParameters", "CreateInputParameter", Vars("inputs")), ("outputs", "OutputParameters", "CreateOutputParameter", Vars("outputs")));
         }
         QueryNode(owner, target, node, kind, where);

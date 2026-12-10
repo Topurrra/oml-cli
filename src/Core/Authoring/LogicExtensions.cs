@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.UI;
@@ -84,7 +85,7 @@ partial class Builder
     static List<OnExceptionSpec?> OnExceptions(JsonElement? value)
     {
         if (value is not { } v || v.ValueKind == JsonValueKind.Null) return [];
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var options = JsonOutput.CaseInsensitive;
         OnExceptionSpec? One(JsonElement e)
         {
             try { return e.ValueKind == JsonValueKind.Object ? e.Deserialize<OnExceptionSpec>(options) : null; }

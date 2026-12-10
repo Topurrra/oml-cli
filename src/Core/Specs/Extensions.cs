@@ -2,6 +2,7 @@ using System.Text.Json;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Commands;
 using OmlCli.Core.Packaging;
+using OmlCli.Shared;
 using OutSystems.Model.Applications;
 using E = OutSystems.Model.Extensions;
 
@@ -46,7 +47,7 @@ static class Extensions
     internal static void Create(string output, string name, string? specPath)
     {
         Packages.Fresh(output);
-        var spec = specPath is null ? new ExtensionSpec() : JsonSerializer.Deserialize<ExtensionSpec>(File.ReadAllText(specPath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new ModelError("Empty extension spec");
+        var spec = specPath is null ? new ExtensionSpec() : JsonSerializer.Deserialize<ExtensionSpec>(File.ReadAllText(specPath), JsonOutput.CaseInsensitive) ?? throw new ModelError("Empty extension spec");
         var services = Model.Services();
         using var extension = (E.IExtension)Reflect.Call(services, "CreateExtension", name, "", services.NewKey())!;
         Named(extension, name);

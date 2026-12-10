@@ -159,7 +159,7 @@ partial class Builder
         if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
         {
             List<VarSpec>? Vars(string key) => n.TryGetProperty(key, out var v)
-                ? JsonSerializer.Deserialize<List<VarSpec>>(v.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) : null;
+                ? JsonSerializer.Deserialize<List<VarSpec>>(v.GetRawText(), JsonOutput.CaseInsensitive) : null;
             Variables(node, "CreateInputParameter", Vars("inputs"), where);
             Variables(node, "CreateOutputParameter", Vars("outputs"), where);
         }

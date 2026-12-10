@@ -216,7 +216,7 @@ public static class Program
         }
 
         var core = LoadCore(ss);
-        if (filtered.FirstOrDefault() == "image") return core.RunImage(filtered.Skip(1).Concat(JsonOutput.Pretty ? new[] { "--pretty" } : []).ToArray());
+        if (filtered.FirstOrDefault() == "image") return core.RunImage(JsonOutput.Pretty ? [.. filtered.Skip(1), "--pretty"] : [.. filtered.Skip(1)]);
         // oml mcp: modules stay open between calls, output is JSON, and a self-test past its limit fails the call, not the server.
         if (McpServer.Active && core.Serve() is { } stopped)
         {

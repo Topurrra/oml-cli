@@ -177,7 +177,7 @@ static partial class Apply
         Spec spec;
         try
         {
-            spec = json?.Deserialize<Spec>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            spec = json?.Deserialize<Spec>(JsonOutput.CaseInsensitive)
                    ?? throw new CliError("Empty spec.", 2);
         }
         catch (JsonException e) { return (1, new { saved = false, phase = "spec", problems = new[] { SpecHelp.TypeProblem(e) } }); }

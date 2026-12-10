@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;
 
@@ -103,7 +104,7 @@ partial class Builder
         var callback = Reflect.Get(owner, property) ?? Reflect.Call(owner, "Create" + property) ?? throw new ModelError($"the model did not create {key} on this build");
         var flow = value.ValueKind == JsonValueKind.Array ? value : value.TryGetProperty("flow", out var f) ? f : default;
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("locals", out var locals))
-            Variables(callback, "CreateLocalVariable", JsonSerializer.Deserialize<List<VarSpec>>(locals.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!, where);
+            Variables(callback, "CreateLocalVariable", JsonSerializer.Deserialize<List<VarSpec>>(locals.GetRawText(), JsonOutput.CaseInsensitive)!, where);
         var body = flow.ValueKind == JsonValueKind.Array ? flow.EnumerateArray().ToList() : new();
         foreach (var node in Elements(Reflect.Get(callback, "Nodes")).OfType<IObjectSignature>().Where(n => n is not OutSystems.Model.Logic.Nodes.IStartNode).ToList()) node.Delete();
         flows.Add((where, () => Flow(callback, body, where)));
