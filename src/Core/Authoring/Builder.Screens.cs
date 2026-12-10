@@ -92,7 +92,15 @@ partial class Builder
         Variables(screen, "CreateInputParameter", s.Inputs, label);
         Variables(screen, "CreateLocalVariable", s.Locals, label);
         BlockEvents(screen, s.Events, label);
+        ScreenAggregates(screen, s, label);
+        ScreenDataActions(screen, s, label);
+        var screenActions = ScreenActions(screen, s, label);
+        ScreenLifecycle(screen, s, label, screenActions);
+        QueueScreenWidgets(screen, s, label, screenActions);
+    }
 
+    void ScreenAggregates(object screen, ScreenSpec s, string label)
+    {
         foreach (var a in s.Aggregates ?? new())
         {
             var name = a.GetProperty("name").GetString()!;
@@ -106,7 +114,10 @@ partial class Builder
             }
             catch (ModelError e) { problems.Add($"{label}/{name}: {e.Message}"); }
         }
+    }
 
+    void ScreenDataActions(object screen, ScreenSpec s, string label)
+    {
         foreach (var d in s.DataActions ?? new())
         {
             var action = Reflect.Call(screen, "CreateDataAction", d.Name, services.NewKey())!;
@@ -119,7 +130,11 @@ partial class Builder
             if (d.Timeout is { } timeout) Set(action, "ServerRequestTimeout", timeout);
             if (d.OnAfterFetch is not null) AfterFetch(action, d.OnAfterFetch, $"{label}/{d.Name}");
         }
+    }
 
+    // The screen's action table by name, with the spec's own actions built and added.
+    Dictionary<string, object> ScreenActions(object screen, ScreenSpec s, string label)
+    {
         var screenActions = Elements(Reflect.Get(screen, "ScreenActions")).ToDictionary(a => Model.NameOf(a)!, a => a);
         foreach (var a in s.Actions ?? new())
         {
@@ -128,7 +143,11 @@ partial class Builder
             screenActions[a.Name] = action;
             Body(action, a, $"{label}/{a.Name}");
         }
+        return screenActions;
+    }
 
+    void ScreenLifecycle(object screen, ScreenSpec s, string label, Dictionary<string, object> screenActions)
+    {
         foreach (var (evt, handler) in new[] { ("OnInitialize", s.OnInitialize), ("OnReady", s.OnReady), ("OnRender", s.OnRender), ("OnDestroy", s.OnDestroy), ("OnParametersChanged", s.OnParametersChanged) })
             if (handler is not null)
                 references.Add(($"{label}.{evt}", () =>
@@ -139,7 +158,10 @@ partial class Builder
                     Reflect.Property(lifecycle, "Destination", writable: true)!.SetValue(lifecycle, target);
                 }
                 ));
+    }
 
+    void QueueScreenWidgets(object screen, ScreenSpec s, string label, Dictionary<string, object> screenActions)
+    {
         widgets.Add(($"{label}.widgets", () =>
         {
             if (s.Layout is null)
@@ -179,32 +201,35 @@ partial class Builder
             && (t.Name.Equals($"I{type}Widget", StringComparison.OrdinalIgnoreCase)
                 || t.Name.Equals($"IMobile{type}Widget", StringComparison.OrdinalIgnoreCase)));
 
+    // Null, with the problem recorded, when the model refuses the widget.
+    object? CreateReactiveWidget(object parent, JsonElement w, string type, string? name, string where)
+    {
+        try
+        {
+            // Built-in widgets (If, Text, BlockInstance) come from the typed factory; Reactive plugin widgets from
+            // their descriptor (skill §11.2), whose factory takes no name or key.
+            if (BuiltinWidget(type) is { } builtin)
+                return Reflect.CallGeneric(parent, "CreateWidget", builtin, name, services.NewKey())!;
+            var descriptor = Descriptor(type) ?? throw new ModelError($"unknown widget type '{type}' (see 'oml spec widget-types')");
+            var widget = Reflect.Call(parent, "CreateWidget", descriptor)!;
+            if (name is not null) Reflect.Property(widget, "Name", writable: true)!.SetValue(widget, name);
+            // Like Service Studio's toolbox, a descriptor seeds default content (a Link gets a Text "link").
+            // When the spec gives children, they replace that content instead of rendering after it.
+            if (w.TryGetProperty("children", out var given) && given.ValueKind == JsonValueKind.Array)
+                foreach (var seeded in Elements(Reflect.Get(Content(widget), "Widgets")).OfType<IObjectSignature>().ToList())
+                    seeded.Delete();
+            return widget;
+        }
+        catch (ModelError e) { problems.Add($"{where}: {e.Message}"); return null; }
+    }
+
     object? Widget(object parent, JsonElement w, string label, Dictionary<string, object> screenActions)
     {
         if (WebUi.IsTraditional(m)) return WebWidget(parent, w, label, screenActions);
         var type = w.GetProperty("type").GetString()!;
         var name = w.TryGetProperty("name", out var nm) ? nm.GetString() : null;
         var where = $"{label}/{name ?? type}";
-        object widget;
-        try
-        {
-            // Built-in widgets (If, Text, BlockInstance) come from the typed factory; Reactive plugin widgets from
-            // their descriptor (skill §11.2), whose factory takes no name or key.
-            if (BuiltinWidget(type) is { } builtin)
-                widget = Reflect.CallGeneric(parent, "CreateWidget", builtin, name, services.NewKey())!;
-            else
-            {
-                var descriptor = Descriptor(type) ?? throw new ModelError($"unknown widget type '{type}' (see 'oml spec widget-types')");
-                widget = Reflect.Call(parent, "CreateWidget", descriptor)!;
-                if (name is not null) Reflect.Property(widget, "Name", writable: true)!.SetValue(widget, name);
-                // Like Service Studio's toolbox, a descriptor seeds default content (a Link gets a Text "link").
-                // When the spec gives children, they replace that content instead of rendering after it.
-                if (w.TryGetProperty("children", out var given) && given.ValueKind == JsonValueKind.Array)
-                    foreach (var seeded in Elements(Reflect.Get(Content(widget), "Widgets")).OfType<IObjectSignature>().ToList())
-                        seeded.Delete();
-            }
-        }
-        catch (ModelError e) { problems.Add($"{where}: {e.Message}"); return null; }
+        if (CreateReactiveWidget(parent, w, type, name, where) is not { } widget) return null;
 
         if (name is not null && !Fresh(widget, name, where)) return null;
         ReactiveChecks(type, w, where);
@@ -229,54 +254,7 @@ partial class Builder
             Try($"{where}.events", () => BlockInstanceEvents(widget, w, where, screenActions));
         else if (w.TryGetProperty("events", out var jsEvents)) Try($"{where}.events", () => WidgetEvents(widget, jsEvents, where, screenActions));
         foreach (var p in w.EnumerateObject().Where(p => p.Name is not ("type" or "name" or "args" or "sourceBlock" or "placeholders" or "events")))
-        {
-            if (p.Value.ValueKind == JsonValueKind.Array)
-            {
-                // "children" go into the widget, or its first placeholder for plugin widgets (skill §11.1);
-                // any other array names a content area (trueBranch, row, headerRow, ...).
-                var container = p.Name == "children" ? Content(widget) : Reflect.Get(widget, p.Name);
-                if (container is null) { problems.Add($"{where}: no content area '{p.Name}' on this build"); continue; }
-                foreach (var child in p.Value.EnumerateArray()) Widget(container, child, label, screenActions);
-            }
-            // An event names a screen action, or a screen to navigate to (with "args" on the widget).
-            else if (p.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
-                Try($"{where}.{p.Name}", () =>
-                {
-                    var handler = screenActions.GetValueOrDefault(p.Value.GetString()!)
-                        ?? Refs.Destination(m, p.Value.GetString()!);
-                    Event(widget, p.Name, handler);
-                    // A built-in event that gives its handler a value: the handler's input of that name gets it (OnSort: ClickedColumn).
-                    if (EventValues.TryGetValue(p.Name, out var given) && Reflect.Get(widget, p.Name) is { } builtin
-                        && Elements(Reflect.Get(handler, "InputParameters")).Select(x => Model.NameOf(x)).Intersect(given, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } bound)
-                        Defer(widget, ($"{where}.{p.Name}.args", () => Arguments(builtin, JsonSerializer.SerializeToElement(bound.ToDictionary(b => b!, b => b!)))));
-                });
-            // Object form: { "destination": "<Screen or screen action>", "args": { ... } } ("action" is the same key).
-            else if (p.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Object)
-                Try($"{where}.{p.Name}", () =>
-                {
-                    var evt = Reflect.Get(widget, p.Name) ?? throw new ModelError($"no event '{p.Name}'");
-                    var target = (p.Value.TryGetProperty("destination", out var d) ? d : p.Value.TryGetProperty("action", out var a) ? a : default).GetString()
-                        ?? throw new ModelError($"{p.Name} needs \"destination\" (a screen or screen action) or \"action\"");
-                    var destination = screenActions.GetValueOrDefault(target) ?? Refs.Find(m, target, typeof(IObjectSignature));
-                    Reflect.Property(evt, "Destination", writable: true)!.SetValue(evt, destination);
-                    if (p.Value.TryGetProperty("args", out var eventArgs)) Defer(widget, ($"{where}.{p.Name}.args", () => Arguments(evt, eventArgs)));
-                });
-            // HTML attributes (Service Studio's Attributes list): { "aria-label": "\"Close\"", "style": "\"width:\" + Value + \"%\"" }.
-            // Reactive drops CSS custom properties (--x) from style; ReactiveChecks warns.
-            else if (p.Name.Equals("attributes", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Object)
-                Try($"{where}.attributes", () => Attributes(widget, p.Value, where));
-            else if (p.Name.Equals("targetWidget", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
-                Defer(widget, ($"{where}.targetWidget", () => TargetWidget(widget, p.Value.GetString()!)));
-            // Binding the variable (an expression, set late) gives an input the attribute's length: Max Length is set after
-            // every expression queued so far, the binding included, whatever the order of the keys.
-            else if (p.Name.Equals("maxLength", StringComparison.OrdinalIgnoreCase))
-            {
-                var (key, value) = (p.Name, p.Value.Clone());
-                Defer(widget, ($"{where}.{key}", () => Defer(widget, ($"{where}.{key}", () => Queue(where, m, widget, key, value, referencesDone: true)))));
-            }
-            else
-                Queue(where, m, widget, p.Name, p.Value, referencesDone: true);
-        }
+            WidgetProperty(widget, p, label, where, screenActions);
         // Binding the variable renames a TextArea after it (TextArea_<variable>): the name the spec gives comes back after
         // every expression queued so far, as Max Length does.
         if (name is not null)
@@ -286,6 +264,56 @@ partial class Builder
             }
             ))));
         return widget;
+    }
+
+    void WidgetProperty(object widget, JsonProperty p, string label, string where, Dictionary<string, object> screenActions)
+    {
+        if (p.Value.ValueKind == JsonValueKind.Array)
+        {
+            // "children" go into the widget, or its first placeholder for plugin widgets (skill §11.1);
+            // any other array names a content area (trueBranch, row, headerRow, ...).
+            var container = p.Name == "children" ? Content(widget) : Reflect.Get(widget, p.Name);
+            if (container is null) { problems.Add($"{where}: no content area '{p.Name}' on this build"); return; }
+            foreach (var child in p.Value.EnumerateArray()) Widget(container, child, label, screenActions);
+        }
+        // An event names a screen action, or a screen to navigate to (with "args" on the widget).
+        else if (p.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+            Try($"{where}.{p.Name}", () =>
+            {
+                var handler = screenActions.GetValueOrDefault(p.Value.GetString()!)
+                    ?? Refs.Destination(m, p.Value.GetString()!);
+                Event(widget, p.Name, handler);
+                // A built-in event that gives its handler a value: the handler's input of that name gets it (OnSort: ClickedColumn).
+                if (EventValues.TryGetValue(p.Name, out var given) && Reflect.Get(widget, p.Name) is { } builtin
+                    && Elements(Reflect.Get(handler, "InputParameters")).Select(x => Model.NameOf(x)).Intersect(given, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } bound)
+                    Defer(widget, ($"{where}.{p.Name}.args", () => Arguments(builtin, JsonSerializer.SerializeToElement(bound.ToDictionary(b => b!, b => b!)))));
+            });
+        // Object form: { "destination": "<Screen or screen action>", "args": { ... } } ("action" is the same key).
+        else if (p.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Object)
+            Try($"{where}.{p.Name}", () =>
+            {
+                var evt = Reflect.Get(widget, p.Name) ?? throw new ModelError($"no event '{p.Name}'");
+                var target = (p.Value.TryGetProperty("destination", out var d) ? d : p.Value.TryGetProperty("action", out var a) ? a : default).GetString()
+                    ?? throw new ModelError($"{p.Name} needs \"destination\" (a screen or screen action) or \"action\"");
+                var destination = screenActions.GetValueOrDefault(target) ?? Refs.Find(m, target, typeof(IObjectSignature));
+                Reflect.Property(evt, "Destination", writable: true)!.SetValue(evt, destination);
+                if (p.Value.TryGetProperty("args", out var eventArgs)) Defer(widget, ($"{where}.{p.Name}.args", () => Arguments(evt, eventArgs)));
+            });
+        // HTML attributes (Service Studio's Attributes list): { "aria-label": "\"Close\"", "style": "\"width:\" + Value + \"%\"" }.
+        // Reactive drops CSS custom properties (--x) from style; ReactiveChecks warns.
+        else if (p.Name.Equals("attributes", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Object)
+            Try($"{where}.attributes", () => Attributes(widget, p.Value, where));
+        else if (p.Name.Equals("targetWidget", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+            Defer(widget, ($"{where}.targetWidget", () => TargetWidget(widget, p.Value.GetString()!)));
+        // Binding the variable (an expression, set late) gives an input the attribute's length: Max Length is set after
+        // every expression queued so far, the binding included, whatever the order of the keys.
+        else if (p.Name.Equals("maxLength", StringComparison.OrdinalIgnoreCase))
+        {
+            var (key, value) = (p.Name, p.Value.Clone());
+            Defer(widget, ($"{where}.{key}", () => Defer(widget, ($"{where}.{key}", () => Queue(where, m, widget, key, value, referencesDone: true)))));
+        }
+        else
+            Queue(where, m, widget, p.Name, p.Value, referencesDone: true);
     }
 
     // Reactive settings the model stores but the app ignores or renders differently: refused, or warned, with the fix.
