@@ -4,8 +4,8 @@ description: Check plan.md and data-model.md against the real modules and the om
 
 Check the plan against the real modules. Input: $ARGUMENTS (a feature folder; none: the newest folder in specs/).
 
-1. Read specs/<feature>/plan.md, data-model.md and oml/context.md. No context.md: run `/speckit.oml.ground` first.
-2. For each entity, attribute, action, screen and API the plan names, check it with `oml find "<Name>"` or `oml describe <module.oml> <Element>`. List names that do not exist and are not marked new.
+1. Read specs/<feature>/plan.md, data-model.md and oml/context.md. No context.md: run the oml ground command first.
+2. For each entity, attribute, action, screen and API the plan names, check it with `oml find "<Name>" --in modules` or `oml describe <module.oml> <Element>`. List names that do not exist and are not marked new.
 3. List each of these, with the module and the element:
    - an attribute type change, an attribute rename, an entity or attribute delete: oml rule 2
    - another element delete: rule 3

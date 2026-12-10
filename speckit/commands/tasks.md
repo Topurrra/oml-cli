@@ -15,5 +15,6 @@ Example: `- [ ] T004 Add Status to Order [oml apply] OrdersCore`
 Rules:
 - One tag per task. A task with both kinds of work: split it into two tasks.
 - A task that deletes another existing element (rule 3) or changes data (rules 5, 6) stays `[oml apply]`. Add "needs yes" after the tag.
-- Check a name with `oml find "<Name>"` when context.md does not hold it.
+- Check a name with `oml find "<Name>" --in modules` when context.md does not hold it.
+- Put the whole of one action (parameters and flow) in one task.
 - Keep each task's id, order and text. Change nothing else in tasks.md.
