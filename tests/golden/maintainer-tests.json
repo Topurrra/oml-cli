@@ -4,6 +4,6 @@
   "cases": [
   ],
   "skipped": [
-    { "what": "crash-test, platform-predicates-test", "why": "maintainer harnesses of oml that need a real process or Service Studio's load context (hidden commands, run by their own regress units); the other maintainer tests are xUnit tests in tests/OmlCli.Tests" }
+    { "what": "crash-test", "why": "the maintainer harness of oml's real crash path, which needs a real process (a hidden command, run by its own regress unit, crash-check); the other maintainer tests are xUnit tests in tests/OmlCli.Tests" }
   ]
 }

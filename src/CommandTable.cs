@@ -86,8 +86,6 @@ internal static class CommandTable
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
         // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 4 (CrashGuard.ExitCode) and one JSON line (tests/crash-check.ps1).
         new("crash-test", null, NoTimings: true, Hidden: true),
-        // oml platform-predicates-test: Service Studio's ownership predicates, which exist only in its load context (tests/platform-guard-check.ps1).
-        new("platform-predicates-test", null, NoTimings: true, Hidden: true),
         // oml warm status | stop: the warm workers (WarmPool). Hidden from the overview; commands.md documents it.
         new("warm", (_, f) => WarmPool.Command(Rest(f)), NoTimings: true, Hidden: true),
     ];

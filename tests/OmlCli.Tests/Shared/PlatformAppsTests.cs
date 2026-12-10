@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace OmlCli.Tests.Shared;
 
 // PlatformApps.Flagged on a bridge row's StudioFlags: [] / [a predicate that counts] / [one that does not] / null / missing.
-// (platform-predicates-test, which needs Service Studio, stays a command of oml.)
+// Service Studio's own predicates on real keys: WithStudio/PlatformPredicatesTests.
 public class PlatformAppsTests
 {
     static bool Of(string json) => PlatformApps.Flagged(JsonNode.Parse(json));

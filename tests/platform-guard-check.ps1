@@ -4,8 +4,8 @@
 # header (the test module carries the key of OutSystems Maps, which only the list knows), by an applications file that marks it
 # protected or names an OutSystems application, or (publish, references) by its name. Independent Modules is the user's: allowed.
 # Service Studio's own predicates (OutSystems.RuntimeCommon.Constants) are asked first on the header key, in Core, with no
-# Studio running (oml platform-predicates-test reads them on real keys); the list always counts too and is the fallback
-# when the predicates cannot be read (oml platform-predicates-test switches them off inside itself), and it adds Maps, which
+# Studio running (tests/OmlCli.Tests, PlatformPredicatesTests, reads them on real keys); the list always counts too and is the
+# fallback when the predicates cannot be read (PlatformPredicatesTests switches them off), and it adds Maps, which
 # Studio's predicates miss. No switch turns the list off. StudioFlags [] / [x] / null of a bridge row: unit-tested (PlatformAppsTests).
 # publish and references are refused before Service Studio is asked anything (outsystems.mcpServer points nowhere here).
 param([string]$Oml, [string]$Tmp)
@@ -95,15 +95,12 @@ try {
   $ui = Keyed 'OutSystemsUI' $uiKey
   $maps = Keyed 'OutSystemsMaps' $mapsKey
   $hui = Hash $ui
-  $p = & $Oml platform-predicates-test 2>&1
-  Require ($LASTEXITCODE -eq 0 -and ($p -join "`n") -eq 'ok') "Studio's own predicates in Core: $($p -join "`n")"
   $r = Oml-Json @('apply', $ui, 'a.json')
   Require ($r.Code -eq 2 -and $r.Text -match "OutSystemsUI $refused" -and (Hash $ui) -eq $hui) "a real OutSystems UI key: $($r.Code) $($r.Text)"
-  Write-Host "ok   platform-guard: Studio's own predicates are read in Core on real keys; a real OutSystems UI key is refused"
+  Write-Host "ok   platform-guard: a real OutSystems UI key is refused (Studio's own predicates on real keys: PlatformPredicatesTests)"
   $r = Oml-Json @('apply', $maps, 'a.json')
   Require ($r.Code -eq 2 -and $r.Text -match 'OutSystemsMaps belongs to OutSystems Maps, an OutSystems application') "Maps by the list: $($r.Code) $($r.Text)"
-  # The predicates unreadable: the list decides (platform-predicates-test switches them off inside itself and checks the list).
-  Write-Host 'ok   platform-guard: with the predicates unreadable the list decides (checked inside platform-predicates-test); Maps comes from the list'
+  Write-Host 'ok   platform-guard: Maps comes from the list (with the predicates unreadable the list decides: PlatformPredicatesTests)'
   # A module Service Studio saved that is not OutSystems': the tutorial module is protected by neither.
   $studio = 'C:\Program Files\OutSystems\Service Studio 11\Service Studio'
   $sample = Join-Path $studio 'TutorialResources\NoLockIn.oml'
