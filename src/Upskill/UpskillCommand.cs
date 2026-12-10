@@ -130,7 +130,7 @@ static class UpskillCommand
         return 0;
     }
 
-    // ---- oml's own record: the usage log, the data of oml learn ----
+    // Oml's own record: the usage log, the data of oml learn
 
     static JsonObject OmlRecord(ParsedOptions o, DateTime? since, UOptions options)
     {
@@ -191,8 +191,6 @@ static class UpskillCommand
         var list = all.ToList();
         return new JsonObject { ["of"] = list.Count, ["shown"] = Math.Min(list.Count, o.Top), ["items"] = new JsonArray(list.Take(o.Top).Select(i => (JsonNode)i).ToArray()) };
     }
-
-    // ---- the working files ----
 
     // .upskill/prompts-001.txt ...: every prompt, redacted, oldest first, with date and session, in files of at most
     // 90,000 characters (a prompt is never split; one longer than that has a file of its own). collect.json is this report.

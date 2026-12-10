@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -53,8 +52,6 @@ static class AfkCommand
             };
         }, CommandFailure.Files("Cannot read or write the afk files: "));
     }
-
-    // ---- folders ----
 
     internal static readonly Regex DatePattern = new(@"^\d{4}-\d{2}-\d{2}(-[A-Za-z0-9]{1,16})?$");
 
@@ -144,8 +141,6 @@ static class AfkCommand
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort: .afk/ then shows in git status, nothing breaks */ }
     }
 
-    // ---- plan ----
-
     static int Plan(ParsedOptions o)
     {
         var root = Root(o);
@@ -175,8 +170,6 @@ static class AfkCommand
         TerminalOutput.PrintNode(shown);
         return 0;
     }
-
-    // ---- ideas ----
 
     internal static readonly string[] Statuses = ["candidate", "built", "shrunk", "dropped", "not-built"];
     internal static readonly string[] Kinds = ["fix", "polish", "a11y", "perf", "copy", "layout", "error", "empty-state", "feature", "combined"];
@@ -304,8 +297,6 @@ static class AfkCommand
         return new JsonObject { ["total"] = all.Count, ["built"] = N("built"), ["shrunk"] = N("shrunk"), ["dropped"] = N("dropped"), ["notBuilt"] = N("not-built"), ["candidate"] = N("candidate") };
     }
 
-    // ---- note ----
-
     static readonly string[] Sections = ["not-looked", "decision", "verified"];
 
     static int Note(ParsedOptions o)
@@ -322,8 +313,6 @@ static class AfkCommand
         TerminalOutput.PrintNode(new JsonObject { ["noted"] = section, ["notes"] = Array(data, "notes").Count });
         return 0;
     }
-
-    // ---- verify ----
 
     static int Verify(ParsedOptions o)
     {
@@ -361,8 +350,6 @@ static class AfkCommand
         TerminalOutput.PrintNode(new JsonObject { ["verified"] = results, ["next"] = new JsonArray("oml afk report   (the HTML report from the ideas and what verify found)") });
         return results.OfType<JsonObject>().All(r => r["verify"]!["ok"]!.GetValue<bool>()) ? 0 : 1;
     }
-
-    // ---- report, show, list ----
 
     static int Report(ParsedOptions o)
     {

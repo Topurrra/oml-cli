@@ -162,8 +162,6 @@ static class AfkReport
         };
     }
 
-    // ---- html ----
-
     static string E(string? s) => WebUtility.HtmlEncode(s ?? "");
 
     const string Css = """
