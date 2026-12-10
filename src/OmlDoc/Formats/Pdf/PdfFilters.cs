@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
 using OmlDoc.Package;
-using OmlDoc.Shared;
 
 namespace OmlDoc.Formats.Pdf;
 

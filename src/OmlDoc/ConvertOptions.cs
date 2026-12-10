@@ -65,7 +65,7 @@ public sealed record ConvertOptions
     /// such a block from content (a one-page document's title), so this is off by default and off in AnydocCompat.
     public bool StripPageHeaders { get; init; }
 
-    /// PDF only. Table and column analysis of P6: borderless tables from whitespace rivers, rules stacked per table,
+    /// PDF only. Table and column analysis: borderless tables from whitespace rivers, rules stacked per table,
     /// contents lists, line-number margins and prose columns kept out of tables, columns found beside a few spanning
     /// lines. On by default; off in AnydocCompat, which keeps the output of before it.
     public bool PdfTables { get; init; } = true;

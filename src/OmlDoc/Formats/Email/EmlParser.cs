@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.Text;
 using OmlDoc.Formats.HtmlDoc;
 using OmlDoc.Model;
-using OmlDoc.Package;
 using OmlDoc.Shared;
 
 namespace OmlDoc.Formats.Email;
@@ -387,7 +385,7 @@ internal static class EmlParser
         }
         while (clean.Length % 4 != 0) clean.Append('=');
         try { return Convert.FromBase64String(clean.ToString()); }
-        catch { return Encoding.UTF8.GetBytes(chars.ToString()); }
+        catch (FormatException) { return Encoding.UTF8.GetBytes(chars.ToString()); }
     }
 
     private static byte[] DecodeQuotedPrintableBytes(ReadOnlySpan<byte> input)
@@ -449,9 +447,9 @@ internal static class EmlParser
                     CodePages.EnsureRegistered();
                     return Encoding.GetEncoding(cs).GetString(bytes);
                 }
-                catch
+                catch (Exception e) when (e is ArgumentException or NotSupportedException)
                 {
-                    // Fall through to strict UTF-8 / Win1252.
+                    // Unknown charset name: fall through to strict UTF-8 / Win1252.
                 }
             }
         }

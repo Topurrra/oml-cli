@@ -2,7 +2,7 @@ using OmlDoc.Model;
 
 namespace OmlDoc.Formats.Pdf;
 
-/// P9a: header rows and wrapped cells of PDF tables. All rules need ConvertOptions.PdfTables (off in AnydocCompat).
+/// Header rows and wrapped cells of PDF tables. All rules need ConvertOptions.PdfTables (off in AnydocCompat).
 internal static partial class PdfLayout
 {
     /// Left edge, right edge and number of rows that share the left edge, of one column of a borderless table.

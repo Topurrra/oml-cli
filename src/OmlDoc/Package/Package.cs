@@ -175,6 +175,20 @@ public sealed class Package : IDisposable
 
     public XmlElement RequiredXmlPart(string name) => XmlParser.ParseXml(RequiredPart(name));
 
+    /// Open an OOXML document; a file that is no zip but an OLE container (encrypted or legacy binary Office) is
+    /// named as such instead of as a corrupt archive.
+    internal static Package OpenDocument(byte[] bytes)
+    {
+        try
+        {
+            return Open(bytes);
+        }
+        catch (ConvertException e)
+        {
+            throw ProbeOle(bytes) ?? e;
+        }
+    }
+
     /// Distinguish an OLE compound document (legacy binary Office) from a
     /// corrupt ZIP, and detect encrypted OOXML-in-OLE wrappers.
     public static ConvertException? ProbeOle(byte[] bytes)
@@ -188,9 +202,9 @@ public sealed class Package : IDisposable
                 cfb.TryGetEntryInfo("EncryptedPackage", out _))
                 return ConvertException.Encrypted();
         }
-        catch
+        catch (Exception)
         {
-            // Not a readable CFB; fall through to the legacy-format diagnosis.
+            // Not a readable CFB (OpenMcdf throws several types); fall through to the legacy-format diagnosis.
         }
         return ConvertException.Malformed(
             "OLE compound document where an OOXML package was expected (legacy binary format?)");

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text;
 
@@ -198,7 +197,7 @@ internal ref struct PdfLexer
 
     private string ReadName()
     {
-        Pos++; // skip '/'
+        Pos++;
         int start = Pos;
         bool hasHash = false;
         while (Pos < _data.Length && !IsWs(_data[Pos]) && !IsDelimiter(_data[Pos]))
@@ -228,7 +227,7 @@ internal ref struct PdfLexer
 
     private byte[] ReadLiteralString()
     {
-        Pos++; // skip '('
+        Pos++;
         var output = new List<byte>(32);
         int parenDepth = 1;
 
@@ -303,7 +302,7 @@ internal ref struct PdfLexer
 
     private byte[] ReadHexString()
     {
-        Pos++; // skip '<'
+        Pos++;
         var output = new List<byte>(16);
         int high = -1;
         while (Pos < _data.Length)
@@ -326,7 +325,7 @@ internal ref struct PdfLexer
 
     private PdfObj ReadArray(int depth)
     {
-        Pos++; // skip '['
+        Pos++;
         var items = new List<PdfObj>();
         while (true)
         {
@@ -343,7 +342,7 @@ internal ref struct PdfLexer
 
     private Dictionary<string, PdfObj> ReadDict(int depth)
     {
-        Pos += 2; // skip '<<'
+        Pos += 2;
         var dict = new Dictionary<string, PdfObj>(StringComparer.Ordinal);
         while (true)
         {

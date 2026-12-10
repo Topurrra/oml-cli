@@ -2,7 +2,7 @@ using OmlDoc.Model;
 
 namespace OmlDoc.Formats.Pdf;
 
-/// P11: clean-ups of the cell grid of a PDF table, after its rows are built. All need ConvertOptions.PdfTables
+/// Clean-ups of the cell grid of a PDF table, after its rows are built. All need ConvertOptions.PdfTables
 /// (off in AnydocCompat). Leader dots (all tables), spill columns and repeated row-group labels (tables whose columns
 /// come from gaps, not from rules).
 internal static partial class PdfLayout

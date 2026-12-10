@@ -109,7 +109,6 @@ internal sealed class PdfFont
             }
         }
 
-        // Widths
         int firstChar = (int)(doc.Resolve(dict.DictGet("FirstChar"))?.AsInt() ?? 0);
         double[]? widthsEm = null;
         if (doc.Resolve(dict.DictGet("Widths")) is { Kind: PdfKind.Array } wArr)
@@ -129,7 +128,6 @@ internal sealed class PdfFont
                 cidWidthsEm = ParseCidWidths(cwArr.ArrayVal, doc);
         }
 
-        // Encoding
         bool hasExplicitEnc = false;
         string[]? table = null;
         var encObj = doc.Resolve(dict.DictGet("Encoding"));

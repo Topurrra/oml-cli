@@ -1,7 +1,6 @@
 // OpenDocument Text (.odt), Spreadsheet (.ods), and Presentation (.odp).
 
 using OmlDoc.Model;
-using OmlDoc.Package;
 using OmlDoc.Package.Xml;
 using OmlDoc.Shared;
 

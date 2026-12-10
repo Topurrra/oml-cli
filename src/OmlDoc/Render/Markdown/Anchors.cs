@@ -100,7 +100,7 @@ internal static class Anchors
     }
 
     /// Depth-first walk over all blocks, using an explicit stack.
-    private static void WalkBlocks(IReadOnlyList<Block> blocks, Action<Block> f, bool skipPlainTables = false)
+    private static void WalkBlocks(List<Block> blocks, Action<Block> f, bool skipPlainTables = false)
     {
         var stack = new Stack<Block>();
         for (int i = blocks.Count - 1; i >= 0; i--) stack.Push(blocks[i]);

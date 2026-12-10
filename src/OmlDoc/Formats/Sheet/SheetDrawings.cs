@@ -31,7 +31,7 @@ internal static class SheetDrawings
             if (rel.Mode != TargetMode.Internal || !rel.RelType.EndsWith("/relationships/drawing", StringComparison.Ordinal)) continue;
             string drawingPart;
             try { drawingPart = PathResolver.Resolve(sheetPart, rel.Target).Path; }
-            catch (ConvertException) { continue; }
+            catch (ConvertException) { continue; } // a relationship target outside the package: nothing to read
             XmlElement? drawing;
             try { drawing = pkg.OptionalXmlPart(drawingPart); }
             catch (ConvertException e) when (!e.IsFatal) { Log.Warn($"skipping corrupt part {drawingPart}: {e.Message}"); continue; }
@@ -120,7 +120,7 @@ internal static class SheetDrawings
             return false;
         }
 
-        private Block? Picture(XmlElement pic)
+        private Block.Paragraph? Picture(XmlElement pic)
         {
             string alt = pic.FirstDescendant(Xdr, "cNvPr")?.AttrUnqualified("descr") is { } d ? Text.CleanText(d).Trim() : "";
             if (alt.Length == 0) return null;

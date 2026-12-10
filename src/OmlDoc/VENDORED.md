@@ -15,3 +15,9 @@ Documents to GitHub-Flavored Markdown for `oml doc read` and `oml doc --search -
 Never edit these files. Update by a fresh copy of `src/OmlDoc` from the parser repository, then change the commit and date
 above. Build settings that oml needs go in `src/OmlCli.csproj`, not here. oml's glue is `src/DocRead.cs` (options, cache key
 with `Converter.ParserVersion`).
+
+Cleanup of 2026-12-10 (the one change made here): files over about 600 lines are split into partial-class files named
+`<Type>.<Part>.cs` (moves only), unused usings and banner comments are removed, and empty `catch` blocks name the exceptions
+they expect or say why they catch all. Behaviour and public API are unchanged: the Markdown of 178 corpus documents is
+byte-identical to the copy above. A later fresh copy of the parser repository needs the same split, or this layout goes
+back there first.

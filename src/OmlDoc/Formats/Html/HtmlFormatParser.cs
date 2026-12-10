@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using OmlDoc.Model;
-using OmlDoc.Package;
 using OmlDoc.Package.Xml;
 using OmlDoc.Shared;
 
