@@ -598,7 +598,7 @@ static partial class MapCommand
             {
                 var manifest = Path.Combine(dir, StudioBridge.ManifestName);
                 if (!File.Exists(manifest)) continue;
-                if (JsonNode.Parse(File.ReadAllText(manifest))?["modules"] is not JsonObject modules) return (null, null);
+                if (JsonNode.Parse(StudioBridge.ReadShared(manifest))?["modules"] is not JsonObject modules) return (null, null);
                 foreach (var (_, entry) in modules)
                     if (entry is JsonObject e && S(e["file"]) is { Length: > 0 } rel && string.Equals(Path.GetFullPath(Path.Combine(dir, rel)), full, StringComparison.OrdinalIgnoreCase))
                         return Is(S(e["sha256"]), sha256) && sha256.Length > 0 && e["version"] is JsonValue v && v.TryGetValue<int>(out var n) ? (n, dir) : (null, dir);
