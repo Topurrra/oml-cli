@@ -449,7 +449,7 @@ public sealed partial class MemoryGraphIndex
         var recordScores = new Dictionary<int, ScoreCell>();
         var hop1Entities = new Dictionary<string, ScoreCell>(StringComparer.OrdinalIgnoreCase);
 
-        // Hop 1: activate directly attached live records + propagate along live temporal edges
+        // Hop 1: records attached directly to a seed entity, then along live temporal edges.
         foreach (var entry in entityScores)
         {
             var e = entry.Key;
@@ -491,7 +491,7 @@ public sealed partial class MemoryGraphIndex
             }
         }
 
-        // Hop 2: activate downstream records reachable through neighbor entities
+        // Hop 2: records reachable through neighbour entities.
         foreach (var hop1 in hop1Entities)
         {
             var e2 = hop1.Key;

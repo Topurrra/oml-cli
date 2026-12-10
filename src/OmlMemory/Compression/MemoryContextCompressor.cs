@@ -64,10 +64,8 @@ public static partial class MemoryContextCompressor
                 []);
         }
 
-        // Layer 1: MMR ranking & near-duplicate merging
         var (selectedHits, dedupCount) = SelectAndDeduplicate(recall.Hits, options);
 
-        // Layer 2 & 3: Compress each entry and pack by scope under token budget
         var trapBudget = options.IncludeTraps && recall.Traps.Count > 0 ? Math.Min(2, recall.Traps.Count) : 0;
         var packedTraps = new List<(MemoryRecord Trap, string Text, int Tokens)>(trapBudget);
         for (var i = 0; i < trapBudget; i++)
@@ -159,7 +157,7 @@ public static partial class MemoryContextCompressor
             included.Add((entry, chosenLine, chosenCost));
         }
 
-        // Format grouped by scope (preserving order of first appearance per scope)
+        // Grouped by scope, in order of first appearance.
         var sb = new StringBuilder(512);
         sb.Append(CompactHeader);
 
@@ -201,7 +199,6 @@ public static partial class MemoryContextCompressor
             ? Math.Round(Math.Max(0.0, 1.0 - (compressedTokens / (double)rawTokens)), 4)
             : 0.0;
 
-        // Verify EntityRetentionRate across all included records & traps
         var allIncludedRecords = included.Select(static i => i.Entry.Primary).Concat(chosenTraps.Select(static t => t.Trap));
         var retention = ComputeEntityRetention(allIncludedRecords, context);
 
@@ -369,7 +366,7 @@ public static partial class MemoryContextCompressor
         var entries = new List<PackedEntry>(hits.Count);
         var dedupCount = 0;
 
-        // First collapse exact / near-duplicates when Deduplicate=true (highest score wins, merged citation)
+        // With Deduplicate, exact and near duplicates collapse: the highest score wins and the citation is merged.
         var mergedGroups = new List<(int PrimaryIdx, List<int> SeqGroup)>();
         for (var i = 0; i < hits.Count; i++)
         {
@@ -407,7 +404,6 @@ public static partial class MemoryContextCompressor
             return (entries, dedupCount);
         }
 
-        // Iterative MMR ordering over deduplicated groups
         var picked = new bool[mergedGroups.Count];
         var selectedIndices = new List<int>(mergedGroups.Count) { 0 };
         picked[0] = true;

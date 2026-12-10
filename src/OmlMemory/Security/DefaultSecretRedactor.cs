@@ -12,7 +12,7 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
 {
     public static readonly DefaultSecretRedactor Instance = new();
 
-    // Source-generated (same patterns, options and 2 s timeout as before) so a cold process does not parse and
+    // Source-generated (2 s timeout) so a cold process does not parse and
     // build 20 interpreted regexes on its first Add or Recall; ReadyToRun/NativeAOT precompile the generated code.
     private const RegexOptions Ci = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
     private const int TimeoutMs = 2000;
