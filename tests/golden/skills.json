@@ -1,0 +1,104 @@
+{
+  "about": "Golden outputs of oml skills (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only skills. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "skills",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["skills", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml skills [list]   (your skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)\r\n",
+        "oml skills add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)\r\n",
+        "oml skills remove <name>   (uninstall one skill; the source file stays)\r\n",
+        "oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]   (pull skills from shared repos or folders; lists hooks and MCP servers, --apply writes them for one agent tool)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-list-empty",
+      "args": ["skills"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\skills\",\"skills\":[],\"hint\":\"No skills yet. Write a .md file with name and description frontmatter, then: oml skills add <file.md>; or pull a team's: oml skills sync <git-url|folder>\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-add-no-file",
+      "args": ["skills", "add"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml skills [list]\\n       oml skills add <file.md> [--force]\\n       oml skills remove <name>\\n       oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-remove-no-name",
+      "args": ["skills", "remove"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml skills [list]\\n       oml skills add <file.md> [--force]\\n       oml skills remove <name>\\n       oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-remove-unknown",
+      "args": ["skills", "remove", "nope"],
+      "exit": 1,
+      "stdout": [
+        "{\"error\":\"No skill named 'nope'. Run 'oml skills' for the list.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-add",
+      "args": ["skills", "add", "{job}/golden-skill.md"],
+      "files": {
+        "golden-skill.md": "---\nname: golden-skill\ndescription: A skill for the golden run.\n---\n# Golden skill\n\nUse names that say what they hold.\n"
+      },
+      "exit": 0,
+      "stdout": [
+        "{\"added\":\"golden-skill\",\"replaced\":false,\"tokens\":30,\"file\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\skills\\\\golden-skill.md\",\"open\":\"oml doc golden-skill\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-list",
+      "args": ["skills", "list"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\skills\",\"skills\":[{\"name\":\"golden-skill\",\"description\":\"A skill for the golden run.\",\"tokens\":30,\"open\":\"oml doc golden-skill\"}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-doc",
+      "args": ["doc", "golden-skill"],
+      "exit": 0,
+      "stdout": [
+        "# Golden skill\n",
+        "\n",
+        "Use names that say what they hold.\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-remove",
+      "args": ["skills", "remove", "golden-skill"],
+      "exit": 0,
+      "stdout": [
+        "{\"removed\":\"golden-skill\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-sync-no-source",
+      "args": ["skills", "sync", "--dry-run"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"No source yet. Give one once: oml skills sync <git-url|folder>   (it is remembered; add another the same way; later: oml skills sync)\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

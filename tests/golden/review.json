@@ -1,0 +1,70 @@
+{
+  "about": "Golden outputs of oml review (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only review. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "review",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["review", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)\r\n",
+        "oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["review"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"review needs two module files: <before.oml> <after.oml>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-one-file",
+      "args": ["review", "{a}"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"review needs two module files: <before.oml> <after.oml>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["review", "{a}", "{a2}"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"GoldA\",\"summary\":{\"added\":0,\"removed\":0,\"recreated\":0,\"renamed\":0,\"changed\":4,\"risks\":0,\"info\":0,\"newFindings\":2,\"resolvedFindings\":0,\"changes\":4,\"byArea\":{\"data\":1,\"logic\":2,\"ui\":1},\"changeKinds\":{\"description\":1,\"on ready\":1,\"value\":1}},\"risks\":[],\"changes\":[{\"area\":\"data\",\"kind\":\"entity\",\"name\":\"Order\",\"change\":\"changed\",\"details\":[\"attribute Total: description changed\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"CreateOrderFor\",\"change\":\"changed\",\"details\":[\"local variable AuditTotal (Decimal) added\",\"step RememberTotal added (set AuditTotal = Total), after Prepare, before CreateOrder\",\"step BranchAudit added (set AuditTotal = Total), after ValidTotal, before Prepare\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"SumCustomerOrders\",\"change\":\"changed\",\"details\":[\"step CycleAudit added (set Sum = Sum), after Loop, before Add\"]},{\"area\":\"ui\",\"kind\":\"screen\",\"name\":\"Orders\",\"change\":\"changed\",\"details\":[\"on ready (none) -> RefreshCaption\",\"input CaptionInput (Text, mandatory) added\",\"screen action RefreshCaption added\",\"local variable Caption (Text) added\",\"aggregate LatestOrders added\",\"data action LoadCaption added\",\"3 widgets added: expression EditCaption, expression EditHint, text 'Edited empty state'\",\"widget expression CountText: value \\\"Orders: \\\" + GetOrders.Count -> \\\"Total orders: \\\" + GetOrders.Count\"]}],\"newFindings\":[{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"element\":\"MainFlow/Orders/LoadCaption\",\"detail\":\"'LoadCaption' action is never used in Orders. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\"},{\"rule\":\"unused-query\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused aggregate or SQL query\",\"element\":\"MainFlow/Orders/LatestOrders\",\"detail\":\"'LatestOrders' aggregate is never used in Orders. Consider deleting it. Service Studio reports an aggregate or SQL query whose result is never used. It still runs and reads the database.\",\"fix\":\"Delete the query, or use its result.\"}],\"note\":\"Logic bugs are not covered; 0 findings does not mean the code is correct.\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-md",
+      "args": ["review", "{a}", "{a2}", "--md", "{out}/review.md"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"GoldA\",\"summary\":{\"added\":0,\"removed\":0,\"recreated\":0,\"renamed\":0,\"changed\":4,\"risks\":0,\"info\":0,\"newFindings\":2,\"resolvedFindings\":0,\"changes\":4,\"byArea\":{\"data\":1,\"logic\":2,\"ui\":1},\"changeKinds\":{\"description\":1,\"on ready\":1,\"value\":1}},\"risks\":[],\"changes\":[{\"area\":\"data\",\"kind\":\"entity\",\"name\":\"Order\",\"change\":\"changed\",\"details\":[\"attribute Total: description changed\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"CreateOrderFor\",\"change\":\"changed\",\"details\":[\"local variable AuditTotal (Decimal) added\",\"step RememberTotal added (set AuditTotal = Total), after Prepare, before CreateOrder\",\"step BranchAudit added (set AuditTotal = Total), after ValidTotal, before Prepare\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"SumCustomerOrders\",\"change\":\"changed\",\"details\":[\"step CycleAudit added (set Sum = Sum), after Loop, before Add\"]},{\"area\":\"ui\",\"kind\":\"screen\",\"name\":\"Orders\",\"change\":\"changed\",\"details\":[\"on ready (none) -> RefreshCaption\",\"input CaptionInput (Text, mandatory) added\",\"screen action RefreshCaption added\",\"local variable Caption (Text) added\",\"aggregate LatestOrders added\",\"data action LoadCaption added\",\"3 widgets added: expression EditCaption, expression EditHint, text 'Edited empty state'\",\"widget expression CountText: value \\\"Orders: \\\" + GetOrders.Count -> \\\"Total orders: \\\" + GetOrders.Count\"]}],\"newFindings\":[{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"element\":\"MainFlow/Orders/LoadCaption\",\"detail\":\"'LoadCaption' action is never used in Orders. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\"},{\"rule\":\"unused-query\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused aggregate or SQL query\",\"element\":\"MainFlow/Orders/LatestOrders\",\"detail\":\"'LatestOrders' aggregate is never used in Orders. Consider deleting it. Service Studio reports an aggregate or SQL query whose result is never used. It still runs and reads the database.\",\"fix\":\"Delete the query, or use its result.\"}],\"note\":\"Logic bugs are not covered; 0 findings does not mean the code is correct.\",\"elapsedSeconds\":<N>,\"md\":\"<JOB>\\\\out\\\\review.md\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-html",
+      "args": ["review", "{a}", "{a2}", "--out", "{out}/review.html"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"GoldA\",\"summary\":{\"added\":0,\"removed\":0,\"recreated\":0,\"renamed\":0,\"changed\":4,\"risks\":0,\"info\":0,\"newFindings\":2,\"resolvedFindings\":0,\"changes\":4,\"byArea\":{\"data\":1,\"logic\":2,\"ui\":1},\"changeKinds\":{\"description\":1,\"on ready\":1,\"value\":1}},\"risks\":[],\"changes\":[{\"area\":\"data\",\"kind\":\"entity\",\"name\":\"Order\",\"change\":\"changed\",\"details\":[\"attribute Total: description changed\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"CreateOrderFor\",\"change\":\"changed\",\"details\":[\"local variable AuditTotal (Decimal) added\",\"step RememberTotal added (set AuditTotal = Total), after Prepare, before CreateOrder\",\"step BranchAudit added (set AuditTotal = Total), after ValidTotal, before Prepare\"]},{\"area\":\"logic\",\"kind\":\"server action\",\"name\":\"SumCustomerOrders\",\"change\":\"changed\",\"details\":[\"step CycleAudit added (set Sum = Sum), after Loop, before Add\"]},{\"area\":\"ui\",\"kind\":\"screen\",\"name\":\"Orders\",\"change\":\"changed\",\"details\":[\"on ready (none) -> RefreshCaption\",\"input CaptionInput (Text, mandatory) added\",\"screen action RefreshCaption added\",\"local variable Caption (Text) added\",\"aggregate LatestOrders added\",\"data action LoadCaption added\",\"3 widgets added: expression EditCaption, expression EditHint, text 'Edited empty state'\",\"widget expression CountText: value \\\"Orders: \\\" + GetOrders.Count -> \\\"Total orders: \\\" + GetOrders.Count\"]}],\"newFindings\":[{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"element\":\"MainFlow/Orders/LoadCaption\",\"detail\":\"'LoadCaption' action is never used in Orders. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\"},{\"rule\":\"unused-query\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused aggregate or SQL query\",\"element\":\"MainFlow/Orders/LatestOrders\",\"detail\":\"'LatestOrders' aggregate is never used in Orders. Consider deleting it. Service Studio reports an aggregate or SQL query whose result is never used. It still runs and reads the database.\",\"fix\":\"Delete the query, or use its result.\"}],\"note\":\"Logic bugs are not covered; 0 findings does not mean the code is correct.\",\"elapsedSeconds\":<N>,\"html\":\"<JOB>\\\\out\\\\review.html\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-import-missing",
+      "args": ["review", "{a}", "{a2}", "--import", "{out}/nofindings.json"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Findings file not found: <JOB>\\\\out\\\\nofindings.json\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

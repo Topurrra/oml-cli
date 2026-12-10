@@ -1,0 +1,67 @@
+{
+  "about": "Golden outputs of oml batch (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only batch. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "batch",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["batch", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml batch <steps.json> [--continue]   (several commands in one process, so Service Studio loads once; \"-\" reads the steps from stdin)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["batch"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml batch <steps.json> [--continue]   (several commands in one process, so Service Studio loads once; \"-\" reads the steps from stdin)\r\n"
+      ]
+    },
+    {
+      "id": "err-missing-steps",
+      "args": ["batch", "{job}/nosteps.json"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Cannot read the steps: Could not find file '<JOB>\\\\nosteps.json'.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["batch", "{job}/steps.json"],
+      "files": {
+        "steps.json": "{ \"steps\": [ [\"inspect\", \"{a}\", \"--only\", \"entities\"], [\"validate\", \"{a}\"], [\"describe\", \"{a}\", \"SumCustomerOrders\"] ] }"
+      },
+      "exit": 0,
+      "stdout": [
+        "{\"results\":[{\"step\":1,\"args\":[\"inspect\",\"<JOB>/mods/a.oml\",\"--only\",\"entities\"],\"exitCode\":0,\"output\":{\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":true}]},{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":2,\"mandatory\":false}]}]},\"ms\":<N>},{\"step\":2,\"args\":[\"validate\",\"<JOB>/mods/a.oml\"],\"exitCode\":0,\"output\":{\"summary\":{\"module\":\"GoldA\",\"errors\":0,\"warnings\":5},\"errorCount\":0},\"ms\":<N>},{\"step\":3,\"args\":[\"describe\",\"<JOB>/mods/a.oml\",\"SumCustomerOrders\"],\"exitCode\":0,\"output\":{\"element\":\"GoldA.SumCustomerOrders\",\"kind\":\"ServerAction\",\"public\":false,\"signature\":{\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"}],\"outputs\":[{\"name\":\"Sum\",\"type\":\"Decimal\"},{\"name\":\"Count\",\"type\":\"Integer\"}]},\"text\":\"ServerAction SumCustomerOrders(CustomerId: Customer Identifier) -> Sum: Decimal, Count: Integer\\r\\n  query GetOrders: Order where Order.CustomerId = CustomerId order by Order.Id desc max 50\\r\\n  for each GetOrders.List:\\r\\n    set Sum = Sum + GetOrders.List.Current.Order.Total\\r\\n    -> continue at Loop\\r\\n  set Count = GetOrders.Count\\r\\n  end\",\"uses\":{\"entities\":[\"GoldA.Order\"]}},\"ms\":<N>}],\"ms\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-stdin",
+      "args": ["batch", "-"],
+      "stdin": "{ \"steps\": [ [\"validate\", \"{a}\"] ] }",
+      "exit": 0,
+      "stdout": [
+        "{\"results\":[{\"step\":1,\"args\":[\"validate\",\"<JOB>/mods/a.oml\"],\"exitCode\":0,\"output\":{\"summary\":{\"module\":\"GoldA\",\"errors\":0,\"warnings\":5},\"errorCount\":0},\"ms\":<N>}],\"ms\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-continue",
+      "args": ["batch", "{job}/steps2.json", "--continue"],
+      "files": {
+        "steps2.json": "{ \"steps\": [ [\"describe\", \"{a}\", \"Nope\"], [\"validate\", \"{a}\"] ] }"
+      },
+      "exit": 2,
+      "stdout": [
+        "{\"results\":[{\"step\":1,\"args\":[\"describe\",\"<JOB>/mods/a.oml\",\"Nope\"],\"exitCode\":2,\"output\":{\"error\":\"no element 'Nope' in path 'Nope'. No close name in GoldA or its references: oml find Nope --in <JOB>\\\\mods searches every module in its folder, oml inspect <module.oml> lists this one's elements\"},\"ms\":<N>},{\"step\":2,\"args\":[\"validate\",\"<JOB>/mods/a.oml\"],\"exitCode\":0,\"output\":{\"summary\":{\"module\":\"GoldA\",\"errors\":0,\"warnings\":5},\"errorCount\":0},\"ms\":<N>}],\"ms\":<N>}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

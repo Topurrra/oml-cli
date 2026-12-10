@@ -1,0 +1,19 @@
+{
+  "about": "Golden outputs of oml dashboard (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only dashboard. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "dashboard",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["dashboard", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml dashboard [--port N] [--no-open] [--module <file.oml>]   (local web dashboard for developers; reads only, on 127.0.0.1)\r\n",
+        "oml dashboard --change <file.md> [--port N] [--no-open]   (an agent's change walkthrough: call stacks, flows, element links, review, comments)\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "dashboard", "why": "starts a web server and opens a browser" }
+  ]
+}

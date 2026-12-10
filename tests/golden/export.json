@@ -1,0 +1,33 @@
+{
+  "about": "Golden outputs of oml export (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only export. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "export",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["export", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["export"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)\r\n"
+      ]
+    },
+    {
+      "id": "ok",
+      "args": ["export", "{a}", "Orders"],
+      "exit": 0,
+      "stdout": [
+        "{\"kind\":\"Screen\",\"name\":\"Orders\",\"flow\":\"MainFlow\",\"path\":\"MainFlow/Orders\",\"moduleKind\":\"Reactive\",\"title\":\"\\\"Orders\\\"\",\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true,\"default\":\"\"}],\"locals\":[{\"name\":\"NewTotal\",\"type\":\"Decimal\",\"default\":\"0\"}],\"access\":{\"anonymous\":false,\"registered\":true},\"styleSheet\":\"\",\"actions\":[{\"name\":\"Init\",\"flow\":{\"nodes\":[{\"kind\":\"assign\",\"name\":\"Reset\",\"assign\":{\"NewTotal\":\"0\"},\"next\":\"End\",\"_path\":\"MainFlow/Orders/Init/Reset\"}],\"complete\":true},\"_path\":\"MainFlow/Orders/Init\"},{\"name\":\"Save\",\"flow\":{\"nodes\":[{\"kind\":\"execute\",\"name\":\"CreateOrderFor\",\"action\":\"CreateOrderFor\",\"args\":{\"CustomerId\":\"CustomerId\",\"Total\":\"NewTotal\"},\"next\":\"End\",\"_path\":\"MainFlow/Orders/Save/CreateOrderFor\",\"_ref\":\"CreateOrderFor\"}],\"complete\":true},\"_path\":\"MainFlow/Orders/Save\"}],\"aggregates\":[{\"name\":\"GetOrders\",\"sources\":[\"Order\"],\"filters\":[\"Order.CustomerId = CustomerId\"],\"maxRecords\":\"50\",\"fetch\":\"atStart\",\"_path\":\"MainFlow/Orders/GetOrders\"}],\"onInitialize\":\"Init\",\"widgets\":[{\"kind\":\"Container\",\"type\":\"Container\",\"name\":\"Header\",\"path\":\"MainFlow/Orders/Header\",\"props\":{\"style\":\"\\\"card\\\"\",\"align\":\"Default\",\"animate\":\"False\",\"width\":\"(fill parent)\"},\"children\":[{\"kind\":\"Expression\",\"type\":\"Expression\",\"name\":\"CountText\",\"path\":\"MainFlow/Orders/Header/CountText\",\"props\":{\"value\":\"\\\"Orders: \\\" + GetOrders.Count\"}},{\"kind\":\"Input\",\"type\":\"Input\",\"name\":\"TotalInput\",\"path\":\"MainFlow/Orders/Header/TotalInput\",\"props\":{\"variable\":\"NewTotal\",\"style\":\"\\\"form-control\\\"\",\"inputType\":\"Number\",\"width\":\"(fill parent)\"}},{\"kind\":\"Button\",\"type\":\"Button\",\"name\":\"SaveButton\",\"path\":\"MainFlow/Orders/Header/SaveButton\",\"props\":{\"style\":\"\\\"btn btn-primary\\\"\",\"onClick\":\"Save\"},\"children\":[{\"kind\":\"Text\",\"type\":\"Text\",\"path\":\"MainFlow/Orders/Header/SaveButton/Text[0]\",\"props\":{\"value\":\"Save\"}}]}]},{\"kind\":\"If\",\"type\":\"If\",\"name\":\"HasOrders\",\"path\":\"MainFlow/Orders/HasOrders\",\"props\":{\"condition\":\"not GetOrders.List.Empty\",\"animate\":\"False\"},\"true\":[{\"kind\":\"TableRecords\",\"type\":\"TableRecords\",\"name\":\"OrdersTable\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[0]/OrdersTable\",\"props\":{\"source\":\"GetOrders.List\",\"style\":\"\\\"table\\\"\",\"showHeader\":\"True\",\"styleHeader\":\"\\\"table-header\\\"\",\"styleRow\":\"\\\"table-row\\\"\",\"width\":\"(fill parent)\"},\"header\":[{\"kind\":\"HeaderCell\",\"type\":\"HeaderCell\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[0]/OrdersTable/headerRow/HeaderCell[0]\",\"props\":{\"width\":\"(fill parent)\"},\"children\":[{\"kind\":\"Text\",\"type\":\"Text\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[0]/OrdersTable/headerRow/HeaderCell[0]/Text[0]\",\"props\":{\"value\":\"Total\"}}]}],\"row\":[{\"kind\":\"RowCell\",\"type\":\"RowCell\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[0]/OrdersTable/row/RowCell[0]\",\"props\":{\"width\":\"(fill parent)\"},\"children\":[{\"kind\":\"Expression\",\"type\":\"Expression\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[0]/OrdersTable/row/RowCell[0]/Expression[0]\",\"props\":{\"value\":\"GetOrders.List.Current.Order.Total\"}}]}]}],\"false\":[{\"kind\":\"Text\",\"type\":\"Text\",\"path\":\"MainFlow/Orders/HasOrders/IfBranch[1]/Text[0]\",\"props\":{\"value\":\"No orders yet\"}}]}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

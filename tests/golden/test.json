@@ -1,0 +1,106 @@
+{
+  "about": "Golden outputs of oml test (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only test. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "test",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["test", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)\r\n",
+        "oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)\r\n",
+        "oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=..][,Update=..][,CreateOrUpdate=..]... [--name <Module>] [--out <spec.json>]   (dev-only test-data module through your wrapper actions)\r\n",
+        "oml test data allow <dev host> | create <Entity> --values <json> [--run <id>] | update <Entity> <Id> --values <json> | check <Entity> <Id> [--expect <json>] [--absent] | cleanup [--run <id>] | status   (DEV test data, BDD style; cleanup removes exactly what the run created)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["test"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)\r\n",
+        "oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)\r\n",
+        "oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=..][,Update=..][,CreateOrUpdate=..]... [--name <Module>] [--out <spec.json>]   (dev-only test-data module through your wrapper actions)\r\n",
+        "oml test data allow <dev host> | create <Entity> --values <json> [--run <id>] | update <Entity> <Id> --values <json> | check <Entity> <Id> [--expect <json>] [--absent] | cleanup [--run <id>] | status   (DEV test data, BDD style; cleanup removes exactly what the run created)\r\n"
+      ]
+    },
+    {
+      "id": "err-bdd-no-args",
+      "args": ["test", "bdd"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)\r\n",
+        "oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)\r\n",
+        "oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=..][,Update=..][,CreateOrUpdate=..]... [--name <Module>] [--out <spec.json>]   (dev-only test-data module through your wrapper actions)\r\n",
+        "oml test data allow <dev host> | create <Entity> --values <json> [--run <id>] | update <Entity> <Id> --values <json> | check <Entity> <Id> [--expect <json>] [--absent] | cleanup [--run <id>] | status   (DEV test data, BDD style; cleanup removes exactly what the run created)\r\n"
+      ]
+    },
+    {
+      "id": "err-scenarios-no-args",
+      "args": ["test", "scenarios"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)\r\n",
+        "oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)\r\n",
+        "oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=..][,Update=..][,CreateOrUpdate=..]... [--name <Module>] [--out <spec.json>]   (dev-only test-data module through your wrapper actions)\r\n",
+        "oml test data allow <dev host> | create <Entity> --values <json> [--run <id>] | update <Entity> <Id> --values <json> | check <Entity> <Id> [--expect <json>] [--absent] | cleanup [--run <id>] | status   (DEV test data, BDD style; cleanup removes exactly what the run created)\r\n"
+      ]
+    },
+    {
+      "id": "err-data-module-no-args",
+      "args": ["test", "data", "module"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml test bdd <module.oml> <ServerAction>... --bdd <BDDFramework.oml> [--out <spec.json>] [--module-name <TestModule>] [--producer <path>]   (spec for BDD test screens in a separate test module)\r\n",
+        "oml test scenarios <source.oml> <staged.oml> [--out <folder>]   (what to test after a change: BDD per changed public action, scenarios and a browser script per screen)\r\n",
+        "oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=..][,Update=..][,CreateOrUpdate=..]... [--name <Module>] [--out <spec.json>]   (dev-only test-data module through your wrapper actions)\r\n",
+        "oml test data allow <dev host> | create <Entity> --values <json> [--run <id>] | update <Entity> <Id> --values <json> | check <Entity> <Id> [--expect <json>] [--absent] | cleanup [--run <id>] | status   (DEV test data, BDD style; cleanup removes exactly what the run created)\r\n"
+      ]
+    },
+    {
+      "id": "err-data-allow-no-host",
+      "args": ["test", "data", "allow"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml test data allow <dev host>\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-data-unknown-verb",
+      "args": ["test", "data", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Unknown test data command 'bogus'.\",\"hint\":\"Use module, allow, create, update, check, cleanup or status.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-data-status",
+      "args": ["test", "data", "status"],
+      "exit": 0,
+      "stdout": [
+        "{\"cleaned\":0}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-scenarios",
+      "args": ["test", "scenarios", "{a}", "{a2}", "--out", "{out}/scenarios"],
+      "exit": 0,
+      "stdout": [
+        "{\"scenarios\":\"<JOB>\\\\out\\\\scenarios\\\\scenarios.md\",\"folder\":\"<JOB>\\\\out\\\\scenarios\",\"screens\":[{\"name\":\"Orders\",\"status\":\"changed\",\"scenarios\":2}],\"browser\":[\"<JOB>\\\\out\\\\scenarios\\\\browser\\\\Orders.browser.json\"],\"next\":\"Show scenarios.md to the user: it is what to test. Fill in values and expected results with them, then automate: BDD for the actions, the browser scripts for the screens.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "test data create, update, check, cleanup", "why": "call a DEV environment over the network" },
+    { "what": "test bdd, test data module (success)", "why": "need the BDD framework module and a producer module with wrapper actions" }
+  ]
+}

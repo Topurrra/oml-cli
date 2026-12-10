@@ -1,0 +1,72 @@
+{
+  "about": "Golden outputs of oml image (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only image. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "image",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["image", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml image <input> [--to png|jpeg|webp|svg|ico] [--max-width N] [--max-height N] [--quality 1-100] [--out file] [--force] [--precision 0-10] [--strip-title] [--remove-ids] [--aggressive]   (convert, resize or optimize a raster image or SVG)\r\n",
+        "oml image <logo.png> --to svg [--mode trace|embed] [--colors 1-32] [--tolerance 0.1-5] [--min-area N] [--alpha-threshold 1-255] [--transparent-bg]   (trace a logo or icon to vector paths)\r\n",
+        "oml image <input> --to ico [--sizes 16,32,48]   (multi-size Windows icon or favicon; sizes 1-256)\r\n",
+        "oml image batch <folder> [same options] [--out folder]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["image"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml image <input> [--to png|jpeg|webp|svg|ico] [--max-width N] [--max-height N] [--quality 1-100] [--out file] [--force] [--precision 0-10] [--strip-title] [--aggressive] [--remove-ids] [--sizes 16,32,48] [--mode trace|embed] [--colors 1-32] [--tolerance 0.1-5] [--min-area N] [--alpha-threshold 1-255] [--transparent-bg]; image batch <folder> [same options] [--out folder]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-png-to-webp",
+      "args": ["image", "{job}/p.png", "--to", "webp", "--out", "{out}/p.webp"],
+      "filesBase64": {
+        "p.png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "exit": 0,
+      "stdout": [
+        "{\"input\":\"<JOB>\\\\p.png\",\"output\":\"<JOB>\\\\out\\\\p.webp\",\"inputFormat\":\"png\",\"outputFormat\":\"webp\",\"before\":{\"width\":1,\"height\":1},\"after\":{\"width\":1,\"height\":1},\"inputBytes\":70,\"outputBytes\":96,\"ratio\":1.3714}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-png-to-ico",
+      "args": ["image", "{job}/p.png", "--to", "ico", "--sizes", "16,32", "--out", "{out}/p.ico"],
+      "exit": 0,
+      "stdout": [
+        "{\"input\":\"<JOB>\\\\p.png\",\"output\":\"<JOB>\\\\out\\\\p.ico\",\"inputFormat\":\"png\",\"outputFormat\":\"ico\",\"before\":{\"width\":1,\"height\":1},\"after\":{\"width\":32,\"height\":32},\"inputBytes\":70,\"outputBytes\":5430,\"ratio\":77.5714,\"details\":{\"sizes\":[16,32],\"frames\":[\"bmp\",\"bmp\"]}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-svg-optimize",
+      "args": ["image", "{job}/s.svg", "--out", "{out}/s.min.svg"],
+      "files": {
+        "s.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><title>golden</title><rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill=\"#ff0000\"/></svg>"
+      },
+      "exit": 0,
+      "stdout": [
+        "{\"input\":\"<JOB>\\\\s.svg\",\"output\":\"<JOB>\\\\out\\\\s.min.svg\",\"inputFormat\":\"svg\",\"outputFormat\":\"svg\",\"before\":{\"width\":10,\"height\":10},\"after\":{\"width\":10,\"height\":10},\"inputBytes\":145,\"outputBytes\":141,\"ratio\":0.9724,\"details\":{\"decimals\":2,\"mismatch\":0}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-batch",
+      "args": ["image", "batch", "{out}/imgs", "--out", "{out}/imgs-out"],
+      "filesBase64": {
+        "out/imgs/q.png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "exit": 0,
+      "stdout": [
+        "{\"results\":[{\"input\":\"<JOB>/out/imgs\\\\q.png\",\"output\":\"<JOB>\\\\out\\\\imgs-out\\\\q.optimized.png\",\"inputFormat\":\"png\",\"outputFormat\":\"png\",\"before\":{\"width\":1,\"height\":1},\"after\":{\"width\":1,\"height\":1},\"inputBytes\":70,\"outputBytes\":86,\"ratio\":1.2286}],\"failed\":0}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "about": "Golden outputs of oml maintainer-tests (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only maintainer-tests. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "maintainer-tests",
+  "cases": [
+  ],
+  "skipped": [
+    { "what": "terminal-test, crash-test, menu-test, config-test, platform-predicates-test, review-count-test, platform-flags-test, watch-test, profile-steps-test", "why": "maintainer self-tests of oml (hidden commands, run by their own regress units)" }
+  ]
+}

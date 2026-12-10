@@ -1,0 +1,53 @@
+{
+  "about": "Golden outputs of oml install (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only install. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "install",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["install", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml install <staged.oml> <target.oml> [--allow-existing-errors]\r\n",
+        "oml install --batch <index.json> [--allow-existing-errors]   (items {staged,target}; checks all first, installs none if any is refused)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["install"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml install <staged.oml> <target.oml> [--allow-existing-errors]\r\n",
+        "oml install --batch <index.json> [--allow-existing-errors]   (items {staged,target}; checks all first, installs none if any is refused)\r\n"
+      ]
+    },
+    {
+      "id": "err-missing-target",
+      "args": ["install", "{a2}", "{out}/notarget.oml"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Both staged and target must exist.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["install", "{a2}", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"installed\":\"<JOB>\\\\mods\\\\a.oml\",\"backup\":\"<JOB>\\\\mods\\\\a.oml.<STAMP>.bak\",\"sha256\":\"<SHA256>\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-batch-missing",
+      "args": ["install", "--batch", "{job}/noindex.json"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Cannot read the install index: Could not find file '<JOB>\\\\noindex.json'.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

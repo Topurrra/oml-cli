@@ -1,0 +1,310 @@
+{
+  "about": "Golden outputs of oml browser (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only browser. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "browser",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["browser", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\r\n",
+        "oml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\"Save\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\r\n",
+        "oml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\r\n",
+        "oml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\r\n",
+        "oml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\r\n",
+        "oml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\r\n",
+        "oml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\r\n",
+        "oml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\r\n",
+        "oml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\r\n",
+        "oml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\r\n",
+        "oml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["browser"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-verb",
+      "args": ["browser", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-page-no-url",
+      "args": ["browser", "page"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-run-no-script",
+      "args": ["browser", "run"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-record-no-url",
+      "args": ["browser", "record"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-look-no-args",
+      "args": ["browser", "look"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-try-no-url",
+      "args": ["browser", "try"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-sweep-no-url",
+      "args": ["browser", "sweep"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-diff-no-args",
+      "args": ["browser", "diff"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-raw-no-method",
+      "args": ["browser", "raw"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-do-no-action",
+      "args": ["browser", "do"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml browser page <url> [--headed] [--width N] [--height N] [--timeout <ms>] [--screenshot <file.png>] [--max-width N] [--style-conflicts <class prefix>] [--snapshot <file.json>] [--engine auto|cdp|uia] [--no-session]   (look at a running app: actions, inputs, tables, messages, layout, OutSystems calls and slow ones, errors, accessibility)\\r\\noml browser run <script.json> [--save <new.json>] [--base-url <url>] [--headed] [--width N] [--height N] [--timeout <ms>] [--out <folder>] [--continue] [--engine auto|cdp|uia] [--no-session] [--strict-cache] [--retries N] [--trace on|off|retain-on-failure] [--junit <file>] [--update-snapshots]   (browser steps like a manual tester: open, click, fill, select, press, check, uncheck, upload, drag, wait, expect (not, soft, enabled, checked, attribute, screenshot...), handoff, raw, act; targets: a widget Name, text:, css:, or role:button[name=\\\"Save\\\"], label:, placeholder:, testid:, shown:, xpath:, frame:#f >> ..., has:(..), or:(..); $unique:x is new each run; exit 1 a step failed, 3 an act step waits for you, 5 a --strict-cache miss)\\r\\noml browser record <url> [--out <script.jsonc>] [--engine auto|cdp|uia] [--width N] [--height N]   (a browser script from what you click and type; close the window or press Ctrl+C to finish)\\r\\noml browser start [--engine auto|cdp|uia] [--headed] [--width N] [--height N] [--attach [<port>]]   (keep one browser open: later browser commands skip the start and keep the login; --attach: a new tab in your own Chrome)\\r\\noml browser look <url> <widget | text:<text> | css:<selector>> [--state hover|focus|active|focus-visible] [--theme dark|light] [--screenshot <file.png>] [--width N] [--no-session]   (one element: screen > blocks > widget, box, computed values, the CSS rule that wins each property, what hides or covers it)\\r\\noml browser try <url> [--css <file.css>] [--html <target>=<file.html>] [--append <target>=<file.html>] [--js <file.js>] [--screenshot <file.png>] [--no-session]   (preview planned UI in the running page before building it; nothing is saved)\\r\\noml browser sweep <url> [--widths 390,768,1366] [--out <folder>] [--no-session]   (the page at each width the project supports: overflow and its causes, layout findings, widgets shown or hidden per width)\\r\\noml browser diff <before.json> <after.json | url>   (what changed between two snapshots (page --snapshot): widgets added, removed, moved, resized, restyled, new text)\\r\\noml browser stop | accounts   (close the browser of oml browser start; the test accounts by role)\\r\\noml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)\\r\\noml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-stop-none",
+      "args": ["browser", "stop"],
+      "exit": 0,
+      "stdout": [
+        "{\"session\":\"none\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-accounts",
+      "args": ["browser", "accounts"],
+      "exit": 0,
+      "stdout": [
+        "{\"file\":\"<JOB>\\\\.oml\\\\test-accounts.local.json\",\"next\":\"The user adds accounts to the file (role, username, password); agents never read or write it.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-recorder",
+      "args": ["browser", "recorder"],
+      "exit": 0,
+      "stdout": [
+        "// oml browser recorder: records what is done in this page as the actions of an oml agent step (click, fill, select, check,\r\n",
+        "// uncheck, press), each target by its test id, role and accessible name, label, placeholder and text. Run it with your\r\n",
+        "// JavaScript tool, and again after every page load: it keeps what it recorded in sessionStorage after each action, so a reload\r\n",
+        "// or a navigation in this tab loses nothing. Read it with JSON.stringify(window.__omlRecording.take()) (take empties it, peek\r\n",
+        "// does not), write that to a file, then: oml browser cache save --script <script> --step <n> <file>.\r\n",
+        "// A password field's value is never recorded. Written by oml (src/Qa/E2e/recorder.js).\r\n",
+        "(() => {\r\n",
+        "  const KEY = '__omlRecording', TESTID = \"data-testid\", MAX = 50, MAX_TEXT = 4096;\r\n",
+        "  const reader = /*READER*/null;\r\n",
+        "  const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY)) || null; } catch (e) { return null; } };\r\n",
+        "  const save = r => { try { sessionStorage.setItem(KEY, JSON.stringify(r)); } catch (e) { window.__omlRecordingLost = true; } };\r\n",
+        "  if (!load()) save({ version: 1, start: location.href, actions: [] });\r\n",
+        "  if (window.__omlRecording && window.__omlRecording.on) return 'oml recorder: already on, ' + load().actions.length + ' action(s) so far';\r\n",
+        "\r\n",
+        "  const norm = s => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();\r\n",
+        "  const textOf = e => norm(e.innerText != null ? e.innerText : e.textContent);\r\n",
+        "  const byIds = ids => norm(String(ids).split(/\\s+/).map(id => { const x = id && document.getElementById(id); return x ? textOf(x) : ''; }).join(' '));\r\n",
+        "  const INPUT_ROLES = { button: 'button', submit: 'button', reset: 'button', image: 'button', file: 'button', checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox', hidden: null };\r\n",
+        "  const roleOf = e => {\r\n",
+        "    const explicit = (e.getAttribute('role') || '').trim().split(/\\s+/)[0];\r\n",
+        "    if (explicit) return explicit === 'img' ? 'image' : explicit;\r\n",
+        "    const t = e.localName;\r\n",
+        "    if (t === 'button' || t === 'summary') return 'button';\r\n",
+        "    if (t === 'a' || t === 'area') return e.hasAttribute('href') ? 'link' : null;\r\n",
+        "    if (t === 'select') return e.multiple || e.size > 1 ? 'listbox' : 'combobox';\r\n",
+        "    if (t === 'textarea') return 'textbox';\r\n",
+        "    if (t === 'input') { const ty = (e.type || 'text').toLowerCase(); return ty in INPUT_ROLES ? INPUT_ROLES[ty] : 'textbox'; }\r\n",
+        "    if (/^h[1-6]$/.test(t)) return 'heading';\r\n",
+        "    if (t === 'li') return 'listitem';\r\n",
+        "    if (t === 'option') return 'option';\r\n",
+        "    if (t === 'img') return e.getAttribute('alt') === '' ? 'presentation' : 'image';\r\n",
+        "    if (e.isContentEditable) return 'textbox';\r\n",
+        "    return null;\r\n",
+        "  };\r\n",
+        "  const labelsOf = e => {\r\n",
+        "    const out = [];\r\n",
+        "    if (e.getAttribute('aria-label')) out.push(norm(e.getAttribute('aria-label')));\r\n",
+        "    if (e.getAttribute('aria-labelledby')) { const t = byIds(e.getAttribute('aria-labelledby')); if (t) out.push(t); }\r\n",
+        "    if (e.labels) for (const l of e.labels) { const t = textOf(l); if (t) out.push(t); }\r\n",
+        "    return out;\r\n",
+        "  };\r\n",
+        "  const FROM_CONTENT = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'heading', 'cell', 'gridcell', 'listitem', 'treeitem']);\r\n",
+        "  const nameOf = (e, role) => {\r\n",
+        "    const labels = labelsOf(e);\r\n",
+        "    if (labels.length) return labels[0];\r\n",
+        "    if (e.localName === 'input' && /^(button|submit|reset)$/.test(e.type)) return norm(e.value || (e.type === 'submit' ? 'Submit' : e.type === 'reset' ? 'Reset' : ''));\r\n",
+        "    if (e.localName === 'img' || (e.localName === 'input' && e.type === 'image')) return norm(e.getAttribute('alt'));\r\n",
+        "    if (FROM_CONTENT.has(role)) return textOf(e);\r\n",
+        "    return norm(e.getAttribute('title') || (/^(textbox|searchbox|combobox|spinbutton)$/.test(role) ? e.getAttribute('placeholder') : ''));\r\n",
+        "  };\r\n",
+        "  const describe = e => {\r\n",
+        "    const d = { tag: e.localName };\r\n",
+        "    if (reader) {\r\n",
+        "      const x = reader(e, { testIdAttribute: TESTID, secureFieldSelector: 'input[type=\"password\" i]', mode: { kind: 'node' } });\r\n",
+        "      if (x.role) d.role = x.role;\r\n",
+        "      if (x.name) d.name = norm(x.name).slice(0, 200);\r\n",
+        "      if (x.testId) d.testId = x.testId;\r\n",
+        "      if (x.labels && x.labels.length) d.label = norm(x.labels[0]).slice(0, 200);\r\n",
+        "      const t = x.text ? norm(x.text) : '';\r\n",
+        "      if (t && t.length <= 200) d.text = t;\r\n",
+        "    } else {\r\n",
+        "      const role = roleOf(e);\r\n",
+        "      if (role) d.role = role;\r\n",
+        "      const name = role ? nameOf(e, role) : '';\r\n",
+        "      if (name) d.name = name.slice(0, 200);\r\n",
+        "      if (e.getAttribute(TESTID)) d.testId = e.getAttribute(TESTID);\r\n",
+        "      const labels = labelsOf(e);\r\n",
+        "      if (labels.length) d.label = labels[0].slice(0, 200);\r\n",
+        "      const t = textOf(e);\r\n",
+        "      if (t && t.length <= 200) d.text = t;\r\n",
+        "    }\r\n",
+        "    if (e.getAttribute('placeholder')) d.placeholder = norm(e.getAttribute('placeholder')).slice(0, 200);\r\n",
+        "    if (e.localName === 'input') d.type = (e.type || 'text').toLowerCase();\r\n",
+        "    if (e.localName === 'input' && e.type === 'password') d.secret = true;\r\n",
+        "    return d;\r\n",
+        "  };\r\n",
+        "\r\n",
+        "  // Flushed after every action: the page can go away on the next event.\r\n",
+        "  const add = action => {\r\n",
+        "    const r = load() || { version: 1, start: location.href, actions: [] };\r\n",
+        "    if (r.actions.length >= MAX) r.truncated = true;\r\n",
+        "    else r.actions.push(action);\r\n",
+        "    save(r);\r\n",
+        "  };\r\n",
+        "  const FIELD = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),textarea,[contenteditable=\"\"],[contenteditable=true]';\r\n",
+        "  const CLICKABLE = 'button,a[href],summary,input[type=button],input[type=submit],input[type=reset],input[type=image],[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=treeitem],[role=switch],[role=checkbox],[role=radio],[onclick],[data-testid]';\r\n",
+        "  const typed = new WeakMap();   // the value last recorded for a field\r\n",
+        "  const valueOf = f => f.isContentEditable ? f.innerText : f.value;\r\n",
+        "  const flushField = f => {\r\n",
+        "    if (!f || !f.matches || !f.matches(FIELD)) return;\r\n",
+        "    const v = valueOf(f);\r\n",
+        "    if ((typed.has(f) ? typed.get(f) : f.defaultValue != null ? f.defaultValue : '') === v) return;\r\n",
+        "    typed.set(f, v);\r\n",
+        "    const d = describe(f);\r\n",
+        "    if (d.secret) add({ do: 'fill', target: d, value: null, secret: true });\r\n",
+        "    else if (v.length > MAX_TEXT) add({ do: 'fill', target: d, value: null, tooLong: v.length });\r\n",
+        "    else add({ do: 'fill', target: d, value: v });\r\n",
+        "  };\r\n",
+        "  const deep = ev => (ev.composedPath && ev.composedPath()[0]) || ev.target;\r\n",
+        "  const active = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };\r\n",
+        "\r\n",
+        "  document.addEventListener('pointerdown', ev => { flushField(active()); }, true);\r\n",
+        "  document.addEventListener('click', ev => {\r\n",
+        "    const t = deep(ev);\r\n",
+        "    if (!t || !t.closest) return;\r\n",
+        "    if (t.closest('input[type=checkbox],input[type=radio],select,label') || t.closest(FIELD)) return;   // recorded on change\r\n",
+        "    const c = t.closest(CLICKABLE) || t;\r\n",
+        "    const role = c.getAttribute && c.getAttribute('role');\r\n",
+        "    if (role === 'checkbox' || role === 'switch' || role === 'radio') {\r\n",
+        "      // aria-checked is read after the app's own handler ran.\r\n",
+        "      setTimeout(() => add({ do: c.getAttribute('aria-checked') === 'true' ? 'check' : 'uncheck', target: describe(c) }), 0);\r\n",
+        "      return;\r\n",
+        "    }\r\n",
+        "    add({ do: 'click', target: describe(c) });\r\n",
+        "  }, true);\r\n",
+        "  document.addEventListener('change', ev => {\r\n",
+        "    const t = deep(ev);\r\n",
+        "    if (!t || !t.matches) return;\r\n",
+        "    if (t.matches('input[type=checkbox],input[type=radio]')) { add({ do: t.checked ? 'check' : 'uncheck', target: describe(t) }); return; }\r\n",
+        "    if (t.localName === 'select') { const o = t.selectedOptions[0]; add({ do: 'select', target: describe(t), value: o ? norm(o.text) : '' }); return; }\r\n",
+        "    flushField(t);\r\n",
+        "  }, true);\r\n",
+        "  const KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);\r\n",
+        "  document.addEventListener('keydown', ev => {\r\n",
+        "    if (!KEYS.has(ev.key) || ev.isComposing) return;\r\n",
+        "    const t = active();\r\n",
+        "    flushField(t);\r\n",
+        "    add(t && t !== document.body ? { do: 'press', key: ev.key, target: describe(t) } : { do: 'press', key: ev.key });\r\n",
+        "  }, true);\r\n",
+        "  window.addEventListener('pagehide', () => flushField(active()), true);\r\n",
+        "  // The keyboard went into an iframe: what is done there is not seen from this page. The recording says which frame (cache save\r\n",
+        "  // marks it as not replaying).\r\n",
+        "  window.addEventListener('blur', ev => {\r\n",
+        "    if (ev.target !== window) return;\r\n",
+        "    setTimeout(() => {\r\n",
+        "      const a = document.activeElement;\r\n",
+        "      if (a && (a.localName === 'iframe' || a.localName === 'frame')) add({ do: 'frame', frame: a.id ? '#' + a.id : a.getAttribute('name') ? a.localName + '[name=\"' + a.getAttribute('name') + '\"]' : a.localName });\r\n",
+        "    }, 0);\r\n",
+        "  }, true);\r\n",
+        "\r\n",
+        "  window.__omlRecording = {\r\n",
+        "    on: true,\r\n",
+        "    peek() { return load(); },\r\n",
+        "    take() { const r = load(); save({ version: 1, start: location.href, actions: [] }); return r; },\r\n",
+        "    clear() { save({ version: 1, start: location.href, actions: [] }); return 'cleared'; },\r\n",
+        "  };\r\n",
+        "  return 'oml recorder: on, ' + load().actions.length + ' action(s) so far. Run this again after each page load; read with JSON.stringify(window.__omlRecording.take()). The first time in a step, run window.__omlRecording.clear() once: an earlier step\\'s last actions may still be in sessionStorage.';\r\n",
+        "})()\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-cache-list",
+      "args": ["browser", "cache", "list"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\\\\.oml\\\\browser-cache\",\"count\":0}\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "browser page, run, record, start, look, try, sweep, diff, raw, do (success)", "why": "need a browser (Edge or Chrome) and a page to open" }
+  ]
+}

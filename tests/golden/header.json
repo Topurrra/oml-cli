@@ -1,0 +1,15 @@
+{
+  "about": "Golden outputs of oml header (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only header. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "header",
+  "cases": [
+    {
+      "id": "ok",
+      "args": ["header", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"path\":\"<JOB>\\\\mods\\\\a.oml\",\"info\":{\"Format\":0,\"Name\":\"GoldA\",\"Description\":\"\",\"Version\":\"<SS-VERSION>\",\"LastUpgradeVersion\":\"<SS-VERSION>\",\"Key\":\"hf1wZYFyIESMEvYM1Wi9Gg\",\"ContentHash\":\"tSjznucr9iprcmxxcTmcZA\",\"GeneralHash\":\"M6x9pT2WIl6L6b3Z8Rmo_w\",\"Signature\":\"Nre0GuEFbD9n3VQBk5kM+uCCelo=\",\"ElementsOrderVersion\":\"J7pB0r6rRF5GhEoPIwOswg\",\"CompilationUnitsListVersion\":\"lKBuadjRq+J4uX2b_eYZ8w\",\"Valid\":true,\"NeedsRecover\":false,\"ESpaceType\":\"CrossDevice\",\"ProductId\":\"\",\"ProductName\":\"\",\"LastChangedBy\":\"\",\"LastModifiedUtc\":\"<TIME>\",\"IsTemplatesBundle\":false,\"ModelFeatures\":\"ModelFeature_CrossDeviceKind&elem;Reactive Web&elem;False,ModelFeature_OutSystems_Plugin_NRWidgets_MobileTableRecords&elem;Reactive Web - Table Widget&elem;False\",\"HasLuvUpgrade\":true,\"Note\":\"OML11\",\"Summary\":\"OML11 GoldA@<SS-VERSION> key=hf1wZYFyIESMEvYM1Wi9Gg\"},\"ui\":\"Reactive\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

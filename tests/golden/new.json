@@ -1,0 +1,51 @@
+{
+  "about": "Golden outputs of oml new (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only new. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "new",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["new", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml new <out.oml> [--name N] [--kind WebResponsive|Mobile|Service|ReactiveLibrary|...]\r\n",
+        "oml new <out.oml> --template <name-or-exported.oml> [--name N]\r\n",
+        "oml new <out.oml> --from-template <template.oml> [--name N] [--kind K]\r\n",
+        "oml new --templates   (local template/sample modules and bundles)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["new"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml new <out.oml> [--name N] [--kind WebResponsive|Mobile|Service|ReactiveLibrary|...]\r\n",
+        "oml new <out.oml> --template <name-or-exported.oml> [--name N]\r\n",
+        "oml new <out.oml> --from-template <template.oml> [--name N] [--kind K]\r\n",
+        "oml new --templates   (local template/sample modules and bundles)\r\n"
+      ]
+    },
+    {
+      "id": "err-bad-kind",
+      "args": ["new", "{out}/n0.oml", "--name", "N0", "--kind", "Bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Requested value 'Bogus' was not found.\",\"hint\":\"Check the path and the arguments of the command (oml <command> --help).\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["new", "{out}/n1.oml", "--name", "N1", "--kind", "Service"],
+      "exit": 0,
+      "stdout": [
+        "{\"created\":\"<JOB>\\\\out\\\\n1.oml\",\"name\":\"N1\",\"kind\":\"Service\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "new --templates", "why": "the order of the references of each template differs from process to process (Service Studio); the list is a set" }
+  ]
+}

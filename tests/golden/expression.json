@@ -1,0 +1,24 @@
+{
+  "about": "Golden outputs of oml expression (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only expression. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "expression",
+  "cases": [
+    {
+      "id": "ok",
+      "args": ["expression", "1 + 2"],
+      "exit": 0,
+      "stdout": [
+        "{\"ok\":true,\"canonical\":\"1 + 2\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-invalid",
+      "args": ["expression", "1 +"],
+      "exit": 1,
+      "stdout": [
+        "{\"ok\":false,\"error\":{\"Id\":\"ParserUnexpectedElement\",\"Message\":\"unexpected ''\",\"Start\":3,\"Length\":0}}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "about": "Golden outputs of oml studio (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only studio. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "studio",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["studio", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)\r\n",
+        "oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)\r\n",
+        "oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h max)\r\n",
+        "oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)\r\n",
+        "oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)\r\n",
+        "oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search \"<text>\" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)\r\n",
+        "oml studio uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count]   (references and uses in one answer: modules that reference it with their usage counts, flows that call it from oml map, safeToDelete; without Service Studio the map half alone)\r\n",
+        "oml studio layout <Module> [--flows <path>[,<path>...]]   (where every node and comment of the open module's logic flows sits, whole; no width or height in the model)\r\n",
+        "oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, who uses it (consumedBy), what it uses (consumes), its live URL; what was published lately: module, version, who, when, commit message; exit 1 when a part has problems)\r\n",
+        "oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder>   (folder: <App>/<Module>.oml, manifest; a rerun gets only changes)\r\n",
+        "oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-verb",
+      "args": ["studio", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Unknown oml studio verb 'bogus'. Service Studio's own server: oml studio tabs | focus | open <Module> | close <Module>. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\",\"next\":\"oml studio --help\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-close-no-name",
+      "args": ["studio", "close"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)\r\n",
+        "oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)\r\n",
+        "oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h max)\r\n",
+        "oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)\r\n",
+        "oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)\r\n",
+        "oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search \"<text>\" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)\r\n",
+        "oml studio uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count]   (references and uses in one answer: modules that reference it with their usage counts, flows that call it from oml map, safeToDelete; without Service Studio the map half alone)\r\n",
+        "oml studio layout <Module> [--flows <path>[,<path>...]]   (where every node and comment of the open module's logic flows sits, whole; no width or height in the model)\r\n",
+        "oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, who uses it (consumedBy), what it uses (consumes), its live URL; what was published lately: module, version, who, when, commit message; exit 1 when a part has problems)\r\n",
+        "oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder>   (folder: <App>/<Module>.oml, manifest; a rerun gets only changes)\r\n",
+        "oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)\r\n"
+      ]
+    },
+    {
+      "id": "err-open-no-name",
+      "args": ["studio", "open"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml studio   (Service Studio's MCP server and oml studio: reachable? open modules)\r\n",
+        "oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)\r\n",
+        "oml studio start | setup [--remove] | permit [--until <time> --environment <host> | --revoke]   (Service Studio with oml studio inside; a Start-menu shortcut; permit: the person lets their agent launch it on one environment, 24 h max)\r\n",
+        "oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)\r\n",
+        "oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)\r\n",
+        "oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search \"<text>\" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)\r\n",
+        "oml studio uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count]   (references and uses in one answer: modules that reference it with their usage counts, flows that call it from oml map, safeToDelete; without Service Studio the map half alone)\r\n",
+        "oml studio layout <Module> [--flows <path>[,<path>...]]   (where every node and comment of the open module's logic flows sits, whole; no width or height in the model)\r\n",
+        "oml studio api <App> | changes [--since <date>] [--app <Name>]   (what an application exposes, who uses it (consumedBy), what it uses (consumes), its live URL; what was published lately: module, version, who, when, commit message; exit 1 when a part has problems)\r\n",
+        "oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder>   (folder: <App>/<Module>.oml, manifest; a rerun gets only changes)\r\n",
+        "oml studio check <Module> [--keys <key>[,<key>...]] [--cached]   (Service Studio's own TrueChange messages of the module open in it, every one; exit 1 with errors or keys the open copy lacks, 2 when Studio could not verify)\r\n"
+      ]
+    },
+    {
+      "id": "err-versions-no-name",
+      "args": ["studio", "versions"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"versions needs the module's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-deps-no-name",
+      "args": ["studio", "deps"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"deps needs the application's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-consumers-no-name",
+      "args": ["studio", "consumers"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"consumers needs the module's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-search-no-text",
+      "args": ["studio", "search"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"search needs the text to search for, --producer <Module> or --kind <Kind>. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-uses-no-name",
+      "args": ["studio", "uses"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"uses needs an element's name (several: comma-separated). oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-layout-no-name",
+      "args": ["studio", "layout"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"layout needs the module's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-api-no-name",
+      "args": ["studio", "api"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"api needs the application's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-pull-no-name",
+      "args": ["studio", "pull"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"pull takes a module name, --app <Name>[,<Name>...] or --all. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-check-no-name",
+      "args": ["studio", "check"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"check needs the module's name. oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \\\"<text>\\\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-permit-none",
+      "args": ["studio", "permit"],
+      "exit": 0,
+      "stdout": [
+        "{\"permit\":false,\"note\":\"There is no permit: an agent cannot start Service Studio or open a file in it.\",\"next\":\"The person allows their agent with `oml studio permit --until <HH:mm | date-time> --environment <host>` in their own terminal (at most 24 hours).\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "studio, status, tabs, focus, start, setup, apps, modules, changes, and every verb with a name", "why": "need a running Service Studio with oml studio inside (their answer names a port and a process list)" }
+  ]
+}

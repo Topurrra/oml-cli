@@ -1,0 +1,42 @@
+{
+  "about": "Golden outputs of oml validate (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only validate. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "validate",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["validate", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml validate <module.oml> [--warnings]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["validate"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml validate <module.oml> [--warnings]\r\n"
+      ]
+    },
+    {
+      "id": "ok",
+      "args": ["validate", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"summary\":{\"module\":\"GoldA\",\"errors\":0,\"warnings\":5},\"errorCount\":0}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-warnings",
+      "args": ["validate", "{a}", "--warnings"],
+      "exit": 0,
+      "stdout": [
+        "{\"summary\":{\"module\":\"GoldA\",\"errors\":0,\"warnings\":5},\"errorCount\":0,\"warningCount\":5,\"warnings\":[{\"id\":\"ImplicitSelfUserProvider\",\"count\":1,\"samples\":[{\"module\":\"GoldA\",\"message\":\"Performance Warning\",\"detail\":\"Modules that are not set as 'Is User Provider' should have a User Provider specified different than (Current eSpace).\"}]},{\"id\":\"UnusedUserAction\",\"count\":2,\"hint\":\"Use it or leave it out; never delete existing ones.\",\"samples\":[{\"module\":\"GoldA\",\"owner\":\"FormatTotal\",\"message\":\"Unused User Action\",\"detail\":\"'FormatTotal' action is never used in this module. Consider deleting it.\"},{\"module\":\"GoldA\",\"owner\":\"SumCustomerOrders\",\"message\":\"Unused User Action\",\"detail\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it.\"}]},{\"id\":\"NoErrorHandlingInFlow\",\"count\":1,\"hint\":\"Add `onException` for the flow or set `globalExceptionHandler`.\",\"samples\":[{\"module\":\"GoldA\",\"owner\":\"MainFlow\",\"message\":\"No Exception Handling\",\"detail\":\"Exceptions are not being handled in the 'MainFlow' UI flow. Add an 'OnException' action to the UI flow or select a global exception handler in the module properties.\"}]},{\"id\":\"ExpressionUnexpectedExpresssionType\",\"count\":1,\"hint\":\"`LongIntegerToIdentifier`, or `LongIntegerToInteger`; static `Id` is Integer.\",\"samples\":[{\"module\":\"GoldA\",\"owner\":\"SumCustomerOrders/SetCount\",\"message\":\"Unexpected Data Type\",\"detail\":\"'Integer' data type expected instead of 'Long Integer'. Recheck the expression or use a Data Conversion function.\"}]}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

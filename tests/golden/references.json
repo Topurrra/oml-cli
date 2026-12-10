@@ -1,0 +1,27 @@
+{
+  "about": "Golden outputs of oml references (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only references. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "references",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["references", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml references <Module | file.oml>  (Refresh All references through Service Studio)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["references"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml references <Module | file.oml>  (Refresh All references through Service Studio)\r\n"
+      ]
+    }
+  ],
+  "skipped": [
+    { "what": "references <Module>", "why": "needs a running Service Studio and an environment" }
+  ]
+}

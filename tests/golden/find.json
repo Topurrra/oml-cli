@@ -1,0 +1,53 @@
+{
+  "about": "Golden outputs of oml find (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only find. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "find",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["find", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)\r\n",
+        "oml find <module.oml>... [--in <folder|file.oml>]... --text \"<words>\" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["find"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)\r\n",
+        "oml find <module.oml>... [--in <folder|file.oml>]... --text \"<words>\" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)\r\n"
+      ]
+    },
+    {
+      "id": "ok-name",
+      "args": ["find", "Sum*", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"name\":\"Sum*\",\"matches\":[{\"module\":\"GoldA\",\"name\":\"Sum\",\"qualified\":\"GoldA.Sum\",\"path\":\"SumCustomerOrders/Sum\",\"kind\":\"OutputParameter\",\"source\":\"this module\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"},{\"module\":\"GoldA\",\"name\":\"SumCustomerOrders\",\"qualified\":\"GoldA.SumCustomerOrders\",\"path\":\"SumCustomerOrders\",\"kind\":\"ServerAction\",\"isPublic\":false,\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"}],\"outputs\":[{\"name\":\"Sum\",\"type\":\"Decimal\"},{\"name\":\"Count\",\"type\":\"Integer\"}],\"source\":\"this module\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"}],\"callers\":\"Who calls it: build the project map once (a write), then ask it: oml map build find --in mods, then oml map uses SumCustomerOrders --project find. Do not read flows one by one.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-text",
+      "args": ["find", "{a}", "--text", "orders", "--top", "3"],
+      "exit": 0,
+      "stdout": [
+        "{\"query\":\"orders\",\"hits\":[{\"kind\":\"Screen\",\"name\":\"Orders\",\"path\":\"Orders\",\"why\":\"name; text: \\\"Orders\\\"\",\"score\":25.98},{\"kind\":\"CombineSourcesOperation\",\"name\":\"Orders\",\"path\":\"GetOrders/Orders\",\"why\":\"name; text: Order.Id\",\"score\":25.96},{\"kind\":\"CombineSourcesOperation\",\"name\":\"Orders\",\"path\":\"ScreenAggregate:GetOrders/Orders\",\"why\":\"name; text: Order.CustomerId = CustomerId\",\"score\":25.95}],\"searched\":80,\"ms\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-in-folder",
+      "args": ["find", "Order", "--in", "{mods}"],
+      "exit": 0,
+      "stdout": [
+        "{\"name\":\"Order\",\"matches\":[{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"GetOrders/Orders/Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"GetOrders/Orders/Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a2.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"LatestOrders/Orders/Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a2.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"ScreenAggregate:GetOrders/Orders/Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"ScreenAggregate:GetOrders/Orders/Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a2.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"Order Record/Order\",\"kind\":\"Attribute\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"Order Record/Order\",\"kind\":\"Attribute\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a2.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"Order\",\"kind\":\"ServerEntity\",\"isPublic\":false,\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a.oml\"},{\"module\":\"GoldA\",\"name\":\"Order\",\"qualified\":\"GoldA.Order\",\"path\":\"Order\",\"kind\":\"ServerEntity\",\"isPublic\":false,\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\a2.oml\"},{\"module\":\"GoldRest\",\"name\":\"Order\",\"qualified\":\"GoldRest.Order\",\"path\":\"AliasedSource:Order\",\"kind\":\"AliasedSource\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\rest.oml\"},{\"module\":\"GoldRest\",\"name\":\"Order\",\"qualified\":\"GoldRest.Order\",\"path\":\"Order Record/Order\",\"kind\":\"Attribute\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\rest.oml\"},{\"module\":\"GoldRest\",\"name\":\"Order\",\"qualified\":\"GoldRest.Order\",\"path\":\"OrdersApi/GetOrder/Order\",\"kind\":\"RestServiceActionOutput\",\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\rest.oml\"},{\"module\":\"GoldRest\",\"name\":\"Order\",\"qualified\":\"GoldRest.Order\",\"path\":\"Order\",\"kind\":\"ServerEntity\",\"isPublic\":false,\"source\":\"producer file\",\"file\":\"<JOB>\\\\mods\\\\rest.oml\"}],\"hint\":\"Found in 2 modules: use the qualified Module.Name in the spec.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

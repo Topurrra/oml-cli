@@ -1,0 +1,18 @@
+{
+  "about": "Golden outputs of oml pull (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only pull. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "pull",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["pull", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml pull [Module] [--out file.oml]  (save the module open in Service Studio to a file; needs 11.55.93+)\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "pull, pull <Module>", "why": "needs a running Service Studio (its error names the port, which a running Studio changes)" }
+  ]
+}

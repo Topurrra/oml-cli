@@ -1,0 +1,46 @@
+{
+  "about": "Golden outputs of oml font (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only font. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "font",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["font", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml font woff2 <input> [output.woff2] [--force]\r\n",
+        "oml font batch <folder> [--out folder] [--force]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["font"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml font woff2 <input> [output.woff2] [--force] | font batch <folder> [--out <folder>] [--force]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-woff2-no-input",
+      "args": ["font", "woff2"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Give an input and optional output.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-batch-no-folder",
+      "args": ["font", "batch"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Give an input and optional output.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "font woff2, font batch (success)", "why": "need a .ttf or .otf file; the repository holds none and the Windows fonts differ per machine" }
+  ]
+}

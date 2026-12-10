@@ -1,0 +1,111 @@
+{
+  "about": "Golden outputs of oml afk (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only afk. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "afk",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["afk", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml afk plan [--dir <project>] [--module <M.oml>]... [--date <YYYY-MM-DD>] [--hours N | --since <date>] [--browser <file|folder>]... [--no-check] [--top N]   (the end of a session: what it touched and what the project says, ranked, into .afk/<date>/; changes no module)\r\n",
+        "oml afk idea <id> --title \"<text>\" [--from <candidate>] [--status candidate|built|shrunk|dropped|not-built] [--kind K] [--size small|medium|large] [--person ..] [--sees ..] [--evidence ..] [--risk ..] [--reason ..] [--module <M.oml>] [--staged <file>] [--preview <png>] | --remove   (keep one idea; a staged file only inside the run folder)\r\n",
+        "oml afk verify [<id>...] | note \"<line>\" [--section not-looked|decision|verified]   (review, check --diff and test scenarios of each built idea; a line for the report)\r\n",
+        "oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["afk"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml afk plan [--dir <project>] [--module <M.oml>]... [--date <YYYY-MM-DD>] [--hours N | --since <date>] [--browser <file|folder>]... [--no-check] [--top N]   (the end of a session: what it touched and what the project says, ranked, into .afk/<date>/; changes no module)\r\n",
+        "oml afk idea <id> --title \"<text>\" [--from <candidate>] [--status candidate|built|shrunk|dropped|not-built] [--kind K] [--size small|medium|large] [--person ..] [--sees ..] [--evidence ..] [--risk ..] [--reason ..] [--module <M.oml>] [--staged <file>] [--preview <png>] | --remove   (keep one idea; a staged file only inside the run folder)\r\n",
+        "oml afk verify [<id>...] | note \"<line>\" [--section not-looked|decision|verified]   (review, check --diff and test scenarios of each built idea; a line for the report)\r\n",
+        "oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)\r\n"
+      ]
+    },
+    {
+      "id": "ok-list-empty",
+      "args": ["afk", "list"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"<JOB>\",\"runs\":[],\"hint\":\"No afk run yet. At the end of a session: oml afk plan\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-idea-no-run",
+      "args": ["afk", "idea"],
+      "exit": 1,
+      "stdout": [
+        "{\"error\":\"No afk run in this project yet.\",\"hint\":\"Run: oml afk plan\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-plan",
+      "args": ["afk", "plan", "--dir", "{job}", "--module", "{a}", "--date", "2026-01-02", "--no-check"],
+      "exit": 0,
+      "stdout": [
+        "{\"date\":\"2026-01-02\",\"project\":\"<JOB>\",\"startedAt\":\"<TIME>\",\"window\":{\"since\":\"<TIME>\",\"basis\":\"the last 8 hours (no usage log)\"},\"modules\":[{\"file\":\"mods/a.oml\",\"name\":\"a\",\"touched\":false}],\"session\":{\"commands\":0,\"byCommand\":[],\"modules\":[],\"failures\":[],\"gated\":[]},\"touched\":[{\"path\":\"env/localappdata/oml-cli/selftest-passed.txt\",\"kind\":\"other\",\"modified\":\"<TIME>\"}],\"filesScanned\":7,\"sources\":[{\"name\":\"browser\",\"status\":\"missing\",\"note\":\"No browser results. Save them read only into .afk/2026-01-02/browser/ (oml browser page <url> > page.json, oml browser sweep <url> > sweep.json) and run oml afk plan again.\",\"count\":null},{\"name\":\"memory\",\"status\":\"missing\",\"note\":\"No memory store in <JOB>. To start one, run 'oml memory init' in the project root folder.\",\"count\":null},{\"name\":\"modules\",\"status\":\"ok\",\"note\":null,\"count\":1},{\"name\":\"teamRules\",\"status\":\"ok\",\"note\":\"No skills are installed.\",\"count\":0},{\"name\":\"touched\",\"status\":\"ok\",\"note\":null,\"count\":1},{\"name\":\"usage\",\"status\":\"missing\",\"note\":\"No usage log (usage.log is off, or nothing logged yet): the session is read from the files it touched only.\",\"count\":null}],\"candidates\":[],\"idMax\":0,\"coverage\":[],\"notices\":[],\"traps\":[],\"recentMemory\":[],\"teamRules\":[],\"next\":[\"The candidates are evidence, not ideas. Write at least fifteen ideas into .afk/2026-01-02/notes.md (at least three that change what the app does), each with its person, evidence, size and risk; cut any whose person you cannot name.\",\"Keep each idea: oml afk idea <id> --title \\\"...\\\" --from <candidate id> --person \\\"...\\\" --kind fix|polish|a11y|perf|copy|layout|empty-state|feature --size small|medium --risk \\\"...\\\"   (no candidate: write the idea by hand with --title and --evidence)\",\"Build the best few from the source: oml apply <Module>.oml <idea>.json .afk/2026-01-02/<Module>.<n>-<idea>.oml, then oml afk idea <id> --status built --module <Module>.oml --staged <that file> --sees \\\"what a user now sees\\\"\",\"Then oml afk verify (review, check --diff and test scenarios for every built idea), oml afk idea combined --module ... --staged ... for the all-together copy, oml afk note for what you could not look at, and oml afk report.\",\"No browser evidence yet: save oml browser page and sweep results (read only) into .afk/2026-01-02/browser/ and run oml afk plan again; ideas about slow calls, accessibility and layout come from there.\"],\"file\":\".afk/2026-01-02/evidence.json\",\"notes\":\".afk/2026-01-02/notes.md\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-list",
+      "args": ["afk", "list"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"<JOB>\",\"runs\":[{\"date\":\"2026-01-02\",\"startedAt\":\"<TIME>\",\"candidates\":0,\"ideas\":null,\"report\":false}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-show",
+      "args": ["afk", "show"],
+      "exit": 0,
+      "stdout": [
+        "{\"date\":\"2026-01-02\",\"project\":\"<JOB>\",\"startedAt\":\"<TIME>\",\"summary\":{\"total\":0,\"built\":0,\"shrunk\":0,\"dropped\":0,\"notBuilt\":0,\"candidate\":0,\"candidatesLeftUnclaimed\":0},\"where\":{\"folder\":\".afk/2026-01-02\",\"notes\":\".afk/2026-01-02/notes.md\",\"evidence\":\".afk/2026-01-02/evidence.json\",\"ideas\":\".afk/2026-01-02/ideas.json\",\"report\":\".afk/2026-01-02/report.html\",\"stagedFiles\":[]},\"built\":[],\"combined\":null,\"dropped\":[],\"verified\":{\"previewed\":[],\"reviewed\":[],\"checkedNoNewFindings\":[],\"scenarios\":[],\"pendingVisualCheck\":[],\"notVerified\":[],\"notes\":[]},\"notLookedAt\":[\"browser: missing - No browser results. Save them read only into .afk/2026-01-02/browser/ (oml browser page <url> > page.json, oml browser sweep <url> > sweep.json) and run oml afk plan again.\",\"memory: missing - No memory store in <JOB>. To start one, run 'oml memory init' in the project root folder.\",\"teamRules: ok - No skills are installed.\",\"usage: missing - No usage log (usage.log is off, or nothing logged yet): the session is read from the files it touched only.\"],\"decisions\":[],\"notBuilt\":[],\"candidates\":[],\"clusterWarning\":null,\"safety\":{\"usageLog\":false,\"gatedCommands\":[],\"clean\":false,\"text\":\"Not checked: there is no usage log (usage.log is off), so a gated command could not be looked for.\"},\"problems\":[],\"reportFile\":null,\"reportStale\":false}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-idea",
+      "args": ["afk", "idea", "g1", "--title", "Golden idea", "--kind", "fix", "--size", "small", "--person", "dev"],
+      "exit": 0,
+      "stdout": [
+        "{\"idea\":{\"id\":\"g1\",\"title\":\"Golden idea\",\"person\":\"dev\",\"kind\":\"fix\",\"size\":\"small\",\"status\":\"candidate\",\"updated\":\"<TIME>\"},\"summary\":{\"total\":1,\"built\":0,\"shrunk\":0,\"dropped\":0,\"notBuilt\":0,\"candidate\":1},\"next\":[\"build it: oml apply <Module>.oml <g1>.json .afk/2026-01-02/<Module>.<n>-g1.oml, then oml afk idea g1 --status built --module <Module>.oml --staged <that file>\"]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-note",
+      "args": ["afk", "note", "a golden line", "--section", "decision"],
+      "exit": 0,
+      "stdout": [
+        "{\"noted\":\"decision\",\"notes\":1}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-verify-no-built-idea",
+      "args": ["afk", "verify"],
+      "exit": 1,
+      "stdout": [
+        "{\"error\":\"No built idea has a staged file yet.\",\"hint\":\"oml afk idea <id> --status built --module <Module>.oml --staged <staged.oml>\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-report",
+      "args": ["afk", "report", "--out", "{out}/afk.html"],
+      "exit": 0,
+      "stdout": [
+        "{\"report\":\"<JOB>\\\\out\\\\afk.html\",\"json\":\"<JOB>\\\\.afk\\\\2026-01-02\\\\report.json\",\"summary\":{\"total\":1,\"built\":0,\"shrunk\":0,\"dropped\":0,\"notBuilt\":0,\"candidate\":1,\"candidatesLeftUnclaimed\":0},\"safety\":{\"usageLog\":false,\"gatedCommands\":[],\"clean\":false,\"text\":\"Not checked: there is no usage log (usage.log is off), so a gated command could not be looked for.\"},\"problems\":[],\"next\":[\"Read the report; the install commands in it run only after the person's yes.\"]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

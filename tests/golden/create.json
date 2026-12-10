@@ -1,0 +1,43 @@
+{
+  "about": "Golden outputs of oml create (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only create. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "create",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["create", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-name",
+      "args": ["create"],
+      "exit": 2,
+      "stdout": [
+        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n",
+        "The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value.\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["create", "proj1", "--dir", "{out}", "--no-library", "--no-doctor", "--no-skill"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"proj1\",\"folder\":\"<JOB>\\\\out\\\\proj1\",\"ready\":[{\"step\":\"folders\",\"status\":\"done\"},{\"step\":\"memory\",\"status\":\"done\",\"detail\":\"oml memory recall and add work here\"},{\"step\":\"config\",\"status\":\"done\",\"detail\":\"defaults; oml config show explains every setting\"},{\"step\":\"skill\",\"status\":\"skipped\",\"detail\":\"--no-skill\"},{\"step\":\"library\",\"status\":\"skipped\",\"detail\":\"--no-library\",\"fix\":\"oml doc library fetch\"},{\"step\":\"map\",\"status\":\"skipped\",\"detail\":\"no --in: modules/ is empty\",\"fix\":\"put .oap or .oml files in modules/, then: oml map build proj1 --in modules\"},{\"step\":\"doctor\",\"status\":\"skipped\",\"detail\":\"--no-doctor\",\"fix\":\"oml doctor\"}],\"created\":[\"modules/\",\"staged/\",\"changes/\",\"browser/\",\"mocks/\",\"scenarios/\",\".oml/memory/memory.wal\",\".oml/map.json\",\".oml/oml-config.json\",\".oml/test-accounts.local.json\",\".gitignore\",\"PROJECT.md\"],\"optional\":[\"oml config set author \\\"<name>\\\"   (the name Service Studio shows as creator and last modifier of what oml creates)\",\"oml config set ui.targets desktop   (and the other settings: what agents do, skip and ask; oml config show)\",\"oml skills add <file.md>   (your team's own rules)\",\"oml agents install --agent claude|copilot|codex|gemini|qwen|cursor   (optional review agent oml-review; the agent that does the work loads the skills oml-data, oml-logic and oml-ui with oml doc <name>)\",\"oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)\",\"fill .oml/test-accounts.local.json   (a test account of your app per role: browser scripts log in with {\\\"login\\\": \\\"<role>\\\"})\",\"oml browser start --headed   (log in to the app once; later browser runs keep the login)\",\"oml menu explorer   (right-click entries in Windows Explorer, once per machine)\"],\"next\":[\"cd <JOB>\\\\out\\\\proj1\",\"Put the project's .oap or .oml files in modules/ (saved with oml pull or oml studio pull).\",\"oml map build proj1 --in modules\",\"Start your agent in this folder and give it a task.\"]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-exists",
+      "args": ["create", "proj1", "--dir", "{out}", "--no-library", "--no-doctor", "--no-skill"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"<JOB>\\\\out\\\\proj1 exists and is not empty.\",\"hint\":\"Choose another name or --dir; oml create never writes into a folder that has files.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}
