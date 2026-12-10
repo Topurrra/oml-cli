@@ -515,14 +515,15 @@ Grouped output comes from groupBy and aggregates. Output names must be unique; a
 A group's name (ASCII letters, digits and `_`) is the attribute name of a plain path (`Order.CustomerId` gives `CustomerId`). For any other
 expression it is the first and last names in it (`Year(Order.PlacedOn)` gives `YearPlacedOn`); set `as` for a better name.
 Read grouped rows by name: `GetTotals.List.Current.BirthYear`. A dynamic sort is a Text expression evaluated at run time,
-such as a local `SortBy` holding `"Order.Total DESC"`; a plain sort names an attribute.
+such as a local `SortBy` holding `"Order.Total DESC"`; a plain sort names an attribute. With `groupBy`, sort the rows in `groupSorts`
+by a group or aggregate name; `sorts` on a group's attribute is stored as that group sort (apply says so), on any other attribute it is refused.
 The CLI binds source and join references before query expressions.
 
 ```json
 {
   "kind": "aggregate", "name": "JoinedOrders", "sources": ["Order", "Customer"],
   "joins": [{ "type": "only with", "left": "Order", "right": "Customer", "condition": "Order.CustomerId = Customer.Id" }],
-  "filters": ["Order.Total >= 0"], "sorts": [{ "attribute": "Order.CustomerId", "descending": true }],
+  "filters": ["Order.Total >= 0"], "groupSorts": [{ "attribute": "CustomerId", "descending": true }],
   "groupBy": ["Order.CustomerId"],
   "aggregates": [{ "name": "Total", "function": "Sum", "attribute": "Order.Total" }],
   "calculated": [{ "name": "Label", "expression": "Customer.Name" }], "maxRecords": 50

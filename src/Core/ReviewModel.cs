@@ -283,10 +283,17 @@ static class ReviewModel
         catch (InvalidOperationException) { return false; }
     }
 
+    // The "GroupBy" source that a grouped aggregate's group sorts and filters read: the model's Source getter casts it to
+    // an AddSource and throws ("Unable to cast object of type 'GroupBy' ..."). The operation named in the message is the source.
+    static string? GroupSource(PropertyInfo p, TargetInvocationException e) =>
+        p.Name == "Source" && e.InnerException is InvalidCastException { Message: var text }
+            && System.Text.RegularExpressions.Regex.Match(text, "object of type '(\\w*GroupBy\\w*)'") is { Success: true } hit ? hit.Groups[1].Value : null;
+
     static string? Value(IESpace m, IObjectSignature o, PropertyInfo p, Snapshot snap)
     {
         object? v;
         try { v = p.GetValue(o); }
+        catch (TargetInvocationException e) when (GroupSource(p, e) is { } group) { return group; }
         catch (TargetInvocationException e) { snap.Fail(() => Unreadable.Where(o) + " property " + p.Name, e); return null; }
         switch (v)
         {

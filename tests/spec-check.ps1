@@ -128,6 +128,15 @@ foreach ($path in $expected.Keys) {
   if (-not $p -or $p.message -notlike "*$($expected[$path])*") { Fail "events spec: no problem at $path with '$($expected[$path])': $($r.Text)" }
 }
 
+# a sort in a grouped aggregate: a group's attribute names its group sort, a column that is neither group nor aggregate is refused with the columns
+$r = Run 'spec', 'check', (SpecFile 'groupsort.json' '{ "serverActions": [ { "name": "A", "flow": [ { "kind": "aggregate", "name": "Load", "sources": ["Order", "Customer"], "groupBy": [ { "attribute": "Order.Id", "as": "OrderId" }, "Customer.Name" ], "aggregates": [ { "name": "Lines", "function": "Count", "attribute": "Order.Id" } ], "sorts": [ { "attribute": "Order.Id" }, { "attribute": "Order.Total" }, { "attribute": "Lines" }, { "attribute": "Order.Id DESC", "dynamic": true } ] } ] } ] }')
+$report = $r.Text | ConvertFrom-Json
+$messages = @($report.problems.message)
+if ($r.Exit -ne 1 -or $messages.Count -ne 3) { Fail "grouped sort problems: $($r.Text)" }
+if (@($messages | Where-Object { $_ -match "^sorts\[0\]: 'Order\.Id' names the column OrderId .*groupSorts" }).Count -ne 1) { Fail "grouped sort not named: $($r.Text)" }
+if (@($messages | Where-Object { $_ -match "^sorts\[1\]: 'Order\.Total' is not a column of this grouped aggregate.*\(OrderId, Name, Lines\)" }).Count -ne 1) { Fail "grouped sort column list: $($r.Text)" }
+if (@($messages | Where-Object { $_ -match "^sorts\[2\]: 'Lines' names the column Lines" }).Count -ne 1) { Fail "sort on an aggregate column: $($r.Text)" }
+
 # 8. every edit op that src/Core/Edits.cs switches on is known to the checker
 $edits = Get-Content -Raw (Join-Path $repo 'src/Core/Edits.cs')
 $block = [regex]::Match($edits, '(?s)switch \(Required\("op"\)\)(.*?)default:').Groups[1].Value
