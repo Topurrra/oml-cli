@@ -305,7 +305,7 @@ static class OpenApi
             schema[key] = value;
             return schema;
         }
-        static JsonNode? Literal(string? expression, JsonObject schema)
+        static JsonValue? Literal(string? expression, JsonObject schema)
         {
             if (string.IsNullOrWhiteSpace(expression)) return null;
             var text = expression.Trim();

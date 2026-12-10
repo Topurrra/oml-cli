@@ -207,7 +207,7 @@ static partial class CheckRules
         var traditional = kind is "WebResponsive" or "Web";
         var all = Own(m, out var screenParts);
         var flows = all.Select(o => ReadFlow(o, reactive)).OfType<Flow>().ToList();
-        var studio = new[] { "unused-action", "unused-query", "server-call-in-client-loop", "multiple-server-calls", "sql-expand-inline", "sql-expand-inline-input", "render-assign", "self-refreshing-aggregate", "escape-content-off" }.Concat(StudioRuleIds).Any(enabled)
+        var studio = WarnedRuleIds.Concat(StudioRuleIds).Any(enabled)
             ? Model.Warnings(m) : [];
 
         var scope = new Scope(m, module, hits, all, flows, studio, Try, Add, screenParts, option, enabled, reactive, traditional, prints);
@@ -343,7 +343,8 @@ static partial class CheckRules
             text.Append(i).Append(':').Append(n.GetType().Name);
             var parts = new List<IObjectSignature> { n };
             try { parts.AddRange(ModuleReferences.Descendants(n)); }
-            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException) { }
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException)
+            { /* the model cannot read this node's parts: the fingerprint uses the node alone */ }
             var references = parts.Where(p => p is not IExpression).SelectMany(p => ReferenceKeys.Select(k => Read(p, k)))
                 .OfType<IObjectSignature>().Where(r => !parts.Contains(r)).Select(r => r.GetType().Name + ":" + StableLabel(r)).Order(StringComparer.Ordinal);
             text.Append(" {").Append(string.Join("|", references)).Append('}');

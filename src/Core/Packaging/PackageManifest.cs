@@ -94,7 +94,7 @@ static class PackageManifest
             if (!string.IsNullOrWhiteSpace(sig))
             {
                 try { signature = Convert.FromBase64String(sig); }
-                catch (FormatException) { }
+                catch (FormatException) { /* a damaged signature counts as none */ }
             }
             modules.Add(new Module(Attr(modEl, "UID"), Attr(modEl, "Kind"), Attr(modEl, "ESpaceType"),
                 Attr(modEl, "Name"), signature));

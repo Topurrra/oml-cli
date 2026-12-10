@@ -17,6 +17,7 @@ static partial class CheckRules
     static readonly Regex DomChange = new(
         @"\.classList\.(?:add|remove|toggle|replace)\s*\(|\.className\s*=(?!=)|\.innerHTML\s*=(?!=)|\.outerHTML\s*=(?!=)|\.(?:appendChild|insertBefore|insertAdjacentHTML|insertAdjacentElement|replaceWith|removeChild|setAttribute|removeAttribute)\s*\(|\.remove\s*\(\s*\)|\.style\s*\.\s*\w+\s*=(?!=)|\.style\s*\.\s*setProperty\s*\(|\.(?:addClass|removeClass|toggleClass)\s*\(",
         RegexOptions.CultureInvariant);
+    static readonly string[] ImageSizes = ["width", "height"];
     static readonly Regex ScriptComments = new(@"/\*[\s\S]*?\*/|(?m:^[ \t]*//[^\r\n]*)", RegexOptions.CultureInvariant);
 
     static void PracticeRules(Scope s)
@@ -147,7 +148,7 @@ static partial class CheckRules
                     || attributes.Any(a => a.name == "style" && a.value.Contains(size, StringComparison.OrdinalIgnoreCase));
                 // A style class (an avatar, a logo class) usually sets the size: it cannot be checked here, so the image is left out.
                 if (Text(Reflect.Get(image, "Style")).Trim() is not ("" or "\"\"")) continue;
-                var missing = new[] { "width", "height" }.Where(x => !Has(x)).ToList();
+                var missing = ImageSizes.Where(x => !Has(x)).ToList();
                 if (missing.Count > 0) s.Add("image-without-size", image, $"{Name(image)} has no {string.Join(" or ", missing)}.");
             }
         });

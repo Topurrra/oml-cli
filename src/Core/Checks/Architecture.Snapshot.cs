@@ -20,6 +20,8 @@ namespace OmlCli.Core.Checks;
 // Reading one module or extension into the snapshot and the edges the architecture rules work on.
 static partial class Architecture
 {
+    static readonly string[] SizeCounts = ["entities", "staticEntities", "serverActions", "serviceActions", "clientActions", "screens"];
+
     static Snapshot ReadExtension(OutSystems.Model.Extensions.IExtension extension, string application, IReadOnlyDictionary<string, string> overrides)
     {
         var module = (IModule)extension;

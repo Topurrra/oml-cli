@@ -87,7 +87,7 @@ static partial class Review
     }
 
     // Changes inside one top element that is in both modules.
-    static IEnumerable<string> Inside(Snapshot a, Snapshot b, List<Item> inA, List<Item> inB, string unit, bool reference, List<Text> texts, Dictionary<string, int> kinds)
+    static List<string> Inside(Snapshot a, Snapshot b, List<Item> inA, List<Item> inB, string unit, bool reference, List<Text> texts, Dictionary<string, int> kinds)
     {
         var keysA = inA.Select(i => i.Key).ToHashSet();
         var keysB = inB.Select(i => i.Key).ToHashSet();

@@ -111,6 +111,7 @@ static partial class SvgOptimizer
         SKPicture? picture;
         using var svg = new SKSvg();
         try { using var reader = doc.CreateReader(); picture = svg.Load(reader); }
+        // Svg.Skia throws many types on an SVG it cannot draw; none means the optimizer keeps the original.
         catch (Exception) { return null; }
         var bounds = picture?.CullRect ?? SKRect.Empty;
         if (picture is null || !(bounds.Width > 0 && bounds.Height > 0 && float.IsFinite(bounds.Width) && float.IsFinite(bounds.Height))) return null;

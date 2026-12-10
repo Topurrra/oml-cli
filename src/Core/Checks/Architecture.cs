@@ -394,7 +394,8 @@ static partial class Architecture
                 return (null, marked);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+        { /* the applications file is only a hint: one that cannot be read means no application is known */ }
         return (null, false);
     }
 
@@ -419,7 +420,7 @@ static partial class Architecture
             var name = Text(m, "name");
             if (Text(m, "layer") == "Core" && Count(m, "screens") > 0) Add("core-ui", "medium", "A Core module contains screens", [name], "Core screens couple reusable business logic to a user interface.", "Move user screens into an EndUser module.");
             if (Text(m, "layer") == "Foundation" && Count(m, "entities") > 0) Add("foundation-business", "medium", "A Foundation module owns business entities", [name], "Non-static entities in Foundation can tie technical utilities to business data.", "Move business entities into a Core module.");
-            var size = new[] { "entities", "staticEntities", "serverActions", "serviceActions", "clientActions", "screens" }.Sum(k => Count(m, k));
+            var size = SizeCounts.Sum(k => Count(m, k));
             if (size > 150) Add("large-module", "low", "A module has more than 150 actions, screens and entities", [name], $"{name} has {size} actions, screens and entities, which can make maintenance harder.", "Split independent responsibilities into smaller modules.");
             if (s.missingDescriptions > 0) Add("missing-description", "low", "Public elements have no description", [name], $"{s.missingDescriptions} public elements in {name} have no description. Consumers lack guidance about their contract.", "Describe the purpose and expected use of public elements.");
             if (snapshots.Count >= 2)

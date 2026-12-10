@@ -270,7 +270,7 @@ static partial class CheckRules
             if (!mobile) return;
             var events = new HashSet<object>();
             foreach (var o in s.All.Where(o => IsScreenOrBlock(o) || o is IAggregate || o is OutSystems.Model.UI.Mobile.IDataAction))
-                foreach (var key in new[] { "OnInitialize", "OnReady", "OnRender" })
+                foreach (var key in LifecycleEvents)
                     if (Reflect.Property(o, key) is not null && Reflect.Get(o, key) is { } e && Reflect.Get(e, "Destination") is { } handler) events.Add(handler);
             foreach (var f in s.Flows.Where(f => f.Client && events.Contains(f.Owner)))
             {
