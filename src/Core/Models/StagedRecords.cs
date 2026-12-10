@@ -21,7 +21,8 @@ static class StagedRecords
 
     static Rec? Read(string file)
     {
-        try { return JsonSerializer.Deserialize<Rec>(File.ReadAllText(file)); } catch { return null; }
+        try { return JsonSerializer.Deserialize<Rec>(File.ReadAllText(file)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }   // an unreadable record counts as none
     }
 
     public static void Record(string output, string source)

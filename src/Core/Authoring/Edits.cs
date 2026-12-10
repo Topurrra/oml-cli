@@ -199,7 +199,7 @@ partial class Builder
         else
         {
             Type type;
-            try { type = NodeType(kind); } catch (ModelError) { return false; }
+            try { type = NodeType(kind); } catch (ModelError) { return false; }   // an unknown kind is reported where the node is built
             if (!type.IsInstanceOfType(target)) return false;
         }
         var nodeName = name;
@@ -313,7 +313,7 @@ partial class Builder
     internal static object? NearestEnd(IObjectSignature action, object from)
     {
         List<(object from, object to, string property)> edges;
-        try { edges = Edges(action).ToList(); } catch (ModelError) { return null; }
+        try { edges = Edges(action).ToList(); } catch (ModelError) { return null; }   // an action whose flow cannot be read reaches no End
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance) { from };
         var pending = new Queue<object>([from]);
         while (pending.TryDequeue(out var node))

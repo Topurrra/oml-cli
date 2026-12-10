@@ -192,7 +192,8 @@ partial class Builder
     {
         if (w is { } spec && spec.TryGetProperty("marginLeft", out _)) return;
         if (Reflect.Property(widget, "MarginLeft", writable: true) is { PropertyType: var marginType } margin && marginType == typeof(string) && margin.GetValue(widget) as string == "Adaptive")
-            try { margin.SetValue(widget, null); } catch (System.Reflection.TargetInvocationException) { }
+            try { margin.SetValue(widget, null); }
+            catch (System.Reflection.TargetInvocationException) { }   // the widget kind refuses a null margin: it keeps Adaptive
     }
 
     static Type? BuiltinWidget(string type) =>

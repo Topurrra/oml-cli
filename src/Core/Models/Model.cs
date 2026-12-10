@@ -419,7 +419,7 @@ static class Model
                  }))
         {
             try { if (p.GetValue(o) is string { Length: > 0 } name) return name; }
-            catch (TargetInvocationException) { }
+            catch (TargetInvocationException) { }   // a getter of a proxy may throw: try the next name property
         }
         return o is OutSystems.Model.Logic.Nodes.IStartNode ? "Start" : o is OutSystems.Model.Logic.Nodes.IEndNode ? "End" : null;
     }

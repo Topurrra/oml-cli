@@ -315,7 +315,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
     {
         object? callee = null;
         try { callee = Reflect.Get(owner, "Action") ?? Reflect.Get(owner, "Event") ?? Reflect.Get(owner, "SourceBlock"); }
-        catch (Exception e) when (e is System.Reflection.TargetInvocationException or InvalidOperationException) { }
+        catch (Exception e) when (e is System.Reflection.TargetInvocationException or InvalidOperationException) { }   // no callee to name: the message below then lists no inputs
         var inputs = arguments.Select(x => Reflect.Get(x, "Parameter") is { } p ? Model.NameOf(p) : null).OfType<string>().ToList();
         var what = callee is not null && Model.NameOf(callee) is { } c ? $"'{c}'" : "the called element";
         return $"no parameter '{name}': {what} has no input {name} ({(inputs.Count == 0 ? "it has no inputs" : "its inputs: " + string.Join(", ", inputs))}). "
