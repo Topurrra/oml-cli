@@ -81,8 +81,6 @@ static class MockCommand
         return personas;
     }
 
-    // ---- generation ----
-
     sealed record Method(string Module, string Api, JsonObject Def, JsonObject ApiDef, Dictionary<string, JsonObject> Structures)
     {
         public string Name => Def["name"]!.GetValue<string>();

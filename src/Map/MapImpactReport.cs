@@ -203,8 +203,6 @@ static partial class MapCommand
                 yield return $"oml studio versions {Quote(m)} > {m}-versions.json  (then add --versions {m}-versions.json for who published what)";
     }
 
-    // ---- the report ----
-
     sealed class Hit
     {
         public required FlowRef Flow;
