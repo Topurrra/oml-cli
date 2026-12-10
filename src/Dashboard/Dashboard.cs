@@ -202,11 +202,11 @@ static partial class Dashboard
         catch (Exception e)
         {
             try { await Json(response, 500, new JsonObject { ["error"] = "The dashboard hit an unexpected problem: " + e.Message }); }
-            catch (Exception again) when (again is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception again) when (again is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { }   // the browser went away before the error answer
         }
         finally
         {
-            try { response.Close(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { }
+            try { response.Close(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { }   // already closed or the client is gone
         }
     }
 
@@ -345,8 +345,6 @@ static partial class Dashboard
         await using var stream = new FileStream(d.file, FileMode.Open, FileAccess.Read, FileShare.Read);
         await stream.CopyToAsync(response.OutputStream);
     }
-
-    // ---- commands ----
 
     // Every command runs on this one thread, one at a time: they share Console.Out, and Service Studio's model is not
     // meant for parallel use. Long commands make the next ones wait; the page shows them as running.

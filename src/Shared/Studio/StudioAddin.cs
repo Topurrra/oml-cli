@@ -62,7 +62,7 @@ static class StudioAddin
             var config = Path.Combine(Home, "config.json");
             if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c && c["port"] is JsonValue v && v.TryGetValue<int>(out var p) && p is > 0 and < 65536) return p;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }   // an unreadable config keeps the default port
         return 48720;
     }
 

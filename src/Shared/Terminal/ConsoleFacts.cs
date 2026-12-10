@@ -18,13 +18,13 @@ internal static class ConsoleFacts
     public static int OwnWidth()
     {
         try { return Console.WindowWidth > 40 ? Console.WindowWidth : 100; }
-        catch { return 100; }
+        catch (Exception e) when (e is IOException or PlatformNotSupportedException) { return 100; } // no console attached
     }
 
     public static bool OwnUnicode()
     {
         try { return !Console.OutputEncoding.IsSingleByte; }
-        catch { return true; }
+        catch (Exception e) when (e is IOException or PlatformNotSupportedException) { return true; } // no console attached
     }
 
     public static void Set(bool stdoutRedirected, bool stderrRedirected, int columns, bool showsUnicode)

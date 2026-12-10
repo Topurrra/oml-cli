@@ -73,7 +73,7 @@ static partial class StudioLaunch
                 && Utc(o["untilUtc"]) is { } until && Utc(o["createdUtc"]) is { } created && until > created && until - created <= PermitMaximum + TimeSpan.FromMinutes(1))
                 permit = new Permit(NormalizeHost(host), until, created, o["user"]?.GetValue<string>() ?? "", o["machine"]?.GetValue<string>() ?? "");
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { }   // a damaged file is no permit: reported just below
         if (permit is null)
         {
             problem = $"The permit file {file} is damaged (or not a permit this oml wrote), so there is no permit. The person makes a new one with `{PermitUsage}`.";
@@ -81,7 +81,7 @@ static partial class StudioLaunch
         }
         if (permit.UntilUtc <= DateTime.UtcNow)
         {
-            try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best effort: the ended permit is refused whether or not the file goes
             problem = $"The permit for {permit.Host} ended at {Local(permit.UntilUtc)} (local time) and was removed.";
             return null;
         }
@@ -196,8 +196,6 @@ static partial class StudioLaunch
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"Could not write the permit {file}: {e.Message}"; }
     }
 
-    // ---- The effect on rule 1 ----
-
     // The environment of the permit that covered the launch this thread is making (set by FileRefusal and StartRefusal, read
     // by LogPermitLaunch once the launch happens), or null.
     [ThreadStatic] static string? permitLaunchHost;
@@ -231,10 +229,8 @@ static partial class StudioLaunch
             Directory.CreateDirectory(Path.GetDirectoryName(PermitLog)!);
             File.AppendAllText(PermitLog, $"{DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)}\t{command}\t{host}\t{(processId is { } id ? "pid " + id : "no process of oml's own")}{System.Environment.NewLine}");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // the log is a record only: a launch is never held back by it
     }
-
-    // ---- The environment of a launch ----
 
     static string StudioHome => Locations.StudioHome;
     static string EnvironmentRecord => Path.Combine(StudioHome, "environment.json");
@@ -248,7 +244,7 @@ static partial class StudioLaunch
             Directory.CreateDirectory(StudioHome);
             File.WriteAllText(EnvironmentRecord, new JsonObject { ["environment"] = h, ["seenUtc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) }.ToJsonString(), new UTF8Encoding(false));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // without the record a start just has no environment to compare (LastSeenEnvironment says so)
     }
 
     static string? LastSeenEnvironment(out string why)
@@ -316,7 +312,7 @@ static partial class StudioLaunch
                 ["params"] = new JsonObject
                 { ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(), ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = "permit" } }
             }, true);
-            try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, false); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+            try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, false); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }   // a notification has no answer to lose; the status call below decides
             var answer = Send(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 2, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = "status", ["arguments"] = new JsonObject() } }, true);
             var result = answer?["result"];
             var status = result?["structuredContent"] as JsonObject;

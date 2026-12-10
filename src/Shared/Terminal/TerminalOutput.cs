@@ -80,7 +80,7 @@ internal static class TerminalOutput
     {
         if (!HumanMode()) return json;
         try { return TerminalRender.Human(json); }
-        catch { return json; }
+        catch { return json; } // broad on purpose: any renderer fault must leave the exact JSON on stdout
     }
 
     public static void PrintObject(object value) => Console.WriteLine(Render(JsonOutput.Serialize(value)));

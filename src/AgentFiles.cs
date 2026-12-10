@@ -65,8 +65,6 @@ static class AgentFiles
     static readonly Regex MarkerLine = new(@"^(?:<!-- |# )oml-agent (?<v>\d+\.\d+\.\d+) role=(?<r>[\w-]+) sha256=(?<s>[0-9a-f]{64})[^\r\n]*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     static readonly Regex ModelId = new(@"^[A-Za-z0-9][A-Za-z0-9._:/ ()+-]{0,79}$", RegexOptions.CultureInvariant);
 
-    // ---------------------------------------------------------------- command
-
     public static int Run(string[] args)
     {
         if (args is ["--help" or "-h"]) { Console.WriteLine(CliUsage.For("agents")); return 0; }
@@ -111,43 +109,51 @@ static class AgentFiles
             _ => Harnesses.Where(h => h.Id == agent).ToArray(),
         };
         var profile = ProjectConfig.Load(dir);
-        if (verb == "install")
+        if (verb == "install") PrintInstall(dir, targets, source, profile, models, force);
+        else if (verb == "remove") PrintRemove(dir, targets, source, retiredOnly);
+        else PrintStatus(dir, targets, source, profile);
+        return 0;
+    }
+
+    static void PrintInstall(string dir, Harness[] targets, Source source, ProjectConfig.Values profile, Dictionary<string, string> models, bool force)
+    {
+        var results = new List<object>();
+        foreach (var h in targets) results.AddRange(Install(dir, h, source, profile, models, force));
+        var warnings = HookWarnings(dir, targets);
+        var retired = targets.SelectMany(h => Retired(dir, h)).ToList();
+        TerminalOutput.PrintObject(new
         {
-            var results = new List<object>();
-            foreach (var h in targets) results.AddRange(Install(dir, h, source, profile, models, force));
-            var warnings = HookWarnings(dir, targets);
-            var retired = targets.SelectMany(h => Retired(dir, h)).ToList();
-            TerminalOutput.PrintObject(new
+            folder = dir,
+            written = results.Count(r => Field(r, "result") is "written" or "replaced-edited"),
+            files = results,
+            retired = retired.Count == 0 ? null : retired,
+            warnings = warnings.Count == 0 ? null : warnings,
+            notes = new[]
             {
-                folder = dir,
-                written = results.Count(r => Field(r, "result") is "written" or "replaced-edited"),
-                files = results,
-                retired = retired.Count == 0 ? null : retired,
-                warnings = warnings.Count == 0 ? null : warnings,
-                notes = new[]
-                {
-                    "These files hold no machine path; commit them. A file you edit stays yours: oml agents install keeps it (--force replaces it), and a file without oml's marker is never touched.",
-                    targets.Any(h => h.Id == "codex") ? "Codex has no tool list in an agent file: the read-only review rests on oml hooks." : null,
-                    "A model id is written only where it is verified (Claude Code: haiku); every other file, Copilot's included, runs on the session's model. Set one with oml config set agents.models.<harness>.<cheap|mid> \"<id>\" or --model <tier>=<id>.",
-                }.OfType<string>().ToArray(),
-                next = retired.Count > 0 ? RetiredNext
-                    : "Start the harness in this folder. One agent does the work and loads oml-data, oml-logic or oml-ui as skills (oml doc <name>); oml-review reviews a merged result. oml agents status shows what is installed, oml agents remove takes the files out.",
-            });
-            return 0;
-        }
-        if (verb == "remove")
+                "These files hold no machine path; commit them. A file you edit stays yours: oml agents install keeps it (--force replaces it), and a file without oml's marker is never touched.",
+                targets.Any(h => h.Id == "codex") ? "Codex has no tool list in an agent file: the read-only review rests on oml hooks." : null,
+                "A model id is written only where it is verified (Claude Code: haiku); every other file, Copilot's included, runs on the session's model. Set one with oml config set agents.models.<harness>.<cheap|mid> \"<id>\" or --model <tier>=<id>.",
+            }.OfType<string>().ToArray(),
+            next = retired.Count > 0 ? RetiredNext
+                : "Start the harness in this folder. One agent does the work and loads oml-data, oml-logic or oml-ui as skills (oml doc <name>); oml-review reviews a merged result. oml agents status shows what is installed, oml agents remove takes the files out.",
+        });
+    }
+
+    static void PrintRemove(string dir, Harness[] targets, Source source, bool retiredOnly)
+    {
+        var results = new List<object>();
+        foreach (var h in targets) results.AddRange(Remove(dir, h, source, retiredOnly));
+        TerminalOutput.PrintObject(new
         {
-            var results = new List<object>();
-            foreach (var h in targets) results.AddRange(Remove(dir, h, source, retiredOnly));
-            TerminalOutput.PrintObject(new
-            {
-                folder = dir,
-                removed = results.Count(r => Field(r, "result") == "removed"),
-                files = results,
-                next = results.Any(r => Field(r, "result") is "kept-edited" or "kept-unmarked") ? "Edited and unmarked files were kept: they are yours. Delete them by hand if you do not want them." : null
-            });
-            return 0;
-        }
+            folder = dir,
+            removed = results.Count(r => Field(r, "result") == "removed"),
+            files = results,
+            next = results.Any(r => Field(r, "result") is "kept-edited" or "kept-unmarked") ? "Edited and unmarked files were kept: they are yours. Delete them by hand if you do not want them." : null
+        });
+    }
+
+    static void PrintStatus(string dir, Harness[] targets, Source source, ProjectConfig.Values profile)
+    {
         var perHarness = targets.Select(h => new
         {
             agent = h.Id,
@@ -170,7 +176,6 @@ static class AgentFiles
                 : states.Any(s => s == "edited") ? "Edited agent files are yours: oml agents install --force replaces them with oml's."
                 : states.All(s => s == "missing") ? "No agent files yet: oml agents install --agent claude|copilot|codex|gemini|qwen|cursor." : null,
         });
-        return 0;
     }
 
     static int Fail(string message)
@@ -187,8 +192,6 @@ static class AgentFiles
         var found = Harnesses.Where(h => h.InAll && Directory.Exists(Path.Combine(dir, h.Folder))).ToArray();
         return found.Length > 0 ? found : Harnesses.Where(h => h.Id is "claude" or "copilot").ToArray();
     }
-
-    // ---------------------------------------------------------------- source
 
     // oml's own skill/agents (the release's skill/ beside bin/, or the repository's), else the project's copy.
     static Source? LoadSource(string? dir = null)
@@ -223,8 +226,6 @@ static class AgentFiles
             || !keys.TryGetValue("tier", out var tier) || !keys.TryGetValue("effort", out var effort) || !keys.TryGetValue("tools", out var tools)) return null;
         return new Role(name, description, tier, effort, tools.Trim('[', ']').Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), text[(end + 5)..].Trim());
     }
-
-    // ---------------------------------------------------------------- rendering
 
     static string Quote(string s) => JsonSerializer.Serialize(s, JsonOutput.Relaxed);
 
@@ -335,8 +336,6 @@ static class AgentFiles
     // The path as the results show it: relative to the project, forward slashes.
     static string Shown(string dir, string file) => Path.GetRelativePath(dir, file).Replace(Path.DirectorySeparatorChar, '/');
 
-    // ---------------------------------------------------------------- install, remove, state
-
     static List<object> Install(string dir, Harness h, Source source, ProjectConfig.Values profile, Dictionary<string, string> cli, bool force, bool dryRun = false)
     {
         var list = new List<object>();
@@ -412,8 +411,6 @@ static class AgentFiles
         return warnings;
     }
 
-    // ---------------------------------------------------------------- project refresh and doctor
-
     // `oml project refresh`: re-renders the stale files of the harnesses that already have agents, keeps the edited ones (and
     // lists them). A harness gets agents only if it already has them. Refused when commands.agents is off.
     // dryRun: writes nothing; a file that would be written says "written" too (the caller says it is a dry run).
@@ -454,7 +451,7 @@ static class AgentFiles
                     found.Add(($"{h.For} has oml agents but no oml hooks: tool lists in agent files are not a boundary.", $"Run: oml hooks install --agent {h.HooksAgent}"));
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a folder that cannot be listed has nothing to report
         return found;
     }
 }

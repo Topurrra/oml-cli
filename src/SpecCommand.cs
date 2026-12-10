@@ -50,7 +50,7 @@ static class SpecCommand
         var core = Program.LoadCore(ss);
         string json;
         try { json = core.SpecCheckNames(ss, Path.GetFullPath(module), [Path.GetFullPath(file)]); }
-        catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // exit 2, not a crash
+        catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // Core is loaded by reflection and can throw anything: exit 2, not a crash
         return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
     }
 
@@ -75,7 +75,7 @@ static class SpecCommand
         var core = Program.LoadCore(ss);
         string json;
         try { json = core.SpecCheckModelOps(ss, text); }
-        catch (Exception e) { throw new InvalidOperationException(e.Message, e); }
+        catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // as in ModuleNames
         return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
     }
 
