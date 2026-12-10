@@ -259,7 +259,7 @@ partial class Builder
     }
 
     // Moves an element within the ordered list of its parent that holds it. False when the edit names no position.
-    bool Position(IObjectSignature element, JsonElement edit)
+    static bool Position(IObjectSignature element, JsonElement edit)
     {
         var before = Text(edit, "before");
         var after = Text(edit, "after");

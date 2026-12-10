@@ -87,7 +87,7 @@ partial class Builder
 
     // No End is reached from where the flow goes in (the main path ends in a navigate or a raise): an End that a
     // handler reaches is the handler's, and a handler's path cannot cross the main path, so that one is not reused.
-    object? FlowMainEnd(FlowState flow)
+    static object? FlowMainEnd(FlowState flow)
     {
         if (flow.Action is not IObjectSignature owner) return flow.Ends.FirstOrDefault();
         var handlers = flow.Nodes.OfType<IExceptionHandlerNode>().Select(h => NearestEnd(owner, h)).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance);

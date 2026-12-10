@@ -437,6 +437,8 @@ partial class Builder
         return any;
     }
 
+    static readonly string[] ConnectorNames = ["next", "true", "false", "cycle", "otherwise"];
+
     static string ConnectorProperty(string connector) => connector.ToLowerInvariant() switch
     {
         "true" => "TrueTarget",

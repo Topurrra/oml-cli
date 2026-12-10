@@ -182,7 +182,7 @@ partial class Builder
         ));
     }
 
-    static object? Descriptor(string type) => ServiceStudio.PluginAPI.PluginProvider.Implementations.FirstOrDefault(d =>
+    static ServiceStudio.PluginAPI.Descriptors.CustomObjectDescriptor? Descriptor(string type) => ServiceStudio.PluginAPI.PluginProvider.Implementations.FirstOrDefault(d =>
         d.GetType().Name.Equals(type + "Descriptor", StringComparison.OrdinalIgnoreCase)
         && d.GetType().Assembly == typeof(ServiceStudio.Plugin.NRWidgets.IExpression).Assembly);
 

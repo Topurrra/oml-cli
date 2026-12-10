@@ -123,7 +123,7 @@ partial class Builder
             }
             else
             {
-                var connector = new[] { "next", "true", "false", "cycle", "otherwise" }.First(c => ConnectorProperty(c) == property);
+                var connector = ConnectorNames.First(c => ConnectorProperty(c) == property);
                 var actionPath = ElementPaths.PathTo(m, owner) ?? throw new ModelError("the action holding the node has no exact path");
                 var fromPath = ElementPaths.PathTo(owner, from) ?? throw new ModelError("the node before it has no exact path; give it a unique name");
                 EditOne(JsonElement.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required(edit, "element") })), label);

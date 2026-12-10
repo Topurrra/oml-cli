@@ -52,7 +52,7 @@ partial class Builder
     }
 
     // Where `from` goes next: a Decision by its outcome ("connector" true or false), any other node to its one next node.
-    void SetNext(object from, object to, string? connector, string where)
+    static void SetNext(object from, object to, string? connector, string where)
     {
         if (IsKind(from, "end")) throw new ModelError($"{where}: an End node goes nowhere");
         if (IsKind(from, "decision"))
@@ -68,7 +68,9 @@ partial class Builder
 
     // Where a node (not a Decision) goes next: one node, or several that run at the same time (parallel branches, as Service Studio
     // allows from Start or any activity).
-    void SetNexts(object from, List<object> tos, string where)
+    static readonly string[] BranchKeys = ["true", "false"];
+
+    static void SetNexts(object from, List<object> tos, string where)
     {
         if (IsKind(from, "end")) throw new ModelError($"{where}: an End node goes nowhere");
         if (IsKind(from, "decision")) throw new ModelError($"{where}: a Decision goes to one node per exit; connect each with connector true or false");
@@ -143,7 +145,7 @@ partial class Builder
             {
                 if (!nodes.TryGetValue(NodeName(s), out var from)) continue;
                 var goes = IsKind(from, "decision")
-                    ? new[] { "true", "false" }.Where(k => s.TryGetProperty(k, out var t) && string.Equals(t.GetString(), name, StringComparison.OrdinalIgnoreCase))
+                    ? BranchKeys.Where(k => s.TryGetProperty(k, out var t) && string.Equals(t.GetString(), name, StringComparison.OrdinalIgnoreCase))
                         .SelectMany(k => Outgoing(from).Where(c => Outcome(c).Equals(OutcomeOf(k, name), StringComparison.OrdinalIgnoreCase)).Select(TargetOf))
                     : s.TryGetProperty("next", out var next) && Names(next).Contains(name, StringComparer.OrdinalIgnoreCase)
                         ? Elements(Reflect.Get(from, "Targets")) : [];
@@ -179,7 +181,7 @@ partial class Builder
                 if (kind == "end") return;
                 if (kind == "decision")
                 {
-                    foreach (var key in new[] { "true", "false" })
+                    foreach (var key in BranchKeys)
                         if (s.TryGetProperty(key, out var t)) SetNext(node, Resolve(t.GetString()!), key, where);
                     return;
                 }
