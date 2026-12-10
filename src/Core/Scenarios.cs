@@ -72,7 +72,7 @@ static class Scenarios
             {
                 Section(md, $"{name} ({status})", scenarios);
                 var file = Path.Combine(outDir, "browser", name + ".browser.json");
-                File.WriteAllText(file, qa.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
+                File.WriteAllText(file, qa.ToJsonString(JsonOutput.RelaxedIndented) + "\n");
                 qaFiles.Add(file);
             }
         }

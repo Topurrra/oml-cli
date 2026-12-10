@@ -77,7 +77,7 @@ static class EvolveCommand
         Directory.CreateDirectory(EvolveDir(folder));
         var path = StatePath(folder);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(temp, state.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         File.Move(temp, path, overwrite: true);
     }
 
@@ -169,8 +169,8 @@ static class EvolveCommand
             all[id] = p.DeepClone();
         }
         SaveState(folder, state);
-        File.WriteAllText(Path.Combine(runDir, "report.json"), report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-        File.WriteAllText(Path.Combine(runDir, "proposals.json"), new JsonObject { ["proposals"] = made.Proposals.DeepClone(), ["flags"] = made.Flags.DeepClone() }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(Path.Combine(runDir, "report.json"), report.ToJsonString(JsonOutput.EscapedIndented) + "\n");
+        File.WriteAllText(Path.Combine(runDir, "proposals.json"), new JsonObject { ["proposals"] = made.Proposals.DeepClone(), ["flags"] = made.Flags.DeepClone() }.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         File.WriteAllText(Path.Combine(runDir, "report.md"), EvolveAnalysis.Markdown(report, made.Proposals, made.Flags));
         TerminalOutput.PrintNode(new JsonObject
         {

@@ -263,7 +263,7 @@ static class QaCommand
         {
             Directory.CreateDirectory(outDir);
             var written = Path.Combine(outDir, "browser-report.json");
-            await File.WriteAllTextAsync(written, final.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            await File.WriteAllTextAsync(written, final.ToJsonString(JsonOutput.EscapedIndented));
             final["report"] = Path.GetFullPath(written);
         }
         return (done.Code, Prune(final));
@@ -450,7 +450,7 @@ static class QaCommand
         }
         file["steps"] = saved;
         file["saved"] = $"oml browser run --save, {DateTime.Now:yyyy-MM-dd HH:mm}: a passing run. Replay it with oml browser run; no agent needed.";
-        return file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return file.ToJsonString(JsonOutput.EscapedIndented) + "\n";
     }
 
     const long SlowMs = 1000;   // a server call this slow is worth a look (an aggregate fetching too much, a missing index)

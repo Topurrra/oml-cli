@@ -18,7 +18,6 @@ static class TestDataCommand
     static string ConfigFile => Path.Combine(Folder, "testdata.json");
     static string RunsFolder => Path.Combine(Folder, "testdata", "runs");
     static string CurrentFile => Path.Combine(Folder, "testdata", "current");
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     public static int Run(string[] args)
     {
@@ -67,7 +66,7 @@ static class TestDataCommand
         var hosts = FileHosts(Environment.CurrentDirectory);
         if (!hosts.Contains(host)) hosts.Add(host);
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(ConfigFile, new JsonObject { ["allowedHosts"] = new JsonArray(hosts.Select(h => (JsonNode)JsonValue.Create(h)!).ToArray()) }.ToJsonString(Indented) + "\n");
+        File.WriteAllText(ConfigFile, new JsonObject { ["allowedHosts"] = new JsonArray(hosts.Select(h => (JsonNode)JsonValue.Create(h)!).ToArray()) }.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new { allowed = hosts, file = ConfigFile, notice = "Only DEV environments. Test data is created and deleted there." });
         return 0;
     }
@@ -135,7 +134,7 @@ static class TestDataCommand
     }
 
     static string RunPath(string run) => Path.Combine(RunsFolder, run + ".json");
-    static void Save(RunFile r) { Directory.CreateDirectory(RunsFolder); File.WriteAllText(RunPath(r.Run), r.Json().ToJsonString(Indented) + "\n"); }
+    static void Save(RunFile r) { Directory.CreateDirectory(RunsFolder); File.WriteAllText(RunPath(r.Run), r.Json().ToJsonString(JsonOutput.EscapedIndented) + "\n"); }
 
     static string? Option(ref string[] args, string name)
     {

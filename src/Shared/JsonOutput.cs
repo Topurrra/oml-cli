@@ -7,11 +7,16 @@ namespace OmlCli;
 static class JsonOutput
 {
     public static bool Pretty { get; set; }
-    static readonly JsonSerializerOptions Compact = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    static readonly JsonSerializerOptions Indented = new(Compact) { WriteIndented = true };
+    // The three option sets every writer of oml's JSON uses, so a file or an answer does not depend on which call wrote it.
+    // Relaxed: the characters stay as they are (UTF-8 text, < > & ' + readable). The escaped set is System.Text.Json's own
+    // default encoder, for the files that were always written with it.
+    public static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    public static readonly JsonSerializerOptions RelaxedIndented = new(Relaxed) { WriteIndented = true };
+    public static JsonSerializerOptions EscapedIndented => escapedIndented ??= new() { WriteIndented = true };
+    static JsonSerializerOptions? escapedIndented;   // built on first use: most commands write no such file
 
     // A built JSON tree as it is, with empty values kept (Serialize drops them).
-    public static string Write(JsonNode node) => Safe(node.ToJsonString(Pretty ? Indented : Compact), Pretty);
+    public static string Write(JsonNode node) => Safe(node.ToJsonString(Pretty ? RelaxedIndented : Relaxed), Pretty);
 
     // Arrays that Serialize keeps although they are empty: a list the documented answer names (`tabs: []`), so a reader
     // finds the key. Built as a JsonNode tree (Emit takes a JsonNode as it is); the array is marked by reference.
@@ -21,13 +26,13 @@ static class JsonOutput
 
     // The whole answer as compact JSON before Serialize's pruning and escaping: what the read store keeps (ReadStore), so
     // Serialize gives the stored answer the same text as the live one, compact or --pretty.
-    public static string Whole(object value) => (value as JsonNode ?? JsonSerializer.SerializeToNode(value, Compact))?.ToJsonString(Compact) ?? "null";
+    public static string Whole(object value) => (value as JsonNode ?? JsonSerializer.SerializeToNode(value, Relaxed))?.ToJsonString(Relaxed) ?? "null";
 
     public static string Serialize(object value, bool progress = false)
     {
-        var node = value as JsonNode ?? JsonSerializer.SerializeToNode(value, Compact);
+        var node = value as JsonNode ?? JsonSerializer.SerializeToNode(value, Relaxed);
         if (!Pretty) Prune(node);
-        return node is null ? "null" : Safe(node.ToJsonString(Pretty && !progress ? Indented : Compact), Pretty && !progress);
+        return node is null ? "null" : Safe(node.ToJsonString(Pretty && !progress ? RelaxedIndented : Relaxed), Pretty && !progress);
     }
 
     // JSON for stdout. Every character above 0x7F becomes \uXXXX, so the output is pure ASCII: valid and lossless

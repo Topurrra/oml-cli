@@ -174,7 +174,7 @@ static class MockCommand
                             return Linked(g, p);
                         }, groupsUsed);
                     var file = Path.Combine(folder, p.Name + ".json");
-                    var text = body?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "";
+                    var text = body?.ToJsonString(JsonOutput.EscapedIndented) ?? "";
                     if (MemorySecrets.Find(text) is { } secret) throw new CommandException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
                     File.WriteAllText(file, text + "\n");
                     checklist.Append($"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
@@ -193,7 +193,7 @@ static class MockCommand
             status = p.Status,
             purpose = p.Purpose,
             values = groupsUsed.Keys.ToDictionary(g => g, g => Linked(g, p)),
-        }), new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        }), JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new
         {
             project = map.Project,

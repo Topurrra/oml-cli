@@ -84,7 +84,7 @@ static class TestScaffold
             }),
             ["screens"] = new JsonArray(screens.Select(s => s.spec).ToArray()),
         };
-        var text = spec.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        var text = spec.ToJsonString(JsonOutput.RelaxedIndented)
             .Replace("\r\n", "\n") + "\n";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // CreateNew also refuses a file created after the check above. UTF-8 without BOM, LF.

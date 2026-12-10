@@ -283,10 +283,10 @@ static class PluginExport
         File.WriteAllBytes(path, bytes);
     }
 
-    static string Pretty(JsonObject o) => o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
+    static string Pretty(JsonObject o) => o.ToJsonString(JsonOutput.RelaxedIndented) + "\n";
 
     // A YAML double-quoted scalar (JSON strings are valid ones).
-    static string Yaml(string s) => JsonSerializer.Serialize(s, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    static string Yaml(string s) => JsonSerializer.Serialize(s, JsonOutput.Relaxed);
 
     static string? SkillName(string text)
     {

@@ -116,7 +116,6 @@ static class QaCache
 
     // ---- files ----
 
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     public static JsonObject? Read(string file)
     {
@@ -128,7 +127,7 @@ static class QaCache
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temp = file + ".tmp";
-        File.WriteAllText(temp, recording.ToJsonString(Indented) + "\n");
+        File.WriteAllText(temp, recording.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         File.Move(temp, file, overwrite: true);
     }
 

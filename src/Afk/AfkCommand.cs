@@ -96,14 +96,12 @@ static class AfkCommand
     internal static bool Inside(string folder, string path) =>
         Path.GetFullPath(path).StartsWith(Path.GetFullPath(folder).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    static readonly JsonSerializerOptions FileJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     internal static void Save(string path, JsonNode node)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // Written beside the file and moved into place, so a reader never sees half a file.
         var temp = path + "." + Environment.ProcessId + ".tmp";
-        File.WriteAllText(temp, node.ToJsonString(FileJson) + "\n", new System.Text.UTF8Encoding(false));
+        File.WriteAllText(temp, node.ToJsonString(JsonOutput.RelaxedIndented) + "\n", new System.Text.UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
     }
 

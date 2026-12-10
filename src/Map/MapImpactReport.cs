@@ -548,7 +548,7 @@ static partial class MapCommand
     static string RenderImpactPage(JsonObject report)
     {
         // Text stays readable in the file (no \uXXXX for letters); <, > and & are escaped by hand below.
-        static string Safe(JsonNode node) => node.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("&", "\\u0026").Replace("<", "\\u003c").Replace(">", "\\u003e")
+        static string Safe(JsonNode node) => node.ToJsonString(JsonOutput.Relaxed).Replace("&", "\\u0026").Replace("<", "\\u003c").Replace(">", "\\u003e")
             .Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
         using var stream = typeof(MapCommand).Assembly.GetManifestResourceStream("OmlCli.impact.template.html")
             ?? throw new InvalidOperationException("The impact page template is missing from oml.");

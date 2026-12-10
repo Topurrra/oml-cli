@@ -1092,8 +1092,7 @@ static class ProjectConfig
         + "// Comments are allowed. oml rewrites this file whenever a setting changes (oml config set, the dashboard) and keeps\n"
         + "// only its own comments, so write your notes somewhere else. oml config show explains each setting.\n";
 
-    static readonly JsonSerializerOptions TextOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    static string Quote(string text) => JsonSerializer.Serialize(text, TextOptions);
+    static string Quote(string text) => JsonSerializer.Serialize(text, JsonOutput.Relaxed);
 
     static string JsonValueOf(Setting s, string value) => s.Kind switch
     {
@@ -1147,7 +1146,7 @@ static class ProjectConfig
         {
             b.Append(",\n\n  // Keys oml does not know: kept as they are.");
             for (var i = 0; i < values.Unknown.Count; i++)
-                b.Append($"{(i > 0 ? "," : "")}\n  {Quote(values.Unknown[i].Key)}: {(values.Unknown[i].Value?.ToJsonString(TextOptions) ?? "null")}");
+                b.Append($"{(i > 0 ? "," : "")}\n  {Quote(values.Unknown[i].Key)}: {(values.Unknown[i].Value?.ToJsonString(JsonOutput.Relaxed) ?? "null")}");
         }
         b.Append("\n}\n");
         return b.ToString();

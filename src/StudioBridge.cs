@@ -1490,7 +1490,7 @@ static partial class StudioBridge
         var doc = new JsonObject { ["schema"] = 1, ["about"] = "The application of each .oml file here, by its path; written by oml studio pull, read by oml map build, architecture and check.", ["files"] = files };
         // The modules of OutSystems applications: oml never changes them (apply in place, install, tidy, publish refuse).
         if (marks.Count > 0) doc["protected"] = marks;
-        WriteAtomic(Path.Combine(folder, ApplicationsName), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        WriteAtomic(Path.Combine(folder, ApplicationsName), doc.ToJsonString(JsonOutput.EscapedIndented));
     }
 
     static string AppOf(JsonNode? m) => Text(m, "ApplicationName") is { Length: > 0 } a ? a : NoApplication;
@@ -1632,7 +1632,7 @@ static partial class StudioBridge
             var modules = new JsonObject();
             foreach (var (key, entry) in Modules.OrderBy(p => p.Value?["file"]?.GetValue<string>() ?? p.Key, StringComparer.OrdinalIgnoreCase)) modules[key] = entry?.DeepClone();
             var doc = new JsonObject { ["schema"] = 1, ["environment"] = Host, ["applications"] = apps, ["modules"] = modules };
-            WriteAtomic(Path.Combine(folder, ManifestName), doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            WriteAtomic(Path.Combine(folder, ManifestName), doc.ToJsonString(JsonOutput.EscapedIndented));
         }
     }
 

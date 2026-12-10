@@ -3628,7 +3628,7 @@ static class ScreenTranslator
 
         if (show)
         {
-            var indented = new System.Text.Json.JsonSerializerOptions { WriteIndented = true };
+            var indented = JsonOutput.EscapedIndented;
             Console.WriteLine("--- screen entry: Preparation with logic (onInitialize and onAfterFetch)\n" + cs!.ToJsonString(indented));
             Console.WriteLine("--- screen entry: form filled from an aggregate (onAfterFetch)\n" + d.Spec!.ToJsonString(indented));
             Console.WriteLine("--- screen entry: forms filled from an input, a local or nothing\n" + fo.Spec!.ToJsonString(indented));

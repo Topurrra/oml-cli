@@ -29,8 +29,6 @@ static class EvolveProposals
         return first is "spec" or "validate" or "install" or "apply" ? "apply" : first;
     }
 
-    static readonly System.Text.Json.JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     static string Code(string s) => "`" + s.Replace("`", "'") + "`";
 
     public static List<Lesson> Lessons(EvolveAnalysis a)
@@ -151,7 +149,7 @@ static class EvolveProposals
                 // In the product docs a line says the lesson; the usage lines it rests on stay in the proposal and the .diff header.
                 var add = family.Select(l => $"- **oml {l.Cmd}:** " + Regex.Replace(l.Text, @" \((usage line|memory #|check reports)[^()]*\)\.?$", "").TrimEnd('.') + ".").ToList();
                 var after = InsertUnder(before, heading, add);
-                var diff = "Evidence:\n" + string.Join("\n", family.Select(l => $"  {l.Key}: " + string.Join("; ", l.Evidence.Select(e => e!.ToJsonString(Relaxed))))) + "\n"
+                var diff = "Evidence:\n" + string.Join("\n", family.Select(l => $"  {l.Key}: " + string.Join("; ", l.Evidence.Select(e => e!.ToJsonString(JsonOutput.Relaxed))))) + "\n"
                     + Unified(rel.Replace('\\', '/'), before, after, false);
                 Add(made, "patch", "product", $"{rel.Replace('\\', '/')}: {family.Count()} lesson(s) for oml {family.Key}", path,
                     family.Select(l => l.Cmd).Distinct().ToArray(), family.Select((l, i) => new Line(l.Key, add[i], l.Evidence)).ToList(), diff,

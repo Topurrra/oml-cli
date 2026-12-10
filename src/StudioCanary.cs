@@ -82,7 +82,7 @@ static partial class StudioBridge
                 ["off"] = new JsonArray(state.Off.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
                 ["missing"] = new JsonArray(state.Missing.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             };
-            WriteAtomic(file, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            WriteAtomic(file, o.ToJsonString(JsonOutput.EscapedIndented));
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BridgeError) { return e.Message; }

@@ -68,7 +68,7 @@ static class Check
             {
                 var saved = document.DeepClone().AsObject();
                 if (!request.Flat) CheckShape.ByRule(saved);
-                Write(jsonPath, saved.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                Write(jsonPath, saved.ToJsonString(JsonOutput.EscapedIndented));
             }
             if (request.Html is { } html) Write(html, CheckPage.Render(document.ToJsonString()));
         }
@@ -279,7 +279,7 @@ static class Check
         });
         // "allRules": true turns on every rule that is on in the catalog (the ones added after 2.2.2); a rule's own "enabled" still wins.
         var document = new JsonObject { ["schema"] = 1, ["allRules"] = false, ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()), ["ignore"] = new JsonArray() };
-        try { Write(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true })); }
+        try { Write(path, document.ToJsonString(JsonOutput.EscapedIndented)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError(e.Message, 2); }
         return Cli.Emit(new { written = path, rules = CheckCatalog.All.Length });
     }

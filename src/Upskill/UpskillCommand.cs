@@ -221,7 +221,7 @@ static class UpskillCommand
         }
         Flush();
         var reportPath = Path.Combine(dir, "collect.json");
-        File.WriteAllText(reportPath, report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n", new UTF8Encoding(false));
+        File.WriteAllText(reportPath, report.ToJsonString(JsonOutput.RelaxedIndented) + "\n", new UTF8Encoding(false));
         return new JsonObject
         {
             ["dir"] = dir,

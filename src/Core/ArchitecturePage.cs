@@ -13,7 +13,7 @@ public static class ArchitecturePage
         // The layout object is always recomputed, so the page and its numbers cannot disagree.
         var document = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("Architecture data must be a JSON object.");
         document["layout"] = ArchitectureLayout.Compute(document);
-        var safe = document.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        var safe = document.ToJsonString(JsonOutput.Relaxed)
             .Replace("&", "\\u0026").Replace("<", "\\u003c").Replace(">", "\\u003e")
             .Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
         using var stream = typeof(ArchitecturePage).Assembly.GetManifestResourceStream("OmlCli.Architecture.template.html")

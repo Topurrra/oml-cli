@@ -148,7 +148,7 @@ static class ModelCoverage
         if (outDir is null) { TerminalOutput.PrintNodeRaw(new JsonObject { ["build"] = report["build"]!.DeepClone(), ["areas"] = report["areas"]!.DeepClone(), ["total"] = report["total"]!.DeepClone() }); return 0; }
         Directory.CreateDirectory(outDir);
         var json = Path.Combine(outDir, "coverage.json");
-        File.WriteAllText(json, report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(json, report.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         var md = Path.Combine(outDir, "coverage.md");
         File.WriteAllText(md, Markdown(report));
         TerminalOutput.PrintNodeRaw(new JsonObject { ["written"] = new JsonArray(json, md), ["total"] = report["total"]!.DeepClone() });

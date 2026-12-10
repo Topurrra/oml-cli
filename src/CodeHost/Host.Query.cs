@@ -451,7 +451,7 @@ internal sealed partial class Host
             var unmapped = new List<string>();
             var engine = ConfigTranslator.Translate(Config, context, unmapped);
             foreach (var line in unmapped) Err("warning: " + line);
-            Out(engine.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            Out(engine.ToJsonString(JsonOutput.EscapedIndented));
             return 0;
         }
         catch (ConfigTranslateException e) { throw new HostError("ConfigError", e.Message, e.Hint.Length > 0 ? e.Hint : null, 2); }

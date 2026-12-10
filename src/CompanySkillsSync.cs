@@ -263,7 +263,7 @@ static partial class CompanySkills
             foreach (var (name, hash) in files.OrderBy(f => f.Key, StringComparer.Ordinal)) list[name] = hash;
             sources[source] = new JsonObject { ["files"] = list };
         }
-        File.WriteAllText(Path.Combine(root, SyncFile), new JsonObject { ["sources"] = sources }.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(Path.Combine(root, SyncFile), new JsonObject { ["sources"] = sources }.ToJsonString(JsonOutput.EscapedIndented) + "\n");
     }
 
     // Adds the sources named on this command line to skills.sources (the project's config, the global one outside a project).
