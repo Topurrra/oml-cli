@@ -243,66 +243,13 @@ static class EvolveCommand
         if (status != "open") throw new CommandException($"Proposal {id} is {status}; only an open proposal can be accepted.", 1, "Run 'oml learn propose' for current proposals.");
         var apply = (JsonObject)p["apply"]!;
         var undo = new JsonObject();
-        object result;
-        switch (p["kind"]!.GetValue<string>())
+        object result = p["kind"]!.GetValue<string>() switch
         {
-            case "memory":
-            {
-                var ids = new JsonArray();
-                foreach (var r in (JsonArray)apply["records"]!)
-                {
-                    var args = new List<string> { "add", r!["text"]!.GetValue<string>(), "--kind", r["kind"]!.GetValue<string>(), "--why", r["why"]!.GetValue<string>(), "--tags", "evolve", "--src", "evolve", "--dir", folder };
-                    if (r["module"] is JsonValue m) args.AddRange(["--module", m.GetValue<string>()]);
-                    var (code, output) = Captured(() => MemoryCommand.Run([.. args]));
-                    if (code != 0 || output?["id"] is not JsonValue rid) throw new CommandException("oml memory add refused the record: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, output?["hint"]?.GetValue<string>());
-                    ids.Add(rid.GetValue<int>());
-                }
-                undo["records"] = ids;
-                result = new { accepted = id, records = ids.Select(x => x!.GetValue<int>()).ToArray() };
-                break;
-            }
-            case "skill":
-            {
-                var name = apply["skill"]!.GetValue<string>();
-                var draft = apply["draft"]!.GetValue<string>();
-                if (!File.Exists(draft)) throw new CommandException($"The draft {draft} is gone. Run 'oml learn propose' again.", 1);
-                string? backup = null;
-                if (CompanySkills.Installed().TryGetValue(name, out var installed))
-                {
-                    backup = Path.Combine(EvolveDir(folder), "backup", $"{id}-{name}.md");
-                    Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                    File.Copy(installed, backup, overwrite: true);
-                }
-                var (code, output) = Captured(() => CompanySkills.Run(["add", draft, "--force"]));
-                if (code != 0) throw new CommandException("oml skills add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
-                undo["skill"] = name;
-                undo["backup"] = backup;
-                result = new { accepted = id, skill = name, file = output?["file"]?.GetValue<string>(), open = $"oml doc {name}" };
-                break;
-            }
-            case "patch":
-            {
-                var file = apply["file"]!.GetValue<string>();
-                if (EvolveProposals.IsRules(file)) throw new CommandException("A proposal never changes rules.md.", 2);
-                if (!File.Exists(file)) throw new CommandException($"File not found: {file}", 1);
-                var before = File.ReadAllText(file);
-                var lines = ((JsonArray)apply["insert"]!).Select(x => x!.GetValue<string>()).ToList();
-                if (lines.All(l => before.Contains(l, StringComparison.Ordinal))) throw new CommandException($"{Path.GetFileName(file)} has these lines already.", 1);
-                var after = EvolveProposals.InsertUnder(before, apply["heading"]!.GetValue<string>(), lines);
-                if (before.Contains("\r\n")) after = after.Replace("\n", "\r\n");
-                var backup = Path.Combine(EvolveDir(folder), "backup", $"{id}-{Path.GetFileName(file)}");
-                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                File.WriteAllText(backup, before);
-                File.WriteAllText(file, after);
-                undo["file"] = file;
-                undo["backup"] = backup;
-                undo["after"] = Hash(after);
-                undo["insert"] = new JsonArray(lines.Select(l => (JsonNode)JsonValue.Create(l)!).ToArray());
-                result = new { accepted = id, file, lines = lines.Count };
-                break;
-            }
-            default: throw new CommandException($"Proposal {id} has an unknown kind.", 1);
-        }
+            "memory" => AcceptMemory(folder, id, apply, undo),
+            "skill" => AcceptSkill(folder, id, apply, undo),
+            "patch" => AcceptPatch(folder, id, apply, undo),
+            _ => throw new CommandException($"Proposal {id} has an unknown kind.", 1),
+        };
         p["status"] = "accepted";
         p["acceptedAt"] = Now();
         Accepted(state).Add(new JsonObject
@@ -318,6 +265,61 @@ static class EvolveCommand
         SaveState(folder, state);
         TerminalOutput.PrintObject(result);
         return 0;
+    }
+
+    static object AcceptMemory(string folder, string id, JsonObject apply, JsonObject undo)
+    {
+        var ids = new JsonArray();
+        foreach (var r in (JsonArray)apply["records"]!)
+        {
+            var args = new List<string> { "add", r!["text"]!.GetValue<string>(), "--kind", r["kind"]!.GetValue<string>(), "--why", r["why"]!.GetValue<string>(), "--tags", "evolve", "--src", "evolve", "--dir", folder };
+            if (r["module"] is JsonValue m) args.AddRange(["--module", m.GetValue<string>()]);
+            var (code, output) = Captured(() => MemoryCommand.Run([.. args]));
+            if (code != 0 || output?["id"] is not JsonValue rid) throw new CommandException("oml memory add refused the record: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, output?["hint"]?.GetValue<string>());
+            ids.Add(rid.GetValue<int>());
+        }
+        undo["records"] = ids;
+        return new { accepted = id, records = ids.Select(x => x!.GetValue<int>()).ToArray() };
+    }
+
+    static object AcceptSkill(string folder, string id, JsonObject apply, JsonObject undo)
+    {
+        var name = apply["skill"]!.GetValue<string>();
+        var draft = apply["draft"]!.GetValue<string>();
+        if (!File.Exists(draft)) throw new CommandException($"The draft {draft} is gone. Run 'oml learn propose' again.", 1);
+        string? backup = null;
+        if (CompanySkills.Installed().TryGetValue(name, out var installed))
+        {
+            backup = Path.Combine(EvolveDir(folder), "backup", $"{id}-{name}.md");
+            Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+            File.Copy(installed, backup, overwrite: true);
+        }
+        var (code, output) = Captured(() => CompanySkills.Run(["add", draft, "--force"]));
+        if (code != 0) throw new CommandException("oml skills add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
+        undo["skill"] = name;
+        undo["backup"] = backup;
+        return new { accepted = id, skill = name, file = output?["file"]?.GetValue<string>(), open = $"oml doc {name}" };
+    }
+
+    static object AcceptPatch(string folder, string id, JsonObject apply, JsonObject undo)
+    {
+        var file = apply["file"]!.GetValue<string>();
+        if (EvolveProposals.IsRules(file)) throw new CommandException("A proposal never changes rules.md.", 2);
+        if (!File.Exists(file)) throw new CommandException($"File not found: {file}", 1);
+        var before = File.ReadAllText(file);
+        var lines = ((JsonArray)apply["insert"]!).Select(x => x!.GetValue<string>()).ToList();
+        if (lines.All(l => before.Contains(l, StringComparison.Ordinal))) throw new CommandException($"{Path.GetFileName(file)} has these lines already.", 1);
+        var after = EvolveProposals.InsertUnder(before, apply["heading"]!.GetValue<string>(), lines);
+        if (before.Contains("\r\n")) after = after.Replace("\n", "\r\n");
+        var backup = Path.Combine(EvolveDir(folder), "backup", $"{id}-{Path.GetFileName(file)}");
+        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+        File.WriteAllText(backup, before);
+        File.WriteAllText(file, after);
+        undo["file"] = file;
+        undo["backup"] = backup;
+        undo["after"] = Hash(after);
+        undo["insert"] = new JsonArray(lines.Select(l => (JsonNode)JsonValue.Create(l)!).ToArray());
+        return new { accepted = id, file, lines = lines.Count };
     }
 
     static int Undo(Opts o)
