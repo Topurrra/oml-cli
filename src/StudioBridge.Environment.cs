@@ -48,7 +48,7 @@ static partial class StudioBridge
                 return new BridgeError(message) { Next = close.Length > 0 ? retry(close[0]) : "oml studio apps" };
             }
         }
-        catch (BridgeError other) when (!other.NotRunning) { }
+        catch (BridgeError other) when (!other.NotRunning) { }   // the application list cannot be read: the add-on's error stands
         return new BridgeError(e.Message) { Next = "oml studio apps lists the applications' names." };
     }
 
@@ -68,7 +68,7 @@ static partial class StudioBridge
             if (!names.Contains(module, StringComparer.OrdinalIgnoreCase)) names = NamesOf(FetchedNow(client, "modules", "listModules", page));
             close = Closest(module, names).Where(n => !n.Equals(module, StringComparison.OrdinalIgnoreCase)).ToArray();
         }
-        catch (BridgeError other) when (!other.NotRunning) { }
+        catch (BridgeError other) when (!other.NotRunning) { }   // the module list cannot be read: no closest names, the next lists the modules
         var message = e.Message.TrimEnd();
         // The add-on's own "Close matches" (names that contain the word) gives way to the ranked list, so the message and next agree.
         if (close.Length > 0) message = CloseMatches().Replace(message, "").TrimEnd();

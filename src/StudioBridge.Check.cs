@@ -87,7 +87,7 @@ static partial class StudioBridge
                 foreach (var m in Page.Of(client.Call("check", "listModules", Args(("details", true)))).Items)
                     if (Text(m, "Name") is { Length: > 0 } n && Text(m, "Key") is { Length: > 0 } k) rows.Add((n, k));
             }
-            catch (BridgeError e) when (!e.NotRunning) { }
+            catch (BridgeError e) when (!e.NotRunning) { }   // without the module list the keys are sorted by key alone
         if (own is null && rows.FirstOrDefault(r => r.Name.Equals(module, StringComparison.OrdinalIgnoreCase)) is { Key.Length: > 0 } self) own = self.Key;
         var other = new List<(string Key, string? Owner)>();
         var absent = new List<string>();

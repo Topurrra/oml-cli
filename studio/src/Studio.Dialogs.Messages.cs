@@ -176,6 +176,8 @@ internal static partial class Studio
             .Where(s => s.Length > 0)
             .Distinct(StringComparer.Ordinal);
 
+    private static readonly string[] MessageInfoFields = ["message", "description"];
+
     /// <summary>The message a dialog window shows, when it's one of Service Studio's messages (call on the UI thread).</summary>
     private static Message? MessageOf(object window)
     {
@@ -187,7 +189,7 @@ internal static partial class Studio
 
         // The view asks for what it shows through an event; MessagesProvider answers with the message.
         var info = (PrivateField(module, "GetInitialMessagesInfo") as Delegate)?.DynamicInvoke();
-        var text = new[] { "message", "description" }.Select(n => Reflect.TryGet(info, n) as string).Where(s => !string.IsNullOrWhiteSpace(s));
+        var text = MessageInfoFields.Select(n => Reflect.TryGet(info, n) as string).Where(s => !string.IsNullOrWhiteSpace(s));
         return new Message(
             Reflect.TryGet(Reflect.TryGet(module, "TelemetryData"), "area") as string,
             Reflect.TryGet(info, "messageType")?.ToString() ?? "Unknown",

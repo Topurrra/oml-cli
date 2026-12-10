@@ -539,8 +539,10 @@ internal static partial class Studio
         }
     }
 
+    private static readonly string[] MessageTextProperties = ["Text", "Message", "Description"];
+
     private static string MessageText(object? message) =>
-        new[] { "Text", "Message", "Description" }.Select(n => Reflect.TryGet(message, n) as string).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
+        MessageTextProperties.Select(n => Reflect.TryGet(message, n) as string).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
         ?? message?.ToString()
         ?? "no reason given";
 

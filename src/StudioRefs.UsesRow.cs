@@ -5,13 +5,13 @@ namespace OmlCli;
 
 static partial class StudioBridge
 {
-    static JsonNode UsesRow(Client? client, string? needsStudio, string? owner, string element, string? kind, string? project, bool wantCount, bool canCount, List<string> steps, Func<MapCommand.Holdings> readMaps)
+    static JsonObject UsesRow(Client? client, string? needsStudio, string? owner, string element, string? kind, string? project, bool wantCount, bool canCount, List<string> steps, Func<MapCommand.Holdings> readMaps)
     {
         var row = new JsonObject { ["element"] = element };
         if (owner is not null) row["producer"] = owner;
         if (kind is not null) row["kind"] = kind;
 
-        // ---- the consumer half: oml studio ----
+        // The consumer half: oml studio.
         string studio;
         string? studioReason = null;
         var consumers = new List<JsonObject>();
@@ -45,7 +45,7 @@ static partial class StudioBridge
             {
                 // --kind in Service Studio's words: its kind Action is a server action (oml's ServerAction). oml takes --kind Action for
                 // any action, as the map half does: a ClientAction or ServiceAction Service Studio does not find as Action is asked
-                // for again without the kind, and the row says so (Studio's notFound and the map's inUse used to sit side by side).
+                // for again without the kind, and the row says so, so Studio's notFound never sits next to the map's inUse.
                 var studioKind = kind is not null && NormalKind(kind).Equals("ServerAction", StringComparison.OrdinalIgnoreCase) ? "Action" : kind;
                 JsonNode? result;
                 try { result = Ask(studioKind); }
@@ -90,7 +90,7 @@ static partial class StudioBridge
         var resolved = owner ?? (studio == "answered" ? describedProducer : null);
         if (owner is null && resolved is not null) row["producer"] = resolved;
 
-        // ---- the flow half: oml map ----
+        // The flow half: oml map.
         // A public element: calls to screen actions of the same name are not its uses (exact).
         var (mapAnswer, mapProblem) = MapCommand.UsesFor(project, resolved is null ? element : resolved + "." + element, exact: true);
         static List<string> DefinedModules(JsonNode? answer) => (Prop(answer, "definedIn") as JsonArray)?.OfType<JsonObject>().Select(x => Text(x, "module"))
@@ -286,7 +286,6 @@ static partial class StudioBridge
             }
         }
 
-        // ---- the verdict ----
         var studioUses = consumers.Sum(c => Int(Prop(c, "usages")) ?? 0);
         var staleMap = mapAnswer is not null && Prop(mapAnswer, "stale") is not null;
         // An ambiguous name: neither half is about one element, so no verdict but unknown. Several maps (no --project) are no

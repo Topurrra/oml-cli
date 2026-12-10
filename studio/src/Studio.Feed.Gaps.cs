@@ -197,7 +197,7 @@ internal static partial class Studio
     /// before it, Failed each that failed with the reason (never left out in silence).
     /// </summary>
     private static (List<object> Consumers, List<string> NotAsked, List<string> Failed) ConsumersByDependencies(
-        Connection connection, IReadOnlyList<object> candidates, string appId, bool refresh, TimeSpan deadline)
+        Connection connection, List<object> candidates, string appId, bool refresh, TimeSpan deadline)
     {
         var uses = new bool?[candidates.Count];
         var errors = new string?[candidates.Count];
@@ -291,7 +291,7 @@ internal static partial class Studio
     /// The modules of API rows and of the application's details that the environment's module list lacks, as "Name (key)",
     /// each once: those with a name (the unnamed ones are the ModuleNames problem).
     /// </summary>
-    private static List<string> UnlistedModules(ISet<string> listed, object? rawDetails, IEnumerable<Dictionary<string, object?>?> apis)
+    private static List<string> UnlistedModules(HashSet<string> listed, object? rawDetails, IEnumerable<Dictionary<string, object?>?> apis)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unlisted = new List<string>();
@@ -330,7 +330,7 @@ internal static partial class Studio
     /// be system applications, so they are asked too, last, under the same deadline); OwnershipUnknown names those. Without
     /// dependencies (that call failed), every application.
     /// </summary>
-    private static (List<object> Candidates, List<string> OwnershipUnknown) ConsumesCandidates(IReadOnlyList<object> others, ISet<string>? dependencies, Func<object?, string[]?> flagsOf)
+    private static (List<object> Candidates, List<string> OwnershipUnknown) ConsumesCandidates(IReadOnlyList<object> others, HashSet<string>? dependencies, Func<object?, string[]?> flagsOf)
     {
         if (dependencies == null)
         {
@@ -446,7 +446,7 @@ internal static partial class Studio
     /// not started before the deadline (never left out in silence).
     /// </summary>
     private static (List<(object Producer, List<object>? Users, string? Error)> Answers, List<string> NotAsked) ConsumedApis(
-        Connection connection, IReadOnlyList<object> applications, bool refresh, TimeSpan deadline)
+        Connection connection, List<object> applications, bool refresh, TimeSpan deadline)
     {
         var answers = new (object Producer, List<object>? Users, string? Error)?[applications.Count];
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -566,7 +566,8 @@ internal static partial class Studio
         {
             var pair = Run(() => Reflect.Call(provider, "ListCommits", 0, 0, start), what: "ListCommits") ?? throw new BridgeException("ListCommits answered nothing.");
             var all = new List<object>();
-            foreach (var side in new[] { "First", "Second" })
+            string[] sides = ["First", "Second"];
+            foreach (var side in sides)
             {
                 all.AddRange(Reflect.Enumerate(Reflect.TryGet(pair, side)));
             }

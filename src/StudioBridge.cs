@@ -107,8 +107,6 @@ static partial class StudioBridge
         }
     }
 
-    // ---- The commands ----
-
     // Bare `oml studio`: Service Studio's own MCP server (Core's answer, as before) and, under omlStudio, oml's part
     // inside Service Studio. The exit code is Core's.
     static int Overview()
@@ -141,7 +139,7 @@ static partial class StudioBridge
             using var client = Client.Find();
             var raw = client.RawStatus();
             if (withCanary) canary = Canary(client, raw);
-            var status = client.StatusOf(raw);
+            var status = Client.StatusOf(raw);
             var tools = client.ToolNames();
             var used = OmlTools;
             var o = new JsonObject
@@ -190,6 +188,4 @@ static partial class StudioBridge
         ProjectConfig.Load(null).Get("project.prefix").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } p ? p : null;
 
     static bool HasPrefix(string app, string[] prefixes) => prefixes.Any(p => app.StartsWith(p, StringComparison.OrdinalIgnoreCase));
-
-    // ---- Arguments ----
 }

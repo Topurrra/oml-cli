@@ -38,7 +38,7 @@ static partial class StudioBridge
         {
             string[] every = [];
             try { every = ((Prop(Page.ResultOf(client.Call("layout", "getFlowLayout", Args(("module", module)))), "Flows") as JsonArray) ?? []).Select(f => Text(f, "Path")).Where(p => p.Length > 0).ToArray(); }
-            catch (BridgeError e) when (!e.NotRunning) { }
+            catch (BridgeError e) when (!e.NotRunning) { }   // the error below then names no flows to choose from
             var shown = ((Prop(body, "Flows") as JsonArray) ?? []).Select(f => Text(f, "Path")).Where(p => p.Length > 0).ToArray();
             var close = unmatched.SelectMany(u => Closest(u.TrimStart('/'), every.Select(p => p.TrimStart('/')))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var name = Text(body, "Module") is { Length: > 0 } real ? real : module;

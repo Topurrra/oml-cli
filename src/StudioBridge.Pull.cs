@@ -253,7 +253,7 @@ static partial class StudioBridge
         {
             manifest.Write(folder);
             // The file an older oml left behind a failed write (the exact old name only).
-            try { File.Delete(Path.Combine(folder, ManifestName + ".tmp")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(Path.Combine(folder, ManifestName + ".tmp")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup
         }
         catch (BridgeError e) { manifestProblem = e.Message; }
         WriteApplications(folder, manifest);   // derived from the manifest; a failure here still stops the command (oml watch relies on it)
@@ -356,7 +356,7 @@ static partial class StudioBridge
                 if (Text(x, "Name") is { Length: > 0 } name) rows.TryAdd("name:" + name, x);
             }
         }
-        catch (BridgeError e) when (!e.NotRunning) { }
+        catch (BridgeError e) when (!e.NotRunning) { }   // no application rows: nothing is protected by them
         return rows;
     }
 
@@ -397,7 +397,7 @@ static partial class StudioBridge
         {
             if (!SamePath(Path.GetFullPath(dir), Path.GetFullPath(root)) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // an empty folder left behind is harmless
     }
 
     static void WriteApplications(string folder, Manifest manifest)

@@ -12,7 +12,7 @@ static partial class StudioBridge
     static bool RemoveIfEmpty(string? folder)
     {
         try { if (folder is not null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup
         return false;
     }
 
@@ -195,7 +195,7 @@ static partial class StudioBridge
         Console.SetError(error);
         TerminalOutput.InRun = true;   // captured output is machine JSON, never the human view
         // Inside the launcher's guard: a module that makes Core throw is that module's error (exit 2 or 4, one JSON error), never
-        // the end of the run (an exception used to end it with exit 4, the run folder empty and pending.json left for ever). The
+        // the end of the run (it would leave the run folder empty and pending.json behind). The
         // guard notes a crash for the usage log; this one is the module's error, so the run that finished is not logged as a crash.
         var crashBefore = UsageLog.CrashType;
         try { return (Program.Guard(() => CoreRunner(args)), output.ToString(), error.ToString()); }

@@ -102,7 +102,7 @@ internal static partial class Studio
         }
     }
 
-    private static object OwnershipStatus() => ownership.Value != null
+    private static string OwnershipStatus() => ownership.Value != null
         ? "ok"
         : "unavailable: OutSystems.RuntimeCommon.Constants' ownership predicates or ObjectKey.Parse(string) not found";
 }

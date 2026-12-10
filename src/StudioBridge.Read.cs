@@ -322,7 +322,7 @@ static partial class StudioBridge
         return (o, 0);
     }
 
-    // How to narrow a search: by the filters it does not have yet (it used to offer --kind <Kind> to a search that had --kind).
+    // How to narrow a search: by the filters it does not have yet (never --kind <Kind> to a search that already has --kind).
     static string? SearchNarrow(string? producer, string? kind) => (producer, kind) switch
     {
         (null, null) => "narrow with --producer <Module> or --kind <Kind>",

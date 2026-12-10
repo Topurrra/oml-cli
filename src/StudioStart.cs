@@ -38,7 +38,7 @@ static partial class StudioBridge
             using (p)
             {
                 try { if (string.Equals(Path.GetFullPath(p.MainModule?.FileName ?? ""), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase)) found.Add(p.Id); }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }   // a process that exits or denies its path is not one of ours
             }
         return found.ToArray();
     }
@@ -98,7 +98,7 @@ static partial class StudioBridge
                 var target = Path.Combine(bin, Path.GetFileName(file));
                 if (File.Exists(target) && SameBytes(file, target)) continue;
                 try { File.Copy(file, target, overwrite: true); }
-                catch (IOException) when (File.Exists(target)) { }
+                catch (IOException) when (File.Exists(target)) { }   // a copy already there and in use (an earlier Service Studio loaded it) stays
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

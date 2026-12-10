@@ -327,6 +327,7 @@ internal static partial class Studio
         }
         catch
         {
+            // No readable body: not a throwing stub.
             return false;
         }
 
@@ -372,6 +373,7 @@ internal static partial class Studio
         }
         catch
         {
+            // A token that does not resolve is not a NotImplementedException constructor.
             return false;
         }
     }

@@ -342,8 +342,6 @@ internal static partial class Studio
         }
     }
 
-    // ---- checkJavaScript ----
-
     private sealed record ScriptApi(PropertyInfo Hub, MethodInfo? Send, Type? Message, int? EsVersion, MethodInfo Es, MethodInfo Json);
 
     private static ScriptApi? scriptApi;
@@ -377,8 +375,9 @@ internal static partial class Studio
 
         var message = type.Assembly.GetType("ServiceStudio.NodeServices.Messages.SyntaxCheckMessage");
         var version = type.GetField("EsVersion", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as int?;
+        string[] writable = ["Code", "Type", "Version"];
         var full = send != null && message != null && version != null && message.GetConstructor(Type.EmptyTypes) != null
-            && new[] { "Code", "Type", "Version" }.All(p => message.GetProperty(p)?.CanWrite == true);
+            && writable.All(p => message.GetProperty(p)?.CanWrite == true);
         return scriptApi = new ScriptApi(hub, full ? send : null, full ? message : null, version, es, json);
     }
 

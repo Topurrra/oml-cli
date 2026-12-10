@@ -177,6 +177,7 @@ internal static partial class Json
                 }
                 catch
                 {
+                    // A getter that throws (Service Studio objects often do) leaves that property out.
                     continue;
                 }
 

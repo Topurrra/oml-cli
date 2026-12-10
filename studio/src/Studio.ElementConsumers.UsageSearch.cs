@@ -118,6 +118,7 @@ internal static partial class Studio
             }
             catch
             {
+                // A property Service Studio cannot evaluate for this holder is not shown there.
                 return false;
             }
         }
@@ -130,6 +131,7 @@ internal static partial class Studio
             }
             catch
             {
+                // A value Service Studio cannot evaluate for this holder counts as empty.
                 return null;
             }
         }

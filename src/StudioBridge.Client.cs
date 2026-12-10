@@ -67,8 +67,6 @@ static partial class StudioBridge
         ? $"oml studio kept this list from {age} s ago: a publish or change made outside oml since then is not in it; add --refresh to read it now."
         : null;
 
-    // ---- The client ----
-
     sealed record Status(string? Version, string? ServiceStudio, string? Host, string? User);
 
     sealed class BridgeError(string message) : Exception(message)
@@ -126,7 +124,7 @@ static partial class StudioBridge
                 if (File.Exists(config) && JsonNode.Parse(File.ReadAllText(config)) is JsonObject c && Int(Prop(c, "port")) is { } p)
                     port = p is > 0 and < 65536 ? p : throw new BridgeError($"The port in {config} is not a port number.");
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }   // an unreadable config.json means the default port
             return new Client(home, $"http://127.0.0.1:{port}/mcp", token) { PublishedAt = StudioPublishRecord.Newest(DateTime.UtcNow) };
         }
 
@@ -135,7 +133,7 @@ static partial class StudioBridge
 
         public Status Status() => StatusOf(RawStatus());
 
-        public Status StatusOf(JsonNode? s)
+        public static Status StatusOf(JsonNode? s)
         {
             var ready = (Prop(s, "Connections") as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => Prop(c, "Ready") is JsonValue v && v.TryGetValue<bool>(out var b) && b);
             if (ready is null)
@@ -192,7 +190,7 @@ static partial class StudioBridge
             forgot = false;
             if (PublishedAt is not { } at || !ToolNames().Contains("forgetKept")) return false;
             try { Invoke("studio", "forgetKept", new JsonObject { ["before"] = at.ToString("o", System.Globalization.CultureInfo.InvariantCulture) }); forgot = true; }
-            catch (BridgeError e) when (!e.NotRunning && e.MissingTool is null) { }
+            catch (BridgeError e) when (!e.NotRunning && e.MissingTool is null) { }   // the kept list stays; the answer is then read as kept
             return forgot.Value;
         }
 
@@ -245,7 +243,7 @@ static partial class StudioBridge
                     ["capabilities"] = new JsonObject(),
                     ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0" },
                 });
-                try { Notify("notifications/initialized"); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+                try { Notify("notifications/initialized"); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }   // a notification has no answer; the next call reports a dead server
             }
             var requestId = ++id;
             var body = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = requestId, ["method"] = method, ["params"] = parameters };

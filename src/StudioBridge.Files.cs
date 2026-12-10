@@ -25,8 +25,8 @@ static partial class StudioBridge
         return text;
     }
 
-    // ---- The manifest (oml-studio.json): environment, the folder of each application, and per module key its file,
-    // version, the latest upload seen, size and hash. ----
+    // The manifest (oml-studio.json): environment, the folder of each application, and per module key its file,
+    // version, the latest upload seen, size and hash.
 
     sealed class Manifest
     {
@@ -47,7 +47,7 @@ static partial class StudioBridge
                 if (o["modules"] is JsonObject modules)
                     foreach (var (key, entry) in modules) if (entry is JsonObject e) m.Modules[key] = (JsonObject)e.DeepClone();
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }   // an unreadable manifest counts as none: the folder is pulled whole
             return m;
         }
 
@@ -107,7 +107,7 @@ static partial class StudioBridge
                 }
             }
         }
-        finally { try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        finally { try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }   // best-effort cleanup of the temp file
     }
 
     static void CreateFolder(string folder)
@@ -120,7 +120,7 @@ static partial class StudioBridge
     static void TryDeleteFolder(string folder)
     {
         try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup of the staging folder
     }
 
     static string Sha256(string file)
