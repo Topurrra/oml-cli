@@ -231,7 +231,7 @@ static partial class Dashboard
         try { await process.WaitForExitAsync(limit.Token); }
         catch (OperationCanceledException)
         {
-            try { process.Kill(true); } catch (InvalidOperationException) { }
+            try { process.Kill(true); } catch (InvalidOperationException) { }   // the build ended on its own meanwhile
             return new Result(2, new JsonObject { ["error"] = "The map build took more than 30 minutes and was stopped. Run it in a terminal: " + CliText(args) }, "", CliText(args));
         }
         var text = (await output).Trim();

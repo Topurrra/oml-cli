@@ -30,7 +30,7 @@ static partial class StudioLaunch
                     try { if (ImagePath(handle) is { } image && string.Equals(LongPath(Path.GetFullPath(image)), expected, StringComparison.OrdinalIgnoreCase)) return false; }
                     finally { CloseHandle(handle); }
                 }
-                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException or NotSupportedException or IOException) { }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException or NotSupportedException or IOException) { }   // a process that ended or cannot be read does not count as running
             }
             return true;
         }

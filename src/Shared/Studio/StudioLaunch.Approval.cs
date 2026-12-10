@@ -121,7 +121,7 @@ static partial class StudioLaunch
     static int? ParentId(IntPtr process)
     {
         var basic = new BasicInformation();
-        return NtQueryInformationProcess(process, 0, ref basic, Marshal.SizeOf<BasicInformation>(), out _) == 0 ? unchecked((int)basic.InheritedFromUniqueProcessId) : null;
+        return NtQueryInformationProcess(process, 0, ref basic, Marshal.SizeOf<BasicInformation>(), out _) == 0 ? unchecked((int)basic.InheritedFromUniqueProcessId.ToInt64()) : null;
     }
 
     // `earlier` was started before (or with) `later`.

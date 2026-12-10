@@ -249,6 +249,6 @@ static partial class Dashboard
     static void TryDelete(string folder)
     {
         try { Directory.Delete(folder, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // shortcut: a locked temp folder stays in %TEMP%; the OS cleans it later
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best effort: a locked temp folder stays in %TEMP% until the OS cleans it
     }
 }

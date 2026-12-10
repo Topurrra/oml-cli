@@ -30,7 +30,7 @@ static class StudioPublishRecord
             File.WriteAllText(temp, updated.ToJsonString());
             File.Move(temp, FilePath, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // a record that cannot be written never fails the publish; oml studio then keeps a list a little longer
     }
 
     // The time of the newest publish or deploy in the record, null when none or unreadable.

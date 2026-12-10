@@ -202,11 +202,11 @@ static partial class Dashboard
         catch (Exception e)
         {
             try { await Json(response, 500, new JsonObject { ["error"] = "The dashboard hit an unexpected problem: " + e.Message }); }
-            catch (Exception again) when (again is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception again) when (again is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { }   // the browser went away before the error answer
         }
         finally
         {
-            try { response.Close(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { }
+            try { response.Close(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { }   // already closed or the client is gone
         }
     }
 

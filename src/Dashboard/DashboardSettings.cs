@@ -156,7 +156,7 @@ static partial class Dashboard
         var key = LogKey(log);
         var (title, files, kept, where) = LogFiles(key, dir);
         long size = 0;
-        foreach (var f in files) try { size += new FileInfo(f).Length; } catch (IOException) { }
+        foreach (var f in files) try { size += new FileInfo(f).Length; } catch (IOException) { }   // a file that vanished or is locked counts as empty
         return new Reply(200, new JsonObject
         {
             ["log"] = key,

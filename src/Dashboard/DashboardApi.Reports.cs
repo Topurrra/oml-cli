@@ -74,6 +74,8 @@ static partial class Dashboard
         return Wrap(await Oml([.. Timed(body, args)]));
     }
 
+    static readonly string[] ShownOutputOptions = ["--out", "architecture.html", "--json", "architecture.json"];
+
     static async Task<Reply> ArchitectureReport(JsonObject body)
     {
         string? upload = null;
@@ -112,7 +114,7 @@ static partial class Dashboard
             extra["applications"] = ArchitectureApps(json);
             if (upload is not null)
                 // The folder is named in words, not quoted as if it were a real path.
-                r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(new[] { "--out", "architecture.html", "--json", "architecture.json" }))[4..], Output = Scrub(r.Output, upload) };
+                r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(ShownOutputOptions))[4..], Output = Scrub(r.Output, upload) };
             return Wrap(r, extra);
         }
         finally { if (upload is not null) TryDelete(upload); }
@@ -126,7 +128,7 @@ static partial class Dashboard
             if (File.Exists(json) && JsonNode.Parse(File.ReadAllText(json))?["applications"] is JsonArray apps)
                 return new JsonArray(apps.OfType<JsonObject>().Select(a => (JsonNode?)a["name"]?.ToString()).Where(n => n is not null).ToArray());
         }
-        catch (Exception e) when (e is IOException or JsonException) { }
+        catch (Exception e) when (e is IOException or JsonException) { }   // no switches on the page when the report JSON is missing or damaged
         return [];
     }
 
