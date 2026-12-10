@@ -98,7 +98,13 @@ function New-GoldenJob {
   $job = Join-Path $Root $Name
   New-Item -ItemType Directory -Force (Join-Path $job 'mods'), (Join-Path $job 'out') | Out-Null
   Write-GoldenConfig $job
-  foreach ($f in $script:GoldenFixtureNames) { Copy-Item -LiteralPath (Join-Path $Fixtures "$f.oml") (Join-Path $job 'mods') }
+  # Fixed write times, one minute apart in the order of the names: oml reads them (`map` says which input is the newest), and
+  # the copies would otherwise carry the time of the copy.
+  $minute = 0
+  foreach ($f in $script:GoldenFixtureNames) {
+    $copy = Copy-Item -LiteralPath (Join-Path $Fixtures "$f.oml") (Join-Path $job 'mods') -PassThru
+    $copy.LastWriteTimeUtc = [datetime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).AddMinutes($minute++)
+  }
   $env = New-GoldenEnvFolders (Join-Path $job 'env')
   $record = Join-Path $SetupRoot 'localappdata\oml-cli\selftest-passed.txt'
   if (Test-Path -LiteralPath $record) {
