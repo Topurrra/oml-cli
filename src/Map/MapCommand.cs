@@ -124,6 +124,30 @@ static partial class MapCommand
 
     static Map Load(string? project)
     {
+        var (name, folder) = ResolveMapFolder(project);
+        var map = new Map { Project = name, Info = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "project.json")))!.AsObject() };
+        var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        // Ordered by the input's path, not by the source file's name (a hash of that path): every answer then lists
+        // modules in the same order on every machine and folder.
+        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json")
+            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject())
+            .OrderBy(d => d["file"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+        var (owner, application) = PickFactOwners(docs);
+        AddSources(map, docs, owner, modules);
+        foreach (var (moduleName, m) in modules)
+            if (!KnownApplication(m["application"]) && application.TryGetValue(moduleName, out var app)) m["application"] = app.DeepClone();
+        map.Modules = modules.Values.Where(m => m["external"]?.GetValue<bool>() != true).ToList();
+        return map;
+    }
+
+    static bool KnownApplication(JsonNode? app) => S(app) is { Length: > 0 } a && a != "(no application)";
+
+    // Order-insensitive: a package and its extracted modules list the same facts in another order (maps built before 2.2.2).
+    static string FactContent(JsonObject f) => Canonical(new JsonObject(f.Where(p => p.Key != "application").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))));
+
+    // The project name (the one folder when none is given) and its map folder; a missing map is an error with the closest names.
+    static (string Project, string Folder) ResolveMapFolder(string? project)
+    {
         if (project is null)
         {
             var here = Path.Combine(Environment.CurrentDirectory, ".oml", "map.json");
@@ -144,31 +168,33 @@ static partial class MapCommand
                 : names.Count > 0 ? $"Give --project with one of them (oml map list), or build it: oml map build {project} --in <folder of the project's .oap files>"
                 : $"Build it: oml map build {project} --in <folder of the project's .oap files>");
         }
-        var map = new Map { Project = project, Info = JsonNode.Parse(File.ReadAllText(projectFile))!.AsObject() };
-        var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-        // Ordered by the input's path, not by the source file's name (a hash of that path): every answer then lists
-        // modules in the same order on every machine and folder.
-        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json")
-            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject())
-            .OrderBy(d => d["file"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+        return (project, folder);
+    }
+
+    // The facts' owner per module and the application each module is known by.
+    static (Dictionary<string, (JsonObject Doc, JsonObject Fact)> Owner, Dictionary<string, JsonNode> Application) PickFactOwners(List<JsonObject> docs)
+    {
         // One module in two inputs (an .oap and the same module extracted or pulled next to it) counts once: the facts of
         // the newest input win, so the map neither repeats the module nor fails on it. A lone .oml knows no application;
         // the winner then keeps the application another input names. Only copies that differ are reported.
         var owner = new Dictionary<string, (JsonObject Doc, JsonObject Fact)>(StringComparer.OrdinalIgnoreCase);
         var application = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
-        static bool Known(JsonNode? app) => S(app) is { Length: > 0 } a && a != "(no application)";
         foreach (var doc in docs)
             foreach (var f in doc["facts"]!.AsArray().OfType<JsonObject>())
             {
                 var name = S(f["name"]);
-                if (Known(f["application"])) application.TryAdd(name, f["application"]!);
+                if (KnownApplication(f["application"])) application.TryAdd(name, f["application"]!);
                 if (!owner.TryGetValue(name, out var have) || (doc["mtime"]?.GetValue<long>() ?? 0) > (have.Doc["mtime"]?.GetValue<long>() ?? 0))
                     owner[name] = (doc, f);
             }
         foreach (var (name, (_, fact)) in owner)
-            if (!Known(fact["application"]) && application.TryGetValue(name, out var app)) fact["application"] = app.DeepClone();
-        // Order-insensitive: a package and its extracted modules list the same facts in another order (maps built before 2.2.2).
-        static string Content(JsonObject f) => Canonical(new JsonObject(f.Where(p => p.Key != "application").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))));
+            if (!KnownApplication(fact["application"]) && application.TryGetValue(name, out var app)) fact["application"] = app.DeepClone();
+        return (owner, application);
+    }
+
+    // Reads every source document into the map: stale and missing inputs, modules, edges, and the facts each module's owner holds.
+    static void AddSources(Map map, List<JsonObject> docs, Dictionary<string, (JsonObject Doc, JsonObject Fact)> owner, Dictionary<string, JsonObject> modules)
+    {
         var edges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var doc in docs)
         {
@@ -198,7 +224,7 @@ static partial class MapCommand
                     map.Files[S(f["name"])] = input;
                 if (!ReferenceEquals(won.Fact, f))
                 {
-                    if (Content(f) != Content(won.Fact))
+                    if (FactContent(f) != FactContent(won.Fact))
                         map.Repeated.Add($"{S(f["name"])} ({Path.GetFileName(input)}; read from the newer {Path.GetFileName(won.Doc["file"]!.GetValue<string>())})");
                     continue;
                 }
@@ -210,10 +236,6 @@ static partial class MapCommand
                     map.Uses.Add(new FlowRef(f["name"]!.GetValue<string>(), f["application"]?.GetValue<string>() ?? "", use));
             }
         }
-        foreach (var (name, m) in modules)
-            if (!Known(m["application"]) && application.TryGetValue(name, out var app)) m["application"] = app.DeepClone();
-        map.Modules = modules.Values.Where(m => m["external"]?.GetValue<bool>() != true).ToList();
-        return map;
     }
 
     // Canonical JSON text: object keys sorted, array items sorted by their own canonical text.
