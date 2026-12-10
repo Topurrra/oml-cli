@@ -135,6 +135,7 @@ static class Scaffolding
         g.Widgets.Add(J(new { type = "Form", name = name + "Form", style = themed ? "\"card\"" : "\"\"", children = fields }));
         var flow = new List<JsonElement> { J(new { kind = "execute", action = "CreateOrUpdate" + name, args = new { Source = record } }) };
         if (list is not null) flow.Add(J(new { kind = "destination", screen = list.Name }));
+        g.Actions.Add(new("Save", Flow: flow));
     }
 
     static string InputType(IESpace m, OutSystems.Model.Types.ITypeSignature? type)
