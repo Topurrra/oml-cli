@@ -100,7 +100,7 @@ static class Finder
         }
     }
 
-    static object Result(Matcher found, string? modulePath, List<string> searchIn, List<object> problems, Unreadable unreadable)
+    static System.Text.Json.Nodes.JsonObject Result(Matcher found, string? modulePath, List<string> searchIn, List<object> problems, Unreadable unreadable)
     {
         var (name, matches, modules, exact) = (found.Name, found.Matches, found.Modules, found.Exact);
         var near = matches.Count > 0 ? [] : found.Close.DistinctBy(c => (c.module, c.name, c.kind))

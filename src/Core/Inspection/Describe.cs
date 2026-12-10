@@ -257,7 +257,7 @@ static partial class Describe
         finally { foreach (var p in producers) Model.Release(p); }
     }
 
-    static object One(IESpace m, string path, int depth, List<IESpace> producers, bool history)
+    static Result One(IESpace m, string path, int depth, List<IESpace> producers, bool history)
     {
         try
         {
