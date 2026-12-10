@@ -8,12 +8,10 @@ using System.Text.RegularExpressions;
 namespace OmlCli.CodeHost;
 
 // prune and snippet (see Host.Ported.cs); init is in Host.Project.Init.cs and doctor in Host.Project.Doctor.cs. Each
-// returns null for an option or a shape it does not take, and the Python host then answers as before (argparse says
+// returns null for an option or a shape it does not take, and the Python host then answers (argparse says
 // what is wrong; a state this host cannot match to the character is the Python host's too).
 internal sealed partial class Host
 {
-    // -- prune ----------------------------------------------------------------------------------------------------
-
     // cli.cmd_prune: runtime.prune over <home>/executions, the records both hosts write. The C# host's own runtime log
     // (<home>/host/executions/<id>.jsonl) goes with its record; freedBytes leaves it out, as the Python host's does.
     int? CmdPrune(List<string> rest, bool json)
@@ -89,7 +87,7 @@ internal sealed partial class Host
                     if (!path.StartsWith(engine, StringComparison.OrdinalIgnoreCase)) freed += new FileInfo(path).Length; // as the Python host counts
                     if (!dryRun) File.Delete(path);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* a file that is gone or locked is left; the next prune takes it */ }
             }
         if (!dryRun)
         {
@@ -100,7 +98,7 @@ internal sealed partial class Host
                     foreach (var file in Directory.GetFiles(engine, "ex_*.jsonl"))
                         if (!File.Exists(Path.Combine(folder, Path.GetFileName(file)))) File.Delete(file);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort, as above */ }
         }
         return new JsonObject { ["removed"] = doomed.Count, ["kept"] = ids.Count - doomed.Count, ["freedBytes"] = freed, ["dryRun"] = dryRun };
     }
@@ -131,14 +129,14 @@ internal sealed partial class Host
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { line = ""; }
             JsonNode? sha = null;
             try { if (PyJson.Parse(line) is JsonObject first) sha = first["helpers_sha256"]; }
-            catch (JsonException) { }
+            catch (JsonException) { /* an unreadable first line names no helpers snapshot */ }
             wanted.Add(Py(sha));
         }
         foreach (var file in Directory.GetFiles(dir, "*.json"))
             if (!wanted.Contains(Path.GetFileNameWithoutExtension(file)))
             {
                 try { File.Delete(file); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort: a snapshot that stays is pruned next time */ }
             }
     }
 
@@ -155,8 +153,6 @@ internal sealed partial class Host
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
         catch (System.ComponentModel.Win32Exception) { return true; } // access denied: it exists, it is just not ours
     }
-
-    // -- snippet --------------------------------------------------------------------------------------------------
 
     static readonly Regex SnippetNameRule = new(@"^[a-z][a-z0-9_]{0,63}$");
 
@@ -225,7 +221,7 @@ internal sealed partial class Host
     }
 
     // The snippet's file, after sessions.py's name check (a UsageError), or null for a name whose message needs Python's repr.
-    string? SnippetPath(string dir, string name)
+    static string? SnippetPath(string dir, string name)
     {
         if (!SnippetNameRule.IsMatch(name))
         {
@@ -274,69 +270,5 @@ internal sealed partial class Host
             return PyJson.Parse(reader.ReadLine() ?? "") is JsonObject first ? PyJson.Str(first["agent"]) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
-    }
-}
-
-// The part of argparse these commands use: --name value, --name=value, flags and positionals, exact option names only.
-// Anything else (an abbreviation, -h, --, an option without its value, a value that starts with a dash) is null, and the
-// Python host's argparse says what is wrong.
-internal sealed class ProjectArgs
-{
-    public List<string> Positional { get; } = [];
-    public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
-    public HashSet<string> Flags { get; } = new(StringComparer.Ordinal);
-
-    public static ProjectArgs? Parse(List<string> rest, string[] valued, string[] flags, string[]? numeric = null)
-    {
-        var a = new ProjectArgs();
-        for (var i = 0; i < rest.Count; i++)
-        {
-            var token = rest[i];
-            if (token == "-" || !token.StartsWith('-')) { a.Positional.Add(token); continue; }
-            if (!token.StartsWith("--", StringComparison.Ordinal) || token == "--") return null;
-            string? inline = null;
-            var name = token;
-            if (token.IndexOf('=') is > 2 and var eq) { inline = token[(eq + 1)..]; name = token[..eq]; }
-            if (flags.Contains(name))
-            {
-                if (inline is not null) return null;
-                a.Flags.Add(name);
-            }
-            else if (valued.Contains(name))
-            {
-                if (inline is null)
-                {
-                    if (i + 1 >= rest.Count) return null;
-                    inline = rest[++i];
-                    // A value that starts with a dash is another option to argparse, except a negative number where the option is a number.
-                    if (inline.StartsWith('-') && inline.Length > 1 && !(numeric?.Contains(name) == true && Regex.IsMatch(inline, @"^-[0-9]+$|^-[0-9]*\.[0-9]+$"))) return null;
-                }
-                a.Values[name] = inline;
-            }
-            else return null;
-        }
-        return a;
-    }
-
-    // repr() of a str, for the printable ASCII this host is sure of; null for anything else.
-    public static string? PyRepr(string text)
-    {
-        foreach (var c in text) if (c < ' ' || c > '~') return null;
-        var quote = text.Contains('\'') && !text.Contains('"') ? '"' : '\'';
-        var sb = new StringBuilder().Append(quote);
-        foreach (var c in text)
-        {
-            if (c == '\\' || c == quote) sb.Append('\\');
-            sb.Append(c);
-        }
-        return sb.Append(quote).ToString();
-    }
-
-    // "%.1f": correctly rounded, a tie to the even digit (.NET rounds a tie away from zero).
-    public static string Fixed1(double x)
-    {
-        var quarters = x * 4;
-        if (quarters == Math.Floor(quarters) && ((long)quarters & 1) == 1) return (Math.Round(x * 10, MidpointRounding.ToEven) / 10).ToString("F1", CultureInfo.InvariantCulture);
-        return x.ToString("F1", CultureInfo.InvariantCulture);
     }
 }

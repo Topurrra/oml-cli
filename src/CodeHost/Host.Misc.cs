@@ -4,6 +4,6 @@ namespace OmlCli.CodeHost;
 internal sealed partial class Host
 {
     static int? CmdDemo(List<string> rest, bool json, Func<string?> python) => null;
-    int? CmdBench(List<string> rest, bool json) => null;
-    int? CmdAgent(List<string> rest, bool json) => null;
+    static int? CmdBench(List<string> rest, bool json) => null;
+    static int? CmdAgent(List<string> rest, bool json) => null;
 }

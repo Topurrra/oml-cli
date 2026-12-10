@@ -14,15 +14,14 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode 397ca6d's McpStdioConnector now has tool schemas (ListToolInfos), a lazy start (Create),
-// notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. Still missing there (checked
-// against 397ca6d, tests in the o24-r5 commit message): a reply nested deeper than 64 levels (JsonDocument's default) is dropped
-// as stray output, so the call hangs until its time limit (this connector parses with PyJson.Deep); inherit_env with glob
-// patterns, "!" exclusions and true (the connector takes exact names); the secrets of env and inherited variables masked as
-// "[redacted]" in results and failures; the result unwrapping (structured content, one JSON text parsed, an oml {exit, output}
-// envelope kept as data when isError); startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not set" error;
-// the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would re-do all of it
-// around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
+// when marked isError). OmlCodeMode's McpStdioConnector has tool schemas (ListToolInfos), a lazy start (Create),
+// notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. What the library's
+// lacks: a reply nested deeper than 64 levels (JsonDocument's default) is dropped as stray output, so the call hangs
+// until its time limit (this connector parses with PyJson.Deep); inherit_env with glob patterns, "!" exclusions and true
+// (the connector takes exact names); the secrets of env and inherited variables masked as "[redacted]" in results and
+// failures; the result unwrapping above; startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not set"
+// error; the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would re-do
+// all of it around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
 //
 // A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
 // same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when it
@@ -80,16 +79,22 @@ internal sealed class McpConnector : IConnector, IDisposable
         finally { _startLock.Release(); }
         try { await _started.WaitAsync(ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception e) { _startError ??= e.Message; }
+        catch (Exception e) { _startError ??= e.Message; } // whatever stopped the start is the reason the server is unavailable
         return _startError;
     }
 
-    async Task StartAsync()
+    List<string> CommandParts()
     {
         var command = _spec["command"] as JsonArray;
         if (command is null || command.Count == 0 || command.Any(c => !PyJson.IsString(c, out _)))
             throw new InvalidOperationException($"connectors.{Namespace}.command must be a non-empty list of strings");
-        var parts = command.Select(c => Expand(c!.GetValue<string>(), $"connectors.{Namespace}.command")).ToList();
+        return command.Select(c => Expand(c!.GetValue<string>(), $"connectors.{Namespace}.command")).ToList();
+    }
+
+    // The server's process: the command, its folder and an environment of the base names, the inherited ones the config
+    // names and the config's own env. Values that look like secrets are kept for Redact.
+    ProcessStartInfo StartInfo(List<string> parts)
+    {
         var start = new ProcessStartInfo(Which(parts[0]))
         {
             UseShellExecute = false,
@@ -135,6 +140,13 @@ internal sealed class McpConnector : IConnector, IDisposable
                 }
             }
         _secrets = _secrets.Where(s => s.Length >= 6).Distinct().ToList();
+        return start;
+    }
+
+    async Task StartAsync()
+    {
+        var parts = CommandParts();
+        var start = StartInfo(parts);
         try { _process = Process.Start(start) ?? throw new InvalidOperationException("the server did not start"); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -150,7 +162,7 @@ internal sealed class McpConnector : IConnector, IDisposable
                 while ((read = process.StandardError.Read(buffer, 0, buffer.Length)) > 0)
                     lock (_stderr) { _stderr.Append(buffer, 0, read); if (_stderr.Length > 16000) _stderr.Remove(0, _stderr.Length - 8000); }
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the stderr only feeds a failure note */ }
         });
         var reader = new Thread(() => ReadLoop(process)) { IsBackground = true, Name = "mcp " + Namespace };
         reader.Start();
@@ -228,7 +240,7 @@ internal sealed class McpConnector : IConnector, IDisposable
                 }
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the server closed its output: the waiters are failed below */ }
         var gone = new IOException($"the {Namespace} server closed its output{StderrNote()}");
         foreach (var key in _waiting.Keys) if (_waiting.TryRemove(key, out var w)) w.TrySetException(gone);
     }
@@ -281,7 +293,7 @@ internal sealed class McpConnector : IConnector, IDisposable
             {
                 // The runtime's per-call limit (or the program's end): the server may stop the work.
                 try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/cancelled", ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" } }); }
-                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
+                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { /* the server is gone: nobody to tell */ }
                 throw;
             }
             catch (McpError e) { throw Failure("ToolError", Redact(e.Message)); }
@@ -356,9 +368,9 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public void Dispose()
     {
-        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { /* already closed */ }
         try { if (_process is { HasExited: false }) { if (!_process.WaitForExit(1500)) _process.Kill(true); } }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone, or not ours to kill */ }
         _process?.Dispose();
     }
 }

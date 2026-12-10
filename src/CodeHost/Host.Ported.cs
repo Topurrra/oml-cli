@@ -6,7 +6,7 @@ namespace OmlCli.CodeHost;
 // The subcommands that are not run/get/approve/...: search, describe, prompt, instructions, config, doctor, init,
 // prune, snippet, agent, demo, bench. Each lives in its own file (Host.Query.cs, Host.Project.cs, Host.Misc.cs) as an
 // `int? CmdX(List<string> rest)` that returns null for anything it does not take (an option or a config it does not know),
-// and the Python host then answers as before (argparse says what is wrong). serve and daemon stay on the Python host.
+// and the Python host then answers (argparse says what is wrong). serve and daemon stay on the Python host.
 // Command words are routed here only unless --host python was given (CodeMode.Run does not call TryRun then).
 internal sealed partial class Host
 {
@@ -79,11 +79,11 @@ internal sealed partial class Host
                     "doctor" => host.CmdDoctor(rest, json),
                     "prune" => host.CmdPrune(rest, json),
                     "snippet" => host.CmdSnippet(rest, json),
-                    "agent" => host.CmdAgent(rest, json),
-                    _ => host.CmdBench(rest, json),
+                    "agent" => CmdAgent(rest, json),
+                    _ => CmdBench(rest, json),
                 };
             }
-            catch (HostError e) { return host.Error(e, json); }
+            catch (HostError e) { return Error(e, json); }
         }
     }
 }

@@ -8,7 +8,7 @@ namespace OmlCli.CodeHost;
 // The execution record agents, people and the dashboard read: <home>/executions/<id>.jsonl in the Python runtime's
 // format (codemode_runtime/records.py), written by the C# host as the Python host writes it. OmlCodeMode keeps its own
 // hash-chained log beside it (<home>/host/executions/<id>.jsonl); that one decides replay and approval, this one is
-// what `oml code get`, `show`, `executions`, the dashboard and `--select` read, so they see the same fields as before.
+// what `oml code get`, `show`, `executions`, the dashboard and `--select` read, so they see the same fields on both hosts.
 internal sealed class Record
 {
     public string Id { get; }
@@ -220,7 +220,7 @@ internal static class Stores
             catch (IOException)
             {
                 try { if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(1)) File.Delete(path); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* another process took the stale lock first */ }
                 if (DateTime.UtcNow > until) throw busy();
                 Thread.Sleep(20);
             }
