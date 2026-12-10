@@ -212,7 +212,7 @@ sealed class UiaEngine : IQaEngine
         };
         if (method == "locate" && last is { Offscreen: true, ScrollItem: true })
             try { Pattern<IUIAutomationScrollItemPattern>(last, Uia.ScrollItemPattern)?.ScrollIntoView(); }
-            catch (Exception x) when (Uia.Failed(x)) { }
+            catch (Exception x) when (Uia.Failed(x)) { /* the element cannot scroll: it is located where it is */ }
         return Task.FromResult(result);
     }
 
@@ -260,12 +260,12 @@ sealed class UiaEngine : IQaEngine
         {
             options = new UiaPage(n.Element.BuildUpdatedCache(request)).All.Where(o => o.Type == Uia.ListItem).ToList();
             if (options.Count > 0) break;
-            if (attempt == 0) try { expand?.Expand(); } catch (Exception x) when (Uia.Failed(x)) { }
+            if (attempt == 0) try { expand?.Expand(); } catch (Exception x) when (Uia.Failed(x)) { /* the list is read as it is */ }
             await Task.Delay(100);
         }
         cached = null;
         try { return Pick(options, option); }
-        finally { try { expand?.Collapse(); } catch (Exception x) when (Uia.Failed(x)) { } }
+        finally { try { expand?.Collapse(); } catch (Exception x) when (Uia.Failed(x)) { /* cleanup: the control closed itself */ } }
     }
 
     static JsonElement Pick(List<UiaPage.Node> options, string option)
@@ -305,7 +305,7 @@ sealed class UiaEngine : IQaEngine
         while (!cancel.IsCancellationRequested)
         {
             if (!Win32.IsWindow(window)) return null;
-            try { before = Read(); } catch (Exception e) when (e is QaFailure || Uia.Failed(e)) { }
+            try { before = Read(); } catch (Exception e) when (e is QaFailure || Uia.Failed(e)) { /* the last good read of the window is kept */ }
             if (!hook.Next(out var point, 120)) { await Task.Yield(); continue; }
             if (MouseHook.WindowOf(point.X, point.Y) != window || before?.RecordAt(point.X, point.Y) is not { } click) continue;
             return click;
@@ -320,11 +320,11 @@ sealed class UiaEngine : IQaEngine
     public void Dispose()
     {
         hook?.Dispose();
-        if (listening) try { automation.RemoveAllEventHandlers(); } catch (Exception x) when (Uia.Failed(x)) { }
+        if (listening) try { automation.RemoveAllEventHandlers(); } catch (Exception x) when (Uia.Failed(x)) { /* cleanup: the window is gone */ }
         if (browser is not null)
         {
             foreach (var w in Win32.BrowserWindows(browser.Id, desktop)) Win32.PostMessage(w, Win32.WmClose, IntPtr.Zero, IntPtr.Zero);
-            try { if (!browser.WaitForExit(5_000)) browser.Kill(true); } catch (InvalidOperationException) { }
+            try { if (!browser.WaitForExit(5_000)) browser.Kill(true); } catch (InvalidOperationException) { /* already exited */ }
             browser.Dispose();
         }
         Win32.DestroyDesktop(desktop);

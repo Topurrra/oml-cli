@@ -39,7 +39,7 @@ static class RecentProjects
                 File.Move(temp, file, overwrite: true);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { /* the recent list is a convenience: not saved this time */ }
     }
 
     static List<string> Read()

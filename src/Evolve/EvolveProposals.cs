@@ -76,8 +76,6 @@ static class EvolveProposals
         return lessons;
     }
 
-    // ---- building the proposals ----
-
     public sealed class Made
     {
         public JsonArray Proposals = [];
@@ -107,68 +105,88 @@ static class EvolveProposals
                 });
         if (!maintainer)
         {
-            // Trap records for failures that repeat with no trap yet.
-            foreach (var t in Evidence.TrapSuggestions(a.Rows, a.Live.Where(r => r.Kind == "trap")))
-            {
-                var key = $"memtrap|{t.Failure.Cmd}|{t.Failure.Message}";
-                if (closed.Contains(key)) continue;
-                var evidence = EvolveAnalysis.Cites(t.Failure.Rows);
-                if (Refused(t.Text + " " + t.Why, evidence, made.Flags)) continue;
-                var record = new JsonObject { ["kind"] = "trap", ["text"] = t.Text, ["why"] = t.Why, ["tags"] = "evolve" };
-                if (t.Command.Contains(" --module ")) record["module"] = Regex.Match(t.Command, "--module \"([^\"]+)\"").Groups[1].Value;
-                Add(made, "memory", "project", $"Trap record: oml {t.Failure.Cmd} fails with \"{Evidence.Fit(t.Failure.Message, 60)}\"", "memory",
-                    [t.Failure.Cmd], [new Line(key, t.Command, evidence)], t.Command + "\n", new JsonObject { ["records"] = new JsonArray(record) }, runDir);
-            }
-            // One draft company skill per family, built on the installed one (accepted earlier) when there is one.
-            foreach (var family in lessons.GroupBy(l => l.Family).OrderBy(g => g.Key, StringComparer.Ordinal))
-            {
-                var name = "evolved-" + family.Key;
-                var installed = CompanySkills.Installed().TryGetValue(name, out var file) ? File.ReadAllText(file).Replace("\r\n", "\n") : null;
-                var before = installed ?? "";
-                var text = installed ?? SkillHeader(name, family.Key);
-                foreach (var section in Sections)
-                {
-                    var add = family.Where(l => l.Section == section).Select(l => "- " + l.Text).ToList();
-                    if (add.Count > 0) text = InsertUnder(text, "## " + section, add);
-                }
-                var draft = Path.Combine(folder, ".oml", "skills", name + ".md");
-                made.Files[draft] = text;
-                var diff = Unified(".oml/skills/" + name + ".md", before, text, installed is null);
-                Add(made, "skill", "project", $"Company skill {name}: {family.Count()} lesson(s) for oml {family.Key}", draft,
-                    family.Select(l => l.Cmd).Distinct().ToArray(), family.Select(l => new Line(l.Key, l.Text, l.Evidence)).ToList(), diff,
-                    new JsonObject { ["skill"] = name, ["draft"] = draft }, runDir);
-            }
+            ProposeTrapRecords(made, a, closed, runDir);
+            ProposeCompanySkills(made, lessons, folder, runDir);
         }
         else
         {
             if (repo is null || !File.Exists(Path.Combine(repo, "skill", "rules.md"))) throw new CommandException("--maintainer needs the oml-cli repository: run it there, or give --repo <folder>.", 2);
-            foreach (var family in lessons.GroupBy(l => l.Family).OrderBy(g => g.Key, StringComparer.Ordinal))
-            {
-                var (rel, heading) = DocTarget(family.Key);
-                var path = Path.Combine(repo, rel);
-                if (IsRules(path)) throw new InvalidOperationException("never patch rules.md");
-                var before = File.ReadAllText(path).Replace("\r\n", "\n");
-                // In the product docs a line says the lesson; the usage lines it rests on stay in the proposal and the .diff header.
-                var add = family.Select(l => $"- **oml {l.Cmd}:** " + Regex.Replace(l.Text, @" \((usage line|memory #|check reports)[^()]*\)\.?$", "").TrimEnd('.') + ".").ToList();
-                var after = InsertUnder(before, heading, add);
-                var diff = "Evidence:\n" + string.Join("\n", family.Select(l => $"  {l.Key}: " + string.Join("; ", l.Evidence.Select(e => e!.ToJsonString(JsonOutput.Relaxed))))) + "\n"
-                    + Unified(rel.Replace('\\', '/'), before, after, false);
-                Add(made, "patch", "product", $"{rel.Replace('\\', '/')}: {family.Count()} lesson(s) for oml {family.Key}", path,
-                    family.Select(l => l.Cmd).Distinct().ToArray(), family.Select((l, i) => new Line(l.Key, add[i], l.Evidence)).ToList(), diff,
-                    new JsonObject { ["file"] = path, ["heading"] = heading, ["insert"] = new JsonArray(add.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()) }, runDir);
-            }
-            foreach (var (id, rows, fix) in a.Warnings)
-                if (!closed.Contains("warntext|" + id))
-                    made.Flags.Add(new JsonObject
-                    {
-                        ["key"] = "warntext|" + id,
-                        ["reason"] = "needs new words",
-                        ["text"] = fix is null ? $"Agents looked up `{id}` {rows.Count} times and warnings.md has no row for it. Write one."
-                            : $"Agents looked up `{id}` {rows.Count} times. Its Fix in warnings.md may be unclear, or apply should show it sooner.",
-                        ["evidence"] = EvolveAnalysis.Cites(rows),
-                    });
+            ProposeProductPatches(made, lessons, repo, runDir);
+            FlagWarningTexts(made, a, closed);
         }
         return made;
+    }
+
+    // Trap records for failures that repeat with no trap yet.
+    static void ProposeTrapRecords(Made made, EvolveAnalysis a, HashSet<string> closed, string runDir)
+    {
+        foreach (var t in Evidence.TrapSuggestions(a.Rows, a.Live.Where(r => r.Kind == "trap")))
+        {
+            var key = $"memtrap|{t.Failure.Cmd}|{t.Failure.Message}";
+            if (closed.Contains(key)) continue;
+            var evidence = EvolveAnalysis.Cites(t.Failure.Rows);
+            if (Refused(t.Text + " " + t.Why, evidence, made.Flags)) continue;
+            var record = new JsonObject { ["kind"] = "trap", ["text"] = t.Text, ["why"] = t.Why, ["tags"] = "evolve" };
+            if (t.Command.Contains(" --module ")) record["module"] = Regex.Match(t.Command, "--module \"([^\"]+)\"").Groups[1].Value;
+            Add(made, "memory", "project", $"Trap record: oml {t.Failure.Cmd} fails with \"{Evidence.Fit(t.Failure.Message, 60)}\"", "memory",
+                [t.Failure.Cmd], [new Line(key, t.Command, evidence)], t.Command + "\n", new JsonObject { ["records"] = new JsonArray(record) }, runDir);
+        }
+    }
+
+    // One draft company skill per family, built on the installed one (accepted earlier) when there is one.
+    static void ProposeCompanySkills(Made made, List<Lesson> lessons, string folder, string runDir)
+    {
+        foreach (var family in lessons.GroupBy(l => l.Family).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var name = "evolved-" + family.Key;
+            var installed = CompanySkills.Installed().TryGetValue(name, out var file) ? File.ReadAllText(file).Replace("\r\n", "\n") : null;
+            var before = installed ?? "";
+            var text = installed ?? SkillHeader(name, family.Key);
+            foreach (var section in Sections)
+            {
+                var add = family.Where(l => l.Section == section).Select(l => "- " + l.Text).ToList();
+                if (add.Count > 0) text = InsertUnder(text, "## " + section, add);
+            }
+            var draft = Path.Combine(folder, ".oml", "skills", name + ".md");
+            made.Files[draft] = text;
+            var diff = Unified(".oml/skills/" + name + ".md", before, text, installed is null);
+            Add(made, "skill", "project", $"Company skill {name}: {family.Count()} lesson(s) for oml {family.Key}", draft,
+                family.Select(l => l.Cmd).Distinct().ToArray(), family.Select(l => new Line(l.Key, l.Text, l.Evidence)).ToList(), diff,
+                new JsonObject { ["skill"] = name, ["draft"] = draft }, runDir);
+        }
+    }
+
+    static void ProposeProductPatches(Made made, List<Lesson> lessons, string repo, string runDir)
+    {
+        foreach (var family in lessons.GroupBy(l => l.Family).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var (rel, heading) = DocTarget(family.Key);
+            var path = Path.Combine(repo, rel);
+            if (IsRules(path)) throw new InvalidOperationException("never patch rules.md");
+            var before = File.ReadAllText(path).Replace("\r\n", "\n");
+            // In the product docs a line says the lesson; the usage lines it rests on stay in the proposal and the .diff header.
+            var add = family.Select(l => $"- **oml {l.Cmd}:** " + Regex.Replace(l.Text, @" \((usage line|memory #|check reports)[^()]*\)\.?$", "").TrimEnd('.') + ".").ToList();
+            var after = InsertUnder(before, heading, add);
+            var diff = "Evidence:\n" + string.Join("\n", family.Select(l => $"  {l.Key}: " + string.Join("; ", l.Evidence.Select(e => e!.ToJsonString(JsonOutput.Relaxed))))) + "\n"
+                + Unified(rel.Replace('\\', '/'), before, after, false);
+            Add(made, "patch", "product", $"{rel.Replace('\\', '/')}: {family.Count()} lesson(s) for oml {family.Key}", path,
+                family.Select(l => l.Cmd).Distinct().ToArray(), family.Select((l, i) => new Line(l.Key, add[i], l.Evidence)).ToList(), diff,
+                new JsonObject { ["file"] = path, ["heading"] = heading, ["insert"] = new JsonArray(add.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()) }, runDir);
+        }
+    }
+
+    static void FlagWarningTexts(Made made, EvolveAnalysis a, HashSet<string> closed)
+    {
+        foreach (var (id, rows, fix) in a.Warnings)
+            if (!closed.Contains("warntext|" + id))
+                made.Flags.Add(new JsonObject
+                {
+                    ["key"] = "warntext|" + id,
+                    ["reason"] = "needs new words",
+                    ["text"] = fix is null ? $"Agents looked up `{id}` {rows.Count} times and warnings.md has no row for it. Write one."
+                        : $"Agents looked up `{id}` {rows.Count} times. Its Fix in warnings.md may be unclear, or apply should show it sooner.",
+                    ["evidence"] = EvolveAnalysis.Cites(rows),
+                });
     }
 
     sealed record Line(string Key, string Text, JsonArray Evidence);

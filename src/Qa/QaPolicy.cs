@@ -1,5 +1,3 @@
-using Microsoft.Win32;
-
 namespace OmlCli.Qa;
 
 // Whether a browser policy turns DevTools off. Company PCs often set RemoteDebuggingAllowed=0 (machine or user policy)

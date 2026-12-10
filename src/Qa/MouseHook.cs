@@ -21,7 +21,7 @@ sealed class MouseHook : IDisposable
     [DllImport("user32.dll")] static extern int GetMessage(out Msg msg, IntPtr hwnd, int min, int max);
     [DllImport("user32.dll")] static extern bool PostThreadMessage(int thread, int msg, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
-    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, int flags);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);

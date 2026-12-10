@@ -85,8 +85,6 @@ static partial class MemoryCommand
         return files.Count == 0 ? [] : Evidence.Load(files, since);
     }
 
-    // ---- status ----
-
     static int DreamStatus(MemStore store, ParsedOptions o)
     {
         var mark = ReadMark(store);
@@ -105,8 +103,6 @@ static partial class MemoryCommand
         });
         return 0;
     }
-
-    // ---- element names of modules ----
 
     // The module files that element names are checked against: --module (files, comma-separated), else <Name>.oml for each
     // module a record names, found in the project folder up to 3 levels deep (the shallowest, then by path). Repo-wide
@@ -210,8 +206,6 @@ static partial class MemoryCommand
         return modules;
     }
 
-    // ---- prepare ----
-
     sealed record Pair(MemRecord Older, MemRecord Newer, string Relation);
 
     static int DreamPrepare(MemStore store, ParsedOptions o, ModuleCheck modules, string packetFolder)
@@ -224,15 +218,7 @@ static partial class MemoryCommand
         var since = ParseUtc(mark.Last);
         var rows = DreamRows(o, since);
 
-        // Records whose elements are not in their module.
-        var missing = new List<(MemRecord Record, string Element)>();
-        var noFile = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in live.Where(r => r.Elements.Length > 0).OrderBy(r => r.Seq))
-        {
-            var gone = modules.Missing(r.Module, r.Elements);
-            if (gone is null) { noFile.Add(r.Module.Length == 0 ? "(repo-wide)" : r.Module); continue; }
-            missing.AddRange(gone.Select(e => (r, e)));
-        }
+        var (missing, noFile) = MissingElements(live, modules);
 
         // Failures that repeat, and whether a live trap covers them.
         var traps = live.Where(r => r.Kind == "trap").ToList();
@@ -255,43 +241,10 @@ static partial class MemoryCommand
         if (fresh.Count == 0) md.Append("None.\n");
         foreach (var r in fresh.OrderBy(r => r.Seq)) md.Append(Line(r)).Append('\n');
 
-        md.Append("\n## 2. Elements that no longer exist\n\n");
-        if (missing.Count == 0) md.Append("None found.\n");
-        foreach (var (r, e) in missing) md.Append(CultureInfo.InvariantCulture, $"- #{r.Seq}: element `{M(e)}` is not in {modules.FileName(r.Module) ?? "the --module files"}. Record: {M(r.Text)}\n");
-        var checkedModules = modules.Checked().ToList();
-        md.Append(CultureInfo.InvariantCulture, $"Checked: {(checkedModules.Count == 0 ? "no module" : string.Join(", ", checkedModules))}.");
-        if (noFile.Count > 0) md.Append(CultureInfo.InvariantCulture, $" Not checked (no module file found): {string.Join(", ", noFile.Select(M))}.");
-        md.Append('\n');
-        foreach (var note in modules.Notes()) md.Append(CultureInfo.InvariantCulture, $"Note: {note}\n");
-
-        md.Append("\n## 3. Failures that repeat\n\n");
-        md.Append(CultureInfo.InvariantCulture, $"Usage log since {(since is null ? "its start" : mark.Last)}: {rows.Count} commands, {rows.Count(r => r.Exit != 0)} failed.\n");
-        if (failures.Count == 0) md.Append("No failure repeats (3 times or more, in 2 sessions or more).\n");
-        foreach (var f in failures)
-        {
-            md.Append(CultureInfo.InvariantCulture, $"- `oml {f.Cmd}` failed {f.Rows.Count} times in {f.Sessions} sessions: \"{f.Message}\".");
-            if (suggestions.TryGetValue((f.Cmd, f.Message), out var s))
-                md.Append(CultureInfo.InvariantCulture, $" No trap covers it. Suggested trap: text \"{s.Text}\", why \"{s.Why}\"{(s.PassedWith is null ? "" : $", passed later with `{s.PassedWith}`")}.\n");
-            else
-            {
-                var cover = MemoryTraps.Find(traps, $"oml {f.Cmd} {f.Message}", null).Select(m => "#" + m.Trap.Seq).ToList();
-                md.Append(cover.Count > 0 ? $" Trap {string.Join(", ", cover)} covers it, but it still repeats: make the fix clearer.\n" : "\n");
-            }
-        }
-
-        md.Append("\n## 4. Records that did not help\n\n");
-        if (unhelpful.Count == 0) md.Append("None.\n");
-        foreach (var r in unhelpful) { var u = use[r.Seq]; md.Append(CultureInfo.InvariantCulture, $"- #{r.Seq}: recalled {u.Recalled} times, helped {u.Helped}, failed {u.Failed}. {M(r.Text)}\n"); }
-
-        md.Append("\n## 5. Near-duplicates and contradictions\n\n");
-        md.Append(CultureInfo.InvariantCulture, $"Each new record compared with the live records of its scope ({fresh.Count} compared).\n");
-        if (pairs.Count == 0) md.Append("None found.\n");
-        foreach (var p in pairs)
-        {
-            md.Append(CultureInfo.InvariantCulture, $"- #{p.Older.Seq} and #{p.Newer.Seq}: {p.Relation}.\n");
-            md.Append("  ").Append(Line(p.Older)).Append('\n');
-            md.Append("  ").Append(Line(p.Newer)).Append('\n');
-        }
+        AppendMissingSection(md, modules, missing, noFile);
+        AppendFailuresSection(md, rows, since is null ? "its start" : mark.Last, failures, suggestions, traps);
+        AppendUnhelpfulSection(md, unhelpful, use);
+        AppendPairsSection(md, pairs, fresh.Count);
 
         try
         {
@@ -314,6 +267,71 @@ static partial class MemoryCommand
             next = $"Read {DreamInstructions} and {DreamPacket} in {packetFolder}, write the operations to {ops}, then run: oml memory dream --import \"{ops}\"",
         });
         return 0;
+    }
+
+    // Records whose elements are not in their module.
+    static (List<(MemRecord Record, string Element)> Missing, SortedSet<string> NoFile) MissingElements(List<MemRecord> live, ModuleCheck modules)
+    {
+        var missing = new List<(MemRecord Record, string Element)>();
+        var noFile = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in live.Where(r => r.Elements.Length > 0).OrderBy(r => r.Seq))
+        {
+            var gone = modules.Missing(r.Module, r.Elements);
+            if (gone is null) { noFile.Add(r.Module.Length == 0 ? "(repo-wide)" : r.Module); continue; }
+            missing.AddRange(gone.Select(e => (r, e)));
+        }
+        return (missing, noFile);
+    }
+
+    static void AppendMissingSection(StringBuilder md, ModuleCheck modules, List<(MemRecord Record, string Element)> missing, SortedSet<string> noFile)
+    {
+        md.Append("\n## 2. Elements that no longer exist\n\n");
+        if (missing.Count == 0) md.Append("None found.\n");
+        foreach (var (r, e) in missing) md.Append(CultureInfo.InvariantCulture, $"- #{r.Seq}: element `{M(e)}` is not in {modules.FileName(r.Module) ?? "the --module files"}. Record: {M(r.Text)}\n");
+        var checkedModules = modules.Checked().ToList();
+        md.Append(CultureInfo.InvariantCulture, $"Checked: {(checkedModules.Count == 0 ? "no module" : string.Join(", ", checkedModules))}.");
+        if (noFile.Count > 0) md.Append(CultureInfo.InvariantCulture, $" Not checked (no module file found): {string.Join(", ", noFile.Select(M))}.");
+        md.Append('\n');
+        foreach (var note in modules.Notes()) md.Append(CultureInfo.InvariantCulture, $"Note: {note}\n");
+    }
+
+    static void AppendFailuresSection(StringBuilder md, List<UsageLog.Row> rows, string? sinceText, List<Evidence.Failure> failures,
+        Dictionary<(string Cmd, string Message), Evidence.TrapSuggestion> suggestions, List<MemRecord> traps)
+    {
+        md.Append("\n## 3. Failures that repeat\n\n");
+        md.Append(CultureInfo.InvariantCulture, $"Usage log since {sinceText}: {rows.Count} commands, {rows.Count(r => r.Exit != 0)} failed.\n");
+        if (failures.Count == 0) md.Append("No failure repeats (3 times or more, in 2 sessions or more).\n");
+        foreach (var f in failures)
+        {
+            md.Append(CultureInfo.InvariantCulture, $"- `oml {f.Cmd}` failed {f.Rows.Count} times in {f.Sessions} sessions: \"{f.Message}\".");
+            if (suggestions.TryGetValue((f.Cmd, f.Message), out var s))
+                md.Append(CultureInfo.InvariantCulture, $" No trap covers it. Suggested trap: text \"{s.Text}\", why \"{s.Why}\"{(s.PassedWith is null ? "" : $", passed later with `{s.PassedWith}`")}.\n");
+            else
+            {
+                var cover = MemoryTraps.Find(traps, $"oml {f.Cmd} {f.Message}", null).Select(m => "#" + m.Trap.Seq).ToList();
+                md.Append(cover.Count > 0 ? $" Trap {string.Join(", ", cover)} covers it, but it still repeats: make the fix clearer.\n" : "\n");
+            }
+        }
+    }
+
+    static void AppendUnhelpfulSection(StringBuilder md, List<MemRecord> unhelpful, Dictionary<int, Evidence.Use> use)
+    {
+        md.Append("\n## 4. Records that did not help\n\n");
+        if (unhelpful.Count == 0) md.Append("None.\n");
+        foreach (var r in unhelpful) { var u = use[r.Seq]; md.Append(CultureInfo.InvariantCulture, $"- #{r.Seq}: recalled {u.Recalled} times, helped {u.Helped}, failed {u.Failed}. {M(r.Text)}\n"); }
+    }
+
+    static void AppendPairsSection(StringBuilder md, List<Pair> pairs, int comparedCount)
+    {
+        md.Append("\n## 5. Near-duplicates and contradictions\n\n");
+        md.Append(CultureInfo.InvariantCulture, $"Each new record compared with the live records of its scope ({comparedCount} compared).\n");
+        if (pairs.Count == 0) md.Append("None found.\n");
+        foreach (var p in pairs)
+        {
+            md.Append(CultureInfo.InvariantCulture, $"- #{p.Older.Seq} and #{p.Newer.Seq}: {p.Relation}.\n");
+            md.Append("  ").Append(Line(p.Older)).Append('\n');
+            md.Append("  ").Append(Line(p.Newer)).Append('\n');
+        }
     }
 
     static string Line(MemRecord r)
@@ -395,20 +413,52 @@ static partial class MemoryCommand
 
         """.Replace("\r\n", "\n");
 
-    // ---- import ----
-
     static int DreamImport(MemStore store, string file, ModuleCheck modules)
+    {
+        var ops = ReadDreamOps(file);
+        var import = new DreamApplier(store, modules, ops);
+        var result = import.Run();
+        var output = new Dictionary<string, object?>
+        {
+            ["dream"] = import.DreamTime,
+            ["records"] = store.Count,
+            ["summary"] = new { submitted = ops.Count, accepted = import.Accepted.Count, rejected = import.Rejected.Count },
+            ["accepted"] = import.Accepted,
+            ["rejected"] = import.Rejected,
+        };
+        if (result is not null) output["repaired"] = Repaired(result);
+        if (import.Rejected.Count > 0) output["next"] = "Fix the rejected operations and import only those again, or drop them. The accepted ones are written.";
+        if (import.NotChecked) output["note"] = "elementsChecked false: no module file was found for that module, so its element names were not checked.";
+        Print(output);
+        return 0;
+    }
+
+    static JsonArray ReadDreamOps(string file)
     {
         JsonNode? node;
         try { node = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
         catch (JsonException e) { throw new CommandException($"{file} is not valid JSON: {e.Message}", 2, "Save the operations as a JSON array, as instructions.md shows."); }
         catch (FileNotFoundException) { throw new CommandException($"No operations file at {file}.", 2, "Run 'oml memory dream --prepare' first, and save the operations as a JSON array."); }
-        var ops = node switch
+        return node switch
         {
             JsonArray a => a,
             JsonObject obj when obj["ops"] is JsonArray a => a,
             _ => throw new CommandException($"{file} must hold a JSON array of operations: [{{\"op\": \"add\", \"text\": ...}}, {{\"op\": \"retract\", \"id\": 7, \"why\": ...}}].", 2),
         };
+    }
+
+    // Each accepted operation is one write of the engine (it holds the file lock for that write); a cut-short last frame is
+    // kept in a .torn file by the first of them and reported once.
+    sealed class DreamApplier(MemStore store, ModuleCheck modules, JsonArray ops)
+    {
+        readonly List<MemRecord> live = [];
+        readonly HashSet<int> replaced = [];
+        (long Bytes, string SavedTo)? repaired;
+
+        public List<object> Accepted { get; } = [];
+        public List<object> Rejected { get; } = [];
+        public bool NotChecked { get; private set; }
+        public string DreamTime { get; private set; } = "";
 
         static string Str(JsonObject? o, string k) => o?[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
         static string[] List(JsonObject? o, string k) => o?[k] switch
@@ -424,99 +474,85 @@ static partial class MemoryCommand
             return v.TryGetValue<string>(out var s) ? ParseId(s) : throw new CommandException($"{k} must be a record id, such as 12.");
         }
 
-        // Element names are read before the lock: inspect takes seconds, and other writers wait for the lock.
-        foreach (var o in ops.OfType<JsonObject>().Where(o => string.Equals(Str(o, "op"), "add", StringComparison.OrdinalIgnoreCase)))
-            modules.Missing(MemoryFormat.Sanitize(Str(o, "module")), List(o, "elements"));
-
-        var accepted = new List<object>();
-        var rejected = new List<object>();
-        var notChecked = false;
-        var dreamTime = MemoryFormat.Iso(Evidence.Now);
-        // Each accepted operation is one write of the engine (it holds the file lock for that write); a cut-short last frame is
-        // kept in a .torn file by the first of them and reported once.
-        (long Bytes, string SavedTo)? Apply()
+        public (long Bytes, string SavedTo)? Run()
         {
-            (long Bytes, string SavedTo)? repaired = null;
+            // Element names are read before the lock: inspect takes seconds, and other writers wait for the lock.
+            foreach (var o in ops.OfType<JsonObject>().Where(o => string.Equals(Str(o, "op"), "add", StringComparison.OrdinalIgnoreCase)))
+                modules.Missing(MemoryFormat.Sanitize(Str(o, "module")), List(o, "elements"));
+
+            DreamTime = MemoryFormat.Iso(Evidence.Now);
             var state = store.Load(useIndex: true);
-            var live = state.LiveNow();
-            var replaced = new HashSet<int>(state.Replaced.Keys);
-            for (var i = 0; i < ops.Count; i++)
-            {
-                var o = ops[i] as JsonObject;
-                var op = Str(o, "op").ToLowerInvariant();
-                var text = MemoryFormat.Sanitize(Str(o, "text"));
-                void Reject(string reason) => rejected.Add(new { index = i, op = Opt(op), text = Opt(M(text)), reason });
-                try
-                {
-                    if (o is null) { Reject("not a JSON object"); continue; }
-                    var why = MemoryFormat.Sanitize(Str(o, "why"));
-                    MemRecord Target(int id)
-                    {
-                        var t = store.ReadAt(id) ?? throw new CommandException($"no record {id}");
-                        if (t.Kind == MemoryFormat.Retract) throw new CommandException($"record {id} is a retraction");
-                        if (replaced.Contains(id)) throw new CommandException($"record {id} is already retracted or superseded");
-                        return t;
-                    }
-                    if (op == "retract")
-                    {
-                        var id = Id(o, "id");
-                        if (id < 0) { Reject("no id: give the record to retract"); continue; }
-                        if (why.Length == 0) { Reject("no why: say why the record is no longer true"); continue; }
-                        CheckFields(why, "", null, [], [], "dream");
-                        var target = Target(id);
-                        var record = store.Retract(id, why, "dream", out var cut);
-                        repaired ??= cut;
-                        replaced.Add(id);
-                        live.RemoveAll(r => r.Seq == id);
-                        accepted.Add(new { index = i, op, id = record.Seq, retracted = id });
-                    }
-                    else if (op == "add")
-                    {
-                        if (text.Length == 0) { Reject("no text"); continue; }
-                        var module = MemoryFormat.Sanitize(Str(o, "module"));
-                        var elements = List(o, "elements");
-                        var tags = List(o, "tags").Select(t => t.ToLowerInvariant()).ToArray();
-                        var kind = Str(o, "kind").ToLowerInvariant();
-                        if (kind.Length > 0 && !MemoryFormat.Kinds.Contains(kind)) { Reject($"kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}"); continue; }
-                        CheckFields(text, why, module.Length == 0 ? null : module, elements, tags, "dream");
-                        var supersedes = Id(o, "supersedes");
-                        var target = supersedes >= 0 ? Target(supersedes) : null;
-                        if (kind.Length == 0) kind = target?.Kind ?? "fact";
-                        var same = live.FirstOrDefault(r => r.Seq != supersedes && string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase) && Norm(r.Text) == Norm(text));
-                        if (same is not null) { Reject($"the same text is live in record {same.Seq}"); continue; }
-                        var gone = modules.Missing(module, elements);
-                        if (gone is { Count: > 0 }) { Reject($"element {string.Join(", ", gone.Select(M))} is not in {modules.FileName(module) ?? "the --module files"}"); continue; }
-                        var written = store.Add(text, kind, module, elements, tags, why, supersedes, 80, "dream", null, null);
-                        if (written.Duplicate) { Reject($"the same text is live in record {written.Record.Seq}"); continue; }
-                        if (repaired is null && written.RepairedFile is { } torn) repaired = (written.RepairedBytes, torn);
-                        var record = MemStore.Of(written.Record);
-                        if (supersedes >= 0) { replaced.Add(supersedes); live.RemoveAll(r => r.Seq == supersedes); }
-                        live.Add(record);
-                        var unverified = elements.Length > 0 && gone is null;
-                        notChecked |= unverified;
-                        accepted.Add(new { index = i, op, id = record.Seq, superseded = supersedes >= 0 ? supersedes : (int?)null, text = M(text), elementsChecked = unverified ? false : (bool?)null });
-                    }
-                    else Reject("op must be add or retract");
-                }
-                catch (CommandException e) { Reject(e.Message.TrimEnd('.')); }
-            }
+            live.AddRange(state.LiveNow());
+            replaced.UnionWith(state.Replaced.Keys);
+            for (var i = 0; i < ops.Count; i++) ApplyOne(i, ops[i] as JsonObject);
             var mark = ReadMark(store);
-            WriteMark(store, mark with { Last = dreamTime, Records = store.Count });
+            WriteMark(store, mark with { Last = DreamTime, Records = store.Count });
             return repaired;
         }
-        var result = Apply();
-        var output = new Dictionary<string, object?>
+
+        void ApplyOne(int i, JsonObject? o)
         {
-            ["dream"] = dreamTime,
-            ["records"] = store.Count,
-            ["summary"] = new { submitted = ops.Count, accepted = accepted.Count, rejected = rejected.Count },
-            ["accepted"] = accepted,
-            ["rejected"] = rejected,
-        };
-        if (result is not null) output["repaired"] = Repaired(result);
-        if (rejected.Count > 0) output["next"] = "Fix the rejected operations and import only those again, or drop them. The accepted ones are written.";
-        if (notChecked) output["note"] = "elementsChecked false: no module file was found for that module, so its element names were not checked.";
-        Print(output);
-        return 0;
+            var op = Str(o, "op").ToLowerInvariant();
+            var text = MemoryFormat.Sanitize(Str(o, "text"));
+            void Reject(string reason) => Rejected.Add(new { index = i, op = Opt(op), text = Opt(M(text)), reason });
+            try
+            {
+                if (o is null) { Reject("not a JSON object"); return; }
+                var why = MemoryFormat.Sanitize(Str(o, "why"));
+                if (op == "retract") Retract(i, o, op, why, Reject);
+                else if (op == "add") Add(i, o, op, text, why, Reject);
+                else Reject("op must be add or retract");
+            }
+            catch (CommandException e) { Reject(e.Message.TrimEnd('.')); }
+        }
+
+        MemRecord Target(int id)
+        {
+            var t = store.ReadAt(id) ?? throw new CommandException($"no record {id}");
+            if (t.Kind == MemoryFormat.Retract) throw new CommandException($"record {id} is a retraction");
+            if (replaced.Contains(id)) throw new CommandException($"record {id} is already retracted or superseded");
+            return t;
+        }
+
+        void Retract(int i, JsonObject o, string op, string why, Action<string> reject)
+        {
+            var id = Id(o, "id");
+            if (id < 0) { reject("no id: give the record to retract"); return; }
+            if (why.Length == 0) { reject("no why: say why the record is no longer true"); return; }
+            CheckFields(why, "", null, [], [], "dream");
+            var target = Target(id);
+            var record = store.Retract(id, why, "dream", out var cut);
+            repaired ??= cut;
+            replaced.Add(id);
+            live.RemoveAll(r => r.Seq == id);
+            Accepted.Add(new { index = i, op, id = record.Seq, retracted = id });
+        }
+
+        void Add(int i, JsonObject o, string op, string text, string why, Action<string> reject)
+        {
+            if (text.Length == 0) { reject("no text"); return; }
+            var module = MemoryFormat.Sanitize(Str(o, "module"));
+            var elements = List(o, "elements");
+            var tags = List(o, "tags").Select(t => t.ToLowerInvariant()).ToArray();
+            var kind = Str(o, "kind").ToLowerInvariant();
+            if (kind.Length > 0 && !MemoryFormat.Kinds.Contains(kind)) { reject($"kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}"); return; }
+            CheckFields(text, why, module.Length == 0 ? null : module, elements, tags, "dream");
+            var supersedes = Id(o, "supersedes");
+            var target = supersedes >= 0 ? Target(supersedes) : null;
+            if (kind.Length == 0) kind = target?.Kind ?? "fact";
+            var same = live.FirstOrDefault(r => r.Seq != supersedes && string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase) && Norm(r.Text) == Norm(text));
+            if (same is not null) { reject($"the same text is live in record {same.Seq}"); return; }
+            var gone = modules.Missing(module, elements);
+            if (gone is { Count: > 0 }) { reject($"element {string.Join(", ", gone.Select(M))} is not in {modules.FileName(module) ?? "the --module files"}"); return; }
+            var written = store.Add(text, kind, module, elements, tags, why, supersedes, 80, "dream", null, null);
+            if (written.Duplicate) { reject($"the same text is live in record {written.Record.Seq}"); return; }
+            if (repaired is null && written.RepairedFile is { } torn) repaired = (written.RepairedBytes, torn);
+            var record = MemStore.Of(written.Record);
+            if (supersedes >= 0) { replaced.Add(supersedes); live.RemoveAll(r => r.Seq == supersedes); }
+            live.Add(record);
+            var unverified = elements.Length > 0 && gone is null;
+            NotChecked |= unverified;
+            Accepted.Add(new { index = i, op, id = record.Seq, superseded = supersedes >= 0 ? supersedes : (int?)null, text = M(text), elementsChecked = unverified ? false : (bool?)null });
+        }
     }
 }

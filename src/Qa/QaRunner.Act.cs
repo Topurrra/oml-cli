@@ -159,7 +159,7 @@ sealed partial class QaRunner
             if (browser is CdpEngine framed && await framed.FrameSummaries() is { Count: > 0 } frames) summary["frames"] = frames;
             page = QaCommand.Prune(summary);
         }
-        catch (Exception e) when (e is not QaUsage) { }
+        catch (Exception e) when (e is not QaUsage) { /* the page summary is optional: a dead or busy browser leaves it out */ }
         var script = cache!.Script;
         var again = $"oml browser run {script}";
         var session = QaCache.InSession;

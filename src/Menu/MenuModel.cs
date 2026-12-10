@@ -69,8 +69,6 @@ internal static class MenuModel
         new("Every command", "All commands with their usage lines, for the raw thing", [], "commands"),
     ];
 
-    // ---------------------------------------------------------------- tasks and search
-
     public static bool Offered(MenuTask t) => t.Needs is null || UsageLines().Any(l => l.StartsWith("oml " + t.Needs, StringComparison.Ordinal));
     public static IEnumerable<MenuTask> Tasks(MenuGroup g) => g.Tasks.Where(Offered);
     public static IEnumerable<(MenuGroup Group, MenuTask Task)> AllTasks() => Groups.SelectMany(g => Tasks(g).Select(t => (g, t)));
@@ -85,8 +83,6 @@ internal static class MenuModel
 
     // Answers for tests: every key gets a value of its kind.
     public static IReadOnlyDictionary<string, string> Sample(MenuTask t) => t.Asks.ToDictionary(a => a.Key, a => a.Kind == AskKind.Text ? "two words" : "some dir/file.x");
-
-    // ---------------------------------------------------------------- command lines
 
     // "oml inspect Orders.oml --own": what a person could type. Quoted only where an argument needs it.
     public static string Line(IEnumerable<string> args) => "oml " + string.Join(' ', args.Select(Quote));
@@ -119,16 +115,12 @@ internal static class MenuModel
         return refused ? $"The menu does not run oml {a[0]} like this: it changes a module, an environment or data. Type it in a shell." : null;
     }
 
-    // ---------------------------------------------------------------- the usage text
-
     public static IEnumerable<string> UsageLines() => CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ", StringComparison.Ordinal));
 
     // Every command word of the usage text with its usage lines, in the order of the text.
     public static List<(string Name, string[] Lines)> Commands() =>
         UsageLines().Select(l => l[4..].Split(' ')[0]).Where(w => w.Length > 0 && char.IsLetter(w[0])).Distinct()
             .Select(n => (n, UsageLines().Where(l => l == "oml " + n || l.StartsWith("oml " + n + " ", StringComparison.Ordinal)).ToArray())).ToList();
-
-    // ---------------------------------------------------------------- candidates for the file picker
 
     // Files with these extensions in the folder and in modules/ and staged/, newest first; paths relative to the folder.
     public static List<(string Path, DateTime When)> Files(string cwd, string[] exts) =>
@@ -144,10 +136,12 @@ internal static class MenuModel
             .Select(f => (Path.GetRelativePath(cwd, f), Safe(() => Directory.GetLastWriteTime(f), DateTime.MinValue)))
             .OrderByDescending(x => x.Item2).ThenBy(x => x.Item1, StringComparer.OrdinalIgnoreCase).ToList();
 
-    static IEnumerable<string> Bases(string cwd) => new[] { cwd }.Concat(new[] { "modules", "staged" }.Select(d => Path.Combine(cwd, d)).Where(Directory.Exists));
+    static readonly string[] BaseFolders = ["modules", "staged"];
+
+    static IEnumerable<string> Bases(string cwd) => new[] { cwd }.Concat(BaseFolders.Select(d => Path.Combine(cwd, d)).Where(Directory.Exists));
 
     // A folder that cannot be read lists nothing: never an exception on a person's screen.
-    static IEnumerable<string> Safe(Func<IEnumerable<string>> list)
+    static List<string> Safe(Func<IEnumerable<string>> list)
     {
         try { return list().ToList(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
@@ -158,8 +152,6 @@ internal static class MenuModel
         try { return get(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return fallback; }
     }
-
-    // ---------------------------------------------------------------- settings rows
 
     public static string Show(ProjectConfig.Setting s, string value) => s.Kind == "bool" ? (value == "true" ? "on" : "off") : value.Length == 0 ? "(empty)" : value;
 

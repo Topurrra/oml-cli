@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -19,7 +18,7 @@ internal static class UpskillPatterns
     static string Day(DateTime d) => d == default ? "" : d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static string Short(string session) => session.Length <= 8 ? session : session[..8];
 
-    // ---- the window that counts most: the last month, or the last third of a young history ----
+    // The window that counts most: the last month, or the last third of a young history
 
     internal sealed record Weight(DateTime From, string Basis);
 
@@ -31,8 +30,6 @@ internal static class UpskillPatterns
         var span = last - first;
         return span.TotalDays >= 60 ? new Weight(last.AddDays(-30), "last month") : new Weight(first + span * 2 / 3, "last third of a history younger than two months");
     }
-
-    // ---- examples and lists ----
 
     // One example: when, where, the redacted text (at most --example-chars of it, and it says so), and what else belongs to it.
     static JsonObject Example(UHit h, UOptions o)
@@ -80,7 +77,7 @@ internal static class UpskillPatterns
 
     static string Normal(string text) => Regex.Replace(text.ToLowerInvariant(), @"\s+", " ").Trim();
 
-    // ---- a shell command by what it is: the program and up to two words after it ----
+    // A shell command by what it is: the program and up to two words after it
 
     static readonly Regex Segments = new(@"\s*(?:&&|\|\||;|\||\r?\n)\s*", RegexOptions.CultureInvariant, Limit);
     static readonly Regex Quoted = new(@"""[^""]*""|'[^']*'", RegexOptions.CultureInvariant, Limit);
@@ -102,7 +99,7 @@ internal static class UpskillPatterns
                 return string.Join(' ', words.Prepend(program));
             }
         }
-        catch (RegexMatchTimeoutException) { }
+        catch (RegexMatchTimeoutException) { /* a pathological command line: falls through to the hashed key */ }
         // Nothing but preludes or $-segments: the program name (or "shell") and a short hash of the redacted text, so
         // different commands keep different keys and the text itself, which may hold a secret, is never shown.
         var first = command.Trim().Split([' ', (char)9, ';', '&', '|'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -113,8 +110,6 @@ internal static class UpskillPatterns
 
     static string KeyOf(UCall c) => UpskillRedact.Text(c.Shell ? CommandKey(c.Command) : c.Tool);
     static string FirstLine(string text) => text.Split('\n', 2)[0].Trim('\r', ' ', '\t');
-
-    // ---- the patterns of the tool calls ----
 
     static JsonObject FailedCommands(List<UCall> calls, Weight? weight, UOptions o)
     {
@@ -196,8 +191,6 @@ internal static class UpskillPatterns
         });
     }
 
-    // ---- the patterns of the prompts ----
-
     // First match wins: what the person says went wrong. A phrase list is a signal for the skill to read, not a verdict.
     static readonly (string Kind, Regex Rx)[] Corrections =
     [
@@ -210,7 +203,7 @@ internal static class UpskillPatterns
     internal static string? CorrectionKind(string text)
     {
         try { foreach (var (kind, rx) in Corrections) if (rx.IsMatch(text)) return kind; }
-        catch (RegexMatchTimeoutException) { }
+        catch (RegexMatchTimeoutException) { /* a text that stalls the pattern is not a correction */ }
         return null;
     }
 
@@ -322,8 +315,6 @@ internal static class UpskillPatterns
             else j++;
         return n;
     }
-
-    // ---- the whole report ----
 
     internal sealed record Counts(JsonObject Prompts, JsonObject Patterns, Weight? Weight);
 

@@ -115,29 +115,72 @@ static class PluginExport
 
     static int Export(string outDir, string name, string? skillsDir, string? agentsDir, string? helperModels, string claudeModel, string? marketplaceDir, bool force)
     {
+        if (CheckExportOptions(name, claudeModel, helperModels, out var copilotModels) is { } invalid) return invalid;
+
+        // Everything is built in memory first: a bad input leaves the disk as it was.
+        var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        var version = CreateCommand.OmlVersion;
+        AddManifests(files, name, version);
+
+        var skillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var team = new List<string>();
+        if (AddSkills(files, skillNames, team, skillsDir) is { } skillFailure) return skillFailure;
+
+        var agentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (AddAgents(files, agentNames, claudeModel, copilotModels, agentsDir) is { } agentFailure) return agentFailure;
+
+        var marketFiles = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        string? marketName = null, marketRoot = null;
+        if (marketplaceDir is not null && BuildMarketplace(marketFiles, name, outDir, marketplaceDir, out marketName, out marketRoot) is { } marketFailure) return marketFailure;
+
+        if (WriteExport(outDir, files, marketFiles, marketRoot, force) is { } writeFailure) return writeFailure;
+
+        var next = Next(outDir, name, marketRoot, marketName);
+        var result = new JsonObject
+        {
+            ["written"] = outDir,
+            ["files"] = new JsonArray(files.Keys.Select(k => (JsonNode?)k).ToArray()),
+            ["version"] = version,
+            ["skills"] = new JsonArray(skillNames.Select(s => (JsonNode?)s).ToArray()),
+            ["agents"] = new JsonArray(agentNames.Select(s => (JsonNode?)s).ToArray()),
+            ["next"] = new JsonArray(next.Select(s => (JsonNode?)s).ToArray()),
+        };
+        if (marketRoot is not null) result["marketplace"] = new JsonObject { ["root"] = marketRoot, ["name"] = marketName, ["files"] = new JsonArray(marketFiles.Keys.Select(k => (JsonNode?)k).ToArray()) };
+        if (team.Count > 0) result["teamRules"] = new JsonArray(team.Select(s => (JsonNode?)s).ToArray());
+        TerminalOutput.PrintNode(result);
+        return 0;
+    }
+
+    // Each Add and Check step returns the exit code to stop with, or null to go on.
+    static int? CheckExportOptions(string name, string claudeModel, string? helperModels, out string[] copilotModels)
+    {
+        copilotModels = [];
         if (!Regex.IsMatch(name, @"^[a-z0-9]+([.-][a-z0-9]+)*$") || name.Length > 64 || name.Contains("--") || name.Contains(".."))
             return Fail($"--name {name}: 1-64 lower-case letters, digits, hyphens and dots (oml).");
         if (Regex.IsMatch(name, "^(claude|anthropic|anthropics|cc-plugin)([.-]|$)"))
             return Fail($"--name {name} reads as one of Anthropic's own plugins; Claude Code refuses it. Choose another.");
         if (!Regex.IsMatch(claudeModel, @"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")) return Fail($"--claude-model {claudeModel}: an alias such as haiku or sonnet.");
-        string[] copilotModels = helperModels is null ? [] : helperModels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        copilotModels = helperModels is null ? [] : helperModels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (copilotModels.Any(m => !Regex.IsMatch(m, @"^[A-Za-z0-9][A-Za-z0-9._:/ ()+-]{0,79}$"))) return Fail("--helper-models: model names separated by commas.");
         if (helperModels is not null && copilotModels.Length == 0) return Fail("--helper-models needs at least one model name.");
+        return null;
+    }
 
-        // Everything is built in memory first: a bad input leaves the disk as it was.
-        var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-        void Add(string rel, string text) => files[rel] = new UTF8Encoding(false).GetBytes(text.Replace("\r\n", "\n"));
-        var version = CreateCommand.OmlVersion;
+    static void AddText(SortedDictionary<string, byte[]> files, string rel, string text) => files[rel] = new UTF8Encoding(false).GetBytes(text.Replace("\r\n", "\n"));
 
-        Add("plugin.json", Pretty(new JsonObject { ["$schema"] = PluginSchema, ["name"] = name, ["version"] = version, ["description"] = Description }));
-        Add(".claude-plugin/plugin.json", Pretty(new JsonObject { ["name"] = name, ["version"] = version, ["description"] = Description }));
+    static void AddManifests(SortedDictionary<string, byte[]> files, string name, string version)
+    {
+        AddText(files, "plugin.json", Pretty(new JsonObject { ["$schema"] = PluginSchema, ["name"] = name, ["version"] = version, ["description"] = Description }));
+        AddText(files, ".claude-plugin/plugin.json", Pretty(new JsonObject { ["name"] = name, ["version"] = version, ["description"] = Description }));
         JsonObject Server() => new() { ["type"] = "stdio", ["command"] = "oml", ["args"] = new JsonArray("mcp") };
         // The Agent Plugins schema closes the stdio entry (no "tools" key; all of a server's tools are offered), and wants $schema.
-        Add("mcp.json", Pretty(new JsonObject { ["$schema"] = McpSchema, ["mcpServers"] = new JsonObject { ["oml"] = Server() } }));
-        Add(".mcp.json", Pretty(new JsonObject { ["mcpServers"] = new JsonObject { ["oml"] = Server() } }));
+        AddText(files, "mcp.json", Pretty(new JsonObject { ["$schema"] = McpSchema, ["mcpServers"] = new JsonObject { ["oml"] = Server() } }));
+        AddText(files, ".mcp.json", Pretty(new JsonObject { ["mcpServers"] = new JsonObject { ["oml"] = Server() } }));
+    }
 
-        // Skills: oml's own, the team rules, the extras.
-        var skillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    // Skills: oml's own, the team rules, the extras.
+    static int? AddSkills(SortedDictionary<string, byte[]> files, HashSet<string> skillNames, List<string> team, string? skillsDir)
+    {
         if (CreateCommand.SkillFolder() is not { } skillFolder)
             return Fail("oml's skill folder was not found next to oml (skill/SKILL.md).", 2);
         var ownName = SkillName(File.ReadAllText(Path.Combine(skillFolder, "SKILL.md"))) ?? "outsystems-oml";
@@ -150,7 +193,6 @@ static class PluginExport
             if (rel.StartsWith("agents/", StringComparison.Ordinal) || rel.StartsWith("frontend/", StringComparison.Ordinal) || rel.StartsWith("domain/", StringComparison.Ordinal) || rel == "AGENTS.md" || rel == CreateCommand.VersionFile) continue;
             files[$"skills/{ownName}/{rel}"] = File.ReadAllBytes(file);
         }
-        var team = new List<string>();
         foreach (var (rule, file) in CompanySkills.Installed())
         {
             if (!skillNames.Add(rule)) return Fail($"The team rule '{rule}' has the name of another skill.");
@@ -177,21 +219,23 @@ static class PluginExport
                 files[$"skills/{skillName}/SKILL.md"] = File.ReadAllBytes(file);
             }
         }
+        return null;
+    }
 
-        // Agents: the four helpers, then every file of --agents (both layouts, the file as it is).
-        var agentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    // Agents: the four helpers, then every file of --agents (both layouts, the file as it is).
+    static int? AddAgents(SortedDictionary<string, byte[]> files, HashSet<string> agentNames, string claudeModel, string[] copilotModels, string? agentsDir)
+    {
         foreach (var h in Helpers)
         {
             foreach (var form in h.Forms) if (UsageLines(form).Count == 0) return Fail($"The usage text has no line for 'oml {form}', which the helper agent {h.Name} uses. Fix PluginExport.Helpers.", 1);
             agentNames.Add(h.Name);
             var body = HelperBody(h);
-            Add($"agents/{h.Name}.md", $"---\nname: {h.Name}\ndescription: {Yaml(h.Description)}\ntools: Read, Bash, Grep, Glob\ndisallowedTools: Write, Edit\nmodel: {claudeModel}\neffort: {h.Effort}\n---\n{body}");
+            AddText(files, $"agents/{h.Name}.md", $"---\nname: {h.Name}\ndescription: {Yaml(h.Description)}\ntools: Read, Bash, Grep, Glob\ndisallowedTools: Write, Edit\nmodel: {claudeModel}\neffort: {h.Effort}\n---\n{body}");
             var copilot = new StringBuilder($"---\nname: {h.Name}\ndescription: {Yaml(h.Description)}\ntools: ['read', 'search', 'execute']\n");
             if (copilotModels.Length > 0) copilot.Append("model: [" + string.Join(", ", copilotModels.Select(m => "'" + m.Replace("'", "''") + "'")) + "]\n");
             copilot.Append("---\n").Append(body);
-            Add($"com.github.copilot/agents/{h.Name}.agent.md", copilot.ToString());
+            AddText(files, $"com.github.copilot/agents/{h.Name}.agent.md", copilot.ToString());
         }
-        var extraAgents = 0;
         if (agentsDir is not null)
         {
             if (!Directory.Exists(agentsDir)) return Fail($"--agents {agentsDir}: folder not found.");
@@ -204,32 +248,34 @@ static class PluginExport
                 var bytes = File.ReadAllBytes(file);
                 files[$"agents/{baseName}.md"] = bytes;
                 files[$"com.github.copilot/agents/{baseName}.agent.md"] = bytes;
-                extraAgents++;
             }
         }
+        return null;
+    }
 
-        // The marketplace wrapper: a parent folder that lists the plugin. Claude Code reads .claude-plugin/marketplace.json;
-        // Copilot reads the same name and .github/plugin/marketplace.json, so both are written with one content.
-        var marketFiles = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-        string? marketName = null, marketRoot = null;
-        if (marketplaceDir is not null)
+    // The marketplace wrapper: a parent folder that lists the plugin. Claude Code reads .claude-plugin/marketplace.json;
+    // Copilot reads the same name and .github/plugin/marketplace.json, so both are written with one content.
+    static int? BuildMarketplace(SortedDictionary<string, byte[]> marketFiles, string name, string outDir, string marketplaceDir, out string marketName, out string marketRoot)
+    {
+        marketRoot = Path.GetFullPath(marketplaceDir);
+        marketName = name + "-local";
+        var relative = Path.GetRelativePath(marketRoot, outDir).Replace('\\', '/');
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
+            return Fail("--marketplace <dir> must be a folder above --out (the plugin folder sits inside it).");
+        var market = Pretty(new JsonObject
         {
-            marketRoot = Path.GetFullPath(marketplaceDir);
-            var relative = Path.GetRelativePath(marketRoot, outDir).Replace('\\', '/');
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
-                return Fail("--marketplace <dir> must be a folder above --out (the plugin folder sits inside it).");
-            marketName = name + "-local";
-            var market = Pretty(new JsonObject
-            {
-                ["name"] = marketName,
-                ["owner"] = new JsonObject { ["name"] = "oml" },
-                ["metadata"] = new JsonObject { ["description"] = "A local copy of the oml plugin." },
-                ["plugins"] = new JsonArray(new JsonObject { ["name"] = name, ["source"] = "./" + relative, ["description"] = Description }),
-            });
-            marketFiles[".claude-plugin/marketplace.json"] = new UTF8Encoding(false).GetBytes(market);
-            marketFiles[".github/plugin/marketplace.json"] = new UTF8Encoding(false).GetBytes(market);
-        }
+            ["name"] = marketName,
+            ["owner"] = new JsonObject { ["name"] = "oml" },
+            ["metadata"] = new JsonObject { ["description"] = "A local copy of the oml plugin." },
+            ["plugins"] = new JsonArray(new JsonObject { ["name"] = name, ["source"] = "./" + relative, ["description"] = Description }),
+        });
+        marketFiles[".claude-plugin/marketplace.json"] = new UTF8Encoding(false).GetBytes(market);
+        marketFiles[".github/plugin/marketplace.json"] = new UTF8Encoding(false).GetBytes(market);
+        return null;
+    }
 
+    static int? WriteExport(string outDir, SortedDictionary<string, byte[]> files, SortedDictionary<string, byte[]> marketFiles, string? marketRoot, bool force)
+    {
         // Refuse to overwrite: any file of the export that is already there.
         var existing = files.Keys.Where(k => File.Exists(Path.Combine(outDir, k))).Concat(marketFiles.Keys.Where(k => File.Exists(Path.Combine(marketRoot!, k)))).ToList();
         var stale = Owned.Where(o => Directory.Exists(Path.Combine(outDir, o))).ToList();
@@ -246,21 +292,7 @@ static class PluginExport
         }
         foreach (var (rel, bytes) in files) Write(outDir, rel, bytes);
         foreach (var (rel, bytes) in marketFiles) Write(marketRoot!, rel, bytes);
-
-        var next = Next(outDir, name, marketRoot, marketName);
-        var result = new JsonObject
-        {
-            ["written"] = outDir,
-            ["files"] = new JsonArray(files.Keys.Select(k => (JsonNode?)k).ToArray()),
-            ["version"] = version,
-            ["skills"] = new JsonArray(skillNames.Select(s => (JsonNode?)s).ToArray()),
-            ["agents"] = new JsonArray(agentNames.Select(s => (JsonNode?)s).ToArray()),
-            ["next"] = new JsonArray(next.Select(s => (JsonNode?)s).ToArray()),
-        };
-        if (marketRoot is not null) result["marketplace"] = new JsonObject { ["root"] = marketRoot, ["name"] = marketName, ["files"] = new JsonArray(marketFiles.Keys.Select(k => (JsonNode?)k).ToArray()) };
-        if (team.Count > 0) result["teamRules"] = new JsonArray(team.Select(s => (JsonNode?)s).ToArray());
-        TerminalOutput.PrintNode(result);
-        return 0;
+        return null;
     }
 
     static string[] Next(string outDir, string name, string? marketRoot, string? marketName)

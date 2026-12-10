@@ -20,8 +20,6 @@ static class BrowserTools
     static CdpEngine Cdp(IQaEngine browser, string what) =>
         browser as CdpEngine ?? throw new QaUsage($"{what} needs DevTools; this browser runs under UI Automation (a policy blocks DevTools).");
 
-    // ---------- look ----------
-
     // The properties whose winning rule is explained; the others are listed as computed values only.
     static readonly string[] Explained = ["display", "position", "width", "height", "min-width", "max-width", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
         "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "color", "background", "background-color", "font-size", "font-weight", "font-family",
@@ -82,7 +80,7 @@ static class BrowserTools
         finally
         {
             cdp.Event -= On;
-            try { await cdp.Send("CSS.disable"); await cdp.Send("DOM.disable"); } catch (CdpException) { }
+            try { await cdp.Send("CSS.disable"); await cdp.Send("DOM.disable"); } catch (CdpException) { /* cleanup: the browser is already gone */ }
         }
     }
 
@@ -157,8 +155,6 @@ static class BrowserTools
         return result;
     }
 
-    // ---------- try ----------
-
     // Golden rule 1: a preview of planned UI in the running page before anything is built. The CSS goes into a <style> of its own,
     // HTML replaces (--html) or is added to (--append) the content of a located element, and a script runs once. Nothing is saved: a
     // reload removes it. In a session started with --headed the user sees the preview in that window.
@@ -221,8 +217,6 @@ static class BrowserTools
         return QaCommand.Prune(result);
     }
 
-    // ---------- sweep ----------
-
     static readonly Dictionary<string, int> TargetWidth = new() { ["phone"] = 390, ["tablet"] = 768, ["desktop"] = 1366 };
 
     public static async Task<JsonObject> Sweep(IQaEngine browser, string url, QaCommand.Settings o)
@@ -278,8 +272,6 @@ static class BrowserTools
         await engine.Cdp.Send("Emulation.setDeviceMetricsOverride", new { width = o.Int("--width", 1366), height, deviceScaleFactor = 1, mobile = false });
         return QaCommand.Prune(new JsonObject { ["url"] = url, ["widths"] = rows, ["note"] = o.Get("--widths") is null ? "Widths from ui.targets in .oml/oml-config.json (phone 390, tablet 768, desktop 1366)." : null });
     }
-
-    // ---------- snapshot and diff ----------
 
     public static async Task<string> Snapshot(IQaEngine browser, string file)
     {
@@ -337,8 +329,6 @@ static class BrowserTools
         static string Text(JsonNode? w) => w?["text"]?.GetValue<string>() is { Length: > 0 } t ? $" \"{t}\"" : "";
     }
 
-    // ---------- accessibility ----------
-
     static readonly HashSet<string> Controls = ["button", "link", "textbox", "combobox", "checkbox", "radio", "switch", "tab", "menuitem", "searchbox", "spinbutton", "slider", "listbox"];
 
     // From the browser's accessibility tree, the problems a screen reader user meets first: controls and images with no name,
@@ -373,7 +363,7 @@ static class BrowserTools
             return new JsonArray([.. found.Select(f => (JsonNode)f)]);
         }
         catch (CdpException) { return null; }
-        finally { try { await cdp.Send("Accessibility.disable"); } catch (CdpException) { } }
+        finally { try { await cdp.Send("Accessibility.disable"); } catch (CdpException) { /* cleanup: the browser is already gone */ } }
     }
 
     static async Task<string> Where(Cdp cdp, int backendNodeId)

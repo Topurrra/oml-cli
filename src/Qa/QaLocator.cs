@@ -59,8 +59,6 @@ static class QaLocator
     static QaUsage Bad(string target, string why) => new($"locator {RunnerQuote(target)}: {why}. Forms: {Grammar}.");
     static string RunnerQuote(string s) => JsonSerializer.Serialize(s);
 
-    // ---- the string form ----
-
     static JsonArray FromText(string text)
     {
         var steps = new JsonArray();
@@ -272,8 +270,6 @@ static class QaLocator
         return raw;
     }
 
-    // ---- the JSON form ----
-
     static JsonArray FromJson(JsonElement o, string whole)
     {
         if (o.ValueKind != JsonValueKind.Object) throw Bad(whole, "a locator object is {\"role\": \"button\", \"name\": \"Save\"}");
@@ -285,7 +281,7 @@ static class QaLocator
         if (o.TryGetProperty("in", out var scope))
             foreach (var s in scope.ValueKind == JsonValueKind.String ? Compile(scope.GetString()!).Steps : Compile(scope.GetRawText()).Steps) steps.Add(s!.DeepClone());
         if (o.TryGetProperty("frame", out var fr)) steps.Add(new JsonObject { ["k"] = "frame", ["v"] = fr.GetString(), ["src"] = "frame:" + fr.GetString() });
-        var kinds = new[] { "role", "label", "placeholder", "testid", "shown", "text", "display", "css", "xpath" }.Where(k => o.TryGetProperty(k, out _)).ToList();
+        var kinds = QueryKinds.Where(k => o.TryGetProperty(k, out _)).ToList();
         if (kinds.Count != 1) throw Bad(whole, kinds.Count == 0 ? "no query: give one of role, label, placeholder, testid, shown, display, css or xpath" : $"one query only ({string.Join(" and ", kinds)} given); chain them with \"in\"");
         var kind = kinds[0];
         var step = new JsonObject();
@@ -328,7 +324,9 @@ static class QaLocator
         return steps;
     }
 
-    static JsonNode JsonPattern(JsonElement v, bool exact, string whole) => v.ValueKind switch
+    static readonly string[] QueryKinds = ["role", "label", "placeholder", "testid", "shown", "text", "display", "css", "xpath"];
+
+    static JsonObject JsonPattern(JsonElement v, bool exact, string whole) => v.ValueKind switch
     {
         JsonValueKind.String => new JsonObject { ["s"] = v.GetString(), ["exact"] = exact },
         JsonValueKind.Object when v.TryGetProperty("regex", out var rx) => new JsonObject { ["rx"] = rx.GetString(), ["flags"] = v.TryGetProperty("flags", out var fl) ? fl.GetString() : "" },

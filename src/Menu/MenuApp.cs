@@ -30,7 +30,8 @@ internal static class MenuApp
         // A task writes its own output: Ctrl+C must stop it (not be a key of the menu) and the cursor must show.
         screen.Suspend = () => { SetControlC(false); if (cursor) Console.Out.Write(Screen.Show); };
         screen.Resume = () => SetControlC(true);
-        ConsoleCancelEventHandler restore = (_, _) => { try { if (cursor) Console.Out.Write(Screen.Show); } catch { } };
+        // Runs on the cancel thread while the process ends: a closed console must not raise a second failure there.
+        ConsoleCancelEventHandler restore = (_, _) => { try { if (cursor) Console.Out.Write(Screen.Show); } catch (Exception e) when (e is IOException or ObjectDisposedException) { /* console gone */ } };
         Console.CancelKeyPress += restore;
         SetControlC(true);
         try { Loop(screen, DefaultExec, Environment.CurrentDirectory); return 0; }
@@ -44,7 +45,7 @@ internal static class MenuApp
 
     static void SetControlC(bool asInput)
     {
-        try { Console.TreatControlCAsInput = asInput; } catch (Exception e) when (e is IOException or PlatformNotSupportedException) { }
+        try { Console.TreatControlCAsInput = asInput; } catch (Exception e) when (e is IOException or PlatformNotSupportedException) { /* no console to set: Ctrl+C keeps its default */ }
     }
 
     static (int Width, int Height) ConsoleSize()
@@ -61,8 +62,6 @@ internal static class MenuApp
         TerminalOutput.Command = a[0];
         return Program.Dispatch(a, a);
     }
-
-    // ---------------------------------------------------------------- the main list
 
     // Returns when the person quits (q or Ctrl+C anywhere, or Esc at the main list).
     internal static void Loop(Screen s, Func<string[], int> exec, string cwd)
@@ -102,8 +101,6 @@ internal static class MenuApp
             s.Clear();
         }
     }
-
-    // ---------------------------------------------------------------- a task
 
     // Questions, then the exact command line, then the run with the human view, then "Press any key to go back".
     static void RunTask(Screen s, MenuTask t, Func<string[], int> exec, string cwd)
@@ -159,8 +156,6 @@ internal static class MenuApp
         }
     }
 
-    // ---------------------------------------------------------------- the file picker
-
     // Files (exts) or folders (null) of this folder and modules/ and staged/, newest first, then "Type a path...".
     // "" when an optional folder is skipped; null when the person goes back.
     internal static string? PickPath(Screen s, string prompt, string[]? exts, bool optional, string cwd)
@@ -185,8 +180,6 @@ internal static class MenuApp
         }
     }
 
-    // ---------------------------------------------------------------- every command
-
     static void Commands(Screen s, Func<string[], int> exec)
     {
         var st = new PickState();
@@ -208,8 +201,6 @@ internal static class MenuApp
             s.Clear();
         }
     }
-
-    // ---------------------------------------------------------------- project settings
 
     // One row per setting of .oml/oml-config.json: its value and what it does. Space or Enter changes it and saves at once.
     internal static void Settings(Screen s, string dir)

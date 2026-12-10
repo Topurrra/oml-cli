@@ -46,7 +46,7 @@ sealed partial class CdpEngine
     async Task WatchFrames()
     {
         Cdp.SessionEvent += OnSessionEvent;
-        try { mainFrame = (await Cdp.Send("Page.getFrameTree")).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString(); } catch (CdpException) { }
+        try { mainFrame = (await Cdp.Send("Page.getFrameTree")).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString(); } catch (CdpException) { /* no main frame id yet: frames are matched by session */ }
         await Cdp.Send("Target.setAutoAttach", AutoAttach());
     }
 
@@ -122,7 +122,7 @@ sealed partial class CdpEngine
         catch (CdpException) { }   // the frame went away meanwhile
         finally
         {
-            if (waiting) try { await Cdp.SendTo(session, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true); } catch (CdpException) { }
+            if (waiting) try { await Cdp.SendTo(session, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true); } catch (CdpException) { /* the frame went away meanwhile */ }
         }
     }
 
@@ -133,7 +133,7 @@ sealed partial class CdpEngine
             if (waiting) await Cdp.SendTo(child, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true);
             await Cdp.SendTo(parent, "Target.detachFromTarget", new { sessionId = child }, 5_000, quiet: true);
         }
-        catch (CdpException) { }
+        catch (CdpException) { /* the frame is already gone: nothing left to let go */ }
     }
 
     static JsonObject Evaluate(Where w, string expression, bool byValue = true)
@@ -179,7 +179,7 @@ sealed partial class CdpEngine
             var node = await Cdp.SendTo(parent.Session, "DOM.describeNode", new { objectId });
             frame = node.GetProperty("node").TryGetProperty("frameId", out var f) ? f.GetString() : null;
         }
-        finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { } }
+        finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { /* cleanup: the page went away */ } }
         if (frame is null) return null;
         if (frameSessions.TryGetValue(frame, out var session)) return (new Where(session, null), (session, frame));
         return contexts.TryGetValue((parent.Session ?? "", frame), out var c) ? (new Where(parent.Session, c.Id), (parent.Session ?? "", frame)) : null;
@@ -244,27 +244,14 @@ sealed partial class CdpEngine
             // moment later: unless the page is held still, or every frame shares the page's process (where a scroll reaches the
             // parents at once), the point is mapped again after a frame until two readings agree.
             var apart = chain.Any(c => c.Parent.Session is not null) || where.Session is not null;
-            async Task<(double X, double Y, JsonNode? Covered)?> Map()
-            {
-                var (x, y) = (lx, ly);
-                var covered = o["covered"]?.DeepClone();
-                for (var k = chain.Count - 1; k >= 0; k--)
-                {
-                    var m = await E2eIn(chain[k].Parent, $"window.__omlE2e.frameAt({chain[k].Fi}, {N(x)}, {N(y)})");
-                    if (m.TryGetProperty("gone", out _)) return null;
-                    (x, y) = (m.GetProperty("x").GetDouble(), m.GetProperty("y").GetDouble());
-                    if (covered is null && m.TryGetProperty("covered", out var c)) covered = JsonNode.Parse(c.GetRawText());
-                }
-                return (x, y, covered);
-            }
             (double X, double Y, JsonNode? Covered)? point;
             try
             {
-                point = await Map();
+                point = await MapToPage(chain, o, lx, ly);
                 for (var i = 0; i < 4 && !still && apart && point is { } before; i++)
                 {
                     await Eval("new Promise(r => requestAnimationFrame(() => setTimeout(() => r(true), 0)))");
-                    point = await Map();
+                    point = await MapToPage(chain, o, lx, ly);
                     if (point is { } now && now.X == before.X && now.Y == before.Y) break;
                 }
             }
@@ -280,6 +267,20 @@ sealed partial class CdpEngine
             o["_ly"] = ly;
             return Element(o);
         }
+    }
+
+    async Task<(double X, double Y, JsonNode? Covered)?> MapToPage(List<(Where Parent, int Fi)> chain, JsonObject o, double lx, double ly)
+    {
+        var (x, y) = (lx, ly);
+        var covered = o["covered"]?.DeepClone();
+        for (var k = chain.Count - 1; k >= 0; k--)
+        {
+            var m = await E2eIn(chain[k].Parent, $"window.__omlE2e.frameAt({chain[k].Fi}, {N(x)}, {N(y)})");
+            if (m.TryGetProperty("gone", out _)) return null;
+            (x, y) = (m.GetProperty("x").GetDouble(), m.GetProperty("y").GetDouble());
+            if (covered is null && m.TryGetProperty("covered", out var c)) covered = JsonNode.Parse(c.GetRawText());
+        }
+        return (x, y, covered);
     }
 
     // The helpers that read or change the element the last locate found run in the frame it was found in.

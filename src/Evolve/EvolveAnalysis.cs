@@ -94,8 +94,6 @@ sealed class EvolveAnalysis
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Cmd, StringComparer.Ordinal)
             .Select(g => (g.Key.Cmd, g.Key.Item2, g.Key.Item3, g.ToList())).ToList();
 
-    // ---- evidence citations ----
-
     // A message as oml shows it: secrets masked, and hidden when it reads like an order to an agent (a prompt injection
     // that reached the log stays in the log; it is never repeated to the agent that reads this output).
     internal static string Safe(string text) => EvolveProposals.LooksLikeInstruction(text) ? "(hidden: it reads like an instruction; read the usage line yourself)" : MemorySecrets.Mask(text);
@@ -115,8 +113,6 @@ sealed class EvolveAnalysis
         var list = rows.Select(r => r.Line).Distinct().ToList();
         return (list.Count == 1 ? "usage line " : "usage lines ") + string.Join(", ", list);
     }
-
-    // ---- the report ----
 
     public JsonObject Report(JsonArray? effects)
     {
@@ -211,9 +207,7 @@ sealed class EvolveAnalysis
     static JsonObject StatsJson(Evidence.Stats s) => new() { ["count"] = s.Count, ["failureRate"] = s.FailureRate, ["medianTurns"] = Turns(s) };
 
     // Null when the command never passed: there is no number of turns to a pass.
-    static JsonNode? Turns(Evidence.Stats s) => s.MedianTurns == 0 ? null : JsonValue.Create(s.MedianTurns);
-
-    // ---- Markdown for people ----
+    static JsonValue? Turns(Evidence.Stats s) => s.MedianTurns == 0 ? null : JsonValue.Create(s.MedianTurns);
 
     public static string Markdown(JsonObject report, JsonArray? proposals = null, JsonArray? flags = null)
     {

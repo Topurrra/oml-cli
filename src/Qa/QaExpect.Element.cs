@@ -133,6 +133,17 @@ static partial class QaExpect
 
     static async Task<Reading> Read(CdpEngine b, string key, string target, JsonElement o)
     {
+        var (at, f) = await LocateFacts(b, key, target, o);
+        var found = at.GetProperty("found").GetInt32();
+        if (found == 0 || at.TryGetProperty("error", out _)) return NotFound(key, at);
+        if (key == "attached") return new(true, "attached", "attached");
+        if (key == "detached") return new(false, "detached", "attached");
+        if (f.ValueKind != JsonValueKind.Object) return new(null, "", "the element went away while it was read");
+        return FromFacts(key, target, o, f);
+    }
+
+    static async Task<(JsonElement At, JsonElement Facts)> LocateFacts(CdpEngine b, string key, string target, JsonElement o)
+    {
         JsonElement at, f = default;
         await b.Helper("still", true);   // reading an element must not scroll the page (inViewport)
         try
@@ -144,23 +155,24 @@ static partial class QaExpect
             if (at.GetProperty("found").GetInt32() > 0 && !at.TryGetProperty("error", out _))
                 f = await b.Facts(key == "attribute" ? o.GetProperty("name").GetString() : null);
         }
-        finally { try { await b.Helper("still", false); } catch (Exception x) when (x is not QaUsage) { } }
-        var found = at.GetProperty("found").GetInt32();
-        if (found == 0 || at.TryGetProperty("error", out _))
-        {
-            var counts = at.TryGetProperty("counts", out var c) && c.GetString() is { Length: > 0 } s ? $" (matches by step: {s})" : "";
-            switch (key)
-            {
-                case "attached": return new(false, "attached", "no element");
-                case "detached": return new(true, "detached", "no element");
-                case "inViewport": return new(false, "inside the viewport", "no element");
-            }
-            return new(null, "", (at.TryGetProperty("error", out var er) ? er.GetString() : "no element matches") + counts);
-        }
-        if (key == "attached") return new(true, "attached", "attached");
-        if (key == "detached") return new(false, "detached", "attached");
-        if (f.ValueKind != JsonValueKind.Object) return new(null, "", "the element went away while it was read");
+        finally { try { await b.Helper("still", false); } catch (Exception x) when (x is not QaUsage) { /* cleanup after a possibly dead browser: the check's own result is reported */ } }
+        return (at, f);
+    }
 
+    static Reading NotFound(string key, JsonElement at)
+    {
+        var counts = at.TryGetProperty("counts", out var c) && c.GetString() is { Length: > 0 } s ? $" (matches by step: {s})" : "";
+        switch (key)
+        {
+            case "attached": return new(false, "attached", "no element");
+            case "detached": return new(true, "detached", "no element");
+            case "inViewport": return new(false, "inside the viewport", "no element");
+        }
+        return new(null, "", (at.TryGetProperty("error", out var er) ? er.GetString() : "no element matches") + counts);
+    }
+
+    static Reading FromFacts(string key, string target, JsonElement o, JsonElement f)
+    {
         bool Flag(string name) => f.TryGetProperty(name, out var x) && x.ValueKind == JsonValueKind.True;
         string? Str(string name) => f.TryGetProperty(name, out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() : null;
         if (Flag("secure") && key is "attribute" or "empty")
