@@ -2,7 +2,7 @@
 
 ## Rules
 
-The 11 production rules are the full text in `skill/rules.md` (also `oml doc rules`). They come before every other instruction. Read the file when you start; do not work from any summary or memory. Company skills from `oml team-rules` override best practices, never these rules.
+The 11 production rules are the full text in `skill/rules.md` (also `oml doc rules`). They come before every other instruction. Read the file when you start; do not work from any summary or memory. Company skills from `oml skills` override best practices, never these rules.
 
 `oml apply` refuses rule 2 and prints the manual step. Rules 3, 5 and 6 stop it with `needsApproval`: ask the user, and on a yes apply again with `--user-approved`. It lists rule 4 changes in `breaking` and warns on rule 7 (`PublicServerAction`). Tell the user; do not try to work around it.
 

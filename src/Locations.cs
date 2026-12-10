@@ -56,7 +56,7 @@ static class Locations
     public static string DocCache => In("doc-cache");
     public static string Library => In("library");
     public static string RecentProjects => In("projects.json");
-    public static string TeamRulesCache => In("team-rules-cache");
+    public static string TeamRulesCache => In("skills-cache");
     public static string CompanySkills => In("skills");
     public static string SetupLog => In("setup.log");
     public static string BrowserSession => In("browser-session.json");

@@ -183,7 +183,7 @@ try {
   $trap = (Json memory list --kind trap --dir $p).records | Where-Object id -eq $a.records[0]
   Require ($trap.text -like 'oml *fails with:*') 'accept memory: the trap record'
   $a = Json evolve accept $skill --dir $p; Require ($LASTEXITCODE -eq 0 -and $a.skill -eq 'evolved-browser') "accept skill: $($a | ConvertTo-Json -Compress)"
-  Require (((Json team-rules).skills | Where-Object name -eq 'evolved-browser')) 'accept skill: not installed'
+  Require (((Json skills).skills | Where-Object name -eq 'evolved-browser')) 'accept skill: not installed'
   $again = Json evolve accept $skill --dir $p; Require ($LASTEXITCODE -eq 1) 'accept: twice'
   Json evolve reject $rej --why "known already" --dir $p | Out-Null
   $Now = '2026-10-08T00:00:00Z'
@@ -196,7 +196,7 @@ try {
   $h = Json evolve history --file $sample --dir $p
   Require (@($h.accepted).Count -eq 2 -and $h.rejected -ge 1) 'history'
   Json evolve undo $skill --dir $p | Out-Null; Json evolve undo $mem --dir $p | Out-Null
-  Require (-not ((Json team-rules).skills | Where-Object name -eq 'evolved-browser')) 'undo skill'
+  Require (-not ((Json skills).skills | Where-Object name -eq 'evolved-browser')) 'undo skill'
   Require (((Json memory list --all --dir $p).records | Where-Object id -eq $a.records).status -ne 'live') 'undo memory'
   Require ((Json evolve history --dir $p --file $sample).accepted.undoneAt.Count -eq 2) 'undo: history'
   Write-Host 'ok   evolve: accept installs and writes, reject is remembered, report marks a worse change, undo takes it back'

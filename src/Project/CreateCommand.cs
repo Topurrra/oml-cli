@@ -231,7 +231,7 @@ static class CreateCommand
             {
                 author is { Length: > 0 } ? null : "oml config set author \"<name>\"   (the name Service Studio shows as creator and last modifier of what oml creates)",
                 "oml config set ui.targets desktop   (and the other settings: what agents do, skip and ask; oml config show)",
-                "oml team-rules add <file.md>   (your team's own rules)",
+                "oml skills add <file.md>   (your team's own rules)",
                 "oml agents install --agent claude|copilot|codex|gemini|qwen|cursor   (optional specialist agents for big work: oml-data, oml-logic, oml-ui, oml-review; the conductor reads skill/architect.md)",
                 hooks is null or "none" ? "oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)" : null,
                 "fill .oml/test-accounts.local.json   (a test account of your app per role: browser scripts log in with {\"login\": \"<role>\"})",

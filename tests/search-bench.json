@@ -381,7 +381,7 @@
     {"q": "is this expression valid", "type": "plain", "expect": ["command:spec expr"]},
     {"q": "module version and upgrade level without loading it", "type": "plain", "expect": ["command:inspect --header"]},
     {"q": "download the outsystems documentation offline", "type": "plain", "expect": ["command:doc library"]},
-    {"q": "add our company coding rules", "type": "plain", "expect": ["command:team-rules"]},
+    {"q": "add our company coding rules", "type": "plain", "expect": ["command:skills"]},
     {"q": "open the developer dashboard", "type": "plain", "expect": ["command:dashboard"]},
     {"q": "which commands are slowest", "type": "plain", "expect": ["command:learn usage"]},
     {"q": "add right click menu in explorer", "type": "plain", "expect": ["command:menu explorer"]},

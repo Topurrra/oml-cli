@@ -524,7 +524,7 @@ internal static class TerminalRender
         ["stats"] = CensusView,
         ["version"] = VersionView,
         ["outsystems-docs"] = LibraryView,
-        ["team-rules"] = SkillsView,
+        ["skills"] = SkillsView,
     };
 
     static string Text(JsonObject o, string key) => o.TryGetPropertyValue(key, out var v) ? Scalar(v) : "";
@@ -743,7 +743,7 @@ internal static class TerminalRender
         var handled = new List<string>();
         if (root["skills"] is JsonArray skills)
         {
-            Title(sb, "Company skills", 0);
+            Title(sb, "Skills", 0);
             BuildTable(sb, skills.OfType<JsonObject>().ToArray(), new[] { "name", "description", "tokens", "open" }, Indent);
             handled.Add("skills");
         }

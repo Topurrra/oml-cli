@@ -28,7 +28,7 @@ Every prompt gets read, none sampled, in three passes: read, count, then try to 
 
 - **The session history** says what the user asked for. Harnesses delete old sessions. `oml upskill collect` reads it.
 - **oml's record** says what agents did: the report's `oml` part (the usage log), `oml learn report` for more detail (where agents lose turns: repeated failures, retries, failing spec keys, doc searches with no good hit), the memory store (`oml memory list`, `oml memory traps`) and saved `oml check` and `oml review` reports.
-- **The project** says what stands: the profile (`oml config`), team rules (`oml team-rules`), hooks (`oml hooks status`), the check rules file, `AGENTS.md`, the git log when there is one.
+- **The project** says what stands: the profile (`oml config`), team rules (`oml skills`), hooks (`oml hooks status`), the check rules file, `AGENTS.md`, the git log when there is one.
 
 When most history is gone, rest on oml's record and the project, and say which counts come from them. The report says so itself when no session was found, and its `missing` list names each harness it could not read and why.
 
@@ -46,7 +46,7 @@ Pick the first rung that would have stopped the problem:
 2. **A hook.** `oml hooks install` for agents that support hooks; the profile's `hooks.*` settings.
 3. **A script.** An `oml batch` steps file, a saved browser script (`oml browser run <script> --save <new.json>`), or an `oml code` program for a chore with fixed inputs.
 4. **A setting or a memory record.** `oml config set <key> <value>` (`oml config example` lists every setting), or `oml memory add "<fact>" --kind trap` for a trap agents keep hitting.
-5. **A team rule.** A company skill (`oml team-rules add <file.md>`) for a procedure the user dictates step by step on different days.
+5. **A team rule.** A company skill (`oml skills add <file.md>`) for a procedure the user dictates step by step on different days.
 6. **A scheduled run.** End-of-day `oml memory dream`, for work that should happen without being asked.
 
 A rule already written and still broken moves up a rung. Prefer what the project has over something new, and an unused team rule over a second one for the same job. `oml learn propose` drafts traps and team rules from the same evidence: read its proposals, but never accept, reject or undo one for the user.
@@ -58,7 +58,7 @@ A rule already written and still broken moves up a rung. Prefer what the project
 | A mistake the model keeps making in the app | A rule of the check | `oml check --init-rules`, then edit the rules file |
 | A command agents must not run, or must run first | A hook | `oml hooks install`, `oml config set hooks.<key>` |
 | A trap agents hit again and again | oml memory | `oml memory add "<fact>" --kind trap` |
-| A procedure the user explains on different days | A team rule | `oml team-rules add <file.md>` |
+| A procedure the user explains on different days | A team rule | `oml skills add <file.md>` |
 | A line every agent on this project should read | `CLAUDE.md` below `@AGENTS.md`, or a team rule | `oml skill refresh` replaces `AGENTS.md` and the project's `skill/` copy, so a project line there is lost; a file only your project has in `skill/` stays |
 | A fault in oml's own skill or docs | `skill/` in the oml repository | Tell the user: `oml learn propose --maintainer` is for oml's developers |
 
@@ -117,7 +117,7 @@ When the notes hold an earlier run, open with its scorecard: each tool it built,
 
 ## 9. Build what was picked
 
-A team rule: a Markdown file with `name` (lower-case letters, digits and hyphens, at most 40) and `description` frontmatter, a handful of numbered steps, under 2,000 tokens, sentences of 25 words or fewer; install it with `oml team-rules add <file.md>`. A setting: `oml config set`. A hook: `oml hooks install`. A check: the rules file. A trap: `oml memory add`. Exercise what can be exercised: feed a hook a case it must block and one it must pass, run each script once, run `oml doc --search` for each team rule's topic and check it comes first. Say which team rules have never been used. Record what was built and turned down in the notes, so the next run skips the turned-down ones and measures the built ones.
+A team rule: a Markdown file with `name` (lower-case letters, digits and hyphens, at most 40) and `description` frontmatter, a handful of numbered steps, under 2,000 tokens, sentences of 25 words or fewer; install it with `oml skills add <file.md>`. A setting: `oml config set`. A hook: `oml hooks install`. A check: the rules file. A trap: `oml memory add`. Exercise what can be exercised: feed a hook a case it must block and one it must pass, run each script once, run `oml doc --search` for each team rule's topic and check it comes first. Say which team rules have never been used. Record what was built and turned down in the notes, so the next run skips the turned-down ones and measures the built ones.
 
 ## Before you finish
 

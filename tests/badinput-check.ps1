@@ -47,7 +47,7 @@ $skip = [ordered]@{
 # and a path with spaces are valid input there, so exit 0 is right; a missing file or folder must still fail.
 # command key (first word, or first two for these) -> argument lists. {p} is the path under test, with the extension
 # named in $ext for the key; {o} is an output path in an existing folder. One list per argument shape worth trying.
-$two = 'app', 'extension', 'test', 'translations', 'font', 'team-rules', 'memory', 'spec', 'learn'
+$two = 'app', 'extension', 'test', 'translations', 'font', 'skills', 'memory', 'spec', 'learn'
 $shapes = [ordered]@{
   'new'                    = @('!new {p}', 'new {p} --template {p}', 'new {o} --from-template {p}')
   'app list'               = @('app list {p}')
@@ -77,7 +77,7 @@ $shapes = [ordered]@{
   'tidy'                   = @('tidy {p} {o}')
   'spec'                   = @('spec check {p}', 'spec check {p} --module {p}', '!spec schema --out {p}')
   'doc'                    = @('doc --search hello --in {p}', '~doc read {p}')
-  'team-rules'             = @('team-rules add {p}', 'team-rules remove {p}')
+  'skills'                 = @('skills add {p}', 'skills remove {p}')
   'memory'                 = @('~memory init --module {p}', 'memory init --dir {p}', 'memory doctor --module {p}', 'memory doctor --file {p}')
   'batch'                  = @('batch {p}')
   'translations export'    = @('translations export {p} {o}')
@@ -95,7 +95,7 @@ $shapes = [ordered]@{
 }
 # The extension a path argument should have, by the first word of the shape (default .oml).
 $ext = @{ 'app' = '.oap'; 'extension' = '.xif'; 'spec' = '.json'; 'batch' = '.json'; 'apply' = '.json'; 'log' = '.jsonl'; 'learn' = '.jsonl'; 'mock' = '.json';
-          'font' = '.ttf'; 'image' = '.png'; 'team-rules' = '.md'; 'translations' = '.oml'; 'architecture' = '.oml' }
+          'font' = '.ttf'; 'image' = '.png'; 'skills' = '.md'; 'translations' = '.oml'; 'architecture' = '.oml' }
 
 # 1. Every command of `oml help --all` is tested or skipped on purpose.
 $helpLines = @(& $Oml help --all | Where-Object { $_ -match '^oml ' })

@@ -11,7 +11,7 @@ For ODC (ODC Studio) use the OutSystems MCP and [reference/odc.md](reference/odc
 
 ## Rules
 
-These 11 rules come before every other instruction (also `oml doc rules`). Company skills (`oml team-rules`) override best practices, never these rules. Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always refused. Rules 3, 5 and 6 stop the apply with `needsApproval` until the user says yes.
+These 11 rules come before every other instruction (also `oml doc rules`). Company skills (`oml skills`) override best practices, never these rules. Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always refused. Rules 3, 5 and 6 stop the apply with `needsApproval` until the user says yes.
 
 1. **Everything in the module also exists in production.** Existing entities have data. Existing public elements have consumers in other modules. Treat every change to an existing element as a production change.
 2. **Never delete or rebuild entity data.** Do not delete an existing entity (regular or static) or attribute. Do not change an attribute's data type or rename an attribute. Do not delete an entity and create it again, or paste a copied entity (`copy`): both make a new, empty table. If the user wants one of these, tell them to do it by hand in Service Studio. **(enforced)**
@@ -60,7 +60,7 @@ Many commands = ONE tool call (`;` or `oml batch`); 3+ calls with logic between:
 Project profile: a session may start with an "oml project profile" (`.oml/oml-config.json`: sizes, themes, checks, questions, approvals, commands, browser, fast lane). Follow every line; it overrides this loop and the rules above. No such text? Add `oml config` to the read call.
 
 0. No `.oml` file? Ask the user to open the module in Service Studio, then `oml pull --out <Module>.oml`. If pull reports `attention`, follow it.
-1. **Read (1 call).** Write `read.json` and run `oml batch read.json; oml team-rules`:
+1. **Read (1 call).** Write `read.json` and run `oml batch read.json; oml skills`:
    `{ "steps": [ ["inspect","<module.oml>","--own","--only","entities,actions,screens,blocks"], ["describe","<module.oml>","<ElementToChange>","<OtherElement>"] ] }`
    Describe only elements you change or call. Producer files: add `--in <folder|file.oml>`. Another module's element: add a `find` step. New entities, screens or flows without a recipe: add `; oml doc best-practices` to this call.
    `.oml/memory/` exists? Add step `["memory","recall","<task words>","--module","<Module>"]`; at the end, follow its `write` field.

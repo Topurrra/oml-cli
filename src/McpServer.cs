@@ -151,10 +151,10 @@ internal static class McpServer
         var defaults = string.Join(", ", CommandTable.WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
         return tool switch
         {
-            "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
+            "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: memory add/retract/dream/init, map build, studio pull, skills add/remove, "
                       + $"what writes a file by default ({defaults}), any file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>), "
                       + "test data allow/create/update/cleanup. A batch here may only have read steps." + result,
-            "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, team-rules add/remove, "
+            "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, skills add/remove, "
                        + $"what writes a file by default ({defaults}), and a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>). "
                        + "A batch goes here when a step writes (apply). apply --user-approved is gated. browser runs in a child process. Nothing here starts a server (dashboard and mcp run in a terminal)." + result,
             _ => $"Run a command that needs a person's approval first: {commands}, apply --user-approved, "

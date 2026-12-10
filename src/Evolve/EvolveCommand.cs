@@ -302,7 +302,7 @@ static class EvolveCommand
                     File.Copy(installed, backup, overwrite: true);
                 }
                 var (code, output) = Captured(() => CompanySkills.Run(["add", draft, "--force"]));
-                if (code != 0) throw new EvolveException("oml team-rules add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
+                if (code != 0) throw new EvolveException("oml skills add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
                 undo["skill"] = name;
                 undo["backup"] = backup;
                 result = new { accepted = id, skill = name, file = output?["file"]?.GetValue<string>(), open = $"oml doc {name}" };

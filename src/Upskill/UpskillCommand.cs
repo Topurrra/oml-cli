@@ -150,7 +150,7 @@ static class UpskillCommand
         report["next"] = new JsonArray(
             "Read the examples and the counts, then count what you quote yourself (the skill's step 5). Counts here are signals: an agent failing and a person changing their mind look alike.",
             "oml learn report --md .upskill/learn.md   (the oml side in detail: repeated failures, retries, failing spec keys, searches with no hit)",
-            "oml memory traps   (traps agents still hit); oml team-rules list   (rules the team already has)",
+            "oml memory traps   (traps agents still hit); oml skills list   (rules the team already has)",
             o.Write || o.Get("--out") is not null ? "The redacted prompts are in the files named under 'written', oldest first: give each file to a reader (skill/frontend/upskill/sources.md)." : "oml upskill collect --write   (also write every redacted prompt, whole, to .upskill/ for the readers)");
         TerminalOutput.PrintNode(report);
         return 0;

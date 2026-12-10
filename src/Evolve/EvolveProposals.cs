@@ -101,7 +101,7 @@ static class EvolveProposals
                 made.Flags.Add(new JsonObject
                 {
                     ["key"] = "doc|" + d.Query, ["reason"] = "no answer to write",
-                    ["text"] = $"Agents searched the docs for \"{d.Query}\" {d.Rows.Count} times and found nothing good. Write the answer as a company skill (oml team-rules add) or a memory answer record.",
+                    ["text"] = $"Agents searched the docs for \"{d.Query}\" {d.Rows.Count} times and found nothing good. Write the answer as a skill (oml skills add) or a memory answer record.",
                     ["evidence"] = EvolveAnalysis.Cites(d.Rows),
                 });
         if (!maintainer)

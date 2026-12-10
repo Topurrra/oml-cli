@@ -35,7 +35,7 @@ $version = (Call @('version')).Text | ConvertFrom-Json | ForEach-Object { $_.oml
 New-Item -ItemType Directory -Force (Join-Path $Tmp 'in') | Out-Null
 $rule = Join-Path $Tmp 'in/acme-naming.md'
 Set-Content $rule "---`nname: acme-naming`ndescription: Use when you name modules, entities or actions in Acme projects.`n---`nPrefix every module with Acme.`n" -Encoding utf8
-Require ((Call @('team-rules', 'add', $rule)).Exit -eq 0) 'could not add the team rule'
+Require ((Call @('skills', 'add', $rule)).Exit -eq 0) 'could not add the team rule'
 $skillsIn = Join-Path $Tmp 'in/skills'; New-Item -ItemType Directory -Force (Join-Path $skillsIn 'extra-one') | Out-Null
 Set-Content (Join-Path $skillsIn 'extra-one/SKILL.md') "---`nname: extra-one`ndescription: An extra skill for the plugin test.`n---`nBody one.`n" -Encoding utf8
 Set-Content (Join-Path $skillsIn 'extra-two.md') "---`nname: extra-two`ndescription: A loose skill file for the plugin test.`n---`nBody two.`n" -Encoding utf8

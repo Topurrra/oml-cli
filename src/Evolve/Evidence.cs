@@ -27,7 +27,7 @@ static class Evidence
     }
 
     // Commands that a recall can be judged by: the next ones in the session that do work (not memory, doc or help).
-    static bool Work(UsageLog.Row r) => !r.Cmd.StartsWith("memory", StringComparison.Ordinal) && r.Cmd is not ("doc" or "spec" or "explain-warning" or "version" or "log" or "learn" or "team-rules") && !r.Cmd.StartsWith("learn", StringComparison.Ordinal);
+    static bool Work(UsageLog.Row r) => !r.Cmd.StartsWith("memory", StringComparison.Ordinal) && r.Cmd is not ("doc" or "spec" or "explain-warning" or "version" or "log" or "learn" or "skills" or "team-rules") && !r.Cmd.StartsWith("learn", StringComparison.Ordinal);
     const int JudgedSteps = 3;
 
     // The log file oml writes, or the default file when logging is off; null when there is none.

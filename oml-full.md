@@ -196,7 +196,7 @@ The default load (`SKILL.md` and `rules.md`) is about 3.3k tokens. Optional: a s
 | `doc --search` | The 3 most likely sections, spec keys, recipes, warnings or commands for any words. Local search, no network: words first, and a small bundled model only when the words find little (`search.semantic`). |
 | `doc library fetch` | Downloads the OutSystems 11 docs (Markdown, about 15 MB); `doc --search --library` then answers platform questions. |
 | `doc warning` | Cause and fix of a validation message. `apply` already adds the fix to each new error. |
-| `team-rules add` | Your company's own rules (naming, layers, Confluence pages as Markdown). They override oml's best practices, never the production rules. |
+| `skills add` | Your company's own rules (naming, layers, Confluence pages as Markdown). They override oml's best practices, never the production rules. `skills sync <git-url\|folder>` pulls them from shared repositories, several at once. |
 
 ### Memory and learning
 
