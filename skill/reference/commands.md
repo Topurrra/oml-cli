@@ -4,7 +4,7 @@ Full usage and details for every command. [SKILL.md](../SKILL.md) has the short 
 
 #### CLI usage
 
-The following block matches the usage constant in `src/Core/Commands/Cli.cs`. `oml help --all` (also `oml --help --all`) prints all of it, under 11 areas (Project, Read a module, The whole system, Change a module, Quality, Service Studio, Test, Agents, Look things up, Other files, For people); `oml` alone, `oml help` and `oml --help` print the overview (`CliUsage.Overview`, grouped by area, with the commands to ask for more); `oml <command> --help` prints only that command's lines (`architecture-render`, used by the dashboard, has none and prints all).
+The following block matches the usage constant in `Cli.cs`. `oml help --all` (also `oml --help --all`) prints all of it, under 11 areas (Project, Read a module, The whole system, Change a module, Quality, Service Studio, Test, Agents, Look things up, Other files, For people); `oml` alone, `oml help` and `oml --help` print the overview (`CliUsage.Overview`, grouped by area, with the commands to ask for more); `oml <command> --help` prints only that command's lines (`architecture-render`, used by the dashboard, has none and prints all).
 
 ```text
 oml version
