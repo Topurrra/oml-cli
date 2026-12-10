@@ -14,50 +14,12 @@ static partial class ScreenTranslator
             var action = S(n["action"]) ?? S(n["_ref"]) ?? "";
             var nodeName = S(n["name"]);
             var leaf = Leaf(action);
-            if (block && IsNotify(n))   // the block's Notify event (Go adds it): the parent's handler gets the message as the input Message
-            {
-                o["kind"] = "triggerEvent";
-                if (nodeName is not null) o["name"] = nodeName;
-                o["event"] = "Notify";
-                if ((n["args"] as JsonObject)?.FirstOrDefault().Value is { } msg && S(msg) is { Length: > 0 } mt) o["args"] = new JsonObject { ["Message"] = Rw(mt, at) };
-                if (S(n["next"]) is { } tn) o["next"] = tn;
-                notifies = true;
-                return;
-            }
-            if (leaf.Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase))
-            {
-                var args = n["args"] as JsonObject;
-                string? Arg(string key) => args?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } v ? S(v) : null;
-                var typeArg = Arg("Type") ?? Arg("MessageType");   // the RichWidgets action names its inputs MessageText and MessageType
-                var type = MessageType(typeArg);
-                o["kind"] = "message";
-                if (nodeName is not null) o["name"] = nodeName;
-                o["message"] = Rw(Arg("Message") ?? Arg("MessageText") ?? "\"\"", at);
-                o["type"] = type ?? "info";
-                if (type is null && typeArg is { } raw) Todo($"{at} shows a message whose type {raw} is not Info, Success, Warning or Error, so it was built as info; set the type");
-                if (S(n["next"]) is { } nx) o["next"] = nx;
-                return;
-            }
+            if (block && IsNotify(n)) { ExecuteNotify(n, o, at, nodeName); return; }
+            if (leaf.Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase)) { ExecuteMessage(n, o, at, nodeName); return; }
             // A Traditional UI library action with an OutSystems UI client action (by the map), called directly or through a local copy of RichWidgets.
             if ((UiLibraryMap.IsLibrary(action) || !action.Contains('.')) && UiLibraryMap.Action(action.Contains('.') ? action : "RichWidgets." + leaf) is { ReactiveKind: "clientAction", Reactive: { Length: > 0 } ra } row)
             {
-                o["kind"] = "execute";
-                if (nodeName is not null) o["name"] = nodeName;
-                o["action"] = ra;
-                var mapped = new JsonObject();
-                foreach (var (k, v) in n["args"] as JsonObject ?? [])
-                {
-                    var target = row.Inputs.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
-                    if (S(target.Value) is { Length: > 0 } to) mapped[to] = Rw(S(v), at);
-                    else Todo($"{at} calls {action} with {k} = {S(v)}, which {ra} has no input for");
-                }
-                if (leaf.Equals("Input_FocusFirstInvalid", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (forms.Count == 1) mapped["WidgetId"] = forms.Keys.First() + ".Id";
-                    else Todo($"{at} calls Input_FocusFirstInvalid, now {ra}: set its WidgetId to the Id of the form or container to search");
-                }
-                if (mapped.Count > 0) o["args"] = mapped;
-                if (S(n["next"]) is { } ln) o["next"] = ln;
+                ExecuteLibrary(n, o, at, nodeName, action, leaf, ra, row);
                 return;
             }
             if (leaf.Equals("List_Navigation_ResetStartIndex", StringComparison.OrdinalIgnoreCase)
@@ -69,6 +31,57 @@ static partial class ScreenTranslator
                 if (S(n["next"]) is { } rn) o["next"] = rn;
                 return;
             }
+            ExecuteCall(n, o, at, nodeName, action, leaf);
+        }
+
+        // The block's Notify event (Go adds it): the parent's handler gets the message as the input Message.
+        void ExecuteNotify(JsonObject n, JsonObject o, string at, string? nodeName)
+        {
+            o["kind"] = "triggerEvent";
+            if (nodeName is not null) o["name"] = nodeName;
+            o["event"] = "Notify";
+            if ((n["args"] as JsonObject)?.FirstOrDefault().Value is { } msg && S(msg) is { Length: > 0 } mt) o["args"] = new JsonObject { ["Message"] = Rw(mt, at) };
+            if (S(n["next"]) is { } tn) o["next"] = tn;
+            notifies = true;
+        }
+
+        void ExecuteMessage(JsonObject n, JsonObject o, string at, string? nodeName)
+        {
+            var args = n["args"] as JsonObject;
+            string? Arg(string key) => args?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } v ? S(v) : null;
+            var typeArg = Arg("Type") ?? Arg("MessageType");   // the RichWidgets action names its inputs MessageText and MessageType
+            var type = MessageType(typeArg);
+            o["kind"] = "message";
+            if (nodeName is not null) o["name"] = nodeName;
+            o["message"] = Rw(Arg("Message") ?? Arg("MessageText") ?? "\"\"", at);
+            o["type"] = type ?? "info";
+            if (type is null && typeArg is { } raw) Todo($"{at} shows a message whose type {raw} is not Info, Success, Warning or Error, so it was built as info; set the type");
+            if (S(n["next"]) is { } nx) o["next"] = nx;
+        }
+
+        void ExecuteLibrary(JsonObject n, JsonObject o, string at, string? nodeName, string action, string leaf, string ra, UiLibraryMap.Row row)
+        {
+            o["kind"] = "execute";
+            if (nodeName is not null) o["name"] = nodeName;
+            o["action"] = ra;
+            var mapped = new JsonObject();
+            foreach (var (k, v) in n["args"] as JsonObject ?? [])
+            {
+                var target = row.Inputs.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
+                if (S(target.Value) is { Length: > 0 } to) mapped[to] = Rw(S(v), at);
+                else Todo($"{at} calls {action} with {k} = {S(v)}, which {ra} has no input for");
+            }
+            if (leaf.Equals("Input_FocusFirstInvalid", StringComparison.OrdinalIgnoreCase))
+            {
+                if (forms.Count == 1) mapped["WidgetId"] = forms.Keys.First() + ".Id";
+                else Todo($"{at} calls Input_FocusFirstInvalid, now {ra}: set its WidgetId to the Id of the form or container to search");
+            }
+            if (mapped.Count > 0) o["args"] = mapped;
+            if (S(n["next"]) is { } ln) o["next"] = ln;
+        }
+
+        void ExecuteCall(JsonObject n, JsonObject o, string at, string? nodeName, string action, string leaf)
+        {
             o["kind"] = "execute";
             if (nodeName is not null) o["name"] = nodeName;
             var argKeys = (n["args"] as JsonObject)?.Select(kv => kv.Key).ToList() ?? [];
@@ -378,25 +391,11 @@ static partial class ScreenTranslator
                     o = New("Container", w, used); Visible(w, used, o);
                     if (Ws(w["children"]) is { Count: > 0 } kids) o["children"] = kids;
                     break;
-                case "expression":
-                    o = New("Expression", w, used);
-                    o["value"] = Rw(Prop(w, used, "value") ?? "\"\"", Label(w));
-                    if (Prop(w, used, "escapeContent", "escape") is { } esc && (esc.Trim().Equals("No", StringComparison.OrdinalIgnoreCase) || esc.Trim().Equals("False", StringComparison.OrdinalIgnoreCase)))
-                        Todo($"{Label(w)} has escaping turned off, so it shows unescaped content (an XSS risk) and was built as an ordinary Expression; sanitize the content or build an unescaped expression block by hand");
-                    o = Wrapped(w, used, o);
-                    break;
+                case "expression": o = ExpressionWidget(w, used); break;
                 case "text":
                     o = New("Text", w, used); o["text"] = Prop(w, used, "text", "value") ?? ""; o = Wrapped(w, used, o);
                     break;
-                case "label":
-                    o = New("Label", w, used);
-                    o["children"] = new JsonArray(Prop(w, used, "text") is { } lt ? new JsonObject { ["type"] = "Text", ["text"] = lt } : LabelWidget(Prop(w, used, "value", "label") ?? "\"\"", x => Rw(x, Label(w))));
-                    if (Prop(w, used, "targetWidget") is { } target)
-                    {
-                        if (widgetByName.ContainsKey(target)) o["targetWidget"] = target;
-                        else Todo($"{Label(w)} describes the input {target}, which is not a widget of this {kindWord.ToLowerInvariant()}; set its targetWidget");
-                    }
-                    break;
+                case "label": o = LabelOf(w, used); break;
                 case "input":
                 case "textarea":   // an Input of more than one line is a Text Area in Reactive
                     var multi = Prop(w, used, "textLines") is { } tl && int.TryParse(tl.Trim(), CultureInfo.InvariantCulture, out var lines) && lines > 1;
@@ -409,25 +408,7 @@ static partial class ScreenTranslator
                     return;
                 case "button": case "link": o = Click(w, used, kind == "button"); break;
                 case "if": o = If(w, used); break;
-                case "image":
-                    o = New("Image", w, used);
-                    if (Prop(w, used, "image", "resource", "imageName") is { } image)
-                    {
-                        o["image"] = image;
-                        if (image.Contains('.')) Todo($"{Label(w)} shows the image {image} of another module, which the new module must reference or have");
-                        else images.Add(image);   // the plan copies it into the new module (3-new-module.json)
-                    }
-                    if (Prop(w, used, "url") is { } url) Carry(o, "imageUrl", Rw(url, Label(w)), $"{Label(w)} shows the image at {url}, which the spec cannot set; set the source in Service Studio");
-                    var sizes = new JsonObject();
-                    foreach (var dim in new[] { "width", "height" }) if (Prop(w, used, dim) is { } dv) sizes[dim] = dv;
-                    if (sizes.Count > 0)
-                    {
-                        if (Run.SpecKeys["imageSize"] is { } sizeKey) { var map = o[sizeKey] as JsonObject ?? new JsonObject(); o[sizeKey] = map; foreach (var (dk, dv2) in sizes) map[dk] = Rw(S(dv2), Label(w)); }
-                        else Todo($"{Label(w)} has the size {string.Join(", ", sizes.Select(kv => kv.Key + " " + kv.Value))}, which the spec cannot set; set it in Service Studio");
-                    }
-                    if (Prop(w, used, "alt", "altText", "alternativeText") is { } alt) o["attributes"] = new JsonObject { ["alt"] = Rw(alt, Label(w)) };
-                    Visible(w, used, o);
-                    break;
+                case "image": o = ImageWidget(w, used); break;
                 case "icon":
                     o = New("Icon", w, used); Visible(w, used, o);
                     if (Prop(w, used, "icon") is { } icon) Carry(o, "icon", icon, $"{Label(w)} shows the icon {icon}, which the spec cannot set; choose it in Service Studio");
@@ -481,6 +462,49 @@ static partial class ScreenTranslator
             }
             if (kind is not ("editabletable" or "listbox" or "popup") && !(kind is "radiobutton" or "radiogroup" && SpecKeys["radioGroup"] is null)) Unhandled(w, used);
             into.Add(o);
+        }
+
+        JsonObject ExpressionWidget(JsonObject w, HashSet<string> used)
+        {
+            var o = New("Expression", w, used);
+            o["value"] = Rw(Prop(w, used, "value") ?? "\"\"", Label(w));
+            if (Prop(w, used, "escapeContent", "escape") is { } esc && (esc.Trim().Equals("No", StringComparison.OrdinalIgnoreCase) || esc.Trim().Equals("False", StringComparison.OrdinalIgnoreCase)))
+                Todo($"{Label(w)} has escaping turned off, so it shows unescaped content (an XSS risk) and was built as an ordinary Expression; sanitize the content or build an unescaped expression block by hand");
+            return Wrapped(w, used, o);
+        }
+
+        JsonObject LabelOf(JsonObject w, HashSet<string> used)
+        {
+            var o = New("Label", w, used);
+            o["children"] = new JsonArray(Prop(w, used, "text") is { } lt ? new JsonObject { ["type"] = "Text", ["text"] = lt } : LabelWidget(Prop(w, used, "value", "label") ?? "\"\"", x => Rw(x, Label(w))));
+            if (Prop(w, used, "targetWidget") is { } target)
+            {
+                if (widgetByName.ContainsKey(target)) o["targetWidget"] = target;
+                else Todo($"{Label(w)} describes the input {target}, which is not a widget of this {kindWord.ToLowerInvariant()}; set its targetWidget");
+            }
+            return o;
+        }
+
+        JsonObject ImageWidget(JsonObject w, HashSet<string> used)
+        {
+            var o = New("Image", w, used);
+            if (Prop(w, used, "image", "resource", "imageName") is { } image)
+            {
+                o["image"] = image;
+                if (image.Contains('.')) Todo($"{Label(w)} shows the image {image} of another module, which the new module must reference or have");
+                else images.Add(image);   // the plan copies it into the new module (3-new-module.json)
+            }
+            if (Prop(w, used, "url") is { } url) Carry(o, "imageUrl", Rw(url, Label(w)), $"{Label(w)} shows the image at {url}, which the spec cannot set; set the source in Service Studio");
+            var sizes = new JsonObject();
+            foreach (var dim in new[] { "width", "height" }) if (Prop(w, used, dim) is { } dv) sizes[dim] = dv;
+            if (sizes.Count > 0)
+            {
+                if (Run.SpecKeys["imageSize"] is { } sizeKey) { var map = o[sizeKey] as JsonObject ?? new JsonObject(); o[sizeKey] = map; foreach (var (dk, dv2) in sizes) map[dk] = Rw(S(dv2), Label(w)); }
+                else Todo($"{Label(w)} has the size {string.Join(", ", sizes.Select(kv => kv.Key + " " + kv.Value))}, which the spec cannot set; set it in Service Studio");
+            }
+            if (Prop(w, used, "alt", "altText", "alternativeText") is { } alt) o["attributes"] = new JsonObject { ["alt"] = Rw(alt, Label(w)) };
+            Visible(w, used, o);
+            return o;
         }
 
         // Rule 7: mandatory and the input type are carried; other validation types and messages are not.
