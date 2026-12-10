@@ -56,7 +56,6 @@ public static partial class ParallelSegmentBuilder
             });
         }
 
-        // Compute exact global field averages
         double totalTitle = 0, totalKeys = 0, totalBody = 0;
         for (var s = 0; s < shardCount; s++)
         {
@@ -469,7 +468,6 @@ public static partial class ParallelSegmentBuilder
             }
         }
 
-        // Assemble final contiguous segment bytes
         ReadOnlyMemory<byte>[] payloads =
         [
             docMeta,
