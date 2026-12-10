@@ -139,6 +139,13 @@ static class OpenApi
 
         public JsonObject Generate(IRestService api, IReadOnlyList<string> servers)
         {
+            NameSchemas(api);
+            return Document(api, servers, Paths(api), ErrorResponses(api));
+        }
+
+        // Every record type the API's parameters reach gets a schema name, qualified by its module when two share one.
+        void NameSchemas(IRestService api)
+        {
             foreach (var action in api.Actions)
                 foreach (var p in action.InputParameters.Cast<IParameterSignature>().Concat(action.OutputParameters)) Discover(p.DataType);
             var used = new HashSet<string>(StringComparer.Ordinal) { "OutSystemsError" };
@@ -154,10 +161,21 @@ static class OpenApi
             schemas["OutSystemsError"] = Obj(("type", "object"), ("properties", Obj(
                 ("Errors", Obj(("type", "array"), ("items", Obj(("type", "string"))))),
                 ("StatusCode", Obj(("type", "integer"), ("format", "int32"))))));
+        }
+
+        static readonly (string code, string description)[] ErrorCodes = [("400", "Bad Request"), ("401", "Unauthorized"), ("403", "Forbidden"), ("404", "Not Found"), ("500", "Internal Server Error")];
+
+        static JsonObject ErrorResponses(IRestService api)
+        {
             var responses = new JsonObject();
-            foreach (var (code, description) in new[] { ("400", "Bad Request"), ("401", "Unauthorized"), ("403", "Forbidden"), ("404", "Not Found"), ("500", "Internal Server Error") })
+            foreach (var (code, description) in ErrorCodes)
                 if (code != "401" || api.Authentication != Authentication.None)
                     responses[code] = Obj(("description", description), ("content", Obj(("application/json", Obj(("schema", Ref("schemas", "OutSystemsError")))))));
+            return responses;
+        }
+
+        JsonObject Paths(IRestService api)
+        {
             var paths = new JsonObject();
             foreach (var action in api.Actions)
             {
@@ -200,19 +218,29 @@ static class OpenApi
                     headers[string.IsNullOrEmpty(p.SendAs) ? p.Name : p.SendAs] = Obj(("description", Description(p.Description)), ("schema", Schema(p.DataType)));
                 if (headers.Count > 0) success["headers"] = headers;
                 var operationResponses = Obj(("200", success));
-                foreach (var code in new[] { "400", "401", "403", "404", "500" })
+                foreach (var (code, _) in ErrorCodes)
                     if (code != "401" || api.Authentication != Authentication.None) operationResponses[code] = Ref("responses", code);
                 op["responses"] = operationResponses;
                 if (paths[path] is null) paths[path] = new JsonObject();
                 if (paths[path]![verb] is not null) throw new CliError($"Duplicate REST operation {verb.ToUpperInvariant()} {path} in {api.Name}.");
                 paths[path]![verb] = op;
             }
-            // O11's default BaseURL is /rest/API, relative to the module deployment root.
+            return paths;
+        }
+
+        // O11's default BaseURL is /rest/API, relative to the module deployment root.
+        string BasePath(IRestService api)
+        {
             var basePath = api.BaseURL;
             if (string.IsNullOrWhiteSpace(basePath)) basePath = "/" + ((IModule)module).Name + "/rest/" + api.Name;
             else if (basePath.StartsWith("/rest/", StringComparison.OrdinalIgnoreCase)) basePath = "/" + ((IModule)module).Name + basePath;
             if (Uri.TryCreate(basePath, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") basePath = uri.AbsolutePath;
-            if (!basePath.StartsWith('/')) basePath = "/" + basePath;
+            return basePath.StartsWith('/') ? basePath : "/" + basePath;
+        }
+
+        JsonObject Document(IRestService api, IReadOnlyList<string> servers, JsonObject paths, JsonObject responses)
+        {
+            var basePath = BasePath(api);
             var serverNodes = servers.Count > 0 ? Array(servers.Select(s => Obj(("url", s))))
                 : new JsonArray(Obj(("url", "https://<FILL: hostname>" + basePath), ("description", Placeholder("environment name"))));
             var info = Obj(("title", api.Name), ("description", Description(api.Description)), ("version", Placeholder("version")));
