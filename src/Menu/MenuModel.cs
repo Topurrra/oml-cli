@@ -54,7 +54,7 @@ internal static class MenuModel
             new("What agents ran", "Per command: count, failures and median time, from the local usage log.", None, _ => ["learn", "usage"]),
             new("What agents learned", "Where agents fail and retry, from the local log and memory.", None, _ => ["learn", "report"]),
             new("Project memory", "The facts, decisions and traps saved for the next agent.", None, _ => ["memory", "list"]),
-            new("Refresh the skill in this project", "Update the project's skill folder and AGENTS.md to this oml.", None, _ => ["skill", "refresh"]),
+            new("Bring this project up to date", "Update the project's skill folder, AGENTS.md, config file and installed agent files to this oml.", None, _ => ["project", "refresh"]),
         ]),
         new("Docs", "OutSystems rules and warnings", [
             new("Search the docs", "Ranked search of the rules, spec keys, recipes and commands.", [Text("words", "Search for")], a => ["doc", "--search", a["words"]]),

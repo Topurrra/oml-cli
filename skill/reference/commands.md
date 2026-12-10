@@ -1477,8 +1477,8 @@ No command. [architect.md](../architect.md) tells a strong model how to lead che
 - **status** lists each harness and role with `installed`, `version`, `state` and whether `oml hooks` is there for that harness.
 - **Models.** A model id is written only where it is verified (Claude Code: `haiku`); every other harness, Copilot included, inherits the session's model. Choose one with `oml config set agents.models.<harness>.<cheap|mid> "<id>"` (only the person does) or `--model <tier>=<id>` at install. Tiers: cheap (`oml-data`, `oml-ui`, effort low) and mid (`oml-logic`, `oml-review`, effort medium). See [harnesses.md](harnesses.md).
 - **Tool lists are not a boundary.** Install warns when `oml hooks` is missing for a harness: run `oml hooks install --agent <harness>`. The agents never run install, publish, references, pull or studio, and oml's gates hold whatever the prompt says.
-- `oml skill refresh` renders stale files again (for a harness that already has agents) and keeps edited ones, listed under `agents` with `run oml agents install --force to replace`. `oml doctor` warns about stale or edited files and about agents without hooks.
-- `commands.agents` (default on) turns the command off: install, remove, status and the render step of `oml skill refresh` are refused, whatever the route.
+- `oml project refresh` renders stale files again (for a harness that already has agents) and keeps edited ones, listed under `agents` with `run oml agents install --force to replace`. `oml doctor` warns about stale or edited files and about agents without hooks.
+- `commands.agents` (default on) turns the command off: install, remove, status and the render step of `oml project refresh` are refused, whatever the route.
 
 ## Memory
 
@@ -1606,6 +1606,16 @@ Only the user turns a switch on (`oml config set context.firstTouch on`). Turnin
 
 The output has `ready`: one row per step with `status` (`done`, `skipped`, `failed` or `attention`) and, when it did not finish, `fix`: the command that repeats it. `optional` lists what a person may still want: `oml config set`, `oml team-rules add`, `oml hooks install`, `oml browser start --headed`, `oml menu explorer`.
 - **With `--in`:** the modules are copied into `modules/`, and the application map is built under the project's name (`oml map build <project> --in modules`), so `oml map overview` works there at once.
+## Refresh a project
+
+`oml project refresh [--dir <project>] [--dry-run]` brings one project up to date with the installed oml, in one command. It replaces `oml skill refresh` (that name now prints a pointer line and exits 2). Run it after every oml update; `oml doctor` says when a project is older.
+
+- **skill/ and AGENTS.md:** the files of this oml's skill replace their copies; files only the project has stay. `CLAUDE.md` and the memory are not touched.
+- **`.oml/oml-config.json`:** written whole again, with every setting, its current description and its value (a value is never changed; an older `.oml/config.json` moves into it). A file made by an older oml whose defaults changed since gets `defaultsChanged` (the settings, old and new default, your value) and `adopt`: the exact `oml config set <key> <value>` for each default you would take. A file that cannot be read stops the command before anything is written.
+- **Agent files and hooks:** only those already installed are rendered again (`oml agents install --force` still replaces edited agent files; the render step is refused when `commands.agents` is off). Nothing is installed for an agent that has none: that is `oml agents install` and `oml hooks install`.
+- **`--dry-run`:** the same JSON, with nothing written: counts of skill files to update or add, `config.result` (`would rewrite`), the agent files and hooks that would change.
+- A project made without `skill/` skips that step and still gets the config. A folder with neither is refused with `oml create <name>`.
+
 ## Map
 
 `oml map` is an application map of a whole project (for example the 24 applications of one domain), for agents that need to know what is where and what depends on what without loading modules.

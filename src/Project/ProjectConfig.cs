@@ -64,7 +64,7 @@ static class ProjectConfig
         new("commands.pull", "bool", "true", null, "oml pull may run. Off: it is refused; the user saves the .oml from Service Studio."),
         new("commands.studio", "bool", "true", null, "oml studio may drive Service Studio (open, close, tabs, focus) and read the environment through oml studio inside Service Studio (apps, modules, versions, consumers, search, deps, pull). Off: it is refused."),
         new("commands.migrate", "bool", "true", null, "oml migrate may run. Off: it is refused."),
-        new("commands.agents", "bool", "true", null, "oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand."),
+        new("commands.agents", "bool", "true", null, "oml agents may run (install, remove, status) and oml project refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand."),
         new("commands.upskill", "bool", "true", null, "oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read."),
         .. AgentModelSettings(),
         new("apply.autoLayout", "bool", "true", null, "oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request)."),

@@ -109,7 +109,7 @@ foreach ($store in $stores) {
     if ($text -match '^(Note: )?oml \d+\.\d+\.\d+:') { $real++; foreach ($rx in $regexes) { Require ([regex]::IsMatch($text, $rx)) "step 1 regex $rx misses the stored record: $($text.Substring(0, [math]::Min(60, $text.Length)))" } }
   }
 }
-Require ($after.Contains('oml skill refresh') -and $after -notmatch '(?m)^2b\.' -and -not $after.Contains('oml agents status')) 'PromptAfterUpdate.md still has step 2b (agent files), or lacks oml skill refresh'
+Require ($after.Contains('oml project refresh') -and $after -notmatch '(?m)^2b\.' -and -not $after.Contains('oml agents status')) 'PromptAfterUpdate.md still has step 2b (agent files), or lacks oml project refresh'
 # What 2.2.2 users lose or must do once, in the 2.4.0 section (and the map rebuild in the text for people too).
 $s240 = [regex]::Match($after, '(?s)\n## 2\.4\.0\n(.*?)(\n## |$)').Groups[1].Value
 foreach ($must in 'oml map build', 'schema 5', 'team together', '--flat', '`oml.write`', 'architecture', 'openapi', 'approval.require_terminal false', 'code.requireTerminal') {

@@ -77,7 +77,7 @@
     "studio": true,
     // oml migrate may run. Off: it is refused.
     "migrate": true,
-    // oml agents may run (install, remove, status) and oml skill refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand.
+    // oml agents may run (install, remove, status) and oml project refresh may render the specialist agent files. Off: they are refused, and the person writes the agent files by hand.
     "agents": true,
     // oml upskill may run: it reads the session history your coding agents kept for this project (Claude Code, Qwen, Copilot, Codex, Cursor, Gemini) and oml's usage log, on this machine only, when asked. Off: it is refused and nothing of that history is read.
     "upskill": true

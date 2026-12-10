@@ -36,7 +36,9 @@ internal static class CommandTable
         new("map", (_, f) => MapCommand.Run(Rest(f)), f => !(f.Length > 1 && f[1] == "build"), Mcp: "read"),
         new("mock", (_, f) => MockCommand.Run(Rest(f)), Hidden: true),   // map mock
         new("create", (_, f) => CreateCommand.Run(Rest(f))),
-        new("skill", (_, f) => CreateCommand.Skill(Rest(f))),
+        // oml project refresh: skill/, AGENTS.md, .oml/oml-config.json, installed agent files and hooks, to this oml. `oml skill` is its old name: a pointer line, exit 2.
+        new("project", (_, f) => ProjectCommand.Run(Rest(f)), NoTimings: true),
+        new("skill", (_, f) => ProjectCommand.Skill(Rest(f)), NoTimings: true, Hidden: true),
         new("migrate", (_, f) => Migrate.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("config", (_, f) => ProjectConfig.Run(Rest(f)), NoTimings: true),
         // oml code: the code-mode runtime in codemode/ (Python); the arguments go to it as typed, --json included.

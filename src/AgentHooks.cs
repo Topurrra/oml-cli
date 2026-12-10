@@ -400,6 +400,30 @@ static class AgentHooks
         return File.Exists(file) && Load(file, out _) is { } root && Entries(root, t)?.Any(t.Agent == "copilot" ? OursFlat : Ours) == true;
     }
 
+    // `oml project refresh`: writes oml's hook entries again for each agent that already has them (the path of oml.exe, the
+    // newer events), and leaves the others alone; nothing is installed for an agent without hooks. dryRun: lists only.
+    // Each item: agent, file, result ("rewritten", "would rewrite", "unchanged", or "unreadable" with a hint).
+    internal static List<object> Refresh(string dir, bool dryRun)
+    {
+        var list = new List<object>();
+        foreach (var t in Targets)
+        {
+            var file = Path.Combine(dir, t.File);
+            if (!HooksInstalled(dir, t.Agent)) continue;
+            if (Load(file, out var error) is not { } root) { list.Add(new { agent = t.Agent, file, result = "unreadable", hint = error }); continue; }
+            var scratch = Path.Combine(Path.GetTempPath(), "oml-hooks-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                Install(t, scratch, root);
+                var changed = File.ReadAllText(scratch) != File.ReadAllText(file);
+                if (changed && !dryRun && Load(file, out _) is { } again) Install(t, file, again);
+                list.Add(new { agent = t.Agent, file, result = !changed ? "unchanged" : dryRun ? "would rewrite" : "rewritten" });
+            }
+            finally { if (File.Exists(scratch)) File.Delete(scratch); }
+        }
+        return list;
+    }
+
     static JsonArray? Entries(JsonObject root, Target t, bool stop = false) => root["hooks"]?[stop ? t.StopEvent : t.Event] as JsonArray;
 
     // Copilot's entries are flat: the command sits on the entry itself, with no matcher and no nested hooks list.

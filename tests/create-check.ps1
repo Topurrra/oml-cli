@@ -67,18 +67,49 @@ try {
   } finally { $env:OML_AUTHOR = $null; Pop-Location }
   Write-Host 'ok   create: a set OML_AUTHOR is ignored and named by oml config show'
 
-  # 1b. skill refresh: an older or edited copy is brought up to this oml; the project's own files stay.
+  # 1b. project refresh: an older or edited copy is brought up to this oml; the project's own files stay; the config is written whole, every value kept.
   $version = (Get-Content (Join-Path $root 'skill\.oml-version') -Raw).Trim()
   Require ($version -match '^\d+\.\d+\.\d+$') "create did not stamp skill/.oml-version: $version"
+  # create wrote the full file: every setting of `oml config example` with its description line above it.
+  $cfgFile = Join-Path $root '.oml\oml-config.json'
+  $have = @((Get-Content $cfgFile -Encoding utf8) | ForEach-Object { $_.Trim() })
+  $want = @((& $Oml config example) | Select-Object -Skip 2 | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^//' -or $_ -match '^"[A-Za-z.]+": ' })
+  $missing = @($want | Where-Object { $_ -notmatch '^"(author|version)"' -and $have -notcontains $_ -and -not ($_ -match '^"([A-Za-z.]+)": ' -and @($have | Where-Object { $_ -like ('"' + $Matches[1] + '":*') }).Count -gt 0) })
+  Require ($missing.Count -eq 0) "create's .oml/oml-config.json lacks a setting or description of oml config example: $($missing[0..2] -join ' | ')"
+  Require (@($have | Where-Object { $_ -like '// *' }).Count -ge 60) 'create wrote the config without the descriptions'
+  Write-Host 'ok   create: .oml/oml-config.json has every setting with its description'
+  & $Oml config set ui.targets desktop --dir $root | Out-Null
+  # An older file: stamped by an older oml, a description line removed, a key oml does not know.
+  $txt = (Get-Content $cfgFile -Raw -Encoding utf8) -replace '"omlVersion": "[^"]+"', '"omlVersion": "2.0.0"'
+  $txt = [regex]::Replace($txt, '(?m)^\s*// [^\r\n]*\r?\n', { param($m) if ($script:dropped -lt 5) { $script:dropped++; '' } else { $m.Value } })
+  $txt = $txt -replace '\}\s*$', ', "myNote": "keep" }'
+  [IO.File]::WriteAllText($cfgFile, $txt, [Text.UTF8Encoding]::new($false))
   Set-Content (Join-Path $root 'skill\.oml-version') '0.1.0'
   Set-Content (Join-Path $root 'skill\SKILL.md') 'old'
   Set-Content (Join-Path $root 'skill\mine.md') 'project note'
-  $s = Json skill refresh --dir $root
-  Require ($LASTEXITCODE -eq 0 -and $s.from -eq '0.1.0' -and $s.to -eq $version -and $s.updated -ge 1) "skill refresh: $($s | ConvertTo-Json -Compress)"
-  Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -ne 'old' -and (Test-Path (Join-Path $root 'skill\mine.md'))) 'skill refresh did not update SKILL.md or removed the project file'
-  $bad = Json skill refresh --dir $Tmp
-  Require ($LASTEXITCODE -eq 2) "skill refresh in a folder without skill/ was not refused: $($bad | ConvertTo-Json -Compress)"
-  Write-Host 'ok   skill refresh: older copy updated, project files kept, a folder without skill/ refused'
+  $beforeCfg = Get-Content $cfgFile -Raw -Encoding utf8
+  $dry = Json project refresh --dir $root --dry-run
+  Require ($LASTEXITCODE -eq 0 -and $dry.dryRun -eq $true -and $dry.skill.from -eq '0.1.0' -and $dry.skill.updated -ge 1 -and $dry.config.result -eq 'would rewrite') "project refresh --dry-run: $($dry | ConvertTo-Json -Compress -Depth 5)"
+  Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -eq 'old' -and (Get-Content $cfgFile -Raw -Encoding utf8) -eq $beforeCfg -and (Get-Content (Join-Path $root 'skill\.oml-version') -Raw).Trim() -eq '0.1.0') '--dry-run changed a file'
+  Write-Host 'ok   project refresh --dry-run: lists the skill and config changes, writes nothing'
+  $s = Json project refresh --dir $root
+  Require ($LASTEXITCODE -eq 0 -and $s.skill.from -eq '0.1.0' -and $s.skill.to -eq $version -and $s.skill.updated -ge 1 -and $s.config.result -eq 'rewritten' -and $s.config.valuesKept -eq $true) "project refresh: $($s | ConvertTo-Json -Compress -Depth 5)"
+  Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -ne 'old' -and (Test-Path (Join-Path $root 'skill\mine.md'))) 'project refresh did not update SKILL.md or removed the project file'
+  $after = Get-Content $cfgFile -Raw -Encoding utf8
+  $afterJson = $after | ConvertFrom-Json
+  Require (@($afterJson.ui.targets).Count -eq 1 -and $afterJson.ui.targets[0] -eq 'desktop' -and $afterJson.myNote -eq 'keep' -and $afterJson.omlVersion -eq $version) "project refresh changed a config value or did not stamp it: $after"
+  Require (@(($after -split "`n") | Where-Object { $_.Trim() -like '// *' }).Count -ge 60) 'project refresh did not restore the descriptions'
+  $again = Json project refresh --dir $root
+  Require ($again.config.result -eq 'unchanged' -and $again.skill.updated -eq 0 -and $again.agentsMd -eq 'unchanged') "a second project refresh changes something: $($again | ConvertTo-Json -Compress -Depth 5)"
+  Write-Host 'ok   project refresh: skill updated, project files kept, config written whole with values and unknown keys kept, the second run changes nothing'
+  # The old name: one line naming the new command, exit 2, and no help line.
+  $old = & $Oml skill refresh --dir $root
+  Require ($LASTEXITCODE -eq 2 -and ($old -join ' ') -match 'oml project refresh' -and @($old).Count -eq 1) "oml skill refresh: $($old -join ' ')"
+  $help = (& $Oml help --all) -join "`n"
+  Require ($help -match 'oml project refresh' -and $help -notmatch 'skill refresh') 'help still names skill refresh, or lacks project refresh'
+  $bad = Json project refresh --dir $Tmp
+  Require ($LASTEXITCODE -eq 2) "project refresh in a folder that is no project was not refused: $($bad | ConvertTo-Json -Compress)"
+  Write-Host 'ok   oml skill refresh: one pointer line, exit 2, not in help; project refresh in a non-project folder refused'
 
   # 2. With modules: copied in, and the map built under the project's name.
   & $Oml new (Join-Path $Tmp 'is-blank.oml') --name CrmIS --kind CrossDevice | Out-Null
