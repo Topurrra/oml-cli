@@ -1,5 +1,5 @@
 # oml browser's agent steps ({"act": ...}) and their recording cache, on tests/fixtures/e2e/pages/todo.html served from 127.0.0.1,
-# in a headless browser session of the test's own (OML_BROWSER_SESSION in the test folder):
+# in a headless browser session of the test's own (its state file is oml-cli\browser-session.json below the test's LOCALAPPDATA):
 #   route (a): a run stops at the agent step (exit 3), oml browser do records each action, the next run replays and saves it
 #   route (b): the recorder snippet runs in the session's page through browser raw (as an agent's own JavaScript tool would),
 #              its recording goes in with oml browser cache save, the next run replays and saves it
@@ -14,20 +14,18 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-cache'
 $server = $null
-$saved = @{ OML_LOG = $env:OML_LOG; OML_BROWSER_SESSION = $env:OML_BROWSER_SESSION; OML_TEST_PW = $env:OML_TEST_PW; APP_PASSWORD = $env:APP_PASSWORD }
+$saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA; OML_TEST_PW = $env:OML_TEST_PW; APP_PASSWORD = $env:APP_PASSWORD }
 $sessionStarted = $false
 try {
   function Require($condition, $message) { if (-not $condition) { throw "browser-cache: $message" } }
   function Call { $text = (& $Oml @args 2>$null) -join "`n"; $code = $LASTEXITCODE; $json = try { $text | ConvertFrom-Json } catch { $null }; [pscustomobject]@{ Code = $code; Json = $json; Text = $text } }
-  $env:OML_LOG = '0'
-  $env:OML_BROWSER_SESSION = Join-Path $Tmp 'browser-session.json'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
   # Values that must never be written to a cache file.
   $env:OML_TEST_PW = 'envSecret-Q7x91'
   $env:APP_PASSWORD = 'appSecret-K3m22'
   $handTyped = 'handTyped-Z5w48'
   # The test folder is the project: its .oml/browser-cache holds the recordings.
-  New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml') | Out-Null
-  '{}' | Set-Content (Join-Path $Tmp '.oml/oml-config.json')
+  Set-TestConfig $Tmp @{}
   $cacheDir = Join-Path $Tmp '.oml/browser-cache'
   $root = Join-Path $PSScriptRoot 'fixtures/e2e'
 
@@ -317,9 +315,9 @@ try {
   # at a device scale factor of 2: a screenshot is still one pixel per CSS pixel.
   $null = Call browser stop
   $sessionStarted = $false
-  # The browser oml itself would start: OML_BROWSER, else the first Edge or Chrome whose policy does not turn DevTools off (RemoteDebuggingAllowed = 0).
+  # The browser oml itself would start: the first Edge or Chrome whose policy does not turn DevTools off (RemoteDebuggingAllowed = 0).
   $blocked = { param($p) $key = if ($p -match 'Edge') { 'SOFTWARE\Policies\Microsoft\Edge' } else { 'SOFTWARE\Policies\Google\Chrome' }; foreach ($hive in 'HKLM', 'HKCU') { if ((Get-ItemProperty "${hive}:\$key" -ErrorAction SilentlyContinue).RemoteDebuggingAllowed -eq 0) { return $true } }; $false }
-  $exe = if ($env:OML_BROWSER) { $env:OML_BROWSER } else {
+  $exe = & {
     $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LocalAppData) | Where-Object { $_ }
     $found = foreach ($tail in 'Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe') { foreach ($root in $roots) { $f = Join-Path $root $tail; if (Test-Path -LiteralPath $f) { $f } } }
     $found | Where-Object { -not (& $blocked $_) } | Select-Object -First 1

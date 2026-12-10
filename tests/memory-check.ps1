@@ -11,9 +11,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'memory'
-# Recall ranks by the usage log. Logging off (OML_LOG=0) means memory reads no log, so the answers here do not change when
-# another process writes to the person's default log during the run. Section 13b gives dream its log with --file.
-$savedLog = $env:OML_LOG; $env:OML_LOG = '0'
+# Recall ranks by the usage log. With usage.log off in the project config of the working folder (the harness's config at the
+# repository root says so) memory reads no log, so the answers here do not change when another process writes to the person's
+# default log during the run. Section 13b gives dream its log with --file; section 13c runs in a folder of its own whose config
+# turns usage.log on, with LOCALAPPDATA redirected so the log is the check's.
+$savedLocalApp = $env:LOCALAPPDATA
 try {
 $work = Join-Path $Tmp ('memory-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
 function Fail($m) { throw "memory: $m" }
@@ -1017,8 +1019,8 @@ $r = Mem 'dream', '--prepare', '--dir', $dd, '--file', $usage
 Require ($r.Json.newRecords -eq 0 -and $r.Json.repeatedFailures -eq 0 -and $r.Json.missingElements -eq 0) "the next --prepare starts at the dream: $($r.Text)"
 $null = Add $dd 'Stock is cached for 5 minutes', '--module', 'RunApp'
 Require (-not (Mem 'recall', 'stock', '--dir', $dd).Json.endOfDay) 'no endOfDay on the day of a dream'
-$env:OML_TEST_NOW = (Get-Date).ToUniversalTime().AddDays(1).ToString('yyyy-MM-ddTHH:mm:ssZ')
-try { $r = Mem 'handoff', '--dir', $dd } finally { Remove-Item Env:OML_TEST_NOW }
+$tomorrow = (Get-Date).ToUniversalTime().AddDays(1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+$r = Mem 'handoff', '--dir', $dd, '--test-now', $tomorrow
 Require ($r.Json.endOfDay -match "that's it for today") "endOfDay comes back the next day when records were added: $($r.Text)"
 foreach ($bad in @(@('dream'), @('dream', '--prepare', '--status'), @('dream', '--import', (Join-Path $dd 'none.json')), @('dream', '--prepare', '--module', 'RunApp'))) {
   $r = Mem ($bad + @('--dir', $dd)); Require ($r.Exit -eq 2 -and $r.Json.error) "$($bad -join ' ') must be refused: $($r.Text)"
@@ -1069,7 +1071,10 @@ Write-Host 'ok   memory: dream and doctor do not flag nested elements or module 
 # writers at once, and counted per project (a line with another project's hash does not count; a line without one counts everywhere).
 $up = NewProject 'usecache'
 $ucIds = 1..3 | ForEach-Object { (Add $up "Customer email rule number $_ on the Customer entity").id }
-$ucLog = Join-Path $work 'usecache.jsonl'; $ucCache = $ucLog + '.memuse'
+$ucRun = Join-Path $work 'usecache-run'; New-Item -ItemType Directory -Force $ucRun | Out-Null; Set-TestConfig $ucRun @{ 'usage.log' = $true }
+$env:LOCALAPPDATA = Join-Path $work 'localappdata-uc'
+$ucLog = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'; $ucCache = $ucLog + '.memuse'
+New-Item -ItemType Directory -Force (Split-Path $ucLog) | Out-Null
 function UcLine($ts, $cmd, $exit, $session, $recalled = $null, $proj = $null) {
   $o = [ordered]@{ ts = $ts; cmd = $cmd; exit = $exit; ms = 5; bytes = 5; session = $session }
   if ($null -ne $recalled) { $o.recalled = @($recalled) }
@@ -1083,7 +1088,7 @@ function UcUse() {   # id -> "recalled/helped/failed" from `oml memory list` wit
   $h
 }
 function UcText($h) { ($h.Keys | Sort-Object | ForEach-Object { "$_=$($h[$_])" }) -join ' ' }
-$env:OML_LOG = $ucLog
+Push-Location $ucRun
 try {
   $a, $b, $c = $ucIds
   Set-Content $ucLog @(
@@ -1135,15 +1140,15 @@ try {
   $expected = (Mem 'list', '--dir', $up).Text; Remove-Item $ucCache
   $procs = 1..6 | ForEach-Object {
     $psi = [Diagnostics.ProcessStartInfo]::new($Oml); foreach ($x in 'memory', 'list', '--dir', $up) { $psi.ArgumentList.Add($x) }
-    $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ucRun
     [Diagnostics.Process]::Start($psi)
   }
   foreach ($p in $procs) {
     $text = $p.StandardOutput.ReadToEnd(); $null = $p.WaitForExit(30000)
     Require ($p.ExitCode -eq 0 -and $text.Trim() -ceq $expected.Trim()) "a parallel list gave another answer: exit $($p.ExitCode) $text"
   }
-  Require ($null -ne (Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable).offset -and -not (Get-ChildItem $work -Filter 'usecache.jsonl.memuse.*.tmp')) 'six writers leave one whole cache and no temp file'
-} finally { $env:OML_LOG = '0' }
+  Require ($null -ne (Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable).offset -and -not (Get-ChildItem (Split-Path $ucLog) -Filter 'usage.jsonl.memuse.*.tmp')) 'six writers leave one whole cache and no temp file'
+} finally { Pop-Location; $env:LOCALAPPDATA = $savedLocalApp }
 Write-Host 'ok   memory: usefulness cache (built from an old log, incremental, damaged or missing cache rebuilt, replaced log, per project, six writers at once)'
 
 # ---- 14. usage ---------------------------------------------------------------------------------------------------------------------
@@ -1236,4 +1241,4 @@ foreach ($f in $files) {
   }
 }
 Write-Host "ok   memory: no secret-shaped text in $($files.Count) test files ($($patterns.Count) patterns)"
-} finally { $env:OML_LOG = $savedLog; Remove-TestWorkFolder $Tmp }
+} finally { $env:LOCALAPPDATA = $savedLocalApp; Remove-TestWorkFolder $Tmp }

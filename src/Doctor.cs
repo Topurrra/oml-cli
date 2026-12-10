@@ -40,8 +40,8 @@ static partial class Doctor
         var version = installed ? ServiceStudioVersion(ss) : null;
         checks.Add(installed
             ? new Check("serviceStudio", "ok", $"Service Studio {version ?? "version unknown"} at {ss}")
-            : new Check("serviceStudio", "fail", $"Service Studio not found at {ss}.",
-                "Install Service Studio 11 or set OML_SERVICE_STUDIO to its folder."));
+            : new Check("serviceStudio", "fail", $"Service Studio not found. Looked in {Locations.ServiceStudioLooked}.",
+                "Install Service Studio 11 from OutSystems in its standard folder (under Program Files)."));
 
         // 2. dotnet
         var running = Environment.Version;
@@ -96,7 +96,7 @@ static partial class Doctor
         var browser = Locations.BrowserPath();
         checks.Add(browser is null
             ? new Check("browser", "warn", "No Edge or Chrome found for oml browser.",
-                "Install Microsoft Edge or Chrome, or set OML_BROWSER to a browser .exe.")
+                $"Install Microsoft Edge or Chrome in its standard folder. Looked in {Locations.BrowserLooked}.")
             : new Check("browser", "ok", $"Browser for oml browser: {browser}. " + (Qa.QaPolicy.BlocksDevTools() is { } policy
                 ? $"oml browser uses UI Automation: {policy} (no network or JavaScript-error checks)."
                 : "oml browser uses DevTools.")));
@@ -128,6 +128,9 @@ static partial class Doctor
 
         // 10. specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
         foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(new Check("agents", "warn", detail, fix));
+
+        // 11. an environment variable oml no longer reads (the setting is a key of the project configuration now).
+        foreach (var line in RemovedVariables.Lines()) checks.Add(new Check("ignoredVariable", "warn", line, "Remove the variable from the environment, and set the key with oml config set <key> <value>."));
 
         var ok = checks.All(c => c.Status != "fail");
         if (args.Contains("--text"))
@@ -221,7 +224,7 @@ static partial class Doctor
                 "Optional, needed for publish and references: in Service Studio open Edit > MCP Server and select Start MCP server.");
         if (version is null)
             return new Check("studioMcp", "warn", $"Service Studio's MCP server answers at {url}, but its version is unknown.",
-                "Publish and references need Service Studio 11.55.91 or later. Set OML_SERVICE_STUDIO to that folder.");
+                "Publish and references need Service Studio 11.55.91 or later. Update Service Studio 11.");
         if (!Version.TryParse(version, out var parsed) || parsed < McpWritesFrom)
             return new Check("studioMcp", "warn", $"Service Studio {version} answers at {url}, but publish and references need 11.55.91 or later.",
                 "Install Service Studio 11.55.91 or later for publish and references.");

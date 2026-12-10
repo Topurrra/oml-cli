@@ -168,14 +168,12 @@ static class DocRead
     }
 
     // The cache of `oml doc --search --in`: %LOCALAPPDATA%\oml-cli\doc-cache\<parser version>-<parser build>-<sha256 of the bytes>.md
-    // (OML_DOC_CACHE overrides the folder, for tests). Content-addressed, so a changed file is converted again and a
+    // Content-addressed, so a changed file is converted again and a
     // moved one is not. The parser build (the OmlDoc assembly's module id, which a deterministic build changes only when
     // the parser's code changes) is in the name too, because the parser's output can change without its version
     // (OmlDoc 05f2aba changed PDF output and still says 3.0.0): a changed parser never reads an older parser's Markdown.
     static readonly string ParserBuild = typeof(Converter).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
-    internal static string CacheFolder => Environment.GetEnvironmentVariable("OML_DOC_CACHE") is { Length: > 0 } folder
-        ? Path.GetFullPath(folder)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "doc-cache");
+    internal static string CacheFolder => Locations.DocCache;
 
     // The Markdown of a document file, from the cache when it was converted before. Throws ConvertException (io for a
     // file it cannot read). A cache that cannot be written is only slower: the conversion is still returned.

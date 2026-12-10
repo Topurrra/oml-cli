@@ -80,6 +80,15 @@
     "performance.warm": "true",
     "performance.warmWorkers": "2",
     "teamRules.source": "",
-    "performance.warmIdleMinutes": "20"
+    "performance.warmIdleMinutes": "20",
+    "testing.dataUrl": "",
+    "output.format": "auto",
+    "usage.log": "true",
+    "apply.strictExpressions": "false",
+    "batch.chainInMemory": "true",
+    "browser.screenshotMaxWidth": "0",
+    "browser.screenshotMaxHeight": "0",
+    "performance.storeMaxKb": "262144",
+    "outsystems.openWaitSeconds": "180"
   }
 }

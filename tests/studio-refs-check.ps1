@@ -11,8 +11,10 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-refs'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS', 'OML_LOG', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
-$saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$savedLocalAppData = $env:LOCALAPPDATA
+# oml's state is %LOCALAPPDATA%\oml-cli (studio\ with the token and config.json, studio-canary.json, maps\): a scenario that needs
+# another studio home or other maps switches LOCALAPPDATA to another scratch root; $mainRoot is the one with the map 'crm' and the canary.
+$mainRoot = Join-Path $Tmp 'la'
 $job = $null
 $cwd = Get-Location
 $problems = Join-Path $Tmp 'mock-problems.txt'
@@ -26,22 +28,24 @@ function Studio([string[]]$Arguments, [int]$Exit = 0) {
     Assert ($code -eq $Exit) "expected exit $Exit, got $code for studio $($Arguments -join ' '): $text"
     return ($text | ConvertFrom-Json)
 }
-function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
+# Makes <Root>\oml-cli\studio hold exactly this token and port (none: the file is removed) and points LOCALAPPDATA at <Root>.
+function Set-StudioHome([string]$Root, [string]$Token, [int]$Port) {
+    $Folder = Join-Path $Root 'oml-cli\studio'
     New-Item -ItemType Directory -Force $Folder | Out-Null
-    if ($Token) { Set-Content -LiteralPath (Join-Path $Folder 'token') -Value $Token -NoNewline }
-    if ($Port) { Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Value "{`"port`": $Port}" }
-    $env:OML_STUDIO_HOME = $Folder
+    if ($Token) { Set-Content -LiteralPath (Join-Path $Folder 'token') -Value $Token -NoNewline } else { Remove-Item -LiteralPath (Join-Path $Folder 'token') -Force -ErrorAction SilentlyContinue }
+    if ($Port) { Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Value "{`"port`": $Port}" } else { Remove-Item -LiteralPath (Join-Path $Folder 'config.json') -Force -ErrorAction SilentlyContinue }
+    $env:LOCALAPPDATA = $Root
 }
+function Get-MapsDir { Join-Path $env:LOCALAPPDATA 'oml-cli\maps' }
 try {
-    foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    $env:OML_LOG = '0'
-    $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'
-    $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server (oml doctor asks it): nothing there
-    $env:OML_MAPS = Join-Path $Tmp 'maps'
+    $env:LOCALAPPDATA = $mainRoot   # the canary record and the maps are in its oml-cli folder
 
     # The map of two modules: CrmIS (public wrappers GetClientInfo and GetCredits) and CrmCore, which calls them.
     $in = Join-Path $Tmp 'in'; New-Item -ItemType Directory $in | Out-Null
     $work = Join-Path $Tmp 'project'; New-Item -ItemType Directory $work | Out-Null
+    # Service Studio's own MCP server (oml doctor and bare oml studio ask it) is outsystems.mcpServer of the project config of
+    # the folder oml runs in: nothing listens there. Warm and the usage log are off (Set-TestConfig).
+    Set-TestConfig $work @{ 'outsystems.mcpServer' = 'http://127.0.0.1:9/mcp' }
     function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
     & $Oml new (Join-Path $Tmp 'is-blank.oml') --name CrmIS --kind CrossDevice | Out-Null
     # CrmIS also has the actions the uses below ask about with nothing calling them (OldHelper, Idle, Unsearched): the
@@ -120,8 +124,7 @@ try {
         Start-Job -FilePath (Join-Path $PSScriptRoot 'studio-addin-mock.ps1') -ArgumentList $port, $token, $readyFile, $problems, $state, $Fixtures, $downloads, $omlVersion
     } -Ready { Test-Path -LiteralPath $readyFile }
     $port = $started.Port; $job = $started.Handle
-    $studioHome = Join-Path $Tmp 'studio-home'
-    Set-StudioHome $studioHome $token $port
+    Set-StudioHome $mainRoot $token $port
 
     Push-Location $work
     try {
@@ -137,7 +140,7 @@ try {
     Assert ($c.degraded[0].group -eq 'AddDependency' -and $c.capabilities.OpenModule -eq 'ok' -and $c.summary -match 'First check') "first check detail: $($c | ConvertTo-Json -Depth 6 -Compress)"
     # The degraded group is in summary and next too (they said every tool resolves its members, and "Nothing to do.").
     Assert ($c.summary -notmatch 'resolves its members' -and $c.summary -match '1 group works with less or through a fallback: AddDependency' -and $c.next -ne 'Nothing to do.' -and $c.next -match '^Nothing blocks a tool' -and $c.next -match 'AddDependency') "a degraded group in summary and next: $($c | ConvertTo-Json -Depth 6 -Compress)"
-    $record = Get-Content -LiteralPath $env:OML_STUDIO_CANARY -Raw | ConvertFrom-Json
+    $record = Get-Content -LiteralPath (Join-Path $mainRoot 'oml-cli\studio-canary.json') -Raw | ConvertFrom-Json
     Assert ($record.serviceStudio -eq '11.55.98.65437' -and @($record.off).Count -eq 0) "the record is oml's local file: $($record | ConvertTo-Json -Compress)"
     $r = Studio @('status')
     Assert ($r.canary.firstCheck -ne $true -and $r.canary.changed -eq $false -and $r.canary.summary -match 'as at the last check') "unchanged build: $($r.canary | ConvertTo-Json -Depth 6 -Compress)"
@@ -155,11 +158,11 @@ try {
     $d = (& $Oml doctor) | ConvertFrom-Json
     $w = $d.checks | Where-Object name -eq 'studioCanary'
     Assert ($w -and $w.status -eq 'warn' -and $w.detail -match 'getFlowLayout, layoutFlows' -and $w.fix -match 'oml studio status') "doctor: $($d.checks | ConvertTo-Json -Compress)"
-    # oml studio not running: what oml saw last.
-    Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
+    # oml studio not running (no token, no config.json): what oml saw last.
+    Set-StudioHome $mainRoot $null 0
     $r = Studio @('status') 2
     Assert ($r.ready -eq $false -and $r.lastCheck.checked -and $r.lastCheck.serviceStudio -eq '11.55.99.65452' -and (@($r.lastCheck.toolsOff) -join ',') -eq 'getFlowLayout,layoutFlows' -and -not $r.lastCheck.ok) "not running: $($r | ConvertTo-Json -Depth 6 -Compress)"
-    Set-StudioHome $studioHome $token $port
+    Set-StudioHome $mainRoot $token $port
     # A fixed build with everything back: ok again and the doctor warning goes.
     Set-State '11.55.99.65452' ([ordered]@{ OpenModule = 'ok'; LayoutFlows = 'ok'; Upload = 'ok' })
     $r = Studio @('status')
@@ -250,7 +253,7 @@ try {
         -and "$($e.reason) $($e.studioNote)" -notmatch "ask about its entity|no module exposes|doesn't record whether") "a private structure: $($e | ConvertTo-Json -Depth 8 -Compress)"
     Assert ($r.next -match 'Find Usages' -and $r.next -notmatch 'oml studio search') "a private structure, next: $($r.next)"
     # A map an older oml built, whose facts have no public for the structure: not known, so notFound and Find Usages, never private.
-    $cachedStruct = Get-ChildItem (Join-Path $env:OML_MAPS 'crm\sources') -Filter *.json | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).file -match 'CrmIS\.oml$' } | Select-Object -First 1
+    $cachedStruct = Get-ChildItem (Join-Path (Get-MapsDir) 'crm\sources') -Filter *.json | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).file -match 'CrmIS\.oml$' } | Select-Object -First 1
     $structText = Get-Content -LiteralPath $cachedStruct.FullName -Raw
     $structDoc = $structText | ConvertFrom-Json
     foreach ($fact in @($structDoc.facts)) { foreach ($st in @($fact.structures)) { if ($st) { $st.PSObject.Properties.Remove('public') } } }
@@ -348,7 +351,7 @@ try {
     Move-Item -LiteralPath "$manifest.off" $manifest
     # A map an older oml built (schema 4, facts without the actions list): whether its copy of CrmIS holds OldHelper is unknown,
     # so notMapped and never safeToDelete; the reason does not say the copy lacks it (it used to), the step rebuilds the map.
-    $cachedIs = Get-ChildItem (Join-Path $env:OML_MAPS 'crm\sources') -Filter *.json | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).file -match 'CrmIS\.oml$' } | Select-Object -First 1
+    $cachedIs = Get-ChildItem (Join-Path (Get-MapsDir) 'crm\sources') -Filter *.json | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).file -match 'CrmIS\.oml$' } | Select-Object -First 1
     Assert $cachedIs 'the map source of CrmIS.oml'
     $sourceText = Get-Content -LiteralPath $cachedIs.FullName -Raw
     $doc = $sourceText | ConvertFrom-Json
@@ -367,7 +370,7 @@ try {
     Write-Host 'ok   studio-refs: uses with both halves (in use, unused, referenced but unused, unsearched consumer, --no-count, extension, ambiguous, ambiguous with calls, kinds the map does not record, a producer not in the map, an unknown name, a function used on a screen, no producer named by Service Studio, several, a copy older than the environment''s or of unknown version)'
 
     # 4. The map half alone (oml studio not running) and the consumer half alone (no map).
-    Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
+    Set-StudioHome $mainRoot $null 0
     $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS')
     $e = $r.elements[0]
     Assert ($e.studio -eq 'needsStudio' -and $e.studioNote -match 'oml studio start' -and $e.verdict -eq 'inUse' -and $e.map -eq 'answered' -and @($e.referencedBy).Count -eq 0) "the map half alone: $($e | ConvertTo-Json -Depth 8 -Compress)"
@@ -384,8 +387,8 @@ try {
     $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS', '--kind', 'Entity') 1
     $e = $r.elements[0]
     Assert ($e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.map -eq 'notMapped' -and $e.reason -match 'GetClientInfo in CrmIS is a ServerAction, not an Entity' -and @($e.usedIn | Where-Object { $_ }).Count -eq 0) "--kind of another kind, map half alone: $($e | ConvertTo-Json -Depth 8 -Compress)"
-    Set-StudioHome $studioHome $token $port
-    $env:OML_MAPS = Join-Path $Tmp 'no-maps'
+    Set-StudioHome $mainRoot $token $port
+    Set-StudioHome (Join-Path $Tmp 'la-no-maps') $token $port   # a root with no maps
     $none = Join-Path $Tmp 'no-project'; New-Item -ItemType Directory $none | Out-Null
     Set-Location $none
     $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS')
@@ -393,26 +396,22 @@ try {
     Assert ($e.map -eq 'none' -and $e.mapNote -match 'application map' -and $e.studio -eq 'answered' -and $e.verdict -eq 'inUse' -and $e.referencedBy[0].module -eq 'CrmCore') "the consumer half alone: $($e | ConvertTo-Json -Depth 8 -Compress)"
     $r = Studio @('uses', 'OldHelper', '--producer', 'CrmIS') 1
     Assert ($r.elements[0].verdict -eq 'unknown' -and $null -eq $r.elements[0].safeToDelete -and $r.elements[0].reason -match 'no map') "no use among the consumers, no map: $($r.elements[0] | ConvertTo-Json -Depth 8 -Compress)"
-    $env:OML_MAPS = Join-Path $Tmp 'maps'
+    Set-StudioHome $mainRoot $token $port
     Set-Location $work
     Write-Host 'ok   studio-refs: the map half alone says the consumers need Service Studio; the consumer half alone says to build a map; neither calls an unknown element safe'
 
     # 4b. Which map answered (mapProject, per row and for the answer); with no --project, a producer that several maps hold is
     #     ambiguous (the same command flipped between safeToDelete true and unknown with the folder's last build); an unknown
     #     --project lists the maps and leads the steps; a producer whose file the map could not read (a module the model refuses,
-    #     OML_TEST_LOAD_REFUSED standing in for OutSystems Sample Data) gets Find Usages, never "pull it and rebuild".
-    $env:OML_MAPS = Join-Path $Tmp 'maps2'
+    #     --test-refuse-load standing in for OutSystems Sample Data) gets Find Usages, never "pull it and rebuild".
+    Set-StudioHome (Join-Path $Tmp 'la-maps2') $token $port   # a root of its own for these maps
     $two = Join-Path $Tmp 'two-maps'; New-Item -ItemType Directory $two | Out-Null
     $sampleIn = Join-Path $Tmp 'sample-in'; New-Item -ItemType Directory $sampleIn | Out-Null
     Copy-Item -LiteralPath (Join-Path $in 'CrmIS.oml') (Join-Path $sampleIn 'SampleCS.oml')
     Set-Location $two
     $b = Json map build first --in $in
     Assert ($LASTEXITCODE -eq 0 -and $b.read -eq 2) "map build first: $($b | ConvertTo-Json -Compress)"
-    $env:OML_TEST_LOAD_REFUSED = 'SampleCS'
-    $env:OML_TEST = '1'
-    $b = Json map build second --in $in --in $sampleIn
-    Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
-    Remove-Item -LiteralPath Env:OML_TEST
+    $b = Json map build second --in $in --in $sampleIn --test-refuse-load SampleCS
     Assert ($b.read -eq 2 -and @($b.failed).Count -eq 1 -and $b.failed[0].reason -match '^Load is not allowed for this module: ' -and @($b.warnings | Where-Object { $_ -match 'SampleCS' }).Count -eq 0) "map build with a file the model refuses (once in failed, not again in warnings): $($b | ConvertTo-Json -Depth 4 -Compress)"
     $r = Studio @('uses', 'GetClientInfo', '--producer', 'CrmIS', '--project', 'first')
     Assert ($r.mapProject -eq 'first' -and $r.elements[0].mapProject -eq 'first' -and $r.elements[0].map -eq 'answered' -and $r.elements[0].verdict -eq 'inUse') "--project first: $($r | ConvertTo-Json -Depth 8 -Compress)"
@@ -431,7 +430,7 @@ try {
     Assert ($e.map -eq 'ambiguous' -and $e.verdict -eq 'inUse' -and $e.safeToDelete -eq $false -and $r.unknown -eq 0 -and $e.places.flows -ge 1 -and $e.places.flowsPartial -eq $true -and $e.mapNote -match 'uses it shows count') "two maps, an element with uses: $($e | ConvertTo-Json -Depth 8 -Compress)"
     # A map whose files could not be read may hold the producer too: named whole in mapNote (it was skipped silently), and an
     # unused element is never safe to delete; read once for all the rows of one call.
-    $broken = Join-Path $env:OML_MAPS 'broken'
+    $broken = Join-Path (Get-MapsDir) 'broken'
     New-Item -ItemType Directory (Join-Path $broken 'sources') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $broken 'project.json') -Value '{ "project": "broken" }'
     Set-Content -LiteralPath (Join-Path $broken 'sources/bad.json') -Value '{ "facts": ['
@@ -447,9 +446,9 @@ try {
         -and $r.next -match 'Find Usages' -and $r.next -notmatch 'pass --project') "a map that could not be read, next to a producer whose copy could not be read: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
     # It still turns an answer into ambiguous: with the map first set aside, second alone holds CrmIS and answers for OldHelper.
     $aside = Join-Path $Tmp 'first-aside'
-    Move-Item -LiteralPath (Join-Path $env:OML_MAPS 'first') $aside
+    Move-Item -LiteralPath (Join-Path (Get-MapsDir) 'first') $aside
     $r = Studio @('uses', 'OldHelper', '--producer', 'CrmIS') 1
-    Move-Item -LiteralPath $aside (Join-Path $env:OML_MAPS 'first')
+    Move-Item -LiteralPath $aside (Join-Path (Get-MapsDir) 'first')
     $e = $r.elements[0]
     Assert ($e.map -eq 'ambiguous' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete -and $e.mapNote -match '^No --project, and the map broken could not be read whole' -and $e.mapNote -notmatch 'each hold' `
         -and $r.next -match 'maps that could not be read whole: broken') "a map that could not be read, the only holder answering: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
@@ -458,7 +457,7 @@ try {
     $e = $r.elements[0]
     Assert ($e.map -eq 'notMapped' -and $e.mapNote -match "The map's copy of SampleCS .* could not be read when the map was built \(Load is not allowed" -and $e.reason -match 'could not be read' `
         -and $r.next -match 'Find Usages' -and $r.next -notmatch 'oml studio pull SampleCS|oml map build second') "a producer whose file the map could not read: $($e | ConvertTo-Json -Depth 8 -Compress) next: $($r.next)"
-    $env:OML_MAPS = Join-Path $Tmp 'maps'
+    Set-StudioHome $mainRoot $token $port
     Set-Location $work
     Write-Host 'ok   studio-refs: uses names its map; several maps without --project are ambiguous (uses found stand; a map that could not be read is named); an unknown --project lists the maps; a producer the map could not read gets Find Usages'
 
@@ -508,6 +507,6 @@ try {
 } finally {
     Set-Location $cwd
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
-    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    $env:LOCALAPPDATA = $savedLocalAppData
     Remove-TestWorkFolder $Tmp
 }

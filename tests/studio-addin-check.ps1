@@ -1,6 +1,6 @@
 # oml studio (bare), apps, modules, versions, consumers, search, deps, pull: the environment through oml's part inside
 # Service Studio, against a local mock (tests/studio-addin-mock.ps1), never a real Service Studio. oml finds the mock as it
-# finds the real one: OML_STUDIO_HOME (a temp folder here) with the token and config.json's port. Checks every command and
+# finds the real one: %LOCALAPPDATA%\oml-cli\studio (LOCALAPPDATA is a scratch root here) with the token and config.json's port. Checks every command and
 # its paging (--limit, total, next, --refresh and cacheAgeSeconds), oml studio absent (no token, no answer, wrong token),
 # Service Studio not signed in, an older oml studio (a missing tool, the next step to restart Studio, pull and consumers
 # one call per module), consumers of several modules and elements in one call, pull of one module (refusals, no partial file), pull --app and --all into <folder>/<App>/<Module>.oml
@@ -18,10 +18,11 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-addin'
-$names = @('OML_ASK', 'OML_STUDIO_LAUNCH_LOCK', 'OML_STUDIO_HOME', 'OML_STUDIO_START_MENU', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_STUDIO_CANARY', 'OML_MAPS')
+$names = @('ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$savedLocalAppData = $env:LOCALAPPDATA; $savedAppData = $env:APPDATA
 # The agent and CI variables (Prompt.AgentVariables): cleared only where a person is played (--ask counts only without them).
-$agentNames = @('OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
+$agentNames = @('CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS')
 $agentSaved = @{}; foreach ($name in $agentNames) { $agentSaved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $job = $null; $launchRecord = $null
 $cwd = Get-Location
@@ -36,19 +37,24 @@ function Studio([string[]]$Arguments, [int]$Exit = 0) {
     Assert ($code -eq $Exit) "expected exit $Exit, got $code for studio $($Arguments -join ' '): $text"
     return ($text | ConvertFrom-Json)
 }
-# A data folder like oml studio's own: token and config.json with the port.
-function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
+# A data folder like oml studio's own: <root>\oml-cli\studio with token and config.json (the port); LOCALAPPDATA is set to <root>.
+function Get-StudioFolder([string]$Root) { Join-Path $Root 'oml-cli\studio' }
+function Set-StudioHome([string]$Root, [string]$Token, [int]$Port) {
+    $Folder = Get-StudioFolder $Root
     New-Item -ItemType Directory -Force $Folder | Out-Null
     if ($Token) { Set-Content -LiteralPath (Join-Path $Folder 'token') -Value $Token -NoNewline }
     if ($Port) { Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Value "{`"port`": $Port}" }
-    $env:OML_STUDIO_HOME = $Folder
+    $env:LOCALAPPDATA = $Root
 }
 try {
     foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    # oml studio writes what it saw of Service Studio to its local record: keep this run's mock out of the real one.
-    $env:OML_STUDIO_CANARY = Join-Path $Tmp 'studio-canary.json'
+    # oml studio writes what it saw of Service Studio to its local record (oml-cli\studio-canary.json under LOCALAPPDATA): each scenario's root keeps this run's mock out of the real one.
     # No project profile above the test folder decides for these commands.
     Set-Location $Tmp
+    # Service Studio's own MCP server (what bare oml studio and oml doctor ask) is outsystems.mcpServer of the project config of the
+    # folder oml runs in: $deadMcp's says a port with nothing listening; $consoleDir's runs a person's console (usage log on, json).
+    $deadMcp = Join-Path $Tmp 'dead-mcp'; Set-TestConfig $deadMcp @{ 'outsystems.mcpServer' = 'http://127.0.0.1:9/mcp' }
+    $consoleDir = Join-Path $Tmp 'console'; Set-TestConfig $consoleDir @{ 'usage.log' = $true; 'output.format' = 'json' }
     $readyFile = Join-Path $Tmp 'mock-ready'
     $state = Join-Path $Tmp 'mock-state.json'
     $downloads = Join-Path $Tmp 'downloads.txt'
@@ -110,17 +116,18 @@ try {
     $r = Studio @('modules') 2
     Assert ($r.error -match 'not signed in' -and $r.next -eq 'oml studio') "not signed in: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome $studioHome $token $port
-    $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'   # Service Studio's own MCP server: nothing there
-    $r = Studio @() 2
+    Push-Location $deadMcp   # Service Studio's own MCP server: nothing there
+    try { $r = Studio @() 2 } finally { Pop-Location }
     $s = $r.omlStudio
     Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 30 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome $studioHome $token ($port + 2)
-    $r = Studio @() 2
+    Push-Location $deadMcp
+    try { $r = Studio @() 2 } finally { Pop-Location }
     Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.error -match 'not signed in') "oml studio, not signed in: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
-    $r = Studio @() 2
+    Push-Location $deadMcp
+    try { $r = Studio @() 2 } finally { Pop-Location }
     Assert ($r.omlStudio.ready -eq $false -and $r.omlStudio.next -eq 'oml studio start') "oml studio, none running: $($r | ConvertTo-Json -Compress)"
-    Remove-Item -LiteralPath Env:OML_STUDIO_URL
     Set-StudioHome $studioHome $token $port
     Write-Host 'ok   studio-addin: wrong token, not signed in, bare oml studio (version, environment, user, tools; not signed in; none running)'
 
@@ -181,7 +188,7 @@ try {
     # A publish by oml (published.json in oml studio's data folder, StudioPublishRecord): oml studio drops what it kept from
     # before it (forgetKept, once per run) and oml sends no refresh: true, so what was read since stays kept (a partial
     # answer's "ask again" gets further). A kept list younger than the publish stays.
-    $record = Join-Path $studioHome 'published.json'
+    $record = Join-Path (Get-StudioFolder $studioHome) 'published.json'
     $calls = "$state.calls"; $forget = "$state.forget"
     function Calls { @(Get-Content -LiteralPath $calls | Where-Object { $_ -and $_ -notmatch '^status ' }) }
     $published = (Get-Date).ToUniversalTime().AddSeconds(-30)
@@ -321,10 +328,9 @@ try {
     Set-StudioHome $studioHome $token ($port + 1)
     $r = Studio @('deps', 'Orders') 2
     Assert ($r.missingTool -eq 'getApplicationDependencies' -and $r.error -match 'has no tool getApplicationDependencies, which oml studio deps needs' -and $r.next -eq 'oml studio start') "missing tool: $($r | ConvertTo-Json -Compress)"
-    $env:OML_STUDIO_URL = 'http://127.0.0.1:9/mcp'
-    $r = Studio @() 2
+    Push-Location $deadMcp
+    try { $r = Studio @() 2 } finally { Pop-Location }
     Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadModules,getApplicationApi,getApplicationDependencies,listChanges' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
-    Remove-Item -LiteralPath Env:OML_STUDIO_URL
     $r = Studio @('apps', '--refresh')
     Assert ($r.studioVersion -eq '0.18.0-mock' -and $r.next -match '^Service Studio runs oml studio 0\.18\.0-mock, older than this oml .*oml studio start\. Then: oml studio modules') "an older one: next says to restart Studio: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('consumers', 'Reg,RegSvc')
@@ -458,8 +464,7 @@ try {
 
     # 10. commands.studio off in the project profile: refused before any call.
     $project = Join-Path $Tmp 'project'
-    New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
-    Set-Content -LiteralPath (Join-Path $project '.oml/oml-config.json') -Value '{"commands": {"studio": false}}'
+    Set-TestConfig $project @{ 'commands.studio' = $false }   # warm and the usage log off as in every test project
     Set-Location $project
     $r = Studio @('modules') 2
     Assert ($r.setting -eq 'commands.studio' -and $r.error -match 'commands.studio is off') "commands.studio off: $($r | ConvertTo-Json -Compress)"
@@ -507,7 +512,6 @@ try {
     $mods = @($mods | Where-Object { $_.Fixture }); $mods[1].App = 'Shop: Main*.'; Set-State $mods
     $r = Studio @('pull', '--all', '--out', $pulled)
     Assert ($r.downloaded -eq 3) "pull for the map: $($r | ConvertTo-Json -Depth 5 -Compress)"
-    $env:OML_MAPS = Join-Path $Tmp 'maps'
     $out = & $Oml map build addin-check --in $pulled 2> $stderr
     Assert ($LASTEXITCODE -eq 0) "map build: $out $(Get-Content $stderr -Raw)"
     $b = $out | ConvertFrom-Json
@@ -528,31 +532,32 @@ try {
     #     loads into it through the startup hook and serves on the data folder's port; a second start finds it running;
     #     no user or machine variable is set. Then oml studio setup and --remove in a temp Start menu.
     $hooksBefore = [Environment]::GetEnvironmentVariable('DOTNET_STARTUP_HOOKS', 'User')
-    $fake = Join-Path $Tmp 'fake-studio'
-    $env:OML_SERVICE_STUDIO = (Join-Path $Tmp 'no-studio')
+    # oml finds the fake where it finds the real one: under Program Files (Program Files is a scratch folder here).
+    $fakePf = Join-Path $Tmp 'fake-program-files'
+    $fake = Join-Path $fakePf 'OutSystems\Service Studio 11\Service Studio'
+    $noPf = Join-Path $Tmp 'no-program-files'; New-Item -ItemType Directory -Force $noPf | Out-Null
+    Set-ProgramFilesRoot $noPf
     $r = Studio @('start') 2
     Assert ($r.error -match 'does not start Service Studio without a person') "start without a person: $($r.error)"
-    $env:OML_ASK = '1'; $env:CLAUDECODE = '1'   # --ask in an agent's session is no person
-    $r = Studio @('start') 2
+    $env:CLAUDECODE = '1'   # --ask in an agent's session is no person
+    $r = Studio @('start', '--ask') 2
     Assert ($r.error -match 'does not start Service Studio without a person' -and $r.error -notmatch '--ask') "start with --ask and an agent variable: $($r.error)"
-    # --ask (OML_ASK) without an agent variable is no person either (StudioLaunch: an agent can add it): refused, nothing starts.
+    # --ask without an agent variable is no person either (StudioLaunch: an agent can add it): refused, nothing starts.
     foreach ($name in $agentNames) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
-    $r = Studio @('start') 2
-    Assert ($r.error -match 'does not start Service Studio without a person') "start with OML_ASK and no agent variable: $($r.error)"
+    $r = Studio @('start', '--ask') 2
+    Assert ($r.error -match 'does not start Service Studio without a person') "start with --ask and no agent variable: $($r.error)"
     # A person: oml studio start in a console of its own (a hidden window: stdin and stdout not redirected), no agent or CI
     # variable. Its output stays in that window, so the exit code and the error come from its usage log line, and the start's
     # effects are checked directly. The fake host's start counts in the launch record of this test's own temp folder (a stand-in host
-    # never counts in the machine's record: StudioLaunch.IsFakeHost; OML_STUDIO_LAUNCH_LOCK is set to show that no variable moves it):
+    # never counts in the machine's record: StudioLaunch.IsFakeHost):
     # the record is saved and cleared here and put back at the end (lib.ps1; regress runs this unit and studio-check one at a time, group launch).
-    $env:OML_STUDIO_LAUNCH_LOCK = [guid]::NewGuid().ToString('N')
     $launchRecord = Save-LaunchRecord
     $realLaunchBefore = @(Get-RealLaunchState)   # the machine's own record, permit and permit log: the fake host's start must not reach them
     function Console-Studio([string[]]$a) {
-        $log = Join-Path $Tmp ('console-' + [guid]::NewGuid().ToString('N') + '.jsonl')
-        $previous = $env:OML_LOG, $env:OML_OUTPUT
-        $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'
-        try { $p = Start-Process -FilePath $Oml -ArgumentList (@('studio') + $a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory (Get-Location).Path }
-        finally { $env:OML_LOG = $previous[0]; $env:OML_OUTPUT = $previous[1] }
+        # $consoleDir's config says usage.log on and json output; the log is this unit's $env:LOCALAPPDATA\oml-cli\usage.jsonl (emptied before each start).
+        $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+        Remove-Item -LiteralPath $log, "$log.1" -Force -ErrorAction SilentlyContinue
+        $p = Start-Process -FilePath $Oml -ArgumentList (@('studio') + $a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory $consoleDir
         $null = $p.Handle
         if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "studio-addin: a console oml studio $($a -join ' ') did not end in 90 s" }
         $line = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Select-Object -Last 1 | ConvertFrom-Json } else { $null }
@@ -561,19 +566,19 @@ try {
     function Fake-Studios { @(Get-Process -Name ServiceStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fake, [StringComparison]::OrdinalIgnoreCase) }) }
     $r = Console-Studio @('start')
     Assert ($r.Exit -eq 2 -and $r.Error -match 'no ServiceStudio.exe in') "start without Service Studio: exit $($r.Exit), $($r.Error)"
+    Set-ProgramFilesEnv $saved   # the build runs with the real Program Files
     & dotnet build (Join-Path $PSScriptRoot '..\studio\tests\fake-host\FakeHost.csproj') -c Release -f net10.0 --nologo -v q -o $fake 2>&1 | Out-Null
     Assert (Test-Path -LiteralPath (Join-Path $fake 'ServiceStudio.exe')) 'the fake Service Studio builds'
-    $env:OML_SERVICE_STUDIO = $fake
-    $startHome = Join-Path $Tmp 'start-home'
+    Set-ProgramFilesRoot $fakePf
+    $startRoot = Join-Path $Tmp 'start-home'; $startHome = Get-StudioFolder $startRoot
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $freePort = $probe.LocalEndpoint.Port; $probe.Stop()
-    Set-StudioHome $startHome $null $freePort
+    Set-StudioHome $startRoot $null $freePort
     $r = Console-Studio @('start')
     $fakePid = @(Fake-Studios | ForEach-Object { $_.Id })
     try {
         $addin = Join-Path $startHome "bin\$omlVersion"
         Assert ($r.Exit -eq 0 -and $fakePid.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $addin 'ServiceStudioBridge.Hook.dll'))) "start: exit $($r.Exit), $($r.Error), fake Service Studio processes $($fakePid.Count)"
-        $movedRecord = Join-Path ([IO.Path]::GetTempPath()) "oml-cli\oml-studio-launch-$($env:OML_STUDIO_LAUNCH_LOCK).txt"
-        Assert (@(Get-LaunchRecordLines).Count -eq 1 -and -not (Test-Path -LiteralPath $movedRecord)) "the fake host's start counts once in the record of this test's own temp folder, not in $movedRecord`: $(Get-LaunchRecordLines)"
+        Assert (@(Get-LaunchRecordLines).Count -eq 1) "the fake host's start counts once in the record of this test's own temp folder: $(Get-LaunchRecordLines)"
         Assert-RealLaunchUnchanged $realLaunchBefore 'the fake host start'
         $deadline = (Get-Date).AddSeconds(30)
         while (-not (Test-Path -LiteralPath (Join-Path $startHome 'token')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
@@ -593,7 +598,7 @@ try {
     #      the members called, in the class they reach only (the connection's provider, else by name), and reports a stub; an
     #      unknown element's step suits uses (the entity) and getElementConsumers (part); the checker's syntaxError {lineNumber, column, message} is read (-1 is none)
     #      and the answer names the ECMAScript edition; a module the environment lacks is "No module named", not "isn't open".
-    $selfHome = Join-Path $Tmp 'selftest-home'
+    $selfRoot = Join-Path $Tmp 'selftest-home'; $selfHome = Get-StudioFolder $selfRoot
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $selfPort = $probe.LocalEndpoint.Port; $probe.Stop()
     New-Item -ItemType Directory -Force $selfHome | Out-Null
     Set-Content -LiteralPath (Join-Path $selfHome 'config.json') -Value "{`"port`": $selfPort}"
@@ -601,7 +606,7 @@ try {
     $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $fake 'ServiceStudio.exe'))
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.Environment['DOTNET_STARTUP_HOOKS'] = (Join-Path $addin 'ServiceStudioBridge.Hook.dll')
-    $psi.Environment['OML_STUDIO_HOME'] = $selfHome
+    $psi.Environment['LOCALAPPDATA'] = $selfRoot   # the add-on's home is <root>\oml-cli\studio
     $psi.Environment['FAKE_HOST_SELFTEST'] = $selfOut
     $self = [Diagnostics.Process]::Start($psi)
     if (-not $self.WaitForExit(60000)) { Stop-Process -Id $self.Id -Force -ErrorAction SilentlyContinue; throw 'studio-addin: the add-on self-test did not finish within 60 s' }
@@ -609,8 +614,8 @@ try {
     $failedChecks = @($lines | Where-Object { $_ -like 'FAIL*' })
     Assert ($self.ExitCode -eq 0 -and $lines.Count -ge 30 -and $failedChecks.Count -eq 0) "the add-on's self-test (exit $($self.ExitCode)):`n$($lines -join "`n")"
     Write-Host "ok   studio-addin: the add-on's own code on stand-ins ($($lines.Count) checks: api and changes ask the provider, the canary reports stubs in the class the calls reach, an unknown element's step, the checker's position, a module that does not exist)"
-    $menu = Join-Path $Tmp 'start-menu'
-    $env:OML_STUDIO_START_MENU = $menu
+    $env:APPDATA = Join-Path $Tmp 'appdata-menu'   # an empty Start menu of its own
+    $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     $r = Studio @('setup')
     $link = Join-Path $menu 'Service Studio (oml).lnk'
     Assert ($r.created -and $r.shortcut -eq $link -and (Test-Path -LiteralPath $link)) "setup: $($r | ConvertTo-Json -Compress)"
@@ -626,6 +631,7 @@ try {
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     foreach ($name in $agentNames) { [Environment]::SetEnvironmentVariable($name, $agentSaved[$name]) }
+    $env:LOCALAPPDATA = $savedLocalAppData; $env:APPDATA = $savedAppData
     Restore-LaunchRecord $launchRecord
     Remove-TestWorkFolder $Tmp
 }

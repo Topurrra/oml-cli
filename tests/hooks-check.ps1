@@ -104,17 +104,28 @@ if ($Oml -match '^[A-Za-z0-9_./:~+\\-]+$') {
 }
 Require ($ps.hooks.SessionStart[0].hooks[0].command -match 'hooks session$') "session-start hook: $($ps | ConvertTo-Json -Compress -Depth 6)"
 function Hook($verb, $payload) { $out = (($payload | ConvertTo-Json -Compress) | & $Oml hooks $verb 2>$null) -join ''; @{ Exit = $LASTEXITCODE; Out = $out } }
-Require ((Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $prof }).Out -eq '') 'session hook printed a profile without a config file'
+Require ((Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $env:SystemRoot }).Out -eq '') 'session hook printed a profile without a config file'   # a folder with no config above it (the run config is above every test folder)
+Set-TestConfig $prof   # this folder's own project: without it `config set` would write into the run config above
 Push-Location $prof
 try {
-  & $Oml config set ui.targets desktop | Out-Null; & $Oml config set browser agent | Out-Null; $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'ask.testing', 'off')
+  & $Oml config set ui.targets desktop | Out-Null; & $Oml config set testing.browser agent | Out-Null; $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'testing.ask', 'off')
   Require (-not (Test-Path (Join-Path $prof '.oml\config.json'))) 'oml config set wrote the older file name'
   Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $prof '.oml\oml-config.json'))) 'oml config set writes .oml/oml-config.json'
   $x = Hook 'session' @{ hook_event_name = 'SessionStart'; cwd = $prof }
   $ctx = ($x.Out | ConvertFrom-Json)
   Require ($x.Exit -eq 0 -and $ctx.additionalContext -match 'desktop only' -and $ctx.additionalContext -match 'Do not ask whether to test' -and $ctx.hookSpecificOutput.additionalContext -eq $ctx.additionalContext) "session profile: $($x.Out)"
-  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 2) 'browser = agent did not refuse starting Edge'
-  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'oml browser page https://dev.example.com --screenshot a.png' } }).Exit -eq 0) 'browser = agent refused oml browser'
+  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 2) 'testing.browser = agent did not refuse starting Edge'
+  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'oml browser page https://dev.example.com --screenshot a.png' } }).Exit -eq 0) 'testing.browser = agent refused oml browser'
+  # oml and off do not guard the shell: only agent does (and only while hooks.externalBrowser is on).
+  foreach ($mode in 'oml', 'off') {
+    & $Oml config set testing.browser $mode | Out-Null
+    Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 0) "testing.browser = $mode refused starting Edge"
+  }
+  & $Oml config set testing.browser agent | Out-Null
+  $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'hooks.externalBrowser', 'off')
+  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 0) 'hooks.externalBrowser off still refused starting Edge'
+  & $Oml config set hooks.externalBrowser on | Out-Null
+  Require ((Hook 'check' @{ tool_name = 'Bash'; cwd = $prof; tool_input = @{ command = 'Start-Process msedge https://dev.example.com' } }).Exit -eq 2) 'hooks.externalBrowser on again did not refuse starting Edge'
   $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'hooks.bigDocs', 'off')
   Require ((Hook 'check' @{ tool_name = 'Read'; cwd = $prof; tool_input = @{ file_path = 'skill/reference/commands.md' } }).Exit -eq 0) 'hooks.bigDocs off still refused the read'
   Require ((Hook 'check' @{ tool_name = 'Edit'; cwd = $prof; tool_input = @{ file_path = 'Orders.oml' } }).Exit -eq 2) 'the .oml write guard must stay on'
@@ -143,11 +154,14 @@ try {
   Require ($LASTEXITCODE -eq 2) 'a Service Studio MCP address on another machine was accepted'
   & $Oml config set outsystems.mcpServer http://127.0.0.1:41999/mcp | Out-Null
   Require ($LASTEXITCODE -eq 0 -and ((& $Oml config) -join '') -match '41999') 'outsystems.mcpServer is not in the profile'
-  # author: stored and shown; without one the profile says to ask; a bad name is refused; OML_AUTHOR wins over the file
+  # author: stored and shown; without one the profile says to ask; a bad name is refused; OML_AUTHOR is ignored (the file counts)
   $savedAuthor = $env:OML_AUTHOR; Remove-Item Env:OML_AUTHOR -ErrorAction SilentlyContinue
-  $savedDetect = $env:OML_AUTHOR_DETECT; $env:OML_AUTHOR_DETECT = '0'   # detection (tests/config-check.ps1) would find a name
+  # Without a setting the author is the Windows user name, unless it is shared (user, admin, administrator): then the profile asks.
+  # What it asks is checked in oml config-test with an injected detector; here the expectation follows this machine's user name.
+  $winUser = [Environment]::UserName.ToLowerInvariant(); $shared = $winUser -in 'user', 'admin', 'administrator'
+  $noAuthor = if ($shared) { 'ask the user which author name' } else { [regex]::Escape("Author for what you create: $winUser.") }
   try {
-    Require (((& $Oml config) -join '') -match 'ask the user which author name') 'the profile does not ask for an author when none is set'
+    Require (((& $Oml config) -join '') -match $noAuthor) 'the profile does not ask for (or detect) an author when none is set'
     & $Oml config set author "Ana Silva" | Out-Null
     Require ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $prof '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Silva') 'config set author did not store the name'
     Require (((& $Oml config) -join '') -match 'Author for what you create: Ana Silva\.') 'config does not show the author'
@@ -156,26 +170,50 @@ try {
     & $Oml config set author ('a' * 101) 2>&1 | Out-Null
     Require ($LASTEXITCODE -eq 2) 'an author longer than 100 characters was accepted'
     $env:OML_AUTHOR = 'Ben Costa'
-    Require (((& $Oml config) -join '') -match 'Author for what you create: Ben Costa\.') 'OML_AUTHOR does not win over the file'
+    Require (((& $Oml config) -join '') -match 'Author for what you create: Ana Silva\.') 'OML_AUTHOR is not ignored: it won over the file'
+    Require (((& $Oml config show) -join '') -match 'OML_AUTHOR is set but ignored: use author') 'config show does not name OML_AUTHOR as ignored'
     Remove-Item Env:OML_AUTHOR
     & $Oml config set author "" | Out-Null
-    Require ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $prof '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq '' -and ((& $Oml config) -join '') -match 'ask the user which author name') 'an empty author did not clear it'
-  } finally { if ($null -ne $savedAuthor) { $env:OML_AUTHOR = $savedAuthor }; $env:OML_AUTHOR_DETECT = $savedDetect }
+    Require ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $prof '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq '' -and ((& $Oml config) -join '') -match $noAuthor) 'an empty author did not clear it'
+  } finally { if ($null -ne $savedAuthor) { $env:OML_AUTHOR = $savedAuthor } }
   # a check that is off is refused by the command; --no-profile skips it; qa --help is never refused
-  & $Oml config set checks.browser off | Out-Null
+  & $Oml config set testing.browser off | Out-Null
   $x = (& $Oml browser page http://127.0.0.1:9 2>&1) -join ''
-  Require ($LASTEXITCODE -eq 2 -and $x -match 'checks\.browser') "browser page with checks.browser off: $x"
+  Require ($LASTEXITCODE -eq 2 -and $x -match 'testing\.browser') "browser page with testing.browser off: $x"
+  Require ($x -match 'oml config set testing\.browser oml') "the refusal names the command that turns it on: $x"
+  foreach ($sub in 'run', 'record', 'look', 'sweep', 'diff', 'try') {
+    $x = (& $Oml browser $sub http://127.0.0.1:9 2>&1) -join ''
+    Require ($LASTEXITCODE -eq 2 -and $x -match 'testing\.browser is off') "browser $sub with testing.browser off: $x"
+  }
   $x = (& $Oml browser --help 2>&1) -join ''
-  Require ($LASTEXITCODE -eq 0 -and $x -notmatch 'checks\.browser is off') "browser --help with checks.browser off: $x"
+  Require ($LASTEXITCODE -eq 0 -and $x -notmatch 'testing\.browser is off') "browser --help with testing.browser off: $x"
   $x = (& $Oml browser page http://127.0.0.1:9 --no-profile 2>&1) -join ''
-  Require ($x -notmatch 'checks\.browser is off') "browser page --no-profile was refused by the profile: $x"
-  & $Oml config set checks.browser on | Out-Null
-  & $Oml config set checks.testScenarios off | Out-Null
+  Require ($x -notmatch 'testing\.browser is off') "browser page --no-profile was refused by the profile: $x"
+  # agent and oml both let the browser commands run (they fail on their own, there is no page there).
+  foreach ($mode in 'agent', 'oml') {
+    & $Oml config set testing.browser $mode | Out-Null
+    $x = (& $Oml browser page http://127.0.0.1:9 2>&1) -join ''
+    Require ($x -notmatch 'testing\.browser is off') "browser page with testing.browser $mode was refused by the profile: $x"
+  }
+  & $Oml config set testing.scenarios off | Out-Null
   $x = (& $Oml test scenarios a.oml b.oml 2>&1) -join ''
-  Require ($LASTEXITCODE -eq 2 -and $x -match 'checks\.testScenarios') "test scenarios with checks.testScenarios off: $x"
+  Require ($LASTEXITCODE -eq 2 -and $x -match 'testing\.scenarios') "test scenarios with testing.scenarios off: $x"
   $x = (& $Oml test scenarios a.oml b.oml --no-profile 2>&1) -join ''
-  Require ($x -notmatch 'checks\.testScenarios is off') "test scenarios --no-profile was refused by the profile: $x"
-  & $Oml config set checks.testScenarios on | Out-Null
+  Require ($x -notmatch 'testing\.scenarios is off') "test scenarios --no-profile was refused by the profile: $x"
+  & $Oml config set testing.scenarios on | Out-Null
+  # oml test data follows testing.data the same way (--help and --no-profile pass; cleanup still needs autoApprove.dataDeletion).
+  & $Oml config set testing.data off | Out-Null
+  foreach ($sub in @('create', 'x'), @('cleanup', 'x'), @('allow', 'x'), @('module', 'x')) {
+    $x = (& $Oml test data @sub 2>&1) -join ''
+    Require ($LASTEXITCODE -eq 2 -and $x -match 'testing\.data is off' -and $x -match 'oml test data is not run') "test data $($sub -join ' ') with testing.data off: $x"
+  }
+  $x = (& $Oml test data --help 2>&1) -join ''
+  Require ($LASTEXITCODE -eq 0 -and $x -notmatch 'testing\.data is off') "test data --help with testing.data off: $x"
+  $x = (& $Oml test data create x --no-profile 2>&1) -join ''
+  Require ($x -notmatch 'testing\.data is off') "test data --no-profile was refused by the profile: $x"
+  & $Oml config set testing.data on | Out-Null
+  $x = (& $Oml test data create x 2>&1) -join ''
+  Require ($x -notmatch 'testing\.data is off') "test data with testing.data on was refused by the profile: $x"
   # The profile file is the user's: an agent changes it with oml config set, never by writing the file.
   $x = Hook 'check' @{ tool_name = 'Write'; cwd = $prof; tool_input = @{ file_path = (Join-Path $prof '.oml\oml-config.json') } }
   Require ($x.Exit -eq 2 -and $x.Out -match 'project profile') "a Write to .oml/oml-config.json: $($x.Out)"
@@ -255,13 +293,14 @@ $r = Call 'hooks', '--help'
 Require ($r.Exit -eq 0 -and $r.Text -match 'oml hooks') "help: $($r.Text)"
 
 # 4. the end-of-turn memory reminder: once, only after a change or qa with nothing saved, only with a memory store
-$saved = @{}; foreach ($n in 'OML_LOG', 'OML_MEMORY_REMINDER') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   $mem = Join-Path $work 'memproject'; New-Item -ItemType Directory -Force $mem | Out-Null
-  $env:OML_LOG = '0'
+  Set-TestConfig $mem @{}
   Push-Location $mem; try { & $Oml memory init --force | Out-Null } finally { Pop-Location }
   Require (Test-Path (Join-Path $mem '.oml\memory\memory.wal')) 'memory init for the reminder test'
-  $log = Join-Path $work 'usage.jsonl'; $env:OML_LOG = $log; $env:OML_MEMORY_REMINDER = $null
+  # The hook reads the usage log of this unit (%LOCALAPPDATA%\oml-cli\usage.jsonl) when the payload's folder has usage.log on.
+  Set-TestConfig $mem @{ 'usage.log' = $true }
+  $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'; New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
   function Line($minutesAgo, $cmd, $exit = 0) { '{"ts":"' + [DateTime]::UtcNow.AddMinutes(-$minutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + '","cmd":"' + $cmd + '","exit":' + $exit + ',"ms":10,"bytes":1}' }
   function Stop-Hook($payload) {
     $out = (($payload | ConvertTo-Json -Compress) | & $Oml hooks stop 2>&1) -join ''
@@ -279,9 +318,9 @@ try {
   Require ($null -eq (Stop-Hook @{ hook_event_name = 'Stop'; cwd = $work })) 'reminded in a folder without a memory store'
   $transcript = Join-Path $work 'transcript.jsonl'; Set-Content $transcript '{}'
   Require ($null -eq (Stop-Hook @{ hook_event_name = 'Stop'; cwd = $mem; transcript_path = $transcript })) 'reminded for changes made before this session started'
-  $env:OML_MEMORY_REMINDER = '0'
-  Require ($null -eq (Stop-Hook @{ hook_event_name = 'Stop'; cwd = $mem })) 'reminded with OML_MEMORY_REMINDER=0'
-  $env:OML_MEMORY_REMINDER = $null
+  Set-TestConfig $mem @{ 'usage.log' = $true; 'memory.reminder' = $false }
+  Require ($null -eq (Stop-Hook @{ hook_event_name = 'Stop'; cwd = $mem })) 'reminded with memory.reminder off'
+  Set-TestConfig $mem @{ 'usage.log' = $true }
   Add-Content $log (Line 1 'memory add')
   Require ($null -eq (Stop-Hook @{ hook_event_name = 'Stop'; cwd = $mem })) 'reminded after a memory add'
   Set-Content $log @((Line 10 'inspect'), (Line 5 'describe'), (Line 4 'apply' 1))
@@ -293,7 +332,7 @@ try {
     Require ($LASTEXITCODE -eq 0 -and -not "$out".Trim()) "unreadable stop input '$junk': exit $LASTEXITCODE $out"
   }
   Write-Host 'ok   hooks: memory reminder once after a change or qa with nothing saved; quiet when continuing, without a store, before the session, after memory add, for reading only, when off'
-} finally { foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) } }
+} finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
 Write-Host "ok   hooks: $($cases.Count) decisions (large references, .oml writes by tool, patch and shell; Claude, Copilot, Cursor, Codex, Gemini payloads), unreadable input allowed, install/status/remove for 4 agents keep the user's settings, refusals"
 } finally { Remove-TestWorkFolder $Tmp }

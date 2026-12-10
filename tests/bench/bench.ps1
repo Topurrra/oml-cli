@@ -56,6 +56,9 @@
 .PARAMETER Yes
     Skips the confirmation prompt before a real run.
 
+.PARAMETER StudioPort
+    mcp side: the port of Service Studio's MCP server. Default 41820.
+
 .PARAMETER StudioModule
     mcp side: the name of the module to work on, when Service Studio has more than one module open. The prompt
     names it and says never to change any other open module.
@@ -81,6 +84,7 @@ param(
     [switch]$AllowDownload,
     [switch]$DryRun,
     [switch]$Yes,
+    [ValidateRange(1, 65535)][int]$StudioPort = 41820,
     [ValidatePattern('^[A-Za-z_][A-Za-z0-9_]*$')][string]$StudioModule,
     [ValidatePattern('^[A-Za-z_][A-Za-z0-9_]*$')][string[]]$KeepModules = @()
 )
@@ -89,7 +93,6 @@ $ErrorActionPreference = 'Stop'
 $SkillRepo = 'https://github.com/OutSystems/outsystems11-mcp'
 $McpSkillName = 'servicestudio-mcp-oml'
 $OmlSkillName = 'outsystems-oml'
-$DefaultStudioPort = 41820
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $VerifyScript = Join-Path $PSScriptRoot 'verify.ps1'
 $Utf8 = [Text.UTF8Encoding]::new($false)
@@ -630,14 +633,7 @@ try {
     elseif ($Module) { Write-Warning '-Module is used by the oml and omlcode sides only; the mcp side works on the module open in Service Studio.' }
 
     if ($sides -contains 'mcp') {
-        $port = $DefaultStudioPort
-        if ($env:OML_STUDIO_PORT) {
-            if ($env:OML_STUDIO_PORT -notmatch '^\d+$' -or [int]$env:OML_STUDIO_PORT -lt 1 -or [int]$env:OML_STUDIO_PORT -gt 65535) {
-                throw 'OML_STUDIO_PORT must be a port number from 1 to 65535.'
-            }
-            $port = [int]$env:OML_STUDIO_PORT
-        }
-        $script:McpUrl = "http://127.0.0.1:$port/mcp"
+        $script:McpUrl = "http://127.0.0.1:$StudioPort/mcp"
     }
 
     $hasClaude = [bool](Get-Command claude -ErrorAction SilentlyContinue)

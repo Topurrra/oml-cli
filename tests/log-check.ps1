@@ -1,5 +1,6 @@
-# Checks the usage log (on by default; OML_LOG=0 turns it off) and `oml log summary`: nothing written with OML_LOG=0, one line per
-# command and per run step with it, no folder, token or argument contents in the file, and the summary numbers.
+# Checks the usage log (project config usage.log, on by default; the file is %LOCALAPPDATA%\oml-cli\usage.jsonl) and `oml log summary`:
+# nothing written with usage.log off, one line per command and per run step with it, no folder, token or argument contents in the
+# file, the summary numbers, and a set OML_LOG is ignored. LOCALAPPDATA is redirected to a scratch folder so the file is this test's.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -9,37 +10,72 @@ try {
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 $dir = Join-Path $Tmp ('log-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $dir | Out-Null
-$default = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_LOG_CHECK_TOKEN') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'OML_LOG', 'OML_LOG_CHECK_TOKEN', 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$localApp = Join-Path $dir 'localappdata'; New-Item -ItemType Directory -Force $localApp | Out-Null
+$env:LOCALAPPDATA = $localApp
+$default = Join-Path $localApp 'oml-cli\usage.jsonl'
 function Lines($file) { if (Test-Path $file) { @(Get-Content $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
+# a project folder of its own: its config says usage.log, warm is off
+$offDir = Join-Path $dir 'off'; New-Item -ItemType Directory -Force $offDir | Out-Null; Set-TestConfig $offDir @{ 'usage.log' = $false }
+$logDir = Join-Path $dir 'on'; New-Item -ItemType Directory -Force $logDir | Out-Null; Set-TestConfig $logDir @{ 'usage.log' = $true }
 try {
   $mod = Join-Path $dir 'LogApp.oml'
-  $env:OML_LOG = '0'
-  & $Oml new $mod --name LogApp --kind CrossDevice | Out-Null
-  Require ($LASTEXITCODE -eq 0) 'log-check: could not build the test module'
-
-  # 1. OML_LOG=0 (and off, false): nothing is written, not to the default file, not anywhere. Other oml processes on this
-  # computer (an agent at work, a person) may write the default file meanwhile, so only this test's lines count: its
-  # commands run with their own OML_SESSION, and no line in the default file may carry that session's hash.
-  $savedSession = $env:OML_SESSION
-  $env:OML_SESSION = 'log-check-' + [guid]::NewGuid().ToString('N')
-  $sha = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($env:OML_SESSION))
-  $sessionHash = ([Convert]::ToHexString($sha, 0, 8)).ToLowerInvariant()
+  Push-Location $offDir
   try {
-    foreach ($off in @('0', 'off', 'false')) {
-      $env:OML_LOG = $off
-      & $Oml version | Out-Null; & $Oml inspect $mod --own | Out-Null; & $Oml spec check (Join-Path $PSScriptRoot 'datamodel.json') | Out-Null
-      $mine = if (Test-Path $default) { @(Select-String -LiteralPath $default -SimpleMatch "`"session`":`"$sessionHash`"").Count } else { 0 }
-      Require ($mine -eq 0) "log: OML_LOG='$off' wrote the default file ($mine line(s) of this test)"
-    }
-  } finally { $env:OML_SESSION = $savedSession }
-  Write-Host 'ok   log: nothing is written with OML_LOG=0, off or false'
+    & $Oml new $mod --name LogApp --kind CrossDevice | Out-Null
+    Require ($LASTEXITCODE -eq 0) 'log-check: could not build the test module'
+  } finally { Pop-Location }
 
-  # 2. A file path: one line per command, one per run step.
-  $log = Join-Path $dir 'nested\folder\usage.jsonl'
+  # 1. usage.log off in the project config: nothing is written, whatever OML_LOG says. The scratch LOCALAPPDATA holds only this
+  # test's file, so the file must not exist at all.
+  Push-Location $offDir
+  try {
+    foreach ($ignored in @($null, '0', '1', (Join-Path $dir 'elsewhere.jsonl'))) {
+      $env:OML_LOG = $ignored
+      & $Oml version | Out-Null; & $Oml inspect $mod --own | Out-Null; & $Oml spec check (Join-Path $PSScriptRoot 'datamodel.json') | Out-Null
+      Require (-not (Test-Path $default)) "log: usage.log off wrote the default file (OML_LOG='$ignored')"
+      Require (-not (Test-Path (Join-Path $dir 'elsewhere.jsonl'))) 'log: OML_LOG=<path> was used as a log file'
+    }
+    # a config the command line turned off: oml config set usage.log off on a project that logged
+    $turned = Join-Path $dir 'turned'; New-Item -ItemType Directory -Force $turned | Out-Null; Set-TestConfig $turned @{ 'usage.log' = $true }
+    Push-Location $turned
+    try {
+      & $Oml config set usage.log off | Out-Null
+      Require ($LASTEXITCODE -eq 0) 'log: oml config set usage.log off failed'
+      $env:OML_LOG = $null
+      Remove-Item $default -Force -ErrorAction SilentlyContinue
+      & $Oml version | Out-Null; & $Oml inspect $mod --own | Out-Null
+      Require (-not (Test-Path $default)) 'log: usage.log set off with oml config set still wrote a line'
+    } finally { Pop-Location }
+  } finally { Pop-Location }
+  Write-Host 'ok   log: nothing is written with usage.log off (project config), whatever OML_LOG is'
+
+  # 1b. A set OML_LOG is ignored, and oml config show says so.
+  Push-Location $logDir
+  try {
+    $env:OML_LOG = '0'
+    $show = & $Oml config show | ConvertFrom-Json
+    Require ($LASTEXITCODE -eq 0 -and (@($show.ignoredVariables) -contains 'OML_LOG is set but ignored: use usage.log')) "log: config show lacks the ignored line for OML_LOG: $($show | ConvertTo-Json -Depth 5 -Compress)"
+    # with the config on, OML_LOG=0 does not stop the line, and a path does not move it
+    Remove-Item $default -Force -ErrorAction SilentlyContinue
+    & $Oml version | Out-Null
+    Require ((Lines $default).Count -eq 1) 'log: OML_LOG=0 stopped a logging project'
+    $env:OML_LOG = Join-Path $dir 'moved.jsonl'
+    & $Oml version | Out-Null
+    Require ((Lines $default).Count -eq 2 -and -not (Test-Path (Join-Path $dir 'moved.jsonl'))) 'log: OML_LOG=<path> moved the log'
+    $env:OML_LOG = $null
+    $show2 = & $Oml config show | ConvertFrom-Json
+    Require (-not (@($show2.ignoredVariables) -match 'OML_LOG')) 'log: config show names OML_LOG when it is not set'
+  } finally { Pop-Location }
+  Write-Host 'ok   log: OML_LOG is ignored and config show says so'
+
+  # 2. One line per command, one per run step (the config of the project folder turns the log on).
+  Remove-Item $default -Force -ErrorAction SilentlyContinue
+  $log = $default
   $secretFolder = Join-Path $dir 'secret folder with spaces'
   $token = 'fake-token-' + [guid]::NewGuid().ToString('N')
-  $env:OML_LOG = $log; $env:OML_LOG_CHECK_TOKEN = $token
+  $env:OML_LOG_CHECK_TOKEN = $token
+  Push-Location $logDir
   $version = & $Oml version
   & $Oml inspect $mod --own --only entities | Out-Null
   & $Oml describe $mod 'NoSuchThing' | Out-Null; Require ($LASTEXITCODE -eq 2) 'log-check: describe should fail'
@@ -50,6 +86,7 @@ try {
   $steps = Join-Path $dir 'steps.json'
   Set-Content $steps (@{ steps = @(@('inspect', $mod, '--own'), @('install', 'a.oml', 'b.oml'), @('validate', $mod)) } | ConvertTo-Json -Depth 5 -Compress) -Encoding utf8
   & $Oml batch $steps --continue | Out-Null
+  Pop-Location
   $rows = Lines $log
   # version, inspect, describe, inspect (missing), spec check, no-such-command, bogus-command, run + 3 steps = 11
   Require ($rows.Count -eq 11) "log: expected 11 lines, got $($rows.Count): $(($rows.cmd) -join ', ')"
@@ -76,14 +113,17 @@ try {
   }
   Write-Host 'ok   log: no folder, token, environment value or argument content in the file'
 
-  # 4. A bad log path never breaks the command.
-  $env:OML_LOG = Join-Path $dir 'file.txt\inside.jsonl'; Set-Content (Join-Path $dir 'file.txt') 'x'
-  $v = & $Oml version | ConvertFrom-Json
-  Require ($LASTEXITCODE -eq 0 -and $v.oml) 'log: an unusable log path broke the command'
-  Write-Host 'ok   log: an unusable log path does not break the command'
+  # 4. A log folder that cannot be made never breaks the command: oml-cli under LOCALAPPDATA is a file here.
+  $blocked = Join-Path $dir 'blocked'; New-Item -ItemType Directory -Force $blocked | Out-Null
+  Set-Content (Join-Path $blocked 'oml-cli') 'x'
+  $env:LOCALAPPDATA = $blocked
+  Push-Location $logDir
+  try { $v = & $Oml version | ConvertFrom-Json } finally { Pop-Location; $env:LOCALAPPDATA = $localApp }
+  Require ($LASTEXITCODE -eq 0 -and $v.oml) 'log: an unusable log location broke the command'
+  Write-Host 'ok   log: an unusable log location does not break the command'
 
-  # 5. Summary.
-  $env:OML_LOG = '0'
+  # 5. Summary (run from the folder whose log is off, so reading the log writes no line).
+  Push-Location $offDir
   $summary = & $Oml log summary --file $log | ConvertFrom-Json
   Require ($LASTEXITCODE -eq 0 -and $summary.lines -eq 11) 'log summary: line count'
   $inspect = $summary.commands | Where-Object command -eq 'inspect'
@@ -117,28 +157,28 @@ try {
   & $Oml log summary --hours nope --file $timed | Out-Null; Require ($LASTEXITCODE -eq 2) 'log summary: --hours takes a number'
   Write-Host 'ok   log summary --hours: recent lines only, oml vs between-commands seconds per session'
 
-  # 6. On by default: unset, empty and 1 write the default file. Only the lines added here are removed again.
-  $length = if (Test-Path $default) { (Get-Item $default).Length } else { 0 }
-  try {
-    foreach ($on in @($null, '', '1')) {
-      $env:OML_LOG = $on
-      $was = if (Test-Path $default) { (Get-Item $default).Length } else { 0 }
-      & $Oml version | Out-Null
-      $last = Get-Content $default -Tail 1 | ConvertFrom-Json
-      Require ($last.cmd -ceq 'version' -and (Get-Item $default).Length -gt $was) "log: OML_LOG='$on' did not write the default file"
-    }
-  } finally {
-    if (Test-Path $default) { $stream = [IO.File]::Open($default, 'Open', 'Write', 'ReadWrite'); try { $stream.SetLength($length) } finally { $stream.Dispose() } }
-    if ($length -eq 0 -and (Test-Path $default)) { Remove-Item $default }
+  Pop-Location
+
+  # 6. On by default: a project config that does not say usage.log, and one that says true, write the default file.
+  $defDir = Join-Path $dir 'default'; New-Item -ItemType Directory -Force (Join-Path $defDir '.oml') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $defDir '.oml\oml-config.json'), '{ "performance.warm": false }', (New-Object Text.UTF8Encoding $false))
+  Remove-Item $default -Force -ErrorAction SilentlyContinue
+  foreach ($on in @($defDir, $logDir)) {
+    $was = if (Test-Path $default) { (Get-Item $default).Length } else { 0 }
+    Push-Location $on
+    try { & $Oml version | Out-Null } finally { Pop-Location }
+    $last = Get-Content $default -Tail 1 | ConvertFrom-Json
+    Require ($last.cmd -ceq 'version' -and (Get-Item $default).Length -gt $was) "log: '$on' did not write the default file"
   }
-  Write-Host 'ok   log: on by default (unset, empty, 1) to %LOCALAPPDATA%\oml-cli\usage.jsonl'
+  Write-Host 'ok   log: on by default (no key, true) to %LOCALAPPDATA%\oml-cli\usage.jsonl'
 
   # 7. At 20 MB the file moves to <file>.1 and a new one starts; one older file is kept.
-  $big = Join-Path $dir 'big.jsonl'
-  $f = [IO.File]::Open($big, 'Create', 'Write'); try { $f.SetLength(20MB) } finally { $f.Dispose() }
-  Set-Content "$big.1" 'old'
-  $env:OML_LOG = $big; & $Oml version | Out-Null; $env:OML_LOG = '0'
-  Require ((Get-Item "$big.1").Length -eq 20MB -and (Get-Item $big).Length -lt 1KB -and ((Get-Content $big -Tail 1 | ConvertFrom-Json).cmd -ceq 'version')) 'log: rotation at 20 MB'
+  Remove-Item $default -Force -ErrorAction SilentlyContinue
+  $f = [IO.File]::Open($default, 'Create', 'Write'); try { $f.SetLength(20MB) } finally { $f.Dispose() }
+  Set-Content "$default.1" 'old'
+  Push-Location $logDir
+  try { & $Oml version | Out-Null } finally { Pop-Location }
+  Require ((Get-Item "$default.1").Length -eq 20MB -and (Get-Item $default).Length -lt 1KB -and ((Get-Content $default -Tail 1 | ConvertFrom-Json).cmd -ceq 'version')) 'log: rotation at 20 MB'
   Write-Host 'ok   log: rotates at 20 MB to <file>.1'
 } finally {
   foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

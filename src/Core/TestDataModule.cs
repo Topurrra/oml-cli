@@ -13,8 +13,8 @@ namespace OmlCli;
 // (the server actions that create, get, update and delete a record of each entity), the way modules use another module's
 // data, so the entities stay read-only to consumers (rule 7). Without a Get wrapper it reads the public entity with an
 // aggregate. What a run created is listed by oml on the agent's machine (.oml/testdata/runs), and cleanup deletes exactly
-// that, through the Delete wrapper. Every REST method first checks the X-Test-Data-Key header against the TestDataKey site
-// property, set per environment in Service Center; while the property is empty every call is refused.
+// that, through the Delete wrapper. The API has no key: it is for a DEV environment only, and oml calls it only on a host
+// the user allowed for the project (oml test data allow).
 static class TestDataModule
 {
     sealed record Wrappers(string Entity, string? Create, string? CreateOrUpdate, string? Update, string Delete, string? Get,
@@ -70,8 +70,7 @@ static class TestDataModule
                 $"oml apply {blank} {outFile} {staged}",
                 (ProfileSteps.Publish(staged) is { } publish ? publish + " Only to a DEV environment." : "Ask the user before publishing it, and publish it to a DEV environment only (oml publish).")
                     + " It has no entity, so deleting it later leaves no table.",
-                "In Service Center, set the module's TestDataKey site property to a long random value (dev only).",
-                "Set OML_TESTDATA_URL to the API's URL (https://<dev>/" + name + "/rest/TestDataApi) and OML_TESTDATA_KEY to the key, then: oml test data allow <dev host>",
+                "Set testing.dataUrl to the API's URL (https://<dev>/" + name + "/rest/TestDataApi) with oml config set testing.dataUrl <url>, then: oml test data allow <dev host>",
             },
         });
     }
@@ -116,23 +115,10 @@ static class TestDataModule
     }
 
     static JsonNode N(object value) => JsonSerializer.SerializeToNode(value)!;
-    static object Check => new { kind = "execute", name = "Check", action = "CheckKey", args = new { Key = "Key" } };
-    static object KeyInput => new { name = "Key", mandatory = false };
-    static object KeyHeader => new { name = "Key", location = "header", headerName = "X-Test-Data-Key" };
-
     static JsonObject Build(string producer, List<Wrappers> entities)
     {
         var refs = entities.SelectMany(w => new[] { w.Entity, w.Create, w.CreateOrUpdate, w.Update, w.Delete, w.Get }).OfType<string>().Distinct().ToArray();
-        var actions = new JsonArray
-        {
-            N(new { name = "CheckKey", description = "Refuses the call unless X-Test-Data-Key matches the TestDataKey site property (and the property is set).",
-                inputs = new[] { KeyInput },
-                flow = new object[]
-                {
-                    new { kind = "if", name = "KeyMatches", condition = "Site.TestDataKey <> \"\" and Key = Site.TestDataKey", @true = "End", @false = "Refuse" },
-                    new { kind = "raiseException", name = "Refuse", exception = "TestDataRefused", message = "\"Wrong or missing X-Test-Data-Key, or the TestDataKey site property is not set\"" },
-                } }),
-        };
+        var actions = new JsonArray();
         var rest = new JsonArray();
         foreach (var w in entities)
         {
@@ -142,12 +128,11 @@ static class TestDataModule
             actions.Add(N(new
             {
                 name = "Create_" + e, description = $"Creates a {e} through {creator}.",
-                inputs = new object[] { KeyInput, new { name = "Record", type = e, mandatory = true } },
+                inputs = new object[] { new { name = "Record", type = e, mandatory = true } },
                 outputs = new[] { new { name = "Id", type = "Long Integer" } },
                 locals = new[] { new { name = "Rec", type = e } },
                 flow = new object[]
                 {
-                    Check,
                     new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "NullIdentifier()" } },
                     new { kind = "execute", name = "Save", action = creator, args = new Dictionary<string, string> { [w.RecordInput] = "Rec" } },
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = $"IdentifierToLongInteger(Save.{w.IdOutput})" } },
@@ -156,35 +141,35 @@ static class TestDataModule
             rest.Add(N(new
             {
                 name = "Create" + e, method = "POST", url = "/" + e,
-                inputs = new object[] { KeyHeader, new { name = "Record", type = e, location = "body", mandatory = true } },
+                inputs = new object[] { new { name = "Record", type = e, location = "body", mandatory = true } },
                 outputs = new[] { new { name = "Id", type = "Long Integer" } },
                 flow = new object[]
                 {
-                    new { kind = "execute", name = "Run", action = "Create_" + e, args = new { Key = "Key", Record = "Record" } },
+                    new { kind = "execute", name = "Run", action = "Create_" + e, args = new { Record = "Record" } },
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = "Run.Id" } },
                 },
             }));
             // Read: the Get wrapper when there is one, else an aggregate on the public entity (reading is open to consumers).
             object[] readFlow = w.Get is not null
-                ? [Check, new { kind = "execute", name = "Fetch", action = w.Get, args = new Dictionary<string, string> { [w.GetInput!] = "LongIntegerToIdentifier(Id)" } },
+                ? [new { kind = "execute", name = "Fetch", action = w.Get, args = new Dictionary<string, string> { [w.GetInput!] = "LongIntegerToIdentifier(Id)" } },
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Fetch.{w.GetOutput}" } }]
-                : [Check, new { kind = "aggregate", name = "Match", sources = new[] { e }, filters = new[] { $"{e}.Id = LongIntegerToIdentifier(Id)" }, maxRecords = 1 },
+                : [new { kind = "aggregate", name = "Match", sources = new[] { e }, filters = new[] { $"{e}.Id = LongIntegerToIdentifier(Id)" }, maxRecords = 1 },
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Match.List.Current.{e}" } }];
             actions.Add(N(new
             {
                 name = "Read_" + e, description = $"Reads one {e} by its id{(w.Get is null ? "" : $" through {w.Get}")}. An Id of 0 means not found.",
-                inputs = new object[] { KeyInput, new { name = "Id", type = "Long Integer", mandatory = true } },
+                inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
                 outputs = new[] { new { name = "Record", type = e } },
                 flow = readFlow,
             }));
             rest.Add(N(new
             {
                 name = "Read" + e, method = "GET", url = $"/{e}/{{Id}}",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, KeyHeader },
+                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
                 outputs = new[] { new { name = "Record", type = e } },
                 flow = new object[]
                 {
-                    new { kind = "execute", name = "Run", action = "Read_" + e, args = new { Key = "Key", Id = "Id" } },
+                    new { kind = "execute", name = "Run", action = "Read_" + e, args = new { Id = "Id" } },
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = "Run.Record" } },
                 },
             }));
@@ -195,11 +180,10 @@ static class TestDataModule
                 actions.Add(N(new
                 {
                     name = "Update_" + e, description = $"Changes a {e} through {updater}.",
-                    inputs = new object[] { KeyInput, new { name = "Id", type = "Long Integer", mandatory = true }, new { name = "Record", type = e, mandatory = true } },
+                    inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true }, new { name = "Record", type = e, mandatory = true } },
                     locals = new[] { new { name = "Rec", type = e } },
                     flow = new object[]
                     {
-                        Check,
                         new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "LongIntegerToIdentifier(Id)" } },
                         new { kind = "execute", name = "Save", action = updater, args = new Dictionary<string, string> { [w.UpdateInput!] = "Rec" } },
                     },
@@ -207,32 +191,29 @@ static class TestDataModule
                 rest.Add(N(new
                 {
                     name = "Update" + e, method = "PUT", url = $"/{e}/{{Id}}",
-                    inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, KeyHeader, new { name = "Record", type = e, location = "body", mandatory = true } },
-                    flow = new object[] { new { kind = "execute", name = "Run", action = "Update_" + e, args = new { Key = "Key", Id = "Id", Record = "Record" } } },
+                    inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, new { name = "Record", type = e, location = "body", mandatory = true } },
+                    flow = new object[] { new { kind = "execute", name = "Run", action = "Update_" + e, args = new { Id = "Id", Record = "Record" } } },
                 }));
             }
             actions.Add(N(new
             {
                 name = "Delete_" + e, description = $"Deletes a {e} through {w.Delete}.",
-                inputs = new object[] { KeyInput, new { name = "Id", type = "Long Integer", mandatory = true } },
+                inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
                 flow = new object[]
                 {
-                    Check,
                     new { kind = "execute", name = "Remove", action = w.Delete, args = new Dictionary<string, string> { [w.DeleteInput] = "LongIntegerToIdentifier(Id)" } },
                 },
             }));
             rest.Add(N(new
             {
                 name = "Delete" + e, method = "DELETE", url = $"/{e}/{{Id}}",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, KeyHeader },
-                flow = new object[] { new { kind = "execute", name = "Run", action = "Delete_" + e, args = new { Key = "Key", Id = "Id" } } },
+                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
+                flow = new object[] { new { kind = "execute", name = "Run", action = "Delete_" + e, args = new { Id = "Id" } } },
             }));
         }
         return new JsonObject
         {
             ["references"] = new JsonArray(N(new { producer, elements = refs })),
-            ["exceptions"] = N(new[] { "TestDataRefused" }),
-            ["siteProperties"] = N(new[] { new { name = "TestDataKey", type = "Text", @default = "\"\"", description = "Set per DEV environment in Service Center. While empty, every call is refused." } }),
             ["serverActions"] = actions,
             ["restServices"] = N(new[] { new { name = "TestDataApi", authentication = "none", actions = rest } }),
         };

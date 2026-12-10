@@ -6,13 +6,13 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
-// Local usage log, on by default since 1.15 (oml learn and memory recall learn from it): without OML_LOG, or with "1",
-// it writes %LOCALAPPDATA%\oml-cli\usage.jsonl; "0" turns it off; any other value is the file to append to. At 20 MB
+// Local usage log, on by default since 1.15 (oml learn and memory recall learn from it): it writes
+// %LOCALAPPDATA%\oml-cli\usage.jsonl (Locations.UsageLog); usage.log off in the project configuration turns it off. At 20 MB
 // the file moves to usage.jsonl.1 (one older file is kept), so it never grows without end. One JSON line per command,
 // and per step inside `oml batch`:
 // UTC time, command name, exit code, duration, output size, the module file NAME (no folder) and, for a failure,
 // the first problem message cut to 200 characters with folders and secrets removed. For `oml learn` and memory
-// usefulness it also keeps: a hashed session id (OML_SESSION or the agent's session variable), the option NAMES
+// usefulness it also keeps: a hashed session id (the agent's session variable), the option NAMES
 // (--module, never their values), the record ids a memory recall returned, the spec key of a failed spec, the id of
 // `oml doc warning <id>`, and the words of a doc or spec search that found nothing good (cut to 100 characters, secrets
 // masked). It never logs other arguments, spec contents, tokens, environment values or paths, and it sends nothing anywhere.
@@ -30,22 +30,25 @@ static class UsageLog
         ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["team-rules"] = ["list", "add", "remove"], ["config"] = ["show", "init", "set"],
     };
     // The agent's own session variables, read in this order; the value is hashed before it is written.
-    internal static readonly string[] SessionVariables = ["OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
+    internal static readonly string[] SessionVariables = ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
     static readonly Regex OptionName = new(@"^--[a-z][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "usage.jsonl");
+    public static string DefaultPath => Locations.UsageLog;
 
-    public static string? FilePath
+    // oml's own children: a command oml starts for its own work (oml migrate's reads) gets this hidden option, so the parent
+    // command is logged once and the child not at all. Never documented, and for this one run only.
+    internal const string SuppressOption = "--no-usage-log";
+    internal static bool Suppressed;
+
+    internal static string[] TakeSuppress(string[] args)
     {
-        get
-        {
-            var value = Environment.GetEnvironmentVariable("OML_LOG")?.Trim();
-            if (value is "0" or "off" or "false") return null;
-            try { return string.IsNullOrEmpty(value) || value == "1" ? DefaultPath : Path.GetFullPath(value); }
-            catch (ArgumentException) { return null; } // not a usable path: log nothing
-        }
+        if (!args.Contains(SuppressOption)) return args;
+        Suppressed = true;
+        return args.Where(a => a != SuppressOption).ToArray();
     }
+
+    // The log file, or null when usage.log is off (mirrored by ProjectConfig.ApplyEnvironment).
+    public static string? FilePath => InternalEnv.Is(InternalEnv.UsageLogOff) ? null : DefaultPath;
 
     // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the type name is logged.
     internal static string? CrashType;
@@ -339,7 +342,7 @@ static class UsageLog
         }
         if (args.Length == 0 || args[0] != "summary") return Fail(SummaryUsage);
         file = Path.GetFullPath(file ?? FilePath ?? DefaultPath);
-        if (!File.Exists(file)) return Fail($"No usage log at {file}. oml writes one line per command unless OML_LOG=0; use oml for a while.");
+        if (!File.Exists(file)) return Fail($"No usage log at {file}. oml writes one line per command unless usage.log is off; use oml for a while.");
 
         var all = Read(file);
         var since = hours is { } span ? DateTime.UtcNow.AddHours(-span) : DateTime.MinValue;

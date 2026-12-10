@@ -8,8 +8,9 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-verdict'
-$names = @('OML_STUDIO_HOME', 'OML_JS_CHECK', 'OML_AUTO_APPROVE_INSTALL')
+$names = @()
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$savedLocalAppData = $env:LOCALAPPDATA
 $job = $null
 $cwd = Get-Location
 $problems = Join-Path $Tmp 'mock-problems.txt'
@@ -42,11 +43,12 @@ try {
     } -Ready { Test-Path -LiteralPath $readyFile }
     $port = $started.Port; $job = $started.Handle
     function Set-StudioHome([int]$Port) {
-        $folder = Join-Path $Tmp "home-$Port"
+        $root = Join-Path $Tmp "home-$Port"   # LOCALAPPDATA for this scenario; the data folder is <root>\oml-cli\studio
+        $folder = Join-Path $root 'oml-cli\studio'
         New-Item -ItemType Directory -Force $folder | Out-Null
         Set-Content -LiteralPath (Join-Path $folder 'token') -Value $token -NoNewline
         Set-Content -LiteralPath (Join-Path $folder 'config.json') -Value "{`"port`": $Port}"
-        $env:OML_STUDIO_HOME = $folder
+        $env:LOCALAPPDATA = $root
     }
     Set-StudioHome $port
 
@@ -84,8 +86,7 @@ try {
 
     # 5. commands.studio off: nothing asks Service Studio; the reason is in the output.
     $project = Join-Path $Tmp 'project'
-    New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
-    Set-Content -LiteralPath (Join-Path $project '.oml/oml-config.json') -Value '{"commands": {"studio": false}}'
+    Set-TestConfig $project @{ 'commands.studio' = $false }   # warm and the usage log off as in every test project
     Set-Location $project
     $r = Studio @('check', 'Shop') 2
     Assert ($r.setting -eq 'commands.studio') "oml studio check with commands.studio off: $($r | ConvertTo-Json -Compress)"
@@ -94,5 +95,6 @@ try {
     Set-Location $cwd
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    $env:LOCALAPPDATA = $savedLocalAppData
     Remove-TestWorkFolder $Tmp
 }

@@ -16,12 +16,12 @@ namespace OmlCli;
 // The file holds only settings: no secrets, no paths outside the project. A missing file or key means the default.
 // Settings are per project only: per key, defaults < the project's file < the environment variables that exist today.
 // Every write (set, preset, the dashboard, create, init) rewrites the whole file: every setting with its value and a
-// comment line with what it does, grouped by section, plus "omlVersion" (the oml whose defaults an untouched value has).
+// comment line with what it does, grouped by section, plus "omlVersion" (the oml that wrote it).
 // A per-user file from oml 2.4 to 2.7 (%APPDATA%\oml-cli\oml-config.json) is never read for settings; oml create copies its
 // non-default values once, and oml config names the keys of it that differ from the project's.
 // autoApprove.* true means agents run that step without asking; commands.* off makes oml refuse the command. The .oml
 // write guard is locked on. oml hooks read the same file: the session-start hook gives the profile to the agent, the
-// pre-tool hook follows the hooks.* and browser settings, the end-of-turn hook follows memory.reminder.
+// pre-tool hook follows the hooks.* and testing.browser settings, the end-of-turn hook follows memory.reminder.
 // Up to 1.22 the file was .oml/config.json: that name is still read, and the next change writes the new one.
 static class ProjectConfig
 {
@@ -40,18 +40,17 @@ static class ProjectConfig
         new("ui.rtl", "bool", "false", null, "Right-to-left layouts are needed."),
         new("ui.accessibility", "bool", "true", null, "Check contrast, labels and keyboard use for new UI."),
         new("ui.translations", "bool", "false", null, "New texts need translations (the module is multilingual)."),
-        new("checks.browser", "bool", "true", null, "Run oml browser page after a publish to see the result in the app."),
-        new("checks.uiPreview", "bool", "true", null, "Before building UI, show a preview injected into the running app (browser dev tools or oml browser try) and build after the user's yes (golden rule 1)."),
+        new("testing.browser", "choice", "oml", ["oml", "agent", "off"], "Who looks at the app in a browser: oml (agents use oml browser), agent (agents use their own built-in browser, and the hook refuses shell starts of Edge, Chrome and Firefox while hooks.externalBrowser is on) or off (oml refuses oml browser page, run, record, look, sweep, diff and try, and agents do not look at the app); oml enforces off, the hook enforces agent."),
+        new("testing.uiPreview", "bool", "true", null, "Before building UI, agents show a preview injected into the running app and build after the user's yes (golden rule 1); guidance for agents only, oml does not enforce it."),
+        new("testing.scenarios", "bool", "true", null, "Agents offer oml test scenarios after a change; oml refuses oml test scenarios when it is off."),
+        new("testing.data", "bool", "true", null, "Agents use oml test data to prepare and clean up test records; oml refuses oml test data when it is off, and cleanup still needs autoApprove.dataDeletion."),
+        new("testing.beforeInstall", "bool", "true", null, "Before oml install, agents run oml validate --warnings and oml check --diff on the staged file and fix what is new; guidance for agents only, because oml install itself always refuses new validation errors, whatever this says."),
+        new("testing.ask", "bool", "true", null, "Agents may ask whether to test, about test scenarios and for the DEV URL; off: they decide from testing.*, never ask, and end with one line \"Not run: ...\"; guidance for agents only."),
+        new("testing.devUrl", "text", "", null, "Base URL of the app in DEV, such as https://dev.example.com/Orders; agents build screen URLs from it, and oml does not read it."),
+        new("testing.dataUrl", "url", "", null, "Address of the test-data API in a DEV environment, such as https://dev.example.com/OrdersTestData/rest/TestDataApi (oml test data module builds it). oml test data calls only this address, and only on a host you allowed with oml test data allow. The API has no key: it is for DEV only."),
         new("checks.review", "bool", "true", null, "Write the oml review file (.md) for a staged change."),
         new("checks.uiChecklist", "bool", "true", null, "Follow oml doc ui-checklist for UI work."),
         new("checks.bestPractices", "bool", "true", null, "Read oml doc best-practices before adding entities, screens or flows no recipe covers."),
-        new("checks.testScenarios", "bool", "true", null, "Offer oml test scenarios after a change."),
-        new("checks.testData", "bool", "true", null, "Use oml test data to prepare and clean up test records."),
-        new("checks.checkDiff", "bool", "true", null, "Run oml check --diff on a staged change before the report."),
-        new("checks.validate", "bool", "true", null, "Run oml validate --warnings on the staged file right before oml install."),
-        new("ask.testing", "bool", "true", null, "Ask whether to test or look at the app in the browser. Off: decide from checks.*, never ask, and list what was not run."),
-        new("ask.testScenarios", "bool", "true", null, "Ask whether the user wants test scenarios. Off: follow checks.testScenarios without asking."),
-        new("ask.devUrl", "bool", "true", null, "Ask for the DEV URL of a screen. Off: use app.devUrl, or skip the live checks when it is empty."),
         new("ask.producerChoice", "bool", "true", null, "Ask which producer element to use even for one match. Off: one match is used without a question."),
         new("autoApprove.apply", "bool", "true", null, "Agents run oml apply without asking (it writes a staged copy, or, when install runs without asking, changes the module itself after a backup). Off: show the spec and ask before each apply."),
         new("autoApprove.install", "bool", "false", null, "Agents change modules without asking: oml apply writes the module itself (a backup first, no new errors) instead of a staged copy plus oml install. Off: a staged copy, and install after the user's yes."),
@@ -73,10 +72,14 @@ static class ProjectConfig
         new("migrate.mergeServerCalls", "bool", "true", null, "oml migrate merges consecutive server calls of a screen action into one server action (one request). Off: each call stays."),
         new("migrate.copyExposed", "bool", "false", null, "oml migrate copies exposed REST and SOAP services into the new module (as --copy-exposed). Off: they stay in the old module."),
         new("output.color", "choice", "auto", ["auto", "always", "never"], "Colours in the readable view for people: auto (when the terminal shows them), always, never. NO_COLOR in the environment turns them off. Agents read JSON, which has no colours."),
-        new("lane.fast", "bool", "true", null, "Small changes (only CSS values or texts of existing elements) skip the browser check, the review file and questions."),
-        new("browser", "choice", "oml", ["oml", "agent"], "Who opens the app to look at it: oml (oml browser, its own Edge or Chrome) or agent (the agent's built-in browser)."),
-        new("app.devUrl", "text", "", null, "Base URL of the app in DEV, such as https://dev.example.com/Orders."),
-        new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project. The variable OML_AUTHOR wins over it. Empty: oml uses your Windows user name (unless it is user, admin or administrator), else your GitHub user name from the GitHub CLI's hosts.yml, and asks only when neither exists.", Max: 100),
+        new("output.format", "choice", "auto", ["auto", "json", "human"], "How oml prints a command's result: auto (JSON, which programs and agents read), json, or human (the readable view for people, as --human gives for one command). --json and --human on a command win."),
+        new("usage.log", "bool", "true", null, "oml writes one line per command to a local usage log (command, option names, exit code, time; never values) that oml learn, oml memory and oml upskill read. Off: nothing is logged and those commands have nothing to read."),
+        new("apply.strictExpressions", "bool", "false", null, "oml apply parses expression strings before it writes them to an expression property and refuses one that does not parse. Off: they are written as given."),
+        new("batch.chainInMemory", "bool", "true", null, "In oml batch, a step that takes a staged module hands it to the next step in memory and writes the file once. Off: every step writes its own file."),
+        new("browser.screenshotMaxWidth", "number", "0", null, "oml browser shrinks a screenshot wider than this many pixels, keeping its shape (fewer tokens for an agent to read). 0: no limit. --max-width on a command wins.", Max: 20000, Min: 0),
+        new("browser.screenshotMaxHeight", "number", "0", null, "oml browser shrinks a screenshot taller than this many pixels, keeping its shape. 0: no limit. --max-height on a command wins.", Max: 20000, Min: 0),
+        new("lane.fast", "bool", "true", null, "Small changes (only CSS values or texts of existing elements) skip the browser check, the review file, the memory step and questions; guidance for agents only."),
+        new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project. Empty: oml uses your Windows user name (unless it is user, admin or administrator), and asks only when there is none.", Max: 100),
         new("outsystems.mcpServer", "url-local", "", null, "Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost)."),
         new("outsystems.odcMcpServer", "url", "", null, "Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it."),
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
@@ -98,12 +101,14 @@ static class ProjectConfig
         new("map.use", "bool", "true", null,"Agents use the application map (oml map ...) for questions across modules."),
         new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole."),
         new("hooks.testDataApi", "bool", "true", null, "The hook refuses calls to the test-data API that do not go through oml test data."),
-        new("hooks.externalBrowser", "bool", "true", null, "With browser = agent, the hook refuses shell commands that start Edge, Chrome or Firefox."),
+        new("hooks.externalBrowser", "bool", "true", null, "With testing.browser = agent, the hook refuses shell commands that start Edge, Chrome or Firefox."),
         new("hooks.sessionProfile", "bool", "true", null, "The session-start hook gives this profile to the agent, so it needs no command to read it."),
         new("hooks.omlWrites", "bool", "true", null, "The hook refuses editing or writing .oml files with a tool or a shell.", Locked: true),
         new("performance.warm", "bool", "true", null, "Model commands (inspect, describe, apply, check, ...) run in a warm oml worker that keeps Service Studio loaded, so they take a fraction of a second instead of 2 to 5. Off: every command starts Service Studio itself."),
         new("performance.warmWorkers", "number", "2", null, "How many warm workers may run at once. A command that finds every worker busy runs on its own, so parallel agents never wait.", Max: 8, Min: 1),
         new("teamRules.source", "text", "", null, "Where oml team-rules sync gets the company skills: a git URL or a folder. oml team-rules <source> sets it; with no source, sync repeats it."),
+        new("performance.storeMaxKb", "number", "262144", null, "The size cap, in KB, of the read store oml keeps on this computer so repeated reads of a large module are fast (the default is 256 MB). The oldest files go first.", Max: 67_108_864, Min: 1),
+        new("outsystems.openWaitSeconds", "number", "180", null, "oml studio open and the commands that open a module in Service Studio wait this many seconds for the module to open before they stop waiting.", Max: 3600, Min: 1),
         new("performance.warmIdleMinutes", "number", "20", null, "A warm worker stops after this many minutes without a command.", Max: 1440, Min: 1),
     ];
 
@@ -118,7 +123,8 @@ static class ProjectConfig
     [
         new("code.requireTerminal", "off", "Off lets an agent approve its own gated calls (install, publish, references) in oml code: the approval stops being a person's."),
         new("autoApprove.*", "on", "On lets agents change modules, publish, refresh references or delete data without asking the user: it lowers an approval."),
-        new("ask.*", "off", "Off makes agents decide without asking the user (testing, producers, DEV url): it lowers an approval."),
+        new("ask.*", "off", "Off makes agents decide without asking the user (producers): it lowers an approval."),
+        new("testing.ask", "off", "Off makes agents decide without asking the user (whether to test, test scenarios, the DEV url): it lowers an approval."),
         new("hooks.*", "off", "Off switches a hook guard off (big docs, test-data API, external browser, session profile, .oml writes)."),
         new("context.*", "up", "On (or a larger budget) makes oml add text to what the agent reads on its own, a way to inject text into the agent's context."),
     ];
@@ -146,11 +152,51 @@ static class ProjectConfig
         return $"{string.Join(", ", loosening.Select(c => c.Key))} would loosen a safety setting ({GuardOf(loosening[0].Key)!.Why}) and only a person at a terminal does that. Nothing was changed. Ask the user to run: {commands}";
     }
 
-    // Keys that were renamed: the old one still reads and sets the new one.
-    static readonly Dictionary<string, string> OldKeys = new(StringComparer.OrdinalIgnoreCase) { ["checks.qa"] = "checks.browser" };
+    // The test settings that moved into testing.*: old key -> the new key it feeds. A file that still has an old key is read
+    // through ResolveLegacy (the next write saves only the new keys); `oml config set <old key>` names the new key.
+    internal static readonly Dictionary<string, string> Renamed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["checks.qa"] = "testing.browser", ["checks.browser"] = "testing.browser", ["browser"] = "testing.browser",
+        ["checks.uiPreview"] = "testing.uiPreview", ["checks.testScenarios"] = "testing.scenarios", ["checks.testData"] = "testing.data",
+        ["checks.checkDiff"] = "testing.beforeInstall", ["checks.validate"] = "testing.beforeInstall",
+        ["ask.testing"] = "testing.ask", ["ask.testScenarios"] = "testing.ask", ["ask.devUrl"] = "testing.ask",
+        ["app.devUrl"] = "testing.devUrl",
+    };
+
+    // The old keys that are booleans; the rest (browser, app.devUrl) are a choice and a text.
+    static bool IsOldBool(string key) => key is not ("browser" or "app.devUrl");
+
+    // What a file or snapshot with old keys means in the new ones, from the old values in their stored form (true/false,
+    // oml/agent, a text). Only the new keys that an old key feeds are returned. testing.browser: checks.browser (or checks.qa) off
+    // gives off, else browser (oml or agent), else oml. A merged boolean is off when any old one was off.
+    internal static Dictionary<string, string> ResolveLegacy(IReadOnlyDictionary<string, string> old)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? Of(string key) => old.TryGetValue(key, out var v) ? v : null;
+        foreach (var (from, to) in new[] { ("checks.uiPreview", "testing.uiPreview"), ("checks.testScenarios", "testing.scenarios"), ("checks.testData", "testing.data"), ("app.devUrl", "testing.devUrl") })
+            if (Of(from) is { } value) result[to] = value;
+        void Merge(string to, params string[] from)
+        {
+            var given = from.Select(Of).Where(v => v is not null).ToList();
+            if (given.Count > 0) result[to] = given.Contains("false") ? "false" : "true";
+        }
+        Merge("testing.beforeInstall", "checks.checkDiff", "checks.validate");
+        Merge("testing.ask", "ask.testing", "ask.testScenarios", "ask.devUrl");
+        var gate = Of("checks.browser") ?? Of("checks.qa");
+        if (gate == "false") result["testing.browser"] = "off";
+        else if (Of("browser") is { } who) result["testing.browser"] = who;
+        else if (gate is not null) result["testing.browser"] = "oml";
+        return result;
+    }
+
+    // The message for a key that is no setting: the new key of an old one, else "unknown".
+    internal static string UnknownSetting(string key) =>
+        Renamed.TryGetValue(key, out var to)
+            ? $"{key} was renamed to {to}{(to == "testing.browser" ? " (off, oml or agent)" : to is "testing.beforeInstall" or "testing.ask" ? " (it merges several old settings)" : "")}. Use oml config set {to} <value>."
+            : $"Unknown setting '{key}'.";
 
     internal static Setting? Find(string key) =>
-        Settings.FirstOrDefault(s => s.Key.Equals(OldKeys.TryGetValue(key, out var renamed) ? renamed : key, StringComparison.OrdinalIgnoreCase));
+        Settings.FirstOrDefault(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
 
     // On while the self-test runs (Cli.Isolate): no project has a profile, so every reader (Load, the commands.* gate, the
     // concern of a line) sees the defaults. The self-test checks oml's engine, never a project's settings.
@@ -204,10 +250,12 @@ static class ProjectConfig
         // The file Error is about.
         public string? ErrorFile { get; internal set; }
         public List<string> Problems { get; } = [];
-        // "omlVersion" of the file: the oml whose defaults its untouched values are (null: an older file without it).
+        // "omlVersion" of the file: the oml that last wrote the file (null: an older file without it).
         public string? OmlVersion { get; internal set; }
         // Keys the file holds that are no setting: kept when the file is written again (name as typed, value as JSON).
         internal List<(string Key, JsonNode? Value)> Unknown { get; } = [];
+        // Old test keys the file holds (see Renamed), in their stored form; they are turned into the new keys after the read.
+        internal Dictionary<string, string> Old { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool IsSet(string key) => set.ContainsKey(key);
         public string Get(string key) => set.TryGetValue(key, out var v) ? v : Find(key)?.Default ?? "";
         public bool On(string key) => Get(key) == "true";
@@ -244,6 +292,8 @@ static class ProjectConfig
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { values.Error ??= $"{file} cannot be read ({e.Message}); the defaults apply."; values.ErrorFile ??= file; return; }
         if (json is null) { values.Error ??= $"{file} is not a JSON object; the defaults apply."; values.ErrorFile ??= file; return; }
         Read(json, "", values);
+        // Old test keys feed the new ones, unless the file sets the new key itself.
+        foreach (var (key, value) in ResolveLegacy(values.Old)) if (!values.IsSet(key)) values.Put(key, value);
     }
 
     // The file is nested ({"ui":{"targets":[...]}}); a dotted key at the top ("ui.targets") is read too.
@@ -256,6 +306,7 @@ static class ProjectConfig
             if (key == "omlVersion") { values.OmlVersion = node?.ToString(); continue; }
             if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values); continue; }
             if (Replaced.TryGetValue(key, out var replaced)) { values.Problems.Add($"{key}: {replaced} (ignored)"); continue; }
+            if (Find(key) is null && Renamed.ContainsKey(key)) { ReadOld(key, node, values); continue; }
             if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); values.Unknown.Add((key, node?.DeepClone())); continue; }
             var text = node switch
             {
@@ -269,6 +320,21 @@ static class ProjectConfig
             if (RetiredDefaults.TryGetValue(setting.Key, out var retired) && value == retired.Value) { values.Problems.Add($"{key}: {retired.Why}"); continue; }
             values.Put(setting.Key, value);
         }
+    }
+
+    static readonly Setting OldBool = new("old", "bool", "true", null, "");
+
+    // An old key of a file: its value, checked as the old setting was, is kept for ResolveLegacy (which ReadFile runs last).
+    static void ReadOld(string key, JsonNode? node, Values values)
+    {
+        var text = node is JsonValue v && v.TryGetValue<bool>(out var b) ? (b ? "true" : "false") : node?.ToString() ?? "";
+        string? problem;
+        string value;
+        if (IsOldBool(key)) problem = Normalize(OldBool, text, out value, fromFile: true);
+        else if (key == "browser") problem = Normalize(new Setting("old", "choice", "oml", ["oml", "agent"], ""), text, out value, fromFile: true);
+        else problem = Normalize(Find("testing.devUrl")!, text, out value, fromFile: true);
+        if (problem is not null) values.Problems.Add($"{key}: {problem} It is ignored.");
+        else values.Old[key] = value;
     }
 
     // The value in its stored form, or what is wrong with it.
@@ -398,9 +464,10 @@ static class ProjectConfig
 
     // The lines an agent follows. Only what differs from the default work is said, so a default project costs
     // almost nothing to read; the locked line is always there.
-    internal static List<string> Profile(Values v)
+    internal static List<string> Profile(Values v, Func<string?>? detectAuthor = null)
     {
         var lines = new List<string>();
+        if (DefaultsChangedNote(v) is { } changedDefaults) lines.Add(changedDefaults);
         string Join(IEnumerable<string> items) => string.Join(", ", items);
         var targets = v.List("ui.targets");
         var allTargets = Find("ui.targets")!.Choices!;
@@ -414,31 +481,32 @@ static class ProjectConfig
         if (v.On("ui.translations")) lines.Add("The module is multilingual: new texts need translations.");
 
         var skipped = new List<string>();
-        if (!v.On("checks.browser")) skipped.Add("oml browser");
-        if (!v.On("checks.uiPreview")) skipped.Add("the UI preview before building (golden rule 1)");
+        var refused = new List<string>();   // oml refuses these commands
+        if (v.Get("testing.browser") == "off") refused.Add("oml browser (page, run, record, look, sweep, diff, try)");
+        if (!v.On("testing.scenarios")) refused.Add("oml test scenarios");
+        if (!v.On("testing.data")) refused.Add("oml test data");
+        if (refused.Count > 0) lines.Add($"Turned off for this project, oml refuses them; do not run or offer them unless the user asks in this task (--no-profile runs one once): {Join(refused)}.");
+        if (v.Get("testing.browser") == "off") lines.Add("Do not look at the running app in any browser, your own included.");
         if (!v.On("checks.review")) skipped.Add("the oml review file");
         if (!v.On("checks.uiChecklist")) skipped.Add("oml doc ui-checklist");
         if (!v.On("checks.bestPractices")) skipped.Add("oml doc best-practices");
-        if (!v.On("checks.testScenarios")) skipped.Add("oml test scenarios");
-        if (!v.On("checks.testData")) skipped.Add("oml test data");
+        if (!v.On("testing.uiPreview")) skipped.Add("the UI preview before building (golden rule 1)");
         var noRun = new List<string>();
-        if (!v.On("checks.checkDiff")) noRun.Add("oml check --diff before the report");
-        if (!v.On("checks.validate")) noRun.Add("oml validate before install");
-        if (skipped.Count > 0) lines.Add($"Turned off for this project, do not run or offer unless the user asks in this task: {Join(skipped)}. The commands refuse; --no-profile runs one once when the user asks.");
+        if (!v.On("testing.beforeInstall")) noRun.Add("oml validate --warnings and oml check --diff before oml install (oml install still refuses new validation errors)");
+        if (skipped.Count > 0) lines.Add($"Turned off for this project, do not do or offer unless the user asks in this task: {Join(skipped)}.");
         if (noRun.Count > 0) lines.Add($"Skip these steps of the workflow unless the user asks: {Join(noRun)}.");
 
-        if (!v.On("ask.testing")) lines.Add("Do not ask whether to test or look at the app in the browser. Run what this profile leaves on, then end with one line: Not run: <what you skipped>.");
-        if (!v.On("ask.testScenarios")) lines.Add("Do not ask about test scenarios.");
-        var url = v.Get("app.devUrl");
-        if (url.Length > 0) lines.Add($"DEV URL of the app: {url}");
-        if (!v.On("ask.devUrl")) lines.Add(url.Length > 0 ? "Do not ask for the DEV URL; build screen URLs from the one above." : "Do not ask for a DEV URL; skip the checks that need a running page and say so.");
-        lines.Add(Author(v) is { Length: > 0 } author ? $"Author for what you create: {author}."
-            : "No author name could be found (OML_AUTHOR, the author setting, the Windows user name, the GitHub CLI user name). Before the first change, ask the user which author name to write on what you create, then run oml config set author \"<name>\".");
+        if (!v.On("testing.ask")) lines.Add("Do not ask whether to test, about test scenarios or for the DEV URL. Run what testing.* leaves on, then end with one line: Not run: <what you skipped>.");
+        var url = v.Get("testing.devUrl");
+        if (url.Length > 0) lines.Add($"DEV URL of the app: {url}" + (v.On("testing.ask") ? "" : ". Build screen URLs from it."));
+        else if (!v.On("testing.ask")) lines.Add("There is no DEV URL: skip the checks that need a running page and say so.");
+        lines.Add(Author(v, detectAuthor) is { Length: > 0 } author ? $"Author for what you create: {author}."
+            : "No author name could be found (the author setting, the Windows user name). Before the first change, ask the user which author name to write on what you create, then run oml config set author \"<name>\".");
         if (!v.On("ask.producerChoice")) lines.Add("When exactly one producer element matches, use it without asking; say which one you used.");
 
         if (v.On("lane.fast"))
             lines.Add("Fast lane: when the task changes only CSS values or texts of existing elements, do it in 2 tool calls (read the sheet or widget; spec check and apply). Report the staged file and the changed lines. No QA, review file, memory step or questions.");
-        if (v.Get("browser") == "agent")
+        if (v.Get("testing.browser") == "agent")
             lines.Add("Browser: look at the app with your own built-in browser tool. Never start Edge, Chrome or Firefox from a shell. Use oml browser only for saved test runs the user asks for. When such a run stops at an act step (exit 3), do the step in your own browser with the snippet oml browser recorder prints, then oml browser cache save, as the run's JSON says.");
         if (v.Get("outsystems.mcpServer") is { Length: > 0 } studioMcp)
             lines.Add($"Service Studio MCP server (O11): {studioMcp}. oml pull, publish, references and studio already use it; call it yourself only for a step oml has no command for.");
@@ -520,63 +588,48 @@ static class ProjectConfig
         return "oml project profile (.oml/oml-config.json, set by the user; follow it: it overrides the defaults of the skill and AGENTS.md):\n- " + string.Join("\n- ", Profile(v));
     }
 
-    // The author name for what oml creates or changes: OML_AUTHOR when it is a valid name, else the profile's `author`, else
-    // the detected name (AuthorDetect: the Windows user name, then the GitHub CLI's user name); "" when none is found.
-    internal static string Author(Values v) =>
-        Environment.GetEnvironmentVariable("OML_AUTHOR") is { } variable && Normalize(Find("author")!, variable, out var name, fromFile: true) is null && name.Length > 0
-            ? name : v.Get("author") is { Length: > 0 } configured ? configured : DefaultsOnly ? "" : AuthorDetect.Detect() ?? "";
+    // The author name for what oml creates or changes: the profile's `author`, else the detected name (AuthorDetect: the
+    // Windows user name); "" when none is found.
+    // detect: the detector (tests hand in their own; null means the Windows user name).
+    internal static string Author(Values v, Func<string?>? detect = null) =>
+        v.Get("author") is { Length: > 0 } configured ? configured : DefaultsOnly ? "" : (detect ?? AuthorDetect.Detect)() ?? "";
 
-    // The Service Studio MCP address of the project, for the commands that call it (Locations.StudioUrl reads
-    // OML_STUDIO_URL), and the author Core writes on what it creates or changes (Authorship reads OML_AUTHOR).
-    // A variable the person set wins; a broken config file changes no value. The switches (autoApprove.*, commands.*) are
-    // decisions, so they come from Concern: every project the line (args, command first) could concern, fail closed.
+    // The project configuration as the mirrors Core and the readers linked into it use (InternalEnv): the Service Studio MCP
+    // address, the author, the switches, output.format, usage.log and the rest. Every run sets or clears every mirror from the
+    // project's file and nothing else: no environment variable of a person counts. A broken config file changes no value.
+    // The switches (autoApprove.*, commands.*) are decisions, so they come from Concern: every project the line (args,
+    // command first) could concern, fail closed.
     internal static void ApplyEnvironment(string[]? args = null)
     {
         var v = Load(null);
         var c = ConcernOf(args ?? []);
-        // The author: the variable, else the project's setting, else the detected name (Author).
-        if (Environment.GetEnvironmentVariable("OML_AUTHOR") is not { Length: > 0 } && Author(v) is { Length: > 0 } author)
-        {
-            Environment.SetEnvironmentVariable("OML_AUTHOR", author);
-            fromConfig.Add("OML_AUTHOR");
-        }
-        // Core reads it in FlowLayout.Apply: "keep" leaves flows that existed before the apply as they are.
-        if (!v.On("apply.autoLayout") && Environment.GetEnvironmentVariable("OML_FLOW_LAYOUT") is not { Length: > 0 })
-            Environment.SetEnvironmentVariable("OML_FLOW_LAYOUT", "keep");
-        // Core reads them in Apply: deletes of existing elements and data-risk changes save without --user-approved. Always
-        // from the profile, never from the caller's environment.
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DELETES", c.AllOn("autoApprove.deletes") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DATA", c.AllOn("autoApprove.dataDeletion") ? "1" : null);
+        void Set(string name, string? value) => InternalEnv.Set(name, value);
+        Set(InternalEnv.Author, Author(v) is { Length: > 0 } author ? author : null);
+        // Core reads it in FlowLayout.Apply: it leaves flows that existed before the apply as they are.
+        Set(InternalEnv.FlowLayoutKeep, v.On("apply.autoLayout") ? null : "1");
+        // Core reads them in Apply: deletes of existing elements and data-risk changes save without --user-approved.
+        Set(InternalEnv.AutoApproveDeletes, c.AllOn("autoApprove.deletes") ? "1" : null);
+        Set(InternalEnv.AutoApproveData, c.AllOn("autoApprove.dataDeletion") ? "1" : null);
         // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as install does).
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL", c.AllOn("autoApprove.install") && c.AllOn("commands.install") ? "1" : null);
+        Set(InternalEnv.AutoApproveInstall, c.AllOn("autoApprove.install") && c.AllOn("commands.install") ? "1" : null);
         // Core reads them in ProfileSteps: the next step of a command says what this project wants for publish and
         // references (run without asking, ask, or the user's step when the command is off).
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_PUBLISH", c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_REFERENCES", c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
+        Set(InternalEnv.AutoApprovePublish, c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
+        Set(InternalEnv.AutoApproveReferences, c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
         // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply), so the switch reaches it here too.
         var off = new[] { "install", "publish", "references", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
-        Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off.Count > 0 ? string.Join(",", off) : null);
-        if (Environment.GetEnvironmentVariable("OML_STUDIO_URL") is { Length: > 0 } || Environment.GetEnvironmentVariable("OML_STUDIO_PORT") is { Length: > 0 }) return;
-        if (v.Get("outsystems.mcpServer") is not { Length: > 0 } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-        Environment.SetEnvironmentVariable("OML_STUDIO_URL", url);
-        fromConfig.Add("OML_STUDIO_URL");
-        Environment.SetEnvironmentVariable("OML_STUDIO_PORT", uri.Port.ToString()); // the token file is named after the port
+        Set(InternalEnv.CommandsOff, off.Count > 0 ? string.Join(",", off) : null);
+        var url = v.Get("outsystems.mcpServer");
+        var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;
+        Set(InternalEnv.StudioUrl, uri is null ? null : url);
+        Set(InternalEnv.StudioPort, uri?.Port.ToString()); // the token file is named after the port
+        Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
+        Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
+        Set(InternalEnv.StrictExpressions, v.On("apply.strictExpressions") ? "1" : null);
+        Set(InternalEnv.ChainOff, v.On("batch.chainInMemory") ? null : "1");
+        Set(InternalEnv.StoreMaxKb, v.Get("performance.storeMaxKb"));
+        Set(InternalEnv.OpenWaitSeconds, v.Get("outsystems.openWaitSeconds"));
     }
-
-    // The variables ApplyEnvironment filled in from a config file: they are the config's value, not the person's own variable.
-    static readonly HashSet<string> fromConfig = [];
-
-    // The variable that overrides a setting today (a person's own: not one ApplyEnvironment set from a file); null for the rest.
-    static string? EnvOverride(string key)
-    {
-        var name = key switch { "author" => "OML_AUTHOR", "outsystems.mcpServer" => "OML_STUDIO_URL", _ => null };
-        return name is not null && !fromConfig.Contains(name) && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
-    }
-
-    // Where the effective value of a key comes from: env, project or default.
-    internal static string SourceOf(Values v, string key) => EnvOverride(key) is not null ? "env" : v.Origin(key);
-    // The effective value: an environment variable that overrides the key, else the config's.
-    internal static string ValueOf(Values v, string key) => EnvOverride(key) ?? v.Get(key);
 
     static string SizeOf(int width) => width < 600 ? "phone" : width < 1024 ? "tablet" : "desktop";
 
@@ -699,7 +752,9 @@ static class ProjectConfig
         internal Concern(List<Values> all) => this.all = all;
 
         // No profile and no value for it: a command is on (only a file that says so turns one off).
-        static bool OnIn(Values v, string key) => v.File is null && !v.IsSet(key) && key.StartsWith("commands.", StringComparison.OrdinalIgnoreCase) || v.On(key);
+        // testing.browser is a choice: only "off" turns it off.
+        static bool OnIn(Values v, string key) => v.File is null && !v.IsSet(key) && key.StartsWith("commands.", StringComparison.OrdinalIgnoreCase)
+            || (key == "testing.browser" ? v.Get(key) != "off" : v.On(key));
 
         // The project that keeps a switch from letting the line through: the first with it off or a profile that cannot be
         // read; null when every concerned project has it on.
@@ -710,7 +765,7 @@ static class ProjectConfig
         // A guard: on when any concerned project has it on, or a profile that cannot be read.
         internal bool AnyOn(string key) => all.Any(v => v.Error is not null || OnIn(v, key));
         // The hook's external browser guard: a project that has the agent's browser and the guard on (or cannot be read).
-        internal bool GuardsExternalBrowser => all.Any(v => v.Error is not null || v.Get("browser") == "agent" && v.On("hooks.externalBrowser"));
+        internal bool GuardsExternalBrowser => all.Any(v => v.Error is not null || v.Get("testing.browser") == "agent" && v.On("hooks.externalBrowser"));
         // The project that does not support this item of a list setting (or cannot be read); null when all do.
         internal Values? NotSupporting(string key, string item) => all.FirstOrDefault(v => v.Error is not null || !v.List(key).Contains(item));
         // The items of a list setting every concerned project supports, in the setting's order; none when a profile cannot be read.
@@ -742,7 +797,7 @@ static class ProjectConfig
     // The same refusal as JSON text, for Core (Cli.Gate), which cannot call the launcher's types itself.
     internal static string? GateJson(string[] args) => Gate(args) is { } refusal ? JsonOutput.Serialize(GateOutput(refusal)) : null;
 
-    // browser and test scenarios follow the profile: a command whose checks.* setting is off is refused, and so is
+    // browser, test scenarios and test data follow the profile: a command whose testing.* setting is off is refused, and so is
     // a width or theme that ui.targets and ui.themes do not support, each with the reason (--no-profile skips this
     // once; it never skips a commands.* gate, see Gate). test scenarios runs in Core, so the launcher is the only place
     // that can refuse it. Returns the arguments to run, and the refusal (the JSON fields to print) or null.
@@ -751,19 +806,19 @@ static class ProjectConfig
         if (args.Length == 0) return (args, null);
         // A line the launcher's route only prints the usage for runs nothing, so the gate lets it by (CommandTable.OnlyHelp).
         if (!CommandTable.OnlyHelp(args) && Gate(args) is { } gated) return (args, GateOutput(gated));
-        if (args[0] is not ("browser" or "qa") && args is not ["test", "scenarios", ..]) return (args, null);
+        if (args[0] is not ("browser" or "qa") && args is not ["test", "scenarios" or "data", ..]) return (args, null);
         if (args.Contains("--no-profile")) return (args.Where(a => a != "--no-profile").ToArray(), null);
         if (CommandTable.OnlyHelp(args)) return (args, null);
         // Fail closed, as the gate: every project the line could concern (Concern), and a profile that cannot be read refuses.
         var c = ConcernOf(args);
-        var command = args[0] == "test" ? "test scenarios" : args[0];
+        var command = args[0] == "test" ? "test " + args[1] : args[0];
         static string Unreadable(Values v, string what) =>
             $"The project profile {v.ErrorFile ?? v.File} cannot be read, so {what}: oml cannot tell what the project allows. {v.Error!.Replace("; the defaults apply.", ".")} Ask the user to fix the file (oml config show names the problem), or add --no-profile when the user asked for this in this task.";
         // Only the commands that do the check: browser start, stop and the bare browser only manage the browser session.
-        var check = args[0] == "test" ? "checks.testScenarios" : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "checks.browser" : null;
+        var check = args[0] == "test" ? (args[1] == "data" ? "testing.data" : "testing.scenarios") : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "testing.browser" : null;
         if (check is not null && c.Off(check) is { } off)
             return (args, new { error = off.Error is not null ? Unreadable(off, $"oml {command} is not run")
-                : $"{check} is off {Where(off, check)}, so oml {command} is not run. Turn it on with {TurnOnCommand(off, check)}, or add --no-profile to run it once when the user asked for it in this task." });
+                : $"{check} is off {Where(off, check)}, so oml {command} is not run. Turn it on with {(check == "testing.browser" ? $"oml config set {check} oml" : TurnOnCommand(off, check))}, or add --no-profile to run it once when the user asked for it in this task." });
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         if (Value("--width") is { } w && int.TryParse(w, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
             return (args, new { error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
@@ -776,7 +831,7 @@ static class ProjectConfig
 
     // Only a person turns a commands.* gate on (an agent must not let itself run what the user turned off). A person is
     // at a terminal: stdin and stdout are not redirected, no agent session variable is set, and this is not oml mcp (or
-    // oml code, which reaches oml through it). No variable makes an agent a person here (OML_ASK does not count). The
+    // oml code, which reaches oml through it). No variable makes an agent a person here (--ask does not count). The
     // dashboard is a person's page too when a person started it (Dashboard.startedByPerson, the same test): it passes
     // DashboardToken, made in its own process and never printed, so an oml started anywhere else cannot show it, and a
     // dashboard an agent started never passes it.
@@ -867,10 +922,11 @@ static class ProjectConfig
                 TerminalOutput.PrintObject(new
                 {
                     file = all.File ?? targetFile + " (not there yet)", error = all.Error, problems = all.Problems.Count == 0 ? null : all.Problems,
-                    oldGlobal = OldGlobalNote(all),
-                    settings = Settings.Select(s => new
+                    oldGlobal = OldGlobalNote(all), defaultsChanged = DefaultsChangedNote(all),
+                    ignoredVariables = RemovedVariables.Lines() is { Count: > 0 } ignored ? ignored : null,
+                    settings =Settings.Select(s => new
                     {
-                        key = s.Key, value = ValueOf(all, s.Key), source = SourceOf(all, s.Key), @default = all.Get(s.Key) == s.Default ? null : s.Default,
+                        key = s.Key, value = all.Get(s.Key), source = all.Origin(s.Key), @default = all.Get(s.Key) == s.Default ? null : s.Default,
                         choices = s.Kind switch { "bool" => "on, off", "text" => null, "number" => $"a whole number from {s.Min} to {s.Max}", "url" or "url-local" => "an address, or \"\" to clear it", "paths" => "one or more folders (oml config set docs.folders <folder> [<folder> ...]); \"\" clears the list", _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : "") },
                         locked = s.Locked ? true : (bool?)null, about = s.About,
                     }),
@@ -912,7 +968,7 @@ static class ProjectConfig
                 return 0;
             case ["set"] or ["set", _] when Prompt.Person():
             {
-                var asked = rest.Count > 1 ? rest[1] : Prompt.Ask("Setting (such as ui.targets or checks.browser; oml config show lists them), or a work style: " + string.Join(", ", Presets.Select(p => p.Name)));
+                var asked = rest.Count > 1 ? rest[1] : Prompt.Ask("Setting (such as ui.targets or testing.browser; oml config show lists them), or a work style: " + string.Join(", ", Presets.Select(p => p.Name)));
                 if (asked is not null && Presets.FirstOrDefault(p => p.Name.Equals(asked, StringComparison.OrdinalIgnoreCase)) is { } asPreset)
                 {
                     Prompt.Same($"oml config preset {asPreset.Name}");
@@ -921,7 +977,7 @@ static class ProjectConfig
                     TerminalOutput.PrintNode(PresetReport(asPreset, targetFile, askedChanged, askedSame, askedLocked, null));
                     return 0;
                 }
-                if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : $"Unknown setting '{asked}'.", "oml config show lists the settings.");
+                if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : UnknownSetting(asked), "oml config show lists the settings.");
                 Console.WriteLine(TerminalColors.Paint("  " + chosen.About, TerminalColors.Dim));
                 var now = Load(target).Get(chosen.Key);
                 var value = chosen.Kind switch
@@ -940,7 +996,7 @@ static class ProjectConfig
                 return 0;
             }
             case ["set", var key, .. var words] when words.Count > 0:
-                if (Find(key) is not { } setting) return Fail($"Unknown setting '{key}'.", "oml config show lists the settings.");
+                if (Find(key) is not { } setting) return Fail(UnknownSetting(key), "oml config show lists the settings.");
                 var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : setting.Kind == "paths" ? "|" : " ", words));
                 if (bad is not null) return Fail(bad, hint);
                 if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
@@ -1006,15 +1062,15 @@ static class ProjectConfig
 
     // The whole text of the project's file: every setting (locked ones too) with its value from `values` and a comment line
     // above it, grouped by the first part of its key (a group stands where its first setting is), then the keys oml does not
-    // know, kept as they are. "omlVersion" is the oml whose defaults the untouched values are: the file's own stamp while
-    // it has one, so a later oml can tell which values are old defaults (UntouchedOldDefaults); a new file gets this oml's.
+    // know, kept as they are. "omlVersion" is the oml that wrote the file (always this oml's): a later oml
+    // compares it with the defaults snapshot to tell the person which defaults changed since (DefaultsChangedNote).
     // example: the file `oml config example` prints (every default, no stamp, its own header).
     internal static string Render(Values values, bool example = false)
     {
         var b = new System.Text.StringBuilder();
         b.Append(example ? ExampleHeader : FileHeader);
         b.Append("{\n  \"version\": 1");
-        if (!example) b.Append($",\n  \"omlVersion\": {Quote(values.OmlVersion is { Length: > 0 } stamp ? stamp : CurrentVersion)}");
+        if (!example) b.Append($",\n  \"omlVersion\": {Quote(CurrentVersion)}");
         var order = new List<string>();
         var groups = new Dictionary<string, List<Setting>>(StringComparer.Ordinal);
         foreach (var s in Settings)
@@ -1053,6 +1109,7 @@ static class ProjectConfig
         var file = PathIn(root);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, Render(values));
+        values.OmlVersion = CurrentVersion;   // the file says it now, so the notice of changed defaults is gone
         if (File.Exists(LegacyPathIn(root))) File.Delete(LegacyPathIn(root));
     }
 
@@ -1060,7 +1117,7 @@ static class ProjectConfig
     // config-defaults.json (embedded) holds the defaults of each oml version that changed one: { "2.7.0": { "<key>": "<value>", ... } }
     // with every setting, the value in its stored form (Values.Get). tests: oml config-test fails when Settings and the entry of this
     // version differ (or, with no entry for this version, when they differ from the newest older entry). A file stamped by an
-    // older oml (omlVersion) can then be told from one a person changed: UntouchedOldDefaults.
+    // older oml (omlVersion) gets a notice of the defaults that changed since (DefaultsChangedNote); no value is changed.
 
     internal static string CurrentVersion => CreateCommand.OmlVersion;
 
@@ -1078,8 +1135,19 @@ static class ProjectConfig
         if (stream is not null && JsonNode.Parse(stream) is JsonObject root)
             foreach (var (name, node) in root)
                 if (Version.TryParse(name, out var version) && node is JsonObject entry)
-                    all[version] = entry.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "", StringComparer.OrdinalIgnoreCase);
+                    all[version] = Translate(entry.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "", StringComparer.OrdinalIgnoreCase));
         return snapshots = all;
+    }
+
+    // An entry written before the test settings moved into testing.*, in today's keys (the entry of a shipped version keeps the
+    // keys that version had; the same ResolveLegacy that reads an old file reads it). An entry with no old key stays as it is.
+    internal static Dictionary<string, string> Translate(Dictionary<string, string> entry)
+    {
+        var old = entry.Where(kv => Renamed.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        if (old.Count == 0) return entry;
+        var result = entry.Where(kv => !old.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in ResolveLegacy(old)) result[key] = value;
+        return result;
     }
 
     // The defaults the oml of `version` had: the newest snapshot entry that is not newer than it (versions that changed no
@@ -1109,22 +1177,39 @@ static class ProjectConfig
     // The file was written by an older oml than this one (it has a stamp, and the stamp is older).
     internal static bool WrittenByOlder(Values v) => Version.TryParse(v.OmlVersion, out var was) && Version.TryParse(CurrentVersion, out var now) && was < now;
 
-    // For a file written by an older oml: the keys it sets to what that oml's default was, where today's default is another
-    // value. These are the values nobody chose, which a refresh may move to today's default. Empty for a file with no stamp or
-    // one written by this oml.
-    internal static List<(string Key, string OldDefault, string NewDefault)> UntouchedOldDefaults(Values v)
-    {
-        return !WrittenByOlder(v) || DefaultsFor(v.OmlVersion) is not { } old ? [] : UntouchedAgainst(v, old);
-    }
+    // For a file written by an older oml: the settings whose default changed since that oml (old default, new default, and the
+    // file's value, null when the file does not set the key, so the new default applies). oml changes no value of a file by
+    // itself; this only feeds the notice. Empty for a file with no stamp, one written by this oml, or a version before the
+    // first snapshot entry. Old keys are in today's keys (Snapshots translates them).
+    internal static List<(string Key, string OldDefault, string NewDefault, string? Yours)> ChangedDefaults(Values v) =>
+        !WrittenByOlder(v) || DefaultsFor(v.OmlVersion) is not { } old ? [] : ChangedAgainst(v, old);
 
     // The same against a given set of old defaults (the test hands in one).
-    internal static List<(string Key, string OldDefault, string NewDefault)> UntouchedAgainst(Values v, Dictionary<string, string> old)
+    internal static List<(string Key, string OldDefault, string NewDefault, string? Yours)> ChangedAgainst(Values v, Dictionary<string, string> old)
     {
-        var result = new List<(string, string, string)>();
+        var result = new List<(string, string, string, string?)>();
         foreach (var s in Settings)
-            if (v.IsSet(s.Key) && old.TryGetValue(s.Key, out var was) && v.Get(s.Key) == was && was != s.Default)
-                result.Add((s.Key, was, s.Default));
+            if (old.TryGetValue(s.Key, out var was) && was != s.Default)
+                result.Add((s.Key, was, s.Default, v.IsSet(s.Key) ? v.Get(s.Key) : null));
         return result;
+    }
+
+    // The notice for a file that an older oml wrote and whose defaults changed since; null when there is nothing to say.
+    // It goes away with the next write, which stamps the file with this oml's version.
+    // old: the old defaults to compare with (the test hands in a set); null means the snapshot entry of the file's stamp.
+    internal static string? DefaultsChangedNote(Values v, Dictionary<string, string>? old = null)
+    {
+        if (v.File is null || v.Error is not null) return null;
+        var changed = old is null ? ChangedDefaults(v) : WrittenByOlder(v) ? ChangedAgainst(v, old) : [];
+        if (changed.Count == 0) return null;
+        static string Show(Setting s, string value) => s.Kind == "bool" ? (value == "true" ? "on" : "off") : value.Length == 0 ? "\"\"" : value;
+        var parts = changed.Select(c =>
+        {
+            var s = Find(c.Key)!;
+            return $"{c.Key} {Show(s, c.OldDefault)} -> {Show(s, c.NewDefault)} ({(c.Yours is null ? "not in your file: the new default applies" : "yours: " + Show(s, c.Yours))})";
+        });
+        return $"oml {CurrentVersion} changed the default of {changed.Count} setting{(changed.Count == 1 ? "" : "s")} since this file was written ({v.OmlVersion}): {string.Join(", ", parts)}. "
+            + $"Your values were not changed. Look at {v.File} and change any you want: oml config set <key> <value>, or the dashboard Settings page. This note goes away after the next change to the file.";
     }
 
     // ---------------------------------------------------------------- the old per-user file
@@ -1134,7 +1219,7 @@ static class ProjectConfig
     // first (as oml doctor --install does), so a test can point it at a scratch folder.
 
     internal static string OldGlobalPath() =>
-        Path.Combine(Environment.GetEnvironmentVariable("APPDATA") is { Length: > 0 } app ? app : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "oml-cli", FileName);
+        Path.Combine(Locations.RoamingApp, "oml-cli", FileName);
 
     // The values of the old file, or null when it is not there or cannot be read.
     static Values? ReadOldGlobal()

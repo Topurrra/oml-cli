@@ -3,25 +3,23 @@ using System.Text.Json.Nodes;
 namespace OmlCli.Qa;
 
 // Screenshots of oml browser (page, look, try, sweep and run steps), shrunk to --max-width / --max-height (see ScreenshotSize).
-// The OML_SCREENSHOT_MAX_WIDTH and OML_SCREENSHOT_MAX_HEIGHT variables set a default; the option wins, and 0 means no limit.
+// The browser.screenshotMaxWidth and browser.screenshotMaxHeight settings of the project configuration set a default; the option wins, and 0 means no limit.
 // Each screenshot in the output has "screenshotSize": { width, height, tokens, scaledFrom } next to the file.
 static class QaShot
 {
     public readonly record struct Limit(int? Width, int? Height);
     public sealed record Shot(string File, int Width, int Height, int FromWidth, int FromHeight);
 
-    static readonly (string Option, string Variable)[] Limits = [("--max-width", "OML_SCREENSHOT_MAX_WIDTH"), ("--max-height", "OML_SCREENSHOT_MAX_HEIGHT")];
+    static readonly (string Option, string Key)[] Limits = [("--max-width", "browser.screenshotMaxWidth"), ("--max-height", "browser.screenshotMaxHeight")];
 
-    // The variables as options, so a running session (which has its own environment) gets the caller's limits.
-    public static string[] WithVariables(string[] args)
+    // The settings as options, so a running session (which runs in another process) gets the caller's limits.
+    public static string[] WithSettings(string[] args)
     {
         var added = args.ToList();
-        foreach (var (option, variable) in Limits)
-            if (!args.Contains(option) && Environment.GetEnvironmentVariable(variable) is { Length: > 0 } value)
-            {
-                if (!int.TryParse(value, out var n) || n < 0) throw new QaUsage($"{variable} takes a number of pixels; 0 means no limit.");
+        var settings = ProjectConfig.Load(null);
+        foreach (var (option, key) in Limits)
+            if (!args.Contains(option) && settings.Get(key) is { Length: > 0 } value && value != "0")
                 added.AddRange([option, value]);
-            }
         return [.. added];
     }
 

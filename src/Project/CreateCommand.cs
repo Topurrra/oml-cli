@@ -101,12 +101,10 @@ static class CreateCommand
         Step("memory", "done", "oml memory recall and add work here");
         // The project profile with every default, for the person to edit (oml config set, or the file).
         // Every setting with its value and a comment. Values of the old per-user config (oml 2.4 to 2.7) that are not defaults
-        // are copied once; the author is --author, else what the old file had, else OML_AUTHOR, else the detected name.
+        // are copied once; the author is --author, else what the old file had, else the detected name.
         var profile = new ProjectConfig.Values();
         var oldGlobal = ProjectConfig.CopyOldGlobal(profile);
         if (author is { Length: > 0 }) profile.Put("author", author);
-        else if (profile.Get("author").Length == 0 && Environment.GetEnvironmentVariable("OML_AUTHOR") is { Length: > 0 } fromEnv && ProjectConfig.Normalize(ProjectConfig.Find("author")!, fromEnv, out var envName, fromFile: true) is null)
-            profile.Put("author", envName);
         else ProjectConfig.FillAuthor(profile);
         author = profile.Get("author");
         ProjectConfig.Save(root, profile);
@@ -247,8 +245,7 @@ static class CreateCommand
         return 0;
     }
 
-    // The person asked for questions (--ask, or OML_ASK=1 in the tests).
-    // OML_ASK=1 asks also with redirected input (the tests answer through a pipe).
+    // The person asked for questions (--ask, also with redirected input: the tests answer through a pipe).
     static bool Person() => Prompt.Person();
 
     // `oml create` alone, for a person: one question per setting, with the value Enter keeps in brackets. Returns the
@@ -282,8 +279,8 @@ static class CreateCommand
             if (input.Length == 0 || Directory.Exists(input) || File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml") break;
             Console.WriteLine(C("  Not a folder, .oap or .oml file.", TerminalColors.Yellow));
         }
-        // The default is found without asking: OML_AUTHOR, the Windows user name, the GitHub CLI's user name (AuthorDetect).
-        var detected = Environment.GetEnvironmentVariable("OML_AUTHOR") is { Length: > 0 } fromEnv ? fromEnv : AuthorDetect.Detect() ?? "";
+        // The default is found without asking: the Windows user name (AuthorDetect).
+        var detected = AuthorDetect.Detect() ?? "";
         var author = Line("Your name, shown in Service Studio as creator of what oml makes (Enter keeps it" + (detected.Length > 0 ? "" : ": later") + ")", detected);
         if (author is null) return null;
         Console.WriteLine("  Agents: 1 Claude Code   2 GitHub Copilot (VS Code, app, CLI)   3 Codex   4 Gemini CLI   5 Cursor   6 all of them   0 none");

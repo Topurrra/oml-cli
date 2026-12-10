@@ -12,7 +12,7 @@ Two rules for the quality of everything you build. Agents tend to finish fast an
    - with `oml browser try <url> --css plan.css --html <Widget>=plan.html --screenshot plan.png`. In a session started with `oml browser start --headed`, the user sees the preview in that window.
 3. Show the screenshot and ask. Build with `oml apply` only after a yes. The built screen must match the preview.
 
-A reload removes the preview; nothing is saved. `checks.uiPreview` off in `.oml/oml-config.json` skips this step.
+A reload removes the preview; nothing is saved. `testing.uiPreview` off in `.oml/oml-config.json` skips this step.
 
 **No AI slop.** UI must look like the rest of the app, made by its team.
 

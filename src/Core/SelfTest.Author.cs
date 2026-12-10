@@ -4,7 +4,7 @@ namespace OmlCli;
 
 static partial class SelfTest
 {
-    // The author (OML_AUTHOR) goes on what an apply created (CreatedBy and LastModifiedBy) and changed (LastModifiedBy),
+    // The author goes on what an apply created (CreatedBy and LastModifiedBy) and changed (LastModifiedBy),
     // and on nothing else. A build whose history fields are read-only passes with a note: the apply then says so itself.
     static void AuthorTest(string builtPath, string dir, List<string> failures)
     {
@@ -17,10 +17,10 @@ static partial class SelfTest
               "serverActions": [ { "name": "SendInvoice" } ] }
             """);
         var output = Path.Combine(dir, "author.oml");
-        Environment.SetEnvironmentVariable("OML_AUTHOR", Author);
+        InternalEnv.Set(InternalEnv.Author, Author);
         (int code, object report) result;
         try { result = Apply.Execute(builtPath, spec, output); }
-        finally { Environment.SetEnvironmentVariable("OML_AUTHOR", null); }
+        finally { InternalEnv.Set(InternalEnv.Author, null); }
         var json = JsonSerializer.SerializeToElement(result.report);
         if (result.code != 0) { failures.Add("author: apply failed: " + json); return; }
         if (!json.TryGetProperty("author", out var named) || named.GetString() != Author) failures.Add("author: the apply report does not name the author: " + json);

@@ -27,7 +27,7 @@ function Invoke-Checked {
 Push-Location $root
 $work = $null
 $saved = @{}
-foreach ($name in 'OML_LOG', 'OML_SKILLS') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+foreach ($name in 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 try {
     Get-Command dotnet -ErrorAction Stop | Out-Null
     [xml]$props = Get-Content -Raw src/Directory.Build.props
@@ -40,7 +40,7 @@ try {
     $bin = Join-Path $stage 'oml'
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
-    $ss = if ($env:OML_SERVICE_STUDIO) { (Resolve-Path -LiteralPath $env:OML_SERVICE_STUDIO).Path } else { 'C:\Program Files\OutSystems\Service Studio 11\Service Studio' }
+    $ss = Join-Path $env:ProgramFiles 'OutSystems\Service Studio 11\Service Studio'
     $buildArgs = @('-c', 'Release', "-p:SS=$ss", "-p:Version=$Version")
 
     # The same publish as release.ps1: ReadyToRun, framework-dependent, with an apphost (oml.exe).
@@ -85,12 +85,17 @@ try {
     }
 
     # The plugin, written by the published oml itself. No team rules and no usage log from this PC: scratch values for both.
-    $env:OML_LOG = '0'
-    $env:OML_SKILLS = Join-Path $work 'no-team-rules'
+    # oml reads settings from the nearest .oml/oml-config.json of its working folder: a scratch folder whose config says no usage log, no warm worker.
+    $env:LOCALAPPDATA = Join-Path $work 'no-team-rules'   # company skills are oml-cli\skills below it: none
+    $exportHome = Join-Path $work 'export-home'
+    New-Item -ItemType Directory -Force -Path (Join-Path $exportHome '.oml') | Out-Null
+    Set-Content -LiteralPath (Join-Path $exportHome '.oml/oml-config.json') -Value '{ "usage.log": false, "performance.warm": false }' -Encoding utf8
     $plugin = Join-Path $stage 'plugin'
-    $export = & (Join-Path $bin 'oml.exe') plugin export --out (Join-Path $plugin 'oml') --marketplace $plugin
+    Push-Location $exportHome
+    try { $export = & (Join-Path $bin 'oml.exe') plugin export --out (Join-Path $plugin 'oml') --marketplace $plugin }
+    finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "oml plugin export failed: $export" }
-    foreach ($name in 'OML_LOG', 'OML_SKILLS') { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    [Environment]::SetEnvironmentVariable('LOCALAPPDATA', $saved['LOCALAPPDATA'])
 
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README-install.md') -Destination $stage
@@ -124,7 +129,7 @@ try {
     Write-Host 'Nothing was tagged, pushed or published.'
 }
 finally {
-    foreach ($name in 'OML_LOG', 'OML_SKILLS') { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    foreach ($name in 'LOCALAPPDATA') { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     if ($work -and (Test-Path -LiteralPath $work)) {
         $tempRoot = [IO.Path]::GetFullPath((Join-Path $root 'tmp')) + [IO.Path]::DirectorySeparatorChar
         if ([IO.Path]::GetFullPath($work).StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { Remove-TestFolder $work }

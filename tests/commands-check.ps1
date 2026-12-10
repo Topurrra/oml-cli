@@ -9,7 +9,7 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'commands'
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_LIBRARY', 'OML_SKILLS') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $p = $null
 try {
 function Require($condition, $message) { if (-not $condition) { throw "commands: $message" } }
@@ -23,9 +23,7 @@ function Same([string[]]$old, [string[]]$new, [string]$what, [scriptblock]$view 
   if ($view) { $o.Text = & $view $o.Text; $n.Text = & $view $n.Text }
   Require ($o.Text -and $o.Text -ceq $n.Text -and $o.Exit -eq $n.Exit) "$what differs: old exit $($o.Exit), new exit $($n.Exit)`nold: $($o.Text)`nnew: $($n.Text)"
 }
-$env:OML_LOG = '0'
-$env:OML_LIBRARY = Join-Path $Tmp 'library'
-$env:OML_SKILLS = Join-Path $Tmp 'skills'
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata' # library and skills live below it (oml-cli\library, oml-cli\skills)
 $mod = Join-Path $Tmp 'Merged.oml'
 & $Oml new $mod --name Merged --kind CrossDevice | Out-Null
 Require ($LASTEXITCODE -eq 0) 'could not build the test module'

@@ -29,6 +29,7 @@ try {
   Set-Content (Join-Path $Tmp 'a.json') '{ "entities": [ { "name": "ProfileBasket", "attributes": [ { "name": "Label", "type": "Text" } ] } ] }' -Encoding utf8
   Set-Content (Join-Path $Tmp 'b.json') '{ "entities": [ { "name": "ProfileCoupon", "attributes": [ { "name": "Code", "type": "Text" } ] } ] }' -Encoding utf8
   Set-Content (Join-Path $Tmp 'c.json') '{ "entities": [ { "name": "ProfileVoucher", "attributes": [ { "name": "Code", "type": "Text" } ] } ] }' -Encoding utf8
+  Set-TestConfig $Tmp   # this folder's own project (the run config above would otherwise be written to)
   & $Oml config set author 'Profile Check' | Out-Null   # a profile with every approval at its default
   Require (Test-Path (Join-Path $Tmp '.oml/oml-config.json')) 'oml config set made no profile'
 

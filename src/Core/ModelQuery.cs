@@ -17,9 +17,8 @@ static class ModelQuery
     const int TimeoutSeconds = 120;
     const string Example = "Root { Entities { Name Attributes { Name } } }";
 
-    // OML_TOOL wins; else Service Studio's own copy.
-    public static string ToolPath() => Environment.GetEnvironmentVariable("OML_TOOL") is { Length: > 0 } tool
-        ? tool : Path.Combine(Model.ServiceStudioDir, "runtimes", "win-x64", "oml-tool.exe");
+    // Service Studio's own copy.
+    public static string ToolPath() => Path.Combine(Model.ServiceStudioDir, "runtimes", "win-x64", "oml-tool.exe");
 
     public static int? Run(List<string> args)
     {
@@ -105,7 +104,7 @@ static class ModelQuery
         var tool = ToolPath();
         if (!File.Exists(tool))
             throw new CliError($"oml-tool.exe was not found at {tool}. It comes with recent Service Studio 11 builds (runtimes\\win-x64). " +
-                               "Set OML_SERVICE_STUDIO to the Service Studio folder or OML_TOOL to oml-tool.exe, or use --live with the module open in Service Studio.", 2);
+                               "Update or reinstall Service Studio 11 in its standard folder, or use --live with the module open in Service Studio.", 2);
         var request = new JsonObject
         {
             ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "runQuery",

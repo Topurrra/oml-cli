@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'batch'
-$env:OML_STAGED_DIR = Join-Path $Tmp 'staged-records'
+$savedLocalAppData = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata' # staged records live in oml-cli\staged below it
 try {
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 function Hash($path) { (Get-FileHash $path -Algorithm SHA256).Hash }
@@ -130,4 +131,4 @@ Write-Host 'ok   batch install: a failed write stops the batch, the rest are ski
 $one = Oml-Json @('install', (Join-Path $dir 'out/A1.oml'), (Join-Path $dir 'TX.oml'))
 Require ($one.Code -eq 0 -and $one.Json.installed -eq (Join-Path $dir 'TX.oml') -and $one.Json.backup -and $null -eq $one.Json.items) 'install: single form changed'
 Write-Host 'ok   batch: single install unchanged'
-} finally { Remove-Item env:OML_STAGED_DIR -ErrorAction SilentlyContinue; Remove-TestWorkFolder $Tmp }
+} finally { $env:LOCALAPPDATA = $savedLocalAppData; Remove-TestWorkFolder $Tmp }

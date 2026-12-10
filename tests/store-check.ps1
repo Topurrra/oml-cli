@@ -1,15 +1,20 @@
 # The read store (src/Core/ReadStore.cs): describe and find --text answered from a module's store are the live answers byte
 # for byte (find's `ms`, a time, aside); a live read writes the store (describe: the answers it printed; find: the whole
 # module), the next read is served from it (a store changed on purpose shows in the answer); a changed module file, a
-# damaged store, OML_STORE=live and an option the store does not hold are read live; `oml store build` + `oml store verify`
-# find every element's describe answer and find --text from the store equal to live reading.
+# damaged or deleted store and an option the store does not hold are read live; `oml store build` + `oml store verify`
+# find every element's describe answer and find --text from the store equal to live reading. The store is always on, in
+# oml-cli\maps\_store below LOCALAPPDATA: this test uses its own scratch profile, and the "live" answer it compares with
+# is read in a second scratch profile whose store folder is deleted before each live read.
 param([string]$Oml, [string]$Tmp, [string]$Module)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 Require-TestFile $Module 'module for store-check'
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'store'
-$savedStore = $env:OML_STORE
+$savedLocalAppData = $env:LOCALAPPDATA
+$mainRoot = Join-Path $Tmp 'la-store'; $liveRoot = Join-Path $Tmp 'la-live'
+$store = Join-Path $mainRoot 'oml-cli\maps\_store'
+$env:LOCALAPPDATA = $mainRoot
 try {
 function Fail($m) { throw "store: $m" }
 function Run([string[]]$a) {
@@ -17,7 +22,11 @@ function Run([string[]]$a) {
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = ($out | ForEach-Object { "$_" }) -join "`n" }
 }
 function NoMs([string]$json) { $json -replace '"ms":\s*\d+', '"ms":0' }
-function Live([string[]]$a) { $env:OML_STORE = 'live'; try { Run $a } finally { $env:OML_STORE = $store } }
+# The live answer: read in the other scratch profile with no store there (so nothing is served from, or written to, the main store).
+function Live([string[]]$a) {
+  $keep = $env:LOCALAPPDATA; $env:LOCALAPPDATA = $liveRoot
+  try { Remove-Item -LiteralPath (Join-Path $liveRoot 'oml-cli\maps\_store') -Recurse -Force -ErrorAction SilentlyContinue; Run $a } finally { $env:LOCALAPPDATA = $keep }
+}
 function Cut([string]$s) { $s.Substring(0, [math]::Min(600, $s.Length)) }
 function Same([string[]]$a, [string]$what) {
   $live = Live $a
@@ -35,8 +44,6 @@ function Status([string]$file) {
   $one
 }
 
-$store = Join-Path $Tmp 'store'
-$env:OML_STORE = $store
 $work = Join-Path $Tmp 'mods'; New-Item -ItemType Directory -Force $work | Out-Null
 $b = Join-Path $work 'StoreB.oml'
 $r = Run @('new', $b, '--kind', 'CrossDevice', '--name', 'StoreB'); if ($r.Exit -ne 0) { Fail "new: $($r.Text)" }
@@ -139,24 +146,32 @@ Same @('describe', $a, $names[1]) 'describe with a store cut in half'
 Same @('find', $a, '--text', 'get') 'find --text with a store cut in half'
 Write-Host 'ok   store: a damaged store is read live and written again'
 
-# 6. OML_STORE=live writes and reads no store.
+# 6. A deleted store folder: the answers are read live (equal to live reading) and the store is written again.
 $c = Join-Path $work 'StoreC.oml'; Copy-Item $fixture $c
-$env:OML_STORE = 'live'
-$r = Run @('describe', $c, $names[0]); if ($r.Exit -ne 0) { Fail "describe live: $($r.Text)" }
-$r = Run @('find', $c, '--text', 'get'); if ($r.Exit -ne 0) { Fail "find live: $($r.Text)" }
-$env:OML_STORE = $store
+Same @('describe', $c, $names[0]) 'describe of a module read for the first time'
+Remove-Item -LiteralPath $store -Recurse -Force
 $s = Status $c
-if ($s.describe -or $s.find -or (Test-Path -LiteralPath $s.describeStore) -or (Test-Path -LiteralPath $s.findStore)) { Fail 'OML_STORE=live wrote a store' }
-Write-Host 'ok   store: OML_STORE=live reads and writes no store'
+if ($s.describe -or $s.find -or (Test-Path -LiteralPath $s.describeStore) -or (Test-Path -LiteralPath $s.findStore)) { Fail 'a store is left after its folder was deleted' }
+$r = Run @('describe', $c, $names[0]); if ($r.Exit -ne 0) { Fail "describe with no store folder: $($r.Text)" }
+$r = Run @('find', $c, '--text', 'get'); if ($r.Exit -ne 0) { Fail "find with no store folder: $($r.Text)" }
+$live = Live @('describe', $c, $names[0])
+if ((Run @('describe', $c, $names[0])).Text -cne $live.Text) { Fail 'describe after the store folder was deleted differs from live' }
+$s = Status $c
+if (-not $s.describe -or -not $s.find) { Fail 'the store was not written again after its folder was deleted' }
+Write-Host 'ok   store: a deleted store folder is read live and written again'
 
 # 7. The size cap: over it, writing a store removes the oldest files first, never the one just written.
-$capped = Join-Path $Tmp 'capped'; New-Item -ItemType Directory -Force $capped | Out-Null
-$env:OML_STORE = $capped
+$cappedRoot = Join-Path $Tmp 'la-capped'
+$capped = Join-Path $cappedRoot 'oml-cli\maps\_store'; New-Item -ItemType Directory -Force $capped | Out-Null
+$env:LOCALAPPDATA = $cappedRoot
 $fillers = foreach ($i in 1..3) {
   $f = Join-Path $capped "filler$i.oms"; [IO.File]::WriteAllBytes($f, [byte[]]::new(40KB))
   (Get-Item $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-10 + $i); $f   # filler1 oldest
 }
-$env:OML_STORE_MAX_KB = '100'
+# The cap is performance.storeMaxKb of the config nearest to the folder oml runs in: a project folder of its own.
+$capProject = Join-Path $Tmp 'cap-project'; New-Item -ItemType Directory -Force $capProject | Out-Null
+Set-TestConfig $capProject @{ 'performance.storeMaxKb' = 100 }
+Push-Location $capProject
 try {
   $r = Run @('describe', $c, $names[0]); if ($r.Exit -ne 0) { Fail "describe under the cap: $($r.Text)" }
   $s = Status $c
@@ -165,11 +180,11 @@ try {
   if (-not (Test-Path -LiteralPath $fillers[2])) { Fail 'the newest filler left although the oldest was enough' }
   if ($s.storeBytes -gt 100KB) { Fail "the store is $($s.storeBytes) bytes over a 100 KB cap" }
   # A cap smaller than the new file alone: everything older leaves, the new file stays.
-  $env:OML_STORE_MAX_KB = '1'
+  Set-TestConfig $capProject @{ 'performance.storeMaxKb' = 1 }
   $r = Run @('find', $c, '--text', 'get'); if ($r.Exit -ne 0) { Fail "find under a tiny cap: $($r.Text)" }
   $s = Status $c
   if (-not $s.find -or $s.storeFiles -ne 1) { Fail "under a 1 KB cap the new find store alone should stay: $($s | ConvertTo-Json -Compress)" }
-} finally { Remove-Item Env:OML_STORE_MAX_KB -ErrorAction SilentlyContinue; $env:OML_STORE = $store }
+} finally { Pop-Location; $env:LOCALAPPDATA = $mainRoot }
 Write-Host 'ok   store: the size cap removes the oldest files first and keeps the one just written'
 
-} finally { $env:OML_STORE = $savedStore; Remove-TestWorkFolder $Tmp }
+} finally { $env:LOCALAPPDATA = $savedLocalAppData; Remove-TestWorkFolder $Tmp }

@@ -22,6 +22,7 @@ static class AfkCommand
 
     public static int Run(string[] args)
     {
+        args = Evidence.TakeNow(args);
         try
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help" || args.Contains("--help") || args.Contains("-h"))
@@ -58,7 +59,7 @@ static class AfkCommand
 
     internal static readonly Regex DatePattern = new(@"^\d{4}-\d{2}-\d{2}(-[A-Za-z0-9]{1,16})?$");
 
-    static string Today() => (Environment.GetEnvironmentVariable("OML_TEST_NOW") is { Length: > 0 } ? Evidence.Now : DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    static string Today() => (Evidence.Fixed ?? DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // The project folder: --dir, else the nearest folder upwards that has .afk or .oml, else where the command runs.
     internal static string Root(AfkOpts o)

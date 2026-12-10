@@ -6,7 +6,7 @@ public static partial class Cli
     static int? CmdVersion(List<string> args)
     {
         // oml version takes no option: one given is refused, never ignored.
-        if (args.FirstOrDefault(a => a.StartsWith('-') && a is not ("--pretty" or "--json" or "--human" or "--ask" or "--no-profile" or "--timings")) is { } option)
+        if (args.FirstOrDefault(a => a.StartsWith('-') && a is not ("--pretty" or "--json" or "--human" or "--ask" or "--debug" or "--no-profile" or "--timings")) is { } option)
             throw new CliError(CliUsage.UnknownOption("version", option), 2);
         var build = Model.InstalledBuild();
         return Emit(new { oml = typeof(Cli).Assembly.GetName().Version?.ToString(3), serviceStudio = build,
@@ -150,7 +150,7 @@ public static partial class Cli
         }
         // The read store: a module with a fresh store gives its stored documents and paths; one read live gets its store
         // written while it is open (ReadStore). --timings reads live.
-        var useStore = !Timings.Enabled && !ReadStore.Live;
+        var useStore = !Timings.Enabled;
         ReadStore.FindData? Stored(string f) => useStore ? ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart)?.Find() : null;
         if (modules.Count == 1 && !folders)
         {
@@ -303,7 +303,7 @@ public static partial class Cli
         if (css && (depthGiven || searchIn.Count > 0 || history)) throw new CliError("describe --css prints only style sheets: it takes no --depth, --in or --history.", 2);
         // The plain form (depth 1, nothing else) is what the read store holds: served from it when it is fresh, and the
         // store written after a live read when it is not (ReadStore).
-        var storable = !js && !css && !history && searchIn.Count == 0 && depth == 1 && outFile is null && !Timings.Enabled && !ReadStore.Live;
+        var storable = !js && !css && !history && searchIn.Count == 0 && depth == 1 && outFile is null && !Timings.Enabled;
         if (storable && ReadStore.DescribeAnswer(args.ToArray(), Model.ServiceStudioDir) is { } stored) return Emit(stored);
         using var open = Open(args[1]); var module = open.Module;
         if (js)

@@ -3,18 +3,22 @@
 # than a cold one (the numbers are printed); a changed module file loads again; apply through a worker writes the same
 # staged file as a cold apply; parallel callers beyond the pool size all succeed (the extra ones run cold);
 # performance.warm false runs cold; a killed worker and a stopped pool fall back to cold; oml warm stop stops them.
-# The rest of the suite runs cold (OML_WARM=0 in regress.ps1); this check clears that for its own commands and stops
-# every worker of this build at the end, so it never leaves a process behind.
+# The rest of the suite runs cold (performance.warm false in the run config regress.ps1 writes); this check runs its
+# commands in project folders of its own whose config says performance.warm true or false (the config of the folder oml
+# runs in decides), and stops every worker of this build at the end, so it never leaves a process behind.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'warm'
-# The workers are checked here: a describe the read store holds would be answered before any worker (store-check covers it).
-$env:OML_STORE = 'live'
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 
 # One oml process with exact bytes: stdout and stderr as UTF-8 text (oml writes UTF-8 to a pipe), exit code, wall time.
+# The workers are checked here: a describe the read store holds would be answered before any worker (store-check covers
+# it), so the store folder (oml-cli\maps\_store below LOCALAPPDATA, this unit's own) is deleted before every command.
 function Invoke-Oml([string[]]$Arguments, [hashtable]$Environment = @{}, [string]$Cwd = $Tmp) {
+  # $Environment may carry Dir: the project folder the command runs in (its config says warm on or off); the rest are environment variables.
+  if ($Environment.ContainsKey('Dir')) { $Cwd = $Environment['Dir']; $Environment = @{} + $Environment; $Environment.Remove('Dir') }
+  Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'oml-cli\maps\_store') -Recurse -Force -ErrorAction SilentlyContinue
   $psi = [Diagnostics.ProcessStartInfo]::new($Oml)
   foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
@@ -36,8 +40,15 @@ function Normal([string]$text) {
   $text -creplace '\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?', '<time>' -creplace '(?m)\b\d+\.\d{1,3}[ \t]*(?=\r?$)', '<seconds>'
 }
 function Same($a, $b) { $a.Code -eq $b.Code -and (Normal $a.Out) -ceq (Normal $b.Out) -and (Normal $a.Err) -ceq (Normal $b.Err) }
-$cold = @{ OML_WARM = '0' }
-$warm = @{ OML_WARM = '1' }
+# Project folders: warm on or off in their own config, and the same two with output.format human (the human view for every command).
+$coldDir = Join-Path $Tmp 'cold-project'; $warmDir = Join-Path $Tmp 'warm-project'
+$coldHumanDir = Join-Path $Tmp 'cold-human-project'; $warmHumanDir = Join-Path $Tmp 'warm-human-project'
+Set-TestConfig $coldDir @{ 'performance.warm' = $false }
+Set-TestConfig $warmDir @{ 'performance.warm' = $true }
+Set-TestConfig $coldHumanDir @{ 'performance.warm' = $false; 'output.format' = 'human' }
+Set-TestConfig $warmHumanDir @{ 'performance.warm' = $true; 'output.format' = 'human' }
+$cold = @{ Dir = $coldDir }
+$warm = @{ Dir = $warmDir }
 function Status { (Invoke-Oml @('warm', 'status') $warm).Out | ConvertFrom-Json }
 function Ready-Workers { @((Status).running | Where-Object { $_.thisBuild -and $_.ready }) }
 function Wait-Ready([int]$Count = 1) {
@@ -82,10 +93,10 @@ try {
     $b = Invoke-Oml $c $warm
     if (-not (Same $a $b)) { $bad += "$($c[0]) $($c[1..($c.Count - 1)] -join ' ' | ForEach-Object { $_.Replace($Tmp, '<tmp>') }): exit $($a.Code)/$($b.Code), stdout $($a.Out.Length)/$($b.Out.Length), stderr $($a.Err.Length)/$($b.Err.Length)" }
   }
-  # The human view (OML_OUTPUT=human) and plain JSON with --json.
+  # The human view (output.format human in the folder's config) and plain JSON with --json.
   foreach ($c in @(@('check', $logic), @('validate', $logic, '--warnings'), @('inspect', $mod, '--own', '--json'))) {
-    $a = Invoke-Oml $c ($cold + @{ OML_OUTPUT = 'human'; NO_COLOR = '1' })
-    $b = Invoke-Oml $c ($warm + @{ OML_OUTPUT = 'human'; NO_COLOR = '1' })
+    $a = Invoke-Oml $c @{ Dir = $coldHumanDir; NO_COLOR = '1' }
+    $b = Invoke-Oml $c @{ Dir = $warmHumanDir; NO_COLOR = '1' }
     if (-not (Same $a $b)) { $bad += "human $($c[0]): exit $($a.Code)/$($b.Code), stdout $($a.Out.Length)/$($b.Out.Length)" }
   }
   Require ($bad.Count -eq 0) "warm: output differs from cold:`n  $($bad -join "`n  ")"
@@ -139,10 +150,9 @@ try {
 
   # 6. Parallel callers beyond the pool size (2): every one succeeds with the same output; the extra ones ran cold.
   $project = Join-Path $Tmp 'project'
-  New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
-  Set-Content (Join-Path $project '.oml\oml-config.json') '{ "performance": { "warm": true, "warmWorkers": 2, "warmIdleMinutes": 5 } }' -Encoding utf8
+  Set-TestConfig $project @{ 'performance.warm' = $true; 'performance.warmWorkers' = 2; 'performance.warmIdleMinutes' = 5 }
   $expectedOut = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $cold).Out
-  Invoke-Oml @('describe', $logic, 'CreateOrderFor') @{ OML_WARM = $null } $project | Out-Null
+  Invoke-Oml @('describe', $logic, 'CreateOrderFor') @{} $project | Out-Null
   # A long batch keeps the one worker busy, so the parallel callers find the pool busy: they run cold, and one of them
   # starts the second worker.
   $long = Join-Path $Tmp 'long.json'
@@ -150,7 +160,7 @@ try {
   $longJob = Start-ThreadJob -ScriptBlock {
     param($oml, $long, $project)
     $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'batch', $long) { $psi.ArgumentList.Add($a) }
-    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.WorkingDirectory = $project; [void]$psi.Environment.Remove('OML_WARM')
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.WorkingDirectory = $project
     $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
     [pscustomobject]@{ Code = $p.ExitCode; Steps = @(($out | ConvertFrom-Json).results).Count }
   } -ArgumentList $Oml, $long, $project
@@ -159,7 +169,7 @@ try {
     Start-ThreadJob -ScriptBlock {
       param($oml, $logic, $project)
       $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'describe', $logic, 'CreateOrderFor') { $psi.ArgumentList.Add($a) }
-      $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $project; [void]$psi.Environment.Remove('OML_WARM')
+      $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $project
       $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync(); $p.WaitForExit()
       [pscustomobject]@{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result }
     } -ArgumentList $Oml, $logic, $project
@@ -173,11 +183,11 @@ try {
   Write-Host "ok   warm: 6 parallel callers with 2 workers all succeed with the same output; the pool grew to $((Ready-Workers).Count)"
 
   # 7. performance.warm false in the project: the command runs cold (Service Studio starts in it).
-  Set-Content (Join-Path $project '.oml\oml-config.json') '{ "performance": { "warm": false } }' -Encoding utf8
-  $off = (Invoke-Oml @('inspect', $mod, '--own', '--timings') @{ OML_WARM = $null } $project).Out | ConvertFrom-Json
+  Set-TestConfig $project @{ 'performance.warm' = $false }
+  $off = (Invoke-Oml @('inspect', $mod, '--own', '--timings') @{} $project).Out | ConvertFrom-Json
   Require ($off.timings.serviceStudioInit -gt 0) "warm: performance.warm false still ran in a worker: $($off.timings | ConvertTo-Json -Compress)"
-  Set-Content (Join-Path $project '.oml\oml-config.json') '{ "performance": { "warm": true } }' -Encoding utf8
-  $on = (Invoke-Oml @('inspect', $mod, '--own', '--timings') @{ OML_WARM = $null } $project).Out | ConvertFrom-Json
+  Set-TestConfig $project @{ 'performance.warm' = $true }
+  $on = (Invoke-Oml @('inspect', $mod, '--own', '--timings') @{} $project).Out | ConvertFrom-Json
   Require ($on.timings.serviceStudioInit -eq 0) "warm: performance.warm true did not use a worker: $($on.timings | ConvertTo-Json -Compress)"
   $badSetting = (Invoke-Oml @('config', 'set', 'performance.warmWorkers', '99', '--dir', $project) $cold)
   Require ($badSetting.Code -eq 2 -and $badSetting.Out -match 'whole number from 1 to 8') "warm: performance.warmWorkers 99 was not refused: $($badSetting.Out)"
@@ -200,8 +210,7 @@ try {
     ('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read","arguments":{"args":["inspect",' + (ConvertTo-Json $mod) + ',"--own"]}}}')
   ) -join "`n"
   $psi = [Diagnostics.ProcessStartInfo]::new($Oml); $psi.ArgumentList.Add('mcp')
-  $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $Tmp
-  $psi.Environment['OML_WARM'] = '1'
+  $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $warmDir   # its config says performance.warm true
   $p = [Diagnostics.Process]::Start($psi)
   $p.StandardInput.WriteLine($requests); $p.StandardInput.Close()
   $mcpOut = $p.StandardOutput.ReadToEnd(); [void]$p.StandardError.ReadToEnd(); $p.WaitForExit()

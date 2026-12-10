@@ -129,7 +129,7 @@ static class AgentHooks
         {
             folder = dir, agents = results,
             blocks = verb == "install" ? new[] { "reading skill/reference/commands.md, spec.md or model-api.md whole", "editing or writing .oml files (rule 9)", "calling the test-data API other than through oml test data" } : null,
-            reminds = verb == "install" ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (OML_MEMORY_REMINDER=0 turns it off)" : null,
+            reminds = verb == "install" ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)" : null,
             next = verb switch
             {
                 "install" => "Each agent reads its hook when a session starts in this folder (Codex: trust the project first). oml hooks remove takes them out. oml config sets what the guards and the session profile do.",
@@ -168,7 +168,7 @@ static class AgentHooks
     // The end-of-turn hook (Stop; Gemini CLI AfterAgent): a reminder to keep what the session learned, given at most once
     // and only when it is likely worth it, so it never costs a turn on a session that only read or answered. It speaks
     // only when all of these hold:
-    //   - OML_MEMORY_REMINDER is not 0, and the agent is not already continuing because of a stop hook (stop_hook_active);
+    //   - memory.reminder is on, and the agent is not already continuing because of a stop hook (stop_hook_active);
     //   - the project folder (cwd) has a memory store (.oml/memory/memory.wal, or memory.log of 2.2.2 and earlier);
     //   - since the session started (its transcript file's creation time; else the last 2 hours) the usage log shows a
     //     command that changed something or tested the app (ChangeCommands) and no memory add or retract.
@@ -224,13 +224,12 @@ static class AgentHooks
 
     internal static string? MemoryReminder(JsonObject o, DateTime now)
     {
-        if (Environment.GetEnvironmentVariable("OML_MEMORY_REMINDER")?.Trim() is "0" or "off" or "false") return null;
         if (o["stop_hook_active"] is JsonValue a && a.TryGetValue<bool>(out var active) && active) return null;
         var cwd = Str(o, "cwd") ?? Environment.CurrentDirectory;
         var config = ProjectConfig.ConcernOf([], cwd);
         if (!config.AllOn("memory.reminder") || !config.AllOn("memory.write")) return null;
         if (!MemStore.Exists(cwd)) return null;
-        var log = UsageLog.FilePath;
+        var log = config.First.Get("usage.log") == "true" ? UsageLog.DefaultPath : null;   // the folder's own setting: the hook may run elsewhere
         if (log is null || !File.Exists(log)) return null;
         var start = now.AddHours(-2);
         if (Str(o, "transcript_path", "transcriptPath") is { } transcript && File.Exists(transcript)) start = File.GetCreationTimeUtc(transcript);

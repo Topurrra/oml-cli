@@ -279,7 +279,7 @@ static class CliUsage
     // ---- Options agents guess: the same thing under another name, and the closest real option ----
 
     // Flags every command takes: the launcher and Cli.Run read them before the command sees its arguments.
-    static readonly string[] GlobalOptions = ["--json", "--human", "--pretty", "--timings", "--ask", "--help", "-h", "--no-profile", "--select"];
+    static readonly string[] GlobalOptions = ["--json", "--human", "--pretty", "--timings", "--ask", "--debug", "--help", "-h", "--no-profile", "--select"];
 
     // Words agents use for an option the command names otherwise; the first one the command has is offered.
     static readonly Dictionary<string, string[]> Synonyms = new(StringComparer.OrdinalIgnoreCase)

@@ -26,7 +26,7 @@ Every run calls the Claude API and is billed by Claude Code. A swarm run starts 
 - Windows with PowerShell 7 (`pwsh`). The scripts use no other language.
 - Claude Code CLI installed and signed in. Check with `claude auth status`.
 - A built `oml.exe`. Build it from source as described in the main `CONTRIBUTING.md`, or use a release zip.
-- For the mcp side: Service Studio 11.55.93 or later, with the MCP server started (**Edit > MCP Server > Start MCP server**) and the target module open. The default port is 41820. Set the `OML_STUDIO_PORT` environment variable if your port is different.
+- For the mcp side: Service Studio 11.55.93 or later, with the MCP server started (**Edit > MCP Server > Start MCP server**) and the target module open. The default port is 41820. Pass `-StudioPort <port>` to `bench.ps1` if your port is different.
 - For the mcp side, either a local copy of the `servicestudio-mcp-oml` skill folder (`-SkillPath`), or permission to clone the OutSystems repository (`-AllowDownload`). The script prints the URL before it clones anything.
 - Git, only if you use `-AllowDownload`.
 

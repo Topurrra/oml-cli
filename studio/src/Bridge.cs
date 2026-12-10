@@ -15,6 +15,7 @@ internal static class Bridge
     /// <summary>Starts oml studio on a background thread when the host process is Service Studio; does nothing otherwise.</summary>
     public static void StartIfServiceStudio()
     {
+        // The add-on's off switch: it runs inside Service Studio, where no project config applies.
         if (Environment.GetEnvironmentVariable("OML_STUDIO_DISABLE") == "1")
         {
             return;
@@ -61,14 +62,15 @@ internal static class Paths
     {
         get
         {
-            var overridden = Environment.GetEnvironmentVariable("OML_STUDIO_HOME");
-            if (!string.IsNullOrEmpty(overridden))
+            // oml's data folder: oml studio reads the token and the port from the same place (the process's LOCALAPPDATA first,
+            // as oml does, else the known folder).
+            var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(local))
             {
-                return overridden;
+                local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             }
 
-            // oml's data folder: oml studio reads the token and the port from the same place.
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio");
+            return Path.Combine(local, "oml-cli", "studio");
         }
     }
 

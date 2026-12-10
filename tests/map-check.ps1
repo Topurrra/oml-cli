@@ -7,11 +7,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'map'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_STUDIO_HOME') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "map: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'
+  # The maps folder is oml-cli\maps below LOCALAPPDATA; a scenario that needs another one sets LOCALAPPDATA to another scratch root.
+  function Maps { Join-Path $env:LOCALAPPDATA 'oml-cli\maps' }
+  $env:LOCALAPPDATA = Join-Path $Tmp 'la-main'
   $in = Join-Path $Tmp 'in'; New-Item -ItemType Directory $in | Out-Null
   $work = Join-Path $Tmp 'project'; New-Item -ItemType Directory $work | Out-Null
 
@@ -148,7 +150,7 @@ try {
     $bad = Json mock --all --personas $personas --out (Join-Path $Tmp 'mocks4')
     Require ($LASTEXITCODE -eq 2 -and ($bad.error -like '*secret*' -or $bad.error -like '*token*')) "mock: a secret in personas must be refused: $($bad | ConvertTo-Json -Compress)"
     # A sample response in the module gives the shape: its extra fields stay, lists follow the persona, linked fields get the chain's value.
-    $source = Get-ChildItem (Join-Path $env:OML_MAPS 'crm\sources') -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match '"GetClient"' } | Select-Object -First 1
+    $source = Get-ChildItem (Join-Path (Maps) 'crm\sources') -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match '"GetClient"' } | Select-Object -First 1
     $doc = Get-Content $source.FullName -Raw | ConvertFrom-Json -Depth 50
     $method = ($doc.facts[0].restConsumed[0].methods | Where-Object name -eq 'GetClient')
     $method.sampleResponse = '{"CustomerId":"X1","FullName":"Ann","Since":"2020-01-31","Tags":[{"T":"vip"}]}'
@@ -165,7 +167,7 @@ try {
     $b = Json map build crm
     Require ($b.read -eq 0 -and $b.reused -eq 2) "rebuild unchanged: $($b | ConvertTo-Json -Compress)"
     # A file read only in part (a module failed) is read again; so is a file stored by an older map schema.
-    $cached = Get-ChildItem (Join-Path $env:OML_MAPS 'crm\sources') -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match 'CrmIS\.oml' } | Select-Object -First 1
+    $cached = Get-ChildItem (Join-Path (Maps) 'crm\sources') -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match 'CrmIS\.oml' } | Select-Object -First 1
     $doc = Get-Content $cached.FullName -Raw | ConvertFrom-Json; $doc | Add-Member partial $true -Force; $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $cached.FullName
     $b = Json map build crm
     Require ($b.read -eq 1 -and $b.reused -eq 1) "rebuild after a partial read: $($b | ConvertTo-Json -Compress)"
@@ -215,18 +217,18 @@ try {
   & $Oml new (Join-Path $Tmp 'weather-blank.oml') --name WeatherIS --kind CrossDevice | Out-Null
   $r = Json apply (Join-Path $Tmp 'weather-blank.oml') (Join-Path $Tmp 'weather.json') (Join-Path $wx 'WeatherIS.oml')
   Require $r.saved "fixture WeatherIS: $($r | ConvertTo-Json -Compress -Depth 5)"
-  $mapsBefore = $env:OML_MAPS
+  $profileBefore = $env:LOCALAPPDATA
   $answers = @(); $stored = @()
   Push-Location $wx
   try {
     foreach ($k in 1..2) {
-      $env:OML_MAPS = Join-Path $Tmp "maps-same-$k"
+      $env:LOCALAPPDATA = Join-Path $Tmp "la-same-$k"
       $b = Json map build wx --in $wx
       Require ($LASTEXITCODE -eq 0 -and $b.read -eq 1) "build $k of the weather map: $($b | ConvertTo-Json -Compress)"
-      $stored += , (@(Get-ChildItem (Join-Path $env:OML_MAPS 'wx\sources') -Filter *.json | Sort-Object Name | ForEach-Object { (Get-Content $_.FullName -Raw) -replace '"readAt":"[^"]*",?', '' }) -join "`n")
+      $stored += , (@(Get-ChildItem (Join-Path (Maps) 'wx\sources') -Filter *.json | Sort-Object Name | ForEach-Object { (Get-Content $_.FullName -Raw) -replace '"readAt":"[^"]*",?', '' }) -join "`n")
       $answers += , ((@((& $Oml map brief), (& $Oml map api Weather.GetForecast)) | ForEach-Object { $_ -join "`n" }) -join "`n" -replace '"builtAt":\s*"[^"]*"', '')
     }
-  } finally { Pop-Location; $env:OML_MAPS = $mapsBefore }
+  } finally { Pop-Location; $env:LOCALAPPDATA = $profileBefore }
   Require ($stored[0] -ceq $stored[1]) 'two builds of the same module wrote different map sources'
   Require ($answers[0] -ceq $answers[1]) 'map brief or map api differ between two builds of the same module'
   $doc = $stored[0] | ConvertFrom-Json -Depth 50
@@ -239,14 +241,14 @@ try {
   # 8. map brief on a map written for it (no Service Studio): Shop (Core) exposes orders.Get, has a timer, writes Order,
   # reads Product that nothing writes, writes AuditLog that nothing reads, reads the static Country; Web (EndUser) calls
   # Shop.ListOrders from a screen, consumes Pay.Charge, and has its own Notify action like Shop.
-  $env:OML_MAPS = Join-Path $Tmp 'maps-brief'
-  $bw = Join-Path $Tmp 'brief'; New-Item -ItemType Directory -Force (Join-Path $env:OML_MAPS 'shop\sources'), $bw | Out-Null
+  $env:LOCALAPPDATA = Join-Path $Tmp 'la-brief'   # also no Service Studio add-on state (oml-cli\studio) below it
+  $bw = Join-Path $Tmp 'brief'; New-Item -ItemType Directory -Force (Join-Path (Maps) 'shop\sources'), $bw | Out-Null
   function Doc($file, $module, $layer, $kind, $fact) {
     Set-Content $file 'not a module' -NoNewline
     $fi = Get-Item $file
     @{ schema = '5'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
        modules = @(@{ name = $module; application = 'Shop App'; external = $false; layer = $layer; kind = $kind; counts = @{ entities = @($fact.entities).Count } })
-       facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path $env:OML_MAPS "shop\sources\$module.json")
+       facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path (Maps) "shop\sources\$module.json")
   }
   function Flow($path, $kind, $calls = @(), $reads = @(), $public = $null) { @{ path = $path; kind = $kind; public = $public; inputs = @(); outputs = @(); calls = @($calls); reads = @($reads); assigns = @() } }
   Doc (Join-Path $bw 'Shop.oml') 'Shop' 'Core' 'Service' @{ name = 'Shop'; application = 'Shop App'; structures = @(); restConsumed = @(); processes = @()
@@ -283,7 +285,7 @@ try {
     entities = @(1..60 | ForEach-Object { @{ name = "Ent$_" } })
     timers = @(1..30 | ForEach-Object { @{ name = "Tm$_"; action = 'Act'; schedule = 'daily' } })
     flows = @((Flow 'Act' 'ServerAction')) }
-  @{ project = 'shop'; inputs = @($bw); apps = @(); builtAt = '2026-01-01T00:00:00Z'; files = 3 } | ConvertTo-Json | Set-Content (Join-Path $env:OML_MAPS 'shop\project.json')
+  @{ project = 'shop'; inputs = @($bw); apps = @(); builtAt = '2026-01-01T00:00:00Z'; files = 3 } | ConvertTo-Json | Set-Content (Join-Path (Maps) 'shop\project.json')
   Push-Location $bw
   try {
     $b = Json map brief --project shop
@@ -305,7 +307,7 @@ try {
     $notesDir = Join-Path $Tmp 'brief-notes'; New-Item -ItemType Directory -Force $notesDir | Out-Null
     Set-Content (Join-Path $notesDir 'Web notes.md') "# Web module`n`nThe Web module shows the Cart and Basket screens and takes payments.`n"
     New-Item -ItemType Directory -Force (Join-Path $bw '.oml') | Out-Null
-    (@{ docs = @{ folders = @($notesDir) } } | ConvertTo-Json -Depth 4) | Set-Content (Join-Path $bw '.oml\oml-config.json') -Encoding utf8NoBOM
+    Set-TestConfig $bw @{ 'docs.folders' = @($notesDir) }
     $n = Json map brief --module Web --project shop
     Require ($LASTEXITCODE -eq 0 -and @($n.notes).Count -ge 1 -and @($n.notes).Count -le 2 -and $n.notes[0].title -eq 'Web module' -and $n.notes[0].source -eq 'brief-notes' -and $n.notes[0].open -like 'oml doc open "*Web notes.md"') "brief notes: $($n | ConvertTo-Json -Compress -Depth 6)"
     Remove-Item (Join-Path $bw '.oml') -Recurse -Force
@@ -324,7 +326,6 @@ try {
     Require ((@($i.affected | ForEach-Object flow) -join ',') -eq 'Web/MainFlow/Cart/OnReady') "impact of a name only a screen action has: $($i | ConvertTo-Json -Compress -Depth 6)"
     # oml studio uses, map half alone (no Service Studio): an action whose referers the model could not give is notCovered,
     # never answered; a timer in another module that runs a referenced action is a use (only the producer's timers counted).
-    $env:OML_STUDIO_HOME = Join-Path $Tmp 'no-studio'; New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
     $s = Json studio uses Shop.Quiet --kind ServerAction --project shop
     $e = $s.elements[0]
     Require ($LASTEXITCODE -eq 1 -and $e.map -eq 'notCovered' -and $e.mapNote -match 'could not read who uses Quiet in Shop' -and $e.verdict -eq 'unknown' -and $null -eq $e.safeToDelete) "uses of an action whose uses were not read: $($s | ConvertTo-Json -Compress -Depth 8)"

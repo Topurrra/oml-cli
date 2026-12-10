@@ -10,8 +10,7 @@ static class StagedRecords
 {
     const int Keep = 1000;   // the newest records stay; older ones go (oldest first), as other caches of oml do
 
-    static string Dir => Environment.GetEnvironmentVariable("OML_STAGED_DIR") is { Length: > 0 } d ? d
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "staged");
+    static string Dir => Locations.Staged;
 
     sealed record Rec(string Output, string Sha256, string Source, DateTime Written);
 

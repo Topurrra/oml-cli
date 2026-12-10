@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, OML_OUTPUT=human,
+// Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, output.format human,
 // the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
 // carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap; nothing is cut. Nested lists are
 // indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted. A key

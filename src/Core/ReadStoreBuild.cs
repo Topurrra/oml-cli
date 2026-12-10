@@ -84,10 +84,10 @@ static class ReadStoreBuild
     }
 
     // The bytes a store may be written for: the module file still holds the bytes this module was loaded from. Null
-    // otherwise (the file changed since, a module changed in memory, OML_STORE=live).
+    // otherwise (the file changed since, a module changed in memory).
     static ReadStore.Stamp? Unchanged(IESpace m, string full)
     {
-        if (ReadStore.Live || Model.ShaOf(m) is not { } loaded || !File.Exists(full)) return null;
+        if (Model.ShaOf(m) is not { } loaded || !File.Exists(full)) return null;
         var info = new FileInfo(full);
         var stamp = new ReadStore.Stamp(info.Length, info.LastWriteTimeUtc.Ticks, ReadStore.Sha256(full));
         return string.Equals(stamp.Sha256, loaded, StringComparison.OrdinalIgnoreCase) ? stamp : null;
@@ -115,7 +115,7 @@ static class ReadStoreBuild
         try
         {
             var full = Path.GetFullPath(file);
-            if (ReadStore.Live || ReadStore.Open(full, Model.ServiceStudioDir, ReadStore.FindPart) is not null || Unchanged(m, full) is not { } stamp) return;
+            if (ReadStore.Open(full, Model.ServiceStudioDir, ReadStore.FindPart) is not null || Unchanged(m, full) is not { } stamp) return;
             if (FindDocs(m).find is { } find) ReadStore.Write(full, ReadStore.Producer(Model.ServiceStudioDir), stamp, NameOf(m), [], find);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { ReadStore.Remove(file); }

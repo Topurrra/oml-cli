@@ -204,7 +204,6 @@ static partial class Dashboard
             RedirectStandardOutput = true, RedirectStandardError = true,
         };
         foreach (var a in args) start.ArgumentList.Add(a);
-        start.Environment["OML_ASK"] = null; // never a question: nobody can answer it here
         using var process = System.Diagnostics.Process.Start(start) ?? throw new BadInput("The map build did not start. Run oml map build in a terminal.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();

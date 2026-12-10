@@ -276,7 +276,7 @@ $rest = $p.StandardOutput.ReadToEnd()
 Require ($rest.Trim().Length -eq 0) "unexpected output after the last answer: $rest"
 Write-Host 'ok   mcp: exits 0 when stdin closes; nothing but JSON-RPC on stdout'
 
-# 11. Parallel reads in warm workers. The server above ran cold (OML_WARM=0, as every unit). This one runs from a copy
+# 11. Parallel reads in warm workers. The server above ran cold (performance.warm off in the harness's config, as every unit). This one runs from a copy
 # of oml's files, so its workers are its own (a worker belongs to one oml folder: WarmPool.Current) and never meet
 # warm-check's. Reads a worker may run go to the workers at once; writes still wait for the reads before them, and
 # the calls after a write wait for it. Answers keep their ids and the exact text the cold server gave.
@@ -286,24 +286,26 @@ $copy = Join-Path $Tmp 'bin-warm'
 New-Item -ItemType Directory -Force $copy | Out-Null
 Copy-Item (Join-Path (Split-Path ([IO.Path]::GetFullPath($Oml)) -Parent) '*') $copy -Recurse
 $warmOml = Join-Path $copy 'oml.exe'
+# From here the work folder's own config turns warm workers on (performance.warm true; usage.log stays off): the cold
+# server above has answered by now, so it is written only now.
+Set-TestConfig $Tmp @{ 'performance.warm' = $true }
 function Warm([string[]]$a) {
-  $was = $env:OML_WARM; $env:OML_WARM = '1'
-  try { (& $warmOml @a | Out-String) } finally { $env:OML_WARM = $was }
+  Push-Location $Tmp
+  try { (& $warmOml @a | Out-String) } finally { Pop-Location }
 }
 function Ready-Workers { @(((Warm @('warm', 'status')) | ConvertFrom-Json).running | Where-Object { $_.thisBuild -and $_.ready }) }
 function Wait-Ready([int]$Count) {
   for ($i = 0; $i -lt 300 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
   Require ((Ready-Workers).Count -ge $Count) "mcp warm: no $Count ready worker(s) after 60 s: $(Warm @('warm', 'status'))"
 }
-$env:OML_MCP_SAVE = '0'   # this server answers an 80-step batch whole (over mcp.maxAnswerKb, which out-check.ps1 covers)
 $psi = [Diagnostics.ProcessStartInfo]::new($warmOml)
 $psi.ArgumentList.Add('mcp')
+$psi.ArgumentList.Add('--no-save')   # this server answers an 80-step batch whole (over mcp.maxAnswerKb, which out-check.ps1 covers)
 $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
 $psi.WorkingDirectory = $Tmp
-$psi.Environment['OML_WARM'] = '1'
-$p = [Diagnostics.Process]::Start($psi)
+$p =[Diagnostics.Process]::Start($psi)
 $stderr = $p.StandardError.ReadToEndAsync()
 $seen = @{}
 Send @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'mcp-check'; version = '1' } } }

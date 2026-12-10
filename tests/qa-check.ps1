@@ -60,8 +60,8 @@ Require ($r.Exit -eq 2 -and $r.Json.error -match 'not an absolute URL') "relativ
 
 # browser raw and --attach: refused before any browser or session. The session state file is the test's own, so a
 # session the user runs on this machine is neither used nor touched.
-$savedSession = $env:OML_BROWSER_SESSION
-$env:OML_BROWSER_SESSION = Join-Path $work 'browser-session.json'
+$savedLocalAppData = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $work 'localappdata'
 try {
   $r = Call 'browser', 'raw', 'Browser.close'
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'whole browser') "raw Browser.close: $($r.Text)"
@@ -75,5 +75,5 @@ try {
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'not a port') "attach to a bad port: $($r.Text)"
   $r = Call 'browser', 'run', $good, '--attach', '9222', '--engine', 'uia'
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'engine uia') "attach with uia: $($r.Text)"
-} finally { $env:OML_BROWSER_SESSION = $savedSession }
+} finally { $env:LOCALAPPDATA = $savedLocalAppData }
 } finally { Remove-TestWorkFolder $Tmp }

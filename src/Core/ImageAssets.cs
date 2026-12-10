@@ -125,7 +125,7 @@ public static class ImageAssets
     {
         for (Exception? current = e; current is not null; current = current.InnerException)
             if (current is DllNotFoundException or BadImageFormatException || current.Message.Contains("libSkiaSharp", StringComparison.OrdinalIgnoreCase))
-                return "Cannot load SkiaSharp's native libSkiaSharp.dll from the Service Studio installation (including runtimes/win-x64/native). Check OML_SERVICE_STUDIO and the native library architecture. " + current.Message;
+                return "Cannot load SkiaSharp's native libSkiaSharp.dll from the Service Studio installation (including runtimes/win-x64/native). Check that Service Studio 11 is installed whole in its standard folder and the native library architecture. " + current.Message;
         return e.Message;
     }
 

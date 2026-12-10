@@ -31,11 +31,9 @@ static partial class StudioLaunch
 
     internal sealed record Permit(string Host, DateTime UntilUtc, DateTime CreatedUtc, string User, string Machine);
 
-    static string OmlFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli");
-
-    // OML_STUDIO_PERMIT (tests) moves the permit file; its log stays beside it.
-    internal static string PermitFile => Environment.GetEnvironmentVariable("OML_STUDIO_PERMIT") is { Length: > 0 } f ? Path.GetFullPath(f) : Path.Combine(OmlFolder, "studio-permit.json");
-    internal static string PermitLog => Path.Combine(Path.GetDirectoryName(PermitFile)!, "studio-permit-log.txt");
+    // The permit and its log are in the person's own profile folder (%LOCALAPPDATA%\oml-cli); no variable moves them.
+    internal static string PermitFile => Locations.StudioPermit;
+    internal static string PermitLog => Locations.StudioPermitLog;
 
     // The host as permit and records spell it: no scheme, no path, lower case.
     internal static string NormalizeHost(string host)
@@ -155,11 +153,11 @@ static partial class StudioLaunch
         return true;
     }
 
-    // A permit is the person's own act: the console test of rule 1, and never oml mcp's gated tool (OML_GATED_APPROVED is set
-    // for that tool's child only, whose output is redirected too). Null for a person.
+    // A permit is the person's own act: the console test of rule 1, and never oml mcp's gated tool (its child has an approval
+    // value, whoever made it, and its output is redirected too). Null for a person.
     internal static string? PermitCreationRefusal(string what, string? usage = null)
     {
-        if (Environment.GetEnvironmentVariable(ApprovedVariable) == "1")
+        if (Environment.GetEnvironmentVariable(InternalEnv.GatedApproved) is { Length: > 0 })
             return $"{what} is the person's own act: oml mcp's gated tool is not one, whoever approves the call. The person runs `{usage ?? PermitUsage}` in their own terminal.";
         if (!PersonAtConsole())
             return $"{what} is the person's own act, and this call has no person at a console (an agent or CI variable is set, or stdin or stdout is redirected). The person runs `{usage ?? PermitUsage}` in their own terminal.";
@@ -220,8 +218,6 @@ static partial class StudioLaunch
     internal static void LogPermitLaunch(string command, int? processId)
     {
         if (permitLaunchHost is not { } host) return;
-        // A stand-in host never writes the person's own permit log: only a test's own permit file (OML_STUDIO_PERMIT) takes its line.
-        if (lastLaunchFake && Environment.GetEnvironmentVariable("OML_STUDIO_PERMIT") is not { Length: > 0 }) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PermitLog)!);
@@ -232,7 +228,7 @@ static partial class StudioLaunch
 
     // ---- The environment of a launch ----
 
-    static string StudioHome => Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is { Length: > 0 } h ? Path.GetFullPath(h) : Path.Combine(OmlFolder, "studio");
+    static string StudioHome => Locations.StudioHome;
     static string EnvironmentRecord => Path.Combine(StudioHome, "environment.json");
 
     // oml studio saw Service Studio signed in to this environment: kept for a start, which has no Service Studio to ask.

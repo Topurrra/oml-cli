@@ -5,6 +5,7 @@
 # check, so a new command cannot slip by without a decision. Needs PowerShell 7.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib.ps1')
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 
 # Not run, and why: these start a server, open a window, reach the network, or reach Service Studio's MCP server.
@@ -108,7 +109,7 @@ Write-Host "ok   badinput: $($commands.Count) help commands accounted for ($($sk
 
 $dir = Join-Path $Tmp ('badinput-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $dir | Out-Null
-$env:OML_MAPS = Join-Path $dir 'maps' # map build must never write the person's maps
+$env:LOCALAPPDATA = Join-Path $dir 'localappdata' # map build must never write the person's maps (oml-cli\maps below it)
 
 # Runs oml with a time limit; returns the exit code and all text.
 function Invoke-Oml([string[]]$arguments, [string]$work) {
@@ -178,6 +179,7 @@ try {
   #    word, and before one. In an empty folder, so a line that ran anyway would leave a file here.
   $helpDir = Join-Path $dir 'help'
   New-Item -ItemType Directory -Force $helpDir | Out-Null
+  Set-TestConfig $helpDir   # its own config: warm and usage log off (the check below ignores .oml)
   $heads = [Collections.Generic.List[string]]::new()
   foreach ($l in $helpLines) {
     $w = @($l.Substring(4) -split ' ' | Where-Object { $_ })
@@ -188,7 +190,6 @@ try {
   $lines = foreach ($h in $heads) { foreach ($tail in @('--help'), @('x', '-h'), @('-h', 'x')) { , (@($h -split ' ') + $tail) } }
   $answers = $lines | ForEach-Object -ThrottleLimit 8 -Parallel {
     Set-Location $using:helpDir
-    $env:OML_LOG = '0'
     $text = (& $using:Oml @_ 2>&1 | Out-String)
     [pscustomobject]@{ Line = $_ -join ' '; First = $_[0]; Code = $LASTEXITCODE; Text = $text }
   }
@@ -232,7 +233,6 @@ try {
   }
   $said = $asks | ForEach-Object -ThrottleLimit 8 -Parallel {
     Set-Location $using:helpDir
-    $env:OML_LOG = '0'
     $text = (& $using:Oml @_ 2>&1 | Out-String)
     [pscustomobject]@{ Head = ($_[1..($_.Count - 1)] -join ' '); Line = ($_ | ForEach-Object { if ($_.Contains(' ')) { "`"$_`"" } else { $_ } }) -join ' '; Code = $LASTEXITCODE; Text = $text }
   }

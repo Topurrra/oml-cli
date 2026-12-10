@@ -7,7 +7,7 @@ namespace OmlCli.CodeHost;
 // prune, snippet, agent, demo, bench. Each lives in its own file (Host.Query.cs, Host.Project.cs, Host.Misc.cs) as an
 // `int? CmdX(List<string> rest)` that returns null for anything it does not take (an option or a config it does not know),
 // and the Python host then answers as before (argparse says what is wrong). serve and daemon stay on the Python host.
-// Command words are routed here only while OML_CODE_HOST is not python (checked in TryRun).
+// Command words are routed here only unless --host python was given (CodeMode.Run does not call TryRun then).
 internal sealed partial class Host
 {
     static readonly string[] Ported = ["search", "describe", "prompt", "instructions", "config", "doctor", "init", "prune", "snippet", "agent", "demo", "bench"];

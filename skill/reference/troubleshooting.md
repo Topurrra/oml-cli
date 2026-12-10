@@ -49,7 +49,7 @@ Symptoms of oml itself (apply, install, publish, fonts and images), then of the 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Image reports it cannot load libSkiaSharp.dll | Native library is missing, has the wrong architecture, or a native dependency cannot load. | Check OML_SERVICE_STUDIO; use the installed library in the root or runtimes/win-x64/native. Do not download or redistribute libraries. |
+| Image reports it cannot load libSkiaSharp.dll | Native library is missing, has the wrong architecture, or a native dependency cannot load. | Check that Service Studio 11 is installed whole in its standard folder; use the installed library in the root or runtimes/win-x64/native. Do not download or redistribute libraries. |
 | PNG palette optimization is absent | SkiaSharp 2.88 does not expose an indexed-colour encoder. | Use normal lossless PNG or select WebP. |
 | Font tables differ in head or DSIG | WOFF2 requires head.flags bit 11, checksum recalculation, and removal of invalidated signatures. | Compare other bytes exactly; validate rebuilt sfnt checksums. |
 | Chrome reports Failed to convert WOFF 2.0 font to SFNT | Chromium expects the final compressed block to end at a four-byte boundary. | Add up to three zero bytes after the compressed stream; include padding in file length but not totalCompressedSize. Do not pad individual tables in the Brotli stream. |

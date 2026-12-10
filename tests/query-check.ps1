@@ -23,16 +23,25 @@ Require ($r.saved) 'datamodel.json did not save'
 $q = Query @($module, 'Root { Entities @filter(condition: "System.IO.File.Exists(\"x\")") { Name } }')
 Require ($q.Code -eq 2 -and $q.Json.error -match 'refused') "unsafe condition: exit $($q.Code) $($q.Json | ConvertTo-Json -Compress)"
 
-# 2. oml-tool not found: a plain message with what to set.
-$saved = $env:OML_TOOL
-try {
-    $env:OML_TOOL = Join-Path $Tmp 'no-oml-tool.exe'
-    $q = Query @($module, 'Root { Name }')
-    Require ($q.Code -eq 2 -and $q.Json.error -match 'oml-tool.exe was not found' -and $q.Json.error -match 'OML_TOOL') "missing tool: exit $($q.Code) $($q.Json | ConvertTo-Json -Compress)"
-} finally { $env:OML_TOOL = $saved }
+$studio = 'C:\Program Files\OutSystems\Service Studio 11\Service Studio'
+$tool = Join-Path $studio 'runtimes\win-x64\oml-tool.exe'
 
-$studio = if ($env:OML_SERVICE_STUDIO) { $env:OML_SERVICE_STUDIO } else { 'C:\Program Files\OutSystems\Service Studio 11\Service Studio' }
-$tool = if ($env:OML_TOOL) { $env:OML_TOOL } else { Join-Path $studio 'runtimes\win-x64\oml-tool.exe' }
+# 2. oml-tool not found: a plain message with what to do. A scratch Program Files holds a Service Studio without oml-tool.exe.
+if (Test-Path -LiteralPath $tool) {
+    $savedPf = Get-ProgramFilesEnv
+    try {
+        $scratchPf = Join-Path $Tmp 'program-files'
+        $made = $false
+        try { $null = New-ServiceStudioCopy $scratchPf 'runtimes\win-x64\oml-tool.exe'; $made = $true }
+        catch { Write-Host "skip query: missing oml-tool case: $($_.Exception.Message)" }
+        if ($made) {
+            Set-ProgramFilesRoot $scratchPf
+            $q = Query @($module, 'Root { Name }')
+            Require ($q.Code -eq 2 -and $q.Json.error -match 'oml-tool.exe was not found' -and $q.Json.error -match 'Service Studio 11') "missing tool: exit $($q.Code) $($q.Json | ConvertTo-Json -Compress)"
+        }
+    } finally { Set-ProgramFilesEnv $savedPf }
+}
+
 if (-not (Test-Path -LiteralPath $tool)) {
     Write-Host "ok   query: refusals checked; real queries skipped: no oml-tool at $tool"
     return

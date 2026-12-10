@@ -143,7 +143,7 @@ static class Model
     }
 
     // Service Studio's words when it refuses a protected module, and what oml says instead (it starts with them, so a caller that
-    // matches them, such as oml watch or the launcher's guard, still does). OML_TEST_LOAD_REFUSED with OML_TEST=1 (tests only): a file whose name
+    // matches them, such as oml watch or the launcher's guard, still does). --test-refuse-load <text> (tests only): a file whose name
     // contains that text is refused the same way, so the paths that meet such a module can be tested without OutSystems' own files.
     internal const string ProtectedRefusal = "Load is not allowed for this module";
     internal static bool IsProtectedRefusal(string message) => message.Contains(ProtectedRefusal, StringComparison.OrdinalIgnoreCase);
@@ -157,12 +157,12 @@ static class Model
             if (e is InvalidOperationException && IsProtectedRefusal(e.Message)) return e;
         return null;
     }
-    // A test hook only: honoured when OML_TEST is 1 as well (the test scripts set both), so a variable left set by itself never
-    // makes oml refuse a person's real module.
+    // A test hook only: set by the hidden option --test-refuse-load <text> (Cli.Run, or the launcher through Program.LoadCore),
+    // never by anything else, so nothing refuses a person's real module unless the command line says so.
+    public static string? RefuseLoadsContaining;
     static void RefuseForTest(string? path)
     {
-        if (path is not null && Environment.GetEnvironmentVariable("OML_TEST") == "1"
-            && Environment.GetEnvironmentVariable("OML_TEST_LOAD_REFUSED") is { Length: > 0 } refused
+        if (path is not null && RefuseLoadsContaining is { Length: > 0 } refused
             && Path.GetFileName(path).Contains(refused, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(ProtectedRefusal + ".");
     }

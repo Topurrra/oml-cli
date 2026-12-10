@@ -32,9 +32,7 @@ static class MapBuild
     internal const string Schema = "5";
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
 
-    internal static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
-        ? Path.GetFullPath(root)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "maps");
+    internal static string Root => Locations.Maps;
 
     public static int Run(List<string> args)
     {

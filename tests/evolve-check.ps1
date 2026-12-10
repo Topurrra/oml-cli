@@ -1,7 +1,7 @@
 # Checks the learning loop: the new usage-log fields, memory recall with usefulness, newest-wins and decay, trap
 # suggestions in memory doctor, and oml learn report / propose / show / accept / reject / undo / history, with the
 # safety rules (no secret and no injected text in a proposal, rules.md never patched). The report and the proposals on
-# tests/evolve-sample.jsonl are compared with tests/evolve-golden.json (OML_TEST_NOW fixes the clock).
+# tests/evolve-sample.jsonl are compared with tests/evolve-golden.json (the hidden --test-now option fixes the clock).
 # -Update rewrites the golden file after a reviewed change.
 param([string]$Oml, [string]$Tmp, [switch]$Update)
 $ErrorActionPreference = 'Stop'
@@ -10,33 +10,48 @@ $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'evolve'
 try {
 function Require($condition, $message) { if (-not $condition) { throw $message } }
-function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
+# $Now fixes the clock of the memory and learn/evolve commands run through Json (the hidden --test-now option).
+$Now = $null
+function Json {
+  param([Parameter(ValueFromRemainingArguments)]$a)
+  if ($script:Now -and "$($a[0])" -in 'memory', 'evolve', 'learn') { $a = @($a) + @('--test-now', $script:Now) }
+  $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json
+}
 $sample = Join-Path $PSScriptRoot 'evolve-sample.jsonl'
 $golden = Join-Path $PSScriptRoot 'evolve-golden.json'
 $root = Join-Path $Tmp ('evolve-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $root | Out-Null
-$saved = @{}; foreach ($n in 'OML_LOG', 'OML_SESSION', 'OML_SKILLS', 'OML_TEST_NOW', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $secretText = 'ghp_1234567890abcdefghijklmnopqrstuvwxyzAB'
-function Project($name) {
+# A project folder with its own config: warm off, and usage.log off unless $Log (the log is then the scratch LOCALAPPDATA's).
+# Commands that must log or read the log run INSIDE the project (the config is read from the working folder).
+function Project($name, [bool]$Log = $false) {
   $d = Join-Path $root $name; New-Item -ItemType Directory -Force $d | Out-Null
+  Set-TestConfig $d @{ 'usage.log' = $Log }
   Set-Content (Join-Path $d 'Orders.oml') 'x'
   & $Oml memory init --dir $d | Out-Null; Require ($LASTEXITCODE -eq 0) "memory init in $name"
   $d
 }
 try {
-  foreach ($n in 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'OML_TEST_NOW') { [Environment]::SetEnvironmentVariable($n, $null) }
-  $env:OML_SKILLS = Join-Path $root 'skills'
+  foreach ($n in 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { [Environment]::SetEnvironmentVariable($n, $null) }
+  $env:LOCALAPPDATA = Join-Path $root 'localappdata' # company skills live below it (oml-cli\skills), and the usage log (oml-cli\usage.jsonl)
+  $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+  function Set-UsageLog($lines) { New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null; Set-Content $log $lines }
+  # Folders for the steps that need no usage log: usage.log off in their own config.
+  $quiet = Join-Path $root 'quiet'; New-Item -ItemType Directory -Force $quiet | Out-Null; Set-TestConfig $quiet
 
   # 1. Usage log: session (hashed), option names, recalled ids, unfound searches, warn ids, spec keys.
-  $p = Project 'log'
-  $log = Join-Path $root 'usage.jsonl'
-  $env:OML_LOG = $log; $env:OML_SESSION = 'session-one'
+  $p = Project 'log' $true
+  Remove-Item $log -Force -ErrorAction SilentlyContinue
+  $env:CLAUDE_SESSION_ID = 'session-one'
+  Push-Location $p
   & $Oml memory add "Orders total uses the Sum aggregate" --kind decision --module Orders --dir $p | Out-Null
   & $Oml memory recall "orders total" --module Orders --dir $p | Out-Null
   & $Oml doc --search "zzqxv qqvvk" | Out-Null
   & $Oml explain-warning InvalidEntity_OnlyAuto | Out-Null
   $bad = Join-Path $root 'bad.json'; Set-Content $bad '{"bogusKey":1}'
   & $Oml spec check $bad | Out-Null
+  Pop-Location
   $rows = @(Get-Content $log | ForEach-Object { $_ | ConvertFrom-Json })
   $recall = $rows | Where-Object cmd -eq 'memory recall'
   Require ($recall.recalled -contains 0 -and $recall.session -match '^[0-9a-f]{16}$' -and $recall.opts -contains '--module') "log: recall line $($recall | ConvertTo-Json -Compress)"
@@ -50,56 +65,62 @@ try {
 
   # 2. Recall ranks by usefulness. Two records equal for the question: without evidence the newer comes first; after the
   #    log shows that commands after recalling record 0 passed and after record 1 failed, record 0 comes first.
-  $p = Project 'rank'
+  # (Recall reads the usage log only while usage.log is on: this project logs, and the log file is written by the test.)
+  $p = Project 'rank' $true
+  Push-Location $p
+  Set-UsageLog ''
   & $Oml memory add "Orders total is computed with the Sum aggregate" --kind fact --module Orders --dir $p | Out-Null
   & $Oml memory add "Orders total is computed with a SQL query" --kind fact --module Orders --dir $p | Out-Null
-  $env:OML_SESSION = $null
-  $empty = Join-Path $root 'empty.jsonl'; Set-Content $empty ''
-  $env:OML_LOG = $empty
+  $env:CLAUDE_SESSION_ID = $null
+  Set-UsageLog ''
   $r = Json memory recall "orders total computed" --module Orders --dir $p
   Require ($r.hits[0].id -eq 1) "recall: without evidence the newer record first: $($r.hits.id -join ',')"
-  $useLog = Join-Path $root 'use.jsonl'
   $lines = foreach ($day in 1..3) {
     '{"ts":"2026-09-0' + $day + 'T09:00:00.000Z","cmd":"memory recall","exit":0,"ms":5,"bytes":5,"session":"aa' + $day + '","recalled":[0]}'
     '{"ts":"2026-09-0' + $day + 'T09:01:00.000Z","cmd":"apply","exit":0,"ms":5,"bytes":5,"session":"aa' + $day + '"}'
     '{"ts":"2026-09-0' + $day + 'T10:00:00.000Z","cmd":"memory recall","exit":0,"ms":5,"bytes":5,"session":"bb' + $day + '","recalled":[1]}'
     '{"ts":"2026-09-0' + $day + 'T10:01:00.000Z","cmd":"apply","exit":1,"ms":5,"bytes":5,"session":"bb' + $day + '","error":"x"}'
   }
-  Set-Content $useLog $lines; $env:OML_LOG = $useLog
+  Set-UsageLog $lines
   $r = Json memory recall "orders total computed" --module Orders --dir $p
   Require ($r.hits[0].id -eq 0) "recall: the useful record first: $($r.hits.id -join ',')"
   $l = Json memory list --module Orders --dir $p
   $r0 = $l.records | Where-Object id -eq 0; $r1 = $l.records | Where-Object id -eq 1
   Require ($r0.use.helped -eq 3 -and $r1.use.failed -eq 3) "list: use counts $($l.records | ConvertTo-Json -Compress -Depth 4)"
+  Pop-Location
   Write-Host 'ok   recall: usefulness changes the order; list shows recalled, helped, failed'
 
   # 3. Newest wins: a newer record that contradicts an older one is shown alone, with overrides.
   $p = Project 'newest'
-  $env:OML_LOG = $empty
+  Push-Location $p
   & $Oml memory add "Orders_CS is public for Billing" --kind decision --module Orders --dir $p | Out-Null
   & $Oml memory add "Orders_CS is private for Billing" --kind decision --module Orders --dir $p | Out-Null
   $r = Json memory recall "Orders_CS Billing public private" --module Orders --dir $p
   Require ($r.hits.Count -eq 1 -and $r.hits[0].id -eq 1 -and $r.hits[0].overrides -contains 0 -and $r.overrides) "recall: newest wins $($r | ConvertTo-Json -Compress -Depth 5)"
   Require (((Json memory list --module Orders --dir $p).records).Count -eq 2) 'recall: the older record must stay stored'
+  Pop-Location
   Write-Host 'ok   recall: the newer of two contradicting records wins; the older stays stored'
 
   # 4. Decay: a fact nobody recalled for 180 days drops out of recall (a decision does not); --include-stale shows it.
-  $p = Project 'decay'
+  $p = Project 'decay' $true
+  Push-Location $p
+  Set-UsageLog ''
   & $Oml memory add "Orders export runs at night" --kind fact --module Orders --dir $p | Out-Null
   & $Oml memory add "Orders export stays in the Orders module" --kind decision --module Orders --dir $p | Out-Null
-  $oldLog = Join-Path $root 'old.jsonl'; Set-Content $oldLog '{"ts":"2026-01-01T00:00:00.000Z","cmd":"version","exit":0,"ms":1,"bytes":1}'
-  $env:OML_LOG = $oldLog; $env:OML_TEST_NOW = (Get-Date).ToUniversalTime().AddDays(200).ToString('yyyy-MM-ddTHH:mm:ssZ')
+  Set-UsageLog '{"ts":"2026-01-01T00:00:00.000Z","cmd":"version","exit":0,"ms":1,"bytes":1}'
+  $Now = (Get-Date).ToUniversalTime().AddDays(200).ToString('yyyy-MM-ddTHH:mm:ssZ')
   $r = Json memory recall "orders export" --module Orders --dir $p
   Require ($r.stale -eq 1 -and @($r.hits).Count -eq 1 -and $r.hits[0].kind -eq 'decision') "decay: $($r | ConvertTo-Json -Compress -Depth 5)"
   $r = Json memory recall "orders export" --module Orders --dir $p --include-stale
   Require (@($r.hits).Count -eq 2) 'decay: --include-stale'
   Require (((Json memory list --module Orders --dir $p).records | Where-Object kind -eq 'fact').stale) 'decay: list marks it stale'
-  $env:OML_TEST_NOW = $null
+  $Now = $null
+  Pop-Location
   Write-Host 'ok   recall: stale facts drop out, decisions stay, --include-stale and list show them'
 
   # 5. memory doctor suggests traps for failures that repeat, never the secret or injected ones, and never writes one.
   $p = Project 'doctor'
-  $env:OML_LOG = $empty
+  Push-Location $p
   $before = (Get-Item (Join-Path $p '.oml\memory\memory.wal')).Length
   $doc = Json memory doctor --dir $p --file $sample
   $cmds = @($doc.suggestedTraps | ForEach-Object command)
@@ -113,14 +134,18 @@ try {
   Require (@($doc.suggestedTraps | Where-Object command -eq 'oml browser').Count -eq 0) 'doctor: a trap record covers the failure now'
   # The usage log is per machine: a project without Orders gets no suggestion from the failures on Orders.oml.
   $q = Join-Path $root 'billing'; New-Item -ItemType Directory -Force $q | Out-Null; Set-Content (Join-Path $q 'Billing.oml') 'x'
+  Set-TestConfig $q
   & $Oml memory init --dir $q | Out-Null
   $doc = Json memory doctor --dir $q --file $sample
   Require ($null -eq $doc.suggestedTraps) "doctor: another project's failures were suggested: $($doc.suggestedTraps | ConvertTo-Json -Compress -Depth 4)"
   Write-Host 'ok   memory doctor: suggests trap records for repeated failures of this project''s modules, writes nothing'
 
   # 6. Golden: report and proposals on the sample log.
-  $env:OML_TEST_NOW = '2026-10-08T00:00:00Z'; $env:OML_LOG = '0'
-  $g = Join-Path $root 'golden'; New-Item -ItemType Directory $g | Out-Null
+  Pop-Location
+  # From here the commands run in $quiet (usage.log off, warm off): no line is read or written.
+  Push-Location $quiet
+  $Now = '2026-10-08T00:00:00Z'
+  $g =Join-Path $root 'golden'; New-Item -ItemType Directory $g | Out-Null
   $report = Json evolve report --file $sample --dir $g
   $propose = Json evolve propose --file $sample --dir $g
   $actual = [ordered]@{
@@ -148,7 +173,7 @@ try {
 
   # 8. accept, reject, undo; a rejected proposal is not made again.
   $p = Project 'accept'
-  $env:OML_TEST_NOW = '2026-10-05T12:00:00Z'
+  $Now = '2026-10-05T12:00:00Z'
   $first = Json evolve propose --file $sample --dir $p
   $mem = ($first.proposals | Where-Object kind -eq 'memory' | Select-Object -First 1).id
   $skill = ($first.proposals | Where-Object title -like '*evolved-browser*').id
@@ -161,7 +186,7 @@ try {
   Require (((Json team-rules).skills | Where-Object name -eq 'evolved-browser')) 'accept skill: not installed'
   $again = Json evolve accept $skill --dir $p; Require ($LASTEXITCODE -eq 1) 'accept: twice'
   Json evolve reject $rej --why "known already" --dir $p | Out-Null
-  $env:OML_TEST_NOW = '2026-10-08T00:00:00Z'
+  $Now = '2026-10-08T00:00:00Z'
   $second = Json evolve propose --file $sample --dir $p
   Require (-not ($second.proposals.id -contains $rej) -and -not ($second.proposals.title -like '*evolved-apply*') -and -not ($second.proposals.title -like '*evolved-browser*')) "reject: proposed again $($second.proposals.title -join ' | ')"
   # Measuring: oml browser failed more after the skill was accepted (2026-10-05T12:00Z): "worse", with the undo command.
@@ -198,7 +223,9 @@ try {
   Require ($LASTEXITCODE -ne 0 -and $refused.error -match 'rules\.md') "maintainer: rules.md accepted: $($refused | ConvertTo-Json -Compress)"
   Require ((Get-FileHash (Join-Path $repo 'skill\rules.md')).Hash -eq $rulesHash) 'maintainer: rules.md changed'
   Write-Host 'ok   evolve --maintainer: unified diffs under skill/reference, accept and undo, rules.md never patched'
+  Pop-Location
 } finally {
+  while ((Get-Location -Stack -ErrorAction SilentlyContinue).Count -gt 0) { Pop-Location }
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
 }
 } finally { Remove-TestWorkFolder $Tmp }

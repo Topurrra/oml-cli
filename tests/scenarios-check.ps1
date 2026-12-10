@@ -7,11 +7,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'scenarios'
-$saved = $env:OML_LOG
 try {
   function Require($condition, $message) { if (-not $condition) { throw "scenarios: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'
   $blank = Join-Path $Tmp 'Forms.oml'; $staged = Join-Path $Tmp 'Forms.staged.oml'
   & $Oml new $blank --name Forms --kind CrossDevice | Out-Null
   $r = Json apply $blank (Join-Path $PSScriptRoot 'scenarios.json') $staged
@@ -41,6 +39,5 @@ try {
   Require ($LASTEXITCODE -eq 2 -and $busy.error -like '*not empty*') 'non-empty folder'
   Write-Host 'ok   test scenarios: an unchanged module gives none; a used folder is refused'
 } finally {
-  $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

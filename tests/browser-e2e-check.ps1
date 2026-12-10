@@ -11,10 +11,8 @@ $ErrorActionPreference = 'Stop'
 $Tmp = New-TestFolder $Tmp 'browser-e2e'
 $server = $null
 $never = $null
-$saved = $env:OML_LOG
 try {
   function Require($condition, $message) { if (-not $condition) { throw "browser-e2e: $message" } }
-  $env:OML_LOG = '0'
   $root = Join-Path $PSScriptRoot 'fixtures/e2e'
   # OML_E2E_CASES=<wildcard on the file name without .json> runs only those files (while writing cases).
   # A file named *-pending.json holds cases oml does not pass yet (a known difference from e2e); it is not run.
@@ -192,6 +190,7 @@ try {
     Require ($on.Code -eq 0 -and $on.Json.trace -and (Get-Content $on.Json.trace -Raw).Contains('- result: passed')) 'trace: --trace on did not write a trace of a passing run'
     $off = & $run 'toff' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--out', (Join-Path $Tmp 'toff'), '--trace', 'off')
     Require ($off.Code -eq 1 -and -not $off.Json.trace -and -not (Test-Path (Join-Path $Tmp 'toff/trace.md'))) 'trace: --trace off wrote a trace'
+    Set-TestConfig $Tmp   # the unit's folder is the project (the run's own config sits above tmp)
     $inProject = & $run 'tproject' @(@{ open = (& $page '<h1>x</h1>') }, @{ expect = @{ text = 'nope' } }) @('--timeout', '300')
     Require ($inProject.Code -eq 1 -and $inProject.Json.trace -and $inProject.Json.trace.StartsWith((Join-Path $Tmp '.oml/browser-runs').Replace('/', '\'), 'OrdinalIgnoreCase') -and (Test-Path $inProject.Json.trace)) "trace: the default place is not <project>/.oml/browser-runs/<time>: $($inProject.Json.trace)"
     $folder = Split-Path $inProject.Json.trace -Parent
@@ -307,6 +306,5 @@ try {
 } finally {
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
   if ($never) { $never.Stop() }
-  $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

@@ -1,5 +1,5 @@
 # oml test data: the module spec (applies cleanly; refuses private actions and missing actions), and the client against a
-# fake test-data API on 127.0.0.1 that answers like the generated module (key check, create, get, update and delete per record):
+# fake test-data API on 127.0.0.1 that answers like the generated module (no key; create, get, update and delete per record):
 # allowed hosts only, create, update of the run's own records, check with expected values, cleanup record by record and absence, status, secrets refused, and
 # the hook that refuses calling the API without oml. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
@@ -7,12 +7,10 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'testdata'
-$saved = @{}; foreach ($n in 'OML_LOG', 'OML_TESTDATA_URL', 'OML_TESTDATA_KEY') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $server = $null
 try {
   function Require($condition, $message) { if (-not $condition) { throw "testdata: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'
 
   # 1. The module spec: applies with no error and no new warning.
   $producer = Join-Path $Tmp 'Contacts.oml'
@@ -25,7 +23,7 @@ try {
   & $Oml new (Join-Path $Tmp 'td0.oml') --name ContactsTestData --kind CrossDevice | Out-Null
   $a = Json apply (Join-Path $Tmp 'td0.oml') $spec (Join-Path $Tmp 'ContactsTestData.oml')
   Require ($a.saved -and $a.summary.newErrors -eq 0 -and $a.summary.newWarnings -eq 0 -and $a.summary.problems -eq 0) "test-data module apply: $($a.summary | ConvertTo-Json -Compress)"
-  Require (@($a.created) -contains 'SiteProperties TestDataKey' -and @($a.created) -contains 'restService TestDataApi.UpdateContact' -and @($a.created) -contains 'restService TestDataApi.DeleteContact') "test-data module elements: $($a.created -join ', ')"
+  Require (-not (@($a.created) -match 'TestDataKey') -and @($a.created) -contains 'restService TestDataApi.UpdateContact' -and @($a.created) -contains 'restService TestDataApi.DeleteContact') "test-data module elements: $($a.created -join ', ')"
   Require (-not (@($a.created) -match '^entity ')) 'the test-data module must not create an entity (its table would stay in the database)'
   # Only Create and Delete: reads through an aggregate, no update method; it applies cleanly too.
   $minimal = Join-Path $Tmp 'minimal.spec.json'
@@ -49,8 +47,7 @@ try {
     while ($l.IsListening) {
       $c = $l.GetContext(); $q = $c.Request; $path = $q.Url.AbsolutePath -replace '^/api/', ''
       $status = 200; $body = ''
-      if ($q.Headers['X-Test-Data-Key'] -ne 'k-123') { $status = 500; $body = '{"Errors":["Wrong or missing X-Test-Data-Key"],"StatusCode":500}' }
-      elseif ($q.HttpMethod -eq 'POST' -and $path -match '^(\w+)$') {
+      if ($q.HttpMethod -eq 'POST' -and $path -match '^(\w+)$') {
         $entity = $Matches[1]; $rec = [IO.StreamReader]::new($q.InputStream).ReadToEnd() | ConvertFrom-Json
         $next++; $rec | Add-Member -NotePropertyName Id -NotePropertyValue $next -Force; $records["$entity/$next"] = $rec; $body = "$next"
       }
@@ -73,7 +70,16 @@ try {
   $work = Join-Path $Tmp 'project'; New-Item -ItemType Directory $work | Out-Null
   Push-Location $work
   try {
-    $env:OML_TESTDATA_URL = "http://127.0.0.1:$port/api"; $env:OML_TESTDATA_KEY = 'k-123'
+    # No url set: refused with what to set.
+    Set-TestConfig $work
+    $nu = Json test data create Contact --values '{"Name":"Ana"}'
+    Require ($LASTEXITCODE -eq 2 -and $nu.error -like '*testing.dataUrl*') "no url: $($nu | ConvertTo-Json -Compress)"
+    # Plain http to a host that is not local: refused before anything is called.
+    Set-TestConfig $work @{ 'testing.dataUrl' = 'http://dev.example.com/api' }
+    $nh = Json test data create Contact --values '{"Name":"Ana"}'
+    Require ($LASTEXITCODE -eq 2 -and $nh.error -like '*https*') "http, not local: $($nh | ConvertTo-Json -Compress)"
+    # A host the user did not allow: refused (below, also the hint).
+    Set-TestConfig $work @{ 'testing.dataUrl' = "http://127.0.0.1:$port/api" }
     # 3. Only an allowed host.
     $x = Json test data create Contact --values '{"Name":"Ana"}'
     Require ($LASTEXITCODE -eq 2 -and $x.error -like '*not an allowed*' -and $x.hint -like '*oml test data allow 127.0.0.1*') "not allowed: $($x | ConvertTo-Json -Compress)"
@@ -88,10 +94,6 @@ try {
     Require ($LASTEXITCODE -eq 0 -and $ok.ok -and $ok.values.Name -eq 'Ana') "check: $($ok | ConvertTo-Json -Compress)"
     $no = Json test data check Contact $c1.id --expect '{"Name":"Bob"}'
     Require ($LASTEXITCODE -eq 1 -and $no.mismatches[0].field -eq 'Name') "mismatch: $($no | ConvertTo-Json -Compress -Depth 4)"
-    $env:OML_TESTDATA_KEY = 'wrong'
-    $w = Json test data create Contact --values '{"Name":"Cy"}'
-    Require ($LASTEXITCODE -eq 1 -and $w.error -like '*X-Test-Data-Key*') "wrong key: $($w | ConvertTo-Json -Compress)"
-    $env:OML_TESTDATA_KEY = 'k-123'
     $s = Json test data create Contact --values '{"Name":"ghp_1234567890abcdefghijklmnopqrstuvwxyzAB"}'
     Require ($LASTEXITCODE -eq 2 -and ($s.error -like '*secret*' -or $s.error -like '*token*')) 'secret refused'
     $u = Json test data update Contact $c1.id --values '{"Name":"Anna","Email":"anna@example.com"}'
@@ -99,7 +101,7 @@ try {
     Require ((Json test data check Contact $c1.id --expect '{"Name":"Anna"}').ok) 'update then check'
     $other = Json test data update Contact 999 --values '{"Name":"X"}'
     Require ($LASTEXITCODE -eq 2 -and $other.error -like '*not created by an open run*') 'update of a record the run did not create is refused'
-    Write-Host 'ok   test data: create, update, check with expected values; wrong key, secrets and foreign records refused'
+    Write-Host 'ok   test data: create, update, check with expected values; secrets and foreign records refused'
 
     # 5. Status shows the open run; cleanup deletes exactly the run's records and checks they are gone.
     $st = Json test data status
@@ -113,7 +115,7 @@ try {
 
     # 6. The hook: the API only through oml test data.
     function Hook($tool, $toolInput) { $j = @{ tool_name = $tool; tool_input = $toolInput; hook_event_name = 'PreToolUse' } | ConvertTo-Json -Compress; $j | & $Oml hooks check 2>&1 | Out-Null; $LASTEXITCODE }
-    Require ((Hook 'Bash' @{ command = "curl -H 'X-Test-Data-Key: k' http://127.0.0.1:$port/api/Contact/1" }) -eq 2) 'hook: curl to the test-data host must be refused'
+    Require ((Hook 'Bash' @{ command = "curl http://127.0.0.1:$port/api/Contact/1" }) -eq 2) 'hook: curl to the test-data host must be refused'
     Require ((Hook 'PowerShell' @{ command = "Invoke-RestMethod http://127.0.0.1:$port/api/Contact/1 -Method Delete" }) -eq 2) 'hook: Invoke-RestMethod must be refused'
     Require ((Hook 'WebFetch' @{ url = "http://127.0.0.1:$port/api/Contact/1"; prompt = 'x' }) -eq 2) 'hook: WebFetch must be refused'
     Require ((Hook 'Bash' @{ command = "oml test data check Contact 1" }) -eq 0) 'hook: oml test data is allowed'
@@ -122,6 +124,5 @@ try {
   } finally { Pop-Location }
 } finally {
   if ($server) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
-  foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestWorkFolder $Tmp
 }

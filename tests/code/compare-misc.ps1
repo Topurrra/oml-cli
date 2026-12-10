@@ -1,4 +1,4 @@
-# Runs `oml code demo`, `bench` and `agent` under the C# host and under OML_CODE_HOST=python and diffs the output.
+# Runs `oml code demo`, `bench` and `agent` under the C# host and under the hidden `--host python` option and diffs the output.
 # Time-varying parts (timings, temp paths, execution ids) are masked before the diff. Run by hand; needs a built oml.exe.
 # The agent cases never leave 127.0.0.1: one has no endpoint configured (the error text), one points at a closed port.
 param([string]$Oml = (Join-Path $PSScriptRoot '../../src/bin/Release/net10.0/oml.exe'))
@@ -6,9 +6,10 @@ $ErrorActionPreference = 'Stop'
 $Oml = (Resolve-Path $Oml).Path
 $work = Join-Path ([IO.Path]::GetTempPath()) ('cm-compare-misc-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
-$env:OML_MAPS = Join-Path $work 'maps'
-$env:OML_LOG = Join-Path $work 'log'
-New-Item -ItemType Directory -Path $env:OML_MAPS, $env:OML_LOG | Out-Null
+$env:LOCALAPPDATA = Join-Path $work 'localappdata' # oml's maps and other state live below it, in oml-cli
+New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'oml-cli\maps'), (Join-Path $work '.oml') | Out-Null
+# The project config of the scratch folder: no usage log, no warm worker (the nearest .oml/oml-config.json is the only one read).
+Set-Content -Encoding utf8 (Join-Path $work '.oml\oml-config.json') '{ "usage.log": false, "performance.warm": false }'
 Push-Location $work
 
 function Mask([string]$text) {
@@ -23,10 +24,9 @@ function Mask([string]$text) {
 }
 
 function Invoke-Oml([string]$mode, [string[]]$arguments) {
-    if ($mode -eq 'python') { $env:OML_CODE_HOST = 'python' } else { Remove-Item Env:OML_CODE_HOST -ErrorAction SilentlyContinue }
-    $out = & $Oml code @arguments 2>&1 | Out-String
+    $host_ = if ($mode -eq 'python') { @('--host', 'python') } else { @() }
+    $out = & $Oml code @host_ @arguments 2>&1 | Out-String
     $code = $LASTEXITCODE
-    Remove-Item Env:OML_CODE_HOST -ErrorAction SilentlyContinue
     return [pscustomobject]@{ Code = $code; Text = (Mask $out) }
 }
 

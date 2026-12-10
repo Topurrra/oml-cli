@@ -32,6 +32,8 @@ try {
   Write-Host 'ok   apply in place: refused while install needs the user''s yes'
 
   # 2. autoApprove.install on: the module itself changes, after a backup of what it was.
+  # This project's own config replaces the run config (it would otherwise be written into the run config): warm and the usage log are off in it too.
+  Set-TestConfig (Get-Location).Path
   $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'autoApprove.install', 'on')
   $r = Oml-Json @('apply', $m, 'a.json')
   Require ($r.Code -eq 0 -and $r.Json.summary.saved -eq $true -and $r.Json.installed -eq $m -and $null -eq $r.Json.staged) "in place: $($r.Text)"
@@ -83,15 +85,17 @@ try {
   Write-Host 'ok   batch: an apply in place hands its module to the next steps (no new load), and the next apply builds on it'
 
   # 5c. The usage log names why an apply stopped for the user's yes (deleting a structure), instead of "(no message)".
-  $saved = $env:OML_LOG
-  $env:OML_LOG = Join-Path $dir 'usage.jsonl'
+  # The log is this unit's %LOCALAPPDATA%\oml-cli\usage.jsonl, written because this project's config says usage.log on.
+  $usageLog = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+  Remove-Item -LiteralPath $usageLog -Force -ErrorAction SilentlyContinue
+  & $Oml config set usage.log on | Out-Null
   try {
     Set-Content (Join-Path $dir 'del.json') '{ "edits": [ { "op": "delete", "element": "GiftNote" } ] }' -Encoding utf8
     $r = Oml-Json @('apply', 'Other.oml', 'del.json')
     Require ($r.Code -eq 1 -and $null -ne $r.Json.needsApproval -and @($r.Json.needsApproval).Count -gt 0 -and -not $r.Json.problems) "a delete in place did not wait for the user's yes: $($r.Text)"
-    $line = Get-Content $env:OML_LOG | Select-Object -Last 1 | ConvertFrom-Json
+    $line = Get-Content $usageLog | Select-Object -Last 1 | ConvertFrom-Json
     Require ($line.cmd -eq 'apply' -and $line.error -match "^needs the user's yes: ") "usage log of an apply that waits for a yes: $($line | ConvertTo-Json -Compress)"
-  } finally { $env:OML_LOG = $saved }
+  } finally { & $Oml config set usage.log off | Out-Null; Remove-Item -LiteralPath $usageLog -Force -ErrorAction SilentlyContinue }
   Write-Host 'ok   usage log: an apply that waits for the user''s yes says so'
 
   # 6. Install turned off: in place is refused again.

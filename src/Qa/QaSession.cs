@@ -14,9 +14,10 @@ namespace OmlCli.Qa;
 static class QaSession
 {
     static readonly TimeSpan Idle = TimeSpan.FromMinutes(30);
-    // OML_BROWSER_SESSION moves the state file (the tests use it, so they never touch a session the user runs).
-    static string StateFile => Environment.GetEnvironmentVariable("OML_BROWSER_SESSION") is { Length: > 0 } file ? Path.GetFullPath(file)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "browser-session.json");
+    static string StateFile => Locations.BrowserSession;
+
+    // File.Delete throws when the folder is not there yet (a profile that never ran a session).
+    static void DeleteState() { if (File.Exists(StateFile)) File.Delete(StateFile); }
 
     // Attached: "127.0.0.1:<port>" when the session drives a tab in the user's own Chrome (--attach).
     sealed record State(string Pipe, int Pid, string Engine, string? Note, int Width, int Height, DateTime Started, string? Attached = null);
@@ -55,7 +56,8 @@ static class QaSession
             TerminalOutput.PrintObject(Describe(existing, started: false));
             return 0;
         }
-        File.Delete(StateFile);
+        DeleteState();
+        Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
         File.Delete(ErrorFile);
         var pipe = $"oml-qa-{Environment.ProcessId}-{Guid.NewGuid():N}";
         // Shell execute, hidden: a plain start would let the session inherit the caller's handles, and a caller that
@@ -86,7 +88,7 @@ static class QaSession
         var s = ReadState();
         if (s is null || !Running(s))
         {
-            File.Delete(StateFile);
+            DeleteState();
             TerminalOutput.PrintObject(new { session = "none" });
             return 0;
         }
@@ -95,7 +97,7 @@ static class QaSession
         {
             try { using var p = Process.GetProcessById(s.Pid); p.Kill(true); } catch (Exception x) when (x is ArgumentException or InvalidOperationException) { }
         }
-        File.Delete(StateFile);
+        DeleteState();
         TerminalOutput.PrintObject(s.Attached is null ? (object)new { session = "stopped" }
             : new { session = "detached", note = "oml's tab is closed; your browser and its tabs stay open." });
         return 0;
@@ -107,7 +109,7 @@ static class QaSession
     {
         var s = ReadState();
         if (s is null) return null;
-        if (!Running(s)) { File.Delete(StateFile); return null; }
+        if (!Running(s)) { DeleteState(); return null; }
         var sent = args.ToArray();
         if (sent[0] is "run" or "diff") sent[1] = Path.GetFullPath(sent[1]);
         if (sent[0] is "raw" && sent.Length > 2 && !sent[2].TrimStart().StartsWith('{')) sent[2] = Path.GetFullPath(sent[2]);
@@ -202,7 +204,7 @@ static class QaSession
         }
         finally
         {
-            if (ReadState() is { } s && s.Pipe == pipeName) File.Delete(StateFile);
+            if (ReadState() is { } s && s.Pipe == pipeName) DeleteState();
         }
         return 0;
     }

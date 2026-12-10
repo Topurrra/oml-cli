@@ -174,7 +174,7 @@ internal sealed class Gateway : ISandboxExecutor
         {
             case "ExecutorStartFailed" or "SandboxIsolationUnavailable":
                 return new AbortPass("ExecutorStartFailed", "could not start the sandbox: " + error.Message,
-                    error.Hint ?? "Check that the Python oml found runs (oml code doctor), or set OML_PYTHON to the full path of a python.exe.");
+                    error.Hint ?? "Check that the Python oml found runs (oml code doctor), or install Python 3.9 or newer so that py -3, python or python3 runs it.");
             case "SandboxCrashed":
             {
                 // The engine puts the exit code and the end of the sandbox's stderr in the message; oml shows the stderr in the logs.

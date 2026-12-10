@@ -1,12 +1,13 @@
 param([string]$Oml, [string]$Tmp)
 # oml studio permit (src/StudioPermit.cs): the person lets their own agent start Service Studio and open files in it on one
 # environment until a set time (at most 24 hours), and the launch guard (StudioLaunch) is unchanged without one. Never a real
-# Service Studio: the launcher for a file is a fake (OML_STUDIO_OPEN_WITH, a .cmd that writes the file it was given), the
+# Service Studio: the launcher for a file is a fake (the hidden option --open-with, a .cmd that writes the file it was given), the
 # "Service Studio" oml studio start launches is a copy of Windows' ping.exe named ServiceStudio.exe in a temp folder
-# (OML_SERVICE_STUDIO), and Service Studio's MCP server and oml's part inside it are the mocks of studio-check and
+# (under a scratch Program Files), and Service Studio's MCP server and oml's part inside it are the mocks of studio-check and
 # studio-addin-check. The person is oml in a hidden console of its own (no agent variable, stdin and stdout not redirected);
-# the agent is this script's pipe. The permit file and its log are a temp file (OML_STUDIO_PERMIT); the machine's launch
-# record is saved, cleared and put back (group launch).
+# the agent is this script's pipe. The permit file and its log are %LOCALAPPDATA%\oml-cli\studio-permit.json and
+# studio-permit-log.txt of the unit's own scratch profile (the script throws if LOCALAPPDATA is the real one); the machine's
+# launch record is saved, cleared and put back (group launch).
 # Cases: an agent is refused without a permit (file open and start, the refusal ends with the command for the person); a person
 # makes the permit and an agent cannot make or revoke one, nor through an agent variable, oml mcp's gated approval or a
 # redirected console; more than 24 hours, a past time and a bad time are refused; the permit is shown; an agent is refused for
@@ -19,13 +20,14 @@ $ErrorActionPreference = 'Stop'
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'studio-permit'
 function Assert($ok, $what) { if (-not $ok) { throw "studio-permit: $what" } }
-$savedPort = $env:OML_STUDIO_PORT
-$launchNames = 'OML_ASK', 'OML_GATED_APPROVED', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_OPEN_WAIT', 'OML_STUDIO_LAUNCH_LOCK', 'OML_WARM', 'OML_SERVICE_STUDIO',
-  'OML_STUDIO_HOME', 'OML_STUDIO_CANARY', 'OML_STUDIO_URL', 'OML_STUDIO_PERMIT', 'OML_LOG', 'OML_OUTPUT',
-  'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
+$realPf = Get-ProgramFilesEnv
+$launchNames = 'OML_GATED_APPROVED',
+  'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
 $launchSaved = @{}; foreach ($n in $launchNames) { $launchSaved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $job = $null; $addinJob = $null; $launchRecord = $null; $cwd = Get-Location
 try {
+  # The permit and its log live under LOCALAPPDATA: never the person's own (regress gives each unit a scratch one).
+  if ("$env:LOCALAPPDATA" -eq '' -or [string]::Equals($env:LOCALAPPDATA, [Environment]::GetFolderPath('LocalApplicationData'), [StringComparison]::OrdinalIgnoreCase)) { throw 'studio-permit: LOCALAPPDATA is the real one; run this check through tests/regress.ps1 (a scratch profile per unit)' }
   $launchRecord = Save-LaunchRecord
   $realLaunchBefore = @(Get-RealLaunchState)   # the machine's own record, permit and permit log: this check must leave them as they are
   $omlFile = Join-Path $Fixtures 'r0.oml'
@@ -45,29 +47,41 @@ try {
   Set-Content -LiteralPath $launcher -Value "@echo %~1>>`"$launched`"" -Encoding ascii
   function Launches { if (Test-Path -LiteralPath $launched) { @(Get-Content -LiteralPath $launched | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() } }
   # The stand-in Service Studio: ping.exe under another name. It prints its usage and ends.
-  $fakeStudio = Join-Path $Tmp 'fake-studio'; New-Item -ItemType Directory $fakeStudio | Out-Null
+  # oml finds it where it finds the real one: under a scratch Program Files (Run points ProgramFiles at it for oml studio start only).
+  $fakePf = Join-Path $Tmp 'fake-program-files'
+  $fakeStudio = Join-Path $fakePf 'OutSystems\Service Studio 11\Service Studio'; New-Item -ItemType Directory -Force $fakeStudio | Out-Null
   Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination (Join-Path $fakeStudio 'ServiceStudio.exe')
-  $home1 = Join-Path $Tmp 'studio-home'; New-Item -ItemType Directory $home1 | Out-Null
-  $permitFile = Join-Path $Tmp 'permit\studio-permit.json'; $permitLog = Join-Path $Tmp 'permit\studio-permit-log.txt'
+  $omlData = Join-Path $env:LOCALAPPDATA 'oml-cli'
+  $home1 = Join-Path $omlData 'studio'; New-Item -ItemType Directory -Force $home1 | Out-Null
+  $permitFile = Join-Path $omlData 'studio-permit.json'; $permitLog = Join-Path $omlData 'studio-permit-log.txt'
+  Remove-Item -LiteralPath $permitFile, $permitLog -Force -ErrorAction SilentlyContinue
   $envRecord = Join-Path $home1 'environment.json'
-  $env:OML_WARM = '0'; $env:OML_STUDIO_OPEN_WITH = $launcher; $env:OML_STUDIO_OPEN_WAIT = '4'
-  $env:OML_STUDIO_HOME = $home1; $env:OML_STUDIO_PERMIT = $permitFile; $env:OML_STUDIO_CANARY = Join-Path $Tmp 'canary.json'
 
+  # The mock's address, the open wait (4 s), json output, warm off and the usage log are keys of the project config of the folder
+  # oml runs in: $runDir for the agent's piped runs (usage log off), $consoleDir for the person's console runs (usage log on:
+  # the answer is read from the line in this unit's $env:LOCALAPPDATA\oml-cli\usage.jsonl).
+  $runDir = Join-Path $Tmp 'run'; $consoleDir = Join-Path $Tmp 'console'
+  function Set-RunConfig([string]$Dir, [int]$offset, [bool]$log) {
+    Set-TestConfig $Dir @{ 'outsystems.mcpServer' = "http://127.0.0.1:$($port + $offset)/mcp"; 'outsystems.openWaitSeconds' = 4; 'output.format' = 'json'; 'usage.log' = $log }
+  }
   function Run([string[]]$a, [int]$offset = 1) {
-    $env:OML_STUDIO_PORT = "$($port + $offset)"
-    $env:OML_OUTPUT = 'json'
+    Set-RunConfig $runDir $offset $false
     # oml studio start only ever gets the stand-in (a real Service Studio is never started); publish and references need the real install's libraries.
-    $env:OML_SERVICE_STUDIO = if ($a.Count -ge 2 -and $a[0] -eq 'studio' -and $a[1] -eq 'start') { $fakeStudio } else { $launchSaved['OML_SERVICE_STUDIO'] }
-    $out = & $Oml @a 2>&1 | Out-String
+    if ($a.Count -ge 2 -and $a[0] -eq 'studio' -and $a[1] -eq 'start') { Set-ProgramFilesRoot $fakePf } else { Set-ProgramFilesEnv $realPf }
+    # --open-with is the hidden test option that names the program that opens a .oml file (the fake launcher).
+    Push-Location $runDir
+    try { $out = & $Oml @a '--open-with' $launcher 2>&1 | Out-String; $code = $LASTEXITCODE } finally { Pop-Location }
     $json = $null; try { $json = ($out -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
-    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $out; Json = $json }
+    [pscustomobject]@{ Exit = $code; Out = $out; Json = $json }
   }
   # A person: oml in a hidden console of its own, no agent or CI variable. The answer is read from the usage log line it writes.
   function Console-Run([string[]]$a, [hashtable]$extra = @{}) {
-    $log = Join-Path $Tmp ('console-' + [guid]::NewGuid().ToString('N') + '.jsonl')
-    $keep = @{}; foreach ($k in @('OML_LOG', 'OML_OUTPUT') + @($extra.Keys)) { $keep[$k] = [Environment]::GetEnvironmentVariable($k) }
-    $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'; foreach ($k in $extra.Keys) { [Environment]::SetEnvironmentVariable($k, $extra[$k]) }
-    try { $p = Start-Process -FilePath $Oml -ArgumentList ($a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory (Get-Location).Path }
+    $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+    Remove-Item -LiteralPath $log, "$log.1" -Force -ErrorAction SilentlyContinue
+    Set-RunConfig $consoleDir 1 $true
+    $keep = @{}; foreach ($k in @($extra.Keys)) { $keep[$k] = [Environment]::GetEnvironmentVariable($k) }
+    foreach ($k in $extra.Keys) { [Environment]::SetEnvironmentVariable($k, $extra[$k]) }
+    try { $p = Start-Process -FilePath $Oml -ArgumentList ($a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory $consoleDir }
     finally { foreach ($k in $keep.Keys) { [Environment]::SetEnvironmentVariable($k, $keep[$k]) } }
     $null = $p.Handle
     if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'a console oml did not end in 60 s' }
@@ -107,16 +121,22 @@ try {
     $r = Console-Run @('studio', 'permit', '--until', (Clock 1), '--environment', 'env-a.example.com') @{ $variable = '1' }
     Assert ($r.Exit -eq 2 -and $r.Error -match "person's own act") "a console with $variable set: exit $($r.Exit), $($r.Error)"
   }
-  $r = Console-Run @('studio', 'permit', '--until', (Clock 1), '--environment', 'env-a.example.com') @{ OML_GATED_APPROVED = '1' }
-  Assert ($r.Exit -eq 2 -and $r.Error -match "oml mcp's gated tool is not one") "a console with oml mcp's gated approval: exit $($r.Exit), $($r.Error)"
+  # A hand-set OML_GATED_APPROVED, of any shape (the old "1", the shape oml mcp gives its child, <pid>.<start filetime>.<nonce>), is no approval.
+  $handSetShapes = '1', '123.456.00000000000000000000000000000000'
+  foreach ($handSet in $handSetShapes) {
+    $r = Console-Run @('studio', 'permit', '--until', (Clock 1), '--environment', 'env-a.example.com') @{ OML_GATED_APPROVED = $handSet }
+    Assert ($r.Exit -eq 2 -and $r.Error -match "oml mcp's gated tool is not one") "a console with a hand-set gated approval '$handSet': exit $($r.Exit), $($r.Error)"
+  }
   Assert (-not (Test-Path -LiteralPath $permitFile)) 'a refused caller made a permit'
   Write-Permit 'env-keep.example.com' 1
   foreach ($variable in 'CLAUDECODE', 'CI') {
     $r = Console-Run @('studio', 'permit', '--revoke') @{ $variable = '1' }
     Assert ($r.Exit -eq 2 -and $r.Error -match "person's own act") "revoke from a console with $variable set: exit $($r.Exit), $($r.Error)"
   }
-  $r = Console-Run @('studio', 'permit', '--revoke') @{ OML_GATED_APPROVED = '1' }
-  Assert ($r.Exit -eq 2 -and (Test-Path -LiteralPath $permitFile)) "revoke with oml mcp's gated approval: exit $($r.Exit), $($r.Error)"
+  foreach ($handSet in $handSetShapes) {
+    $r = Console-Run @('studio', 'permit', '--revoke') @{ OML_GATED_APPROVED = $handSet }
+    Assert ($r.Exit -eq 2 -and (Test-Path -LiteralPath $permitFile)) "revoke with a hand-set gated approval '$handSet': exit $($r.Exit), $($r.Error)"
+  }
   Remove-Item -LiteralPath $permitFile -Force
   Write-Host 'ok   studio permit: an agent, an agent or CI variable, oml mcp''s gated approval and a redirected console cannot make or revoke a permit'
 
@@ -248,8 +268,8 @@ try {
   Assert-RealLaunchUnchanged $realLaunchBefore 'the permit checks'
 } finally {
   Set-Location $cwd
-  $env:OML_STUDIO_PORT = $savedPort
   foreach ($n in $launchNames) { [Environment]::SetEnvironmentVariable($n, $launchSaved[$n]) }
+  Set-ProgramFilesEnv $realPf
   if ($addinJob) { Stop-Job $addinJob -ErrorAction SilentlyContinue; Remove-Job $addinJob -Force -ErrorAction SilentlyContinue }
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   Restore-LaunchRecord $launchRecord

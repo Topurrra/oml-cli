@@ -57,8 +57,8 @@ static class JavaScriptSyntax
         return text.ToString();
     }
 
-    // OML_NODE (tests) wins; otherwise node.exe in the Service Studio folder. Null when there is none.
-    static string Candidate => Environment.GetEnvironmentVariable("OML_NODE") is { Length: > 0 } env ? env : Path.Combine(Model.ServiceStudioDir, "node.exe");
+    // Service Studio's own node.exe. Null when there is none.
+    static string Candidate => Path.Combine(Model.ServiceStudioDir, "node.exe");
 
     internal static string? NodePath() => File.Exists(Candidate) ? Candidate : null;
 

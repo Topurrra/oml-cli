@@ -53,7 +53,7 @@ static class QaCommand
                     return 0;
                 case "look" or "diff" when args.Length >= 3:
                 case "run" or "page" or "sweep" or "try" when args.Length >= 2:
-                    args = QaShot.WithVariables(args);
+                    args = QaShot.WithSettings(args);
                     var options = Options(args[0] is "look" or "diff" ? args[3..] : args[2..]);
                     // --attach on one command attaches for that command only, past any session.
                     if (!options.Has("--no-session") && !options.Has("--attach") && QaSession.Forward(args) is { } forwarded)
@@ -127,7 +127,8 @@ static class QaCommand
 
     public static readonly string[] Valued = ["--base-url", "--width", "--height", "--timeout", "--out", "--screenshot", "--engine", "--save", "--style-conflicts",
         "--state", "--theme", "--widths", "--snapshot", "--css", "--html", "--append", "--js", "--max-width", "--max-height", "--retries", "--trace", "--junit"];
-    static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache", "--update-snapshots"];
+    // --hidden-desktop is for tests only (never documented): the --headed window opens on a desktop of its own, where nobody sees it.
+    static readonly string[] Flags = ["--headed", "--continue", "--no-session", "--strict-cache", "--update-snapshots", "--hidden-desktop"];
 
     public static Settings Options(string[] args)
     {
@@ -160,7 +161,7 @@ static class QaCommand
         if (mode == "uia") return (new UiaEngine(show, width, height), Limits);
         if (mode == "auto" && QaPolicy.BlocksDevTools() is { } policy)
             return (new UiaEngine(show, width, height), $"{policy}: using UI Automation. {Limits}");
-        try { return (await CdpEngine.Start(show, width, height), null); }
+        try { return (await CdpEngine.Start(show, width, height, o.Has("--hidden-desktop")), null); }
         catch (QaUsage e) when (mode == "auto" && e.Message.Contains("DevTools", StringComparison.Ordinal))
         {
             return (new UiaEngine(show, width, height), $"{e.Message} Using UI Automation. {Limits}");

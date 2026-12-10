@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Tmp = New-TestFolder $Tmp 'upskill'
-$saved = @{}; foreach ($n in 'OML_LOG', 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
 function Require($condition, $message) { if (-not $condition) { throw "upskill: $message" } }
 function Line($o) { $o | ConvertTo-Json -Compress -Depth 12 }
@@ -25,8 +25,7 @@ function Collect([string[]]$more) {
   $text = (@($all | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) | Out-String)
   [pscustomobject]@{ Exit = $exit; Text = $text; Json = try { $text | ConvertFrom-Json } catch { $null } }
 }
-[Environment]::SetEnvironmentVariable('OML_LOG', '0')
-foreach ($n in 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { [Environment]::SetEnvironmentVariable($n, $null) }
+foreach ($n in 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID') { [Environment]::SetEnvironmentVariable($n, $null) }
 
 # ---- the made-up machine ----
 $proj = Join-Path $Tmp 'proj\Orders'
@@ -244,10 +243,10 @@ $bad = Collect @('--bogus')
 Require ($bad.Exit -eq 2 -and $bad.Json.error -match 'Unknown option') "bad option: exit $($bad.Exit) $($bad.Text)"
 $none = & $Oml upskill nothing 2>&1; Require ($LASTEXITCODE -eq 2) 'an unknown subcommand did not exit 2'
 $empty = Join-Path $Tmp 'empty\Nothing'; New-Item -ItemType Directory -Force $empty | Out-Null
-[Environment]::SetEnvironmentVariable('OML_LOG', (Join-Path $Tmp 'no-such-usage.jsonl'))
-$n = Collect @('--dir', $empty, '--home', (Join-Path $Tmp 'empty-home'))
+# No usage log either: the default log lives under LOCALAPPDATA, which is an empty scratch folder here.
+$env:LOCALAPPDATA = Join-Path $Tmp 'no-such-localappdata'
+try { $n = Collect @('--dir', $empty, '--home', (Join-Path $Tmp 'empty-home')) } finally { $env:LOCALAPPDATA = $saved['LOCALAPPDATA'] }
 Require ($n.Exit -eq 1 -and $n.Json.error -match 'No agent history' -and $n.Json.hint -match '--match') "no history: exit $($n.Exit) $($n.Text)"
-[Environment]::SetEnvironmentVariable('OML_LOG', '0')
 $help = (& $Oml upskill --help 2>&1 | Out-String)
 Require ($LASTEXITCODE -eq 0 -and $help -match 'oml upskill collect' -and $help -match '--write') 'upskill --help'
 $cmds = & $Oml commands --check | ConvertFrom-Json

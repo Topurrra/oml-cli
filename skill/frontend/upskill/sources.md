@@ -28,7 +28,7 @@ Claude Code shows a screenshot as `[Image #1]` and a paste as `[Pasted text #1 +
 ## oml's record
 
 - `oml upskill collect [--write]`: the session history and the usage log in one report of counts per costly pattern, with redacted examples (`oml doc commands#upskill`).
-- Usage log: `%LOCALAPPDATA%\oml-cli\usage.jsonl` (or the file `OML_LOG` names; `OML_LOG=0` means none was written). One line per oml command. `oml log summary [--hours N]` gives counts, failures and the top failure messages per command.
+- Usage log: `%LOCALAPPDATA%\oml-cli\usage.jsonl` (none is written when the project's `usage.log` setting is off). One line per oml command. `oml log summary [--hours N]` gives counts, failures and the top failure messages per command.
 - `oml learn report [--since <date>] --md <file.md>`: repeated failures, retries and what fixed them, failing spec keys, doc searches with no good hit, ignored memory traps.
 - Memory: `oml memory list --top 50`, `oml memory traps`.
 - Reports the team saved: `oml check --json` and `oml review` outputs.

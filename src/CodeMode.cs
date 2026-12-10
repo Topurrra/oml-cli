@@ -12,13 +12,20 @@ namespace OmlCli;
 //   python -I -X utf8 <codemode>/oml_code.py --config <project>/.oml/codemode/config.json --home <project>/.oml/codemode <args>
 // with stdin, stdout and stderr inherited, so `oml code serve` is a plain stdio MCP server, and the exit code passed back.
 // run, get, approve, reject, cancel, wait, show, executions and verify run in this process instead, on OmlCodeMode (src/CodeHost, the programs still
-// run in codemode/'s Python sandbox); see CodeHost/Host.cs for what stays on the Python host. OML_CODE_HOST=python: all of it.
+// run in codemode/'s Python sandbox); see CodeHost/Host.cs for what stays on the Python host. The hidden option --host python sends all of it there.
 internal static class CodeMode
 {
     internal const string InstallHint = CodeHost.PythonLocator.InstallHint;
 
     public static int Run(string[] args)
     {
+        // The hidden option --host python (the compare tests only, never documented) sends the command to the Python host.
+        var pythonHost = false;
+        if (Array.IndexOf(args, "--host") is var h and >= 0 && h + 1 < args.Length && args[h + 1] == "python")
+        {
+            pythonHost = true;
+            args = args.Where((_, k) => k != h && k != h + 1).ToArray();
+        }
         if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
         {
             // What the main reads return: agents that run oml code from a shell read this help, not the code-mode guide.
@@ -41,26 +48,27 @@ internal static class CodeMode
         catch (CodeModeConfigError e) { return Fail("ConfigError", e.Message, e.Hint); }
 
         // run, get, approve, reject, cancel, wait, show, executions and verify run here, on OmlCodeMode (CodeHost/Host.cs); what it does not take
-        // (and everything with OML_CODE_HOST=python) goes on to the Python host below, unchanged.
-        // The variables the Python host gets below: the oml MCP server's env names ${OML_EXE}, and hints print this oml.
-        Environment.SetEnvironmentVariable("OML_EXE", Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
-        Environment.SetEnvironmentVariable("OML_CODE_PROJECT", root);
+        // (and everything with the hidden option --host python) goes on to the Python host below, unchanged.
+        // The variables the Python host gets below: the oml MCP server's env names ${InternalEnv.Exe}, and hints print this oml.
+        Environment.SetEnvironmentVariable(InternalEnv.Exe, Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
+        Environment.SetEnvironmentVariable(InternalEnv.CodeProject, root);
         // The code daemon is retired (2.6.x): the C# host with the engine's warm sandbox answers a run faster (interleaved
-        // medians: 1 + 1 211 vs 278 ms, one oml call 248 vs 304 ms, 20 calls 378 vs 422 ms). code.daemon has no effect.
-        Environment.SetEnvironmentVariable("OML_CODE_DAEMON", "0");
+        // medians: 1 + 1 211 vs 278 ms, one oml call 248 vs 304 ms, 20 calls 378 vs 422 ms). code.daemon has no effect. The
+        // vendored Python host still starts its daemon when this is not "0", so oml always says "0" (the host reads it, it is no option).
+        Environment.SetEnvironmentVariable(InternalEnv.CodeDaemon, "0");
         // get, reject and cancel need no Python there; run starts its sandbox with the interpreter found last time while
         // that file is unchanged (KnownPython), which saves a Python start per command.
-        if (CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done) return done;
+        if (!pythonHost && CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done) return done;
         var python = FindPython(out var problem);
         if (python is null) return Fail("PythonNotFound", problem, InstallHint);
 
         var start = new ProcessStartInfo(python) { UseShellExecute = false };
         foreach (var a in new[] { "-I", "-X", "utf8", Path.Combine(folder, "oml_code.py"), "--config", config, "--home", home }) start.ArgumentList.Add(a);
         foreach (var a in args) start.ArgumentList.Add(a);
-        start.Environment["OML_EXE"] = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe");
-        start.Environment["OML_CODE_PROJECT"] = root;
+        start.Environment[InternalEnv.Exe] = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe");
+        start.Environment[InternalEnv.CodeProject] = root;
         // "0" turns every route to the Python host's daemon off: the daemon is retired (see above), whatever code.daemon says.
-        start.Environment["OML_CODE_DAEMON"] = "0";
+        start.Environment[InternalEnv.CodeDaemon] = "0";
         // Ctrl+C reaches Python too, which stops its program and exits 130; oml waits for that exit code.
         ConsoleCancelEventHandler keep = (_, e) => e.Cancel = true;
         Console.CancelKeyPress += keep;
@@ -130,15 +138,15 @@ internal static class CodeMode
         return null;
     }
 
-    // OML_PYTHON, else `py -3`, else python and python3 on PATH; the first that is Python 3.9 or newer. Returns the
+    // `py -3`, else python and python3 on PATH; the first that is Python 3.9 or newer. Returns the
     // interpreter's own path (sys.executable), so the runtime starts its sandbox with the same one.
     internal static string? FindPython(out string problem) => CodeHost.PythonLocator.Find(out problem);
 
-    // FindPython, remembered in <home>/python.json for the same OML_PYTHON while the interpreter's file has the same size
+    // FindPython, remembered in <home>/python.json for the same PATH while the interpreter's file has the same size
     // and write time (an update of Python changes them, and the next command probes again). null: none found.
     internal static string? KnownPython(string home)
     {
-        var chosen = Environment.GetEnvironmentVariable("OML_PYTHON") ?? "";
+        var chosen = Environment.GetEnvironmentVariable("PATH") ?? "";
         var file = Path.Combine(home, "python.json");
         try
         {
@@ -280,10 +288,10 @@ internal static class CodeMode
 
     static JsonObject Defaults(string root, string folder, bool mcp, ProjectConfig.Concern settings)
     {
-        // The runtime starts a server with a short list of host variables. oml needs its own settings (OML_*: Service
-        // Studio's folder and port, the usage log), .NET's (DOTNET_*) and the Windows folders.
+        // The runtime starts a server with a short list of host variables. oml needs .NET's (DOTNET_*), the Windows folders
+        // and its own plumbing (the server reads the project configuration itself, from its folder).
         // A variable is passed as a ${NAME} reference: its value is read when the server starts and never written here.
-        var env = new JsonObject { ["OML_EXE"] = "${OML_EXE}" };
+        var env = new JsonObject { [InternalEnv.Exe] = "${" + InternalEnv.Exe + "}" };
         var secrets = new JsonArray();
         // In name order: the environment comes in a different order in each process, and the file is written (and the
         // project's code daemon restarted) only when its text changed.
@@ -291,16 +299,15 @@ internal static class CodeMode
         {
             var name = (string)entry.Key;
             var upper = name.ToUpperInvariant();
-            // OML_OUTPUT=human would turn the JSON a program reads into text for people.
-            var own = (upper.StartsWith("OML_") && upper is not "OML_OUTPUT" and not "OML_EXE") || upper.StartsWith("DOTNET_");
+            // The approval of a gated child is never handed on to a program's server.
+            var own = (upper.StartsWith("OML_") && upper != InternalEnv.Exe && upper != InternalEnv.GatedApproved) || upper.StartsWith("DOTNET_");
             if (!own && !HostVariables.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
             env[Identifier.IsMatch(name) ? upper : name] = Identifier.IsMatch(name) ? "${" + upper + "}" : (string?)entry.Value;
             if (SecretName.IsMatch(name)) secrets.Add(upper);
         }
-        // A program holds the whole answer in a variable (it costs the agent nothing), so oml mcp does not save a big one to a file here (McpServer.SavedWhole).
-        env["OML_MCP_SAVE"] = "0";
+        // A program holds the whole answer in a variable (it costs the agent nothing), so this oml mcp does not save a big one to a file (--no-save, McpServer.SavedWhole).
         var oml = new JsonObject { ["type"] = "mcp-stdio" };
-        if (mcp) oml["command"] = new JsonArray(Slash(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe")), "mcp");
+        if (mcp) oml["command"] = new JsonArray(Slash(Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe")), "mcp", "--no-save");
         oml["cwd"] = Slash(root);
         oml["env"] = env;
         if (secrets.Count > 0) oml["secrets"] = secrets;

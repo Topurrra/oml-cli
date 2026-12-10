@@ -408,9 +408,8 @@ static class Setup
         }
     }
 
-    // OML_SETUP_LOG moves the log (the tests use it); otherwise %LOCALAPPDATA%\oml-cli\setup.log.
-    static string LogFile => Environment.GetEnvironmentVariable("OML_SETUP_LOG") is { Length: > 0 } file ? Path.GetFullPath(file)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "setup.log");
+    // The log is %LOCALAPPDATA%\oml-cli\setup.log.
+    static string LogFile => Locations.SetupLog;
 
     static void Log(string line)
     {

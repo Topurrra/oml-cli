@@ -3,20 +3,17 @@ using OutSystems.Model;
 namespace OmlCli;
 
 // The author oml writes on what it creates or changes, so Service Studio shows a name instead of "Unknown".
-// The launcher passes it in OML_AUTHOR (the variable a person set, else `author` of the project profile, see
+// The launcher passes it (the `author` setting of the project profile, else the detected name, see
 // ProjectConfig.ApplyEnvironment). What a run created or changed is found as `oml review` finds it: two ReviewModel
 // snapshots, compared by GlobalKey. Only those elements are stamped, and only the history fields the model lets a
 // caller write (CreatedBy on created ones, LastModifiedBy and LastModifiedDate on created and changed ones).
 static class Authorship
 {
     // One line, at most 100 characters, no control characters (the launcher refuses the same in `oml config set author`).
-    public static string? Name => Environment.GetEnvironmentVariable("OML_AUTHOR")?.Trim() is { Length: > 0 and <= 100 } name && !name.Any(char.IsControl) ? name : null;
+    public static string? Name => InternalEnv.Get(InternalEnv.Author)?.Trim() is { Length: > 0 and <= 100 } name && !name.Any(char.IsControl) ? name : null;
 
     // The `next` text of a change made without an author.
-    // A variable that is set but not a valid name is named as the cause: it wins over the profile, so setting the profile alone does not help.
-    public static string Ask => Environment.GetEnvironmentVariable("OML_AUTHOR") is { } raw && raw.Trim().Length > 0
-        ? "OML_AUTHOR is not a valid name (one line, at most 100 characters), so Service Studio will show Unknown for what this change created. Ask the user which name to use, correct or remove OML_AUTHOR, run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply."
-        : "No author name could be found (oml tries OML_AUTHOR, the author setting, the Windows user name unless it is user, admin or administrator, then the GitHub CLI's user name), so Service Studio will show Unknown for what this change created. Ask the user which name to use, then run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply.";
+    public static string Ask => "No author name could be found (oml tries the author setting, then the Windows user name unless it is user, admin or administrator), so Service Studio will show Unknown for what this change created. Ask the user which name to use, then run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply.";
 
     // The report line when no element took the name.
     public const string NotWritable = "The author could not be written on this Service Studio build (its history fields are read-only), so Service Studio shows Unknown for what this change created.";

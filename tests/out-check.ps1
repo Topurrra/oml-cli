@@ -36,6 +36,8 @@ function Invoke-Oml([string[]]$Arguments) {
 function Read-Saved([string]$path) { [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false)) }
 
 try {
+  # The work folder is a project of its own: its config says warm off and usage log off (the nearest config counts alone).
+  Set-TestConfig $work
   # The fixture.
   $module = Join-Path $work 'S.oml'
   & $Oml new (Join-Path $work 'M.oml') --kind CrossDevice --name M | Out-Null
@@ -126,7 +128,7 @@ try {
   Write-Host 'ok   out: oml batch (a step with --out, with --select and --out, a step without)'
 
   # 9. oml mcp.
-  $env:OML_WARM = '0'
+  # The work folder's own config (made by Set-TestConfig below) says performance.warm off and usage.log off: the server runs cold.
   & $Oml config set mcp.maxAnswerKb 1 --dir $work | Out-Null
   Require ($LASTEXITCODE -eq 0) 'oml config set mcp.maxAnswerKb failed'
   $psi = [Diagnostics.ProcessStartInfo]::new($Oml)
@@ -215,6 +217,5 @@ try {
 }
 finally {
   if ($p -and -not $p.HasExited) { try { $p.Kill($true) } catch { } }
-  Remove-Item Env:OML_WARM -ErrorAction SilentlyContinue
   Remove-TestWorkFolder $work
 }

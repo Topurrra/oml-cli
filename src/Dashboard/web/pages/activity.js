@@ -73,7 +73,7 @@ function activityTab(box) {
       api('code' + (project.value() ? '?dir=' + encodeURIComponent(project.value()) : '')).catch(e => ({ error: e })),
     ]);
     out.replaceChildren(log.error ? errorBox(log.error) : null, code.error ? errorBox(code.error) : null,
-      log.enabled === false ? h('p', { class: 'message warn' }, 'The usage log is off (OML_LOG is 0). To turn it on, run this, then start the dashboard again: ', cli('Remove-Item Env:OML_LOG')) : null);
+      log.enabled === false ? h('p', { class: 'message warn' }, 'The usage log is off (usage.log). To turn it on, run this: ', cli('oml config set usage.log on')) : null);
     const rows = [];
     for (const l of log.lines || []) rows.push({
       key: 'c' + l.ts + l.cmd, kind: 'command', kindText: 'Command', when: l.ts, what: 'oml ' + (l.cmd || ''), module: l.module || '', ms: l.ms,

@@ -64,12 +64,14 @@ static class StudioTabs
 
 static class StudioUi
 {
-    const string Script = """
+    static readonly string Script = ScriptText.Replace("%UI_REQUEST%", InternalEnv.UiRequest);
+
+    const string ScriptText = """
         $ErrorActionPreference = 'Stop'
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         Add-Type 'using System; using System.Runtime.InteropServices; public static class OmlWin { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
-        $request = $env:OML_UI_REQUEST | ConvertFrom-Json
+        $request = $env:%UI_REQUEST% | ConvertFrom-Json
         $Root = [System.Windows.Automation.AutomationElement]::RootElement
         $Scope = [System.Windows.Automation.TreeScope]; $All = [System.Windows.Automation.Condition]::TrueCondition
         function Kind($e) { $e.Current.ControlType.ProgrammaticName }
@@ -150,7 +152,7 @@ static class StudioUi
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
-        start.Environment["OML_UI_REQUEST"] = JsonSerializer.Serialize(request);
+        start.Environment[InternalEnv.UiRequest] = JsonSerializer.Serialize(request);
         using var process = Process.Start(start) ?? throw new CliError("Windows PowerShell did not start.", 2);
         var error = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.ReadToEndAsync();

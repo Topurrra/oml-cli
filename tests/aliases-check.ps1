@@ -17,7 +17,7 @@ $aliases = [ordered]@{
   census = 'stats'; meta = 'header'; expr = 'expression'; api = 'model-types'; widgets = 'widget-types'; setup = 'explorer-menu'
   run = 'batch'; evolve = 'learn'; skills = 'team-rules'; library = 'outsystems-docs'; warn = 'explain-warning'; dif = 'show-change'
 }
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_SKILLS', 'OML_LIBRARY') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Lines($file) { if (Test-Path $file) { @(Get-Content $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
 function Call([string[]]$a) {
   $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -30,9 +30,7 @@ function Same([string[]]$old, [string[]]$new, [string]$what) {
   Require ($o.Text -and $o.Text -ceq $n.Text -and $o.Exit -eq $n.Exit) "$what differs: old exit $($o.Exit), new exit $($n.Exit)`nold: $($o.Text)`nnew: $($n.Text)"
 }
 try {
-  $env:OML_LOG = '0'
-  $env:OML_SKILLS = Join-Path $dir 'skills'
-  $env:OML_LIBRARY = Join-Path $dir 'library'
+  $env:LOCALAPPDATA = Join-Path $dir 'localappdata' # skills and library live below it (oml-cli\skills, oml-cli\library)
   $mod = Join-Path $dir 'Alias.oml'
   & $Oml new $mod --name Alias --kind CrossDevice | Out-Null
   Require ($LASTEXITCODE -eq 0) 'could not build the test module'
@@ -100,15 +98,20 @@ try {
   Write-Host 'ok   aliases: no old name in oml --help, oml help --all or the search entries'
 
   # 4. The usage log records the new name when the old one is typed.
-  $log = Join-Path $dir 'usage.jsonl'
-  $env:OML_LOG = $log
-  & $Oml expr '1+1' | Out-Null
-  & $Oml census $mod | Out-Null
-  & $Oml skills | Out-Null
-  & $Oml warn NoErrorHandlingInFlow | Out-Null
-  & $Oml test scaffold 2>$null | Out-Null
-  & $Oml run $steps | Out-Null
-  $env:OML_LOG = '0'
+  # A project folder whose config turns usage.log on; the file is the scratch LOCALAPPDATA's.
+  $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+  Remove-Item $log -Force -ErrorAction SilentlyContinue
+  $logDir = Join-Path $dir 'logproject'; New-Item -ItemType Directory -Force $logDir | Out-Null
+  Set-TestConfig $logDir @{ 'usage.log' = $true }
+  Push-Location $logDir
+  try {
+    & $Oml expr '1+1' | Out-Null
+    & $Oml census $mod | Out-Null
+    & $Oml skills | Out-Null
+    & $Oml warn NoErrorHandlingInFlow | Out-Null
+    & $Oml test scaffold 2>$null | Out-Null
+    & $Oml run $steps | Out-Null
+  } finally { Pop-Location }
   $cmds = (Lines $log).cmd -join ','
   Require ($cmds -ceq 'expression,stats,team-rules,explain-warning,test bdd,stats,explain-warning,batch') "the log holds: $cmds"
   Write-Host 'ok   aliases: the usage log records the new command name'

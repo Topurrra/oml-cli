@@ -10,8 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
 $Tmp = New-TestFolder $Tmp 'watch'
-$names = @('OML_ASK', 'OML_STUDIO_HOME', 'OML_SERVICE_STUDIO', 'OML_STUDIO_URL', 'OML_TEST_LOAD_REFUSED', 'OML_TEST')
-$saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$savedLocalAppData = $env:LOCALAPPDATA
 $job = $null
 $proxyJob = $null
 $cwd = Get-Location
@@ -26,11 +25,13 @@ function Watch([string[]]$Arguments, [int]$Exit = 0) {
     Assert ($code -eq $Exit) "expected exit $Exit, got $code for watch $($Arguments -join ' '): $text"
     return ($text | ConvertFrom-Json)
 }
-function Set-StudioHome([string]$Folder, [string]$Token, [int]$Port) {
+# A data folder like oml studio's own: <Root>\oml-cli\studio with token and config.json; LOCALAPPDATA is set to <Root>.
+function Set-StudioHome([string]$Root, [string]$Token, [int]$Port) {
+    $Folder = Join-Path $Root 'oml-cli\studio'
     New-Item -ItemType Directory -Force $Folder | Out-Null
     if ($Token) { Set-Content -LiteralPath (Join-Path $Folder 'token') -Value $Token -NoNewline }
     if ($Port) { Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Value "{`"port`": $Port}" }
-    $env:OML_STUDIO_HOME = $Folder
+    $env:LOCALAPPDATA = $Root
 }
 # A proxy in front of the mock that logs each tool call as "<tool> <refresh>" (True when refresh: true was passed), to count
 # what a run fetches from the server again instead of reading what oml studio keeps.
@@ -62,7 +63,6 @@ $proxyScript = {
     } finally { $listener.Stop() }
 }
 try {
-    foreach ($name in $names) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     Set-Location $Tmp
     foreach ($f in 'r0.oml', 's0.oml', 'w0.oml', 'references-producer.oml') { Require-TestFile (Join-Path $Fixtures $f) }
     $state = Join-Path $Tmp 'mock-state.json'
@@ -76,6 +76,7 @@ try {
     Set-State @($reg, $svc)
     $project = Join-Path $Tmp 'project'
     New-Item -ItemType Directory -Force $project | Out-Null
+    Set-TestConfig $project   # its own project: watch keeps its files under the nearest project's .oml
 
     # 1. No oml studio: refused with what to do; bad input before any call.
     Set-StudioHome (Join-Path $Tmp 'empty-home') $null 0
@@ -394,18 +395,17 @@ try {
     $t = & $Oml review-count-test 2>&1
     Assert ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "review-count-test: $($t -join "`n")"
     # A module Service Studio's model refuses outside Service Studio (one OutSystems protects, such as OutSystems Sample Data;
-    # OML_TEST_LOAD_REFUSED stands in for it): oml review and oml inspect say so (exit 2, no "bug in oml"); watch skips it, new
+    # the hidden --test-refuse-load option stands in for it): oml review and oml inspect say so (exit 2, no "bug in oml"); watch skips it, new
     # and then changed, with a note in its row, warnings, report.md and latest.json, and keeps the download. The run finishes:
     # it crashed with exit 4, left pending.json and an empty report folder, and every later run crashed the same way.
-    $env:OML_TEST_LOAD_REFUSED = 'Sample_'
+    $refuse = @('--test-refuse-load', 'Sample_')
     $refusedCopy = Join-Path $Tmp 'Sample_Refused.oml'
     Copy-Item -LiteralPath (Join-Path $Fixtures 'r0.oml') $refusedCopy -Force
-    # The hook is a test's only: set by itself (no OML_TEST=1), a real load of a matching file goes on as usual.
+    # The hook is a test's only: without the option, a real load of a matching file goes on as usual.
     $o = (& $Oml inspect $refusedCopy --only references 2>&1) -join "`n"
-    Assert ($LASTEXITCODE -eq 0 -and $o -notmatch 'Load is not allowed') "OML_TEST_LOAD_REFUSED without OML_TEST refuses nothing: $o"
-    $env:OML_TEST = '1'
+    Assert ($LASTEXITCODE -eq 0 -and $o -notmatch 'Load is not allowed') "a matching file without --test-refuse-load is refused: $o"
     foreach ($line in @(@('review', $refusedCopy, $refusedCopy), @('inspect', $refusedCopy, '--only', 'references'))) {
-        $o = (& $Oml @line 2>&1) -join "`n"
+        $o = (& $Oml @line @refuse 2>&1) -join "`n"
         Assert ($LASTEXITCODE -eq 2 -and $o -match 'Load is not allowed for this module: Service Studio''s model does not open this module' -and $o -notmatch 'This is a bug in oml') "$($line[0]) of a refused module: $o"
     }
     $sample = [ordered]@{ Name = 'Sample_Customer_CS'; Key = 'k-sample'; App = 'Sample Data'; Version = 1; Published = 1; Fixture = 'r0.oml' }
@@ -414,8 +414,8 @@ try {
     foreach ($round in 1, 2) {
         if ($round -eq 2) { $sample.Version = 2; $sample.Published = 2; Set-State @($reg3, $svc5, $web, $sample) }
         $verb = @('checked', 'reviewed')[$round - 1]
-        $r = Watch @('--dir', $project, '--app', 'Sample Data')
-        $row = @($r.changed | Where-Object module -eq 'Sample_Customer_CS')[0]
+        $r = Watch (@('--dir', $project, '--app', 'Sample Data') + $refuse)
+        $row =@($r.changed | Where-Object module -eq 'Sample_Customer_CS')[0]
         Assert ($row.change -eq @('new', 'changed')[$round - 1] -and $row.notRead -match 'does not open this module outside Service Studio' -and $row.notRead -match 'Sample_Customer_CS\.oml' -and -not $row.error -and $null -eq $row.newFindings) "round ${round}: the refused module's row: $($r | ConvertTo-Json -Depth 6 -Compress)"
         Assert ($r.summary.notRead -eq 1 -and $null -eq $r.summary.analysisFailed -and @($r.warnings | Where-Object { $_ -match "^Sample_Customer_CS \(Sample Data\) was not $verb and its references were not read" }).Count -eq 1) "round ${round}: summary and warnings: $($r | ConvertTo-Json -Depth 6 -Compress)"
         Assert ($r.next -match 'Not everything was compared' -and $r.next -match 'cannot read at all' -and $r.next -notmatch 'Nothing new to fix') "round ${round}: next: $($r.next)"
@@ -427,10 +427,8 @@ try {
         $empty = @(Get-ChildItem -LiteralPath $reportsDir -Directory | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) })
         Assert ($empty.Count -eq 0) "round ${round}: an empty report folder: $($empty.Name -join ', ')"
     }
-    $r = Watch @('--dir', $project, '--app', 'Sample Data')
+    $r = Watch (@('--dir', $project, '--app', 'Sample Data') + $refuse)
     Assert ($r.summary.downloaded -eq 0 -and $null -eq $r.changed) "the run after: nothing pending: $($r | ConvertTo-Json -Depth 6 -Compress)"
-    Remove-Item -LiteralPath Env:OML_TEST_LOAD_REFUSED
-    Remove-Item -LiteralPath Env:OML_TEST
     Set-State @($reg3, $svc5, $web)
     Write-Host 'ok   watch: review warnings and unreadable parts reach the report; a module the model refuses is skipped with a note, the run finishes'
 
@@ -439,7 +437,7 @@ try {
     # folder's project counts as well as the --dir one (this used to read only the --dir project and run).
     $other = Join-Path $Tmp 'other-folder'
     New-Item -ItemType Directory -Force $other | Out-Null
-    & $Oml config init --dir $other | Out-Null
+    Set-TestConfig $other
     & $Oml config set commands.studio off --dir $other | Out-Null
     Set-Location $other
     $before = @(Downloads).Count
@@ -449,7 +447,6 @@ try {
     Write-Host 'ok   watch: the commands.studio gate fails closed: the current folder off refuses a --dir project that has it on'
 
     # 6. commands.studio off: refused, nothing downloaded.
-    & $Oml config init --dir $project | Out-Null
     & $Oml config set commands.studio off --dir $project | Out-Null
     $before = @(Downloads).Count
     $r = Watch @('--dir', $project) 2
@@ -459,6 +456,6 @@ try {
     Set-Location $cwd
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
     if ($proxyJob) { Stop-Job $proxyJob -ErrorAction SilentlyContinue; Remove-Job $proxyJob -Force -ErrorAction SilentlyContinue }
-    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    $env:LOCALAPPDATA = $savedLocalAppData
     Remove-TestWorkFolder $Tmp
 }

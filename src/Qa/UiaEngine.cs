@@ -40,7 +40,7 @@ sealed class UiaEngine : IQaEngine
 
     public UiaEngine(bool headed, int width, int height)
     {
-        exe = Locations.BrowserPath() ?? throw new QaUsage("No Edge or Chrome found in the usual Program Files folders. Set OML_BROWSER to a browser .exe.");
+        exe = Locations.BrowserPath() ?? throw new QaUsage($"No Edge or Chrome found. Looked in {Locations.BrowserLooked}. Install Microsoft Edge or Chrome in its standard folder.");
         (this.headed, this.width, this.height) = (headed, width, height);
         profile = Path.Combine(Path.GetTempPath(), "oml-qa-" + Guid.NewGuid().ToString("N"));
         request = automation.CreateCacheRequest();

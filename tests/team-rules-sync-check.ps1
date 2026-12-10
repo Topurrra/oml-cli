@@ -1,8 +1,8 @@
 # oml team-rules sync: a local folder source and a local bare git repository (both made here, no network): added, updated,
 # unchanged, stale (kept), a local skill with the same name (conflict, --force), a file with a fake secret refused, a file
 # without frontmatter skipped, the source remembered in the project config and repeated with no argument, --dry-run,
-# a missing git (empty PATH) and a bad source. OML_SKILLS and OML_TEAM_RULES_CACHE point at scratch
-# folders, so the user's skills, cache and config are never touched. Throws on the first failure.
+# a missing git (empty PATH) and a bad source. LOCALAPPDATA points at scratch
+# folders (the skills are oml-cli\skills and the git cache oml-cli\team-rules-cache below it), so the user's skills, cache and config are never touched. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -19,12 +19,12 @@ function Skill([string]$dir, [string]$file, [string]$name, [string]$body = 'Rule
   New-Item -ItemType Directory -Force (Split-Path (Join-Path $dir $file)) | Out-Null
   Set-Content (Join-Path $dir $file) "---`nname: $name`ndescription: Use when you work on $name in Acme projects.`n---`n# $name`n`n## Rules`n`n$body`n"
 }
-$saved = @{}; foreach ($n in 'OML_SKILLS', 'OML_TEAM_RULES_CACHE') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $savedPath = $env:PATH
 Push-Location
 try {
-  $env:OML_SKILLS = Join-Path $Tmp 'installed'
-  $env:OML_TEAM_RULES_CACHE = Join-Path $Tmp 'cache'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'la-1'
+  $skills = Join-Path $env:LOCALAPPDATA 'oml-cli\skills'
   $project = Join-Path $Tmp 'project'; New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
   Set-Content (Join-Path $project '.oml\oml-config.json') '{ "version": 1 }'
   Set-Location $project
@@ -45,7 +45,7 @@ try {
 
   $r = Call 'team-rules', 'sync', $src, '--dry-run'
   Require ($r.Exit -eq 1 -and $r.Json.dryRun -and (($r.Json.added | Sort-Object) -join ',') -eq 'acme-modules,acme-naming') "dry run: $($r.Text)"
-  Require (-not (Test-Path $env:OML_SKILLS) -or @(Get-ChildItem $env:OML_SKILLS).Count -eq 0) 'dry run installed something'
+  Require (-not (Test-Path $skills) -or @(Get-ChildItem $skills).Count -eq 0) 'dry run installed something'
   Require (-not ((Get-Content (Join-Path $project '.oml\oml-config.json') -Raw) -match 'teamRules')) 'dry run remembered the source'
 
   $r = Call 'team-rules', 'sync', $src
@@ -53,8 +53,8 @@ try {
   Require ((($r.Json.added | Sort-Object) -join ',') -eq 'acme-modules,acme-naming') "added: $($r.Text)"
   Require ($r.Json.refused.Count -eq 1 -and $r.Json.refused[0].file -eq 'bad-secret.md' -and $r.Json.refused[0].reason -match 'Remove it') "secret not refused: $($r.Text)"
   Require ($r.Json.skipped -contains 'README.md' -and -not ($r.Json.added -contains 'acme-hidden')) "skipped: $($r.Text)"
-  Require (-not (Test-Path (Join-Path $env:OML_SKILLS 'acme-db.md'))) 'the secret file was installed'
-  Require ((Test-Path (Join-Path $env:OML_SKILLS 'acme-naming.md')) -and (Test-Path (Join-Path $env:OML_SKILLS 'acme-modules.md'))) 'installed files missing'
+  Require (-not (Test-Path (Join-Path $skills 'acme-db.md'))) 'the secret file was installed'
+  Require ((Test-Path (Join-Path $skills 'acme-naming.md')) -and (Test-Path (Join-Path $skills 'acme-modules.md'))) 'installed files missing'
   Require ($r.Json.remembered.saved -and $r.Json.remembered.file -like '*.oml*oml-config.json') "remembered: $($r.Text)"
   Require ((Get-Content (Join-Path $project '.oml\oml-config.json') -Raw) -match 'teamRules') 'project config has no teamRules'
 
@@ -70,8 +70,8 @@ try {
   Remove-Item (Join-Path $src 'sub\acme-modules.md')
   $r = Call 'team-rules', 'sync'
   Require ($r.Exit -eq 0 -and ($r.Json.updated -join ',') -eq 'acme-naming' -and ($r.Json.added -join ',') -eq 'acme-new' -and ($r.Json.stale -join ',') -eq 'acme-modules') "update, add, stale: $($r.Text)"
-  Require ((Get-Content (Join-Path $env:OML_SKILLS 'acme-naming.md') -Raw) -match 'changed') 'update not written'
-  Require (Test-Path (Join-Path $env:OML_SKILLS 'acme-modules.md')) 'a stale skill was deleted'
+  Require ((Get-Content (Join-Path $skills 'acme-naming.md') -Raw) -match 'changed') 'update not written'
+  Require (Test-Path (Join-Path $skills 'acme-modules.md')) 'a stale skill was deleted'
   $r = Call 'team-rules', 'sync'
   Require ($r.Json.stale -contains 'acme-modules' -and $r.Json.unchanged -eq 2) "stale again: $($r.Text)"
 
@@ -81,10 +81,10 @@ try {
   Skill $src 'acme-own.md' 'acme-own' 'The source rule.'
   $r = Call 'team-rules', 'sync'
   Require ($r.Exit -eq 1 -and $r.Json.conflicts.Count -eq 1 -and $r.Json.conflicts[0].name -eq 'acme-own' -and $r.Json.conflicts[0].reason -match '--force') "conflict: $($r.Text)"
-  Require ((Get-Content (Join-Path $env:OML_SKILLS 'acme-own.md') -Raw) -match 'My own rule') 'a local skill was replaced without --force'
+  Require ((Get-Content (Join-Path $skills 'acme-own.md') -Raw) -match 'My own rule') 'a local skill was replaced without --force'
   $r = Call 'team-rules', 'sync', '--force'
   Require ($r.Exit -eq 0 -and $r.Json.updated -contains 'acme-own') "--force: $($r.Text)"
-  Require ((Get-Content (Join-Path $env:OML_SKILLS 'acme-own.md') -Raw) -match 'The source rule') '--force did not replace'
+  Require ((Get-Content (Join-Path $skills 'acme-own.md') -Raw) -match 'The source rule') '--force did not replace'
   Write-Host 'ok   team-rules sync (folder): added, updated, unchanged, stale kept, secret refused, README skipped, conflict, --force, remembered, repeat, --dry-run'
 
   # A bare git repository made here.
@@ -99,7 +99,8 @@ try {
   & git -C $work @git commit -q -m one 2>&1 | Out-Null
   & git -C $work push -q $bare HEAD:refs/heads/main 2>&1 | Out-Null
   & git -C $bare symbolic-ref HEAD refs/heads/main 2>&1 | Out-Null
-  $env:OML_SKILLS = Join-Path $Tmp 'installed2'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'la-2'
+  $skills = Join-Path $env:LOCALAPPDATA 'oml-cli\skills'
   $r = Call 'team-rules', 'sync', $bare
   Require ($r.Exit -eq 1 -and $r.Json.kind -eq 'git' -and ($r.Json.added -join ',') -eq 'acme-git' -and $r.Json.refused[0].file -eq 'secret.md') "git first sync: $($r.Text)"
   Require ($r.Json.remembered.saved) "git source not remembered: $($r.Text)"
@@ -110,7 +111,7 @@ try {
   & git -C $work push -q $bare HEAD:refs/heads/main 2>&1 | Out-Null
   $r = Call 'team-rules', 'sync'
   Require ($r.Exit -eq 0 -and ($r.Json.updated -join ',') -eq 'acme-git' -and $r.Json.source -eq $bare) "git second sync (fetch): $($r.Text)"
-  Require ((Get-Content (Join-Path $env:OML_SKILLS 'acme-git.md') -Raw) -match 'Changed in git') 'git update not written'
+  Require ((Get-Content (Join-Path $skills 'acme-git.md') -Raw) -match 'Changed in git') 'git update not written'
 
   # A git URL with no git on PATH: the message says what to do. (A scratch PATH; the real one is restored below.)
   $env:PATH = (Join-Path $Tmp 'empty-path')

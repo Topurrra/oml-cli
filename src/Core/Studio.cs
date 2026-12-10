@@ -496,7 +496,7 @@ static class Studio
         catch (HttpRequestException e)
         {
             throw new CliError($"Service Studio's MCP server is not reachable at {Url} ({e.Message}). Open a module in Service Studio, " +
-                               "then Edit > MCP Server > Start MCP server. Set OML_STUDIO_PORT for another port.", 2);
+                               "then Edit > MCP Server > Start MCP server. oml config set outsystems.mcpServer <address> names another port.", 2);
         }
         Notify("notifications/initialized");
         token = File.Exists(TokenFile) ? File.ReadAllText(TokenFile).Trim() : null;

@@ -56,13 +56,44 @@ function Require-TestFile([string]$Path, [string]$What = 'fixture file') {
 # regress gives every unit its own TEMP, so a unit's launches count only in its own record; a check that launches still saves and
 # clears it (Save-LaunchRecord) and puts it back in its finally (Restore-LaunchRecord), for a run outside regress, where TEMP is shared.
 # regress runs those checks one at a time (group launch).
+# Program Files as oml reads it: ProgramFiles, ProgramW6432 (Windows gives a 64-bit child its ProgramFiles from it, so redirecting
+# ProgramFiles alone changes nothing) and ProgramFiles(x86). Get-ProgramFilesEnv saves the three, Set-ProgramFilesEnv puts them
+# back, Set-ProgramFilesRoot points all three at one scratch folder (a check puts them back in its finally).
+$script:ProgramFilesNames = 'ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'
+function Get-ProgramFilesEnv { $v = @{}; foreach ($k in $script:ProgramFilesNames) { $v[$k] = [Environment]::GetEnvironmentVariable($k) }; $v }
+function Set-ProgramFilesEnv($Values) { foreach ($k in $script:ProgramFilesNames) { [Environment]::SetEnvironmentVariable($k, $Values[$k]) } }
+function Set-ProgramFilesRoot([string]$Root) { foreach ($k in $script:ProgramFilesNames) { [Environment]::SetEnvironmentVariable($k, $Root) } }
+
+# A scratch Program Files folder holding Service Studio 11 where oml looks for it (OutSystems\Service Studio 11\Service Studio), made
+# of file symbolic links and folder junctions to the installed one (nothing is copied; hard links are refused in Program Files),
+# without one file ($Without, relative to the Service Studio folder), so a check can run oml against an install that lacks it:
+# Set-ProgramFilesRoot $Root. Throws when this account may not make symbolic links (the caller skips its case).
+function New-ServiceStudioCopy([string]$Root, [string]$Without = '') {
+  $real = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'OutSystems\Service Studio 11\Service Studio'
+  $copy = Join-Path $Root 'OutSystems\Service Studio 11\Service Studio'
+  function Link-Tree([string]$From, [string]$To, [string]$Prefix) {
+    New-Item -ItemType Directory -Force -Path $To | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $From -Force) {
+      $rel = $Prefix + $item.Name
+      $target = Join-Path $To $item.Name
+      if ($item.PSIsContainer) {
+        if ($Without -and $Without.StartsWith($rel + '\', [StringComparison]::OrdinalIgnoreCase)) { Link-Tree $item.FullName $target ($rel + '\') }
+        else { New-Item -ItemType Junction -Path $target -Target $item.FullName | Out-Null }
+      } elseif ($rel -ne $Without) { New-Item -ItemType SymbolicLink -Path $target -Target $item.FullName -ErrorAction Stop | Out-Null }
+    }
+  }
+  Link-Tree $real $copy ''
+  $copy
+}
 function Get-LaunchRecordFiles { @((Join-Path ([IO.Path]::GetTempPath()) 'oml-cli\oml-studio-launch.txt')) }
 function Clear-LaunchRecord { foreach ($f in Get-LaunchRecordFiles) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
 # The machine's own launch record (both places oml may keep it), the person's permit and its log: one line each (path, size, hash,
 # or "absent"). A test run must leave these as they were (Assert-RealLaunchUnchanged; regress checks it for the whole run).
+function Get-RealLocalAppData { [Environment]::GetFolderPath('LocalApplicationData') }   # the known folder: a test's redirected LOCALAPPDATA does not move it
 function Get-RealLaunchState {
-  $files = @((Join-Path $env:ProgramData 'oml-cli\oml-studio-launch.txt'), (Join-Path $env:LOCALAPPDATA 'oml-cli\oml-studio-launch.txt'),
-    (Join-Path $env:LOCALAPPDATA 'oml-cli\studio-permit.json'), (Join-Path $env:LOCALAPPDATA 'oml-cli\studio-permit-log.txt'))
+  $real = Get-RealLocalAppData
+  $files = @((Join-Path $env:ProgramData 'oml-cli\oml-studio-launch.txt'), (Join-Path $real 'oml-cli\oml-studio-launch.txt'),
+    (Join-Path $real 'oml-cli\studio-permit.json'), (Join-Path $real 'oml-cli\studio-permit-log.txt'))
   foreach ($f in $files) {
     if (Test-Path -LiteralPath $f) { try { $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash; "$f $((Get-Item -LiteralPath $f).Length) bytes $h" } catch { "$f unreadable" } } else { "$f absent" }
   }
@@ -74,7 +105,7 @@ function Assert-RealLaunchUnchanged($Before, [string]$What) {
     # Another build's oml (a second checkout's test run, an older release that still counts its stand-ins in the machine's record) may
     # have written it meanwhile: with such a process running, the change cannot be blamed on this run, and the check only warns.
     $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd([char]92) + [char]92
-    $warm = Join-Path $env:LOCALAPPDATA 'oml-cli\warm'
+    $warm = Join-Path (Get-RealLocalAppData) 'oml-cli\warm'
     $others = @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and -not $_.Path.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase) -and -not $_.Path.StartsWith($warm, [StringComparison]::OrdinalIgnoreCase) })
     if ($others.Count) { Write-Host "warn $What left the machine's launch record, permit or permit log changed ($($diff -join '; ')), but $($others.Count) oml process(es) of another build run: not blamed on this run"; return }
   }
@@ -140,20 +171,38 @@ function Start-OnFreePorts([Parameter(Mandatory)][string]$Name, [Parameter(Manda
 
 # oml run by a person: in a hidden console of its own (stdin and stdout not redirected) and with no agent or CI variable
 # (Prompt.AgentVariables), the same way tests/studio-permit-check.ps1 plays the person; a plain `& $Oml ...` in a check is the
-# agent. The command's error line is read from its usage log (OML_LOG), as the console shows nothing to the test.
+# agent. The console shows nothing to the test: only the exit code comes back (Error stays empty).
 # Returns Exit and Error.
 function Invoke-OmlAsPerson([string]$Oml, [string[]]$OmlArgs, [string]$WorkDir = (Get-Location).Path) {
-  $agent = 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
-  $log = Join-Path ([IO.Path]::GetTempPath()) ('oml-person-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+  $agent = 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS'
   $keep = @{}
-  foreach ($k in $agent + @('OML_LOG', 'OML_OUTPUT', 'OML_ASK')) { $keep[$k] = [Environment]::GetEnvironmentVariable($k) }
-  foreach ($k in $agent + @('OML_ASK')) { [Environment]::SetEnvironmentVariable($k, $null) }
-  $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'
+  foreach ($k in $agent) { $keep[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $null) }
   try { $p = Start-Process -FilePath $Oml -ArgumentList ($OmlArgs | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -WorkingDirectory $WorkDir }
   finally { foreach ($k in $keep.Keys) { [Environment]::SetEnvironmentVariable($k, $keep[$k]) } }
   $null = $p.Handle
   if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'a console oml did not end in 60 s' }
-  $line = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Select-Object -Last 1 | ConvertFrom-Json } else { $null }
-  Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
-  [pscustomobject]@{ Exit = $p.ExitCode; Error = "$($line.error)" }
+  [pscustomobject]@{ Exit = $p.ExitCode; Error = '' }
+}
+
+# Runs the script block with TEMP and TMP in a scratch folder that has no project config above it (every test folder is below
+# the run config at the repository root). For the self-tests (menu-test and the like) that make their own folders under TEMP and
+# expect "no profile yet". The folder is in the machine-wide ProgramData, never in a person's own folders, and removed after.
+function Invoke-WithoutProjectAbove([scriptblock]$Script) {
+  $outside = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('oml-cli-test-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force $outside | Out-Null
+  $saved = @($env:TEMP, $env:TMP)
+  $env:TEMP = $outside; $env:TMP = $outside
+  try { & $Script } finally { $env:TEMP = $saved[0]; $env:TMP = $saved[1]; Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# The project configuration of a test folder: <Dir>\.oml\oml-config.json with these settings (dotted keys, which oml reads
+# like the nested form). The folder's file REPLACES the harness's (tests/regress.ps1 writes one at the repository root with
+# performance.warm and usage.log off): only the nearest file counts, so a file made here says warm and log itself.
+# Defaults: warm off, usage log off; pass 'usage.log' = $true or 'performance.warm' = $true to test them.
+function Set-TestConfig([string]$Dir, [hashtable]$Settings = @{}) {
+  $folder = Join-Path $Dir '.oml'
+  New-Item -ItemType Directory -Force $folder | Out-Null
+  $all = [ordered]@{ 'performance.warm' = $false; 'usage.log' = $false }
+  foreach ($key in $Settings.Keys) { $all[$key] = $Settings[$key] }
+  [IO.File]::WriteAllText((Join-Path $folder 'oml-config.json'), ($all | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 }

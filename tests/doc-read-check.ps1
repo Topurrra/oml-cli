@@ -2,13 +2,13 @@
 # are small files of anydoc's corpus (MIT), copied from omldoc's tests: a .docx, an .xls and an .xlsx convert; the scanned PDF exits 1 with
 # code needsOcr and the binary .ppt converts (OmlDoc 3.3, 20 formats), plus HTML, email and text, --anydoc-compat, --hidden, --formulas, --no-front-matter. Also a long document printed whole (--full accepted), --out (and --force), --assets,
 # --format, refused options (exit 2), and a search over a folder with a .docx, twice: the second reads the doc cache
-# (OML_DOC_CACHE points it at a test folder, so the user's cache is never touched). Throws on the first failure.
+# (the cache is oml-cli\doc-cache in this check's own LOCALAPPDATA, so the user's cache is never touched). Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'docread'
 $docs = Join-Path $PSScriptRoot 'fixtures/docs'
-$saved = @{ OML_DOC_CACHE = $env:OML_DOC_CACHE; OML_SEARCH_CACHE = $env:OML_SEARCH_CACHE; OML_SEARCH_SEMANTIC = $env:OML_SEARCH_SEMANTIC; OML_SEARCH_MODEL = $env:OML_SEARCH_MODEL }
+$saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA }
 try {
 function Fail($m) { throw "doc read: $m" }
 function Require($condition, $message) { if (-not $condition) { Fail $message } }
@@ -19,7 +19,9 @@ function Call([string[]]$a) {
   $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
-$env:OML_DOC_CACHE = Join-Path $Tmp 'cache'
+# oml keeps every cache in oml-cli under LOCALAPPDATA: a scratch one, whatever the caller set
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
+$docCache = Join-Path $env:LOCALAPPDATA 'oml-cli\doc-cache'
 
 # 1. the three convertible fixtures: exit 0, the format, a known line of the Markdown (anydoc's snapshots)
 $r = Call 'doc', 'read', (Join-Path $docs 'handmade-rich.docx')
@@ -114,9 +116,9 @@ Require ($r.Exit -eq 0 -and $hit.Count -ge 1 -and $r.Json.hits[0].open -eq $hit[
 Require (@($r.Json.notes | Where-Object { $_ -like '*handmade-scanned.pdf: needsOcr' }).Count -eq 1) "pdf note: $($r.Text)"
 $sha = (Get-FileHash -Algorithm SHA256 (Join-Path $docs 'handmade-rich.docx')).Hash.ToLowerInvariant()
 # The name is <parser version>-<parser build (8 hex)>-<sha256>.md: the build part changes when the parser's code does.
-$cache = @(Get-ChildItem $env:OML_DOC_CACHE -Filter "*-$sha.md" | Where-Object { $_.Name -match "^\d+\.\d+\.\d+-[0-9a-f]{8}-$sha\.md$" } | ForEach-Object FullName)[0]
-Require ($cache -and (Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file <parser version>-<build>-$sha.md in $env:OML_DOC_CACHE"
-Require (@(Get-ChildItem $env:OML_DOC_CACHE).Count -eq 1) "cache holds more than the docx: $(@(Get-ChildItem $env:OML_DOC_CACHE).Name -join ', ')"
+$cache = @(Get-ChildItem $docCache -Filter "*-$sha.md" | Where-Object { $_.Name -match "^\d+\.\d+\.\d+-[0-9a-f]{8}-$sha\.md$" } | ForEach-Object FullName)[0]
+Require ($cache -and (Test-Path $cache) -and (Get-Content -Raw $cache) -match 'Quarterly Widgets') "no cache file <parser version>-<build>-$sha.md in $docCache"
+Require (@(Get-ChildItem $docCache).Count -eq 1) "cache holds more than the docx: $(@(Get-ChildItem $docCache).Name -join ', ')"
 Add-Content $cache "`nzorblaxian marker line"
 $r = Call 'doc', '--search', 'zorblaxian', '--in', $folder
 Require ($r.Exit -eq 0 -and $r.Json.hits.Count -ge 1 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-rich.docx"') "second search did not read the cache: $($r.Text)"
@@ -126,12 +128,11 @@ Require ($r.Exit -eq 0 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-
 # 7. docs.folders: a vault of notes in a temp folder (never a real one). Without --in the search covers oml's docs and the vault, each hit with
 # its source; recall and map brief add notes; oml doc open follows [[wikilinks]] and #headings; a missing folder warns with the fix; the vault is never written;
 # with no folders the output is byte for byte what it was before the setting existed.
-# oml's search indexes (its own docs and the notes) go to a test folder, never the user's cache
-$searchCache = Join-Path $Tmp 'search-cache'
-$env:OML_SEARCH_CACHE = Join-Path $searchCache 'idx.oml2'
+# oml's search indexes (its own docs and the notes) are in oml-cli of this check's LOCALAPPDATA, never the user's cache
+$searchCache = Join-Path $env:LOCALAPPDATA 'oml-cli'
 $proj = Join-Path $Tmp 'proj'; $vault = Join-Path $Tmp 'vault'
 New-Item -ItemType Directory -Force (Join-Path $proj '.oml'), (Join-Path $vault 'sub') | Out-Null
-Set-Content (Join-Path $proj '.oml/oml-config.json') '{}' -Encoding utf8NoBOM
+Set-Content (Join-Path $proj '.oml/oml-config.json') '{ "performance": { "warm": false }, "usage": { "log": false } }' -Encoding utf8NoBOM   # the project's own config: warm off, usage log off
 Set-Content (Join-Path $proj 'Orders.oml') 'placeholder' # memory init wants a module file; it is never read
 Set-Content (Join-Path $vault 'Billing.md') "# Billing flow`n`nInvoices are rounded per line by the zorbquux rule. See [[Tax rules#VAT rates]] and [[Missing note]].`n`n## Retry policy`n`nRetry payment three times.`n`n## Other`n`nNothing.`n"
 Set-Content (Join-Path $vault 'sub/Tax rules.md') "# Tax rules`n`nIntro.`n`n## VAT rates`n`nStandard 21 percent, reduced 9 percent.`n`n## Exemptions`n`nNone.`n"
@@ -141,6 +142,12 @@ Push-Location $proj
 try {
   $none = (& $Oml doc --search 'invoice rounding zorbquux' 2>&1 | ForEach-Object { "$_" }) -join "`n"
   Require ($none -notmatch '"source"' -and $none -notmatch 'Billing') "no folders: the output has a source or a note: $none"
+  # the saved search index: oml-cli\search-index.oml2 is written by the first search and reused (not rewritten) by the next
+  $idx = Join-Path $searchCache 'search-index.oml2'
+  Require ((Test-Path $idx) -and (Get-Item $idx).Length -gt 0) "no search index written at $idx"
+  $idxStamp = "$((Get-Item $idx).Length)|$((Get-Item $idx).LastWriteTimeUtc.Ticks)"
+  $none2 = (& $Oml doc --search 'invoice rounding zorbquux' 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  Require ($none2 -ceq $none -and "$((Get-Item $idx).Length)|$((Get-Item $idx).LastWriteTimeUtc.Ticks)" -ceq $idxStamp) 'a second search did not reuse the saved search index'
   $r = Call 'config', 'set', 'docs.folders', $vault
   Require ($r.Exit -eq 0 -and $r.Json.value -eq $vault) "config set docs.folders: $($r.Text)"
   Require ((Get-Content -Raw (Join-Path $proj '.oml/oml-config.json') | ConvertFrom-Json).docs.folders -contains $vault) 'docs.folders is not a list in the file'
@@ -202,7 +209,8 @@ try {
   function VaultHit($r, $title) { @($r.Json.hits | Where-Object { $_.source -eq 'vault2' -and $_.title -eq $title }).Count }
   $r = Call 'config', 'set', 'docs.folders', $vault2
   Require ($r.Exit -eq 0) "config set vault2: $($r.Text)"
-  $env:OML_SEARCH_SEMANTIC = 'off'
+  $r = Call 'config', 'set', 'search.semantic', 'off'
+  Require ($r.Exit -eq 0) "config set search.semantic off: $($r.Text)"
   Get-ChildItem $searchCache -Filter '*.notes-*' | Remove-Item -Force # the vault's index of the steps before: only the one of vault2 is counted
   $snap = Snap2
   $r = Call 'doc', '--search', 'quasarwhistle'
@@ -241,16 +249,15 @@ try {
   $r = Call 'doc', '--search', 'zephyrmoth'
   Require ($r.Exit -eq 0 -and $r.Text -ceq $first.Text) "a damaged notes index changed the answer: $($r.Text)"
   # by meaning. The model is the bundled one (next to oml.exe) or the repository's.
-  $model = Join-Path (Split-Path $PSScriptRoot -Parent) 'models/potion-base-8M.omlv'
+  $model = Join-Path (Split-Path $Oml -Parent) 'models/potion-base-8M.omlv'
   if (Test-Path $model) {
-    $env:OML_SEARCH_MODEL = $model
     $by = 'plants need watering'
-    $env:OML_SEARCH_SEMANTIC = 'off'
+    $null = Call 'config', 'set', 'search.semantic', 'off'
     $off = Call 'doc', '--search', $by, '--top', '3'
     Require ($off.Exit -eq 0 -and -not (@($off.Json.hits)[0].source -eq 'vault2' -and @($off.Json.hits)[0].title -eq 'Gardening')) "semantic off: the note was found by meaning: $($off.Text)"
     Require ((NotesCache -Hybrid).Count -eq 0) 'semantic off saved a notes index with vectors'
     foreach ($state in 'on', 'gated') {
-      $env:OML_SEARCH_SEMANTIC = $state
+      $null = Call 'config', 'set', 'search.semantic', $state
       $r = Call 'doc', '--search', $by, '--top', '3'
       Require ($r.Exit -eq 0 -and @($r.Json.hits)[0].source -eq 'vault2' -and @($r.Json.hits)[0].title -eq 'Gardening') "semantic $state`: Gardening is not the first hit for '$by': $($r.Text)"
       $hybrid = NotesCache -Hybrid
@@ -259,14 +266,13 @@ try {
       $again = Call 'doc', '--search', $by, '--top', '3'
       Require ($again.Text -ceq $r.Text -and (Stamp (NotesCache -Hybrid)[0]) -ceq $hs) "semantic $state`: the warm call differs or rebuilt the vectors"
     }
-    $env:OML_SEARCH_SEMANTIC = 'off'
+    $null = Call 'config', 'set', 'search.semantic', 'off'
     $r = Call 'doc', '--search', $by, '--top', '3'
     Require ($r.Text -ceq $off.Text) "semantic off again: the answer changed: $($r.Text)"
     Require ((Snap2) -ceq $snap) 'oml wrote into the notes folder (vault2) by the semantic search'
     Write-Host 'ok   doc search: notes by meaning with search.semantic on and gated (weak words-only result), not with it off; the vectors are cached'
   } else { Write-Host "skip doc search: notes by meaning ($model is not there)" }
-  $env:OML_SEARCH_SEMANTIC = $saved.OML_SEARCH_SEMANTIC; if ($null -eq $saved.OML_SEARCH_SEMANTIC) { Remove-Item env:OML_SEARCH_SEMANTIC -ErrorAction SilentlyContinue }
-  $env:OML_SEARCH_MODEL = $saved.OML_SEARCH_MODEL; if ($null -eq $saved.OML_SEARCH_MODEL) { Remove-Item env:OML_SEARCH_MODEL -ErrorAction SilentlyContinue }
+  $null = Call 'config', 'set', 'search.semantic', 'gated'   # the default again
   Write-Host 'ok   doc search: the notes index is cached in oml cache, reused by a warm call, follows an added, changed and removed note, a damaged file is rebuilt, the folder is untouched'
   $r = Call 'config', 'set', 'docs.folders', (Join-Path $Tmp 'not-there')
   # cleared: the same bytes as before the setting

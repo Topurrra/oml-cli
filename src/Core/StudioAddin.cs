@@ -10,32 +10,36 @@ namespace OmlCli;
 // client): only its read tools getTrueChange and checkJavaScript, for Studio's own verdict next to oml's (apply,
 // validate, review). Best effort and quick: when Service Studio is not running, oml studio is not in it, or the
 // project turned commands.studio off, Unavailable says why and the caller keeps its own check, saying so. The launcher
-// puts "studio" in OML_COMMANDS_OFF from the project profile on every run (ProfileSteps.Off), so the switch holds here.
+// puts "studio" in InternalEnv.CommandsOff from the project profile on every run (ProfileSteps.Off), so the switch holds here.
 // No model types.
 static class StudioAddin
 {
-    // OML_JS_CHECK=node: JavaScript is checked with node.exe even when Service Studio runs (tests compare node's positions).
-    internal static bool NodeOnly => string.Equals(Environment.GetEnvironmentVariable("OML_JS_CHECK"), "node", StringComparison.OrdinalIgnoreCase);
+    static string Home => Locations.StudioHome;
 
-    static string Home => Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is { Length: > 0 } h ? Path.GetFullPath(h)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "studio");
+    // Whether something accepts a connection on oml studio's port (a quarter of a second at most).
+    static bool Answers()
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            return client.ConnectAsync(System.Net.IPAddress.Loopback, Port()).Wait(250) && client.Connected;
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or AggregateException or ObjectDisposedException) { return false; }
+    }
 
     // Why oml studio cannot be asked now; null when it can (it may still not answer: Call says so).
     internal static string? Unavailable()
     {
         if (ProfileSteps.Off("studio")) return "commands.studio is off for this project";
         if (!OperatingSystem.IsWindows()) return "Service Studio runs on Windows only";
-        // OML_STUDIO_HOME names an oml studio to ask (tests point it at a stand-in): no Service Studio process is looked for.
-        if (Environment.GetEnvironmentVariable("OML_STUDIO_HOME") is not { Length: > 0 })
+        // No ServiceStudio process: still asked when something answers on oml studio's port (a stand-in in a test).
+        try
         {
-            try
-            {
-                var running = Process.GetProcessesByName("ServiceStudio");
-                foreach (var p in running) p.Dispose();
-                if (running.Length == 0) return "Service Studio is not running";
-            }
-            catch (InvalidOperationException) { return "the running processes could not be listed"; }
+            var running = Process.GetProcessesByName("ServiceStudio");
+            foreach (var p in running) p.Dispose();
+            if (running.Length == 0 && !Answers()) return "Service Studio is not running";
         }
+        catch (InvalidOperationException) { return "the running processes could not be listed"; }
         if (Token() is null) return $"oml studio is not in Service Studio (no token in {Path.Combine(Home, "token")}; start Service Studio with oml studio start)";
         return null;
     }

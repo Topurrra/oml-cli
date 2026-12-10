@@ -91,6 +91,11 @@ public static partial class Cli
         var args = CliUsage.Normalize(argv.Where(a => a is not ("--pretty" or "--timings")).ToArray()).ToList(); // an old name (census, run, ...) becomes the new one here
         if (TerminalOutput.ForceJsonFlag(args.ToArray())) { TerminalOutput.ForceJson = true; args = TerminalOutput.StripJson(args.ToArray()).ToList(); }
         args = TerminalOutput.TakeHuman(args.ToArray()).ToList();
+        args = TerminalOutput.TakeDebug(args.ToArray()).ToList();
+        args = TerminalOutput.TakeSelfTestLimit(args.ToArray(), out var selfTestLimit).ToList();
+        if (selfTestLimit > 0) SelfTest.LimitSeconds = selfTestLimit;
+        args = TerminalOutput.TakeTestRefuseLoad(args.ToArray(), out var refuseLoad).ToList();
+        if (refuseLoad is not null) Model.RefuseLoadsContaining = refuseLoad;
         args = Prompt.TakeAsk(args.ToArray()).ToList();
         try
         {

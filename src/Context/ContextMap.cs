@@ -6,14 +6,12 @@ namespace OmlCli;
 // What `oml context` reads of the stored application map, without Service Studio: the modules (layer, kind) and, per module,
 // who it references (the map's edges). The rest of the computed facts come from `oml map brief --module`, which this class
 // runs and reads (Brief). The map is found as oml map finds it: the project named in <folder>/.oml/map.json, else the only
-// map under OML_MAPS (default %LOCALAPPDATA%\oml-cli\maps). Read only.
+// map under %LOCALAPPDATA%\oml-cli\maps. Read only.
 static class ContextMap
 {
     internal sealed record Facts(string Project, string BuiltAt, List<(string Name, string Layer, string Kind)> Modules, Dictionary<string, List<string>> References, HashSet<string> External);
 
-    static string Root => Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } root
-        ? Path.GetFullPath(root)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "maps");
+    static string Root => Locations.Maps;
 
     // The map of this folder's project, or null (no map, or one that cannot be read).
     internal static Facts? Read(string folder, string? named = null)

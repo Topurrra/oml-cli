@@ -294,8 +294,8 @@ static partial class Architecture
                     if (fileOf is not null) fileOf[name] = Shown(file.path);
                     allEdges.AddRange(edges);
                 }
-                // OML_DEBUG=1 adds where it failed, for a bug report.
-                catch (Exception e) { Skip(file.path, Environment.GetEnvironmentVariable("OML_DEBUG") == "1" ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message); }
+                // --debug adds where it failed, for a bug report.
+                catch (Exception e) { Skip(file.path, TerminalOutput.Debug ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message); }
             }
             if (duplicates.Count > 0)
                 warnings.Add($"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");

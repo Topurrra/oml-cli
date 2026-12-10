@@ -246,8 +246,9 @@ $text = ((& $Oml describe $e.Out Home | ConvertFrom-Json).text) -replace "`r", '
 Require ($e.Code -eq 0 -and $e.Result.saved -and $text -match 'Input NameInput' -and $text -notmatch 'onChange=') "an event handler set to """" was not taken out: $text"
 Write-Host 'ok   2.2.2 fixes: own End in an insert, wrong-place settings, block Argument[n], missing input, moved paths, handler out'
 # An existing staged output is replaced only when oml wrote it from the same module, nobody changed it, and no staged
-# output was made from it; otherwise apply refuses and names a free path. Records go to a folder of this test only.
-$env:OML_STAGED_DIR = Join-Path $Tmp 'staged-records'
+# output was made from it; otherwise apply refuses and names a free path. Records go to oml-cli\staged below this test's own LOCALAPPDATA.
+$savedLocalAppData = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
 try {
   $stagedSpec = Join-Path $Tmp 'staged-spec.json'
   Set-Content $stagedSpec '{ "entities": [{ "name": "StagedThing", "attributes": [{ "name": "Label" }] }] }'
@@ -270,6 +271,6 @@ try {
   $null = & $Oml apply $p1 (Join-Path $Tmp 'staged-spec.json') $child
   $f = & $Oml apply $r0 $stagedSpec $p1 2>&1 | Out-String
   Require ($f -match 'another staged output was made from it') "a staged output with a staged child was not refused: $f"
-} finally { Remove-Item env:OML_STAGED_DIR -ErrorAction SilentlyContinue }
+} finally { $env:LOCALAPPDATA = $savedLocalAppData }
 Write-Host 'ok   staged output: replaced when oml wrote it from this module unchanged; refused when edited, not oml''s, the source, or with a staged child'
 } finally { Remove-TestWorkFolder $Tmp }

@@ -1,7 +1,7 @@
 # oml doctor --install: the JSON shape, every check present with a status, detail and (when not ok) a fix, the time
-# budget, and the missing-thing cases simulated with environment variables and scratch folders only (PATH, OML_PYTHON,
-# OML_SERVICE_STUDIO, OML_STUDIO_ADDIN, USERPROFILE and APPDATA): several oml.exe on PATH, no Python, no Service Studio
-# (exit 1), no add-on files, MCP configs with and without an oml MCP server (read only: the files stay as written).
+# budget, and the missing-thing cases simulated with environment variables and scratch folders only (PATH, ProgramFiles,
+# ProgramFiles(x86), USERPROFILE, APPDATA and LOCALAPPDATA): several oml.exe on PATH, no Python, no Service Studio
+# (exit 1), the add-on files (only the studio folder next to oml.exe count), MCP configs with and without an oml MCP server (read only: the files stay as written).
 # The real system is never changed. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -16,14 +16,15 @@ function Call([string[]]$a) {
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
 function Check($r, [string]$name) { $r.Json.checks | Where-Object { $_.name -eq $name } }
-$names = 'PATH', 'OML_PYTHON', 'OML_SERVICE_STUDIO', 'OML_STUDIO_ADDIN', 'USERPROFILE', 'APPDATA', 'OML_STUDIO_CANARY', 'OML_MAPS'
+$names = 'PATH', 'ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 Push-Location
 try {
   $home1 = Join-Path $Tmp 'home'; $app = Join-Path $Tmp 'appdata'; $work = Join-Path $Tmp 'work'
   foreach ($d in $home1, $app, $work) { New-Item -ItemType Directory -Force $d | Out-Null }
   Set-Location $work
-  $env:USERPROFILE = $home1; $env:APPDATA = $app
+  Set-TestConfig $work   # this folder is its own project (the run config above it would be the project root otherwise)
+  $env:USERPROFILE = $home1; $env:APPDATA = $app; $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
   $expected = 'dotnet,omlOnPath,serviceStudio,studioAddon,python,mcpServer,mcpConfigCopilot,mcpConfigClaudeCode'
 
   # 1. This machine: the shape. Several checks may warn here; none of them may lack its fix.
@@ -64,21 +65,24 @@ try {
   Write-Host 'ok   doctor --install PATH: none, one other, several (first wins), this one first, only this one'
 
   # 3. Python, Service Studio, add-on missing (fresh machine): each with its fix; Service Studio fails the run.
-  $env:OML_PYTHON = Join-Path $Tmp 'no-python.exe'
-  $env:OML_SERVICE_STUDIO = Join-Path $Tmp 'no-studio'
-  $env:OML_STUDIO_ADDIN = Join-Path $Tmp 'no-addin'
+  # PATH holds only oml's folder (no python.exe, py.exe or python3.exe) and Program Files is an empty scratch folder.
+  $env:PATH = Split-Path $Oml
+  $noPrograms = (New-Item -ItemType Directory -Force (Join-Path $Tmp 'no-program-files')).FullName
+  Set-ProgramFilesRoot $noPrograms
   $r = Call '--install'
   $c = Check $r 'python'
-  Require ($c.status -eq 'warn' -and $c.detail -match 'OML_PYTHON' -and $c.fix -match 'Python 3\.9') "no python: $($c | ConvertTo-Json -Compress)"
+  Require ($c.status -eq 'warn' -and $c.detail -match 'py -3' -and $c.fix -match 'Python 3\.9') "no python: $($c | ConvertTo-Json -Compress)"
   $c = Check $r 'serviceStudio'
-  Require ($c.status -eq 'fail' -and $c.fix -match 'OML_SERVICE_STUDIO' -and $r.Exit -eq 1 -and -not $r.Json.ok) "no Service Studio: $($c | ConvertTo-Json -Compress) exit $($r.Exit)"
+  Require ($c.status -eq 'fail' -and $c.fix -match 'Install Service Studio 11' -and $c.detail -match [regex]::Escape($noPrograms) -and $r.Exit -eq 1 -and -not $r.Json.ok) "no Service Studio: $($c | ConvertTo-Json -Compress) exit $($r.Exit)"
+  # The add-on files are only the studio folder next to oml.exe (bin\studio of the release): ok when the build has both, else the warning.
   $c = Check $r 'studioAddon'
-  Require ($c.status -eq 'warn' -and $c.detail -match 'ServiceStudioBridge.dll' -and $c.fix -match 'release zip') "no add-on: $($c | ConvertTo-Json -Compress)"
-  $addin = Join-Path $Tmp 'addin'; New-Item -ItemType Directory -Force $addin | Out-Null
-  Set-Content (Join-Path $addin 'ServiceStudioBridge.dll') 'x'; Set-Content (Join-Path $addin 'ServiceStudioBridge.Hook.dll') 'x'
-  $env:OML_STUDIO_ADDIN = $addin
-  Require ((Check (Call '--install') 'studioAddon').status -eq 'ok') 'add-on files present were not ok'
-  Write-Host 'ok   doctor --install: no Python (warn, install hint), no Service Studio (fail, exit 1), add-on files missing and present'
+  $addinDir = Join-Path (Split-Path $Oml -Parent) 'studio'
+  if ((Test-Path (Join-Path $addinDir 'ServiceStudioBridge.dll')) -and (Test-Path (Join-Path $addinDir 'ServiceStudioBridge.Hook.dll'))) {
+    Require ($c.status -eq 'ok' -and $c.detail -match [regex]::Escape($addinDir)) "add-on files next to oml.exe were not ok: $($c | ConvertTo-Json -Compress)"
+  } else {
+    Require ($c.status -eq 'warn' -and $c.detail -match 'ServiceStudioBridge' -and $c.fix -match 'release zip') "no add-on files next to oml.exe: $($c | ConvertTo-Json -Compress)"
+  }
+  Write-Host 'ok   doctor --install: no Python (warn, install hint), no Service Studio (fail, exit 1), add-on files next to oml.exe ok or the warning'
 
   # 4. MCP configs: none, then with an oml MCP server (Copilot: VS Code user mcp.json with comments; Claude Code: .claude.json
   # with a project entry for this folder), then an oml MCP server whose command does not exist. The files stay as written.

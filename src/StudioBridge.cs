@@ -10,7 +10,7 @@ namespace OmlCli;
 // `oml studio apps|modules|versions|consumers|search|deps|pull|check`: the environment read through oml's part inside Service
 // Studio (studio/ in this repo; it started from o11-mcp, MIT), a startup hook `oml studio start` loads into the one
 // Service Studio process it starts, serving MCP on 127.0.0.1. It uses Studio's signed-in session, so it needs no login
-// and no API permissions. oml finds it from its data folder: OML_STUDIO_HOME, else
+// and no API permissions. oml finds it from its data folder,
 // %LOCALAPPDATA%\oml-cli\studio, with the bearer token in `token` and the port in config.json ("port", default 48720).
 // Only its read tools are called (status, listApplications, listModules, getModuleVersions, getConsumers,
 // getElementConsumers, searchPublicElements, getApplicationDependencies, downloadModule, downloadModules, getTrueChange), by name: a
@@ -1772,7 +1772,7 @@ static partial class StudioBridge
 
         public void Dispose() => http.Dispose();
 
-        // oml's data folder for oml studio: OML_STUDIO_HOME, else %LOCALAPPDATA%\oml-cli\studio (token, config.json, studio.log, downloads).
+        // oml's data folder for oml studio: %LOCALAPPDATA%\oml-cli\studio (token, config.json, studio.log, downloads).
         public static string HomeFolder() => Locations.StudioHome;
 
         public static Client Find()
@@ -1944,7 +1944,7 @@ static partial class StudioBridge
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 response.Dispose();
-                throw new BridgeError($"oml studio on {Url} refused the token in {Path.Combine(Home, "token")}: that Service Studio was started with another token (or another data folder, OML_STUDIO_HOME). Close Service Studio and start it again with oml studio start.") { NotRunning = true, Next = "oml studio start" };
+                throw new BridgeError($"oml studio on {Url} refused the token in {Path.Combine(Home, "token")}: that Service Studio was started with another token (or another data folder). Close Service Studio and start it again with oml studio start.") { NotRunning = true, Next = "oml studio start" };
             }
             if (code is not (>= 200 and < 300))
             {

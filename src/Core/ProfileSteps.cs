@@ -5,22 +5,21 @@ namespace OmlCli;
 // wants, in one sentence with the exact command. A step the profile lets run without asking (autoApprove.*) says to run
 // it and names the setting; a command the profile turns off (commands.*) is the user's step; otherwise the text is what
 // it was before profiles (no change for a project without one).
-// The launcher sets the variables from the profile on every run (ProjectConfig.ApplyEnvironment), never from the
-// caller's environment: Core runs in its own load context and a warm worker gets the caller's environment, so
-// variables are how the profile reaches here. No model types: the launcher compiles this file too.
+// The launcher mirrors the profile into InternalEnv on every run (ProjectConfig.ApplyEnvironment): Core runs in its own
+// load context, so the mirrors are how the profile reaches here. No model types: the launcher compiles this file too.
 static class ProfileSteps
 {
     enum Mode { Ask, Now, User }
 
-    // OML_COMMANDS_OFF: the gated commands the profile turns off (install, publish, references, studio), comma-separated.
+    // The gated commands the profile turns off (install, publish, references, studio), comma-separated.
     internal static bool Off(string command) =>
-        (Environment.GetEnvironmentVariable("OML_COMMANDS_OFF") ?? "").Split(',', StringSplitOptions.TrimEntries).Contains(command);
+        (InternalEnv.Get(InternalEnv.CommandsOff) ?? "").Split(',', StringSplitOptions.TrimEntries).Contains(command);
 
-    static Mode Of(string command, string variable) =>
-        Off(command) ? Mode.User : Environment.GetEnvironmentVariable(variable) == "1" ? Mode.Now : Mode.Ask;
+    static Mode Of(string command, string mirror) =>
+        Off(command) ? Mode.User : InternalEnv.Is(mirror) ? Mode.Now : Mode.Ask;
 
     // After a staged apply: the install of `command` (oml install <staged> <target>, or oml install --batch <index>).
-    internal static string Install(string command) => Of("install", "OML_AUTO_APPROVE_INSTALL") switch
+    internal static string Install(string command) => Of("install", InternalEnv.AutoApproveInstall) switch
     {
         Mode.Now => $"then install without asking: {command} (project profile: autoApprove.install).",
         Mode.User => $"the user installs (project profile: commands.install is off): tell them the command, {command}, for after they turn it on (only the user does: oml config set commands.install on).",
@@ -29,7 +28,7 @@ static class ProfileSteps
 
     // After a change that is in the module (install, apply in place, references): its publish. `asked` is the text while
     // the project asks first (null: none).
-    internal static string? Publish(string module, string? asked = null) => Of("publish", "OML_AUTO_APPROVE_PUBLISH") switch
+    internal static string? Publish(string module, string? asked = null) => Of("publish", InternalEnv.AutoApprovePublish) switch
     {
         Mode.Now => $"Publish without asking when the task needs it: oml publish {module} (project profile: autoApprove.publish).",
         Mode.User => $"The user publishes {module} in Service Studio (project profile: commands.publish is off).",
@@ -37,7 +36,7 @@ static class ProfileSteps
     };
 
     // The reference refresh of `module` (a consumer of a changed public element).
-    internal static string? References(string module, string? asked = null) => Of("references", "OML_AUTO_APPROVE_REFERENCES") switch
+    internal static string? References(string module, string? asked = null) => Of("references", InternalEnv.AutoApproveReferences) switch
     {
         Mode.Now => $"Refresh references without asking: oml references {module} (project profile: autoApprove.references).",
         Mode.User => "The user refreshes references in Service Studio (project profile: commands.references is off).",
@@ -46,7 +45,7 @@ static class ProfileSteps
 
     // apply with a staged path where the profile lets it change the module itself: the shorter way, for the saved report.
     internal static string? LongWay(string module, string specs) =>
-        Environment.GetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL") == "1"
+        InternalEnv.Is(InternalEnv.AutoApproveInstall)
             ? $"autoApprove.install is on: next time run oml apply {module} {specs} without a staged path; it backs up, changes and checks the module in one step."
             : null;
 
@@ -73,11 +72,11 @@ static class ProfileSteps
         ];
     }
 
-    // `oml profile-steps-test`: each sentence under each profile, with the variables set here and restored after.
+    // `oml profile-steps-test`: each sentence under each profile, with the mirrors set here and restored after.
     internal static string SelfTest()
     {
-        string[] names = ["OML_COMMANDS_OFF", "OML_AUTO_APPROVE_INSTALL", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES"];
-        var saved = names.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        string[] names = [InternalEnv.CommandsOff, InternalEnv.AutoApproveInstall, InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences];
+        var saved = names.ToDictionary(n => n, InternalEnv.Get);
         var failures = new List<string>();
         void Expect(string label, string? actual, string? expected)
         {
@@ -85,9 +84,9 @@ static class ProfileSteps
         }
         void Set(string? off = null, params string[] on)
         {
-            foreach (var n in names) Environment.SetEnvironmentVariable(n, null);
-            Environment.SetEnvironmentVariable("OML_COMMANDS_OFF", off);
-            foreach (var n in on) Environment.SetEnvironmentVariable(n, "1");
+            foreach (var n in names) InternalEnv.Set(n, null);
+            InternalEnv.Set(InternalEnv.CommandsOff, off);
+            foreach (var n in on) InternalEnv.Set(n, "1");
         }
         try
         {
@@ -99,7 +98,7 @@ static class ProfileSteps
             Expect("references default", References("C"), null);
             Expect("long way default", LongWay("M.oml", "s.json"), null);
 
-            Set(null, "OML_AUTO_APPROVE_INSTALL", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES");
+            Set(null, InternalEnv.AutoApproveInstall, InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences);
             Expect("install on", Install("oml install S.oml M.oml"), "then install without asking: oml install S.oml M.oml (project profile: autoApprove.install).");
             Expect("publish on", Publish("M"), "Publish without asking when the task needs it: oml publish M (project profile: autoApprove.publish).");
             Expect("references on", References("C"), "Refresh references without asking: oml references C (project profile: autoApprove.references).");
@@ -107,12 +106,12 @@ static class ProfileSteps
                 "autoApprove.install is on: next time run oml apply M.oml s.json without a staged path; it backs up, changes and checks the module in one step.");
 
             // A command turned off wins over its autoApprove setting.
-            Set("install,publish,references", "OML_AUTO_APPROVE_PUBLISH", "OML_AUTO_APPROVE_REFERENCES");
+            Set("install,publish,references", InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences);
             Expect("install off", Install("oml install S.oml M.oml"), "the user installs (project profile: commands.install is off): tell them the command, oml install S.oml M.oml, for after they turn it on (only the user does: oml config set commands.install on).");
             Expect("publish off", Publish("M"), "The user publishes M in Service Studio (project profile: commands.publish is off).");
             Expect("references off", References("C"), "The user refreshes references in Service Studio (project profile: commands.references is off).");
         }
-        finally { foreach (var (n, v) in saved) Environment.SetEnvironmentVariable(n, v); }
+        finally { foreach (var (n, v) in saved) InternalEnv.Set(n, v); }
         return failures.Count == 0 ? "ok" : string.Join(Environment.NewLine, failures);
     }
 }

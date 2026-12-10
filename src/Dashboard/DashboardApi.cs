@@ -731,7 +731,7 @@ static partial class Dashboard
     static async Task<Reply> ConfigSet(JsonObject body)
     {
         var key = Str(body, "key");
-        if (key is null || key.Length > 60 || !ConfigKey.IsMatch(key)) throw new BadInput("Choose a setting, such as checks.browser.");
+        if (key is null || key.Length > 60 || !ConfigKey.IsMatch(key)) throw new BadInput("Choose a setting, such as testing.browser.");
         var value = body["value"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new BadInput("Give the new value.");
         if (value.Length > 500 || value.Any(char.IsControl)) throw new BadInput("The value is longer than 500 characters or has a control character.");
         if (value.StartsWith("--")) throw new BadInput("A value cannot start with --.");

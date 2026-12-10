@@ -16,7 +16,6 @@ function Call([string[]]$a) {
   $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
-$env:OML_LOG = '0'; $env:OML_OUTPUT = 'json'
 
 # 1. the built-in sample: ok and exit 0
 $r = Call @('migrate', 'selftest')

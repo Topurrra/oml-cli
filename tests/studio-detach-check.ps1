@@ -32,10 +32,13 @@ public static class DetachJob {
   public static bool InJob(int pid, IntPtr job) { var h = OpenProcess(0x1000, false, pid); bool r; IsProcessInJob(h, job, out r); CloseHandle(h); return r; }
 }
 '@
-$agentNames = 'OML_SESSION', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS', 'OML_ASK', 'OML_GATED_APPROVED'
-$names = $agentNames + 'OML_SERVICE_STUDIO', 'OML_STUDIO_HOME', 'OML_STUDIO_OPEN_WITH', 'OML_STUDIO_PERMIT', 'OML_WARM', 'OML_LOG', 'OML_OUTPUT'
+$agentNames = 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'QWEN_CODE', 'GEMINI_CLI', 'CI', 'GITHUB_ACTIONS', 'OML_GATED_APPROVED'
+$names = $agentNames + 'ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
-$launchRecord = $null; $fake = Join-Path $Tmp 'fake-studio'
+$savedLocalAppData = $env:LOCALAPPDATA
+# oml finds the fake Service Studio where it finds the real one: under Program Files (a scratch one here, set below).
+$fakePf = Join-Path $Tmp 'fake-program-files'
+$launchRecord = $null; $fake = Join-Path $fakePf 'OutSystems\Service Studio 11\Service Studio'
 function Fake-Studios { @(Get-Process -Name ServiceStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($fake, [StringComparison]::OrdinalIgnoreCase) }) }
 try {
   $launchRecord = Save-LaunchRecord
@@ -44,22 +47,22 @@ try {
   Assert (Test-Path -LiteralPath (Join-Path $fake 'ServiceStudio.exe')) 'the fake Service Studio builds'
   Assert (@(Fake-Studios).Count -eq 0) 'no fake Service Studio runs before the check'
   foreach ($n in $agentNames) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }   # a console counts as a person only without them
-  $env:OML_SERVICE_STUDIO = $fake; $env:OML_WARM = '0'
-  Remove-Item -LiteralPath 'Env:OML_STUDIO_OPEN_WITH' -ErrorAction SilentlyContinue
+  Set-ProgramFilesRoot $fakePf
+  # The stand-in terminal runs in this folder: its config says warm off, usage.log on and json output (the answer's size is read from the usage log line).
+  $termDir = Join-Path $Tmp 'terminal'; Set-TestConfig $termDir @{ 'usage.log' = $true; 'output.format' = 'json' }
   foreach ($breakawayOk in $true, $false) {
     $label = if ($breakawayOk) { 'a job that allows breakaway' } else { 'a job that does not allow breakaway' }
     Clear-LaunchRecord
-    $home1 = Join-Path $Tmp "home-$breakawayOk"; New-Item -ItemType Directory -Force $home1 | Out-Null
+    $root1 = Join-Path $Tmp "home-$breakawayOk"; $home1 = Join-Path $root1 'oml-cli\studio'; New-Item -ItemType Directory -Force $home1 | Out-Null
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $probe.Start(); $port = $probe.LocalEndpoint.Port; $probe.Stop()
     Set-Content -LiteralPath (Join-Path $home1 'config.json') -Value "{`"port`": $port}"
-    $env:OML_STUDIO_HOME = $home1
+    $env:LOCALAPPDATA = $root1   # the data folder is %LOCALAPPDATA%\oml-cli\studio
     $job = [DetachJob]::Make($breakawayOk)
-    $log = Join-Path $Tmp "start-$breakawayOk.jsonl"
-    $env:OML_LOG = $log; $env:OML_OUTPUT = 'json'
+    $log = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'   # this iteration's own root
     $fakePid = $null
     try {
       # The stand-in terminal: a hidden console cmd, in the job at once; it waits 3 s so oml studio start runs inside the job.
-      $terminal = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & `"$Oml`" studio start" -WindowStyle Hidden -PassThru
+      $terminal = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & `"$Oml`" studio start" -WindowStyle Hidden -PassThru -WorkingDirectory $termDir
       $null = $terminal.Handle
       Assert ([DetachJob]::AssignProcessToJobObject($job, $terminal.Handle)) "the stand-in terminal joins the job ($label)"
       $deadline = (Get-Date).AddSeconds(90)
@@ -94,6 +97,7 @@ try {
 } finally {
   foreach ($p in @(Fake-Studios)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+  $env:LOCALAPPDATA = $savedLocalAppData
   Restore-LaunchRecord $launchRecord
   Remove-TestWorkFolder $Tmp
 }

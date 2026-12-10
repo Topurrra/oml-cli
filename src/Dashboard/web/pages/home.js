@@ -92,7 +92,7 @@ export default {
           ? { id: 'fig-commands', label: log.scope === 'all' ? 'Commands, all projects' : `Commands in ${projectName}`, href: '#/activity', value: num(log.today || 0),
               note: log.today ? `${num(log.failed || 0)} failed · last ${time(log.last)}` : 'None yet today' + (log.scope !== 'all' && log.allToday ? ` (${num(log.allToday)} in all projects)` : ''),
               source: `usage log · ${log.scope === 'all' ? 'all projects' : count(log.modules, 'module') + ' of ' + projectName}` }
-          : { id: 'fig-commands', label: 'Commands today', href: '#/activity', value: 'Log off', note: 'OML_LOG is 0' }),
+          : { id: 'fig-commands', label: 'Commands today', href: '#/activity', value: 'Log off', note: 'usage.log is off' }),
         figure({ id: 'fig-waiting', label: 'Programs waiting for you', href: '#/activity', value: num(code.waiting || 0),
           note: code.waiting ? 'Approve in your terminal' : code.recent ? `${num(code.recent)} recent` : 'None here yet', source: 'code mode · ' + projectName }));
       need('programs', (code.paused || []).length ? h('div', { class: 'need' },

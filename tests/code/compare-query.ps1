@@ -1,22 +1,24 @@
 # Runs `oml code search|describe|prompt|instructions|config` under both hosts (the C# host in src/CodeHost/Host.Query.cs
-# and the Python host, OML_CODE_HOST=python) in a scratch project and compares stdout, stderr and the exit code.
+# and the Python host, the hidden option --host python) in a scratch project and compares stdout, stderr and the exit code.
 #
 #   pwsh tests/code/compare-query.ps1 -Oml <path to oml.exe> -Project <scratch folder>
 #
 # The scratch folder is where oml finds .oml/codemode.json (it may be empty). It needs a completed execution only for the
-# snippet cases, which are skipped when `oml code executions` lists none. OML_MAPS and OML_LOG are pointed into the folder.
-# The C# run gets OML_PYTHON pointing at nothing, so a command that this host hands to Python shows up as FELLBACK instead
-# of passing by being answered twice by Python. The one line the Python run adds on its own (OML_CODE_HOST in the oml
-# connector's env, which the test sets) is taken out of its output. Exit code 0: every case matched or fell back.
+# snippet cases, which are skipped when `oml code executions` lists none. LOCALAPPDATA is pointed into the folder, and its .oml/oml-config.json (written if missing) turns the usage log and the warm worker off.
+# The C# run gets a PATH with no Python on it, so a command that this host hands to Python shows up as FELLBACK instead
+# of passing by being answered twice by Python. Exit code 0: every case matched or fell back.
 param(
     [Parameter(Mandatory)] [string] $Oml,
     [Parameter(Mandatory)] [string] $Project
 )
 
 $ErrorActionPreference = 'Stop'
-New-Item -ItemType Directory -Force -Path $Project, "$Project/maps", "$Project/log" | Out-Null
-$env:OML_MAPS = (Resolve-Path "$Project/maps").Path
-$env:OML_LOG = (Resolve-Path "$Project/log").Path
+New-Item -ItemType Directory -Force -Path $Project, "$Project/localappdata/oml-cli/maps", "$Project/.oml" | Out-Null
+$env:LOCALAPPDATA = (Resolve-Path "$Project/localappdata").Path # oml's maps and other state live below it, in oml-cli
+# No usage log and no warm worker in the scratch project; an oml-config.json that is already there is left as it is.
+if (-not (Test-Path "$Project/.oml/oml-config.json")) {
+    Set-Content -Encoding utf8 "$Project/.oml/oml-config.json" '{ "usage.log": false, "performance.warm": false }'
+}
 
 $cases = @(
     'config', 'config --json',
@@ -34,13 +36,13 @@ $cases = @(
     'search --daemon', 'describe oml.read --daemon', 'search a b', 'describe', 'config extra', 'prompt --foo', 'search --lim 3'
 )
 
-function Invoke-Oml([string[]] $Arguments, [hashtable] $Env) {
+function Invoke-Oml([string[]] $Arguments, [hashtable] $Env, [bool] $Python = $false) {
     $out = New-TemporaryFile; $err = New-TemporaryFile
     $saved = @{}
     foreach ($k in $Env.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $Env[$k]) }
     try {
         Push-Location $Project
-        $p = Start-Process -FilePath $Oml -ArgumentList (@('code') + $Arguments) -NoNewWindow -Wait -PassThru `
+        $p = Start-Process -FilePath $Oml -ArgumentList (@('code') + $(if ($Python) { @('--host', 'python') } else { @() }) + $Arguments) -NoNewWindow -Wait -PassThru `
             -RedirectStandardOutput $out.FullName -RedirectStandardError $err.FullName
         Pop-Location
         [pscustomobject]@{
@@ -52,21 +54,20 @@ function Invoke-Oml([string[]] $Arguments, [hashtable] $Env) {
     }
 }
 
+# PATH with no Python on it (an empty folder): the C# run cannot hand a command to Python.
+$noPythonPath = (New-Item -ItemType Directory -Force -Path "$Project/no-python").FullName
 $same = 0; $fell = 0; $diff = 0
 foreach ($case in $cases) {
     $words = $case -split ' '
-    $python = Invoke-Oml $words @{ OML_CODE_HOST = 'python'; OML_PYTHON = $null }
-    # Not last in env: the key and its comma go; last (pretty or compact): the comma before it goes too.
-    $python.Out = $python.Out -replace '"OML_CODE_HOST": "\$\{OML_CODE_HOST\}",( |\r?\n[ ]*)', ''
-    $python.Out = $python.Out -replace ',(\r?\n[ ]*| )"OML_CODE_HOST": "\$\{OML_CODE_HOST\}"', ''
-    $native = Invoke-Oml $words @{ OML_CODE_HOST = $null; OML_PYTHON = 'C:/nonexistent/python.exe' }
+    $python = Invoke-Oml $words @{} $true
+    $native = Invoke-Oml $words @{ PATH = $noPythonPath }
     if ($native.Out + $native.Err -match 'PythonNotFound') {
         $fell++; Write-Host "FELLBACK  $case"; continue
     }
-    # The config file a run shows lists the environment names of the run before it (each run rewrites it), so the two
-    # names this test sets differ by case order, not by host: both are taken out of both outputs.
+    # The config file a run shows lists the environment names of the run before it (each run rewrites it), so the name
+    # this test sets (PATH) differs by case order, not by host: it is taken out of both outputs.
     foreach ($run in $python, $native) {
-        foreach ($var in 'OML_CODE_HOST', 'OML_PYTHON') {
+        foreach ($var in 'PATH') {
             $run.Out = $run.Out -replace ('"' + $var + '": "\$\{' + $var + '\}",( |\r?\n[ ]*)'), ''
             $run.Out = $run.Out -replace (',(\r?\n[ ]*| )"' + $var + '": "\$\{' + $var + '\}"'), ''
         }

@@ -1,5 +1,5 @@
-# oml code: the code-mode runtime in codemode/ (Python 3.9+). Checks the missing-Python message (OML_PYTHON at a file
-# that does not exist), then, with Python: doctor, a program from a file (parallel oml.read calls, an oml.write apply,
+# oml code: the code-mode runtime in codemode/ (Python 3.9+). Checks the missing-Python message (a PATH with no
+# python on it), then, with Python: doctor, a program from a file (parallel oml.read calls, an oml.write apply,
 # a backslash that survives), a program on stdin, the helpers' list form, a top-level return, --arg text and numbers, a 2 MB value
 # and a failure that holds 20 MB, a gated call that pauses (exit 3) and is approved together with its
 # neighbour, get, approve refused without a terminal (a pipe and NUL), reject, a missing program file, the merge of
@@ -12,13 +12,16 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $Oml = [IO.Path]::GetFullPath($Oml)
 $work = New-TestFolder $Tmp 'code'
-$savedPython = $env:OML_PYTHON
+$savedPath = $env:PATH
+# A PATH with no Python on it (an empty folder): oml finds none (py -3, python and python3 are looked for on PATH).
+$noPythonPath = (New-Item -ItemType Directory -Force -Path (Join-Path $work 'no-python-path')).FullName
 function Assert($Condition, $Message) { if (!$Condition) { throw "code: $Message" } }
 
 # Runs oml with stdin as a pipe (closed at once, or given $InputText); returns exit code, stdout and stderr.
+$PythonHost = $false   # true: Invoke-Code adds the hidden option --host python (every command goes to the Python host)
 function Invoke-Code([string[]]$Arguments, [string]$InputText = $null) {
   $info = [Diagnostics.ProcessStartInfo]::new($Oml)
-  foreach ($a in @('code') + $Arguments) { $info.ArgumentList.Add($a) }
+  foreach ($a in @('code') + $(if ($script:PythonHost) { @('--host', 'python') } else { @() }) + $Arguments) { $info.ArgumentList.Add($a) }
   $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true; $info.RedirectStandardInput = $true
   $info.UseShellExecute = $false; $info.CreateNoWindow = $true; $info.WorkingDirectory = $work
   $process = [Diagnostics.Process]::Start($info)
@@ -33,15 +36,14 @@ function Invoke-Code([string[]]$Arguments, [string]$InputText = $null) {
 }
 
 try {
-  # 1. No Python: OML_PYTHON names a file that does not exist. The message says what to install; no Python is started.
-  $env:OML_PYTHON = Join-Path $work 'no-such-python.exe'
-  $r = Invoke-Code @('doctor', '--json')
-  Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'PythonNotFound' -and $r.Json.error.message -match 'OML_PYTHON' -and $r.Json.error.hint -match 'Install Python 3\.9') "missing Python: exit $($r.Exit) $($r.Out)"
-  $env:OML_PYTHON = $savedPython
+  # 1. No Python: PATH holds no python. The message says what to install; no Python is started.
+  $env:PATH = $noPythonPath
+  try { $r = Invoke-Code @('doctor', '--json') } finally { $env:PATH = $savedPath }
+  Assert ($r.Exit -eq 2 -and $r.Json.error.type -eq 'PythonNotFound' -and $r.Json.error.message -match 'py -3' -and $r.Json.error.hint -match 'Install Python 3\.9') "missing Python: exit $($r.Exit) $($r.Out)"
 
-  # Python 3.9+ the way oml looks for it (OML_PYTHON, py -3, python, python3), for the unit cases.
+  # Python 3.9+ the way oml looks for it (py -3, python, python3), for the unit cases.
   $python = $null
-  $candidates = if ($savedPython) { , @($savedPython) } else { @(@('py', '-3'), @('python'), @('python3')) }
+  $candidates = @(@('py', '-3'), @('python'), @('python3'))
   foreach ($c in $candidates) {
     try {
       $exe = $c[0]; $rest = @($c | Select-Object -Skip 1)
@@ -49,7 +51,7 @@ try {
       if ($LASTEXITCODE -eq 0 -and $answer[0] -eq 'True') { $python = $answer[1].Trim(); break }
     } catch { }
   }
-  if (-not $python) { Write-Host 'skip code: no Python 3.9 or newer (OML_PYTHON, py -3, python, python3); only the missing-Python message was checked'; return }
+  if (-not $python) { Write-Host 'skip code: no Python 3.9 or newer (py -3, python, python3); only the missing-Python message was checked'; return }
 
   New-Item -ItemType Directory -Force (Join-Path $work '.oml\code') | Out-Null
   & $Oml new (Join-Path $work 'M.oml') --kind CrossDevice --name M | Out-Null
@@ -57,6 +59,8 @@ try {
   $own = Join-Path $work '.oml\codemode.json'
   # An empty .oml/codemode.json marks the work folder as the project root, even inside another project (the repo's own tmp/).
   Set-Content -LiteralPath $own -Value '{}' -Encoding utf8NoBOM
+  # The folder is a project of its own, so its config says warm off and usage log off (the nearest config counts alone).
+  Set-TestConfig $work
 
   # 2. doctor with oml's default config only: Python, the config, the sandbox, this oml's `oml mcp` with its three
   #    tools, the helpers.
@@ -64,7 +68,7 @@ try {
   Assert ($r.Exit -eq 0 -and $r.Json.ok) "doctor: exit $($r.Exit) $($r.Out) $($r.Err)"
   Assert (@($r.Json.checks | Where-Object { $_.check -eq 'connector oml' -and $_.detail -match '3 tools' }).Count -eq 1) "doctor: connector oml $($r.Out)"
   $r = Invoke-Code @('config', '--json')
-  Assert (($r.Json.connectors.oml.command -join ' ') -eq (($Oml -replace '\\', '/') + ' mcp')) "default connector: $($r.Out)"
+  Assert (($r.Json.connectors.oml.command -join ' ') -eq (($Oml -replace '\\', '/') + ' mcp --no-save')) "default connector: $($r.Out)"
   # The help an agent reads from a shell shows what the main reads return (the same file as the code-mode guide).
   $help = (& $Oml code --help) -join "`n"
   Assert ($help -match 'What the main reads return' -and $help -match 'inspect --in <folder>' -and $help -match 'many\(\) takes commands with or without the tool') "code --help: $help"
@@ -169,24 +173,24 @@ before
   Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'rejected') "reject: exit $($r.Exit) $($r.Out)"
 
   # 6a. The runs above went to the C# host (OmlCodeMode in oml.exe, src/CodeHost): its record is in the Python host's
-  #     format with the runtime's own hash-chained log beside it. OML_CODE_HOST=python gives the same answer. A pending
+  #     format with the runtime's own hash-chained log beside it. --host python gives the same answer. A pending
   #     call shows its whole arguments (5,000 characters), and a policy rule on an argument decides as before.
   $r = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec")
   $id = $r.Json.executionId
   $start = Get-Content (Join-Path $work ".oml/codemode/executions/$id.jsonl") -TotalCount 1 | ConvertFrom-Json
   Assert ($r.Exit -eq 0 -and $start.host -like 'OmlCodeMode *' -and (Test-Path (Join-Path $work ".oml/codemode/host/executions/$id.jsonl"))) "C# host record: exit $($r.Exit) $($start | ConvertTo-Json -Compress)"
-  $env:OML_CODE_HOST = 'python'
-  try { $p = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec") } finally { $env:OML_CODE_HOST = $null }
+  $PythonHost = $true
+  try { $p = Invoke-Code @('run', '--json', '-f', '.oml/code/reads.py', '--arg', "spec=$spec") } finally { $PythonHost = $false }
   $pstart = Get-Content (Join-Path $work ".oml/codemode/executions/$($p.Json.executionId).jsonl") -TotalCount 1 | ConvertFrom-Json
-  Assert ($p.Exit -eq 0 -and -not $pstart.host -and ($p.Json.result | ConvertTo-Json -Compress -Depth 9) -eq ($r.Json.result | ConvertTo-Json -Compress -Depth 9) -and $p.Json.stats.toolCalls -eq $r.Json.stats.toolCalls) "OML_CODE_HOST=python differs: $($p.Out) vs $($r.Out)"
+  Assert ($p.Exit -eq 0 -and -not $pstart.host -and ($p.Json.result | ConvertTo-Json -Compress -Depth 9) -eq ($r.Json.result | ConvertTo-Json -Compress -Depth 9) -and $p.Json.stats.toolCalls -eq $r.Json.stats.toolCalls) "--host python differs: $($p.Out) vs $($r.Out)"
   #     verify, show and executions of that execution on the C# host give what the Python host gives (show and executions
   #     need no Python at all there).
   $v = Invoke-Code @('verify', $id, '--json')
-  $env:OML_CODE_HOST = 'python'
-  try { $pv = Invoke-Code @('verify', $id, '--json'); $ps = Invoke-Code @('show', $id, '--json'); $pe = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $env:OML_CODE_HOST = $null }
+  $PythonHost = $true
+  try { $pv = Invoke-Code @('verify', $id, '--json'); $ps = Invoke-Code @('show', $id, '--json'); $pe = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $PythonHost = $false }
   Assert ($v.Exit -eq 0 -and $v.Json.verified -and $v.Out -eq $pv.Out) "verify on the C# host: $($v.Out) vs $($pv.Out)"
-  $env:OML_PYTHON = Join-Path $work 'no-such-python.exe'
-  try { $s = Invoke-Code @('show', $id, '--json'); $e = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $env:OML_PYTHON = $savedPython }
+  $env:PATH = $noPythonPath
+  try { $s = Invoke-Code @('show', $id, '--json'); $e = Invoke-Code @('executions', '--limit', '3', '--json') } finally { $env:PATH = $savedPath }
   Assert ($s.Exit -eq 0 -and $s.Out -eq $ps.Out -and $e.Exit -eq 0 -and $e.Out -eq $pe.Out -and $e.Json[1].verification -eq 'replay-ok') "show/executions on the C# host: $($s.Exit) $($e.Out) vs $($pe.Out)"
   $r = Invoke-Code @('run', '--json', '-') ('helpers.oml.gated("references", "' + ('x' * 5000) + '")')
   Assert ($r.Exit -eq 3 -and $r.Json.pending[0].args.args[1].Length -eq 5000) "pending arguments not whole: exit $($r.Exit)"
@@ -260,7 +264,7 @@ before
   Assert (-not (Test-Path (Join-Path $work '.oml/codemode/daemon.json'))) 'daemon start wrote daemon.json'
   # Only the daemon switch stays in the profile (and commands.server on, its default being off), so the policy checks
   # below see the rules of .oml/codemode.json alone.
-  Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": true }, "commands": { "server": true } }' -Encoding utf8NoBOM
+  Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": true }, "commands": { "server": true }, "performance": { "warm": false }, "usage": { "log": false } }' -Encoding utf8NoBOM
 
   # 7. A missing program file is a usage error.
   $r = Invoke-Code @('run', '--json', '-f', '.oml/code/no-such-program.py')
@@ -285,8 +289,8 @@ before
   # json is in the program's globals without an import, on the engine host and on the Python host.
   $r = Invoke-Code @('run', '--json', '-') 'print(json.dumps({"a":1}))'
   Assert ($r.Exit -eq 0 -and "$($r.Json.logs)".Contains('{"a": 1}')) "json without import (engine host): exit=$($r.Exit) $($r.Out)"
-  $env:OML_CODE_HOST = 'python'
-  try { $r = Invoke-Code @('run', '--json', '-') 'print(json.dumps({"a":1}))' } finally { Remove-Item Env:OML_CODE_HOST }
+  $PythonHost = $true
+  try { $r = Invoke-Code @('run', '--json', '-') 'print(json.dumps({"a":1}))' } finally { $PythonHost = $false }
   Assert ($r.Exit -eq 0 -and "$($r.Json.logs)".Contains('{"a": 1}')) "json without import (python host): exit=$($r.Exit) $($r.Out)"
   # The three keys a person sets in .oml/codemode.json win over oml's: a result over max_result_chars is cut, with the
   # command that reads the rest.
@@ -320,14 +324,24 @@ before
 
   # 9b. A failed program logs its error in the usage log, not "(no message)": the runtime prints through its own streams,
   #     which oml relays (byte for byte, the answer above is unchanged) and keeps the start of for the log.
-  $usage = Join-Path $work 'usage.jsonl'; $savedLog = $env:OML_LOG; $env:OML_LOG = $usage
+  #     usage.log is turned on in this folder's config for the run, and LOCALAPPDATA is a scratch folder so the file is this check's.
+  $savedLocalApp9b = $env:LOCALAPPDATA
+  $env:LOCALAPPDATA = Join-Path $work 'localappdata-log'
+  $usage = Join-Path $env:LOCALAPPDATA 'oml-cli\usage.jsonl'
+  Push-Location $work
+  try { & $Oml config set usage.log on | Out-Null } finally { Pop-Location }
+  Assert ($LASTEXITCODE -eq 0) 'config set usage.log on failed'
   try {
     Set-Content -LiteralPath (Join-Path $work '.oml\code\boom.py') -Encoding utf8NoBOM -Value 'raise ValueError("boom in the program")'
     $r = Invoke-Code @('run', '--json', '-f', '.oml/code/boom.py')
     Assert ($r.Exit -eq 1 -and $r.Json.status -eq 'error' -and $r.Json.error.message -eq 'boom in the program') "failed program answer: exit $($r.Exit) $($r.Out) $($r.Err)"
     $line = Get-Content -LiteralPath $usage | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.cmd -eq 'code' -and $_.exit -eq 1 } | Select-Object -Last 1
     Assert ($line -and $line.error -eq 'boom in the program') "the usage log of a failed oml code run: $($line | ConvertTo-Json -Compress)"
-  } finally { $env:OML_LOG = $savedLog }
+  } finally {
+    $env:LOCALAPPDATA = $savedLocalApp9b
+    Push-Location $work
+    try { & $Oml config set usage.log off | Out-Null } finally { Pop-Location }
+  }
 
   # 9c. The programs the prompts and the guide teach run against a small project and return what they promise. Every
   #     python program in prompts/*.md (a ```python fence, and the one-line `import re; return ...` of PromptAfterUpdate)
@@ -336,8 +350,8 @@ before
   #     and element for every high finding (a title is in rules[rule], not in the finding: the step once read f["title"]).
   $pp = Join-Path $work 'modules\App'
   New-Item -ItemType Directory -Force $pp | Out-Null
-  $savedMaps = $env:OML_MAPS; $savedLog2 = $env:OML_LOG
-  $env:OML_MAPS = Join-Path $work 'maps'; $env:OML_LOG = '0'
+  $savedLocalAppData = $env:LOCALAPPDATA
+  $env:LOCALAPPDATA = Join-Path $work 'localappdata'
   Push-Location $work
   try {
     & $Oml new (Join-Path $pp 'Bad0.oml') --name Bad --kind CrossDevice | Out-Null
@@ -355,7 +369,7 @@ before
 
     # The prompt programs run on the default host (code.daemon off: the C# host), as agents run them.
     $profileText = Get-Content -Raw $profile
-    Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": false }, "commands": { "server": true } }' -Encoding utf8NoBOM
+    Set-Content -LiteralPath $profile '{ "version": 1, "code": { "daemon": false }, "commands": { "server": true }, "performance": { "warm": false }, "usage": { "log": false } }' -Encoding utf8NoBOM
     if (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) { & $Oml code daemon stop --json 2>&1 | Out-Null }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $programs = New-Object System.Collections.Generic.List[object]
@@ -400,7 +414,7 @@ before
     Set-Content -LiteralPath $profile $profileText -NoNewline -Encoding utf8NoBOM
   } finally {
     Pop-Location
-    $env:OML_MAPS = $savedMaps; $env:OML_LOG = $savedLog2
+    $env:LOCALAPPDATA = $savedLocalAppData
   }
 
   # 9b. Parallel calls in one fresh folder write .oml/codemode/config.json together: none may fail on the file (Windows
@@ -423,10 +437,10 @@ before
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"
-  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, OML_CODE_HOST=python the same, verify, show and executions, whole pending arguments, a timed-out and a failed call replayed on approve, never run again), the daemon retired (code.daemon on starts none, --daemon and daemon start say so), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
+  Write-Host "ok   code: missing Python, doctor, parallel reads and a write, stdin, list forms, top-level return, 2 MB and 20 MB values, gated pause and reject, approve refused (pipe, NUL), the C# host (its record, --host python the same, verify, show and executions, whole pending arguments, a timed-out and a failed call replayed on approve, never run again), the daemon retired (code.daemon on starts none, --daemon and daemon start say so), merge and limit overrides, prompt, instructions, $([regex]::Match($unit, 'Ran \d+ tests').Value) of the runtime"
 }
 finally {
-  $env:OML_PYTHON = $savedPython
+  $env:PATH = $savedPath
   # The daemon holds this oml.exe (its oml mcp server) and the work folder until it idles out: stop it first.
   if (Test-Path (Join-Path $work '.oml/codemode/daemon.json')) { Push-Location $work; try { & $Oml code daemon stop --json 2>&1 | Out-Null } finally { Pop-Location } }
   Remove-TestWorkFolder $work

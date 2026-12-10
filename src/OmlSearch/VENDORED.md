@@ -28,8 +28,7 @@ What oml uses of the 3 fixes of f35a3bf (feedback items 24 to 26):
 
 Since 0090959 (re-vendor of b3ab556 to 0090959): the engine's hybrid fusion default is now Linear, its default model blink-8M, and the query
 syntax (`+required`, `title:`, `body:`, `keys:`) is on by default. oml keeps its ranking exactly: `SemanticModel.Fusion` pins
-`Fusion = HybridFusion.Rrf` in every options object that sets an Embedder (SearchCache, library, bench; OML_SEARCH_FUSION=linear is a
-maintainer-bench switch), `ParseOperators = false` stays on every options object, and the bundled model stays potion-base-8M. Checked:
+`Fusion = HybridFusion.Rrf` in every options object that sets an Embedder (SearchCache, library, bench), `ParseOperators = false` stays on every options object, and the bundled model stays potion-base-8M. Checked:
 `oml doc --search-bench tests/search-bench.json --mode full|gated|hybrid` gives the same rank, weak flag and scores for all 380 queries as the
 exe built before the re-vendor. Index format v4 (older indexes open; oml's caches rebuild when the key changes).
 

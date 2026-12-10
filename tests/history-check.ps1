@@ -70,7 +70,7 @@ $r = Run @('describe', $built, 'Order', '--histry')
 Require ($r.Code -eq 2 -and $r.Text -match '--history') "describe unknown option: $($r.Text)"
 
 # Real values: the tutorial module that ships with Service Studio was saved by Service Studio.
-$studio = if ($env:OML_SERVICE_STUDIO) { $env:OML_SERVICE_STUDIO } else { 'C:\Program Files\OutSystems\Service Studio 11\Service Studio' }
+$studio = 'C:\Program Files\OutSystems\Service Studio 11\Service Studio'
 $sample = Join-Path $studio 'TutorialResources\NoLockIn.oml'
 if (-not (Test-Path $sample)) {
     Write-Host 'ok   history: nothing appears without the flags, specs cannot write history, arguments (Service Studio tutorial sample not found: value and date checks skipped)'

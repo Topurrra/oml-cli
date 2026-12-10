@@ -10,8 +10,12 @@ $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'setup'
 Require-TestFile (Join-Path $Fixtures 'out-rest.json.oml') 'fixture module out-rest.json.oml'
 Require-TestFile (Join-Path $Fixtures 'r0.oml') 'fixture module r0.oml'
+# oml's setup log is oml-cli\setup.log under LOCALAPPDATA: a scratch one here, restored at the end.
+$localSaved = $env:LOCALAPPDATA
 try {
 $Tmp = [IO.Path]::GetFullPath($Tmp)
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
+$setupLog = Join-Path $env:LOCALAPPDATA 'oml-cli\setup.log'
 New-Item -ItemType Directory -Force $Tmp | Out-Null
 function Require($condition, $message) { if (!$condition) { throw $message } }
 $hkcu = [Microsoft.Win32.Registry]::CurrentUser
@@ -120,7 +124,6 @@ try {
     Require $font 'A Windows .ttf font is required'
     $ttf = Join-Path $files 'My Font.ttf'
     Copy-Item -LiteralPath $font.FullName $ttf
-    $env:OML_SETUP_LOG = Join-Path $Tmp 'setup logs\setup.log'
     # --no-ui goes right after the action, so the path stays the last argument, as in the real entry.
     function Run-Registered([string]$Verb, [string]$Placeholder, [string]$Path) {
         $command = $hkcu.OpenSubKey("$root\$Verb\command").GetValue('')
@@ -297,9 +300,9 @@ $deep = Join-Path $Tmp 'setup deep'
 New-Item -ItemType Directory -Force (Join-Path $deep (@(1..10) -join '\')) | Out-Null
 $tooDeep = Act 'architecture' $deep
 Require (-not $tooDeep.ok -and $tooDeep.message -match 'too big' -and -not $tooDeep.output) "architecture on a deep folder: $($tooDeep | ConvertTo-Json -Compress)"
-$log = Get-Content -LiteralPath $env:OML_SETUP_LOG
-Require ($missing.log -eq $env:OML_SETUP_LOG) 'OML_SETUP_LOG not used'
+$log = Get-Content -LiteralPath $setupLog
+Require ($missing.log -eq $setupLog) "the setup log is not oml-cli\setup.log of LOCALAPPDATA: $($missing.log)"
 Require (@($log | Where-Object { $_ -match ' font ".*Nope\.ttf" FAILED : File not found' }).Count -eq 1) "log: $($log -join "`n")"
 Require (@($log | Where-Object { $_ -match ' font ".*My Font\.ttf" ok -> ' }).Count -eq 2) 'log must have the successful runs'
 Write-Host 'ok   setup run: failures exit 1 with a message and a log line'
-} finally { Remove-TestWorkFolder $Tmp }
+} finally { $env:LOCALAPPDATA = $localSaved; Remove-TestWorkFolder $Tmp }

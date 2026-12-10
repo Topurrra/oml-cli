@@ -18,11 +18,8 @@ static class PlatformApps
 {
     internal const string IndependentModulesKey = "00000000-0000-0000-0000-006f74686572";
     internal const string IndependentModules = "Independent Modules";
-    // Tests only: more module keys to treat as OutSystems modules (comma-separated). It can only add protection.
-    internal const string ExtraKeysVariable = "OML_PLATFORM_MODULE_KEYS";
-
-    // Tests only: "off" makes Studio's predicates unreadable, so the list alone decides (the fallback).
-    internal const string PredicatesVariable = "OML_STUDIO_PREDICATES";
+    // Set only inside `oml platform-predicates-test`: makes Studio's predicates unreadable, so the list alone decides (the fallback).
+    static bool predicatesOff;
 
     // The predicates that count, from the flags of every application and module of a real environment (33 applications,
     // 175 modules): the hidden and greyed applications are all IsSystemApplication or IsReadonlyApplication (none of the
@@ -81,7 +78,7 @@ static class PlatformApps
     }
 
     // Why Studio's predicates cannot be read here (null when they can); for --timings and debugging, never shown to the user.
-    internal static string? PredicatesUnavailable => Environment.GetEnvironmentVariable(PredicatesVariable) == "off" ? PredicatesVariable + "=off" : predicates.Value.reason;
+    internal static string? PredicatesUnavailable => predicatesOff ? "switched off by the self-test" : predicates.Value.reason;
 
     // The names of Studio's predicates that are true for this key; null when they cannot be read (unknown, not "none").
     internal static string[]? StudioFlags(string? key, bool application)
@@ -115,18 +112,14 @@ static class PlatformApps
         return Flagged(row) ? (string.IsNullOrEmpty(name) ? key : name) : null;
     }
 
-    // The application of a protected module: Studio's predicates on its module key, its module key in the list (or in
-    // OML_PLATFORM_MODULE_KEYS), or (no key given) its name. Null: not protected by the module itself (its application
-    // may still be).
+    // The application of a protected module: Studio's predicates on its module key, its module key in the list, or (no key
+    // given) its name. Null: not protected by the module itself (its application may still be).
     internal static string? ModuleApplication(string? moduleKey, string? moduleName = null)
     {
         if (!string.IsNullOrEmpty(moduleKey))
         {
             if (Counts(StudioFlags(moduleKey, false), false)) return Data.ModulesByKey.TryGetValue(moduleKey, out var listed) ? listed.app : "OutSystems";
             if (Data.ModulesByKey.TryGetValue(moduleKey, out var m)) return m.app;
-            if (Environment.GetEnvironmentVariable(ExtraKeysVariable) is { Length: > 0 } extra
-                && extra.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(moduleKey, StringComparer.OrdinalIgnoreCase))
-                return ExtraKeysVariable;
             return null;
         }
         return !string.IsNullOrEmpty(moduleName) && Data.AppOfModuleName.TryGetValue(moduleName, out var app) ? app : null;
@@ -156,6 +149,15 @@ static class PlatformApps
         if (!Has("95af914d-681a-4adc-b2bd-f546de23e411", true, "IsSystemApplication")) return "System Components is not IsSystemApplication";
         if (StudioFlags(Guid.NewGuid().ToString(), false) is not { Length: 0 }) return "a key of nobody's has flags, or none could be read";
         if (ModuleApplication("8be17f2a-431c-4958-b894-c77b988a7271") is null) return "the OutSystemsUI module is not protected";
+        // With the predicates unreadable the list decides: the OutSystemsUI key by the list, Maps (which the predicates miss) too.
+        predicatesOff = true;
+        try
+        {
+            if (StudioFlags("8be17f2a-431c-4958-b894-c77b988a7271", false) is not null) return "the predicates were read while switched off";
+            if (ModuleApplication("8be17f2a-431c-4958-b894-c77b988a7271") != "OutSystems UI") return "with the predicates unreadable, the list did not protect the OutSystemsUI module";
+            if (ModuleApplication("95bb31d1-f079-4fd6-ab2e-5c8326855aaa") != "OutSystems Maps") return "with the predicates unreadable, the list did not protect the OutSystemsMaps module";
+        }
+        finally { predicatesOff = false; }
         return "ok";
     }
 

@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $work = New-TestFolder $Tmp 'afk'
-$saved = @{}; foreach ($n in 'OML_LOG', 'OML_TEST_NOW') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 function Assert($Condition, $Message) { if (!$Condition) { throw "afk: $Message" } }
 
 # One oml call in $Folder: the exit code, stdout and stdout as JSON when it parses.
@@ -43,10 +43,12 @@ try {
   $r = Invoke-Afk @('afk', 'plan', '--dir', $empty, '--hours', '0'); Assert ($r.Exit -eq 2 -and $r.Json.error -match 'above 0') "hours: $($r.Out)"
   Write-Host 'ok   afk: help and refusals'
 
-  # 2. A project with one module. The usage log is a file of this check.
-  $log = Join-Path $work 'usage.jsonl'
-  $env:OML_LOG = $log; $env:OML_TEST_NOW = $null
+  # 2. A project with one module. The usage log is a file of this check: its config turns usage.log on and LOCALAPPDATA is a scratch folder.
+  $localApp = Join-Path $work 'localappdata'; New-Item -ItemType Directory -Force $localApp | Out-Null
+  $env:LOCALAPPDATA = $localApp
+  $log = Join-Path $localApp 'oml-cli\usage.jsonl'
   $p = New-TestFolder $work 'project'
+  Set-TestConfig $p @{ 'usage.log' = $true }
   New-Item -ItemType Directory -Force (Join-Path $p '.git\info') | Out-Null
   & $Oml new (Join-Path $p 'Orders.oml') --name Orders --kind WebResponsive | Out-Null
   Assert ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $p 'Orders.oml'))) 'oml new made no module'
@@ -142,6 +144,7 @@ try {
   # ConvertFrom-Json turns the ISO text into a DateTime already; parsing its culture text again would shift it by the time zone.
   $start = if ($all.startedAt -is [datetime]) { $all.startedAt.ToUniversalTime() } else { [datetime]::Parse($all.startedAt, [Globalization.CultureInfo]::InvariantCulture, 'AdjustToUniversal,AssumeUniversal') }
   $line = @{ ts = $start.AddMinutes(1).ToString('o'); cmd = 'install'; exit = 0; ms = 10 } | ConvertTo-Json -Compress
+  New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
   Add-Content $log $line
   $show = Invoke-Afk @('afk', 'show', '--date', $date) $p
   Assert ($show.Json.safety.clean -eq $false -and @($show.Json.safety.gatedCommands).Count -ge 1 -and (@($show.Json.problems) -join ' ') -match 'gated') "gated command not named: $($show.Out)"

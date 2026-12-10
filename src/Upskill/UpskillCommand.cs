@@ -171,7 +171,7 @@ static class UpskillCommand
             if (File.Exists(file + ".1")) files.Add(file + ".1");
             files.Add(file);
         }
-        if (files.Count == 0) return new JsonObject { ["runs"] = 0, ["note"] = "No usage log yet. oml writes one line per command unless OML_LOG=0." };
+        if (files.Count == 0) return new JsonObject { ["runs"] = 0, ["note"] = "No usage log yet. oml writes one line per command unless usage.log is off." };
         var rows = Evidence.Load(files, since).Where(r => !r.Cmd.StartsWith("upskill", StringComparison.Ordinal)).ToList();
         var failures = rows.Count(r => r.Exit != 0);
         var repeated = Evidence.Repeated(rows).Select(f => new JsonObject

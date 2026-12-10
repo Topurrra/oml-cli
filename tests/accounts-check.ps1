@@ -6,7 +6,6 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'accounts'
-$saved = $env:OML_LOG
 $server = $null
 try {
   function Require($condition, $message) { if (-not $condition) { throw "accounts: $message" } }
@@ -16,12 +15,11 @@ try {
     $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
     [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
   }
-  $env:OML_LOG = '0'
   $secret = 'pw-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 
   # A project with two roles, one not filled in yet.
   $project = Join-Path $Tmp 'proj'; New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
-  '{}' | Set-Content (Join-Path $project '.oml\oml-config.json')
+  Set-TestConfig $project @{}
   $file = Join-Path $project '.oml\test-accounts.local.json'
   "{ `"accounts`": [ { `"role`": `"Manager`", `"username`": `"manager.test`", `"password`": `"$secret`" }, { `"role`": `"Clerk`", `"username`": `"clerk.test`", `"password`": `"`" } ] }" | Set-Content $file
   Push-Location $project
@@ -78,6 +76,5 @@ try {
   } finally { Pop-Location }
 } finally {
   if ($server) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
-  $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

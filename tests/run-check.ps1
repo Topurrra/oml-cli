@@ -67,7 +67,8 @@ $separate.Restart()
 & $Oml describe $staged2 Widget | Out-Null
 $separateWall = $separate.ElapsedMilliseconds
 # Warm workers (regress -Warm) make separate processes fast and the model already loaded: the timings prove nothing there.
-$timed = $env:OML_WARM -ne '1'
+$warmSetting = (((& $Oml config show) -join "`n" | ConvertFrom-Json).settings | Where-Object { $_.key -eq 'performance.warm' }).value
+$timed = "$warmSetting" -ne 'true'
 Require (-not $timed -or $runWall -lt $separateWall) "run: one run ($runWall ms) was not faster than 5 processes ($separateWall ms)"
 Write-Host "ok   run: 5 steps in one run $runWall ms, as 5 processes $separateWall ms"
 
@@ -126,7 +127,7 @@ $text = & $Oml batch (Join-Path $dir 'missing.json'); Require ($LASTEXITCODE -eq
 Write-Host 'ok   run: bad steps files refused with exit code 2'
 
 # A chain of staged applies (apply A -> B, apply B -> C ...): the outputs only the next step reads are held open, not written,
-# and the result is the same as with every file written (OML_NO_CHAIN=1): same step outputs, same final module, same exit codes.
+# and the result is the same as with every file written (batch.chainInMemory off in a project config): same step outputs, same final module, same exit codes.
 function Chain-Specs([string]$Folder, [int]$Count, [bool]$WithAction) {
   New-Item -ItemType Directory -Force $Folder | Out-Null
   for ($i = 1; $i -le $Count; $i++) {
@@ -152,15 +153,18 @@ foreach ($mixed in $false, $true) {
   $on = Join-Path $dir "chain-on-$mixed"; $off = Join-Path $dir "chain-off-$mixed"
   Chain-Specs $on 4 $mixed; Chain-Specs $off 4 $mixed
   $a = Run-Steps (Chain-Steps $on 4 $mod)
-  $env:OML_NO_CHAIN = '1'
-  try { $b = Run-Steps (Chain-Steps $off 4 $mod) } finally { Remove-Item Env:OML_NO_CHAIN }
+  # a project whose config turns batch.chainInMemory off (warm and usage log off, as Set-TestConfig does)
+  $noChain = Join-Path $dir 'no-chain'; New-Item -ItemType Directory -Force $noChain | Out-Null
+  Set-TestConfig $noChain @{ 'batch.chainInMemory' = $false }
+  Push-Location $noChain
+  try { $b = Run-Steps (Chain-Steps $off 4 $mod) } finally { Pop-Location }
   Require ($a.Code -eq 0 -and $b.Code -eq 0 -and $a.Json.results.Count -eq 4 -and $b.Json.results.Count -eq 4) "run chain: exit codes $($a.Code) $($b.Code)"
   for ($i = 0; $i -lt 4; $i++) {
     Require ((Step-Text $a.Json.results[$i] $on) -ceq (Step-Text $b.Json.results[$i] $off)) "run chain (mixed $mixed): step $($i + 1) differs from the unchained run`n$(Step-Text $a.Json.results[$i] $on)`n$(Step-Text $b.Json.results[$i] $off)"
     Require ($a.Json.results[$i].output.saved -eq $true -and $a.Json.results[$i].exitCode -eq 0) "run chain: step $($i + 1) not saved"
   }
   Require (@(Get-ChildItem $on -Filter 'o*.oml').Count -eq 1 -and (Test-Path (Join-Path $on 'o4.oml'))) "run chain: only the last output must be a file, got: $((Get-ChildItem $on -Filter 'o*.oml').Name -join ', ')"
-  Require (@(Get-ChildItem $off -Filter 'o*.oml').Count -eq 4) 'run chain: with OML_NO_CHAIN=1 every output must be a file'
+  Require (@(Get-ChildItem $off -Filter 'o*.oml').Count -eq 4) 'run chain: with batch.chainInMemory off every output must be a file'
   Require ($a.Json.results[0].'staged not written' -and $a.Json.results[2].'staged not written' -and -not $a.Json.results[3].'staged not written' -and -not $b.Json.results[0].'staged not written') 'run chain: the held outputs are marked on their steps, the last is not'
   # The keys in a module are new on every run, so the files are compared by what oml reads from them, not by their bytes.
   Require ((Final-Text (Join-Path $on 'o4.oml') $on) -ceq (Final-Text (Join-Path $off 'o4.oml') $off)) "run chain (mixed $mixed): the last module differs from the unchained one"
@@ -191,7 +195,7 @@ Require ($g.Code -eq 1 -and $g.Json.results[2].output.saved -eq $false -and $g.J
 # The reports of the held outputs that no file backs say so: saved false (also in the summary), a note naming the failed step, and the batch says it too.
 foreach ($k in 0, 1) {
   $r = $g.Json.results[$k]
-  Require ($r.output.saved -eq $false -and $r.output.summary.saved -eq $false -and $r.'staged not written' -match 'failed, so nothing was saved' -and $r.'staged not written' -match 'OML_NO_CHAIN') "run chain: step $($k + 1) of a failed chain still reports a file: $($r | ConvertTo-Json -Depth 4 -Compress)"
+  Require ($r.output.saved -eq $false -and $r.output.summary.saved -eq $false -and $r.'staged not written' -match 'failed, so nothing was saved' -and $r.'staged not written' -match 'batch\.chainInMemory') "run chain: step $($k + 1) of a failed chain still reports a file: $($r | ConvertTo-Json -Depth 4 -Compress)"
 }
 Require ($g.Json.results[0].'staged not written' -match 'step 2 ' -and $g.Json.results[1].'staged not written' -match 'step 3 ' -and $g.Json.notWritten -match '2 staged output') "run chain: the batch result does not say the outputs were not written: $($g.Json.notWritten)"
 # A chain that ends well says saved true for the held steps (the files are not there by design, with the note).

@@ -32,7 +32,6 @@ internal static class WarmWorker
             return 2;
         }
         Active = true;
-        foreach (var name in WarmPool.Secrets) Environment.SetEnvironmentVariable(name, null);
         Console.SetIn(TextReader.Null);
         Console.SetOut(TextWriter.Null);
         Console.SetError(TextWriter.Null);
@@ -172,6 +171,7 @@ internal static class WarmWorker
             TerminalOutput.Reset(filtered.FirstOrDefault());
             TerminalOutput.ForceJson = Flag("forceJson");
             if (Flag("forceHuman")) TerminalOutput.ForceHuman = true;
+            TerminalOutput.Debug = Flag("debug");
             JsonOutput.Pretty = Flag("pretty");
             UsageLog.CrashType = null;
             code = Program.Guard(() => Program.RunTail(args, filtered));

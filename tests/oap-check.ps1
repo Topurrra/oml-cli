@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Tmp = New-TestFolder $Tmp 'oap'
-$names = 'OML_LOG', 'OML_MAPS', 'OML_RECENT_PROJECTS'
+$names = 'LOCALAPPDATA'
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 Push-Location $Tmp
 try {
@@ -18,7 +18,7 @@ try {
     $o = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Out-String)
     [pscustomobject]@{ Exit = $exit; Text = $o; Json = try { $o | ConvertFrom-Json } catch { $null } }
   }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'; $env:OML_RECENT_PROJECTS = Join-Path $Tmp 'recent.json'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
   New-Item -ItemType Directory -Force (Join-Path $Tmp 'in'), (Join-Path $Tmp 'pkg') | Out-Null
   foreach ($m in 'Shop_CS', 'Shop') {
     $r = Run @('new', "in/$m.oml", '--name', $m, '--kind', 'CrossDevice')
@@ -74,12 +74,12 @@ try {
   Require ($r.Exit -eq 0 -and $r.Json.totals.modules -eq 2 -and @($r.Json.applications).Count -eq 1 -and $r.Json.applications[0].application -eq 'Shop' -and -not $r.Json.repeated) "map overview with each module in two inputs: $($r.Text)"
   # Each fact list is stored in a fixed order (flows by path, structures by name); a map stored in another order
   # (built before 2.2.2) is still not reported as differing.
-  $stored = Get-ChildItem 'maps/oapcheck/sources' -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
+  $stored = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'oml-cli\maps\oapcheck\sources') -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
   foreach ($d in $stored) { foreach ($f in $d.facts) {
     $paths = [string[]]@($f.flows | ForEach-Object path); $sorted = [string[]]$paths.Clone(); [Array]::Sort($sorted, [StringComparer]::Ordinal)
     Require (($paths -join '|') -ceq ($sorted -join '|')) "flows of $($f.name) in $($d.file) not by path: $($paths -join ', ')"
   } }
-  $oapDoc = Get-ChildItem 'maps/oapcheck/sources' -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match 'Shop\.oap' } | Select-Object -First 1
+  $oapDoc = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'oml-cli\maps\oapcheck\sources') -Filter *.json | Where-Object { (Get-Content $_.FullName -Raw) -match 'Shop\.oap' } | Select-Object -First 1
   $doc = Get-Content $oapDoc.FullName -Raw | ConvertFrom-Json
   foreach ($f in $doc.facts) { $f.flows = @($f.flows | Sort-Object path -Descending); $f.structures = @($f.structures | Sort-Object name -Descending) }
   $doc | ConvertTo-Json -Depth 100 -Compress | Set-Content $oapDoc.FullName
@@ -98,6 +98,9 @@ try {
   # 6. oml create --in <app.oap>: the package is copied and its modules are put next to it as .oml files.
   $r = Run @('create', 'shop', '--dir', $Tmp, '--in', 'pkg/Shop.oap', '--no-skill', '--no-library', '--no-doctor')
   $project = Join-Path $Tmp 'shop'
+  # The project's own config replaces the run config: warm and the usage log are off in it too.
+  Push-Location $project
+  try { $null = Run @('config', 'set', 'performance.warm', 'off'); $null = Run @('config', 'set', 'usage.log', 'off') } finally { Pop-Location }
   Require ($r.Exit -eq 0 -and (Test-Path (Join-Path $project 'modules/Shop.oap')) -and (Test-Path (Join-Path $project 'modules/Shop/Shop_CS.oml')) -and (Test-Path (Join-Path $project 'modules/Shop/Shop.oml'))) "create --in a package: $($r.Text)"
   Require (@($r.Json.ready | Where-Object { $_.step -eq 'extract' -and $_.status -eq 'done' }).Count -eq 1 -and @($r.Json.ready | Where-Object { $_.step -eq 'map' -and $_.status -eq 'done' }).Count -eq 1) "create: extract and map steps: $($r.Text)"
   Write-Host 'ok   oap: oml create --in a package puts its modules next to it and builds the map'

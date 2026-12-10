@@ -46,7 +46,7 @@ public static partial class Cli
         int? stoppedAfter = null;
         var lost = 0;
         Model.ShareModules = true;
-        if (Environment.GetEnvironmentVariable("OML_NO_CHAIN") != "1") foreach (var output in ChainedOutputs(steps)) Model.DeferOutputs.Add(output);
+        if (!InternalEnv.Is(InternalEnv.ChainOff)) foreach (var output in ChainedOutputs(steps)) Model.DeferOutputs.Add(output);
         try
         {
             for (var i = 0; i < steps.Count; i++)
@@ -78,8 +78,8 @@ public static partial class Cli
                 var next = i + 1 < results.Count ? results[i + 1]!["output"] as JsonObject : null;
                 var alive = next?["saved"]?.GetValue<bool>() == true && !lostHeld[i + 1];
                 lostHeld[i] = !alive;
-                if (alive) { results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or set OML_NO_CHAIN=1, to have the file"; continue; }
-                results[i]!["staged not written"] = $"step {i + 2} used this module in memory and failed, so nothing was saved; rerun the batch, or set OML_NO_CHAIN=1 to write every step's file";
+                if (alive) { results[i]!["staged not written"] = "the next step used it from memory; name it in another step, or turn batch.chainInMemory off, to have the file"; continue; }
+                results[i]!["staged not written"] = $"step {i + 2} used this module in memory and failed, so nothing was saved; rerun the batch, or turn batch.chainInMemory off to write every step's file";
                 if (results[i]!["output"] is JsonObject o)
                 {
                     if (o["saved"] is not null) o["saved"] = false;
@@ -96,7 +96,7 @@ public static partial class Cli
         }
 
         var envelope = new JsonObject { ["results"] = results, ["ms"] = total.ElapsedMilliseconds };
-        if (lost > 0) envelope["notWritten"] = $"{lost} staged output(s) were not written: the step that took them in memory failed (see \"staged not written\" on those steps). Rerun the batch, or set OML_NO_CHAIN=1 to write every step's file.";
+        if (lost > 0) envelope["notWritten"] = $"{lost} staged output(s) were not written: the step that took them in memory failed (see \"staged not written\" on those steps). Rerun the batch, or turn batch.chainInMemory off to write every step's file.";
         if (stoppedAfter is { } stopped) envelope["stoppedAfterStep"] = stopped;
         TerminalOutput.PrintNodeRaw(envelope);
         return worst;

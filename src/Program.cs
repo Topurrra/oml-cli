@@ -49,17 +49,29 @@ public static class Program
         return selectedCode;
     }
 
+    static int SelfTestLimit;
+    static string? TestRefuseLoad;
+
     static int Run(string[] args)
     {
+        args = StudioLaunch.TakeOpenWith(args, out var openWithError); // hidden test seam, see StudioLaunch.OpenWith
+        if (openWithError is not null) { TerminalOutput.PrintObject(new { error = openWithError }); return 2; }
+        args = UsageLog.TakeSuppress(args); // hidden: oml's own child processes (oml migrate) are not logged, the parent is
         JsonOutput.Pretty = args.Contains("--pretty");
         var filtered = args.Where(a => a != "--pretty").ToArray();
-        // JSON by default; `--human` (or OML_OUTPUT=human) asks for the terminal view, `--json` forces JSON; see TerminalOutput.
+        // JSON by default; `--human` (or output.format human in the project configuration) asks for the terminal view, `--json` forces JSON; see TerminalOutput.
         if (TerminalOutput.ForceJsonFlag(filtered)) { TerminalOutput.ForceJson = true; filtered = TerminalOutput.StripJson(filtered); }
         filtered = TerminalOutput.TakeHuman(filtered);
+        filtered = TerminalOutput.TakeDebug(filtered); // --debug: full stack and failure details on stderr
+        filtered = TerminalOutput.TakeSelfTestLimit(filtered, out SelfTestLimit); // hidden test option, handed to Core in LoadCore
+        filtered = TerminalOutput.TakeTestRefuseLoad(filtered, out TestRefuseLoad); // hidden test option, handed to Core in LoadCore
         filtered = Prompt.TakeAsk(filtered); // --ask: ask the person for what is missing (oml create, config set, ...)
         // The project oml was started in is concerned by every decision it takes (ProjectConfig.GateFolders), also when a
         // server is later handed another folder. A warm worker runs each command in its caller's folder instead.
         if (filtered is not ["warm", "serve", ..]) ProjectConfig.StartedIn = Environment.CurrentDirectory;
+        // The project configuration reaches every reader through InternalEnv's mirrors (output.format, usage.log, the Service Studio
+        // address, the gates, ...), set here before anything prints or logs. oml mcp does it again for each call, a warm worker for each command.
+        if (filtered is not ["warm", "serve", ..] and not ["mcp", ..]) ProjectConfig.ApplyEnvironment(filtered);
         // These commands run in the launcher (or print their own output) and have no phases to time.
         if (filtered.Contains("--timings") && filtered.FirstOrDefault() is { } command && TimingsRefused.Contains(command))
         {
@@ -77,7 +89,7 @@ public static class Program
         // A warm worker (started by WarmPool): long-running too, and each command is logged by the oml process that sent it.
         // It ends with Environment.Exit, so no thread that Service Studio started can keep it alive.
         if (filtered is ["warm", "serve", .. var serve]) Environment.Exit(WarmWorker.Serve(serve));
-        // The usage log: one line per command, written after it ends (on unless OML_LOG=0; then nothing is wrapped or written).
+        // The usage log: one line per command, written after it ends (on unless usage.log is off; then nothing is wrapped or written).
         return UsageLog.Enabled ? UsageLog.Measure(filtered, () => Dispatch(args, filtered)) : Dispatch(args, filtered);
     }
 
@@ -110,7 +122,7 @@ public static class Program
         catch (Exception e)
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-            if (Environment.GetEnvironmentVariable("OML_STACK") == "1") Console.Error.WriteLine(e);   // for oml's own debugging
+            if (TerminalOutput.Debug) Console.Error.WriteLine(e);   // --debug
             if (IsSystemModuleRefusal(e) || IsProtectedModuleRefusal(e))
             {
                 TerminalOutput.PrintObject(new { error = e.Message, hint = RefusalHint(e) });
@@ -224,7 +236,7 @@ public static class Program
     // Why Core cannot load from this Service Studio folder, or null when it can.
     internal static string? CoreProblem(string ss)
     {
-        if (!File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll"))) return $"Service Studio not found at {ss}. Set OML_SERVICE_STUDIO.";
+        if (!File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll"))) return $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder (under Program Files).";
         if (RequiredRuntimeMajor(ss) is { } major && major > Environment.Version.Major)
             return $"This Service Studio runs on .NET {major}, but the newest .NET runtime here is {Environment.Version.Major}. {RuntimeInstallHint(major)}";
         return null;
@@ -241,6 +253,8 @@ public static class Program
         // warm worker) asks it, whoever loaded Core.
         core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Gate")!.SetValue(null, (Func<string[], string?>)(a => ProjectConfig.GateJson(a)));
         core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Isolate")!.SetValue(null, (Action<bool>)(on => ProjectConfig.DefaultsOnly = on));
+        if (SelfTestLimit > 0) core.GetType("OmlCli.SelfTest", throwOnError: true)!.GetField("LimitSeconds")!.SetValue(null, SelfTestLimit);
+        if (TestRefuseLoad is not null) core.GetType("OmlCli.Model", throwOnError: true)!.GetField("RefuseLoadsContaining")!.SetValue(null, TestRefuseLoad);
         return core;
     }
 

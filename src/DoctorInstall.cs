@@ -10,8 +10,9 @@ namespace OmlCli;
 // Python to ask them a question and stops them, and reads the MCP config files of Copilot and Claude Code, but writes
 // nothing and never edits those files. The two checks that start a process run at the same time; each is bounded
 // (BudgetMs), and a check that took over SlowMs is named in `slow`.
-// Test hooks (environment): DOTNET_ROOT (the dotnet folder listed), OML_STUDIO_ADDIN (the folder with the add-on files),
-// OML_SERVICE_STUDIO, OML_PYTHON, PATH, USERPROFILE and APPDATA (where the MCP configs are looked for).
+// Test hooks (environment): DOTNET_ROOT (the dotnet folder listed),
+// ProgramFiles and ProgramFiles(x86) (where Service Studio is looked for), PATH (python), USERPROFILE and APPDATA
+// (where the MCP configs are looked for).
 static partial class Doctor
 {
     const int BudgetMs = 5000, SlowMs = 1000;
@@ -121,17 +122,17 @@ static partial class Doctor
     {
         var ss = Locations.ServiceStudio;
         if (!File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll")))
-            return ("fail", $"Service Studio 11 not found at {ss}.", "Install Service Studio 11 from OutSystems, or set OML_SERVICE_STUDIO to its folder (the one with ServiceStudio.exe).");
+            return ("fail", $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}.", "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).");
         var version = ServiceStudioVersion(ss);
         return version is not null && !version.StartsWith("11.")
-            ? ("warn", $"Service Studio {version} at {ss}, but oml is made for Service Studio 11.", "Install Service Studio 11, or set OML_SERVICE_STUDIO to its folder.")
+            ? ("warn", $"Service Studio {version} at {ss}, but oml is made for Service Studio 11.", "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).")
             : ("ok", $"Service Studio {version ?? "(version unknown)"} at {ss}", null);
     }
 
     // 4. studioAddon: the files oml studio start copies next to Service Studio.
     static (string, string, string?) CheckAddon()
     {
-        var folder = Environment.GetEnvironmentVariable("OML_STUDIO_ADDIN") is { Length: > 0 } custom ? custom : Path.Combine(AppContext.BaseDirectory, "studio");
+        var folder = Path.Combine(AppContext.BaseDirectory, "studio");
         var missing = AddinFiles.Where(f => !File.Exists(Path.Combine(folder, f))).ToList();
         return missing.Count == 0
             ? ("ok", $"The studio add-on files are in {folder}.", null)
@@ -139,12 +140,11 @@ static partial class Doctor
                 "Install oml again from its release zip and keep its bin\\studio folder, or build it: dotnet build src/OmlCli.csproj -c Release");
     }
 
-    // 5. python: the one oml code uses (OML_PYTHON, py -3, python, python3).
+    // 5. python: the one oml code uses (py -3, python, python3).
     static (string, string, string?) CheckPython()
     {
-        var chosen = Environment.GetEnvironmentVariable("OML_PYTHON");
         var tried = new List<string>();
-        foreach (var (exe, prefix, label) in PythonLocator.Candidates(chosen))
+        foreach (var (exe, prefix, label) in PythonLocator.Candidates())
         {
             var (found, version, why) = PythonLocator.Probe(exe, prefix);
             if (found is not null) return ("ok", $"Python {version} for oml code: {found} (found by {label}).", null);
@@ -164,7 +164,6 @@ static partial class Doctor
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
         };
         info.ArgumentList.Add("mcp");
-        info.Environment["OML_OUTPUT"] = "json";
         using var process = Process.Start(info) ?? throw new InvalidOperationException("oml mcp did not start.");
         try
         {
@@ -205,7 +204,7 @@ static partial class Doctor
     static IEnumerable<InstallCheck> CheckMcpConfigs()
     {
         var home = Environment.GetEnvironmentVariable("USERPROFILE") is { Length: > 0 } u ? u : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var appData = Environment.GetEnvironmentVariable("APPDATA") is { Length: > 0 } a ? a : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var appData = Locations.RoamingApp;
         var cwd = Environment.CurrentDirectory;
         var root = ProjectConfig.RootOf(cwd) ?? cwd;
         var oml = Path.Combine(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), "oml.exe");

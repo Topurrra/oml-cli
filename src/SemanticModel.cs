@@ -4,11 +4,11 @@ using OmlSearch.Semantic.Model2Vec;
 
 namespace OmlCli;
 
-// The bundled Model2Vec model of the hybrid (semantic) search: models\potion-base-8M.omlv, next to oml.exe (OML_SEARCH_MODEL
-// names another .omlv). Launcher only (find --text stays on words, see Core/ModuleSearch.cs). Offline: the file is read from disk, nothing
+// The bundled Model2Vec model of the hybrid (semantic) search: models\potion-base-8M.omlv, next to oml.exe.
+// Launcher only (find --text stays on words, see Core/ModuleSearch.cs). Offline: the file is read from disk, nothing
 // is downloaded.
 //
-// search.semantic is off, on or gated, and absolute: when it is off (OML_SEARCH_SEMANTIC=off or search.semantic off in the profile), no embedder is
+// search.semantic is off, on or gated, and absolute: when it is off (search.semantic off in the profile), no embedder is
 // ever returned and the model file is never opened, by any route, and no note is made about it.
 //   on:    every search of oml doc and oml spec ranks by words and meaning (Embedder).
 //   gated: a search ranks by words; only when that result is weak does it run the hybrid search and return that result
@@ -20,11 +20,10 @@ static class SemanticModel
     internal enum Mode { Off, Gated, On }
 
     // How the hybrid search fuses the word and meaning rankings. Pinned to Rrf, the ranking oml measured and shipped with; the engine's own
-    // default is now Linear. OML_SEARCH_FUSION=linear is for the maintainer bench only.
-    internal static HybridFusion Fusion =>
-        Environment.GetEnvironmentVariable("OML_SEARCH_FUSION")?.Trim().ToLowerInvariant() == "linear" ? HybridFusion.Linear : HybridFusion.Rrf;
+    // default is now Linear.
+    internal static HybridFusion Fusion => HybridFusion.Rrf;
 
-    // What search.semantic is when nothing says otherwise (OML_SEARCH_SEMANTIC unset): the default of the setting.
+    // What search.semantic is when nothing says otherwise: the default of the setting.
     internal const Mode DefaultMode = Mode.Gated;
     internal const string FileName = "potion-base-8M.omlv";
 
@@ -33,25 +32,16 @@ static class SemanticModel
     static ITextEmbedder? embedder;
     static string? note;
 
-    // What the setting says, or null when nothing set it. The project's profile (search.semantic) and the variable
-    // OML_SEARCH_SEMANTIC both count: off from either one wins, and when both say on or gated the narrower one (gated) holds, so a
-    // caller cannot turn on what the profile turned off or widen what it narrowed.
+    // What the setting says, or null when nothing set it: search.semantic of the project's profile.
     static Mode? Setting
     {
         get
         {
-            Mode? fromEnv = Environment.GetEnvironmentVariable("OML_SEARCH_SEMANTIC")?.Trim().ToLowerInvariant() switch
-            {
-                "0" or "off" or "false" or "no" => Mode.Off, "1" or "on" or "true" or "yes" => Mode.On, "gated" => Mode.Gated, _ => null,
-            };
-            Mode? fromProfile = null;
             try
             {
-                fromProfile = ProjectConfig.ConcernOf([]).SaidChoice("search.semantic") switch { "off" => Mode.Off, "gated" => Mode.Gated, "on" => Mode.On, _ => null };
+                return ProjectConfig.ConcernOf([]).SaidChoice("search.semantic") switch { "off" => Mode.Off, "gated" => Mode.Gated, "on" => Mode.On, _ => null };
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { }
-            if (fromProfile == Mode.Off || fromEnv == Mode.Off) return Mode.Off;
-            return fromProfile is { } p && fromEnv is { } v ? (Mode)Math.Min((int)p, (int)v) : fromProfile ?? fromEnv;
+            catch (Exception e) when (e is not OutOfMemoryException) { return null; }
         }
     }
 
@@ -75,12 +65,11 @@ static class SemanticModel
         return Load();
     }
 
-    // The model file: OML_SEARCH_MODEL, else the model next to oml.exe, else any .omlv there.
+    // The model file: the model next to oml.exe, else any .omlv there.
     internal static string? Path
     {
         get
         {
-            if (Environment.GetEnvironmentVariable("OML_SEARCH_MODEL")?.Trim() is { Length: > 0 } own) return System.IO.Path.GetFullPath(own);
             var dir = AppContext.BaseDirectory;
             var named = System.IO.Path.Combine(dir, FileName);
             if (File.Exists(named)) return named;

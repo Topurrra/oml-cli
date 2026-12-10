@@ -7,7 +7,7 @@ namespace OmlCli;
 // `oml doc library`: a local copy of the public OutSystems 11 docs, for `oml doc --search "<words>" --library`. Sources are the
 // GitHub repositories OutSystems/docs-product, docs-support and docs-howtos. Only the Markdown under src/ and the LICENSE
 // are copied, unchanged. The docs are CC BY-NC-ND 4.0 (c) OutSystems: oml never ships them; each user downloads them for
-// their own use. The copy lives in %LOCALAPPDATA%\oml-cli\library (OML_LIBRARY overrides it, for tests).
+// their own use. The copy lives in %LOCALAPPDATA%\oml-cli\library.
 static class Library
 {
     const string Usage = "Usage: oml doc library [status]\n       oml doc library fetch [--source product|support|howtos]...\n       oml doc library fetch --source <name> --from <folder of an unzipped repository>\n       oml doc library update [--check] [--source product|support|howtos]...";
@@ -18,9 +18,7 @@ static class Library
     const long MaxFileBytes = 2 * 1024 * 1024;
     const string LicenseNote = "OutSystems documentation, CC BY-NC-ND 4.0 (c) OutSystems. Downloaded for your own use; do not share or change it.";
 
-    public static string Root => Environment.GetEnvironmentVariable("OML_LIBRARY") is { Length: > 0 } root
-        ? Path.GetFullPath(root)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "library");
+    public static string Root => Locations.Library;
 
     // The folders of the sources that were fetched (each has a source.json).
     public static List<string> Folders() =>

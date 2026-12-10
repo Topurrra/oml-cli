@@ -12,10 +12,9 @@ oml version
 ```
 
 The executable is `src/bin/Release/net10.0/oml.exe`. Keep the build output folder together.
-For a different Service Studio folder, set the runtime path and build property:
+oml finds Service Studio in its standard folder under Program Files. For a build against another Service Studio folder, set the build property:
 
 ```powershell
-$env:OML_SERVICE_STUDIO = 'D:\OutSystems\Service Studio'
 dotnet build -c Release src/OmlCli.csproj '-p:SS=D:\OutSystems\Service Studio'
 ```
 
@@ -50,7 +49,7 @@ It applies JSON fixtures, checks saved models and runs the self-test.
 
 1. Setup, one at a time: it builds the blank modules (`r0`, `s0`, `w0`) and the producer module in `tmp/base`.
 2. Parallel lane: up to `-Throttle` units at once. Each unit runs in its own `pwsh` process with its own work folder `tmp/<unit>` (a copy of `tmp/base`) and its own `TEMP`. A unit can wait for other units (`-After`). A unit that makes `out-*.oml` files that others read publishes them into `tmp/base` (`-Publish`).
-3. Alone lane, one at a time, after the parallel lane: `doctor-check` (sets `OML_*` variables, reads machine-wide state), `log-check` (writes the default usage log), `test-scaffold-check`, `architecture-page-check`, `check-page-check`, `review-page-check`, `image-check` and `dashboard-check` (headless browser with timeouts, flaky under load; `image-check` also times a 1024 px trace; the dashboard check also binds a local port), `setup-check` (writes to HKCU under a throwaway key and compares real `HKCU\Software\Classes` keys before and after) and `selftest` (long, heavy, records the build as checked; its `selftest-check.ps1` removes the build from its own record file (`OML_SELFTEST_RECORD`, so other `oml` processes are not affected) and starts `oml dashboard` on a free port).
+3. Alone lane, one at a time, after the parallel lane: `doctor-check` (reads machine-wide state), `log-check`, `test-scaffold-check`, `architecture-page-check`, `check-page-check`, `review-page-check`, `image-check` and `dashboard-check` (headless browser with timeouts, flaky under load; `image-check` also times a 1024 px trace; the dashboard check also binds a local port), `setup-check` (writes to HKCU under a throwaway key and compares real `HKCU\Software\Classes` keys before and after) and `selftest` (long, heavy, records the build as checked; its `selftest-check.ps1` removes the build from its own record file (in the unit's redirected `LOCALAPPDATA`, so other `oml` processes are not affected) and starts `oml dashboard` on a free port).
 
 Output is printed per unit in the order of the list in the script, with the unit's time. Read the exit code and every `FAIL` line.
 
@@ -95,7 +94,7 @@ oml selftest
 Build releases locally on Windows with PowerShell 7, Service Studio 11, and the .NET SDK.
 Update `src/Directory.Build.props` and add a matching `## <version>` section to `CHANGELOG.md`,
 then commit all changes. Configure `origin`; the script checks both local and remote tags.
-Set `OML_SERVICE_STUDIO` for a non-default installation and ensure `dotnet` is on PATH.
+Install Service Studio 11 in its standard folder and ensure `dotnet` is on PATH.
 
 ```powershell
 pwsh -NoProfile -File ./release.ps1

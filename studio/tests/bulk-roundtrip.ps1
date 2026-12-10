@@ -11,7 +11,7 @@ param(
     [string]$Modules,
     [switch]$Keep,
     [int]$Port = 0,
-    [string]$StudioHome = $(if ($env:OML_STUDIO_HOME) { $env:OML_STUDIO_HOME } else { Join-Path $env:LOCALAPPDATA 'oml-cli/studio' })
+    [string]$StudioHome = (Join-Path $env:LOCALAPPDATA 'oml-cli/studio')
 )
 
 $ErrorActionPreference = 'Stop'

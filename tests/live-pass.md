@@ -25,7 +25,7 @@ Write the date, the Service Studio build and the result after each line.
 3. A first open with no Service Studio running starts one and counts one start in the launch record
    (%ProgramData%\oml-cli\oml-studio-launch.txt).
 
-Not live, by design: OML_STUDIO_OPEN_WAIT shortens rule 2's hold and OML_STUDIO_OPEN_WITH picks the folder rule 3 looks
+Not live, by design: the project setting outsystems.openWaitSeconds shortens rule 2's hold and the hidden --open-with option picks the folder rule 3 looks
 in; release builds read both (see "What is not caught" in src/StudioLaunch.cs).
 
 ## Publish record and studio permit (2026-12-04, Service Studio 11.55.99.65464, o24-int 2deb63a, add-on with forgetKept)

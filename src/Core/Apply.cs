@@ -108,8 +108,8 @@ static class Apply
         Execute(source, [specPath], output, userApproved ? new ApplyOptions([], false, UserApproved: true) : null);
 
     // In place (no staged path): the project lets install run without asking (autoApprove.install, and install not turned
-    // off). The launcher sets this variable from the project profile on every run, never from the caller's environment.
-    internal static bool InPlaceAllowed => Environment.GetEnvironmentVariable("OML_AUTO_APPROVE_INSTALL") == "1";
+    // off). The launcher mirrors this from the project profile on every run (InternalEnv).
+    internal static bool InPlaceAllowed => InternalEnv.Is(InternalEnv.AutoApproveInstall);
 
     internal const string InPlaceRefused = "Without a staged path, oml apply changes the module itself, and this project installs only after the user's yes (autoApprove.install is off, or install is turned off). Give a new staged path as the last argument: oml apply <module.oml> <spec.json> <staged.oml>.";
 
@@ -227,9 +227,9 @@ static class Apply
     }
 
     // Who said yes: --user-approved for both kinds, or the project's autoApprove.deletes and autoApprove.dataDeletion
-    // (the launcher sets these variables from the project profile on every run). Null: nobody yet.
+    // (the launcher mirrors these from the project profile on every run). Null: nobody yet.
     static string? ApprovedBy(string kind, bool userApproved) => userApproved ? "--user-approved"
-        : Environment.GetEnvironmentVariable(kind == "delete" ? "OML_AUTO_APPROVE_DELETES" : "OML_AUTO_APPROVE_DATA") == "1"
+        : InternalEnv.Is(kind == "delete" ? InternalEnv.AutoApproveDeletes : InternalEnv.AutoApproveData)
             ? (kind == "delete" ? "autoApprove.deletes" : "autoApprove.dataDeletion") : null;
 
     internal const string ApprovalNext = "Nothing was saved. Ask the user about each needsApproval item, in plain words, and wait. On a clear yes, run the same oml apply again with --user-approved and a NEW staged path. On a no, take that part out of the spec.";
@@ -243,7 +243,7 @@ static class Apply
         // the way `oml review` checks a change, against the module as it was.
         var review = UsesModelOps(spec) ? Timings.Measure("review snapshot", () => ProductionRules.ForReview(m)) : null;
         var flowLayoutBefore = Timings.Measure("flow snapshot", () => FlowLayout.Capture(m));
-        // The author for what this run creates or changes (OML_AUTHOR); the module as it was, to find those elements before the save.
+        // The author for what this run creates or changes; the module as it was, to find those elements before the save.
         var author = dryRun ? null : Authorship.Name;
         var historyBefore = author is null ? null : Timings.Measure("author snapshot", () => ReviewModel.Read(m));
         var services = Model.Services();

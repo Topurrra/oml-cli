@@ -1,6 +1,6 @@
 # oml team-rules (company skills): add, list, oml doc <name> and #section, the oml doc list, search with company hits first,
 # the refusals (no frontmatter, bad name, a topic name, short description, too big, a secret, a duplicate without
-# --force), the warnings, --force, remove. OML_SKILLS points at a test folder, so the user's skills are never touched.
+# --force), the warnings, --force, remove. LOCALAPPDATA points at a test folder (the skills are oml-cli\skills below it), so the user's skills are never touched.
 # Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -18,16 +18,17 @@ function Call([string[]]$a) {
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
 function Skill([string]$file, [string]$text) { $p = Join-Path $work $file; Set-Content $p $text; $p }
-$saved = $env:OML_SKILLS
+$saved = $env:LOCALAPPDATA
 try {
-  $env:OML_SKILLS = Join-Path $work 'installed'
+  $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+  $skillsDir = Join-Path $env:LOCALAPPDATA 'oml-cli\skills'
   $r = Call 'team-rules'
   Require ($r.Exit -eq 0 -and $r.Json.skills.Count -eq 0 -and $r.Json.hint -match 'team-rules add') "empty list: $($r.Text)"
 
   $good = Skill 'naming.md' "---`nname: acme-naming`ndescription: Use when you name modules, entities or actions in Acme projects.`n---`n# Acme naming`n`n## Modules`n`nCore modules end with _CS. The quuxor prefix marks shared modules.`n`n## Entities`n`nEntity names are singular.`n"
   $r = Call 'team-rules', 'add', $good
   Require ($r.Exit -eq 0 -and $r.Json.added -eq 'acme-naming' -and -not $r.Json.replaced) "add: $($r.Text)"
-  Require (Test-Path (Join-Path $env:OML_SKILLS 'acme-naming.md')) 'installed copy missing'
+  Require (Test-Path (Join-Path $skillsDir 'acme-naming.md')) 'installed copy missing'
   $r = Call 'team-rules'
   Require ($r.Json.skills.Count -eq 1 -and $r.Json.skills[0].open -eq 'oml doc acme-naming') "list: $($r.Text)"
 
@@ -62,7 +63,7 @@ try {
   $long = Skill 'long.md' ("---`nname: acme-naming`ndescription: Use when you name modules, entities or actions in Acme projects.`n---`n" + ('one two three four five six seven eight nine ten ' * 3) + 'end.')
   $r = Call 'team-rules', 'add', $long, '--force'
   Require ($r.Exit -eq 0 -and $r.Json.replaced -and ($r.Json.warnings -join ' ') -match 'over 25 words' -and ($r.Json.warnings -join ' ') -match 'No headings') "--force with warnings: $($r.Text)"
-  Require (@(Get-ChildItem $env:OML_SKILLS -Filter *.md).Count -eq 1) 'replace left two files'
+  Require (@(Get-ChildItem $skillsDir -Filter *.md).Count -eq 1) 'replace left two files'
 
   $r = Call 'team-rules', 'remove', 'acme-naming'
   Require ($r.Exit -eq 0 -and $r.Json.removed -eq 'acme-naming' -and (Test-Path $good)) "remove: $($r.Text)"
@@ -72,5 +73,5 @@ try {
   Require ($r.Exit -eq 2) "a removed skill still prints: $($r.Text)"
   Write-Host 'ok   skills: add, list, doc <name> and #section, doc list, company hits first, 8 refusals, warnings, --force, remove'
 }
-finally { if ($null -eq $saved) { Remove-Item env:OML_SKILLS -ErrorAction SilentlyContinue } else { $env:OML_SKILLS = $saved } }
+finally { if ($null -eq $saved) { Remove-Item env:LOCALAPPDATA -ErrorAction SilentlyContinue } else { $env:LOCALAPPDATA = $saved } }
 } finally { Remove-TestWorkFolder $Tmp }

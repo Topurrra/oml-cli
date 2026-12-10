@@ -97,7 +97,7 @@ $b = $b.Replace('tmp/recipes/producer.oml', $producer).Replace('"Product", "Prod
 $b = $b.Replace('"UseCatalog"', '"Customer_Validate"').Replace('"name": "Id"', '"name": "CustomerId"').Replace('RecipeProducer.Product Identifier', 'Core.Customer Identifier')
 $b = $b.Replace('"Counts products of the producer."', '"Checks that a customer of Core exists."')
 $b = $b.Replace('{ "name": "ProductCount", "type": "Integer", "description": "Number of products." }', '{ "name": "IsValid", "type": "Boolean" }, { "name": "Reason", "type": "Text" }')
-$b = $b.Replace('"name": "Products", "sources": ["RecipeProducer.Product"], "maxRecords": 10', '"name": "FindCustomer", "sources": ["Core.Customer"], "filters": ["Core_Customer.Id = CustomerId"], "maxRecords": 1')
+$b = $b.Replace('"name": "Products", "sources": ["RecipeProducer.Product"], "sorts": [{ "attribute": "Product.Name" }], "maxRecords": 10','"name": "FindCustomer", "sources": ["Core.Customer"], "filters": ["Customer.Id = CustomerId"], "maxRecords": 1')
 $b = $b.Replace('{ "ProductCount": "Products.List.Length" }', '{ "IsValid": "NOT FindCustomer.List.Empty", "Reason": "\"\"" }')
 if (($b -replace '(?m)^//.*','') -match 'Product') { Fail "recipe edit left 'Product' in part B: $b" }
 Set-Content $partB -Encoding utf8 $b

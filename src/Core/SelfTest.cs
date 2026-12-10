@@ -72,14 +72,13 @@ static partial class SelfTest
     // no profile, so the commands.* gate and every setting read are the defaults; false gives it back.
     public static Action<bool>? Isolate => Cli.Isolate;
 
-    // The variables that carry a setting or change what a command decides or writes: approvals, switches, flow layout,
-    // expression strictness, the author, the JavaScript checker, a Service Studio stand-in and the test hooks. The launcher
-    // sets the first ones from the project's profile on every run (ProjectConfig.ApplyEnvironment); a person may set the others.
-    static readonly string[] IsolatedVariables =
+    // What carries a setting or changes what a command decides or writes: the mirrors of approvals, switches, flow layout,
+    // expression strictness and the author (the launcher sets them from the project's profile on every run,
+    // ProjectConfig.ApplyEnvironment).
+    static readonly string[] IsolatedMirrors =
     [
-        "OML_AUTHOR", "OML_AUTO_APPROVE_INSTALL", "OML_AUTO_APPROVE_DELETES", "OML_AUTO_APPROVE_DATA", "OML_AUTO_APPROVE_PUBLISH",
-        "OML_AUTO_APPROVE_REFERENCES", "OML_COMMANDS_OFF", "OML_FLOW_LAYOUT", "OML_EXPR_STRICT",
-        "OML_JS_CHECK", "OML_STUDIO_HOME", "OML_TEST", "OML_TEST_LOAD_REFUSED", "OML_TEST_NOW", "OML_DEBUG",
+        InternalEnv.Author, InternalEnv.AutoApproveInstall, InternalEnv.AutoApproveDeletes, InternalEnv.AutoApproveData, InternalEnv.AutoApprovePublish,
+        InternalEnv.AutoApproveReferences, InternalEnv.CommandsOff, InternalEnv.FlowLayoutKeep, InternalEnv.StrictExpressions,
     ];
 
     public static bool Passed(string build) =>
@@ -90,9 +89,9 @@ static partial class SelfTest
     static bool running;
 
     // A self-test that never ends (a Service Studio call that waits forever) must not hang the caller.
-    // OML_SELFTEST_LIMIT_SECONDS is for tests only.
-    static TimeSpan Limit => TimeSpan.FromSeconds(
-        int.TryParse(Environment.GetEnvironmentVariable("OML_SELFTEST_LIMIT_SECONDS"), out var s) && s > 0 ? s : 600);
+    // LimitSeconds is set by the hidden test option --selftest-limit (Cli.Run, or the launcher through Program.LoadCore).
+    public static int LimitSeconds;
+    static TimeSpan Limit => TimeSpan.FromSeconds(LimitSeconds > 0 ? LimitSeconds : 600);
 
     // Set by `oml dashboard` (Cli.Capture): a self-test past its limit must not end the server. EnsurePassed then fails
     // the command with Abandoned, and the dashboard refuses every later command with it, because the self-test may
@@ -151,9 +150,9 @@ static partial class SelfTest
         // that carry a setting (below), and a working folder that is empty. Restored in the finally. A build is recorded
         // as checked whichever project ran the test, because no project's settings take part in it.
         var store = Store;
-        var saved = IsolatedVariables.ToDictionary(v => v, Environment.GetEnvironmentVariable);
+        var savedMirrors = IsolatedMirrors.ToDictionary(v => v, InternalEnv.Get);
         var folder = Environment.CurrentDirectory;
-        foreach (var v in saved.Keys) Environment.SetEnvironmentVariable(v, null);   // also OML_AUTHOR: the checks expect modules built without an author (HistoryTest); AuthorTest sets it for its own apply
+        foreach (var v in savedMirrors.Keys) InternalEnv.Set(v, null);   // also the author: the checks expect modules built without an author (HistoryTest); AuthorTest sets it for its own apply
         Isolate?.Invoke(true);
         Directory.SetCurrentDirectory(dir);
         running = true;
@@ -314,7 +313,7 @@ static partial class SelfTest
             running = false;
             try { Directory.SetCurrentDirectory(folder); } catch (IOException) { Directory.SetCurrentDirectory(Path.GetTempPath()); }
             Isolate?.Invoke(false);
-            foreach (var (v, value) in saved) Environment.SetEnvironmentVariable(v, value);
+            foreach (var (v, value) in savedMirrors) InternalEnv.Set(v, value);
             try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
         }
 

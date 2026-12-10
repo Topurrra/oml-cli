@@ -24,6 +24,7 @@ static partial class MemoryCommand
 
     public static int Run(string[] args)
     {
+        args = Evidence.TakeNow(args);
         try
         {
             if (args.Length == 0) { Console.Error.WriteLine(CliUsage.For("memory")); return 2; }

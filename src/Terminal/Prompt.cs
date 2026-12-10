@@ -1,20 +1,20 @@
 namespace OmlCli;
 
 // Questions for a person, for commands run without an argument they need (oml create, hooks install, config set,
-// team-rules add, studio open), only when the person asks for them: the global --ask (or OML_ASK=1, which the tests
-// use to answer through a pipe). oml never guesses from the console or the environment whether a person or an agent
+// team-rules add, studio open), only when the person asks for them: the global --ask (it asks also with redirected
+// input, so a test answers through a pipe). oml never guesses from the console or the environment whether a person or an agent
 // runs it: an agent's shell may be a real console, and a question there would wait for ever. Without --ask a command
 // gets the usage and the command line to run.
 internal static class Prompt
 {
     // Agent session and CI variables. Only the gates use them (ProjectConfig.PersonAtTerminal), next to a typed answer;
     // QWEN_CODE (Qwen Code) and GEMINI_CLI (Gemini CLI) are set in the environment of the shell commands those agents run.
-    internal static readonly string[] AgentVariables = ["OML_SESSION", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CLAUDECODE", "QWEN_CODE", "GEMINI_CLI", "CI", "GITHUB_ACTIONS"];
+    internal static readonly string[] AgentVariables = ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CLAUDECODE", "QWEN_CODE", "GEMINI_CLI", "CI", "GITHUB_ACTIONS"];
 
     // Set by --ask.
     internal static bool Asked;
 
-    internal static bool Person() => Asked || Environment.GetEnvironmentVariable("OML_ASK") == "1";
+    internal static bool Person() => Asked;
 
     // The global --ask flag, taken out of the arguments before the command sees them.
     internal static string[] TakeAsk(string[] args)

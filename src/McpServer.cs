@@ -25,11 +25,12 @@ namespace OmlCli;
 // Studio load in this process for a burst bigger than the pool). When no worker can take it otherwise (another process
 // keeps them busy, one was lost), the read comes back to the command thread before anything else (Fallbacks). A write waits
 // until every read that came before it has its answer, and the calls after a write wait for it, so a read never sees
-// a write in progress. With warm workers off (the default for tests, OML_WARM=0), every read runs here as before.
+// a write in progress. With warm workers off (performance.warm off, which the tests use), every read runs here as before.
 internal static class McpServer
 {
     // Set while the server runs: Program.RunCore then asks Core to keep modules open and the process alive (Cli.Serve).
     public static bool Active;
+    static bool NoSave;
 
     static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     static readonly string[] Tools = ["read", "write", "gated"];
@@ -52,6 +53,8 @@ internal static class McpServer
 
     public static int Run(string[] rest)
     {
+        // --no-save (hidden, oml code's own server): an answer is never saved to a file, the program holds the whole answer.
+        if (rest is ["--no-save"]) { NoSave = true; rest = []; }
         if (rest.Length > 0)
         {
             TerminalOutput.PrintObject(new { error = "oml mcp takes no arguments.", next = "Start it as an MCP server over stdio: oml mcp" });
@@ -427,6 +430,7 @@ internal static class McpServer
             else
             {
                 JsonOutput.Pretty = args.Contains("--pretty");
+                ProjectConfig.ApplyEnvironment(filtered);   // this server's folder may hold another project's configuration than the last call saw
                 code = ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true) ?? Program.Dispatch(args, filtered);
             }
         }
@@ -450,7 +454,7 @@ internal static class McpServer
         return Envelope(code, stdout, stderr);
     }
 
-    static string[] Filter(string[] args) => TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask")).ToArray());
+    static string[] Filter(string[] args) => TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask" or "--debug")).ToArray());
 
     // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
     static string? Abandoned() => Program.LoadedCore?.GetType("OmlCli.Cli")?.GetMethod("SelfTestAbandoned")?.Invoke(null, null) as string;
@@ -466,9 +470,10 @@ internal static class McpServer
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             };
             foreach (var a in args) info.ArgumentList.Add(a);
-            info.Environment["OML_OUTPUT"] = "json";
+            // The child prints JSON whatever output.format says: its output is read by this server.
+            info.ArgumentList.Add("--json");
             // A gated call runs only after the person's approval: that is the one call that may open Service Studio (StudioLaunch).
-            if (approved) info.Environment[StudioLaunch.ApprovedVariable] = "1"; else info.Environment.Remove(StudioLaunch.ApprovedVariable);
+            if (approved) info.Environment[InternalEnv.GatedApproved] = StudioLaunch.IssueApproval(); else info.Environment.Remove(InternalEnv.GatedApproved);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start oml.");
             process.StandardInput.Close();   // nothing to read: a command that waits for stdin ends at once
             var stdout = process.StandardOutput.ReadToEndAsync();
@@ -522,7 +527,7 @@ internal static class McpServer
     {
         var output = envelope["output"];
         if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null) return envelope;
-        if (Environment.GetEnvironmentVariable("OML_MCP_SAVE") == "0") return envelope;   // oml code's server: the program holds the whole answer
+        if (NoSave) return envelope;   // oml code's server: the program holds the whole answer
         var limit = ProjectConfig.Load(ProjectConfig.StartedIn).Get("mcp.maxAnswerKb");
         if (!long.TryParse(limit, out var kb) || kb <= 0) return envelope;
         var text = JsonOutput.Write(output);

@@ -24,10 +24,7 @@ internal static class WarmPool
 {
     const int Protocol = 1;
     internal const int MaxWorkers = 8;
-    // Never sent to a worker, and removed from a worker's own environment: the warm commands do not use them.
-    internal static readonly string[] Secrets = ["OML_TESTDATA_KEY"];
-
-    internal static string StateDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "warm");
+    internal static string StateDir => Locations.WarmState;
     internal static string PipeName(string key, int slot) => $"oml-warm-{key}-{slot}";
     internal static string MutexName(string key, int slot) => $"oml-warm-{key}-{slot}";
     internal static string StatePath(string key, int slot) => Path.Combine(StateDir, $"{key}-{slot}.json");
@@ -68,17 +65,15 @@ internal static class WarmPool
         return true;
     }
 
-    // The project's settings, read from the caller's folder. OML_WARM=0 or 1 (for oml's own test suite) wins over them.
-    internal sealed record Settings(bool On, int Workers, int IdleMinutes, string? Forced);
+    // The project's settings, read from the caller's folder.
+    internal sealed record Settings(bool On, int Workers, int IdleMinutes);
 
     internal static Settings Read()
     {
         // Fail closed, as every decision (ProjectConfig.Concern): warm only when every concerned project has it on, and the
         // fewest workers and shortest idle time any of them sets.
         var concern = ProjectConfig.ConcernOf([]);
-        var forced = Environment.GetEnvironmentVariable("OML_WARM") is "0" or "1" ? Environment.GetEnvironmentVariable("OML_WARM") : null;
-        var on = forced is not null ? forced == "1" : concern.AllOn("performance.warm");
-        return new Settings(on, concern.Least("performance.warmWorkers"), concern.Least("performance.warmIdleMinutes"), forced is null ? null : $"OML_WARM={forced}");
+        return new Settings(concern.AllOn("performance.warm"), concern.Least("performance.warmWorkers"), concern.Least("performance.warmIdleMinutes"));
     }
 
     // ---------------------------------------------------------------- the caller
@@ -158,7 +153,7 @@ internal static class WarmPool
     {
         var env = new JsonObject();
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
-            if (e.Key is string name && !Secrets.Contains(name, StringComparer.OrdinalIgnoreCase)) env[name] = e.Value as string ?? "";
+            if (e.Key is string name) env[name] = e.Value as string ?? "";
         var timings = filtered.Contains("--timings");
         return new JsonObject
         {
@@ -170,6 +165,7 @@ internal static class WarmPool
             ["pretty"] = pretty,
             ["forceJson"] = TerminalOutput.ForceJson,
             ["forceHuman"] = TerminalOutput.ForceHuman == true,   // the menu sets it
+            ["debug"] = TerminalOutput.Debug,
             ["stdoutRedirected"] = Console.IsOutputRedirected,
             ["stderrRedirected"] = Console.IsErrorRedirected,
             ["width"] = ConsoleFacts.OwnWidth(),
@@ -338,7 +334,7 @@ internal static class WarmPool
                 }).ToArray();
                 TerminalOutput.PrintObject(new
                 {
-                    warm = settings.On, workers = settings.Workers, idleMinutes = settings.IdleMinutes, forcedBy = settings.Forced, running = workers,
+                    warm = settings.On, workers = settings.Workers, idleMinutes = settings.IdleMinutes, running = workers,
                     note = settings.On ? "Model commands (inspect, describe, apply, check, ...) run in these workers; oml warm stop stops them." : "Warm workers are off here (performance.warm in .oml/oml-config.json): every command starts Service Studio itself.",
                 });
                 return 0;

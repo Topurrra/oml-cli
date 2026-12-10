@@ -1,6 +1,6 @@
 // `CodeHostTests.exe --unit`: unit tests of the pure parts of oml code's C# host that need no oml.exe: the config translator
 // (old Python-format config to the engine's format, the merge of an engine-format project file, the old-key warnings) and the
-// Python locator (OML_PYTHON first, then py/python/python3, and the PythonNotFound answer). Exit 1 when a case fails.
+// Python locator (py -3, python, python3 in that order, and the PythonNotFound answer). Exit 1 when a case fails.
 // The comparison of the ported subcommands against the Python host runs on real projects: tests/code/compare-*.ps1.
 using System.Text.Json.Nodes;
 using OmlCli.CodeHost;
@@ -163,17 +163,11 @@ internal static class UnitTests
             };
         }
 
-        var found = PythonLocator.Find(null, Fake, out var problem);
+        var found = PythonLocator.Find(Fake, out var problem);
         Same(found, "C:/Python312/python.exe", "py -3, python, python3 in that order; too old is skipped");
         Check(tried.SequenceEqual(["py -3", "python", "python3"]), "tried: " + string.Join("|", tried));
-        tried.Clear();
-        Same(PythonLocator.Find("\"C:/mine/python.exe\"", Fake, out _), "C:/mine/python.exe", "OML_PYTHON first, quotes trimmed");
-        Check(tried.Count == 1, "and nothing else is tried");
-        tried.Clear();
-        Same(PythonLocator.Find("C:/nope/python.exe", Fake, out problem), null, "OML_PYTHON that is wrong is not replaced by another");
-        Check(problem.StartsWith("OML_PYTHON does not name Python 3.9 or newer.") && tried.Count == 1, "its message names OML_PYTHON: " + problem);
-        Check(PythonLocator.FindHome("C:/mine/python.exe", Fake, out _) is { Home: var home } && home.Replace('\\', '/') == "C:/mine", "the home is the interpreter's folder"); // Windows gives C:\mine
-        Same(PythonLocator.Find(null, (_, _) => new(null, null, "not found"), out problem), null, "none found");
+        Check(PythonLocator.FindHome(Fake, out _) is { Home: var home } && home.Replace('\\', '/') == "C:/Python312", "the home is the interpreter's folder"); // Windows gives C:\Python312
+        Same(PythonLocator.Find((_, _) => new(null, null, "not found"), out problem), null, "none found");
         Check(problem.StartsWith("oml code needs Python 3.9 or newer and found none. Tried py -3: not found; python: not found; python3: not found."), "message lists what was tried: " + problem);
         var error = PythonLocator.NotFound(problem);
         Same((string?)error["error"]!["type"], "PythonNotFound", "error type");

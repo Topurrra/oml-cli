@@ -41,13 +41,12 @@ function Build-Fixture($name, $fixture) {
 }
 $bdd = Build-Fixture 'BDDFramework' 'bdd-standin.json'
 $producer = Build-Fixture 'OrderCore' 'bdd-producer.json'
-$browser = @($env:OML_BROWSER, "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+$browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
-$env:OML_LOG = '0'
 # A short download life, so the expiry of a /download id is checked without waiting 10 minutes. 45 s, not 15: under a
 # full suite the architecture action's own download (fetched right after the action) expired before it was read.
-$downloadSeconds = 45; $env:OML_DASHBOARD_DOWNLOAD_SECONDS = $downloadSeconds
+$downloadSeconds = 45   # passed to the dashboard as the hidden --download-seconds option
 $out = Join-Path $Tmp "dash-$id.out"
 # Service Studio's session token (see src/Core/Studio.cs): creating it shows an "Allow AI agent to connect?" dialog in
 # Service Studio. The dashboard must never do that on its own, so this check never calls `studio` or `pull`, and the
@@ -57,19 +56,20 @@ $dashTemp = Join-Path $Tmp "dash-$id-temp"; New-Item -ItemType Directory -Force 
 $tokenFolder = Join-Path $dashTemp 'oml-cli'
 function Token-State { @(Get-ChildItem $tokenFolder -Filter 'studio-token-*' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)|$($_.LastWriteTimeUtc.Ticks)" }) -join ';' }
 $tokensBefore = Token-State
-# doctor sends an MCP initialize; a closed port keeps it away from a real Service Studio.
-$studioPort = $env:OML_STUDIO_PORT; $env:OML_STUDIO_PORT = '9'
-# oml studio's record of the last Service Studio it checked: none, so the doctor line for it stays out and the page says so.
-$canarySaved = $env:OML_STUDIO_CANARY; $env:OML_STUDIO_CANARY = Join-Path $Tmp "dash-$id-no-canary.json"
-$permitSaved = $env:OML_STUDIO_PERMIT; $env:OML_STUDIO_PERMIT = Join-Path $Tmp "dash-$id-permit.json"
-# oml studio's home (token, port): an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
-$studioHomeSaved = $env:OML_STUDIO_HOME; $env:OML_STUDIO_HOME = Join-Path $Tmp "dash-$id-studio-home"
-New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
+# doctor sends an MCP initialize; the start project's config (outsystems.mcpServer, below) names a closed port, which keeps it away from a real Service Studio.
+# All of oml's own state is in oml-cli under LOCALAPPDATA: a scratch one for this check (restored at the end), so nothing of the
+# person's is read or written. Its record of the last Service Studio checked (studio-canary.json) is absent, so the doctor line for
+# it stays out and the page says so; the permit file (studio-permit.json) is written by the check itself, never by the dashboard.
+$localSaved = $env:LOCALAPPDATA; $env:LOCALAPPDATA = Join-Path $Tmp "dash-$id-localappdata"
+$omlLocal = Join-Path $env:LOCALAPPDATA 'oml-cli'
+$canaryFile = Join-Path $omlLocal 'studio-canary.json'
+$permitFile = Join-Path $omlLocal 'studio-permit.json'
+# oml studio's home (token, port) is oml-cli\studio: an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
+New-Item -ItemType Directory -Force (Join-Path $omlLocal 'studio') | Out-Null
 # The old per-user config (APPDATA\oml-cli\oml-config.json) the dashboard's oml commands may name: a scratch APPDATA, never the person's.
 $appDataSaved = $env:APPDATA; $env:APPDATA = Join-Path $Tmp "dash-$id-appdata"
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
-# Application maps (the Impact page builds one): in a folder of this check (OML_MAPS), never the person's own maps.
-$mapsSaved = $env:OML_MAPS; $env:OML_MAPS = Join-Path $Tmp "dash-$id-maps"
+# Application maps (the Impact page builds one): oml-cli\maps of this check's LOCALAPPDATA, never the person's own maps.
 # Code mode: a project with one finished program and one that waits for an approval of `oml publish`.
 $codeProject = Join-Path $Tmp "dash-$id-code"
 $executions = Join-Path $codeProject '.oml\codemode\executions'
@@ -87,15 +87,21 @@ Set-Content -LiteralPath (Join-Path $executions 'ex_20261123T083010000001_c3d4.j
     '{"type":"call","seq":1,"kind":"tool","name":"oml.read","args":{"args":["version"]},"state":"error"}',
     '{"type":"end","status":"completed"}')
 # Settings page and log clearing: the dashboard starts in a project of its own; the recent projects come from a file of
-# this check (OML_RECENT_PROJECTS): a project, the code-mode project, and a folder that is gone (it must drop out).
-# The usage log is a file of this check with its rotated .1 file and a file beside them that is not a log.
+# this check (oml-cli\projects.json of its LOCALAPPDATA): a project, the code-mode project, and a folder that is gone (it must drop out).
+# The usage log is this check's own %LOCALAPPDATA%\oml-cli\usage.jsonl (a scratch LOCALAPPDATA) with its rotated .1 file and a file beside them that is not a log.
 $startProject = Join-Path $Tmp "dash-$id-start"; $recentProject = Join-Path $Tmp "dash-$id-recent"
-foreach ($p in $startProject, $recentProject, $codeProject) { New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null; Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value '{ "version": 1 }' -Encoding utf8NoBOM }
+# Every project of this check says warm off and usage.log off (the dashboard's own commands run in them; the default of both is on);
+# the start project also says where Service Studio's MCP server is (nothing there, so doctor never reaches a real one).
+foreach ($p in $startProject, $recentProject, $codeProject) {
+    New-Item -ItemType Directory -Force (Join-Path $p '.oml') | Out-Null
+    $mcp = if ($p -eq $startProject) { ', "outsystems": { "mcpServer": "http://127.0.0.1:9/mcp" }' } else { '' }
+    $logOn = if ($p -eq $startProject) { 'true' } else { 'false' }   # the dashboard runs in the start project: its usage log is the scratch one, on
+    Set-Content -LiteralPath (Join-Path $p '.oml\oml-config.json') -Value ('{ "version": 1, "performance": { "warm": false }, "usage": { "log": ' + $logOn + ' }' + $mcp + ' }') -Encoding utf8NoBOM
+}
 $memoryLog = Join-Path $startProject '.oml\memory\memory.log'; New-Item -ItemType Directory -Force (Split-Path $memoryLog) | Out-Null; Set-Content -LiteralPath $memoryLog -Value 'data, never cleared'
-$recentFile = Join-Path $Tmp "dash-$id-recent.json"
+$recentFile = Join-Path $omlLocal 'projects.json'
 @{ version = 1; projects = @($recentProject, (Join-Path $Tmp "dash-$id-gone"), $codeProject) } | ConvertTo-Json | Set-Content -LiteralPath $recentFile -Encoding utf8NoBOM
-$recentSaved = $env:OML_RECENT_PROJECTS; $env:OML_RECENT_PROJECTS = $recentFile
-$logFolder = Join-Path $Tmp "dash-$id-log"; New-Item -ItemType Directory -Force $logFolder | Out-Null
+$logFolder = $omlLocal
 $usageLog = Join-Path $logFolder 'usage.jsonl'
 # Usage numbers are this project's unless the page asks for all projects: the log keeps module file names only, so a
 # line counts for the project when it names an .oml file under the project folder (DashOrders.oml is one; the other
@@ -105,11 +111,10 @@ Set-Content -LiteralPath $usageLog -Value @('{"ts":"2026-11-23T09:15:02.000Z","c
     '{"ts":"2026-11-23T09:16:02.000Z","cmd":"check","exit":0,"ms":12,"bytes":100,"module":"DashOrders.oml"}') -Encoding utf8NoBOM
 Set-Content -LiteralPath "$usageLog.1" -Value '{"ts":"2026-11-22T09:15:02.000Z","cmd":"stats","exit":0,"ms":12,"bytes":100}' -Encoding utf8NoBOM
 Set-Content -LiteralPath (Join-Path $logFolder 'keep.txt') -Value 'not a log'
-$env:OML_LOG = $usageLog
 # --module (used by the Explorer entry "oml: Open in dashboard") adds #/check?module=<path> to the address.
-$process = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--module', "`"$module`"" -WorkingDirectory $startProject -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
+$process = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--download-seconds', $downloadSeconds, '--module', "`"$module`"" -WorkingDirectory $startProject -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
 $null = $process.Handle # without this, ExitCode stays empty after the process ends
-$env:OML_DASHBOARD_DOWNLOAD_SECONDS = $null; $env:TEMP, $env:TMP = $savedTemp; $env:OML_LOG = '0'; $env:OML_RECENT_PROJECTS = $recentSaved; $env:OML_MAPS = $mapsSaved
+$env:TEMP, $env:TMP = $savedTemp
 try {
     $first = $null
     for ($i = 0; $i -lt 100 -and -not $first; $i++) {
@@ -161,17 +166,17 @@ try {
     # here, so it answers not ready with the last record and writes none.
     $check = Api 'studio/canary' @{}
     Require ($check.code -eq 2 -and $check.output.ready -eq $false -and $check.output.error -match 'oml studio is not running' -and $check.output.lastCheck.checked -eq $false -and $check.cli -eq 'oml studio status') "studio/canary check now: $($check | ConvertTo-Json -Compress -Depth 5)"
-    Require (-not (Test-Path $env:OML_STUDIO_CANARY)) 'studio/canary check now wrote a record without oml studio'
+    Require (-not (Test-Path $canaryFile)) 'studio/canary check now wrote a record without oml studio'
     # The home page's agent permit card reads oml studio permit (read only): none here, then one the file holds; it cannot be changed through the dashboard.
     $permit = Api 'studio/permit'
     Require ($permit.code -eq 0 -and $permit.output.permit -eq $false -and $permit.cli -eq 'oml studio permit' -and $permit.output.next -match 'oml studio permit --until') 'studio/permit endpoint with no permit'
     $later = [datetime]::UtcNow.AddHours(2)
-    @{ environment = 'dash.example.com'; untilUtc = $later.ToString('o'); createdUtc = [datetime]::UtcNow.AddMinutes(-5).ToString('o'); user = 'u'; machine = 'm' } | ConvertTo-Json | Set-Content -LiteralPath $env:OML_STUDIO_PERMIT -Encoding utf8NoBOM
+    @{ environment = 'dash.example.com'; untilUtc = $later.ToString('o'); createdUtc = [datetime]::UtcNow.AddMinutes(-5).ToString('o'); user = 'u'; machine = 'm' } | ConvertTo-Json | Set-Content -LiteralPath $permitFile -Encoding utf8NoBOM
     $permit = Api 'studio/permit'
     Require ($permit.output.permit -eq $true -and $permit.output.environment -eq 'dash.example.com' -and $permit.output.minutesLeft -ge 118 -and $permit.output.launches -eq 0) "studio/permit endpoint with a permit: $($permit | ConvertTo-Json -Compress -Depth 4)"
     $changed = $false; try { $null = Api 'studio/permit' @{ environment = 'other.example.com'; until = '23:59' } } catch { $changed = $true }
-    Require ($changed -and (Get-Content -LiteralPath $env:OML_STUDIO_PERMIT -Raw) -match 'dash.example.com') 'the dashboard must not make or change a permit'
-    Remove-Item -LiteralPath $env:OML_STUDIO_PERMIT -Force
+    Require ($changed -and (Get-Content -LiteralPath $permitFile -Raw) -match 'dash.example.com') 'the dashboard must not make or change a permit'
+    Remove-Item -LiteralPath $permitFile -Force
     $queue = Api 'queue'
     Require ($null -ne $queue.waiting -and $queue.PSObject.Properties.Name -contains 'running') "queue endpoint: $($queue | ConvertTo-Json -Compress)"
     $inspect = Api 'inspect' @{ path = $module }
@@ -269,7 +274,7 @@ try {
     Require ((Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length -eq $logBytes) 'a refused memory edit wrote a record'
     $retracted = Api 'memory/retract' @{ dir = $memProject; id = 1; why = 'the adapter was replaced' }
     Require ($retracted.code -eq 0 -and $retracted.output.retracted -eq 1 -and @((Api "memory?dir=$([uri]::EscapeDataString($memProject))").records).Count -eq 1) "memory retract: $($retracted | ConvertTo-Json -Depth 4 -Compress)"
-    Set-Content -LiteralPath (Join-Path $memProject '.oml\oml-config.json') -Value '{ "version": 1, "memory": { "write": false } }' -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $memProject '.oml\oml-config.json') -Value '{ "version": 1, "memory": { "write": false }, "performance": { "warm": false }, "usage": { "log": false } }' -Encoding utf8NoBOM
     $readOnly = Api "memory?dir=$([uri]::EscapeDataString($memProject))"
     Require ($readOnly.readOnly -match 'memory\.write') "memory with memory.write off: $($readOnly | ConvertTo-Json -Depth 3 -Compress)"
     $logBytes = (Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length
@@ -280,7 +285,7 @@ try {
     Require ((Get-Item -LiteralPath (Join-Path $memProject '.oml\memory\memory.wal')).Length -eq $logBytes) 'memory.write off: a record was written'
     Write-Host 'ok   dashboard: memories (list with why and scope, edit supersedes, secrets refused, retract, memory.write off refuses)'
 
-    # Impact: the page builds the map of the picked module's folder itself (OML_MAPS of this check), then traces one
+    # Impact: the page builds the map of the picked module's folder itself (oml-cli\maps of this check's LOCALAPPDATA), then traces one
     # element. The start project's own .oml/map.json stays as it was (here: absent).
     $impactFolder = Join-Path $Tmp "dash-$id-impact"; New-Item -ItemType Directory -Force $impactFolder | Out-Null
     $impactModule = Join-Path $impactFolder 'DashCheck.oml'; Copy-Item -LiteralPath $module $impactModule
@@ -461,7 +466,6 @@ try {
     }
     $cookAnswers = $cookLines | ForEach-Object -ThrottleLimit 8 -Parallel {
         Set-Location $using:helpDir
-        $env:OML_LOG = '0'
         $text = (& $using:Oml @_ --help 2>&1 | Out-String)
         [pscustomobject]@{ Line = $_ -join ' '; Words = $_; Code = $LASTEXITCODE; Text = $text }
     }
@@ -526,7 +530,7 @@ try {
     $ext = Api 'extension/inspect' @{ path = $xif }
     Require ($ext.code -eq 0 -and $ext.output.name -eq 'DashExt' -and $ext.cli -like 'oml extension inspect *') 'extension inspect'
     Remove-Item -LiteralPath $folder, (Split-Path $extracted.folder), $uploaded.folder -Recurse -Force
-    # The zip id has expired by now (OML_DASHBOARD_DOWNLOAD_SECONDS).
+    # The zip id has expired by now (--download-seconds).
     while ([DateTime]::UtcNow -lt $expiresAt.AddSeconds(1)) { Start-Sleep -Milliseconds 250 }
     Require ((Raw $port "$($zipPath)?key=$key" @{ Host = $hostHeader }) -eq 404) 'an expired download must be 404'
     Write-Host 'ok   dashboard: module sources (folder, package, upload), /download key and expiry, architecture --json, extension inspect'
@@ -590,8 +594,8 @@ try {
     $cliFlow = & $Oml flow $module 'PvCard/RenderCard' | ConvertFrom-Json
     Require ($LASTEXITCODE -eq 0 -and @($cliFlow.nodes | Where-Object kind -eq 'Start').Count -eq 1) "oml flow: $($cliFlow | ConvertTo-Json -Depth 6 -Compress)"
     # Every run lists the nodes and edges in the same order (the model's child order changes from one load to the next).
-    $warmWas = $env:OML_WARM; $env:OML_WARM = '0'
-    try { $runs = 1..3 | ForEach-Object { (& $Oml flow $module 'PvCard/RenderCard' | Out-String).Trim() } } finally { $env:OML_WARM = $warmWas }
+    # (Run from the test's own folder: no project of its own, so cold by the run config.)
+    $runs = 1..3 | ForEach-Object { (& $Oml flow $module 'PvCard/RenderCard' | Out-String).Trim() }
     Require (@($runs | Select-Object -Unique).Count -eq 1) "oml flow: the order changes between runs: $($runs -join ' | ')"
     # /dif-media serves a media file below the walkthrough's folder, with the key in the query, and nothing else.
     function Media([string]$Rel, [string]$Md = $difFile, [string]$K = $key) {
@@ -660,13 +664,14 @@ try {
     Require ($validate.code -in 0, 1 -and $noHandler.Count -eq 1 -and $noHandler[0].hint -and $validate.cli -like 'oml validate * --warnings') 'validate endpoint'
 
     # Project settings (Work with agents > Config): oml config show and set, one key at a time, in a folder of its own.
-    $cfgDir = Join-Path $Tmp "dash-$id-config"
+    # (Outside every project: the run config above the test folders would be this folder's project otherwise.)
+    $cfgDir = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "oml-cli-test-dash-$id-config"
     New-Item -ItemType Directory -Force $cfgDir | Out-Null
     $shown = Api "config?dir=$([uri]::EscapeDataString($cfgDir))"
     Require ($shown.code -eq 0 -and @($shown.output.settings).Count -ge 40 -and $shown.output.file -match 'not there yet' -and $shown.cli -like 'oml config show --dir *') "config show: $($shown | ConvertTo-Json -Depth 3 -Compress)"
-    $set = Api 'config/set' @{ dir = $cfgDir; key = 'checks.browser'; value = 'off' }
-    $saved = Get-Content (Join-Path $cfgDir '.oml\oml-config.json') -Raw | ConvertFrom-Json
-    Require ($set.code -eq 0 -and $saved.checks.browser -eq $false) "config set: $($set | ConvertTo-Json -Depth 3 -Compress)"
+    $set = Api 'config/set' @{ dir = $cfgDir; key = 'testing.browser'; value = 'off' }
+    $saved = (Get-Content (Join-Path $cfgDir '.oml\oml-config.json') -Raw) -replace '(?m)^\s*//.*$', '' | ConvertFrom-Json
+    Require ($set.code -eq 0 -and $saved.testing.browser -eq 'off') "config set: $($set | ConvertTo-Json -Depth 3 -Compress)"
     # The impact report is English only: no reports.* setting to show or set, and map/list names no report language.
     Require (@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }).Count -eq 0) "config show still lists a reports.* setting: $(@($shown.output.settings | Where-Object { $_.key -like 'reports.*' }) | ConvertTo-Json -Compress)"
     $noLang = Api 'config/set' @{ dir = $cfgDir; key = 'reports.language'; value = 'en' }
@@ -678,8 +683,10 @@ try {
     $badNumber = Api 'config/set' @{ dir = $cfgDir; key = 'performance.warmWorkers'; value = '99' }
     Require ($badNumber.code -ne 0) 'config set: a number out of range is refused'
     Refused 'config/set' @{ dir = $cfgDir; key = 'checks browser'; value = 'on' } 'config set with a bad key'
-    Refused 'config/set' @{ dir = $cfgDir; key = 'checks.browser'; value = '--dir' } 'config set with an option as the value'
-    Refused 'config/set' @{ dir = (Join-Path $Tmp 'no-such-project'); key = 'checks.browser'; value = 'on' } 'config set in a missing folder'
+    Refused 'config/set' @{ dir = $cfgDir; key = 'testing.browser'; value = '--dir' } 'config set with an option as the value'
+    Refused 'config/set' @{ dir = (Join-Path $Tmp 'no-such-project'); key = 'testing.browser'; value = 'oml' } 'config set in a missing folder'
+    $oldKey = Api 'config/set' @{ dir = $cfgDir; key = 'checks.browser'; value = 'off' }
+    Require ($oldKey.code -ne 0 -and ($oldKey | ConvertTo-Json -Depth 4 -Compress) -match 'testing\.browser') "config set of an old test key must be refused and name testing.browser: $($oldKey | ConvertTo-Json -Depth 3 -Compress)"
     Remove-Item -LiteralPath $cfgDir -Recurse -Force
     Write-Host 'ok   dashboard: project settings (config show, set, host clean-up, locked, range and input refusals)'
 
@@ -687,18 +694,18 @@ try {
     # file, which becomes whole (every setting, comments); the old per-user file (APPDATA\oml-cli, a scratch one here) is
     # never read or written, and the page gets one line about it; a scope is no option any more.
     $gDir = Join-Path $Tmp "dash-$id-gconfig"; New-Item -ItemType Directory -Force (Join-Path $gDir '.oml') | Out-Null
-    Set-Content (Join-Path $gDir '.oml\oml-config.json') '{ "checks": { "review": false } }' -Encoding utf8NoBOM
+    Set-Content (Join-Path $gDir '.oml\oml-config.json') '{ "checks": { "review": false }, "performance": { "warm": false }, "usage": { "log": false } }' -Encoding utf8NoBOM
     $oldGlobal = Join-Path $env:APPDATA 'oml-cli\oml-config.json'; New-Item -ItemType Directory -Force (Split-Path $oldGlobal) | Out-Null
     Set-Content $oldGlobal '{ "checks": { "browser": false } }' -Encoding utf8NoBOM
     $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
     $rowOf = { param($k) @($shown.output.settings | Where-Object key -eq $k)[0] }
-    Require ((& $rowOf 'checks.review').source -eq 'project' -and (& $rowOf 'checks.browser').source -eq 'default' -and (& $rowOf 'checks.browser').value -eq 'true' -and $null -eq $shown.globalFile) "config show sources: $($shown.output.settings | Select-Object -First 3 | ConvertTo-Json -Compress)"
-    Require ($shown.output.oldGlobal -like "*$oldGlobal*" -and $shown.output.oldGlobal -like '*oml config set checks.browser off*') "the old per-user file is named with the command: $($shown.output.oldGlobal)"
+    Require ((& $rowOf 'checks.review').source -eq 'project' -and (& $rowOf 'testing.browser').source -eq 'default' -and (& $rowOf 'testing.browser').value -eq 'oml' -and $null -eq $shown.globalFile) "config show sources: $($shown.output.settings | Select-Object -First 3 | ConvertTo-Json -Compress)"
+    Require ($shown.output.oldGlobal -like "*$oldGlobal*" -and $shown.output.oldGlobal -like '*oml config set testing.browser off*') "the old per-user file is named with the command: $($shown.output.oldGlobal)"
     $pSet = Api 'config/set' @{ key = 'checks.uiChecklist'; value = 'off'; dir = $gDir }
     Require ($pSet.code -eq 0 -and $pSet.output.file -eq (Join-Path $gDir '.oml\oml-config.json') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match '"uiChecklist": false') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match '(?m)^    // Follow oml doc ui-checklist')) "config set: $($pSet | ConvertTo-Json -Depth 3 -Compress)"
     Require ((Get-Content $oldGlobal -Raw).Trim() -ceq '{ "checks": { "browser": false } }') 'the old per-user file was changed'
     $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
-    Require ((& $rowOf 'checks.browser').value -eq 'true' -and (& $rowOf 'checks.uiChecklist').value -eq 'false') 'the page sees the project values, not the old file'
+    Require ((& $rowOf 'testing.browser').value -eq 'oml' -and (& $rowOf 'checks.uiChecklist').value -eq 'false') 'the page sees the project values, not the old file'
     $gPreset = Api 'config/preset' @{ name = 'solo'; scope = 'global'; dryRun = $true; dir = $gDir }
     Require ($gPreset.code -eq 0 -and $gPreset.cli -notmatch '--global') "config preset ignores a scope: $($gPreset | ConvertTo-Json -Depth 3 -Compress)"
     Remove-Item -LiteralPath $gDir -Recurse -Force; Remove-Item -LiteralPath $oldGlobal -Force
@@ -711,10 +718,10 @@ try {
     Require ($projects.start -eq $startProject -and $projects.projects[0].from -eq 'start' -and $listed -contains $recentProject -and $listed -contains $codeProject -and
         -not ($listed -match '-gone$') -and @($projects.projects | Where-Object path -eq $recentProject)[0].name -eq (Split-Path $recentProject -Leaf)) "projects: $($projects | ConvertTo-Json -Depth 4 -Compress)"
     $startBefore = Get-Content -LiteralPath (Join-Path $startProject '.oml\oml-config.json') -Raw
-    $pickedSet = Api 'config/set' @{ dir = $recentProject; key = 'checks.browser'; value = 'off' }
-    Require ($pickedSet.code -eq 0 -and $pickedSet.output.file -eq (Join-Path $recentProject '.oml\oml-config.json') -and (Get-Content -LiteralPath $pickedSet.output.file -Raw | ConvertFrom-Json).checks.browser -eq $false -and
+    $pickedSet = Api 'config/set' @{ dir = $recentProject; key = 'testing.browser'; value = 'off' }
+    Require ($pickedSet.code -eq 0 -and $pickedSet.output.file -eq (Join-Path $recentProject '.oml\oml-config.json') -and ((Get-Content -LiteralPath $pickedSet.output.file -Raw) -replace '(?m)^\s*//.*$', '' | ConvertFrom-Json).testing.browser -eq 'off' -and
         (Get-Content -LiteralPath (Join-Path $startProject '.oml\oml-config.json') -Raw) -eq $startBefore) "config set for a picked project: $($pickedSet | ConvertTo-Json -Depth 3 -Compress)"
-    $plain = Join-Path $Tmp "dash-$id-plain"; New-Item -ItemType Directory -Force $plain | Out-Null
+    $plain = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "oml-cli-test-dash-$id-plain"; New-Item -ItemType Directory -Force $plain | Out-Null
     $checked = Api 'projects/check' @{ dir = $plain }
     Require ($checked.project -eq $false -and $checked.folder -eq $plain) "projects/check of a plain folder: $($checked | ConvertTo-Json -Compress)"
     $inited = Api 'config/init' @{ dir = $plain }
@@ -882,10 +889,11 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved; $env:APPDATA = $appDataSaved
+    $env:LOCALAPPDATA = $localSaved; $env:APPDATA = $appDataSaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {
     # The junction media\jump points at dash-<id>-outside: delete the link itself, then the tree.
+    foreach ($outside in $cfgDir, $plain) { if ($outside -and (Test-Path -LiteralPath $outside)) { Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue } }
     Remove-TestWorkFolder $Tmp
 }

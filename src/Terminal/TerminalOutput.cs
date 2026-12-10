@@ -5,8 +5,8 @@ namespace OmlCli;
 // Decides between JSON (the machine output) and the human terminal view, and owns the shared state.
 // Every command prints JSON by default, in a console too: an agent's shell is often a real console (Copilot in VS Code,
 // Cursor, Qwen Code), and no guess from environment variables can tell every agent from a person. A person asks for
-// the terminal view with --human (or OML_OUTPUT=human for every command); the menu turns it on for what it runs.
-// `--json` forces JSON over OML_OUTPUT=human; inside `oml batch` it is always JSON.
+// the terminal view with --human (or output.format human in the project configuration for every command); the menu turns it
+// on for what it runs. `--json` forces JSON over output.format human; inside `oml batch` it is always JSON.
 internal static class TerminalOutput
 {
     // True while a step of `oml batch`, a dashboard call or another captured run is executing: always JSON there.
@@ -15,7 +15,7 @@ internal static class TerminalOutput
     // The command being run, when known: the renderer uses it for tailored views (validate, apply, check, ...).
     public static string? Command;
 
-    // Set by --json or OML_OUTPUT=json. ForceHuman: --human, OML_OUTPUT=human or the menu.
+    // Set by --json. ForceHuman: --human or the menu.
     internal static bool ForceJson;
     internal static bool? ForceHuman;
 
@@ -25,10 +25,7 @@ internal static class TerminalOutput
         if (ForceJson) return false;
         if (InRun) return false;
         if (ForceHuman == true) return true;
-        var env = Environment.GetEnvironmentVariable("OML_OUTPUT");
-        if (env == "json") return false;
-        if (env == "human") { ForceHuman = true; return true; }
-        return false;
+        return InternalEnv.Get(InternalEnv.Output) == "human";   // output.format of the project configuration
     }
 
     // The global --human flag: the terminal view for a person. Taken out of the arguments before the command sees them.
@@ -39,10 +36,42 @@ internal static class TerminalOutput
         return args.Where(a => a != "--human").ToArray();
     }
 
+    // The global --debug flag: failures print their full stack and details to stderr (for a bug report). Taken out of the
+    // arguments before the command sees them; Core takes it again for its own copy of this class.
+    internal static bool Debug;
+
+    public static string[] TakeDebug(string[] args)
+    {
+        if (!args.Contains("--debug")) return args;
+        Debug = true;
+        return args.Where(a => a != "--debug").ToArray();
+    }
+
+    // Hidden test option --selftest-limit <seconds> (1-3600): the time a self-test may take, taken out of the arguments
+    // (0 when absent or not a number, and then the argument stays). Never documented.
+    public static string[] TakeSelfTestLimit(string[] args, out int seconds)
+    {
+        seconds = 0;
+        var i = Array.IndexOf(args, "--selftest-limit");
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out seconds) || seconds is < 1 or > 3600) { seconds = 0; return args; }
+        return args.Where((_, k) => k != i && k != i + 1).ToArray();
+    }
+
+    // Hidden test option --test-refuse-load <text>: a module whose file name contains the text is refused the way Service
+    // Studio refuses a protected one (Model.RefuseForTest). Taken out of the arguments; null when absent. Never documented.
+    public static string[] TakeTestRefuseLoad(string[] args, out string? text)
+    {
+        text = null;
+        var i = Array.IndexOf(args, "--test-refuse-load");
+        if (i < 0 || i + 1 >= args.Length || args[i + 1].Length == 0) return args;
+        text = args[i + 1];
+        return args.Where((_, k) => k != i && k != i + 1).ToArray();
+    }
+
     // A warm worker, before each command: the state a fresh oml process starts with.
     public static void Reset(string? command)
     {
-        (InRun, ForceJson, ForceHuman, Command) = (false, false, null, command);
+        (InRun, ForceJson, ForceHuman, Command, Debug) = (false, false, null, command, false);
     }
 
     // The text to write to stdout: the exact JSON, or its human rendering (JSON fallback on any render error).

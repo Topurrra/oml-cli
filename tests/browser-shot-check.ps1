@@ -8,10 +8,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-shot'
 $server = $null
-$saved = $env:OML_LOG
 try {
   function Require($condition, $message) { if (-not $condition) { throw "browser-shot: $message" } }
-  $env:OML_LOG = '0'
 
   # The PNG reader, writer and pixel compare (plain C#, no browser).
   $project = Join-Path $PSScriptRoot 'ShotTests/ShotTests.csproj'
@@ -234,6 +232,5 @@ try {
   Write-Host 'ok   browser shot: an endless animation and a running transition are stopped for the capture (baseline written, then matched)'
 } finally {
   if ($server -is [Management.Automation.Job]) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
-  $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

@@ -39,7 +39,7 @@ static class CrashGuard
         if (Interlocked.Exchange(ref handling, 1) == 1) { Thread.Sleep(Timeout.Infinite); return; }
         try
         {
-            if (Environment.GetEnvironmentVariable("OML_STACK") == "1") Console.Error.WriteLine(args.ExceptionObject);
+            if (TerminalOutput.Debug) Console.Error.WriteLine(args.ExceptionObject);
             Console.Error.WriteLine(Line(args.ExceptionObject));
             Console.Error.Flush();
         }

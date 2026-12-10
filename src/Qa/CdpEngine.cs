@@ -32,9 +32,9 @@ sealed partial class CdpEngine : IQaEngine
         (this.process, this.profile, Cdp, Visible, Attached, this.ownTarget) = (process, profile, cdp, visible, attached, ownTarget);
     }
 
-    public static async Task<CdpEngine> Start(bool headed, int width, int height)
+    public static async Task<CdpEngine> Start(bool headed, int width, int height, bool hiddenDesktop = false)
     {
-        var exe = Locations.BrowserPath() ?? throw new QaUsage("No Edge or Chrome found in the usual Program Files folders. Set OML_BROWSER to a browser .exe.");
+        var exe = Locations.BrowserPath() ?? throw new QaUsage($"No Edge or Chrome found. Looked in {Locations.BrowserLooked}. Install Microsoft Edge or Chrome in its standard folder.");
         var profile = Path.Combine(Path.GetTempPath(), "oml-qa-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = !headed, RedirectStandardError = true, RedirectStandardOutput = true };
@@ -44,14 +44,14 @@ sealed partial class CdpEngine : IQaEngine
         foreach (var a in args) info.ArgumentList.Add(a);
         if (!headed) info.ArgumentList.Add("--headless=new");
         info.ArgumentList.Add("about:blank");
-        // Tests only (never documented): OML_TEST_HIDDEN_DESKTOP=1 opens a headed window on a desktop of its own, where nobody sees it.
+        // Tests only (never documented): the hidden option --hidden-desktop opens a headed window on a desktop of its own, where nobody sees it.
         // It can only hide a window: where Windows gives no such desktop the start stops.
         var hidden = IntPtr.Zero;
         Process process;
-        if (headed && Environment.GetEnvironmentVariable("OML_TEST_HIDDEN_DESKTOP") == "1")
+        if (headed && hiddenDesktop)
         {
             hidden = Win32.CreateHiddenDesktop(out var desktopName);
-            if (hidden == IntPtr.Zero) throw new QaUsage("OML_TEST_HIDDEN_DESKTOP is set and Windows gave no desktop of its own: the window was not opened.");
+            if (hidden == IntPtr.Zero) throw new QaUsage("--hidden-desktop was given and Windows gave no desktop of its own: the window was not opened.");
             var pid = Win32.StartOnDesktop(exe, info.ArgumentList, desktopName);
             if (pid == 0) { Win32.DestroyDesktop(hidden); throw new QaUsage("Could not start " + exe + " on the hidden desktop."); }
             process = Process.GetProcessById(pid);

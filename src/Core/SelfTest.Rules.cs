@@ -10,10 +10,10 @@ static partial class SelfTest
     static void RulesTest(string blank, string dir, List<string> failures)
     {
         // A project's autoApprove settings must not change what this test expects.
-        var saved = new[] { "OML_AUTO_APPROVE_DELETES", "OML_AUTO_APPROVE_DATA" }.ToDictionary(v => v, Environment.GetEnvironmentVariable);
-        foreach (var v in saved.Keys) Environment.SetEnvironmentVariable(v, null);
+        var saved = new[] { InternalEnv.AutoApproveDeletes, InternalEnv.AutoApproveData }.ToDictionary(v => v, InternalEnv.Get);
+        foreach (var v in saved.Keys) InternalEnv.Set(v, null);
         try { RulesCases(blank, dir, failures); }
-        finally { foreach (var (v, value) in saved) Environment.SetEnvironmentVariable(v, value); }
+        finally { foreach (var (v, value) in saved) InternalEnv.Set(v, value); }
     }
 
     static void RulesCases(string blank, string dir, List<string> failures)
@@ -101,10 +101,10 @@ static partial class SelfTest
         Check("""{"edits":[{"op":"rename","element":"RuleAction/Copy","to":"CopyAgain"},{"op":"delete","element":"RuleAction/CopyAgain"},{"op":"rename","element":"RuleAction/Scratch","to":"Temporary"},{"op":"delete","element":"RuleAction/Temporary"}]}""", "saves", "flow/local edits");
         Check("""{"entities":[{"name":"RuleEntity","attributes":[{"name":"Added"}]}],"edits":[{"op":"set","element":"RuleEntity/Added","properties":{"Length":120}},{"op":"rename","element":"RuleEntity/Added","to":"NewName"},{"op":"delete","element":"RuleEntity/NewName"}]}""", "saves", "new attribute");
         Check("""{"edits":[{"op":"addVariables","action":"RuleAction","inputs":[{"name":"AddedInput"}],"outputs":[{"name":"AddedOutput"}]}]}""", "saves", "new parameters");
-        // The project's autoApprove.deletes (the launcher sets the variable): a delete saves without the flag.
-        Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DELETES", "1");
+        // The project's autoApprove.deletes (the launcher sets the mirror): a delete saves without the flag.
+        InternalEnv.Set(InternalEnv.AutoApproveDeletes, "1");
         try { Check(Edit(new { op = "delete", element = "RuleError" }), "saves", "delete with autoApprove.deletes", says: "autoApprove.deletes"); }
-        finally { Environment.SetEnvironmentVariable("OML_AUTO_APPROVE_DELETES", null); }
+        finally { InternalEnv.Set(InternalEnv.AutoApproveDeletes, null); }
         // Keywords inside strings, identifiers, parameters and comments are not executable SQL keywords; INSERT is free.
         foreach (var sql in new[] { "SELECT 'DELETE '' UPDATE'", "SELECT [UPDATE], \"DROP\" FROM {MERGE}",
             "SELECT @DELETE -- UPDATE\r /* DROP /* ALTER */ MERGE */", "SELECT UpdatedValue, DeletedAt", "INSERT INTO {RuleEntity} ([Value]) VALUES ('UPDATE')" })

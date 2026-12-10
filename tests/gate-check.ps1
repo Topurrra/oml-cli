@@ -2,7 +2,7 @@
 # command is refused (exit 2, {error, setting, next}) through the CLI, the CLI with --no-profile, oml batch, oml mcp (read,
 # write and gated tools), oml code (the gated call comes back denied, not paused) and the dashboard (its pull and
 # config endpoints); an agent-style `oml config set commands.<x> on` (or a preset that turns one on) is refused, also with
-# OML_ASK=1, with a made-up --from-dashboard proof and from the Settings page of a dashboard an agent started; a profile
+# --ask, with a made-up --from-dashboard proof and from the Settings page of a dashboard an agent started; a profile
 # that cannot be read refuses the gated commands. A person's own terminal and a dashboard a person started are not driven here (no terminal). No
 # Service Studio is reached: the hosts are empty or a closed port. Throws on the first failure.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
@@ -10,15 +10,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Oml = [IO.Path]::GetFullPath($Oml)
 $Tmp = New-TestFolder $Tmp 'gate'
-$names = 'OML_LOG', 'OML_WARM', 'OML_STUDIO_PORT', 'OML_ASK', 'OML_RECENT_PROJECTS'
+$names = @('LOCALAPPDATA')
 $saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $mcp = $null; $dash = $null
 Push-Location $Tmp
 try {
   function Require($condition, $message) { if (-not $condition) { throw "gate: $message" } }
-  $env:OML_LOG = '0'; $env:OML_ASK = $null
-  $env:OML_STUDIO_PORT = '9'   # a closed port: nothing reaches a real Service Studio
-  $env:OML_RECENT_PROJECTS = Join-Path $Tmp 'recent.json'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'   # the recent-projects list (oml-cli\projects.json) is this test's own
   New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml') | Out-Null
   Set-Content (Join-Path $Tmp '.oml\codemode.json') '{}' -Encoding utf8NoBOM
   $config = Join-Path $Tmp '.oml\oml-config.json'
@@ -26,7 +24,9 @@ try {
   # Every commands.* off, written as a person would (the file itself), so no `config set` is needed to turn one on again.
   function Set-Commands([bool]$on, [string[]]$only = $keys) {
     $c = [ordered]@{}; foreach ($k in $keys) { $c[$k] = if ($only -contains $k) { $on } else { -not $on } }
-    Set-Content $config (@{ commands = $c } | ConvertTo-Json -Depth 3) -Encoding utf8NoBOM
+    # A closed port for Service Studio's MCP server and no usage log: nothing reaches a real Service Studio.
+    $file = [ordered]@{ commands = $c; outsystems = @{ mcpServer = 'http://127.0.0.1:9/mcp' }; usage = @{ log = $false } }
+    Set-Content $config ($file | ConvertTo-Json -Depth 3) -Encoding utf8NoBOM
   }
   Set-Commands $false
   & $Oml new (Join-Path $Tmp 'M.oml') --name GateCheck --kind CrossDevice | Out-Null
@@ -59,6 +59,8 @@ try {
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
     'CompanySkillsSync.cs'    = 'teamRules.source, the remembered sync source, read and written back (no decision; sync is gated through oml mcp)'
     'McpServer.cs'            = 'mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
+    'TestData\TestDataCommand.cs' = 'testing.dataUrl, the address of the test-data API (no decision; the host rules and the testing.data gate do not depend on it)'
+    'Qa\QaShot.cs'            = 'browser.screenshotMaxWidth and browser.screenshotMaxHeight, the default size of a screenshot (no decision)'
   }
   $readers = [ordered]@{   # files that name the profile file without ProjectConfig, and why
     'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
@@ -183,14 +185,15 @@ try {
   $cfg = Join-Path ([IO.Path]::GetTempPath()) ('oml-gate-cfg-' + [guid]::NewGuid().ToString('N'))
   $pOn = Join-Path $cfg 'on'; $pOff = Join-Path $cfg 'off'; $pNarrow = Join-Path $cfg 'narrow'; $pBroken = Join-Path $cfg 'broken'
   foreach ($d in $pOn, $pOff, $pNarrow, $pBroken) { New-Item -ItemType Directory -Force (Join-Path $d '.oml') | Out-Null }
-  Set-Content (Join-Path $pOn '.oml\oml-config.json') '{ "checks": { "browser": true, "testScenarios": true }, "ui": { "targets": ["desktop", "tablet", "phone"], "themes": ["light", "dark"] } }' -Encoding utf8NoBOM
-  Set-Content (Join-Path $pOff '.oml\oml-config.json') '{ "checks": { "browser": false, "testScenarios": false }, "hooks": { "bigDocs": false } }' -Encoding utf8NoBOM
+  Set-Content (Join-Path $pOn '.oml\oml-config.json') '{ "testing": { "browser": "oml", "scenarios": true, "data": true }, "performance": { "warm": false }, "ui":{ "targets": ["desktop", "tablet", "phone"], "themes": ["light", "dark"] } }' -Encoding utf8NoBOM
+  Set-Content (Join-Path $pOff '.oml\oml-config.json') '{ "testing": { "browser": "off", "scenarios": false, "data": false }, "hooks": { "bigDocs": false } }' -Encoding utf8NoBOM
   Set-Content (Join-Path $pNarrow '.oml\oml-config.json') '{ "ui": { "targets": ["desktop"], "themes": ["light"] } }' -Encoding utf8NoBOM
   Set-Content (Join-Path $pBroken '.oml\oml-config.json') '{ broken' -Encoding utf8NoBOM
   try {
     foreach ($c in @(
-        @{ at = $pOn; a = @('browser', 'page', '--dir', $pOff); m = 'checks\.browser is off' }, @{ at = $pOff; a = @('browser', 'page', '--dir', $pOn); m = 'checks\.browser is off' },
-        @{ at = $pOn; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--dir', $pOff); m = 'checks\.testScenarios is off' }, @{ at = $pOff; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--dir', $pOn); m = 'checks\.testScenarios is off' },
+        @{ at = $pOn; a = @('browser', 'page', '--dir', $pOff); m = 'testing\.browser is off' }, @{ at = $pOff; a = @('browser', 'page', '--dir', $pOn); m = 'testing\.browser is off' },
+        @{ at = $pOn; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--dir', $pOff); m = 'testing\.scenarios is off' }, @{ at = $pOff; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--dir', $pOn); m = 'testing\.scenarios is off' },
+        @{ at = $pOn; a = @('test', 'data', 'create', 'X', '--dir', $pOff); m = 'testing\.data is off' }, @{ at = $pOff; a = @('test', 'data', 'create', 'X', '--dir', $pOn); m = 'testing\.data is off' },
         @{ at = $pOn; a = @('browser', 'page', '--width', '390', '--dir', $pNarrow); m = 'ui\.targets' }, @{ at = $pNarrow; a = @('browser', 'page', '--width', '390', "--dir=$pOn"); m = 'ui\.targets' },
         @{ at = $pOn; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--theme', 'dark', '--dir', $pNarrow); m = 'ui\.themes' }, @{ at = $pNarrow; a = @('browser', 'page', '--theme', 'dark', '--dir', $pOn); m = 'ui\.themes' },
         @{ at = $pOn; a = @('browser', 'page', '--dir', $pBroken); m = 'cannot be read' }, @{ at = $pBroken; a = @('test', 'scenarios', 'A.oml', 'B.oml', '--width', '1366'); m = 'cannot be read' })) {
@@ -199,9 +202,8 @@ try {
       Require ($r.Exit -eq 2 -and $r.Json.error -match $c.m) "oml $($c.a -join ' ') in $($c.at) must be refused ($($c.m)): exit $($r.Exit) $($r.Text)"
     }
     # What every concerned project supports passes the profile (and then fails on its own missing files; no warm worker).
-    $env:OML_WARM = '0'
     Push-Location $pOn
-    try { $r = Run @('test', 'scenarios', 'A.oml', 'B.oml', '--width', '1366', '--theme', 'light', '--dir', $pNarrow) } finally { Pop-Location; $env:OML_WARM = $null }
+    try { $r = Run @('test', 'scenarios', 'A.oml', 'B.oml', '--width', '1366', '--theme', 'light', '--dir', $pNarrow) } finally { Pop-Location }
     Require ($r.Json.error -notmatch 'ui\.(targets|themes)|checks\.|cannot be read') "a size and theme every project supports must pass: $($r.Text)"
     # A hook guard (hooks.bigDocs): the folder the hook runs in has it on, the payload's folder off: still refused.
     Push-Location $pOn
@@ -253,7 +255,6 @@ try {
   foreach ($c in @(@('py', '-3'), @('python'), @('python3'))) {
     try { $answer = & $c[0] @($c | Select-Object -Skip 1) -I -c "import sys; print(sys.version_info >= (3, 9))" 2>$null; if ($LASTEXITCODE -eq 0 -and $answer -eq 'True') { $python = $c; break } } catch { }
   }
-  if ($env:OML_PYTHON) { $python = @($env:OML_PYTHON) }
   if (-not $python) { Write-Host 'skip gate: oml code (no Python 3.9 or newer)' }
   else {
     New-Item -ItemType Directory -Force (Join-Path $Tmp '.oml\code') | Out-Null
@@ -285,15 +286,13 @@ return out
     Write-Host 'ok   gate: oml code denies the gated calls of turned-off commands (no pause) and oml refuses the read'
   }
 
-  # 5. Only the user turns a command on: an agent-style config set (stdout is a pipe here), OML_ASK=1, a preset and a
+  # 5. Only the user turns a command on: an agent-style config set (stdout is a pipe here), --ask, a preset and a
   #    made-up dashboard proof are refused and change nothing; turning one off is allowed.
   $before = Get-Content $config -Raw
   $r = Run @('config', 'set', 'commands.publish', 'on')
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user' -and $r.Json.error -match 'commands\.publish') "agent set commands.publish on: $($r.Text)"
-  $env:OML_ASK = '1'
-  $r = Run @('config', 'set', 'commands.pull', 'on')
-  $env:OML_ASK = $null
-  Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "OML_ASK=1 set commands.pull on: $($r.Text)"
+  $r = Run @('config', 'set', 'commands.pull', 'on', '--ask')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "--ask set commands.pull on: $($r.Text)"
   $r = Run @('config', 'preset', 'careful')
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'only the user') "agent preset careful over turned-off commands: $($r.Text)"
   $r = Run @('config', 'set', 'commands.publish', 'on', '--from-dashboard', '00112233445566778899AABBCCDDEEFF')
@@ -306,7 +305,7 @@ return out
   Require ($r.Exit -eq 0 -and (Get-Content $config -Raw | ConvertFrom-Json).commands.publish -eq $false) "turning commands.publish off: $($r.Text)"
   $r = Run @('config', 'set', 'commands.install', 'on')
   Require ($r.Exit -eq 0) "setting a command that is already on: $($r.Text)"
-  Write-Host 'ok   gate: an agent cannot turn a command on (set, OML_ASK=1, preset, made-up proof); off and already-on are allowed'
+  Write-Host 'ok   gate: an agent cannot turn a command on (set, --ask, preset, made-up proof); off and already-on are allowed'
 
   # 6. The dashboard: its pull endpoint is refused by the gate inside Core. This dashboard
   #    was started by a script (its output is a file), as an agent would start it, so its Settings page cannot turn a

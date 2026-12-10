@@ -439,7 +439,7 @@ internal sealed partial class Host
     int CmdConfigEngine(string[] flags)
     {
         if (flags.Length != 1) throw new HostError("UsageError", "--engine takes no other argument", "oml code config --engine", 2);
-        var root = Environment.GetEnvironmentVariable("OML_CODE_PROJECT") is { Length: > 0 } p ? p : Environment.CurrentDirectory;
+        var root = Environment.GetEnvironmentVariable(InternalEnv.CodeProject) is { Length: > 0 } p ? p : Environment.CurrentDirectory;
         var runner = Path.Combine(Codemode, "codemode_runtime", "sandbox_runner.py");
         var python = PythonLookup();
         var context = new ConfigTranslator.Context(root, Home, python, File.Exists(runner) ? runner : null, null);

@@ -12,7 +12,7 @@ param([string]$Oml, [string]$Tmp, [switch]$Pack)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'plugin'
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_SKILLS') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 try {
 function Require($condition, $message) { if (-not $condition) { throw "plugin: $message" } }
 function Call([string[]]$a) {
@@ -28,8 +28,7 @@ function Frontmatter([string]$path) {
   $h = @{}; foreach ($line in $m.Groups[1].Value -split "`n") { if ($line -match '^([A-Za-z-]+):\s*(.*)$') { $h[$Matches[1]] = $Matches[2] } }
   $h
 }
-$env:OML_LOG = '0'
-$env:OML_SKILLS = Join-Path $Tmp 'skills'
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata' # company skills live below it (oml-cli\skills)
 $version = (Call @('version')).Text | ConvertFrom-Json | ForEach-Object { $_.oml }
 
 # Inputs: a team rule, extra skills (a folder and a loose file), extra agents (plain and .agent.md).

@@ -17,9 +17,7 @@ static partial class CompanySkills
     const string SyncFile = "sync.json";
     const int GitSeconds = 120;
 
-    static string CacheRoot => Environment.GetEnvironmentVariable("OML_TEAM_RULES_CACHE") is { Length: > 0 } c
-        ? Path.GetFullPath(c)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "team-rules-cache");
+    static string CacheRoot => Locations.TeamRulesCache;
 
     static int Sync(string[] args)
     {

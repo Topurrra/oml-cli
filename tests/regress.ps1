@@ -11,8 +11,6 @@
 #      tmp\base. A unit with -Group shares something with the others of its group, which run at most $groupLimit at a time:
 #        browser   (3)  headless Edge/Chrome with time windows: style-conflicts, architecture-page, check-page,
 #                       review-page, image (also a 5 s trace limit), dashboard (a local port), qa-replay and qa-attach (a local page)
-#        usagelog  (1)  log-check and aliases-check append to and trim the person's default usage log (OML_LOG=1)
-#        selftest  (1)  selftest records the build as checked in %LOCALAPPDATA%; doctor-check reads that record
 #        hkcu      (1)  setup-check writes a throwaway HKCU key and compares the real HKCU\Software\Classes keys; commands-check reads them
 #        launch    (1)  studio-check, studio-addin-check, studio-permit-check and studio-detach-check start fake Service Studios and
 #                       launchers: their launches count in the record and take the lock of the unit's own TEMP, never the machine's
@@ -24,9 +22,9 @@
 # -Smoke runs only the quick units (see $smokeUnits below), including the real applications of corpus-check.
 # -Only <unit>[,<unit>...] runs just those units plus, transitively, the units their -After lists wait for (edits-check also runs
 #   logic.json and edits.json). For the edit-test loop while you work on one thing; an unknown name stops with the closest names.
-# -Warm is the fast development run: units use warm workers (OML_WARM=1; a model command then costs ~0.1 s instead of ~2.4 s)
+# -Warm is the fast development run: units use warm workers (performance.warm on in the run config; a model command then costs ~0.1 s instead of ~2.4 s)
 #   except the units of $coldUnits, which test the behaviour of a fresh process. The pool is the default of 2 workers: a command
-#   that finds both busy runs cold. -WarmWorkers N (1 to 8) raises it for the run (see Enable-WarmPool; about 14% faster on a
+#   that finds both busy runs cold. -WarmWorkers N (1 to 8) raises it for the run (see Write-RunConfig; about 14% faster on a
 #   warm-heavy subset, but it breaks six units that assume no project config above their folders). Workers of this build are
 #   stopped at the end.
 # -Only and -Warm are never the release gate: a run with either (or -Smoke) never writes regress-passed.json. Only the default
@@ -45,11 +43,10 @@ foreach ($child in @(Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.
 $base = Join-Path $tmp "base"; New-Item -ItemType Directory -Force $base | Out-Null
 $env:TEMP = $tmp; $env:TMP = $tmp
 # A developer's own settings must not change a unit: the variables that carry a setting (the profile's approvals and switches,
-# author, flow layout, strict expressions, the JavaScript checker, a Service Studio stand-in, hosts and logins, output and
-# test hooks) are cleared for the whole run, and the units that need one set it themselves. Where the process runs is the
+# author, flow layout, strict expressions, a Service Studio stand-in, hosts and logins, output) are cleared for the whole run, and the units that need one set it themselves. Where the process runs is the
 # other way in: a project profile in the repository or any folder above it applies to every unit (they run below tmp), so
 # the run stops and names the file. (-Warm writes its own, below, after this check.)
-foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_JS_CHECK','OML_STUDIO_HOME','OML_STUDIO_URL','OML_STUDIO_PORT','OML_STUDIO_PERMIT','OML_STUDIO_CANARY','OML_SELFTEST_RECORD','OML_SELFTEST_LIMIT_SECONDS','OML_OUTPUT','OML_ASK','OML_DEBUG','OML_TEST','OML_TEST_LOAD_REFUSED','OML_TEST_NOW','OML_MAPS','OML_STAGED_DIR','OML_SKILLS','OML_LIBRARY','OML_DOC_CACHE','OML_SEARCH_CACHE','OML_MEMORY_REMINDER','OML_BROWSER','OML_BROWSER_SESSION','OML_STACK','OML_AUTHOR_DETECT') {
+foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_STUDIO_URL','OML_STUDIO_PORT','OML_OUTPUT','OML_MEMORY_REMINDER','OML_LOG','OML_WARM','OML_SEARCH_SEMANTIC','OML_STORE_MAX_KB','OML_NO_CHAIN','OML_SCREENSHOT_MAX_WIDTH','OML_SCREENSHOT_MAX_HEIGHT','OML_TESTDATA_URL','OML_TESTDATA_KEY','OML_STUDIO_OPEN_WAIT','OML_GATED_APPROVED') {
   [Environment]::SetEnvironmentVariable($name, $null)
 }
 for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
@@ -58,50 +55,52 @@ for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
     if (Test-Path -LiteralPath $file) { throw "A project profile applies to every unit: $file. Move it away for the run (or run from a clone without it); the units must see the defaults." }
   }
 }
-$env:OML_LOG = '0' # the suite must not write to a person's usage log (it is on by default)
-# Nor add its temporary projects (oml create, the dashboard) to the person's recent projects (src/Project/RecentProjects.cs).
-$env:OML_RECENT_PROJECTS = Join-Path $tmp 'recent-projects.json'
-# The person's old per-user config (%APPDATA%\oml-cli\oml-config.json) is never read for a setting, but oml create copies it and
-# oml config names it: the run looks at a folder that has none (oml reads APPDATA from the environment first). The author is not
-# detected from the Windows user name or the GitHub CLI (OML_AUTHOR_DETECT=0): units that test detection turn it back on.
-$env:APPDATA = Join-Path $tmp 'no-appdata'
-$env:OML_AUTHOR_DETECT = '0'
-# The read store (src/Core/ReadStore.cs) of every module a unit reads goes to tmp, never to the person's %LOCALAPPDATA%\oml-cli\maps\_store.
-$env:OML_STORE = Join-Path $tmp 'store'
+# oml keeps all its state and caches in %LOCALAPPDATA%\oml-cli (maps, the read store, staged records, search and doc caches, the
+# library, team rules, recent projects, the self-test record, the setup log, oml studio's folder, the Studio permit and its log,
+# the browser session) and reads the old per-user config from %APPDATA%\oml-cli (src/Locations.cs; no variable moves a folder).
+# So the run, and every unit below, has APPDATA, LOCALAPPDATA, TEMP and TMP of its own below tmp: nothing of the person's is read
+# or written, and a unit that needs another unit's output makes it itself. The real folders are read with
+# [Environment]::GetFolderPath, which a redirected variable does not move (regress-times.json, regress-passed.json, Get-RealLaunchState).
+function Set-UnitFolders([string]$Root) {
+  foreach ($d in 'appdata', 'localappdata') { New-Item -ItemType Directory -Force (Join-Path $Root $d) | Out-Null }
+  $env:APPDATA = Join-Path $Root 'appdata'; $env:LOCALAPPDATA = Join-Path $Root 'localappdata'
+}
 # Every unit runs its commands cold, as they always did: what a unit checks (timing phases, the self-test record, process
 # and file behavior) is the behavior of a fresh oml process, and no unit then depends on which other units keep a warm
 # worker busy. warm-check turns warm workers on for its own commands and compares them with cold runs byte for byte.
-# (A hidden variable, not the project config: the units run in the repository and in tmp, where no config may change a
-# person's own use of oml.)
-$env:OML_WARM = '0'
+# How: a run config at the repository root (Write-RunConfig, below) says performance.warm off and usage.log off for every
+# command that runs in the repository or below tmp; a unit that makes a project of its own gives that project the same two
+# settings (Set-TestConfig in lib.ps1), because only the nearest config counts. It is removed when the run ends.
 # The person's Service Studio permit and its log (%LOCALAPPDATA%\oml-cli\studio-permit*) are never read or written by the suite: a unit that
-# launches a stand-in gets no permit but its own. Together with the unit's own TEMP (a stand-in launch has its record and lock there)
-# this keeps every launch of the run away from the machine's launch record, lock, permit and log; the end of the run checks it.
-$env:OML_STUDIO_PERMIT = Join-Path $tmp 'studio-permit.json'
+# launches a stand-in gets no permit but its own, in its own LOCALAPPDATA. Together with the unit's own TEMP (a stand-in launch has its
+# record and lock there) this keeps every launch of the run away from the machine's launch record, lock, permit and log; the end of
+# the run checks it (the real files are read before the folders are redirected).
 $realLaunchBefore = @(Get-RealLaunchState)
-# -Warm -WarmWorkers N: the pool size is a project setting read from the folder the oml command runs in (src/Warm/WarmPool.cs reads
-# performance.warmWorkers through ProjectConfig.Load(null), nearest .oml/oml-config.json upwards from the current folder).
-# Every unit runs from the repository root or from tmp\<unit> below it, so a config in the repository root sets the pool for
-# the whole suite. It is written only when the repository has none, and removed at the end of the run. Cost: every unit's work
-# folder is below the repository, so they all see it; warm-check, log-check, doctor-check, hooks-check, menu-check and
-# dashboard-check assume "no project config above my folder" and fail with it. That is why the default is 0 (no file).
-$warmConfigFile = $null; $warmConfigDirMade = $false
-function Enable-WarmPool([string]$repoRoot) {
-  if ($WarmWorkers -lt 1) { return }   # -WarmWorkers 0: leave the pool at its default of 2, write no config
+# The run config: warm workers and the usage log are project settings (performance.warm, usage.log), read from the folder the oml
+# command runs in (nearest .oml/oml-config.json upwards from the current folder). Every unit runs from the repository root or from
+# tmp\<unit> below it, so one config in the repository root says it for the whole suite: warm off (on with -Warm; -WarmWorkers N
+# sets the pool size, src/Warm/WarmPool.cs) and the usage log off. It is written before the setup (the repository has no
+# config: checked above) and removed when the run ends, also on an error or an exit. Units that make a project of their own
+# give it the same two settings (Set-TestConfig), because only the nearest config counts.
+$runConfigFile = $null; $runConfigDirMade = $false
+function Write-RunConfig([string]$repoRoot) {
   $dir = Join-Path $repoRoot '.oml'; $file = Join-Path $dir 'oml-config.json'
-  if (Test-Path -LiteralPath $file) { Write-Host "warm: $file exists and is used as it is (pool size is its performance.warmWorkers, default 2)"; return }
-  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory $dir | Out-Null; $script:warmConfigDirMade = $true }
-  Set-Content -LiteralPath $file -Value ("{ `"performance`": { `"warmWorkers`": $WarmWorkers } }")
-  $script:warmConfigFile = $file
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory $dir | Out-Null; $script:runConfigDirMade = $true }
+  $pool = if ($WarmWorkers -ge 1) { ", `"performance.warmWorkers`": $WarmWorkers" } else { '' }
+  Set-Content -LiteralPath $file -Value ("{ `"performance.warm`": $(if ($Warm) { 'true' } else { 'false' }), `"usage.log`": false$pool }")
+  $script:runConfigFile = $file
 }
-function Disable-WarmPool {
-  if ($script:warmConfigFile) { Remove-Item -LiteralPath $script:warmConfigFile -Force -ErrorAction SilentlyContinue; $script:warmConfigFile = $null }
-  if ($script:warmConfigDirMade) { $d = Join-Path $repo '.oml'; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }; $script:warmConfigDirMade = $false }
+function Remove-RunConfig {
+  if ($script:runConfigFile) { Remove-Item -LiteralPath $script:runConfigFile -Force -ErrorAction SilentlyContinue; $script:runConfigFile = $null }
+  if ($script:runConfigDirMade) { $d = Join-Path $repo '.oml'; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }; $script:runConfigDirMade = $false }
 }
+$null = Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { if ($script:runConfigFile) { Remove-Item -LiteralPath $script:runConfigFile -Force -ErrorAction SilentlyContinue } }
 # Test what the sources say, never a stale build: an incremental build takes a few seconds when nothing changed.
 $repo = Split-Path $tests -Parent
 & dotnet build (Join-Path $repo 'src\OmlCli.csproj') -c Release --nologo -v q -clp:ErrorsOnly | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Build failed; nothing was tested.' }
+Set-UnitFolders (New-Item -ItemType Directory -Force (Join-Path $tmp 'setup')).FullName   # the setup below, too, stays out of the person's folders
+Write-RunConfig $repo
 # A full run that passes on a clean tree records its commit; release.ps1 releases only a commit with such a record.
 function TreeState { $c = (& git -C $repo rev-parse HEAD 2>$null); $d = @(& git -C $repo status --porcelain --untracked-files=no 2>$null); [pscustomobject]@{ Commit = $c; Clean = ($LASTEXITCODE -eq 0 -and $d.Count -eq 0) } }
 $startState = TreeState
@@ -146,15 +145,25 @@ function Check-Case($fixture, $source) {
 
 # --- What runs in each unit's process. ---
 $runner = {
-  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm)
+  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm, $warmRun)
   $ErrorActionPreference = 'Stop'
-  $env:OML_WARM = if ($warm) { '1' } else { '0' }
   Set-Location (Split-Path $tests -Parent)
   . (Join-Path $tests 'lib.ps1')
   Remove-TestFolder $work
   New-Item -ItemType Directory -Force $work | Out-Null
   Copy-Item (Join-Path $base '*.oml') $work
   $env:TEMP = $work; $env:TMP = $work
+  foreach ($d in 'appdata', 'localappdata') { New-Item -ItemType Directory -Force (Join-Path $work $d) | Out-Null }
+  $env:APPDATA = Join-Path $work 'appdata'; $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+  # In a -Warm run the run config says warm on; a unit that stays cold works in a folder whose own config says warm off.
+  if ($warmRun -and -not $warm) { Set-TestConfig $work; Set-Location $work }
+  # The self-test record the setup run wrote (its first command), so no unit's first command prints the "not checked on this machine
+  # yet" line on stderr; the selftest unit checks the unrecorded case itself.
+  $record = Join-Path (Split-Path $work -Parent) 'setup\localappdata\oml-cli\selftest-passed.txt'
+  if ($name -ne 'selftest' -and (Test-Path -LiteralPath $record)) {
+    New-Item -ItemType Directory -Force (Join-Path $env:LOCALAPPDATA 'oml-cli') | Out-Null
+    Copy-Item -LiteralPath $record (Join-Path $env:LOCALAPPDATA 'oml-cli')
+  }
   $tmp = $work
   $global:fail = 0
   $before = @(Get-ChildItem $work -Filter 'out-*.oml' | ForEach-Object Name)
@@ -172,13 +181,13 @@ $runner = {
 
 # --- The units, in the order their output is printed. ---
 $units = [System.Collections.Generic.List[object]]::new()
-# -Group: units of one group share something (a browser, the usage log, the self-test record) and run at most
+# -Group: units of one group share something (a browser, the HKCU key, the stand-in Service Studio processes) and run at most
 # $groupLimit[group] at a time; all other units run side by side, up to -Throttle at once.
 # -Minutes: a unit that is long by design (speccode-check, about 35 min cold alone) gets its own limit, never below -UnitMinutes.
 function Unit([string]$Name, [scriptblock]$Body, [string[]]$After = @(), [switch]$Publish, [string]$Group, [int]$Minutes = 0) {
   $units.Add([pscustomobject]@{ Name = $Name; Body = $Body.ToString(); After = $After; Publish = [bool]$Publish; Group = $Group; Job = $null; Started = $false; TimedOut = $false; Minutes = [math]::Max($Minutes, $UnitMinutes) })
 }
-$groupLimit = @{ browser = 3; usagelog = 1; selftest = 1; hkcu = 1; launch = 1 }
+$groupLimit = @{ browser = 3; hkcu = 1; launch = 1 }
 
 # Real applications (OML_CORPUS or corpus.txt): no module may be skipped and no command may crash on them.
 Unit 'corpus-check' {
@@ -452,12 +461,11 @@ Unit 'browser-cache-check' -Group browser {
   try { & (Join-Path $tests 'browser-cache-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL browser cache checks: $_" }
 }
-# log-check also appends to and trims the person's default usage log (OML_LOG=1), so it runs alone.
-Unit 'aliases-check' -Group usagelog {
+Unit 'aliases-check' {
   try { & (Join-Path $tests 'aliases-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL aliases checks: $_" }
 }
-Unit 'log-check' -Group usagelog {
+Unit 'log-check' {
   try { & (Join-Path $tests 'log-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL log checks: $_" }
 }
@@ -518,7 +526,7 @@ Unit 'pull-check' {
 Unit 'validate-check' {
   try { & (Join-Path $tests 'validate-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL validate checks: $_" }
 }
-Unit 'doctor-check' -Group selftest {
+Unit 'doctor-check' {
   try { & (Join-Path $tests 'doctor-check.ps1') -Oml $oml } catch { $global:fail++; Write-Host "FAIL doctor checks: $_" }
 }
 Unit 'recipes-check' {
@@ -710,7 +718,7 @@ Unit 'affected-map-check' {
   try { & (Join-Path $tests 'affected-map-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL affected map: $_" }
 }
-Unit 'selftest' -Group selftest {
+Unit 'selftest' {
   try { & (Join-Path $tests 'selftest-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL self-test on an unrecorded build: $_" }
   & $oml selftest | ConvertFrom-Json | ForEach-Object { if (-not $_.passed) { $global:fail++; Write-Host "FAIL selftest"; Write-Host ($_ | ConvertTo-Json -Depth 8) } else { Write-Host "ok   selftest" } }
@@ -770,7 +778,7 @@ function Flush-Output {
 $timesFile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-times.json'
 $lastTimes = @{}
 try { (Get-Content -Raw $timesFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $lastTimes[$_.Name] = [double]$_.Value } } catch { }
-if ($Warm) { Enable-WarmPool $repo; Write-Host "warm run: units use warm workers except $($coldUnits.Count) cold ones; this run is never recorded for a release" }
+if ($Warm) { Write-Host "warm run: units use warm workers except $($coldUnits.Count) cold ones; this run is never recorded for a release" }
 $order = @($units | Sort-Object @{ Expression = { if ($lastTimes.ContainsKey($_.Name)) { $lastTimes[$_.Name] } else { 1000 } }; Descending = $true })
 $running = @{}
 try {
@@ -781,7 +789,7 @@ while ($true) {
       (-not $_.Group -or [int]$busy[$_.Group] -lt $groupLimit[$_.Group]) } | Select-Object -First 1
     if (-not $u) { break }
     $u.Started = $true
-    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name)
+    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name), ([bool]$Warm)
     $running[$u.Job.Id] = $u
   }
   if ($running.Count -eq 0) { break }
@@ -805,7 +813,7 @@ while ($true) {
   }
   Flush-Output
 }
-} finally { Disable-WarmPool }
+} finally { Remove-RunConfig }
 # No warm worker of this build may outlive the suite (warm-check stops its own; this covers an interrupted unit).
 & $oml warm stop | Out-Null
 foreach ($u in @($units | Where-Object { -not $_.Started })) {

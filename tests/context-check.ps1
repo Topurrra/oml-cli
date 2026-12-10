@@ -8,15 +8,18 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'context'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_SESSION') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA', 'CLAUDE_SESSION_ID') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "context: $message" } }
   function Run { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a 2>&1; $text = ($out | ForEach-Object { "$_" }) -join "`n"; $json = $null; try { $json = $text | ConvertFrom-Json } catch { }; [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json } }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'; $env:OML_SESSION = 'session-a'
-  $empty = Join-Path $Tmp 'empty-maps'; New-Item -ItemType Directory $empty | Out-Null
+  # The maps folder is oml-cli\maps below LOCALAPPDATA: one scratch profile with the map, one with no maps at all.
+  $main = Join-Path $Tmp 'la-main'; $empty = Join-Path $Tmp 'la-empty'
+  $env:LOCALAPPDATA = $main; $env:CLAUDE_SESSION_ID = 'session-a'   # the agent's session id (the usage log and first touch read it)
+  New-Item -ItemType Directory $main, $empty | Out-Null
 
   # A project with two modules (blank ones are enough: the map and the module commands only need to read them).
   $proj = Join-Path $Tmp 'project'; New-Item -ItemType Directory $proj | Out-Null
+  Set-TestConfig $proj   # the project's own config: warm off, usage log off (the later config set calls keep both)
   $in = Join-Path $Tmp 'in'; New-Item -ItemType Directory $in | Out-Null
   foreach ($m in 'CtxOne', 'CtxTwo') {
     & $Oml new (Join-Path $in "$m.oml") --name $m --kind CrossDevice | Out-Null
@@ -26,11 +29,11 @@ try {
   Push-Location $proj
   try {
     # 1. No map and no memory: it still answers, and says what it used.
-    $env:OML_MAPS = $empty
+    $env:LOCALAPPDATA = $empty
     $r = Run context CtxOne
     Require ($r.Exit -eq 0 -and $r.Json.context -match 'used: no map, no memory' -and $r.Json.context -match 'no computed facts' -and $r.Json.context -match 'no memory store' -and $r.Json.context -notmatch 'LEFT OUT') "no map, no memory: $($r.Text)"
     Require ($r.Json.tokens -le 300 -and $r.Json.budget -eq 300) "default budget 300: $($r.Text)"
-    $env:OML_MAPS = Join-Path $Tmp 'maps'
+    $env:LOCALAPPDATA = $main
     Write-Host 'ok   context: no map and no memory still answers and says so'
 
     # 2. A map, no memory.
@@ -135,7 +138,7 @@ try {
     Require ($r.Json.context -match '^oml context CtxTwo') "first touch of CtxTwo: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
     $r = Run header CtxTwo.oml
     Require ($null -eq $r.Json.context) 'second touch of CtxTwo'
-    $env:OML_SESSION = 'session-b'
+    $env:CLAUDE_SESSION_ID = 'session-b'
     $r = Run header CtxOne.oml
     Require ($r.Json.context -match '^oml context CtxOne') 'a new session gets the first touch again'
     $r = Run header CtxOne.oml --help
@@ -147,7 +150,7 @@ try {
     $r = Run inspect Missing.oml
     Require ($r.Exit -ne 0 -and $null -eq $r.Json.context) "firstTouch only: the second failure of the same module carries context again: $($r.Text)"
     $null = Run config set context.firstTouch off
-    $env:OML_SESSION = 'session-c'
+    $env:CLAUDE_SESSION_ID = 'session-c'
     $r = Run header CtxOne.oml
     Require ($null -eq $r.Json.context) 'context.firstTouch off again still adds context'
     Write-Host 'ok   context: context.firstTouch adds the pack once per module per session, a new session again, nothing with it off'

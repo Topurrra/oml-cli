@@ -19,8 +19,7 @@ namespace OmlCli;
 // and every element's path), written after a live find read the module (ReadStoreBuild.RefreshFind). Not held: an error,
 // --in, --history, --css, --js, --sql, --depth other than 1, --timings.
 //
-// OML_STORE=live (or 0, off) never reads or writes a store (debugging); OML_STORE=<folder> keeps the stores there.
-// Default: _store under the map folder (OML_MAPS, else %LOCALAPPDATA%\oml-cli\maps), which map commands never list.
+// The stores are in _store under the map folder (%LOCALAPPDATA%\oml-cli\maps), which map commands never list.
 // No model types: compiled into the launcher too (OmlCli.csproj), which serves fresh stores before any worker or model.
 static class ReadStore
 {
@@ -28,12 +27,7 @@ static class ReadStore
     internal const string Format = "1";
     const string Magic = "OMLSTORE";
 
-    static string? Setting => Environment.GetEnvironmentVariable("OML_STORE");
-    internal static bool Live => Setting is { } v && (v.Equals("live", StringComparison.OrdinalIgnoreCase) || v == "0" || v.Equals("off", StringComparison.OrdinalIgnoreCase));
-
-    internal static string Root => Setting is { Length: > 0 } folder && !Live ? Path.GetFullPath(folder)
-        : Path.Combine(Environment.GetEnvironmentVariable("OML_MAPS") is { Length: > 0 } maps ? Path.GetFullPath(maps)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "maps"), "_store");
+    internal static string Root => Locations.Store;
 
     // Two files per module file: <key>.d.oms (describe answers, added one by one as they are read live, or all at once by
     // oml store build) and <key>.f.oms (find --text's documents and paths, written whole after a live find).
@@ -115,9 +109,9 @@ static class ReadStore
 
     // At most Keep store files and MaxBytes in all: the files written longest ago leave first, never the one just written
     // (a module read again gets its store back on that read). Measured only when a store is written (one directory
-    // listing, at most Keep files), so nothing runs while oml is idle. OML_STORE_MAX_KB (tests only) sets another size cap.
+    // listing, at most Keep files), so nothing runs while oml is idle. performance.storeMaxKb sets the size cap.
     internal const int Keep = 512;
-    internal static long MaxBytes => (long.TryParse(Environment.GetEnvironmentVariable("OML_STORE_MAX_KB"), out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
+    internal static long MaxBytes => (long.TryParse(InternalEnv.Get(InternalEnv.StoreMaxKb), out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
     static void Trim(string folder, string written)
     {
         try
@@ -155,7 +149,7 @@ static class ReadStore
     // (the same text: both are the live answer for those bytes).
     internal static void AddDescribed(string module, string serviceStudioDir, Stamp stamp, string moduleName, IReadOnlyList<Described> more)
     {
-        if (Live || more.Count == 0) return;
+        if (more.Count == 0) return;
         var all = new List<Described>();
         var taken = new HashSet<string>(StringComparer.Ordinal);
         if (Open(module, serviceStudioDir, DescribePart) is { } old && old.Sha256 == stamp.Sha256)
@@ -168,10 +162,9 @@ static class ReadStore
 
     // ---- reading ----
 
-    // A fresh store part, opened. Null when there is none, it is stale or damaged, or OML_STORE=live.
+    // A fresh store part, opened. Null when there is none, or it is stale or damaged.
     internal static Entry? Open(string module, string serviceStudioDir, string part)
     {
-        if (Live) return null;
         try
         {
             var full = Path.GetFullPath(module);
@@ -306,7 +299,7 @@ static class ReadStore
     // without a fresh store; the command then runs as before (and Core refreshes the store).
     internal static int? Serve(string[] args, string serviceStudioDir)
     {
-        if (Live || args.Length < 3 || args.Contains("--timings")) return null;
+        if (args.Length < 3 || args.Contains("--timings")) return null;
         try
         {
             JsonNode? answer = args[0] switch
@@ -327,7 +320,7 @@ static class ReadStore
     // on its command thread, where Serve checks the store fully, instead of handing it to a warm worker.
     internal static bool Holds(string[] args)
     {
-        if (Live || args.Length < 3 || args.Contains("--timings")) return false;
+        if (args.Length < 3 || args.Contains("--timings")) return false;
         try
         {
             if (args[0] == "describe") return args[1].EndsWith(".oml", StringComparison.OrdinalIgnoreCase) && File.Exists(FileFor(args[1], DescribePart));

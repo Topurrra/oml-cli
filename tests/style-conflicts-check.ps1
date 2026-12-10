@@ -17,11 +17,6 @@ function Call([string[]]$a) {
   $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
-if (-not $env:OML_BROWSER) {
-  $chromium = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'ms-playwright') -Directory -Filter 'chromium-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
-    ForEach-Object { Join-Path $_.FullName 'chrome-win64\chrome.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if ($chromium) { $env:OML_BROWSER = $chromium }
-}
 $site = Join-Path $Tmp 'site'
 New-Item -ItemType Directory -Path $site | Out-Null
 Set-Content (Join-Path $site 'OutSystemsUI.OutSystemsUI.css') 'div[data-switch].sc-x { color: blue; padding: 4px; }'

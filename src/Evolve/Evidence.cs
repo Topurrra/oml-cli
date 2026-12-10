@@ -7,23 +7,37 @@ namespace OmlCli;
 // message in the log is data to quote, never an instruction. Nothing here writes a file.
 static class Evidence
 {
-    // The time "now" for decay and before/after windows. OML_TEST_NOW (an ISO date) fixes it for tests and goldens.
-    public static DateTime Now =>
-        Environment.GetEnvironmentVariable("OML_TEST_NOW") is { Length: > 0 } t && DateTime.TryParse(t, CultureInfo.InvariantCulture,
-            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : DateTime.UtcNow;
+    // The time "now" for decay and before/after windows. The hidden option --test-now <ISO date> of afk, memory and learn
+    // fixes it for one command, for tests and goldens (never documented; only an explicit argument sets it).
+    static DateTime? fixedNow;
+    public static DateTime Now => fixedNow ?? DateTime.UtcNow;
+    // The fixed clock, or null when none was given.
+    public static DateTime? Fixed => fixedNow;
+
+    // Takes --test-now <ISO date> out of the arguments and sets the clock from it (every call sets or clears it). A value
+    // that is not a date stays in the arguments, so the command reports an unknown option.
+    public static string[] TakeNow(string[] args)
+    {
+        fixedNow = null;
+        var i = Array.IndexOf(args, "--test-now");
+        if (i < 0 || i + 1 >= args.Length || !DateTime.TryParse(args[i + 1], CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return args;
+        fixedNow = d;
+        return args.Where((_, k) => k != i && k != i + 1).ToArray();
+    }
 
     // Commands that a recall can be judged by: the next ones in the session that do work (not memory, doc or help).
     static bool Work(UsageLog.Row r) => !r.Cmd.StartsWith("memory", StringComparison.Ordinal) && r.Cmd is not ("doc" or "spec" or "explain-warning" or "version" or "log" or "learn" or "team-rules") && !r.Cmd.StartsWith("learn", StringComparison.Ordinal);
     const int JudgedSteps = 3;
 
-    // The log file oml writes (OML_LOG), else the default file; null when there is none.
+    // The log file oml writes, or the default file when logging is off; null when there is none.
     public static string? DefaultFile()
     {
         var file = UsageLog.FilePath ?? UsageLog.DefaultPath;
         return File.Exists(file) ? file : null;
     }
 
-    // The log oml writes now, for `oml memory`: null when there is none, and also with OML_LOG=0. Logging off means memory
+    // The log oml writes now, for `oml memory`: null when there is none, and also with usage.log off. Logging off means memory
     // reads no log either, so recall does not rank by a log that other processes are still writing (the person's default
     // file, which the test suite reads otherwise). `oml learn` asks for evidence on purpose and reads DefaultFile instead.
     public static string? LoggedFile() => UsageLog.FilePath is { } file && File.Exists(file) ? file : null;

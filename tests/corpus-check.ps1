@@ -15,12 +15,12 @@ $sources = if ($env:OML_CORPUS) { $env:OML_CORPUS -split ';' } else {
 $sources = @($sources | Where-Object { $_ })
 if ($sources.Count -eq 0) { Write-Host 'skip corpus: no OML_CORPUS and no corpus.txt (real applications are not checked)'; return }
 $Tmp = New-TestFolder $Tmp 'corpus'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Fail($m) { throw "corpus: $m" }
   # A crash, not a refusal: a .NET exception name or a stack frame in the output.
   function Crashed([string]$text) { $text -match '(?m)^\s+at [\w\.`<>]+\(|Unhandled exception|\bSystem\.[\w\.]*Exception\b|NotImplementedException|NullReferenceException|InvalidCastException' }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
 
   # 1. Copies of the inputs.
   $in = Join-Path $Tmp 'in'; New-Item -ItemType Directory $in | Out-Null

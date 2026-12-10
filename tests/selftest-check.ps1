@@ -1,8 +1,9 @@
 # Checks the first model command on a Service Studio build that is not recorded as checked yet: the automatic
 # self-test runs once and ends (1.2.0 to 1.3.0 started it again inside itself, without end), and a self-test
 # that does not finish in time stops with exit 2 and a clear error (oml dashboard reports it and keeps serving).
-# It uses its own self-test record (OML_SELFTEST_RECORD), so other oml processes that read the machine-wide record in
-# %LOCALAPPDATA%\oml-cli meanwhile are not affected; it runs in the alone lane because the self-test is long and CPU heavy.
+# It runs with its own LOCALAPPDATA (a scratch folder), so its self-test record is oml-cli\selftest-passed.txt there and the
+# machine's record in the real %LOCALAPPDATA%\oml-cli is only read, to assert it is unchanged; it runs in the alone lane because
+# the self-test is long and CPU heavy.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -12,11 +13,11 @@ try {
 function Assert($Condition, $Message) { if (!$Condition) { throw $Message } }
 $machine = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\selftest-passed.txt'
 $build = (& $Oml version | ConvertFrom-Json).serviceStudio
-$machineHad = (Test-Path -LiteralPath $machine) -and ([IO.File]::ReadAllLines($machine) -contains $build)
-# A relative OML_SELFTEST_RECORD is a path from the oml process's working folder: every oml below starts in $Tmp.
-$recordName = 'selftest-record-' + [guid]::NewGuid().ToString('N') + '.txt'
-$record = Join-Path $Tmp $recordName
-$env:OML_SELFTEST_RECORD = $recordName
+$machineBefore = if (Test-Path -LiteralPath $machine) { [IO.File]::ReadAllText($machine) } else { $null }
+# The record is oml-cli\selftest-passed.txt of a scratch LOCALAPPDATA; the real one is never written.
+$localSaved = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
+$record = Join-Path $env:LOCALAPPDATA 'oml-cli\selftest-passed.txt'
 
 function Forget-Build {
     if (Test-Path -LiteralPath $record) { [IO.File]::WriteAllLines($record, [string[]]@([IO.File]::ReadAllLines($record) | Where-Object { $_ -ne $build })) }
@@ -37,14 +38,13 @@ try {
     $run = Invoke-Limited @('new', $first, '--name', 'SelfTestFirst') 300
     Assert ($run.Code -eq 0) "oml new on an unrecorded build: exit $($run.Code): $($run.Text)"
     Assert (Test-Path -LiteralPath $first) 'oml new on an unrecorded build did not write the module'
-    Assert (Recorded) "the self-test did not record Service Studio $build in the relative OML_SELFTEST_RECORD ($record)"
+    Assert (Recorded) "the self-test did not record Service Studio $build in its record ($record)"
     Write-Host 'ok   first model command on an unrecorded build runs the self-test once'
 
     # 2. A self-test over its time limit stops the process with exit 2 and an error, not a hang.
     Forget-Build
-    $env:OML_SELFTEST_LIMIT_SECONDS = '1'
     $late = Join-Path $Tmp 'selftest-late.oml'
-    $run = Invoke-Limited @('new', $late, '--name', 'SelfTestLate') 120
+    $run = Invoke-Limited @('new', $late, '--name', 'SelfTestLate', '--selftest-limit', '1') 120
     Assert ($run.Code -eq 2) "self-test over its limit: exit $($run.Code), expected 2: $($run.Text)"
     Assert ((($run.Text | ConvertFrom-Json).error) -match 'did not finish in 1 s') "self-test over its limit: no clear error: $($run.Text)"
     Assert (!(Test-Path -LiteralPath $late)) 'self-test over its limit: the command still wrote its module'
@@ -54,7 +54,7 @@ try {
     #    refused with it, and the dashboard keeps serving.
     Forget-Build
     $out = Join-Path $Tmp 'selftest-dashboard.txt'
-    $dash = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open' -WorkingDirectory $Tmp -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
+    $dash = Start-Process -FilePath $Oml -ArgumentList 'dashboard', '--no-open', '--selftest-limit', '1' -WorkingDirectory $Tmp -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
     try {
         $address = $null
         for ($i = 0; $i -lt 100 -and -not $address; $i++) {
@@ -81,7 +81,6 @@ try {
     # 4. The self-test checks oml's engine, so it runs on defaults: neither a project's settings (deletes and data deletion
     #    on, each work style), nor the variables that carry a setting, nor the working folder change it. It failed once
     #    on "events: delete of an existing event not refused" when autoApprove.deletes was on. Its own record is kept.
-    $env:OML_SELFTEST_LIMIT_SECONDS = $null
     function Invoke-SelfTestIn([string]$Folder, [hashtable]$Vars = @{}) {
         $saved = @{}; foreach ($k in $Vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$Vars[$k]) }
         Push-Location -LiteralPath $Folder
@@ -96,29 +95,39 @@ try {
     }
     $loose = New-Item -ItemType Directory -Force (Join-Path $Tmp 'selftest-loose')
     New-Item -ItemType Directory -Force (Join-Path $loose '.oml') | Out-Null
-    '{ "autoApprove": { "deletes": true, "dataDeletion": true, "install": true }, "apply": { "autoLayout": false }, "author": "Someone" }' | Set-Content -LiteralPath (Join-Path $loose '.oml\oml-config.json')
+    Set-TestConfig $loose @{ 'autoApprove.deletes' = $true; 'autoApprove.dataDeletion' = $true; 'autoApprove.install' = $true; 'apply.autoLayout' = $false; 'author' = 'Someone' }
     Invoke-SelfTestIn $loose
     foreach ($preset in 'careful', 'solo', 'devfast', 'readonly') {
         $folder = New-Item -ItemType Directory -Force (Join-Path $Tmp "selftest-$preset")
+        Set-TestConfig "$folder"   # its own project: the preset is written here, not into the run config above
         $null = Invoke-OmlAsPerson $Oml @('config', 'preset', $preset, '--dir', "$folder")   # solo and devfast lower an approval: a person's act
         Assert (Test-Path -LiteralPath (Join-Path $folder '.oml\oml-config.json')) "oml config preset $preset wrote no profile"
+        Push-Location -LiteralPath $folder
+        try { $null = & $Oml config set performance.warm off; $null = & $Oml config set usage.log off } finally { Pop-Location }
         Invoke-SelfTestIn $folder
     }
     Invoke-SelfTestIn $Tmp   # a folder with no project
+    # The settings that change what oml does, written in a project config (install and studio off, strict expressions, no auto layout, the two approvals on).
+    $strict = New-Item -ItemType Directory -Force (Join-Path $Tmp 'selftest-strict')
+    Set-TestConfig $strict @{ 'author' = 'Someone Else'; 'apply.autoLayout' = $false; 'autoApprove.deletes' = $true; 'autoApprove.dataDeletion' = $true; 'commands.install' = $false; 'commands.studio' = $false; 'apply.strictExpressions' = $true }
+    Invoke-SelfTestIn $strict
+    # The removed variables, set by hand, are ignored: the self-test passes the same.
     Invoke-SelfTestIn $loose @{ OML_AUTHOR = 'Someone Else'; OML_FLOW_LAYOUT = 'keep'; OML_AUTO_APPROVE_DELETES = '1'; OML_AUTO_APPROVE_DATA = '1'; OML_COMMANDS_OFF = 'install,studio'; OML_EXPR_STRICT = '1' }
-    Write-Host 'ok   the self-test passes in a project with deletes and data deletion on, with each work style, with no project, and with setting variables set'
+    Write-Host 'ok   the self-test passes in a project with deletes and data deletion on, with each work style, with no project, with the behavior settings in the config, and with removed variables set (ignored)'
 }
 finally {
-    $env:OML_SELFTEST_LIMIT_SECONDS = $null
-    $env:OML_SELFTEST_RECORD = $null
     if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
 }
-# Without OML_SELFTEST_RECORD the machine-wide record is used, and this check never removed the build from it.
-Assert (!$machineHad -or ([IO.File]::ReadAllLines($machine) -contains $build)) "the machine-wide self-test record lost Service Studio $build"
+# oml doctor reads the record of the unit's LOCALAPPDATA: without the build in it the self-test is a warning, with it ok.
 function SelfTestStatus { ((& $Oml doctor | ConvertFrom-Json).checks | Where-Object { $_.name -eq 'selfTest' }).status }
-$env:OML_SELFTEST_RECORD = Join-Path $Tmp ('selftest-none-' + [guid]::NewGuid().ToString('N') + '.txt')
-try { $own = SelfTestStatus } finally { $env:OML_SELFTEST_RECORD = $null }
-Assert ($own -eq 'warn') "oml doctor with an empty OML_SELFTEST_RECORD: selfTest $own, expected warn"
-if ($machineHad) { $normal = SelfTestStatus; Assert ($normal -eq 'ok') "oml doctor without OML_SELFTEST_RECORD: selfTest $normal, expected ok" }
-Write-Host 'ok   the check used its own self-test record; without OML_SELFTEST_RECORD the machine-wide record is read and kept'
-} finally { Remove-TestWorkFolder $Tmp }
+$own = SelfTestStatus
+Assert ($own -eq 'warn') "oml doctor with an empty self-test record: selfTest $own, expected warn"
+New-Item -ItemType Directory -Force (Split-Path $record) | Out-Null
+[IO.File]::WriteAllLines($record, [string[]]@($build))
+$normal = SelfTestStatus
+Assert ($normal -eq 'ok') "oml doctor with $build in the record: selfTest $normal, expected ok"
+# The machine's own record (the known folder, which a redirected LOCALAPPDATA does not move) was only read.
+$machineAfter = if (Test-Path -LiteralPath $machine) { [IO.File]::ReadAllText($machine) } else { $null }
+Assert ($machineBefore -ceq $machineAfter) "the machine's self-test record ($machine) changed during the check"
+Write-Host 'ok   the check used its own self-test record in oml-cli of its LOCALAPPDATA; oml doctor reads it (warn when empty, ok with the build); the machine record is untouched'
+} finally { $env:LOCALAPPDATA = $localSaved; Remove-TestWorkFolder $Tmp }

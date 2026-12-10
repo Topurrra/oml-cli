@@ -15,18 +15,18 @@ import { textPopup } from '../core/popup.js';
 import { choosePath } from '../core/picker.js';
 import { hashParams } from '../core/state.js';
 
-const TOP = ['checks.browser', 'checks.review', 'autoApprove.install', 'autoApprove.publish', 'memory.write', 'code.use', 'ui.targets', 'app.devUrl', 'author'];
+const TOP = ['testing.browser', 'checks.review', 'autoApprove.install', 'autoApprove.publish', 'memory.write', 'code.use', 'ui.targets', 'testing.devUrl', 'author'];
 // Not part of the dashboard.
 const HIDDEN = new Set([]);
 const GROUPS = [
-  ['ui', 'Screens and UI'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
+  ['ui', 'Screens and UI'], ['testing', 'Testing'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
   ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['hooks', 'Hooks'],
   ['more', 'Apply, migrate and output'], ['performance', 'Speed'],
 ];
 const groupOf = key => {
   const head = key.split('.')[0];
-  if (['ui', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
-  if (['app', 'author', 'outsystems', 'browser'].includes(head)) return 'project';
+  if (['ui', 'testing', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
+  if (['author', 'outsystems'].includes(head)) return 'project';
   if (['code', 'memory', 'context', 'docs', 'map', 'search'].includes(head)) return 'habits';
   return 'more';
 };
@@ -144,6 +144,7 @@ export default {
       add(status,
         !current ? h('p', { class: 'hint' }, 'No project open: these are the defaults. Pick a project above to change its settings.') : null,
         o.oldGlobal ? h('div', { class: 'message info', 'data-old-global': 'on' }, o.oldGlobal) : null,
+        o.defaultsChanged ? h('div', { class: 'message info', 'data-defaults-changed': 'on' }, o.defaultsChanged) : null,
         missing ? h('p', { class: 'hint' }, 'No settings file yet: these are the defaults. The first change creates it.') : null,
         o.error ? h('div', { class: 'message error', role: 'alert' }, h('strong', {}, 'The file has a problem. '), o.error) : null,
         (o.problems || []).length ? h('div', { class: 'message warn' }, h('strong', {}, 'Ignored: '), o.problems.join(' ')) : null);
@@ -283,9 +284,9 @@ export default {
       const root = document.documentElement;
       const wait = async (test, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (test()) return true; return false; };
       const fail = why => { root.dataset.selftest = 'fail: ' + why; };
-      const rowEl = body.querySelector('.cfg-row[data-key="checks.uiPreview"]');
+      const rowEl = body.querySelector('.cfg-row[data-key="testing.uiPreview"]');
       const box = rowEl && rowEl.querySelector('input.switch');
-      if (!box) return fail('no switch for checks.uiPreview');
+      if (!box) return fail('no switch for testing.uiPreview');
       rowEl.scrollIntoView({ block: 'center' });
       const y = window.scrollY;
       if (y < 50) return fail('the page is too short to scroll (' + y + ')');

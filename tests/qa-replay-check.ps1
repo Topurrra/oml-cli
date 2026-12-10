@@ -7,12 +7,10 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'qa-replay'
-$saved = $env:OML_LOG
 $server = $null
 try {
   function Require($condition, $message) { if (-not $condition) { throw "qa-replay: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'
   $homePage = '<!doctype html><html><head><meta charset="utf-8"><title>Home</title></head><body><div id="screen"><h1>Home</h1>' +
     '<button id="b1-SaveButton" onclick="history.pushState({}, '''', ''/App/Next/''); document.getElementById(''screen'').innerHTML=''<h1>Saved</h1><p>Done</p>''; document.title=''Next'';">Save</button></div>' +
     '<script>document.body.className = document.cookie.indexOf(''seen=1'') >= 0 ? ''returning'' : ''first''; document.cookie = ''seen=1; path=/'';</script></body></html>'
@@ -61,7 +59,7 @@ try {
   Write-Host 'ok   browser run --save: nothing saved from a failing run, no file overwritten'
 
   # 5. Screenshots an agent reads: --max-width shrinks the PNG (aspect ratio kept, never enlarged) and the output reports
-  #    its size and approximate image tokens; OML_SCREENSHOT_MAX_WIDTH sets the default and 0 lifts it.
+  #    its size and approximate image tokens; browser.screenshotMaxWidth (project config) sets the default and 0 lifts it.
   function PngSize([string]$file) { $b = [IO.File]::ReadAllBytes($file); @(([int]$b[18] * 256 + $b[19]), ([int]$b[22] * 256 + $b[23])) }   # IHDR width and height (under 65536)
   $homeUrl = "http://127.0.0.1:$port/App/Home/"
   $shot = Join-Path $Tmp 'home.png'
@@ -70,15 +68,19 @@ try {
   Require ($LASTEXITCODE -eq 0 -and $size[0] -le 400 -and $r.screenshotSize.width -eq $size[0] -and $r.screenshotSize.height -eq $size[1] -and
     $r.screenshotSize.tokens -eq [math]::Round($size[0] * $size[1] / 750) -and $r.screenshotSize.scaledFrom -match '^\d+x\d+$') "page --max-width: $($size -join 'x'), $($r.screenshotSize | ConvertTo-Json -Compress)"
   $from = [int]($r.screenshotSize.scaledFrom -split 'x')[0]
-  $env:OML_SCREENSHOT_MAX_WIDTH = '300'
+  $shotProj = Join-Path $Tmp 'shotproj'
+  Set-TestConfig $shotProj @{ 'browser.screenshotMaxWidth' = 300 }
+  Push-Location $shotProj
   try {
     $r = Json browser page $homeUrl --screenshot $shot --no-session
-    Require ($LASTEXITCODE -eq 0 -and (PngSize $shot)[0] -le 300 -and $r.screenshotSize.width -le 300) "OML_SCREENSHOT_MAX_WIDTH: $($r.screenshotSize | ConvertTo-Json -Compress)"
+    Require ($LASTEXITCODE -eq 0 -and (PngSize $shot)[0] -le 300 -and $r.screenshotSize.width -le 300) "browser.screenshotMaxWidth: $($r.screenshotSize | ConvertTo-Json -Compress)"
+    $r = Json browser page $homeUrl --screenshot $shot --max-width 400 --no-session
+    Require ($LASTEXITCODE -eq 0 -and (PngSize $shot)[0] -le 400 -and ($from -le 300 -or (PngSize $shot)[0] -gt 300)) "the option did not win over browser.screenshotMaxWidth: $($r.screenshotSize | ConvertTo-Json -Compress)"
     $r = Json browser page $homeUrl --screenshot $shot --max-width 0 --no-session
     Require ($LASTEXITCODE -eq 0 -and (PngSize $shot)[0] -eq $from -and -not $r.screenshotSize.scaledFrom) "--max-width 0: $($r.screenshotSize | ConvertTo-Json -Compress)"
     $r = Json browser page $homeUrl --screenshot $shot --max-width 5000 --no-session
     Require ($LASTEXITCODE -eq 0 -and (PngSize $shot)[0] -eq $from) "a limit above the capture enlarged it: $($r.screenshotSize | ConvertTo-Json -Compress)"
-  } finally { Remove-Item Env:OML_SCREENSHOT_MAX_WIDTH }
+  } finally { Pop-Location }
   $r = Json browser page $homeUrl --screenshot $shot --max-width x --no-session
   Require ($LASTEXITCODE -eq 2 -and $r.error -like '*--max-width takes a number*') "bad --max-width: $($r | ConvertTo-Json -Compress)"
   Write-Host "ok   browser page --max-width: the PNG fits and screenshotSize reports its size and tokens ($from px wide without a limit)"
@@ -97,18 +99,19 @@ try {
   } else { Write-Host 'skip browser sweep: needs the DevTools engine' }
 
   # 7. With a running session (oml browser start), page --screenshot uses its browser ("session": true) and the caller's
-  #    OML_SCREENSHOT_MAX_WIDTH, not the session's. Skipped when a session already runs: the check never stops one it did not start.
+  #    browser.screenshotMaxWidth, not the session's. Skipped when a session already runs: the check never stops one it did not start.
   $s = Json browser start
   if ($s.session -eq 'started') {
+    $sessionProj = Join-Path $Tmp 'sessionproj'
+    Set-TestConfig $sessionProj @{ 'browser.screenshotMaxWidth' = 250 }
+    Push-Location $sessionProj
     try {
-      $env:OML_SCREENSHOT_MAX_WIDTH = '250'
       $r = Json browser page $homeUrl --screenshot $shot
       Require ($LASTEXITCODE -eq 0 -and $r.session -eq $true -and (PngSize $shot)[0] -le 250 -and $r.screenshotSize.width -le 250) "session screenshot: $($r | ConvertTo-Json -Compress -Depth 4)"
-    } finally { Remove-Item Env:OML_SCREENSHOT_MAX_WIDTH -ErrorAction SilentlyContinue; Json browser stop | Out-Null }
-    Write-Host 'ok   browser page --screenshot: uses the running session, within the caller''s OML_SCREENSHOT_MAX_WIDTH'
+    } finally { Pop-Location; Json browser stop | Out-Null }
+    Write-Host 'ok   browser page --screenshot: uses the running session, within the caller''s browser.screenshotMaxWidth'
   } else { Write-Host 'skip browser session screenshot: a session was already running' }
 } finally {
   if ($server) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
-  $env:OML_LOG = $saved
   Remove-TestWorkFolder $Tmp
 }

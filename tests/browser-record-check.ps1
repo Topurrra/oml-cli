@@ -1,7 +1,7 @@
 # oml browser record, end to end: a person's clicks, typing and choices in a page and in iframes of every kind (the same origin; another
 # origin of the same site, in the page's process; another site, in a process of its own; one of those nested in another) become a
 # script that oml browser run replays. The recording window is a real (headed) Edge or Chrome window, opened on a desktop of its own
-# that nobody sees (OML_TEST_HIDDEN_DESKTOP=1, which can only hide a window); the "person" is DevTools input events sent to that
+# that nobody sees (the hidden --hidden-desktop option, which can only hide a window); the "person" is DevTools input events sent to that
 # browser, which reach the page as real mouse and key events. Pages are tests/fixtures/e2e/pages/rec-top.html and rec-frame.html on
 # 127.0.0.1 and localhost. Needs Windows, a DevTools browser and a desktop of its own; skips where there is none.
 param([string]$Oml, [string]$Tmp)
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-record'$servers = $null
 $process = $null
-$saved = @{ TEMP = $env:TEMP; TMP = $env:TMP; Hidden = $env:OML_TEST_HIDDEN_DESKTOP; Log = $env:OML_LOG; Password = $env:APP_PASSWORD }
+$saved = @{ TEMP = $env:TEMP; TMP = $env:TMP; Password = $env:APP_PASSWORD }
 function Require($condition, $message) { if (-not $condition) { throw "browser-record: $message" } }
 
 # ---- a small DevTools client: one request at a time, events ignored ----
@@ -47,7 +47,6 @@ function Send-Key($c, [string]$key, [int]$code) {
 }
 
 try {
-  $env:OML_LOG = '0'
   $root = Join-Path $PSScriptRoot 'fixtures/e2e'
   $started = Start-OnFreePorts 'browser-record page server' -Count 2 -Start { param($port) Start-Job -ArgumentList $port, $root -ScriptBlock {
     param($port, $root)
@@ -81,8 +80,7 @@ try {
   $out = Join-Path $Tmp 'recorded.jsonc'
   $err = Join-Path $Tmp 'record.err'
   $env:TEMP = $scratch; $env:TMP = $scratch
-  $env:OML_TEST_HIDDEN_DESKTOP = '1'
-  $process = Start-Process -FilePath $Oml -ArgumentList @('browser', 'record', $url, '--engine', 'cdp', '--out', $out) -PassThru -NoNewWindow -RedirectStandardError $err -RedirectStandardOutput (Join-Path $Tmp 'record.out')
+  $process = Start-Process -FilePath $Oml -ArgumentList @('browser', 'record', $url, '--engine', 'cdp', '--hidden-desktop', '--out', $out) -PassThru -NoNewWindow -RedirectStandardError $err -RedirectStandardOutput (Join-Path $Tmp 'record.out')
   $env:TEMP = $saved.TEMP; $env:TMP = $saved.TMP
 
   $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -198,7 +196,7 @@ try {
 catch { Write-Host $_.ScriptStackTrace; throw }
 finally {
   $env:TEMP = $saved.TEMP; $env:TMP = $saved.TMP
-  $env:OML_TEST_HIDDEN_DESKTOP = $saved.Hidden; $env:OML_LOG = $saved.Log; $env:APP_PASSWORD = $saved.Password
+  $env:APP_PASSWORD = $saved.Password
   if ($process -and -not $process.HasExited) { $process.Kill($true) }
   if ($servers) { try { Invoke-WebRequest "${o1}__quit" -TimeoutSec 3 | Out-Null } catch { }; Stop-Job $servers -ErrorAction SilentlyContinue; Remove-Job $servers -Force -ErrorAction SilentlyContinue }
   Remove-TestWorkFolder $Tmp

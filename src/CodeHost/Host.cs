@@ -61,7 +61,7 @@ namespace OmlCli.CodeHost;
 // running (the Python host settles it); "last"
 // for a named agent; a config with a connector other than mcp-stdio, an executor command, compact_results or anything
 // this host does not know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded
-// (show reads both). OML_CODE_HOST=python sends every command there. TryRun returns null for all of those.
+// (show reads both). The hidden option --host python (CodeMode.Run) sends every command there. TryRun returns null for all of those.
 internal sealed partial class Host : IDisposable
 {
     public const string Version = "OmlCodeMode f52b9a1";
@@ -248,7 +248,6 @@ internal sealed partial class Host : IDisposable
     // Runs `oml code <args>` here, or returns null for the Python host. root, home and config as CodeMode wrote them.
     public static int? TryRun(string[] args, string home, string configPath, string codemode, Func<string?> python)
     {
-        if (Environment.GetEnvironmentVariable("OML_CODE_HOST") is { } chosen && chosen.Trim().Equals("python", StringComparison.OrdinalIgnoreCase)) return null;
         if (PortedWord(args) is { } word) return RunPorted(word, args, home, configPath, codemode, python);
         Options? o;
         try { o = Parse(args); }
@@ -591,7 +590,7 @@ internal sealed partial class Host : IDisposable
     }
 
     static HostError ShippedMissing(string path, string why) =>
-        new("ConfigError", $"oml's sandbox file {path.Replace('\\', '/')} cannot be read: {why}", "Reinstall oml: codemode/engine/ ships with it. Meanwhile OML_CODE_HOST=python runs programs on the Python host.", 2);
+        new("ConfigError", $"oml's sandbox file {path.Replace('\\', '/')} cannot be read: {why}", "Reinstall oml: codemode/engine/ ships with it.", 2);
 
     // The engine's executor and its runner. A pass command starts it before anything else (Sandbox.Start in TryRun, on
     // another thread while the host is built), so the guest's start-up overlaps building the host, reading the program
@@ -1037,7 +1036,7 @@ internal sealed partial class Host : IDisposable
 
     public static string Cmd(params string[] args)
     {
-        var exe = (Environment.GetEnvironmentVariable("OML_EXE") ?? Environment.ProcessPath ?? "oml").Replace('\\', '/');
+        var exe = (Environment.GetEnvironmentVariable(InternalEnv.Exe) ?? Environment.ProcessPath ?? "oml").Replace('\\', '/');
         return string.Join(" ", new[] { (exe.Contains(' ') ? "\"" + exe + "\"" : exe) + " code" }.Concat(args.Select(QuoteArg)));
     }
 

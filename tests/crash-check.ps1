@@ -121,7 +121,7 @@ Assert ($r.Code -eq 4) "crash-test --hang-exit exit code $($r.Code), expected 4 
 Assert (@($r.Err -split "`r?`n" | Where-Object { $_.Trim() }).Count -eq 1 -and $r.Err -like '*unhandled exception on a background thread*') "crash-test --hang-exit stderr: $($r.Err)"
 Write-Host 'ok   a crash whose Environment.Exit hangs still ends with exit code 4 (the watchdog)'
 # The real refusal, when this Service Studio ships Templates.dat (a protected system module): read only, never changed.
-$ssDir = if ($env:OML_SERVICE_STUDIO) { $env:OML_SERVICE_STUDIO } else { Join-Path ${env:ProgramFiles} 'OutSystems\Service Studio 11\Service Studio' }
+$ssDir = Join-Path ${env:ProgramFiles} 'OutSystems\Service Studio 11\Service Studio'
 $templates = Join-Path $ssDir 'Templates.dat'
 if (Test-Path -LiteralPath $templates) {
   $out = & $Oml inspect $templates 2>&1 | Out-String; $code = $LASTEXITCODE

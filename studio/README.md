@@ -35,7 +35,7 @@ Studio assembly: every member is looked up by name when a tool runs.
 
 ## Data folder
 
-`%LOCALAPPDATA%\oml-cli\studio`, or `OML_STUDIO_HOME`: `token` (the bearer token, an ACL granting only the user),
+`%LOCALAPPDATA%\oml-cli\studio`: `token` (the bearer token, an ACL granting only the user),
 `config.json` (`port`, default 48720; `cacheSeconds`, default 300, 0 keeps nothing; both read at start), `studio.log`,
 `downloads` (the default `outputDir`), `bin\<version>`. `OML_STUDIO_DISABLE=1` in Service Studio's environment keeps it
 off for that start.

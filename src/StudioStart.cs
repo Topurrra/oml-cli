@@ -58,7 +58,7 @@ static partial class StudioBridge
         if (args.Length > 0) return Problem($"oml studio start takes no options. {Usage}");
         if (StudioLaunch.StartRefusal() is { } refusal) return Problem(refusal);
         var exe = ServiceStudioExe();
-        if (!File.Exists(exe)) return Problem($"Service Studio not found: no ServiceStudio.exe in {Locations.ServiceStudio}. Set OML_SERVICE_STUDIO to the folder that has it.");
+        if (!File.Exists(exe)) return Problem($"Service Studio not found: no ServiceStudio.exe in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder (under Program Files).");
         var source = AddinSource();
         if (!File.Exists(Path.Combine(source, HookFile)) || !File.Exists(Path.Combine(source, AddinFile)))
             return Problem($"oml's part for Service Studio is missing: no {HookFile} and {AddinFile} in {source}. Install oml again from its release zip (bin\\studio), or build it (dotnet build src/OmlCli.csproj).");
@@ -100,7 +100,6 @@ static partial class StudioBridge
 
         // This process only: Service Studio inherits it, nothing else does (oml exits next).
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Path.Combine(bin, HookFile));
-        Environment.SetEnvironmentVariable("OML_STUDIO_HOME", home);
         int? startedId;
         var inJob = false;
         // One launch at a time on this machine, and a start counts in the machine's launch record (a test's stand-in too):
@@ -133,9 +132,8 @@ static partial class StudioBridge
         return SHA256.HashData(x).AsSpan().SequenceEqual(SHA256.HashData(y));
     }
 
-    // The Start menu's Programs folder (OML_STUDIO_START_MENU: another folder, for tests).
-    static string StartMenu() => Environment.GetEnvironmentVariable("OML_STUDIO_START_MENU") is { Length: > 0 } m ? Path.GetFullPath(m)
-        : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+    // The per-user Start menu's Programs folder.
+    static string StartMenu() => Locations.StartMenuPrograms;
 
     static int Setup(string[] args)
     {

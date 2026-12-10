@@ -20,7 +20,8 @@ function Build([string]$Project, [string]$Out, [string[]]$More = @()) {
     if ($LASTEXITCODE -ne 0) { throw "build of $Project failed: $($log -join "`n")" }
 }
 $hook = Join-Path $Work 'hook'
-$studioHome = Join-Path $Work 'home'
+$studioRoot = Join-Path $Work 'home'   # the child's LOCALAPPDATA: the add-on's home is <root>\oml-cli\studio
+$studioHome = Join-Path $studioRoot 'oml-cli\studio'
 $http = [Net.Http.HttpClient]::new(); $http.Timeout = [TimeSpan]::FromSeconds(15)
 try {
     Build (Join-Path $repo 'src/ServiceStudioBridge.csproj') $hook
@@ -40,7 +41,7 @@ try {
         $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
         $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $psi.Environment['DOTNET_STARTUP_HOOKS'] = (Join-Path $hook 'ServiceStudioBridge.Hook.dll')
-        $psi.Environment['OML_STUDIO_HOME'] = $studioHome
+        $psi.Environment['LOCALAPPDATA'] = $studioRoot
         $psi.Environment['FAKE_HOST_OUT'] = $out
         foreach ($k in $More.Keys) { $psi.Environment[$k] = $More[$k] }
         $p = [Diagnostics.Process]::Start($psi)

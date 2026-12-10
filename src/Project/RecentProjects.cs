@@ -6,14 +6,12 @@ namespace OmlCli;
 // The projects oml knows on this computer, newest first: %LOCALAPPDATA%\oml-cli\projects.json. `oml create` adds the
 // project it makes, and the dashboard adds a folder it opens that has .oml/oml-config.json, so its Settings page can offer
 // them in its project picker. At most 20; a folder that no longer exists drops out when the list is read. Only folder
-// paths are kept, nothing from the projects themselves. OML_RECENT_PROJECTS (a file path) is for tests only.
+// paths are kept, nothing from the projects themselves.
 static class RecentProjects
 {
     internal const int Max = 20;
 
-    internal static string FilePath =>
-        Environment.GetEnvironmentVariable("OML_RECENT_PROJECTS") is { Length: > 0 } file ? Path.GetFullPath(file)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "projects.json");
+    internal static string FilePath => Locations.RecentProjects;
 
     static readonly object Gate = new();
 

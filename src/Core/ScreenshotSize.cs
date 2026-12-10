@@ -6,7 +6,7 @@ namespace OmlCli;
 
 // The size of a screenshot an agent reads. Image tokens grow with the pixel count (about width x height / 750), not with
 // the file format, so a smaller picture is what saves tokens. `oml browser ... --max-width N --max-height N` (or the
-// OML_SCREENSHOT_MAX_WIDTH and OML_SCREENSHOT_MAX_HEIGHT variables) shrink a capture to fit, keeping its aspect ratio,
+// browser.screenshotMaxWidth and browser.screenshotMaxHeight settings) shrink a capture to fit, keeping its aspect ratio,
 // and never enlarge it. The browser's PNG is shrunk here (8-bit RGB or RGBA, as browsers write it), so the browser commands
 // need no image library and work the same for every engine, window size, zoom and device pixel ratio.
 public static class ScreenshotSize

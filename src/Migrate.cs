@@ -158,8 +158,8 @@ static partial class Migrate
         var info = new ProcessStartInfo(Environment.ProcessPath!)
         { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, CreateNoWindow = true, RedirectStandardInput = stdin is not null, StandardInputEncoding = stdin is null ? null : new UTF8Encoding(false) };
         foreach (var x in args) info.ArgumentList.Add(x);
-        info.Environment["OML_OUTPUT"] = "json";
-        info.Environment["OML_LOG"] = "0"; // the parent command is logged once
+        info.ArgumentList.Add("--json");   // read by this command, whatever output.format says
+        info.ArgumentList.Add(UsageLog.SuppressOption);   // the parent command is logged once
         using var p = Process.Start(info) ?? throw new Refusal("Could not start oml.", code: 1);
         var err = p.StandardError.ReadToEndAsync();
         if (stdin is not null) { p.StandardInput.Write(stdin); p.StandardInput.Close(); }

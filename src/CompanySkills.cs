@@ -5,7 +5,7 @@ namespace OmlCli;
 
 // `oml team-rules`: the user's own company skills (team rules, naming, Confluence pages saved as Markdown). Each one is a
 // Markdown file with `name` and `description` frontmatter, as SKILL.md has. `add` checks it and copies it into
-// %LOCALAPPDATA%\oml-cli\skills (OML_SKILLS overrides it, for tests). Then `oml doc <name>` prints it, `oml doc` lists it,
+// %LOCALAPPDATA%\oml-cli\skills. Then `oml doc <name>` prints it, `oml doc` lists it,
 // and `oml doc --search` ranks it before oml's own docs: company rules override OutSystems best practices, never rules.md.
 static partial class CompanySkills
 {
@@ -13,9 +13,7 @@ static partial class CompanySkills
     const int WarnTokens = 2000, MaxTokens = 8000, LongSentence = 25;
     internal const string Kind = "company";
 
-    public static string Root => Environment.GetEnvironmentVariable("OML_SKILLS") is { Length: > 0 } root
-        ? Path.GetFullPath(root)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "skills");
+    public static string Root => Locations.CompanySkills;
 
     // The installed skills: name -> file. A file that lost its frontmatter is skipped (`list` shows it).
     internal static Dictionary<string, string> Installed()

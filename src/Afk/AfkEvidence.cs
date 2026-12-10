@@ -116,7 +116,7 @@ static class AfkEvidence
 
         // The usage log first: it says when the session started and what it did.
         var rows = new List<UsageLog.Row>();
-        if (Evidence.LoggedFile() is not { } logFile) Source("usage", "missing", "No usage log (OML_LOG=0, or nothing logged yet): the session is read from the files it touched only.");
+        if (Evidence.LoggedFile() is not { } logFile) Source("usage", "missing", "No usage log (usage.log is off, or nothing logged yet): the session is read from the files it touched only.");
         else
         {
             rows = Evidence.Load(File.Exists(logFile + ".1") ? [logFile + ".1", logFile] : [logFile], null);
@@ -327,7 +327,7 @@ static class AfkEvidence
     // The gated commands (they change a server or open a module) logged since a time. Null: there is no usage log.
     internal static JsonArray? GatedSince(DateTime since)
     {
-        if (Evidence.LoggedFile() is not { } file) return null;   // OML_LOG=0 means nothing was logged, whatever an old default file holds
+        if (Evidence.LoggedFile() is not { } file) return null;   // usage.log off means nothing was logged, whatever an old default file holds
         var rows = Evidence.Load(File.Exists(file + ".1") ? [file + ".1", file] : [file], since);
         return new JsonArray(rows.Where(Gated).Select(r => (JsonNode?)new JsonObject { ["ts"] = r.Ts.ToString("o", CultureInfo.InvariantCulture), ["command"] = r.Cmd, ["exit"] = r.Exit }).ToArray());
     }

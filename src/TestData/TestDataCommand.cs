@@ -9,8 +9,8 @@ namespace OmlCli;
 // `oml test data allow|create|update|check|cleanup|status`: test data in a DEV database, through the test-data module that
 // `oml test data module` builds, the way BDD tests work: create the data, check what must be checked, clean up exactly
 // what was created. An agent calls the API only through these commands (the hook refuses curl and the like to an allowed
-// host), so every value it reports comes from oml's output. The API's URL and key come from OML_TESTDATA_URL and
-// OML_TESTDATA_KEY; the host must be one the user allowed for this project (.oml/testdata.json). Each run keeps a local
+// host), so every value it reports comes from oml's output. The API's URL is the testing.dataUrl setting
+// (no key: DEV only); the host must be one the user allowed for this project (.oml/testdata.json). Each run keeps a local
 // copy of what it created (.oml/testdata/runs/<run>.json), so a cleanup after a crash still knows what to remove.
 static class TestDataCommand
 {
@@ -50,7 +50,7 @@ static class TestDataCommand
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            TerminalOutput.PrintObject(new { error = "The test-data API did not answer: " + e.Message, hint = "Check OML_TESTDATA_URL, the network, and that the module is published in that environment." });
+            TerminalOutput.PrintObject(new { error = "The test-data API did not answer: " + e.Message, hint = "Check testing.dataUrl, the network, and that the module is published in that environment." });
             return 1;
         }
     }
@@ -78,26 +78,25 @@ static class TestDataCommand
         return 0;
     }
 
-    static (Uri Base, string Key) Api()
+    // The API has no key: the allowed-hosts check (a DEV host the user allowed for this project, https unless localhost)
+    // is the only protection, so it never loosens.
+    static Uri Api()
     {
-        var url = Environment.GetEnvironmentVariable("OML_TESTDATA_URL");
+        var url = ProjectConfig.Load(Environment.CurrentDirectory).Get("testing.dataUrl");
         if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri))
-            throw new TestDataException("Set OML_TESTDATA_URL to the test-data API, such as https://<dev>/<Module>TestData/rest/TestDataApi.", 2, "Build the module first: oml test data module <producer.oml> --entity ...");
+            throw new TestDataException("Set testing.dataUrl to the test-data API, such as https://<dev>/<Module>TestData/rest/TestDataApi.", 2, "Build the module first: oml test data module <producer.oml> --entity ...; then oml config set testing.dataUrl <url>");
         var local = baseUri.Host is "localhost" or "127.0.0.1" or "[::1]";
-        if (baseUri.Scheme != "https" && !local) throw new TestDataException("OML_TESTDATA_URL must use https (http only for localhost).", 2);
+        if (baseUri.Scheme != "https" && !local) throw new TestDataException("testing.dataUrl must use https (http only for localhost).", 2);
         if (!AllowedHosts(Environment.CurrentDirectory).Contains(baseUri.Host.ToLowerInvariant()))
-            throw new TestDataException($"{baseUri.Host} is not an allowed test-data host for this project.", 2, $"Ask the user whether {baseUri.Host} is a DEV environment. If yes: oml test data allow {baseUri.Host}");
-        var key = Environment.GetEnvironmentVariable("OML_TESTDATA_KEY");
-        if (string.IsNullOrEmpty(key)) throw new TestDataException("Set OML_TESTDATA_KEY to the module's TestDataKey site property value.", 2);
-        return (baseUri, key);
+            throw new TestDataException($"{baseUri.Host} is not an allowed test-data host for this project. The test-data API has no key: only a DEV host the user allowed protects it.", 2, $"Ask the user whether {baseUri.Host} is a DEV environment. If yes: oml test data allow {baseUri.Host}");
+        return baseUri;
     }
 
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
-    static async Task<(int Status, JsonNode? Body, string Text)> Call(HttpMethod method, Uri uri, string key, JsonNode? body = null)
+    static async Task<(int Status, JsonNode? Body, string Text)> Call(HttpMethod method, Uri uri, JsonNode? body = null)
     {
         using var request = new HttpRequestMessage(method, uri);
-        request.Headers.Add("X-Test-Data-Key", key);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await Http.SendAsync(request);
@@ -190,10 +189,10 @@ static class TestDataCommand
         var entity = Entity(args, usage);
         if (args.Length != 1) throw new TestDataException("Usage: " + usage, 2);
         if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new TestDataException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
-        var (api, key) = Api();
+        var api = Api();
         var r = CurrentRun(run, create: true);
         if (r.Cleaned is not null) throw new TestDataException($"Run {r.Run} is cleaned up already. Start a new one: leave out --run.", 1);
-        var (status, body, text) = Call(HttpMethod.Post, new Uri(api, entity), key, values).GetAwaiter().GetResult();
+        var (status, body, text) = Call(HttpMethod.Post, new Uri(api, entity), values).GetAwaiter().GetResult();
         if (status >= 300) throw new TestDataException($"create {entity} failed: " + Problem(status, body, text), 1);
         long id = body is JsonValue v && v.TryGetValue<long>(out var n) ? n : body?["Id"] is JsonValue iv && iv.TryGetValue<long>(out var m) ? m : 0;
         if (id <= 0) throw new TestDataException($"create {entity}: the API answered without an id ({text}).", 1);
@@ -214,8 +213,8 @@ static class TestDataCommand
         if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new TestDataException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
         var ours = Directory.Exists(RunsFolder) && Directory.EnumerateFiles(RunsFolder, "*.json").Select(RunFile.Read).Any(r => r.Cleaned is null && r.Records.Contains((entity, id)));
         if (!ours) throw new TestDataException($"{entity} {id} was not created by an open run of this project. oml test data changes only its own test records.", 2, "Create one with oml test data create, then update it.");
-        var (api, key) = Api();
-        var (status, body, text) = Call(HttpMethod.Put, new Uri(api, $"{entity}/{id}"), key, values).GetAwaiter().GetResult();
+        var api = Api();
+        var (status, body, text) = Call(HttpMethod.Put, new Uri(api, $"{entity}/{id}"), values).GetAwaiter().GetResult();
         if (status == 404) throw new TestDataException($"The test-data module has no update for {entity}: build it with an Update or CreateOrUpdate wrapper.", 1);
         if (status >= 300) throw new TestDataException($"update {entity} {id} failed: " + Problem(status, body, text), 1);
         TerminalOutput.PrintObject(new { entity, id, updated = true, check = $"oml test data check {entity} {id} --expect '<json>'" });
@@ -234,8 +233,8 @@ static class TestDataCommand
         if (expectText is not null)
             try { expect = JsonNode.Parse(expectText) as JsonObject ?? throw new TestDataException("--expect takes a JSON object.", 2); }
             catch (JsonException e) { throw new TestDataException("--expect is not valid JSON: " + e.Message, 2); }
-        var (api, key) = Api();
-        var (found, record) = Read(api, key, entity, id);
+        var api = Api();
+        var (found, record) = Read(api, entity, id);
         var mismatches = new List<object>();
         if (found && expect is not null)
             foreach (var (k, want) in expect)
@@ -263,9 +262,9 @@ static class TestDataCommand
     };
 
     // A record whose Id is 0 (or no record) means not found: the API returns the empty record then.
-    static (bool Found, JsonObject? Record) Read(Uri api, string key, string entity, long id)
+    static (bool Found, JsonObject? Record) Read(Uri api, string entity, long id)
     {
-        var (status, body, text) = Call(HttpMethod.Get, new Uri(api, $"{entity}/{id}"), key).GetAwaiter().GetResult();
+        var (status, body, text) = Call(HttpMethod.Get, new Uri(api, $"{entity}/{id}")).GetAwaiter().GetResult();
         if (status == 404) return (false, null);
         if (status >= 300) throw new TestDataException($"read {entity} {id} failed: " + Problem(status, body, text), 1);
         var record = body as JsonObject;
@@ -279,14 +278,14 @@ static class TestDataCommand
         if (args.Length > 0) throw new TestDataException("Usage: oml test data cleanup [--run <id>]", 2);
         var r = CurrentRun(run, create: false);
         if (r.Cleaned is not null) { TerminalOutput.PrintObject(new { run = r.Run, cleaned = r.Cleaned, hint = "Cleaned up already." }); return 0; }
-        var (api, key) = Api();
+        var api = Api();
         var results = new List<object>();
         var ok = true;
         // Newest first, so a record is deleted before the records it points to.
         foreach (var (entity, id) in Enumerable.Reverse(r.Records).ToList())
         {
-            var (status, body, text) = Call(HttpMethod.Delete, new Uri(api, $"{entity}/{id}"), key).GetAwaiter().GetResult();
-            var gone = !Read(api, key, entity, id).Found;
+            var (status, body, text) = Call(HttpMethod.Delete, new Uri(api, $"{entity}/{id}")).GetAwaiter().GetResult();
+            var gone = !Read(api, entity, id).Found;
             // A record deleted already (by the test itself) counts as cleaned; any other failure keeps it in the run file.
             if (!gone) ok = false;
             results.Add(new { entity, id, deleted = status < 300 ? true : (bool?)null, gone, problem = status >= 300 && !gone ? Problem(status, body, text) : null });

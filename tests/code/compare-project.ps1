@@ -1,11 +1,11 @@
-# Compares `oml code doctor | init | prune | snippet` under the C# host and the Python host (OML_CODE_HOST=python):
+# Compares `oml code doctor | init | prune | snippet` under the C# host and the Python host (the hidden option --host python):
 # stdout, stderr, exit code, and for init the file it wrote. Time, id and path fields are masked.
 #
 #   pwsh tests/code/compare-project.ps1 -Oml <path to oml.exe> -Scratch <empty or scratch folder> [-Only init,snippet]
 #
 # The scratch folder gets a template project (a .git folder, a server list that starts oml's own `oml mcp`, one finished
 # execution); before every case each host gets a fresh copy of it at the same path, so the output of both is comparable.
-# It starts no window and reads nothing outside the scratch folder; OML_MAPS and OML_LOG point into it. Needs Python 3.9+
+# It starts no window and reads nothing outside the scratch folder; LOCALAPPDATA points into it and the template's own .oml/oml-config.json turns the usage log and the warm worker off. Needs Python 3.9+
 # (oml code finds it). Exit code: 0 when every case matches, 1 otherwise.
 param(
     [Parameter(Mandatory)] [string] $Oml,
@@ -18,9 +18,8 @@ New-Item -ItemType Directory -Force $Scratch | Out-Null
 $Scratch = (Resolve-Path $Scratch).Path
 $template = Join-Path $Scratch 'template'
 $work = Join-Path $Scratch 'project'
-$env:OML_MAPS = Join-Path $Scratch 'maps'
-$env:OML_LOG = Join-Path $Scratch 'log'
-New-Item -ItemType Directory -Force $env:OML_MAPS, $env:OML_LOG | Out-Null
+$env:LOCALAPPDATA = Join-Path $Scratch 'localappdata' # oml's maps and other state live below it, in oml-cli
+New-Item -ItemType Directory -Force (Join-Path $env:LOCALAPPDATA 'oml-cli\maps') | Out-Null
 
 function Invoke-Oml([string[]] $Arguments, [bool] $PythonHost, [string] $Folder) {
     $start = [System.Diagnostics.ProcessStartInfo]::new($Oml)
@@ -28,8 +27,9 @@ function Invoke-Oml([string[]] $Arguments, [bool] $PythonHost, [string] $Folder)
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.UseShellExecute = $false
+    # The Python host is chosen by the hidden option --host python, right after `code`.
+    if ($PythonHost) { $Arguments = @($Arguments[0], '--host', 'python') + @($Arguments | Select-Object -Skip 1) }
     foreach ($a in $Arguments) { $start.ArgumentList.Add($a) }
-    if ($PythonHost) { $start.Environment['OML_CODE_HOST'] = 'python' } else { $start.Environment.Remove('OML_CODE_HOST') | Out-Null }
     $p = [System.Diagnostics.Process]::Start($start)
     $err = $p.StandardError.ReadToEndAsync()
     $out = $p.StandardOutput.ReadToEnd()
@@ -95,7 +95,9 @@ $after = @{
 
 # The template: a git folder, a server list, a .gitignore, one finished execution (and a second one a day older).
 if (Test-Path $template) { Remove-Item -Recurse -Force $template }
-New-Item -ItemType Directory -Force (Join-Path $template '.git'), (Join-Path $template 'other') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $template '.git'), (Join-Path $template 'other'), (Join-Path $template '.oml') | Out-Null
+# The project config: no usage log, no warm worker (the nearest .oml/oml-config.json is the only one read).
+Set-Content -Encoding utf8 (Join-Path $template '.oml/oml-config.json') '{ "usage.log": false, "performance.warm": false }'
 $omlJson = $Oml.Replace('\', '/')
 $servers = @{ mcpServers = [ordered]@{ oml = @{ command = $omlJson; args = @('mcp') }; secret = @{ command = $omlJson; args = @('mcp'); env = @{ API_TOKEN = 'abc123abc123abc123' } } } } | ConvertTo-Json -Depth 6
 Set-Content -Encoding utf8 (Join-Path $template '.mcp.json') $servers

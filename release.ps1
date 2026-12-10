@@ -58,13 +58,11 @@ try {
     $changelog = Get-Content -Raw CHANGELOG.md
     $section = [regex]::Match($changelog, '(?ms)^## ' + [regex]::Escape($Version) + '[ \t]*\r?\n.*?(?=^## |\z)')
     if (-not $section.Success) { throw "CHANGELOG.md needs a ## $Version section." }
-    $ss = if ($env:OML_SERVICE_STUDIO) { $env:OML_SERVICE_STUDIO } else {
-        'C:\Program Files\OutSystems\Service Studio 11\Service Studio'
+    $ss = Join-Path $env:ProgramFiles 'OutSystems\Service Studio 11\Service Studio'
+    if (-not (Test-Path -LiteralPath (Join-Path $ss 'OutSystems.Model.V1.dll') -PathType Leaf)) {
+        throw "Service Studio 11 not found at $ss. Install it in its standard folder."
     }
     $ss = (Resolve-Path -LiteralPath $ss).Path
-    if (-not (Test-Path -LiteralPath (Join-Path $ss 'OutSystems.Model.V1.dll') -PathType Leaf)) {
-        throw "Service Studio 11 not found at $ss. Set OML_SERVICE_STUDIO."
-    }
     # The suite's own fixtures are small modules it builds itself; real applications catch what those never hold.
     $hasCorpus = $env:OML_CORPUS -or ((Test-Path -LiteralPath corpus.txt) -and @(Get-Content corpus.txt | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') }).Count)
     if (-not $hasCorpus -and -not $NoCorpus) { throw 'No real applications to test: list folders of .oap/.oml files in corpus.txt (or OML_CORPUS). -NoCorpus releases without them.' }

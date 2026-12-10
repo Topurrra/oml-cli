@@ -49,6 +49,7 @@ static partial class Dashboard
                 difFile = Path.GetFullPath(args[++i]);
                 if (DifProblem(difFile) is { } problem) { Console.Error.WriteLine(problem); return 2; }
             }
+            else if (args[i] == "--download-seconds" && i + 1 < args.Length && int.TryParse(args[++i], out var life) && life is >= 1 and <= 600) DownloadLife = TimeSpan.FromSeconds(life);
             else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[++i], out var p) && p is >= 1024 and <= 65535) requested = p;
             else { Console.Error.WriteLine($"Usage: {Usage} (port 1024-65535)"); return 2; }
         }
@@ -303,9 +304,8 @@ static partial class Dashboard
 
     // Large results (zips, .oap files, reports) are fetched from /download/<id>?key=<key> instead of travelling as base64
     // in the JSON answer. An id is random, works for 10 minutes, and needs the dashboard key.
-    // OML_DASHBOARD_DOWNLOAD_SECONDS (1-600) is for tests only: a short life to check that an id expires.
-    internal static readonly TimeSpan DownloadLife =
-        int.TryParse(Environment.GetEnvironmentVariable("OML_DASHBOARD_DOWNLOAD_SECONDS"), out var s) && s is >= 1 and <= 600 ? TimeSpan.FromSeconds(s) : TimeSpan.FromMinutes(10);
+    // The hidden option --download-seconds N (1-600) is for tests only: a short life to check that an id expires.
+    internal static TimeSpan DownloadLife = TimeSpan.FromMinutes(10);
     // Only a file path is kept, never the bytes: a result is written to the work folder first.
     static readonly ConcurrentDictionary<string, (string name, string type, string file, DateTime until)> Downloads = new();
 
@@ -500,7 +500,7 @@ static partial class Dashboard
 
     // Outputs that a person keeps (pulled modules, OpenAPI files, architecture pages): one new folder per action, so
     // nothing is ever overwritten.
-    internal static string WorkRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "oml-cli", "dashboard");
+    internal static string WorkRoot => Locations.DashboardWork;
 
     internal static string NewWorkFolder(string kind)
     {

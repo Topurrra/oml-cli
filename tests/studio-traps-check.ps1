@@ -9,12 +9,12 @@ function Free-Port {
   $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p
 }
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
-$savedPort = $env:OML_STUDIO_PORT; $savedHome = $env:OML_STUDIO_HOME
+$savedLocalAppData = $env:LOCALAPPDATA
 $job = $null; $tokens = @()
 try {
-  # A publish that succeeds writes published.json in oml studio's data folder: a folder of this run, never the real one.
-  $env:OML_STUDIO_HOME = Join-Path $Tmp 'studio-home'
-  $publishRecord = Join-Path $env:OML_STUDIO_HOME 'published.json'
+  # A publish that succeeds writes published.json in oml studio's data folder (%LOCALAPPDATA%\oml-cli\studio): a LOCALAPPDATA of this run, never the real one.
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
+  $publishRecord = Join-Path $env:LOCALAPPDATA 'oml-cli\studio\published.json'
   $ready = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
   for ($attempt = 1; ; $attempt++) {
     do { $port = Free-Port; $next = $null; try { $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port + 1); $l.Start(); $l.Stop(); $next = $port + 1 } catch { } } while (-not $next)
@@ -31,11 +31,14 @@ try {
   $tokens = @((Join-Path $tokenDir "studio-token-$port"), (Join-Path $tokenDir "studio-token-$($port + 1)"))
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
 
+  # The mock's address is outsystems.mcpServer of the project config of the folder oml runs in (warm and the usage log off).
+  $runDir = Join-Path $Tmp 'run'
   function Run([int]$offset, [string[]]$a) {
-    $env:OML_STUDIO_PORT = "$($port + $offset)"
-    $out = & $Oml @a 2>&1 | Out-String
+    Set-TestConfig $runDir @{ 'outsystems.mcpServer' = "http://127.0.0.1:$($port + $offset)/mcp" }
+    Push-Location $runDir
+    try { $out = & $Oml @a 2>&1 | Out-String; $code = $LASTEXITCODE } finally { Pop-Location }
     $json = $null; try { $json = ($out -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
-    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $out; Json = $json }
+    [pscustomobject]@{ Exit = $code; Out = $out; Json = $json }
   }
   function Calls([int]$offset) { @(Get-Content $calls | Where-Object { $_ -like "$offset *" } | ForEach-Object { $_.Split(' ')[1] }) }
 
@@ -68,8 +71,8 @@ try {
   Assert ("$($r.Json.warning)".IndexOf('blocked the publish') -ge 0 -and "$($r.Json.warning)".IndexOf('blocked the publish') -lt "$($r.Json.warning)".IndexOf('has version 0')) "a blocked publish leads with the block, the version-0 note after it: $($r.Out)"
   $r = Run 1 @('publish', 'Fresh')
   Assert ($r.Exit -eq 0 -and $r.Json.published -eq $true -and $null -eq $r.Json.warning) "a version-0 module that published carries no warning: $($r.Out)"
-  $env:OML_STUDIO_PORT = "$($port + 1)"; $human = & $Oml publish Fresh --human 2>&1 | Out-String
-  Assert ($LASTEXITCODE -eq 0 -and $human -notmatch 'version 0' -and $human -notmatch 'concurrent') "the human view of a publish that succeeded shows no version-0 warning: $human"
+  $h = Run 1 @('publish', 'Fresh', '--human'); $human = $h.Out
+  Assert ($h.Exit -eq 0 -and $human -notmatch 'version 0' -and $human -notmatch 'concurrent') "the human view of a publish that succeeded shows no version-0 warning: $human"
   $record = Get-Content -LiteralPath $publishRecord -Raw | ConvertFrom-Json
   Assert ($null -ne $record.Fresh -and $null -ne $record.Orders -and $null -eq $record.Locked) "the publish that succeeded is recorded for oml studio's caches: $(Get-Content -LiteralPath $publishRecord -Raw)"
   $r = Run 1 @('publish', 'Copied')
@@ -87,7 +90,7 @@ try {
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
 } finally {
-  $env:OML_STUDIO_PORT = $savedPort; $env:OML_STUDIO_HOME = $savedHome
+  $env:LOCALAPPDATA = $savedLocalAppData
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
   Remove-TestWorkFolder $Tmp

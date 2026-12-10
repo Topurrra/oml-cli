@@ -1,15 +1,14 @@
 # oml browser --attach, the handoff step and browser raw, against a browser this script starts itself (a throwaway
 # profile, remote debugging on a free port, the window off-screen) and a local page on 127.0.0.1 served by this script.
 # The login page "logs in" with a button that its own timer clicks, standing in for the person, so a handoff with
-# "until" passes without anyone. OML_BROWSER_SESSION moves the session state file into the test folder, so a session
+# "until" passes without anyone. LOCALAPPDATA is moved into the test folder, so the session state file is the test's own and a session
 # the user runs on this machine is never touched. Needs Edge or Chrome.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'qa-attach'
-$savedLog = $env:OML_LOG
-$savedSession = $env:OML_BROWSER_SESSION
+$savedLocalAppData = $env:LOCALAPPDATA
 $server = $null
 $browser = $null
 try {
@@ -25,8 +24,7 @@ try {
   }
   function Show($r) { "exit $($r.Exit): $($r.Text) $($r.Err)" }
   function File([string]$name, [string]$text) { $p = Join-Path $Tmp $name; Set-Content $p $text; $p }
-  $env:OML_LOG = '0'
-  $env:OML_BROWSER_SESSION = Join-Path $Tmp 'browser-session.json'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
 
   # The app: a login page (with ?stay it waits for a person who never comes), a home page, and the user's own tab.
   $login = '<!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body><h1>Log in</h1>' +
@@ -59,7 +57,7 @@ try {
     foreach ($hive in 'HKLM:', 'HKCU:') { if ((Get-ItemProperty "$hive\$key" -ErrorAction SilentlyContinue).RemoteDebuggingAllowed -eq 0) { return $true } }
     $false
   }
-  $exe = @($env:OML_BROWSER, "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+  $exe = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") |
     Where-Object { $_ -and (Test-Path $_) -and -not (Blocked $_) } | Select-Object -First 1
   if (-not $exe) { Write-Host 'skip browser --attach: no Edge or Chrome that allows remote debugging'; return }
@@ -155,8 +153,7 @@ try {
   try { & $Oml browser stop *> $null } catch { }
   if ($browser -and -not $browser.HasExited) { & taskkill /PID $browser.Id /T /F *> $null }
   if ($server) { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
-  $env:OML_LOG = $savedLog
-  $env:OML_BROWSER_SESSION = $savedSession
+  $env:LOCALAPPDATA = $savedLocalAppData
   Start-Sleep -Milliseconds 500
   Remove-TestWorkFolder $Tmp
 }

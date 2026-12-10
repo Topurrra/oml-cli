@@ -105,7 +105,7 @@ try {
   }
   Write-Host 'ok   select: no --select = the same bytes; --select . = the whole output'
 
-  # 6. --select is a JSON feature: --human and OML_OUTPUT=human print JSON with it.
+  # 6. --select is a JSON feature: --human (or output.format human in the project config) prints JSON with it.
   $r = Invoke-Oml @('inspect', 'S.oml', '--only', 'entities', '--own', '--human', '--select', 'entities[0].name')
   Require ($r.Exit -eq 0 -and $r.Out.Trim() -ceq '"Customer"') "--human with --select: $($r.Out)"
   # --pretty keeps its meaning: indented JSON.
@@ -195,8 +195,7 @@ try {
 
   # 10. oml code: helpers.oml.read([... '--select', 'x']) returns the selected value.
   $python = $null
-  $savedPython = $env:OML_PYTHON
-  $candidates = if ($savedPython) { , @($savedPython) } else { @(@('py', '-3'), @('python'), @('python3')) }
+  $candidates = @(@('py', '-3'), @('python'), @('python3'))
   foreach ($c in $candidates) {
     try {
       $exe = $c[0]; $rest = @($c | Select-Object -Skip 1)

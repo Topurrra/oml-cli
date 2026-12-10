@@ -11,12 +11,12 @@ function Call([string[]]$a, [string]$in = '') {
   try { $out = $in | & $Oml @a 2>&1 } finally { $ErrorActionPreference = $prev }
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = (($out | ForEach-Object { "$_" }) -join "`n") }
 }
-$saved = @{}; foreach ($name in 'OML_LOG', 'OML_MENU', 'OML_OUTPUT') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$saved = @{}; foreach ($name in 'OML_MENU') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 try {
-  $env:OML_LOG = '0'; $env:OML_MENU = $null; $env:OML_OUTPUT = $null
+  $env:OML_MENU = $null
 
   # 1. The self-test: tasks against the usage text, filter, keys, settings editor, file picker, the bare-oml decision.
-  $t = Call @('menu-test')
+  $t = Invoke-WithoutProjectAbove { Call @('menu-test') }   # its scratch folders must have no project config above them
   Require ($t.Exit -eq 0 -and $t.Text.Trim() -eq 'ok') "menu-test failed (exit $($t.Exit)):`n$($t.Text)"
   Write-Host 'ok   menu self-test'
 

@@ -30,7 +30,7 @@ oml lets any AI agent (Claude Code, Codex, Cursor, Copilot, Gemini and others) b
 
 `oml hooks status` shows what is installed. Run `oml hooks install` again after moving oml.
 
-The usage log is on by default and never leaves your computer. `oml learn report` turns it into lessons; `OML_LOG=0` turns it off.
+The usage log is on by default and never leaves your computer. `oml learn report` turns it into lessons; `oml config set usage.log off` turns it off.
 
 ---
 
@@ -98,7 +98,7 @@ The agent saves decisions, your answers and traps with `oml memory`, so the next
 
 ## 4. Check things yourself
 
-oml answers in JSON, for agents. Add `--human` to any command for a readable view (`oml check modules\Orders.oml --human`), or set `OML_OUTPUT=human` to always get it. Add `--ask` to be asked for what is missing (`oml create --ask`). `oml menu` shows everything readable.
+oml answers in JSON, for agents. Add `--human` to any command for a readable view (`oml check modules\Orders.oml --human`), or run `oml config set output.format human` to always get it. Add `--ask` to be asked for what is missing (`oml create --ask`). `oml menu` shows everything readable.
 
 | Question | Run this |
 |---|---|

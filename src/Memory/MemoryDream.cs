@@ -36,7 +36,7 @@ static partial class MemoryCommand
     static void WriteMark(MemStore s, DreamMark m) =>
         File.WriteAllText(DreamPath(s), new JsonObject { ["lastDream"] = m.Last, ["records"] = m.Records, ["hinted"] = m.Hinted }.ToJsonString() + "\n", new UTF8Encoding(false));
 
-    // The local day: a work day ends in the user's time zone. OML_TEST_NOW fixes it for tests.
+    // The local day: a work day ends in the user's time zone.
     static string Day(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static DateTime? ParseUtc(string? ts) =>
         ts is not null && DateTime.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : null;
@@ -419,7 +419,7 @@ static partial class MemoryCommand
         var accepted = new List<object>();
         var rejected = new List<object>();
         var notChecked = false;
-        var dreamTime = MemoryFormat.Iso(Evidence.Now); // OML_TEST_NOW fixes it for tests
+        var dreamTime = MemoryFormat.Iso(Evidence.Now);
         // Each accepted operation is one write of the engine (it holds the file lock for that write); a cut-short last frame is
         // kept in a .torn file by the first of them and reported once.
         (long Bytes, string SavedTo)? Apply()

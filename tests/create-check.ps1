@@ -6,13 +6,18 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'create'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_AUTHOR_DETECT', 'OML_AUTHOR', 'APPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA', 'OML_AUTHOR', 'APPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "create: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'
-  # No author is found for this check (tests/config-check.ps1 tests detection), and no old per-user config is copied.
-  $env:OML_AUTHOR_DETECT = '0'; $env:OML_AUTHOR = $null; $env:APPDATA = Join-Path $Tmp 'appdata'
+  # Each project this check makes gets warm off and usage.log off (a project's own config replaces the run config above it).
+  function Quiet([string]$Folder) {
+    Push-Location $Folder
+    try { & $Oml config set performance.warm off | Out-Null; & $Oml config set usage.log off | Out-Null } finally { Pop-Location }
+  }
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
+  # No old per-user config is copied.
+  $env:OML_AUTHOR = $null; $env:APPDATA = Join-Path $Tmp 'appdata'
 
   # 1. Without modules: the layout, memory, skill; no hooks.
   $r = Json create alpha --dir $Tmp --no-library --no-doctor
@@ -21,6 +26,7 @@ try {
   foreach ($p in 'modules', 'staged', 'specs', 'browser', 'mocks', 'scenarios', '.oml\memory\memory.wal', '.oml\map.json', '.oml\oml-config.json', 'skill\SKILL.md', 'skill\frontend\README.md', 'skill\frontend\LICENSE.txt', 'skill\frontend\better-motion\recipes.md', 'AGENTS.md', 'CLAUDE.md', '.gitignore', 'PROJECT.md') {
     Require (Test-Path (Join-Path $root $p)) "missing $p"
   }
+  Quiet $root
   Require ((Get-Content (Join-Path $root 'CLAUDE.md') -Raw).Trim() -eq '@AGENTS.md') 'CLAUDE.md imports AGENTS.md'
   # Hooks are opt-in: create writes none, and names oml hooks install as optional.
   Require (-not (Test-Path (Join-Path $root '.claude')) -and -not (Test-Path (Join-Path $root '.codex')) -and -not (Test-Path (Join-Path $root '.gemini'))) 'no hooks by default'
@@ -41,12 +47,25 @@ try {
   Write-Host 'ok   create: layout, memory, skill (with skill/frontend), AGENTS.md, CLAUDE.md, no hooks, .gitignore, PROJECT.md'
 
   # 1a. --author goes into the project's config; without it, setting one is the first optional step.
-  Require (@($r.optional)[0] -like 'oml config set author*') "create without --author: $($r.optional -join ' | ')"
+  # The author is the Windows user name unless it is shared (user, admin, administrator): then setting one is the first optional step.
+  $sharedName = [Environment]::UserName.ToLowerInvariant() -in 'user', 'admin', 'administrator'
+  if ($sharedName) { Require (@($r.optional)[0] -like 'oml config set author*') "create without --author: $($r.optional -join ' | ')" }
+  else { Require (-not (@($r.optional) -like 'oml config set author*')) "create without --author on a machine with a user name: $($r.optional -join ' | ')" }
   $a = Json create author-x --dir $Tmp --author "Ana Silva" --no-skill --no-hooks --no-library --no-doctor
   Require ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $Tmp 'author-x\.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Silva' -and -not (@($a.optional) -like 'oml config set author*')) "create --author: $($a | ConvertTo-Json -Compress)"
   $x = Json create author-y --dir $Tmp --author ('a' * 101) --no-skill --no-hooks --no-library --no-doctor
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'author-y'))) 'create --author with a name over 100 characters was not refused, or made a folder'
   Write-Host 'ok   create --author: written to .oml/oml-config.json; refused when too long'
+
+  # 1a2. A removed variable is ignored: OML_AUTHOR set changes nothing, and oml config show names it.
+  Push-Location (Join-Path $Tmp 'author-x')
+  try {
+    $env:OML_AUTHOR = 'Ben Costa'
+    $cfg = Json config show
+    Require (@($cfg.ignoredVariables) -contains 'OML_AUTHOR is set but ignored: use author') "config show does not name OML_AUTHOR as ignored: $($cfg | ConvertTo-Json -Compress -Depth 4)"
+    Require ((Get-Content (Join-Path $Tmp 'author-x\.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Silva') 'the config author changed'
+  } finally { $env:OML_AUTHOR = $null; Pop-Location }
+  Write-Host 'ok   create: a set OML_AUTHOR is ignored and named by oml config show'
 
   # 1b. skill refresh: an older or edited copy is brought up to this oml; the project's own files stay.
   $version = (Get-Content (Join-Path $root 'skill\.oml-version') -Raw).Trim()
@@ -68,6 +87,7 @@ try {
   Require $a.saved 'fixture'
   $r = Json create beta --dir $Tmp --in $src --no-skill --no-hooks --no-library --no-doctor
   $beta = Join-Path $Tmp 'beta'
+  Quiet $beta
   Require ($LASTEXITCODE -eq 0 -and $r.map.project -eq 'beta' -and $r.map.read -eq 1 -and (Test-Path (Join-Path $beta 'modules\CrmIS.oml'))) "create --in: $($r | ConvertTo-Json -Compress -Depth 4)"
   Require (-not (Test-Path (Join-Path $beta 'skill')) -and -not (Test-Path (Join-Path $beta '.claude')) -and -not (Test-Path (Join-Path $beta '.codex'))) '--no-skill and --no-hooks'
   Push-Location $beta
@@ -97,14 +117,13 @@ try {
   # No name and no --ask: the usage, never a question (an agent's console would wait for an answer).
   $out = "Zeta`n" | & $Oml create --no-library --no-doctor 2>&1 | Out-String
   Require ($LASTEXITCODE -eq 2 -and $out -match 'oml create \[<project' -and $out -notmatch '\?' -and -not (Test-Path (Join-Path $Tmp 'zeta'))) "create without a name or --ask: $out"
-  # Asked, for a person who adds --ask (OML_ASK=1 does the same for the tests): name, folder, modules, author, server, agent, yes.
+  # Asked, for a person who adds --ask (it asks also with redirected input, so the test answers through a pipe): name, folder, modules, author, server, agent, yes.
   $answers = "Delta`n$Tmp`n`nAna Dev`ndev.example.com`n1`ny`n"
   $out = $answers | & $Oml create --ask --no-library --no-doctor 2>&1 | Out-String
   $delta = Join-Path $Tmp 'delta'
   Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $delta '.claude\settings.local.json')) -and $out -match 'The same as: oml create delta') "create asked: $out"
   Require ((Get-Content (Join-Path $delta '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Dev') 'create asked: author'
-  $env:OML_ASK = '1'
-  try { $out = "eps`n$Tmp`n`n`n`n0`nn`n" | & $Oml create 2>&1 | Out-String } finally { $env:OML_ASK = $null }
+  $out = "eps`n$Tmp`n`n`n`n0`nn`n" | & $Oml create --ask 2>&1 | Out-String
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'eps'))) "create asked, answered no: $out"
   Write-Host 'ok   create: a path makes missing folders, --hooks, and the questions for a person (no creates nothing)'
 } finally {

@@ -1,6 +1,6 @@
 # oml outsystems-docs and doc --search --library, offline: no library yet, an import with --from, status, search with a hit that
 # opens its file and section, a "{ #anchor }" title, refused options, and a failed fetch (a proxy that refuses) that keeps
-# the last copy. OML_LIBRARY points the library at a test folder, so the user's library is never touched.
+# the last copy. LOCALAPPDATA points at a test folder (the library is oml-cli\library below it), so the user's library is never touched.
 # Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -17,9 +17,10 @@ function Call([string[]]$a) {
   $json = $null; try { $json = $text | ConvertFrom-Json } catch { }
   [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json }
 }
-$saved = @{ OML_LIBRARY = $env:OML_LIBRARY; HTTPS_PROXY = $env:HTTPS_PROXY; HTTP_PROXY = $env:HTTP_PROXY; NO_PROXY = $env:NO_PROXY }
+$saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA; HTTPS_PROXY = $env:HTTPS_PROXY; HTTP_PROXY = $env:HTTP_PROXY; NO_PROXY = $env:NO_PROXY }
 try {
-  $env:OML_LIBRARY = Join-Path $work 'lib'
+  $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+  $libDir = Join-Path $env:LOCALAPPDATA 'oml-cli\library'
 
   $r = Call 'outsystems-docs'
   Require ($r.Exit -eq 0 -and $r.Json.sources.Count -eq 0 -and $r.Json.hint -match 'oml doc library fetch') "empty status: $($r.Text)"
@@ -43,10 +44,10 @@ try {
 
   $r = Call 'outsystems-docs', 'fetch', '--source', 'product', '--from', $repo
   Require ($r.Exit -eq 0 -and $r.Json.sources[0].files -eq 2 -and $r.Json.sources[0].commit -eq 'local copy') "import: $($r.Text)"
-  $copy = Join-Path $env:OML_LIBRARY 'docs-product'
+  $copy = Join-Path $libDir 'docs-product'
   Require (Test-Path (Join-Path $copy 'LICENSE.txt')) 'LICENSE.txt not copied'
   Require (-not (Test-Path (Join-Path $copy 'README.md'))) 'a file outside src was copied'
-  Require (@(Get-ChildItem $env:OML_LIBRARY -Directory | Where-Object Name -like '*.tmp-*').Count -eq 0) 'a temp folder was left'
+  Require (@(Get-ChildItem $libDir -Directory | Where-Object Name -like '*.tmp-*').Count -eq 0) 'a temp folder was left'
   $r = Call 'outsystems-docs'
   Require ($r.Json.sources.Count -eq 1 -and $r.Json.sources[0].repo -eq 'OutSystems/docs-product') "status: $($r.Text)"
 
@@ -59,7 +60,7 @@ try {
   Require ($r.Exit -eq 0 -and $r.Json.hits[0].title -eq 'Deployment zones' -and -not ($r.Json.hits | Where-Object { $_.title -match 'address\.md|summary' })) "front matter: $($r.Text)"
   # The saved index: written by the import and the first search, read by the next one (same hit), rebuilt when it is
   # damaged or when a source changes.
-  $index = Join-Path $env:OML_LIBRARY 'index.oml2'
+  $index = Join-Path $libDir 'index.oml2'
   Require (Test-Path $index) 'no saved index after the import'
   $again = Call 'doc', '--search', 'zorblax zone address', '--library'
   Require ($again.Json.hits[0].open -eq $hit.open -and $again.Json.hits[0].score -eq $hit.score) "saved index gives another hit: $($again.Text)"
@@ -104,7 +105,7 @@ try {
   $r = Call 'outsystems-docs', 'fetch', '--source', 'product'
   Require ($r.Exit -eq 2 -and $r.Json.sources[0].error -and $r.Json.hint -match 'Download ZIP') "failed fetch: $($r.Text)"
   Require ((Get-Content (Join-Path $copy 'source.json') -Raw) -match 'local copy') 'a failed fetch removed the last copy'
-  Require (@(Get-ChildItem $env:OML_LIBRARY -Directory | Where-Object Name -like '*.tmp-*').Count -eq 0) 'a failed fetch left a temp folder'
+  Require (@(Get-ChildItem $libDir -Directory | Where-Object Name -like '*.tmp-*').Count -eq 0) 'a failed fetch left a temp folder'
 
   # update: refusals offline, and a failed check keeps the last copy
   $r = Call 'outsystems-docs', 'update', '--source', 'support'

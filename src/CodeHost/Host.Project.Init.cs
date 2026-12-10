@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli.CodeHost;
 
-// `oml code init` (project.py init, wrapped by oml_code.py init_for_oml): the project root from OML_CODE_PROJECT, the
+// `oml code init` (project.py init, wrapped by oml_code.py init_for_oml): the project root from InternalEnv.CodeProject, the
 // config in <root>/.oml/codemode.json with work_dir left out unless --work-dir was given, a server called oml left out.
 // Everything that decides what is written is done before anything is: a server list this port cannot read the way
 // Python does, a connector that is not mcp-stdio and a server that fails to answer all return null, and the Python host
@@ -61,7 +61,7 @@ internal sealed partial class Host
         a.Values.TryGetValue("--from", out var sourceText);
         a.Values.TryGetValue("--work-dir", out var workText);
         var force = a.Flags.Contains("--force");
-        var folder = Environment.GetEnvironmentVariable("OML_CODE_PROJECT") is { Length: > 0 } project ? project : Environment.CurrentDirectory;
+        var folder = Environment.GetEnvironmentVariable(InternalEnv.CodeProject) is { Length: > 0 } project ? project : Environment.CurrentDirectory;
         var root = PrjPath(folder);
         var target = string.IsNullOrEmpty(outText) ? root.TrimEnd('\\') + @"\.oml\codemode.json" : PrjPath(outText);
         var userWork = !string.IsNullOrEmpty(workText);
@@ -419,7 +419,7 @@ internal sealed partial class Host
         if (!parts.Contains("serve")) return false;
         var joined = string.Join(" ", parts);
         if (joined.ToLowerInvariant().Contains("codemode") || joined.Contains("codemode_runtime")) return true;
-        var exe = (Environment.GetEnvironmentVariable("OML_EXE") ?? Environment.ProcessPath ?? "oml").Replace('\\', '/');
+        var exe = (Environment.GetEnvironmentVariable(InternalEnv.Exe) ?? Environment.ProcessPath ?? "oml").Replace('\\', '/');
         var own = (exe.Contains(' ') ? "\"" + exe + "\"" : exe) + " code";
         var words = Regex.Matches(own, "\"[^\"]*\"|\\S+").Select(m => m.Value.Trim('"')).ToList();
         string Stem(string word) { var w = word.Replace('\\', '/'); w = w[(w.LastIndexOf('/') + 1)..]; var dot = w.LastIndexOf('.'); return (dot > 0 ? w[..dot] : w).ToLowerInvariant(); }

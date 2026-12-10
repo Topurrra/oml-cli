@@ -96,9 +96,9 @@ static class FlowLayout
             if (matches.Count == 0) problems.Add($"tidyFlows: no flows match '{pattern}'");
             selected.UnionWith(matches);
         }
-        // OML_FLOW_LAYOUT=keep (apply.autoLayout off in the project configuration): flows that existed before this apply are
+        // apply.autoLayout off in the project configuration: flows that existed before this apply are
         // never laid out as a whole; their new nodes are still placed at the change.
-        var keep = string.Equals(Environment.GetEnvironmentVariable("OML_FLOW_LAYOUT"), "keep", StringComparison.OrdinalIgnoreCase);
+        var keep = InternalEnv.Is(InternalEnv.FlowLayoutKeep);
         foreach (var flow in flows)
         {
             if (selected.Contains(flow)) { endsAdded += Layout(flow); continue; }

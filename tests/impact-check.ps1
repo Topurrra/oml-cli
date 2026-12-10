@@ -8,14 +8,14 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'impact'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'LOCALAPPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "impact: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'
+  $env:LOCALAPPDATA = Join-Path $Tmp 'localappdata'
 
   # The map: project.json and one source document, as oml map build writes them (the input file is gone: stale, not fatal).
-  $folder = Join-Path $env:OML_MAPS 'shop'
+  $folder = Join-Path $env:LOCALAPPDATA 'oml-cli\maps\shop'
   New-Item -ItemType Directory (Join-Path $folder 'sources') -Force | Out-Null
   '{"project":"shop","files":1,"builtAt":"2026-12-01T10:00:00Z","inputs":["C:/nowhere"]}' | Set-Content (Join-Path $folder 'project.json')
   @'
