@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -18,11 +16,13 @@ static partial class Migrate
 
     // The launcher cannot call the secret-name test of oml check (it lives in Core, private), so this is a small one of its own: the same
     // words, plus pin, ssn and card. It looks at the words of a CamelCase or snake_case name, so ShippingMethod is not a pin.
+    static readonly string[] SecretWords = ["password", "passwd", "secret", "token", "apikey", "privatekey", "accesskey", "clientkey", "connectionstring", "credential"];
+
     internal static bool SensitiveName(string name)
     {
         var words = Regex.Matches(name, @"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+").Select(m => m.Value.ToLowerInvariant()).ToArray();
         var joined = string.Concat(words);
-        return new[] { "password", "passwd", "secret", "token", "apikey", "privatekey", "accesskey", "clientkey", "connectionstring", "credential" }.Any(joined.Contains)
+        return SecretWords.Any(joined.Contains)
             || words.Any(w => w is "pin" or "ssn" or "card");
     }
 

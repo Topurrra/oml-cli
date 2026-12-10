@@ -13,6 +13,8 @@ static partial class Migrate
     // The steps of Build in order; the fields are what the steps share.
     sealed class PlanBuilder(JsonNode inspect, string oldFile, string newName, string outDir, IReadOnlyDictionary<string, string> producers, IReadOnlyList<Call> allCalls, Extra extra)
     {
+        static readonly string[] NamedSections = ["structures", "serverActions", "serviceActions", "clientActions", "screens", "blocks", "timers", "processes", "roles", "siteProperties", "exceptions", "restClients", "restServices"];
+
         readonly Result r = new() { OldName = S(inspect, "name") ?? Path.GetFileNameWithoutExtension(oldFile) };
         readonly JsonArray elements = [];
         readonly JsonArray wrappers = [];
@@ -111,7 +113,7 @@ static partial class Migrate
         void CopyElements()
         {
             // Names used by more than one element of the old module: a copy path then needs Kind:Name.
-            var all = r.EntityNames.Concat(staticNames).Concat(new[] { "structures", "serverActions", "serviceActions", "clientActions", "screens", "blocks", "timers", "processes", "roles", "siteProperties", "exceptions", "restClients", "restServices" }.SelectMany(k => Names(inspect, k)));
+            var all = r.EntityNames.Concat(staticNames).Concat(NamedSections.SelectMany(k => Names(inspect, k)));
             dup = Set(all.GroupBy(n => n, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key));
 
             foreach (var e in entityRows)
