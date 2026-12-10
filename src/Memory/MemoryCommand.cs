@@ -64,37 +64,13 @@ static partial class MemoryCommand
 
     // ---- options -------------------------------------------------------------------------------------------------
 
-    sealed class Opts
-    {
-        public List<string> Words = [];
-        public Dictionary<string, string> Values = new(StringComparer.Ordinal);
-        public HashSet<string> Flags = new(StringComparer.Ordinal);
-        public string? Get(string name) => Values.GetValueOrDefault(name);
-        public string Text => string.Join(' ', Words).Trim();
-    }
-
-    static Opts Parse(string[] args, string[] valueOptions, string[] flagOptions)
-    {
-        var o = new Opts();
-        for (var i = 0; i < args.Length; i++)
-        {
-            var a = args[i];
-            if (valueOptions.Contains(a))
-            {
-                if (i + 1 >= args.Length) throw new CommandException($"{a} needs a value.", 2, "Run 'oml memory --help'.");
-                o.Values[a] = args[++i];
-            }
-            else if (flagOptions.Contains(a)) o.Flags.Add(a);
-            else if (a.StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOptionAmong([.. valueOptions, .. flagOptions], a), 2, "Run 'oml memory --help'.");
-            else o.Words.Add(a);
-        }
-        return o;
-    }
+    static ParsedOptions Parse(string[] args, string[] valueOptions, string[] flagOptions) =>
+        OptionReader.Read(args, valueOptions, flagOptions, "Run 'oml memory --help'.");
 
     // The project folder and the module name filter. The folder is --dir, else the
     // current folder (the root folder where the agent works). --module takes a module name or a module file; a file
     // gives only its name.
-    static (string Folder, string? Module) Where(Opts o)
+    static (string Folder, string? Module) Where(ParsedOptions o)
     {
         var folder = Path.GetFullPath(o.Get("--dir") ?? ".");
         string? name = null;
@@ -119,7 +95,7 @@ static partial class MemoryCommand
         return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : throw new CommandException($"'{text}' is not a record id. Use the number from 'oml memory recall' or 'list', such as 12.", 2);
     }
 
-    static int ParseTop(Opts o, int fallback, int max)
+    static int ParseTop(ParsedOptions o, int fallback, int max)
     {
         if (o.Get("--top") is not { } t) return fallback;
         return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= max ? n : throw new CommandException($"--top takes a number from 1 to {max}.", 2);
@@ -157,7 +133,7 @@ static partial class MemoryCommand
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
             insideTree = full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
-        if (!insideTree && !o.Flags.Contains("--force") && !Directory.EnumerateFiles(folder, "*.oml", scan).Any() && !Directory.EnumerateFiles(folder, "*.oap", scan).Any())
+        if (!insideTree && !o.Has("--force") && !Directory.EnumerateFiles(folder, "*.oml", scan).Any() && !Directory.EnumerateFiles(folder, "*.oap", scan).Any())
             throw new CommandException($"No .oml or .oap file in {folder} or its subfolders, so this may be the wrong folder.", 2, "Run the command in the project root folder, give --dir <folder>, or add --force.");
         var store = MemStore.Create(folder);
         Print(new { created = true, store = store.WalPath, hint = "Add records with: oml memory add \"<one fact>\" --kind decision --module <Name>" });
@@ -298,7 +274,7 @@ static partial class MemoryCommand
     internal static List<MemRecord> Filtered(IEnumerable<MemRecord> live, string? module, string? kind) =>
         live.Where(r => (module is null || r.Module.Length == 0 || string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase)) && (kind is null || r.Kind == kind)).ToList();
 
-    static string? CheckKind(Opts o)
+    static string? CheckKind(ParsedOptions o)
     {
         var kind = o.Get("--kind")?.ToLowerInvariant();
         if (kind is not null && !MemoryFormat.Kinds.Contains(kind)) throw new CommandException($"--kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.", 2);
@@ -411,7 +387,7 @@ static partial class MemoryCommand
         var searched = kind is null ? engineResult.TotalSearched : store.Use(e => e.List(module, kind, false, int.MaxValue).Count);
         UsageLog.ProjectFolder = folder;   // the recall's log line says which project it served
         var (use, logStart) = Usage(folder);
-        var includeStale = o.Flags.Contains("--include-stale");
+        var includeStale = o.Has("--include-stale");
         var (hits, stale) = Learned(raw, use, logStart, includeStale, top, folded);
         var result = new Dictionary<string, object?> { ["notice"] = Notice, ["query"] = query, ["searched"] = searched };
         if (module is not null) result["module"] = module;
@@ -482,7 +458,7 @@ static partial class MemoryCommand
         var result = new Dictionary<string, object?> { ["notice"] = Notice };
         List<MemRecord> pool;
         MemState state;
-        if (o.Flags.Contains("--all"))
+        if (o.Has("--all"))
         {
             var (records, problems, total, _) = store.Scan();
             state = new MemState { Total = total, Bad = problems.Count, FirstBad = problems.Count > 0 ? problems[0].Id : -1 };
@@ -500,7 +476,7 @@ static partial class MemoryCommand
         var (use, logStart) = Usage(folder);
         object? Use(MemRecord r) => use.GetValueOrDefault(r.Seq) is { } u ? new { recalled = u.Recalled, helped = u.Helped, failed = u.Failed, neverHelped = u.Recalled >= 5 && u.Helped == 0 ? true : (bool?)null } : null;
         bool? IsStale(MemRecord r) => Evidence.Stale(r, use.GetValueOrDefault(r.Seq), logStart, Evidence.Now) ? true : null;
-        result["records"] = shown.Select(r => o.Flags.Contains("--all")
+        result["records"] = shown.Select(r => o.Has("--all")
             ? (object)new { id = r.Seq, kind = r.Kind, module = Opt(M(r.Module)), date = MemStore.Date(r.Ts), status = Status(r, state), text = MemorySecrets.Mask(r.Text), use = Use(r), stale = IsStale(r) }
             : new { id = r.Seq, kind = r.Kind, module = Opt(M(r.Module)), date = MemStore.Date(r.Ts), status = (string?)null, text = MemorySecrets.Mask(r.Text), use = Use(r), stale = IsStale(r) }).ToArray();
         if (pool.Count > shown.Count) result["hint"] = $"{pool.Count - shown.Count} more. Use --top N, or --module and --kind to narrow the list.";
@@ -857,7 +833,7 @@ static partial class MemoryCommand
         }
         else
         {
-            var packed = store.Use(e => e.RecallPacked(query, new OmlMemory.Models.PackOptions(budget, level, !o.Flags.Contains("--no-why"), !o.Flags.Contains("--no-traps")), module, kind));
+            var packed = store.Use(e => e.RecallPacked(query, new OmlMemory.Models.PackOptions(budget, level, !o.Has("--no-why"), !o.Has("--no-traps")), module, kind));
             result["context"] = packed.Context;
             result["records"] = packed.IncludedHits;
             result["traps"] = packed.IncludedTraps;

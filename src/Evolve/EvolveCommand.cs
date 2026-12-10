@@ -40,36 +40,19 @@ static class EvolveCommand
         }, CommandFailure.Files("Cannot read or write the evolve files: "));
     }
 
-    sealed class Opts
+    // The options of one learn command; --file, --check and --review are paths and become absolute.
+    sealed class Opts(ParsedOptions parsed)
     {
-        public List<string> Words = [];
-        public List<string> Files = [], Checks = [];
-        public Dictionary<string, string> Values = new(StringComparer.Ordinal);
-        public bool Maintainer;
-        public string? Get(string name) => Values.GetValueOrDefault(name);
+        public List<string> Words => parsed.Words;
+        public List<string> Files { get; } = [.. parsed.All("--file").Select(Path.GetFullPath)];
+        public List<string> Checks { get; } = [.. parsed.All("--check", "--review").Select(Path.GetFullPath)];
+        public bool Maintainer => parsed.Has("--maintainer");
+        public string? Get(string name) => parsed.Get(name);
         public string Folder => Path.GetFullPath(Get("--dir") ?? ".");
 
-        public static Opts Parse(string[] args)
-        {
-            var o = new Opts();
-            for (var i = 0; i < args.Length; i++)
-            {
-                var a = args[i];
-                if (a == "--maintainer") { o.Maintainer = true; continue; }
-                if (a is "--file" or "--check" or "--review" or "--dir" or "--since" or "--md" or "--repo" or "--why")
-                {
-                    if (i + 1 >= args.Length) throw new CommandException($"{a} needs a value.", 2, "Run 'oml learn --help'.");
-                    var v = args[++i];
-                    if (a == "--file") o.Files.Add(Path.GetFullPath(v));
-                    else if (a is "--check" or "--review") o.Checks.Add(Path.GetFullPath(v));
-                    else o.Values[a] = v;
-                    continue;
-                }
-                if (a.StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOption("learn", a), 2, "Run 'oml learn --help'.");
-                o.Words.Add(a);
-            }
-            return o;
-        }
+        public static Opts Parse(string[] args) => new(OptionReader.Read(args,
+            ["--file", "--check", "--review", "--dir", "--since", "--md", "--repo", "--why"], ["--maintainer"],
+            "Run 'oml learn --help'.", a => CliUsage.UnknownOption("learn", a)));
     }
 
     // ---- state: .oml/evolve/state.json in the project folder ----

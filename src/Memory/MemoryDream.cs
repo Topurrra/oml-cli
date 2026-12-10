@@ -56,21 +56,21 @@ static partial class MemoryCommand
     static int Dream(string[] args)
     {
         var o = Parse(args, ["--import", "--module", "--file", "--dir"], ["--prepare", "--status"]);
-        var modes = (o.Flags.Contains("--prepare") ? 1 : 0) + (o.Get("--import") is not null ? 1 : 0) + (o.Flags.Contains("--status") ? 1 : 0);
+        var modes = (o.Has("--prepare") ? 1 : 0) + (o.Get("--import") is not null ? 1 : 0) + (o.Has("--status") ? 1 : 0);
         const string usage = "Usage: oml memory dream --prepare [<folder>] | --import <ops.json> | --status";
         if (modes != 1) throw new CommandException("Give one of --prepare, --import or --status.", 2, usage);
-        if (o.Words.Count > (o.Flags.Contains("--prepare") ? 1 : 0)) throw new CommandException($"Unexpected '{o.Words[^1]}'.", 2, usage);
+        if (o.Words.Count > (o.Has("--prepare") ? 1 : 0)) throw new CommandException($"Unexpected '{o.Words[^1]}'.", 2, usage);
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
-        if (o.Flags.Contains("--status")) return DreamStatus(store, o);
+        if (o.Has("--status")) return DreamStatus(store, o);
         var modules = new ModuleCheck(folder, o.Get("--module"));
-        return o.Flags.Contains("--prepare")
+        return o.Has("--prepare")
             ? DreamPrepare(store, o, modules, o.Words.Count == 1 ? Path.GetFullPath(o.Words[0]) : Path.Combine(folder, ".oml", "dream"))
             : DreamImport(store, Path.GetFullPath(o.Get("--import")!), modules);
     }
 
     // The usage log rows since the last dream: --file, else the log oml writes (and its rotated file).
-    static List<UsageLog.Row> DreamRows(Opts o, DateTime? since)
+    static List<UsageLog.Row> DreamRows(ParsedOptions o, DateTime? since)
     {
         if (o.Get("--file") is { } f)
         {
@@ -84,7 +84,7 @@ static partial class MemoryCommand
 
     // ---- status ----
 
-    static int DreamStatus(MemStore store, Opts o)
+    static int DreamStatus(MemStore store, ParsedOptions o)
     {
         var mark = ReadMark(store);
         var total = store.Count;
@@ -211,7 +211,7 @@ static partial class MemoryCommand
 
     sealed record Pair(MemRecord Older, MemRecord Newer, string Relation);
 
-    static int DreamPrepare(MemStore store, Opts o, ModuleCheck modules, string packetFolder)
+    static int DreamPrepare(MemStore store, ParsedOptions o, ModuleCheck modules, string packetFolder)
     {
         var mark = ReadMark(store);
         var state = store.Load(useIndex: true);

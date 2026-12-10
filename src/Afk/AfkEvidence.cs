@@ -111,7 +111,7 @@ static class AfkEvidence
 
     // ---- gather ----
 
-    internal static JsonObject Gather(string root, string folder, string date, AfkOpts o)
+    internal static JsonObject Gather(string root, string folder, string date, ParsedOptions o)
     {
         var now = Evidence.Now;
         var sources = new ConcurrentBag<JsonObject>();
@@ -358,7 +358,7 @@ static class AfkEvidence
     const int ScanLimit = 50_000;
     static readonly HashSet<string> SkipFolders = new(StringComparer.OrdinalIgnoreCase) { ".git", ".afk", ".oml", "node_modules", "bin", "obj", ".codemode-work", ".vs", "staged" };
 
-    static List<string> ModuleFiles(string root, AfkOpts o)
+    static List<string> ModuleFiles(string root, ParsedOptions o)
     {
         var given = o.All("--module");
         if (given.Count > 0)

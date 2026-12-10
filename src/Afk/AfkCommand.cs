@@ -20,6 +20,13 @@ static class AfkCommand
 {
     public static readonly string[] ReadSubcommands = ["show", "list"];
 
+    static readonly string[] ValueOptions =
+    [
+        "--dir", "--module", "--date", "--hours", "--since", "--out", "--top", "--title", "--status", "--kind", "--person", "--sees", "--evidence", "--size", "--risk",
+        "--staged", "--review", "--preview", "--scenarios", "--reason", "--visual", "--decision", "--from", "--browser", "--section",
+    ];
+    static readonly string[] SwitchOptions = ["--no-check", "--open", "--remove", "--force"];
+
     public static int Run(string[] args)
     {
         args = Evidence.TakeNow(args);
@@ -30,7 +37,7 @@ static class AfkCommand
                 (args.Length == 0 ? Console.Error : Console.Out).WriteLine(CliUsage.For("afk"));
                 return args.Length == 0 ? 2 : 0;
             }
-            var o = AfkOpts.Parse(args[1..]);
+            var o = OptionReader.Read(args[1..], ValueOptions, SwitchOptions, "Run 'oml afk --help'.");
             return args[0] switch
             {
                 "plan" => Plan(o),
@@ -52,7 +59,7 @@ static class AfkCommand
     static string Today() => (Evidence.Fixed ?? DateTime.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // The project folder: --dir, else the nearest folder upwards that has .afk or .oml, else where the command runs.
-    internal static string Root(AfkOpts o)
+    internal static string Root(ParsedOptions o)
     {
         var start = Path.GetFullPath(o.Get("--dir") ?? ".");
         if (!Directory.Exists(start)) throw new CommandException($"Folder not found: {start}", 2, "Give the project folder with --dir.");
@@ -66,7 +73,7 @@ static class AfkCommand
         : Directory.GetDirectories(afk).Select(d => Path.GetFileName(d)!).Where(n => DatePattern.IsMatch(n)).OrderBy(n => n, StringComparer.Ordinal).LastOrDefault();
 
     // The run folder .afk/<date>: --date, else today for a new run and the latest run for everything else.
-    internal static string RunFolder(string root, AfkOpts o, bool create)
+    internal static string RunFolder(string root, ParsedOptions o, bool create)
     {
         var afk = Path.Combine(root, ".afk");
         var date = o.Get("--date");
@@ -139,7 +146,7 @@ static class AfkCommand
 
     // ---- plan ----
 
-    static int Plan(AfkOpts o)
+    static int Plan(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: true);
@@ -188,7 +195,7 @@ static class AfkCommand
         ("--decision", "decision"), ("--visual", "visual"),
     ];
 
-    static int Idea(AfkOpts o)
+    static int Idea(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
@@ -301,7 +308,7 @@ static class AfkCommand
 
     static readonly string[] Sections = ["not-looked", "decision", "verified"];
 
-    static int Note(AfkOpts o)
+    static int Note(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
@@ -318,7 +325,7 @@ static class AfkCommand
 
     // ---- verify ----
 
-    static int Verify(AfkOpts o)
+    static int Verify(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
@@ -357,7 +364,7 @@ static class AfkCommand
 
     // ---- report, show, list ----
 
-    static int Report(AfkOpts o)
+    static int Report(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
@@ -384,7 +391,7 @@ static class AfkCommand
         return 0;
     }
 
-    static int Show(AfkOpts o)
+    static int Show(ParsedOptions o)
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
@@ -396,7 +403,7 @@ static class AfkCommand
         return 0;
     }
 
-    static int List(AfkOpts o)
+    static int List(ParsedOptions o)
     {
         var root = Root(o);
         var afk = Path.Combine(root, ".afk");
@@ -420,44 +427,5 @@ static class AfkCommand
         if (runs.Count == 0) output["hint"] = "No afk run yet. At the end of a session: oml afk plan";
         TerminalOutput.PrintNode(output);
         return 0;
-    }
-}
-
-// The words, values and switches of one afk command.
-sealed class AfkOpts
-{
-    public List<string> Words = [];
-    readonly Dictionary<string, List<string>> values = new(StringComparer.Ordinal);
-    readonly HashSet<string> switches = new(StringComparer.Ordinal);
-
-    static readonly string[] WithValue =
-    [
-        "--dir", "--module", "--date", "--hours", "--since", "--out", "--top", "--title", "--status", "--kind", "--person", "--sees", "--evidence", "--size", "--risk",
-        "--staged", "--review", "--preview", "--scenarios", "--reason", "--visual", "--decision", "--from", "--browser", "--section",
-    ];
-    static readonly string[] Switches = ["--no-check", "--open", "--remove", "--force"];
-
-    public string? Get(string name) => values.TryGetValue(name, out var l) ? l[^1] : null;
-    public IReadOnlyList<string> All(string name) => values.TryGetValue(name, out var l) ? l : [];
-    public bool Has(string name) => switches.Contains(name);
-
-    public static AfkOpts Parse(string[] args)
-    {
-        var o = new AfkOpts();
-        for (var i = 0; i < args.Length; i++)
-        {
-            var a = args[i];
-            if (Switches.Contains(a)) { o.switches.Add(a); continue; }
-            if (WithValue.Contains(a))
-            {
-                if (i + 1 >= args.Length) throw new CommandException($"{a} needs a value.", 2, "Run 'oml afk --help'.");
-                if (!o.values.TryGetValue(a, out var list)) o.values[a] = list = [];
-                list.Add(args[++i]);
-                continue;
-            }
-            if (a.StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOptionAmong([.. WithValue, .. Switches], a), 2, "Run 'oml afk --help'.");
-            o.Words.Add(a);
-        }
-        return o;
     }
 }
