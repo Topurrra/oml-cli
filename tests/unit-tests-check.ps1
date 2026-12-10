@@ -14,7 +14,14 @@ New-Item -ItemType Directory -Force $outside | Out-Null
 $saved = @($env:TEMP, $env:TMP)
 $env:TEMP = $outside; $env:TMP = $outside
 try {
-  $out = & dotnet test $project -c Release --no-progress 2>&1 | Out-String
+  # Under regress (-Oml given) oml is already built and other units are running it: building the product again would rewrite
+  # src/bin (oml.deps.json) under their feet, so only the test project is built.
+  if ($Oml) {
+    $build = & dotnet build $project -c Release -p:BuildProjectReferences=false 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "building the test project failed:`n$build" }
+    $out = & dotnet test $project -c Release --no-progress --no-build 2>&1 | Out-String
+  }
+  else { $out = & dotnet test $project -c Release --no-progress 2>&1 | Out-String }
   if ($LASTEXITCODE -ne 0) { throw "dotnet test failed:`n$out" }
   $summary = ($out -split "`r?`n" | Where-Object { $_ -match '^\s*(total|failed|succeeded|skipped):' }) -join ' '
   Write-Host "ok   unit tests passed ($($summary -replace '\s+', ' '))"
