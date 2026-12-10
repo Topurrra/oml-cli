@@ -10,7 +10,7 @@ namespace OmlCli;
 // `oml migrate check <old.oml> <new.oml>` (MigrateCheck.cs):
 // the preparation of a Traditional Web module's move to a new Reactive module. It runs in the launcher and starts oml as a child
 // process for the Core commands it needs (inspect, header, describe), so the decisions below are pure functions of their JSON
-// (Build, ProducerMap, EntityWrites, Compare), tested by the hidden `oml migrate selftest`. Nothing outside --out is written;
+// (Build, ProducerMap, EntityWrites, Compare), tested in tests/OmlCli.Tests/Migrate. Nothing outside --out is written;
 // the old module is never touched. The generated specs are applied by the existing `oml apply`.
 static partial class Migrate
 {
@@ -29,7 +29,6 @@ static partial class Migrate
                 "plan" => Plan(args[1..]),
                 "status" => Status(args[1..]),
                 "check" => CheckCommand(args[1..]),
-                "selftest" => SelfTest(args.Contains("--show")),
                 _ => throw new Refusal($"Unknown migrate command '{args[0]}'.", "Usage: " + CliUsage.For("migrate").Replace("\r", "").Replace("\n", " | ")),
             };
         }
@@ -206,12 +205,12 @@ static partial class Migrate
         return names.Select((n, i) => (n, entries.Length == names.Count ? entries[i] : null)).ToList();
     }
 
-    static JsonNode? P(JsonNode? o, string name) => o is JsonObject obj ? obj.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value : null;
-    static string? S(JsonNode? o, string key) => P(o, key) is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-    static bool? B(JsonNode? o, string key) => P(o, key) is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
-    static JsonObject[] Rows(JsonNode? n, string key) => (P(n, key) as JsonArray)?.OfType<JsonObject>().ToArray() ?? [];
-    static string[] Strings(JsonNode? n, string key) => (P(n, key) as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToArray() ?? [];
-    static string[] Names(JsonNode? n, string key) => Rows(n, key).Select(r => S(r, "name")).OfType<string>().ToArray();
+    internal static JsonNode? P(JsonNode? o, string name) => o is JsonObject obj ? obj.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value : null;
+    internal static string? S(JsonNode? o, string key) => P(o, key) is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    internal static bool? B(JsonNode? o, string key) => P(o, key) is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+    internal static JsonObject[] Rows(JsonNode? n, string key) => (P(n, key) as JsonArray)?.OfType<JsonObject>().ToArray() ?? [];
+    internal static string[] Strings(JsonNode? n, string key) => (P(n, key) as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToArray() ?? [];
+    internal static string[] Names(JsonNode? n, string key) => Rows(n, key).Select(r => S(r, "name")).OfType<string>().ToArray();
     static HashSet<string> Set(IEnumerable<string> x) => new(x, StringComparer.OrdinalIgnoreCase);
     static JsonArray Arr(IEnumerable<string> x) => new(x.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
 

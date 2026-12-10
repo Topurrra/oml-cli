@@ -8,7 +8,7 @@ namespace OmlCli;
 // The pure decisions of `oml migrate plan` that go beyond data and logic: screens, web blocks and emails (export, translate, the
 // 4-screens.json spec and the worklist), session variables, the layout, style sheets and the content no inspect section lists.
 // Assemble is the whole plan as a function of what the child processes print: the shell (Migrate.cs) only passes `run` and writes
-// the files, and the selftest passes canned answers instead of child processes, so the real order of calls is what is tested.
+// the files, and the unit tests pass canned answers instead of child processes, so the real order of calls is what is tested.
 static partial class Migrate
 {
     // ---------- session variables and other content ----------

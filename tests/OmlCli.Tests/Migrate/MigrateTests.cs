@@ -1,12 +1,19 @@
 using System.Text.Json.Nodes;
+using OmlCli;
+using static OmlCli.Migrate;
 
-namespace OmlCli;
+namespace OmlCli.Tests.Migrate;
 
-// The built-in sample of `oml migrate selftest [--show]`: the pure decisions of Migrate.cs and MigratePlan.cs over hand-written JSON.
-static partial class Migrate
+// Inside the namespace, so they win over the same names in namespace OmlCli.
+using Item = OmlCli.Migrate.Item;
+using Screen = OmlCli.Migrate.Screen;
+
+// The pure decisions of src/Migrate.cs and src/MigratePlan.cs over hand-written JSON: producer map, calls, the plan with its specs and
+// wrappers, status, themes and images, and the whole plan over canned answers of the child processes. tests/migrate-check.ps1 runs the
+// refusals of the real command. In the collection of ScreenTranslatorTests, which changes a static table of the translator for a while.
+[Collection("migrate")]
+public class MigrateTests
 {
-    // ---------- selftest ----------
-
     const string SampleInspect = """
     { "name": "OrdersWeb", "kind": "WebResponsive",
       "entities": [
@@ -80,23 +87,29 @@ static partial class Migrate
     """;
     static readonly List<(string, string)> SampleOrder = [("ServerAction:CleanupOrders", "CleanupOrders"), ("ServerAction:ReadOnly", "ReadOnly"), ("Process:ReviewOrder", "ReviewOrder"), ("ServerAction:SaveOrder", "SaveOrder"), ("ServerAction:Customer_Update", "Customer_Update")];
 
-    static int SelfTest(bool show)
+    // What most cases below start from: the sample inspect, its producers, the calls found in the copied logic and the plan built from them.
+    readonly JsonNode inspect = JsonNode.Parse(SampleInspect)!;
+    readonly Dictionary<string, string> map;
+    readonly List<string> headerNotes;
+    readonly Result first;
+    readonly List<Call> calls;
+    readonly Result r;
+
+    public MigrateTests()
     {
-        var fails = SelfTestData();
-        fails.AddRange(SelfTestWiring(show));
-        fails.AddRange(SelfTestCheck());
-        fails.AddRange(ScreenTranslator.SelfTest(show).Select(f => "translator: " + f)); // the screen rules, on their own samples
-        if (fails.Count == 0) { Console.WriteLine("ok"); return 0; }
-        foreach (var f in fails) Console.WriteLine("FAIL " + f);
-        return 1;
+        (map, headerNotes) = ProducerMap(JsonNode.Parse(SampleHeader)!, "OrdersWeb");
+        first = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, []);
+        calls = FindCalls(JsonNode.Parse(SampleBatch)!, SampleOrder, first.EntityNames, []);
+        r = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, calls);
     }
 
     // migrate check over two small inspects: a retyped output and a missing input fail, a new input warns, a lost role and Anonymous
     // fail, a missing block input warns, the stubs are counted, a module-qualified type is the same type, a wrapper is not compared.
-    static List<string> SelfTestCheck()
+    [Fact]
+    public void Check_compares_signatures_screens_blocks_and_todos_of_two_inspects()
     {
-        var fails = new List<string>();
-        void Expect(bool ok, string what) { if (!ok) fails.Add("check: " + what); }
+        var f = new Failures();
+        void Expect(bool ok, string what) => f.Check(ok, "check: " + what);
         var oldI = JsonNode.Parse("""
             { "name": "OrdersWeb", "entities": [{ "name": "Order" }],
               "serverActions": [
@@ -130,29 +143,39 @@ static partial class Migrate
         Expect(S(C("blocks"), "status") == "warn" && D("blocks").Contains("Card: input Body is missing"), "blocks: " + D("blocks"));
         Expect(S(C("todos"), "status") == "warn" && D("todos") == "Screen:Orders: 2", "todos: " + D("todos"));
         Expect(B(r, "ok") == false, "ok is false when a check fails");
-        return fails;
+        f.Done();
     }
 
-    // The pure decisions over the sample: data and logic (as before), session variables, other content, layout, style sheets, status.
-    static List<string> SelfTestData()
+    [Fact]
+    public void Producer_map_names_the_producers_and_notes_the_broken_file()
     {
-        var fails = new List<string>();
-        void Check(bool ok, string what) { if (!ok) fails.Add(what); }
-        var inspect = JsonNode.Parse(SampleInspect)!;
-        var (map, headerNotes) = ProducerMap(JsonNode.Parse(SampleHeader)!, "OrdersWeb");
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         Check(map.Count == 2 && map["Producer"] == "/p/Producer.oml" && headerNotes.Count == 1, "producer map: two modules, one note for the broken file");
         Check(ProducerMap(JsonNode.Parse("""{ "path": "/p/A.oml", "info": { "Name": "A" } }""")!, "X").map.ContainsKey("A"), "producer map: one file prints an object");
         Check(IsTraditional(inspect) && !IsTraditional(JsonNode.Parse("""{ "kind": "CrossDevice" }""")!), "traditional kind");
+        f.Done();
+    }
 
-        var first = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, []);
+    [Fact]
+    public void Calls_are_found_in_the_trees_of_the_copied_logic()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         Check(first.Logic.Select(l => l.name).Order().SequenceEqual(["CleanupOrders", "Customer_Update", "ReadOnly", "ReviewOrder", "SaveOrder"]), "logic to read: copied actions and processes");
         var notes = new List<string>();
         var calls = FindCalls(JsonNode.Parse(SampleBatch)!, SampleOrder, first.EntityNames, notes);
         Check(calls.Count == 5 && notes.Count == 0, "calls found: Delete, two CreateOrUpdate, two Update");
         Check(calls.Any(c => c.Path == "CleanupOrders/Remove" && c.Entity == "Order" && c.Op == "Delete") && calls.Count(c => c.Op == "CreateOrUpdate" && c.Element == "SaveOrder") == 2 && calls.Count(c => c.Path.StartsWith("ReadOnly")) == 1, "calls: paths and operations; a read and a user action are not entity writes");
         Check(FindCalls(JsonNode.Parse("""{ "results": [ { "step": 1, "exitCode": 2, "output": { "error": "x" } } ] }""")!, [("A", "A")], ["Order"], notes).Count == 0 && notes.Count == 1, "a tree that failed is noted");
+        f.Done();
+    }
 
-        var r = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, calls);
+    [Fact]
+    public void Plan_decides_elements_wrappers_references_and_notes()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         string D(string kind, string name) => Rows(r.Plan, "elements").FirstOrDefault(e => S(e, "kind") == kind && S(e, "name") == name) is { } e ? S(e, "decision")! : "(absent)";
         Check(D("entity", "Customer") == "stay" && D("entity", "Order") == "stay" && D("entity", "Note") == "stay" && D("staticEntity", "OrderStatus") == "stay" && D("role", "OrderManager") == "stay", "entities, static entity and role stay");
         Check(Rows(r.Plan, "elements").Count(e => S(e, "kind") == "entity") == 3, "a static entity is not also an entity");
@@ -170,7 +193,14 @@ static partial class Migrate
         Check(RD("(System)") == "builtin" && !r.Unresolved.Any(u => u.Contains("System")) && !r.Notes.Any(n => n.Contains("Reference (System)")), "(System) is built in");
         Check(Strings(rf.First(x => S(x, "module") == "Producer"), "elements").SequenceEqual(["GetCustomerById"]) && Strings(rf.First(x => S(x, "module") == "Producer"), "skippedUi").SequenceEqual(["CustomerCard"]), "the web block is left out of the producer's elements");
         Check(r.Notes.Any(n => n.Contains("Missing") && n.Contains("--in")) && r.Notes.Any(n => n.Contains("CurrentCustomerId")) && r.Notes.Any(n => n.Contains("NightlyCleanup") && n.Contains("both modules")) && r.Notes.Any(n => n.Contains("service module")) && r.Notes.Any(n => n.Contains("Customer_Update") && n.Contains("already exist")) && r.Notes.Any(n => n.Contains("Wrappers are made for the entity actions")) && r.Notes.Any(n => n.Contains("read only") && n.Contains("gains 2 public wrapper")), "notes");
+        f.Done();
+    }
 
+    [Fact]
+    public void Prepare_spec_makes_things_public_and_writes_the_wrappers()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var prep = r.Prepare;
         Check(prep is not null && Names(prep, "entities").SequenceEqual(["Customer", "Note"]) && Names(prep, "staticEntities").SequenceEqual(["OrderStatus"]) && Names(prep, "roles").SequenceEqual(["OrderManager"]), "prepare: the private entities, static entity and role are made public");
         Check(prep is not null && !prep.ToJsonString().Contains("exposeReadOnly"), "prepare never sets exposeReadOnly");
@@ -181,7 +211,14 @@ static partial class Migrate
         var del = acts.First(a => S(a, "name") == "Order_Delete");
         Check(Rows(del, "inputs")[0]["name"]!.ToString() == "Id" && Rows(del, "inputs")[0]["type"]!.ToString() == "Order Identifier" && Rows(del, "outputs").Length == 0 && Rows(del, "flow")[0]["action"]!.ToString() == "DeleteOrder", "wrapper Order_Delete");
         Check(r.Prepared == Path.Combine("/out", "OrdersWeb.prepared.oml"), "prepared file");
+        f.Done();
+    }
 
+    [Fact]
+    public void New_module_spec_and_source_edits_follow_the_plan()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var refs = Rows(r.NewModule, "references");
         Check(refs.Length == 2 && S(refs[0], "producer") == r.Prepared && S(refs[1], "producer") == Path.GetFullPath("/p/Producer.oml"), "new module: the prepared old module first, then the producer");
         var fromOld = Strings(refs[0], "elements");
@@ -196,15 +233,37 @@ static partial class Migrate
         var webMail = (JsonObject)inspect.DeepClone(); ((JsonObject)((JsonArray)webMail["otherContent"]!)[1]!)["kind"] = "WebEmail";
         Check(Build(webMail, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, []).Screens.Any(x => x.Kind == "Email" && x.Query == "WebEmail:OrderMail"), "an email is queried by the kind word inspect printed for it");
         Check(r.Screens.Count == 4 && r.Screens.Any(s => s.Name == "OrderDetail" && s.Kind == "Screen" && s.Inputs.SequenceEqual(["OrderId"]) && s.File == "screens/OrderDetail.txt" && s.Export == "screens/OrderDetail.json") && r.Screens.Any(s => s.Name == "OrderCard" && s.Kind == "Block") && r.Screens.Any(s => s.Name == "OrderMail" && s.Kind == "Email" && s.Query == "Email:OrderMail"), "screens, blocks and the email of otherContent are elements to export");
+        f.Done();
+    }
+
+    [Fact]
+    public void Next_steps_come_in_order_and_ask_about_exposed_APIs_first()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var next0 = Next(r, "/p/OrdersWeb.oml", "OrdersNew", "/out");
         var exposedCopy = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, calls, Extra.None with { CopyExposed = true });
         Check(exposedCopy.Others.Single(o => o.Name == "LegacyApi").Decision == "copy" && exposedCopy.ExposedKept.Count == 0 && !Next(exposedCopy, "/p/OrdersWeb.oml", "OrdersNew", "/out")[0].Contains("Ask the person"), "--copy-exposed: the exposed SOAP service is copied and nothing is asked");
         Check(next0.Count == 11 && next0[0].Contains("Ask the person") && next0[0].Contains("LegacyApi") && next0[0].Contains("--copy-exposed") && next0[3].Contains(Path.Combine("/out", "OrdersWeb.prepared.oml")) && next0[3].Contains("2-source.json") && next0[3].Contains("never install it") && next0[4].Contains("<a Reactive template module") && next0[5].Contains("Manage Dependencies") && next0[5].Contains("Missing (") && next0[6].Contains("3-new-module.json") && next0[8].Contains("4-screens.md") && next0[9].Contains("--plan") && next0[10].Contains("migrate check"), "next without screens spec: eleven steps (check last), the exposed-API question first, the missing reference before the copy, the working copy third, the template placeholder");
+        f.Done();
+    }
 
-        // No write at all: no wrapper, no edits.
+    // No write at all: no wrapper, no edits.
+    [Fact]
+    public void Without_an_entity_write_there_is_no_wrapper_and_no_source_edit()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var none = Build(inspect, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, []);
         Check(none.WrapperNames.Count == 0 && none.Source is null && S(Rows(none.NewModule, "copy")[0], "from") == none.Prepared && Rows(none.Prepare, "serverActions").Length == 0 && none.Notes.Any(n => n.Contains("gains no wrapper")), "no entity write: no wrapper, no 2-source.json, the copy is from the old module");
+        f.Done();
+    }
 
+    [Fact]
+    public void Status_compares_the_old_and_the_new_module()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var newer = JsonNode.Parse("""
         { "name": "OrdersNew", "kind": "CrossDevice", "screens": [ { "name": "Orders" } ], "blocks": [], "structures": [ { "name": "OrderDto" } ],
           "serverActions": [ { "name": "SaveOrder" } ], "timers": [ { "name": "NightlyCleanup" } ], "processes": [], "roles": [],
@@ -215,9 +274,16 @@ static partial class Migrate
         Check(Strings(s["serverActions"], "onlyOld").Order().SequenceEqual(["CleanupOrders", "ReadOnly"]) && Strings(s["serverActions"], "both").SequenceEqual(["SaveOrder"]), "status: server actions leave out the wrappers");
         Check(Strings(s["duplicates"], "timers").SequenceEqual(["NightlyCleanup"]) && Strings(s["roles"], "both").SequenceEqual(["OrderManager"]), "status: duplicates and referenced role");
         Check(Strings(s["wrappers"], "presentInOld").SequenceEqual(["Customer_Update"]) && S(s, "progress")!.StartsWith("screens 1 of 2; blocks 0 of 1;"), "status: wrappers and progress");
+        f.Done();
+    }
 
-        // Server functions the screens call in the browser: copied as client functions when their flow can run there (with the functions they
-        // call, exported in a later round); one with a query, a session read, a call of one not copied, or no export is refused with why.
+    // Server functions the screens call in the browser: copied as client functions when their flow can run there (with the functions they
+    // call, exported in a later round); one with a query, a session read, a call of one not copied, or no export is refused with why.
+    [Fact]
+    public void Server_functions_are_copied_as_client_functions_or_refused_with_why()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var fnExports = JsonNode.Parse("""
         { "Twice": { "name": "Twice", "function": true, "inputs": [ { "name": "N", "type": "Integer", "mandatory": true } ], "outputs": [ { "name": "R", "type": "Integer" } ],
             "flow": { "complete": true, "nodes": [ { "kind": "if", "name": "Neg", "condition": "N < 0", "true": "Zero", "false": "Do", "_path": "Twice/Neg" },
@@ -242,9 +308,16 @@ static partial class Migrate
         Check(ServerFunctionNames(JsonNode.Parse("""{ "serverActions": [ { "name": "A", "function": true }, { "name": "B" } ] }""")).SequenceEqual(["A"])
             && ExportActions(JsonNode.Parse("""{ "name": "A" }"""), ["A"])["A"]["name"] is not null && ExportActions(null, ["A", "B"])["B"]["error"] is not null,
             "server functions: names from inspect; export answers by name, a missing one is an error");
+        f.Done();
+    }
 
-        // Theme CSS: :root, @import, @font-face and the selectors whose classes the translated widgets carry are kept (inside @media too); element
-        // selectors, ids and other classes are left out; a module image keeps a relative img/ path and is listed, a missing one leaves its rule out.
+    // Theme CSS: :root, @import, @font-face and the selectors whose classes the translated widgets carry are kept (inside @media too); element
+    // selectors, ids and other classes are left out; a module image keeps a relative img/ path and is listed, a missing one leaves its rule out.
+    [Fact]
+    public void Theme_css_keeps_what_the_translated_widgets_use()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var themeCss = """
             /* editor */ :root { --color-primary: #f00; }
             @import url("https://fonts.example/css?family=X");
@@ -269,9 +342,16 @@ static partial class Migrate
             """)!, JsonNode.Parse("""{ "module": { "defaultTheme": "OUI" }, "content": { "themes": [ { "name": "App" } ] } }"""), JsonNode.Parse("""{ "screens": [ { "widgets": [ { "style": "\"a\"" } ] } ] }"""));
         Check(themeCarry is { Name: "AppMigrated", BaseTheme: "OUI" } && themeCarry.Chain.SequenceEqual(["Base", "App"]) && themeCarry.Css.IndexOf(":root") < themeCarry.Css.IndexOf(".a {") && themeCarry.Css.Contains(".a {"),
             $"theme: the default theme and its own bases, base first, into a theme named after it (renamed when the template has one), based on the template's default theme: {themeCarry}");
+        f.Done();
+    }
 
-        // An image the template has already: renamed in the working copy (a 2-source.json edit, made when there was none), copied under the new
-        // name, and the widgets, style sheets and theme use it; an image the template does not have is left as it is.
+    // An image the template has already: renamed in the working copy (a 2-source.json edit, made when there was none), copied under the new
+    // name, and the widgets, style sheets and theme use it; an image the template does not have is left as it is.
+    [Fact]
+    public void An_image_the_template_has_is_renamed_and_followed_everywhere()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         static string? IcText(JsonNode? n, params object[] path) { foreach (var x in path) n = x is int i ? (n as JsonArray)?[i] : (n as JsonObject)?[(string)x]; return n?.ToString(); }
         var ic = new Result { OldName = "Shop", Prepared = "P.oml", MigrateSource = "M.oml" };
         ic.NewModule["copy"] = JsonNode.Parse("""[ { "from": "P.oml", "elements": ["ServerAction:A", "Image:Logo", "Image:Icon"] } ]""");
@@ -286,9 +366,16 @@ static partial class Migrate
             && IcText(ic.ScreensSpec, "screens", 0, "styleSheet") == ".a { background: url(\"img/Logo_Shop2.png\"); }"
             && IcText(ic.ScreensSpec, "themes", 0, "styleSheet") == ".b { background: url(img/Logo_Shop2.svg); } .c { background: url(img/Icon.png); }" && ic.Notes.Any(n => n.Contains("Logo -> Logo_Shop2")),
             $"image clashes: renamed in the working copy and followed everywhere: {ic.Source?.ToJsonString()} {ic.NewModule.ToJsonString()} {ic.ScreensSpec?.ToJsonString()}");
+        f.Done();
+    }
 
-        // Screens and blocks the template has already are not built (the template's stay) and navigations to them lose the arguments its screen
-        // has no input for; LoginInfo is a layout part when the template has UserInfo; a copy left with no elements goes.
+    // Screens and blocks the template has already are not built (the template's stay) and navigations to them lose the arguments its screen
+    // has no input for; LoginInfo is a layout part when the template has UserInfo; a copy left with no elements goes.
+    [Fact]
+    public void Screens_and_blocks_the_template_has_are_not_built()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         static Item TeItem(string name, string kind, string spec) => new(new Screen(name, kind, "Common", [], [], name + ".json"), "translated", [], JsonNode.Parse(spec)!.AsObject(), [], [], null);
         var te = new Result { OldName = "Shop" };
         var teItems = TemplateElements(te, [TeItem("Login", "Screen", """{ "name": "Login" }"""), TeItem("Menu", "Block", """{ "name": "Menu" }"""), TeItem("Menu", "Screen", """{ "name": "Menu" }"""),
@@ -301,9 +388,16 @@ static partial class Migrate
             && teItems[1].Spec!.ToJsonString() == """{"name":"Oops","actions":[{"flow":[{"kind":"destination","screen":"Login","args":{"Next":"1"}}]}],"widgets":[{"type":"Link","onClick":{"destination":"Login"}}]}"""
             && te.Notes[1].Contains("Login.OriginalURL") && LayoutParts(JsonNode.Parse("""{ "blocks": [ { "name": "UserInfo" } ] }"""))!.Contains("LoginInfo") && teCopy["copy"] is null && teCopy["references"] is not null,
             $"template elements: the template's Login and Menu block stay, a navigation to Login loses OriginalURL, an empty copy goes: {string.Join(" ", teItems.Select(i => i.Spec?.ToJsonString()))} [{string.Join(" | ", te.Notes)}]");
+        f.Done();
+    }
 
-        // Blocks of producers migrated earlier: the Reactive module whose public blocks include every block used (found by name), or the one
-        // --migrated names; several that fit is a note; a block the named module lacks stays a Todo.
+    // Blocks of producers migrated earlier: the Reactive module whose public blocks include every block used (found by name), or the one
+    // --migrated names; several that fit is a note; a block the named module lacks stays a Todo.
+    [Fact]
+    public void Blocks_of_producers_migrated_earlier_are_found_by_name_or_by_migrated()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var pbInspect = JsonNode.Parse("""
         { "references": [
           { "module": "SharedWeb", "elements": [ { "name": "InfoCard", "kind": "IWebBlockSignature" }, { "name": "Pager", "kind": "IWebBlockSignature" }, { "name": "GetX", "kind": "IServerActionSignature" } ] },
@@ -327,9 +421,16 @@ static partial class Migrate
             && pbNotes.Any(n => n.Contains("SharedWeb") && n.Contains("found by its block names")) && pbNotes.Any(n => n.Contains("several Reactive modules") && n.Contains("--migrated MenuWeb="))
             && pbNotes.Any(n => n.Contains("Tools has no public block Gone")),
             $"producer blocks: found by name, --migrated, several that fit, a missing block: {string.Join(", ", pbMap.Select(kv => kv.Key + "=" + kv.Value.Target))} | {string.Join(" | ", pbNotes)}");
+        f.Done();
+    }
 
-        // UI flow OnException actions: translated into the spec's onException; the template's own handler of a flow stays (a note says what the
-        // old one did); one that navigates to a screen the new module will not have is a note; a flow without one is left alone.
+    // UI flow OnException actions: translated into the spec's onException; the template's own handler of a flow stays (a note says what the
+    // old one did); one that navigates to a screen the new module will not have is a note; a flow without one is left alone.
+    [Fact]
+    public void OnException_actions_of_the_ui_flows_are_translated_or_noted()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         var onexInspect = JsonNode.Parse("""{ "uiFlows": [ { "name": "Common", "onException": "OnException" }, { "name": "MainFlow", "onException": "HandleMain" }, { "name": "Admin", "onException": "OnAdminError" }, { "name": "Plain" } ] }""");
         var onexTemplate = JsonNode.Parse("""{ "uiFlows": [ { "name": "Common", "onException": "OnException" } ], "screens": [ { "name": "Login" } ] }""");
         var onexExports = JsonNode.Parse("""
@@ -356,7 +457,7 @@ static partial class Migrate
             && onexNotes[1].Contains("Admin/OnAdminError navigates to Gone, which the new module will not have") && onexNotes[1].Contains("SecurityException: navigate to Gone"),
             $"OnException: the template's handler stays and a missing screen keeps one out, each with a note: [{string.Join(" | ", onexNotes)}]");
 
-        return fails;
+        f.Done();
     }
 
     // ---------- the wiring: the whole plan over canned answers of the child processes ----------
@@ -443,16 +544,33 @@ static partial class Migrate
         }
     }
 
-    static List<string> SelfTestWiring(bool show)
-    {
-        var fails = new List<string>();
-        void Check(bool ok, string what) { if (!ok) fails.Add(what); }
-        var inspect = JsonNode.Parse(SampleInspect)!;
-        var (map, headerNotes) = ProducerMap(JsonNode.Parse(SampleHeader)!, "OrdersWeb");
-        const string tpl = "/p/Starter.oml";
-        JsonNode Run(string[] a, string? i) => Canned(a, i, tpl);
+    const string tpl = "/p/Starter.oml";
+    static JsonNode Run(string[] a, string? i) => Canned(a, i, tpl);
 
-        // Helper checks first.
+    // The plan with the real translator: the wiring, not the statuses.
+    Outcome Real() => Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, tpl, Run);
+
+    // A translator that reports what it should: statuses, entity actions, session variables, two passes. `seen` is what each pass was given.
+    readonly List<ScreenTranslator.Context> seen = [];
+
+    ScreenTranslator.Result Fake(JsonObject el, ScreenTranslator.Context ctx)
+    {
+        seen.Add(ctx);
+        return S(el, "name") switch
+        {
+            "Orders" => new(new JsonObject { ["name"] = "Orders" }, "Screen", "translated", [], ["CreateOrUpdateOrder", "UpdateNote", "Producer.Thing"], ["ThemeName", "LastSearch", "ApiToken", "Cart"]),
+            "OrderDetail" => new(new JsonObject { ["name"] = "OrderDetail" }, "Screen", "partial", ["wire the delete button", "check the title"], [], ["Session.LastSearch"]),
+            _ => new(null, S(el, "kind") ?? "Block", "worklist", ["no widget of this block is known"], [], []),
+        };
+    }
+
+    Outcome Faked() => Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, tpl, Run, Fake);
+
+    [Fact]
+    public void Wiring_helpers_read_types_names_layouts_session_use_and_export_results()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
         Check(IsBasicType("Long Integer") && IsBasicType("Order Identifier") && IsBasicType("phone number") && !IsBasicType("Order List") && !IsBasicType("Order"), "basic types");
         Check(SensitiveName("ApiToken") && SensitiveName("user_password") && SensitiveName("UserPIN") && SensitiveName("CreditCard") && SensitiveName("Api_Key") && !SensitiveName("ShippingMethod") && !SensitiveName("Discard") && !SensitiveName("ThemeName"), "sensitive names are matched by word");
         Check(PickLayout(JsonNode.Parse(SampleTemplate)!) == "LayoutTopMenu" && PickLayout(JsonNode.Parse("""{ "blocks": [ { "name": "LayoutSideMenu" }, { "name": "LayoutBlank" } ] }""")!) == "LayoutSideMenu"
@@ -467,10 +585,16 @@ static partial class Migrate
         var parsed = ParseExports(JsonNode.Parse("""{ "results": [ { "step": 1, "exitCode": 1, "output": [ { "kind": "Screen", "name": "A" }, { "element": "Block:B", "error": "nope" } ] }, { "step": 2, "exitCode": 0, "output": { "kind": "Screen", "name": "C" } } ] }"""), two);
         Check(parsed["screens/A.txt"]["name"]?.ToString() == "A" && parsed["screens/B.txt"]["error"]?.ToString() == "nope" && parsed["screens/C.txt"]["kind"]?.ToString() == "Screen", "export results: array, error entry, single object");
         Check(ParseExports(JsonNode.Parse("""{ "results": [ { "step": 1, "exitCode": 2, "output": { "error": "cannot load" } } ] }"""), two)["screens/B.txt"]["error"]?.ToString() == "cannot load", "a failed export step gives every element its error");
+        f.Done();
+    }
 
-        // The plan with the real translator (the stub in this build, the translator when it is built in): the wiring, not the statuses.
-        var real = Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, tpl, Run);
-        var names = real.Files.Select(f => f.file).ToList();
+    [Fact]
+    public void Plan_with_the_real_translator_writes_files_context_notes_and_plan_json()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var real = Real();
+        var names = real.Files.Select(x => x.file).ToList();
         Check(new[] { "plan.json", "1-prepare-old.json", "2-source.json", "3-new-module.json", "4-screens.md", "screens/Orders.txt", "screens/Orders.json", "screens/OrderDetail.json", "screens/OrderCard.json", "screens/OrderMail.txt", "css/README.md", "css/Common_Theme.css", "css/MainFlow_Orders.css", "css/Common_Theme-2.css" }.All(names.Contains) && !names.Contains("screens/OrderMail.json") && names.Distinct().Count() == names.Count, "files: plan, specs, worklist, a description and an export per element (none for the failed export), css per sheet with unique names");
         var c = real.Context;
         Check(c.OldModule == "OrdersWeb" && c.LocalBlocks.SetEquals(["OrderCard"]) && c.Layout == "LayoutTopMenu" && c.LayoutPlaceholders.SequenceEqual(["Header", "Content"]), "context: old module, local blocks, layout and its placeholders");
@@ -482,33 +606,45 @@ static partial class Migrate
         Check(sheets.Contains("Common_Theme.css") && sheets.Contains("bytes") && sheets.Contains("theme: port by hand") && sheets.Contains("travels with the translated element") && sheets.Contains("selector by selector"), "css/README.md lists each sheet with its size and says what happens");
         var planJson = JsonNode.Parse(real.Files.First(f => f.file == "plan.json").text)!;
         Check(Rows(planJson, "screens").Length == 4 && Rows(planJson, "screens").All(x => S(x, "status") is not null && x["todo"] is not null) && S(planJson, "coverage") == real.Output["coverage"]!.ToString() && S(P(planJson, "layout"), "block") == "LayoutTopMenu", "plan.json: one entry per element with status and todo count, the coverage, the layout");
+        f.Done();
+    }
 
-        // Without a template: no layout, a note, and the placeholder in `next`.
+    // Without a template: no layout, a note, and the placeholder in `next`.
+    [Fact]
+    public void Plan_without_a_template_has_no_layout_and_says_how_to_get_one()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var real = Real();
         var bare = Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, null, Run);
         Check(bare.Context.Layout is null && bare.Context.LayoutPlaceholders.Count == 0 && bare.R.Notes.Any(n => n.Contains("without a layout block") && n.Contains("--template")) && Next(bare.R, "/p/OrdersWeb.oml", "OrdersNew", "/out").Any(x => x.Contains("<a Reactive template module")), "no --template: no layout, a note that says how to get one");
         Check(real.Output["next"]!.AsArray().Any(x => x!.ToString().Contains(tpl)) && !real.Output["next"]!.AsArray().Any(x => x!.ToString().Contains("<a Reactive template module")), "--template: the next list uses its path");
+        f.Done();
+    }
 
-        // A translator that reports what it should: statuses, entity actions, session variables, two passes.
-        var seen = new List<ScreenTranslator.Context>();
-        ScreenTranslator.Result Fake(JsonObject el, ScreenTranslator.Context ctx)
-        {
-            seen.Add(ctx);
-            return S(el, "name") switch
-            {
-                "Orders" => new(new JsonObject { ["name"] = "Orders" }, "Screen", "translated", [], ["CreateOrUpdateOrder", "UpdateNote", "Producer.Thing"], ["ThemeName", "LastSearch", "ApiToken", "Cart"]),
-                "OrderDetail" => new(new JsonObject { ["name"] = "OrderDetail" }, "Screen", "partial", ["wire the delete button", "check the title"], [], ["Session.LastSearch"]),
-                _ => new(null, S(el, "kind") ?? "Block", "worklist", ["no widget of this block is known"], [], []),
-            };
-        }
-        var o = Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, tpl, Run, Fake);
+    [Fact]
+    public void A_translator_that_reports_gets_two_passes_and_its_wrappers_and_session_variables_decided()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
         Check(seen.Count == 6 && seen.Take(3).All(x => x.ClientVariables.Count == 0 && x.Wrappers.ContainsKey("DeleteNote")) && seen.Skip(3).All(x => x.ClientVariables.SetEquals(["ThemeName", "LastSearch", "CurrentCustomerId"])), "two passes: the first with every wrapper and no client variables, the second with the decided ones");
         Check(o.Context.Wrappers["UpdateNote"] == "Note_Update" && !o.Context.Wrappers.ContainsKey("DeleteNote") && o.Context.Wrappers["CreateOrUpdateOrder"] == "Order_CreateOrUpdate" && o.Context.Wrappers.Count == 4, "context: the wrapper of an entity action only a screen calls is added; a foreign action is ignored");
         Check(Names(o.R.Prepare, "serverActions").Contains("Note_Update") && o.R.WrapperCreate == 3 && o.R.WrapperExists == 1 && o.R.Calls.Count == 4, "1-prepare-old.json creates the wrapper for the screen, no repoint edit for it");
         Check(Strings(Rows(o.R.NewModule, "references")[0], "elements").Contains("Note_Update"), "3-new-module.json references it");
         var dec = o.R.SessionDecisions.ToDictionary(d => d.Name);
         Check(dec["ThemeName"].Decision == "client" && dec["LastSearch"].Decision == "client" && dec["ThemeName"].Default == "\"light\"" && !dec["ThemeName"].Why.Contains("not read") && dec["ThemeName"].Why.Contains("with its default") && dec["LastSearch"].Default is null && dec["LastSearch"].Why.Contains("default value is not read"), "session variables used only by screens, basic type, harmless name: client; with a default it is kept and the reason does not say it is unread, without one the reason says so");
-        Check(o.R.Notes.Any(n => n.Contains("default value of a session variable is not read") && n.Contains("by hand") && n.Split("not read by this oml inspect (")[^1].Split(')')[0] is var unread && unread.Contains("LastSearch") && unread.Contains("CurrentCustomerId") && !unread.Contains("ThemeName")), "note: only the client variables without a default are to be set by hand");
-        // Read (not written) by copied server logic: a client variable that reaches SaveOrder as an input; ReadOnly calls SaveOrder, so it gets the input too and passes it on.
+        Check(o.R.Notes.Any(n => n.Contains("default value of a session variable is not read") && n.Contains("by hand") && n.Split("not read by this oml inspect (")[^1].Split(')')[0] is var unread && unread.Contains("LastSearch") && unread.Contains("CurrentCustomerId") && !unread.Contains("ThemeName")), "note: only the client variables without a default are to be set by hand");        f.Done();
+    }
+
+    // Read (not written) by copied server logic: a client variable that reaches SaveOrder as an input; ReadOnly calls SaveOrder, so it gets the input too and passes it on.
+    [Fact]
+    public void A_session_variable_read_by_copied_server_logic_is_passed_as_an_input()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
+        var dec = o.R.SessionDecisions.ToDictionary(d => d.Name);
         var srcEdits = Rows(o.R.Source, "edits");
         Check(dec["CurrentCustomerId"].Decision == "client" && dec["CurrentCustomerId"].Why.Contains("SaveOrder") && dec["CurrentCustomerId"].Why.Contains("input")
             && srcEdits.Any(e => S(e, "op") == "addVariables" && S(e, "action") == "ServerAction:SaveOrder" && S(Rows(e, "inputs")[0], "name") == "CurrentCustomerId" && S(Rows(e, "inputs")[0], "type") == "Customer Identifier")
@@ -518,9 +654,18 @@ static partial class Migrate
             && o.Context.SessionInputs?["SaveOrder"].Contains(("CurrentCustomerId", "CurrentCustomerId")) == true,
             $"session variable read by copied server logic: a client variable passed as an input through the callers: {o.R.Source?.ToJsonString()}");
         var written = ThreadSession("Total", "Decimal", null, ["Sum"], new Dictionary<string, string> { ["Sum"] = "ServerAction Sum\n  set Session.Total = 1\n" }, [], [("ServerAction:Sum", "Sum")]);
-        Check(written.Why is not null && written.Why.Contains("writes"), "a session variable that server logic writes is not passed as an input");
-        // The server store: the entity, a box structure and the accessors per variable; the user gets the key and a local loaded after Start
-        // and saved after each write; the caller passes the key.
+        Check(written.Why is not null && written.Why.Contains("writes"), "a session variable that server logic writes is not passed as an input");        f.Done();
+    }
+
+    // The server store: the entity, a box structure and the accessors per variable; the user gets the key and a local loaded after Start
+    // and saved after each write; the caller passes the key.
+    [Fact]
+    public void The_server_store_holds_sensitive_and_record_session_variables()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
+        var dec = o.R.SessionDecisions.ToDictionary(d => d.Name);
         var store = StoreSessions([new StoreVariable("Cart", "CartState", null, ["AddToCart", "CartTotal"])],
             [new ActionCall("AddToCart", "AddToCart/Check", "CartTotal")], [new SessionWrite("AddToCart", "AddToCart/Add", "Cart")],
             [("ServerAction:AddToCart", "AddToCart"), ("ServerAction:CartTotal", "CartTotal")]);
@@ -536,12 +681,30 @@ static partial class Migrate
         Check(dec["ApiToken"].Decision == "store" && dec["ApiToken"].Why.Contains("SessionValues") && dec["Cart"].Decision == "store" && dec["Unused"].Decision == "manual" && dec["Unused"].Why.Contains("no screen or block")
             && o.R.Store is not null && Names(o.R.Store.Creation, "serverActions").Contains("GetSession_ApiToken") && Names(o.R.Store.Creation, "structures").Contains("SessionBox_Cart"),
             "a sensitive name or a record that screens use goes to the server store (read through SessionValues); an unused one is manual");
-        // The project configuration turns the server store and merged server calls off (migrate.serverStore, migrate.mergeServerCalls).
+        f.Done();
+    }
+
+    // The project configuration turns the server store and merged server calls off (migrate.serverStore, migrate.mergeServerCalls).
+    [Fact]
+    public void The_project_configuration_turns_the_server_store_and_merged_server_calls_off()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
         var plain = Assemble("/p/OrdersWeb.oml", "OrdersNew", "/out", inspect, map, headerNotes, tpl, Run, Fake, serverStore: false, mergeServerCalls: false);
         var plainDec = plain.R.SessionDecisions.ToDictionary(d => d.Name);
         Check(plainDec["ApiToken"].Decision == "manual" && plainDec["ApiToken"].Why.Contains("migrate.serverStore") && plain.R.Store is null && plain.Context.StoreVariables is not { Count: > 0 }
             && plain.Context.ServerOutputs is null && o.Context.ServerOutputs is not null,
             "migrate.serverStore off: a stored variable stays manual and names the setting; migrate.mergeServerCalls off: the translator gets no server outputs to merge");
+        f.Done();
+    }
+
+    [Fact]
+    public void Screens_spec_summary_and_plan_json_report_the_statuses_and_client_variables()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
         Check(o.Context.ClientVariables.SetEquals(["ThemeName", "LastSearch", "CurrentCustomerId"]) && o.R.Counts["client"] == 3, "context: the client variables");
         Check(StatusCounts(o.Items).Select(kv => kv.Key + kv.Value).SequenceEqual(["partial1", "translated1", "worklist2"]) && o.Output["coverage"]!.ToString() == "screens: 1 translated, 1 partial, 2 worklist of 4", "coverage line");
         var spec = JsonNode.Parse(o.Files.First(f => f.file == "4-screens.json").text)!;
@@ -551,12 +714,29 @@ static partial class Migrate
         Check(md.Contains("| Orders | Screen | translated |") && md.Contains("| OrderCard | Block | worklist |") && md.Contains("| OrderMail | Email | worklist |") && md.Contains("## OrderDetail (screen, partial)") && md.Contains("- [ ] wire the delete button") && md.Contains("`screens/OrderDetail.json`") && md.Contains("`screens/OrderDetail.txt`") && !md.Contains("## Orders ") && md.Contains("## OrderMail (email, worklist)") && md.Contains("Order_CreateOrUpdate") && md.Contains("screens: 1 translated"), "4-screens.md: summary table, a section per partial or worklist element with checkboxes and pointers");
         var pl = Rows(JsonNode.Parse(o.Files.First(f => f.file == "plan.json").text), "screens");
         Check(pl.Length == 4 && pl.Any(x => S(x, "name") == "OrderDetail" && S(x, "status") == "partial" && (int)x["todo"]! == 2), "plan.json: status and todo count per element");
-        // otherContent
+        f.Done();
+    }
+
+    [Fact]
+    public void Other_content_is_decided_by_kind_and_named_in_the_notes()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
         Check(Strings(Rows(o.R.NewModule, "copy")[0], "elements").Contains("TaxService") && o.R.Others.Count == 4, "SOAP reference is copied by name");
         Check(o.R.Notes.Any(n => n.StartsWith("SOAPClient (TaxService)") && n.Contains("Service Center")) && o.R.Notes.Any(n => n.StartsWith("EntryPoint (Home)") && n.Contains("no entry points")) && o.R.Notes.Any(n => n.StartsWith("WebService (LegacyApi)")) && !o.R.Notes.Any(n => n.Contains("did not report otherContent")), "notes name each other element by kind");
         Check(Rows(o.R.Plan, "otherContent").Length == 4 && Rows(o.R.Plan, "otherContent").Any(x => S(x, "name") == "OrderMail" && S(x, "decision") == "translate"), "plan.json lists the other content with a decision");
         var old = JsonNode.Parse(SampleInspect)!.DeepClone(); ((JsonObject)old).Remove("otherContent");
         Check(Build(old, "/p/OrdersWeb.oml", "OrdersNew", "/out", map, []).Notes.Any(n => n.Contains("did not report otherContent")), "an older Core without otherContent: a note");
+        f.Done();
+    }
+
+    [Fact]
+    public void Next_steps_and_status_with_the_plan_follow_the_screens_apply()
+    {
+        var f = new Failures();
+        void Check(bool ok, string what) => f.Check(ok, what);
+        var o = Faked();
         var nx = o.Output["next"]!.AsArray().Select(x => x!.ToString()).ToList();
         Check(nx.Count == 12 && nx[0].Contains("--copy-exposed") && nx[3].Contains("2-source.json") && nx[4].Contains(tpl) && nx[5].Contains("Manage Dependencies") && nx[7].Contains("4-screens.json") && nx[7].Contains("OrdersNew.screens.oml") && nx[9].Contains("4-screens.md") && nx[10].Contains("--plan") && nx[10].Contains("OrdersNew.screens.oml") && nx[11].Contains("migrate check") && nx[11].Contains("OrdersNew.screens.oml"), "next: the template path, check last, the screens apply after the new module, status with --plan");
 
@@ -564,16 +744,6 @@ static partial class Migrate
         var newer = JsonNode.Parse("""{ "name": "OrdersNew", "screens": [ { "name": "Orders" }, { "name": "OrderDetail" } ], "blocks": [] }""")!;
         var pr = ScreenProgress(JsonNode.Parse(o.Files.First(f => f.file == "plan.json").text)!, newer);
         Check(pr["line"]!.ToString() == "screens in the new module: translated 1 of 1; partial 1 of 1; worklist 0 of 2" && Strings(pr["byStatus"]!["worklist"], "missing").Order().SequenceEqual(["OrderCard", "OrderMail"]), "status --plan: per status how many exist in the new module");
-
-        if (show)
-        {
-            foreach (var (file, text) in o.Files.Where(f => !f.file.StartsWith("screens/") && !f.file.StartsWith("css/") || f.file == "css/README.md"))
-                Console.WriteLine($"--- {file}\n{text.TrimEnd()}");
-            Console.WriteLine("--- next\n" + string.Join("\n", nx));
-            Console.WriteLine("--- status\n" + Compare(inspect, newer).ToJsonString(Indented) + "\n" + pr.ToJsonString(Indented));
-            Console.WriteLine("--- notes\n" + string.Join("\n", o.R.Notes));
-            Console.WriteLine("--- with the real translator\n" + real.Output["coverage"] + "\n" + string.Join("\n", real.R.SessionDecisions.Select(d => $"{d.Name}: {d.Decision}")));
-        }
-        return fails;
+        f.Done();
     }
 }

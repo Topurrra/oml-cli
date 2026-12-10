@@ -22,6 +22,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The hand-built export of a Traditional screen: tests/export-sample.json, also read by spec-check.ps1. -->
+    <Content Include="..\export-sample.json" Link="export-sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\OmlCli.csproj" />
     <ProjectReference Include="..\..\src\Shared\OmlCli.Shared.csproj" />
     <ProjectReference Include="..\..\src\Core\OmlCli.Core.csproj" />
