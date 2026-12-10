@@ -136,63 +136,7 @@ internal static partial class Json
 
         try
         {
-            if (value is IDictionary dictionary)
-            {
-                var map = new JsonObject();
-                foreach (DictionaryEntry entry in dictionary)
-                {
-                    var key = entry.Key.ToString() ?? string.Empty;
-                    if (!SensitiveName().IsMatch(key) && !map.ContainsKey(key))
-                    {
-                        map[key] = ToNode(entry.Value, next, path);
-                    }
-                }
-
-                return map;
-            }
-
-            if (value is IEnumerable sequence)
-            {
-                var array = new JsonArray();
-                foreach (var item in sequence)
-                {
-                    array.Add(ToNode(item, next, path));
-                }
-
-                return array;
-            }
-
-            var result = new JsonObject();
-            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                if (!property.CanRead || property.GetIndexParameters().Length > 0 || SensitiveName().IsMatch(property.Name) || result.ContainsKey(property.Name))
-                {
-                    continue;
-                }
-
-                object? member;
-                try
-                {
-                    member = property.GetValue(value);
-                }
-                catch
-                {
-                    // A getter that throws (Service Studio objects often do) leaves that property out.
-                    continue;
-                }
-
-                result[property.Name] = ToNode(member, next, path);
-            }
-
-            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
-            {
-                if (!SensitiveName().IsMatch(field.Name) && !result.ContainsKey(field.Name))
-                {
-                    result[field.Name] = ToNode(field.GetValue(value), next, path);
-                }
-            }
-
-            return result;
+            return GraphNode(value, type, next, path);
         }
         finally
         {
@@ -201,5 +145,67 @@ internal static partial class Json
                 path.Remove(value);
             }
         }
+    }
+
+    /// <summary>A dictionary, a sequence or an object's public properties and fields, one level below the caller's.</summary>
+    private static JsonNode GraphNode(object value, Type type, int next, HashSet<object> path)
+    {
+        if (value is IDictionary dictionary)
+        {
+            var map = new JsonObject();
+            foreach (DictionaryEntry entry in dictionary)
+            {
+                var key = entry.Key.ToString() ?? string.Empty;
+                if (!SensitiveName().IsMatch(key) && !map.ContainsKey(key))
+                {
+                    map[key] = ToNode(entry.Value, next, path);
+                }
+            }
+
+            return map;
+        }
+
+        if (value is IEnumerable sequence)
+        {
+            var array = new JsonArray();
+            foreach (var item in sequence)
+            {
+                array.Add(ToNode(item, next, path));
+            }
+
+            return array;
+        }
+
+        var result = new JsonObject();
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!property.CanRead || property.GetIndexParameters().Length > 0 || SensitiveName().IsMatch(property.Name) || result.ContainsKey(property.Name))
+            {
+                continue;
+            }
+
+            object? member;
+            try
+            {
+                member = property.GetValue(value);
+            }
+            catch
+            {
+                // A getter that throws (Service Studio objects often do) leaves that property out.
+                continue;
+            }
+
+            result[property.Name] = ToNode(member, next, path);
+        }
+
+        foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!SensitiveName().IsMatch(field.Name) && !result.ContainsKey(field.Name))
+            {
+                result[field.Name] = ToNode(field.GetValue(value), next, path);
+            }
+        }
+
+        return result;
     }
 }

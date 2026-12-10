@@ -10,6 +10,20 @@ static partial class StudioBridge
     internal static string WatchMarkdown(JsonObject report)
     {
         var sb = new StringBuilder();
+        var newModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AppendRunHeader(sb, report);
+        AppendChanged(sb, report, newModules);
+        AppendNewFindings(sb, report);
+        AppendBrokenReferences(sb, report, newModules);
+        AppendFeed(sb, report);
+        AppendPull(sb, report);
+        AppendWarningsAndFiles(sb, report);
+        if (Text(report, "next") is { Length: > 0 } next) sb.AppendLine("## Next").AppendLine().AppendLine(next);
+        return sb.ToString();
+    }
+
+    static void AppendRunHeader(StringBuilder sb, JsonObject report)
+    {
         var run = Prop(report, "run");
         sb.AppendLine(CultureInfo.InvariantCulture, $"# Environment watch: {Text(run, "environment")}").AppendLine();
         sb.AppendLine($"Run at {Text(run, "at")}" + (Text(run, "previousRun") is { Length: > 0 } p ? $", since the run at {p}." : ".")).AppendLine();
@@ -23,7 +37,10 @@ static partial class StudioBridge
         sb.AppendLine("## Summary").AppendLine();
         foreach (var (key, value) in (Prop(report, "summary") as JsonObject) ?? []) sb.AppendLine(CultureInfo.InvariantCulture, $"- {key}: {value}");
         sb.AppendLine();
-        var newModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    static void AppendChanged(StringBuilder sb, JsonObject report, HashSet<string> newModules)
+    {
         var noCopy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // pulled before, but the copy from then is missing
         if (Prop(report, "changed") is JsonArray { Count: > 0 } changed)
         {
@@ -54,6 +71,10 @@ static partial class StudioBridge
                 sb.AppendLine();
             }
         }
+    }
+
+    static void AppendNewFindings(StringBuilder sb, JsonObject report)
+    {
         if (Prop(report, "newFindings") is JsonArray { Count: > 0 } findings)
         {
             sb.AppendLine("## New findings").AppendLine();
@@ -61,6 +82,10 @@ static partial class StudioBridge
                 sb.AppendLine(CultureInfo.InvariantCulture, $"- [{Text(f, "severity")}] {Text(f, "module")}{(Text(f, "application").Length > 0 ? " (" + Text(f, "application") + ")" : "")}, {Text(f, "rule")}: {Text(f, "title")}{(Text(f, "element").Length > 0 ? " (" + Text(f, "element") + ")" : "")}.{(Text(f, "detail").Length > 0 ? " " + Text(f, "detail") : "")}{(Text(f, "fix").Length > 0 ? " Fix: " + Text(f, "fix") : "")}");
             sb.AppendLine();
         }
+    }
+
+    static void AppendBrokenReferences(StringBuilder sb, JsonObject report, HashSet<string> newModules)
+    {
         if (Prop(report, "brokenReferences") is JsonArray { Count: > 0 } broken)
         {
             sb.AppendLine("## Broken references").AppendLine();
@@ -74,6 +99,10 @@ static partial class StudioBridge
             }
             sb.AppendLine();
         }
+    }
+
+    static void AppendFeed(StringBuilder sb, JsonObject report)
+    {
         if (Prop(report, "feed") is JsonObject feed)
         {
             sb.AppendLine(CultureInfo.InvariantCulture, $"## Change feed since {Text(feed, "since")}").AppendLine();
@@ -95,6 +124,10 @@ static partial class StudioBridge
                 sb.AppendLine();
             }
         }
+    }
+
+    static void AppendPull(StringBuilder sb, JsonObject report)
+    {
         if (Prop(report, "pull") is JsonObject pull)
         {
             sb.AppendLine("## Download").AppendLine();
@@ -109,6 +142,10 @@ static partial class StudioBridge
             }
             sb.AppendLine();
         }
+    }
+
+    static void AppendWarningsAndFiles(StringBuilder sb, JsonObject report)
+    {
         if (Prop(report, "warnings") is JsonArray { Count: > 0 } warnings)
         {
             sb.AppendLine("## Warnings").AppendLine();
@@ -121,8 +158,6 @@ static partial class StudioBridge
             foreach (var (key, value) in files) sb.AppendLine(CultureInfo.InvariantCulture, $"- {key}: {Fields(value)}");
             sb.AppendLine();
         }
-        if (Text(report, "next") is { Length: > 0 } next) sb.AppendLine("## Next").AppendLine().AppendLine(next);
-        return sb.ToString();
     }
 
     const string BrokenNote = "The environment has no module of this name.";
