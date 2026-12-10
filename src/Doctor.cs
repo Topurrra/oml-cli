@@ -180,8 +180,7 @@ static partial class Doctor
         try
         {
             // Same entry point as `oml doctor --selftest --show`; it returns the report as JSON and prints nothing.
-            var core = context.LoadFromAssemblyName(new AssemblyName("OmlCli.Core"));
-            var json = (string)core.GetType("OmlCli.Cli", throwOnError: true)!.GetMethod("SelfTestReport")!.Invoke(null, new object[] { ss })!;
+            var json = Program.EntryOf(context.LoadFromAssemblyName(new AssemblyName("OmlCli.Core"))).SelfTestReport(ss);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.GetProperty("passed").GetBoolean())
                 return new Check("selfTest", "ok", $"Self-test passed on Service Studio {label}.");

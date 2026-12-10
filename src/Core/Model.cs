@@ -160,9 +160,9 @@ static class Model
             if (e is InvalidOperationException && IsProtectedRefusal(e.Message)) return e;
         return null;
     }
-    // A test hook only: set by the hidden option --test-refuse-load <text> (Cli.Run, or the launcher through Program.LoadCore),
+    // A test hook only: set by the hidden option --test-refuse-load <text> (Cli.Run, or the launcher through CoreHost),
     // never by anything else, so nothing refuses a person's real module unless the command line says so.
-    public static string? RefuseLoadsContaining;
+    internal static string? RefuseLoadsContaining;
     static void RefuseForTest(string? path)
     {
         if (path is not null && RefuseLoadsContaining is { Length: > 0 } refused

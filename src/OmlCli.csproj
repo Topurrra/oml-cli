@@ -12,7 +12,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;Shared\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <!-- What the launcher and Core both use; one copy per process (see Shared\OmlCli.Shared.csproj). -->
+    <!-- What the launcher and Core both use, ICoreEntry among it; one copy per process (see Shared\OmlCli.Shared.csproj). -->
     <ProjectReference Include="Shared\OmlCli.Shared.csproj" />
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />

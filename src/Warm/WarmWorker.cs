@@ -51,10 +51,10 @@ internal static class WarmWorker
             File.WriteAllText(state, JsonSerializer.Serialize(new WarmPool.State(key, slot, Environment.ProcessId, DateTime.Now, ss, build, source)));
             new Thread(() => Listen(WarmPool.PipeName(key, slot))) { IsBackground = true, Name = "oml warm listener" }.Start();
             if (Program.CoreProblem(ss) is not null) return 2;
-            var cli = Program.LoadCore(ss).GetType("OmlCli.Cli", throwOnError: true)!;
-            cli.GetMethod("WarmUp")!.Invoke(null, [ss]);
+            var core = Program.LoadCore(ss);
+            core.WarmUp(ss);
             if (stopping) return 0;
-            new Thread(() => Work(cli, ss, home), 16 * 1024 * 1024) { IsBackground = true, Name = "oml warm" }.Start();
+            new Thread(() => Work(core, ss, home), 16 * 1024 * 1024) { IsBackground = true, Name = "oml warm" }.Start();
             Interlocked.Exchange(ref lastUsed, Environment.TickCount64);
             ready = true;
             while (true)
@@ -126,11 +126,11 @@ internal static class WarmWorker
         ["memoryMb"] = Environment.WorkingSet / (1024 * 1024),
     }.ToJsonString();
 
-    static void Work(Type cli, string ss, string home)
+    static void Work(ICoreEntry core, string ss, string home)
     {
         foreach (var (pipe, request) in Queue.GetConsumingEnumerable())
         {
-            try { Run(pipe, request, cli, ss, home); }
+            try { Run(pipe, request, core, ss, home); }
             catch (Exception) { }   // nothing or part of the answer reached the caller: it runs the command itself or reports the crash
             finally
             {
@@ -143,7 +143,7 @@ internal static class WarmWorker
         }
     }
 
-    static void Run(NamedPipeServerStream pipe, JsonObject r, Type cli, string ss, string home)
+    static void Run(NamedPipeServerStream pipe, JsonObject r, ICoreEntry core, string ss, string home)
     {
         string[] Strings(string k) => r[k]!.AsArray().Select(a => a!.GetValue<string>()).ToArray();
         bool Flag(string k) => r[k]?.GetValue<bool>() == true;
@@ -164,13 +164,13 @@ internal static class WarmWorker
         Console.SetError(new WarmWriter(sink, 'e'));
         try
         {
-            if (cli.GetMethod("WarmBegin")!.Invoke(null, [ss, stdoutRedirected, stderrRedirected, width, unicode, colors, r["startupMs"]?.GetValue<long>() ?? 0L]) is string refusal)
+            if (core.WarmBegin(ss, r["startupMs"]?.GetValue<long>() ?? 0L) is { } refusal)
             {
                 stopping = true;   // a self-test past its limit may still hold the model: no more commands here
                 sink.Send('r', refusal);
                 return;
             }
-            // The launcher's own state, as Program.Main sets it in the caller.
+            // The output state (one copy for the launcher and Core, in OmlCli.Shared), as Program.Main sets it in the caller.
             ConsoleFacts.Set(stdoutRedirected, stderrRedirected, width, unicode);
             TerminalColors.Enabled = colors;
             TerminalOutput.Reset(filtered.FirstOrDefault());
@@ -190,7 +190,7 @@ internal static class WarmWorker
         }
         sink.Flush();
         sink.Send('x', new JsonObject { ["code"] = code, ["crash"] = crash }.ToJsonString());
-        if ((long)cli.GetMethod("WarmEnd")!.Invoke(null, [TrimMb])! > ExitMb) stopping = true;
+        if (core.WarmEnd(TrimMb) > ExitMb) stopping = true;
     }
 
     // The caller's environment, exactly: what it lacks is removed, so nothing of an earlier caller stays.

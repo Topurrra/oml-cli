@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- What the launcher (oml.dll) and Core (OmlCli.Core.dll) both use: output, locations, the usage log, the Service Studio
-       launch and permit, the usage text, the check catalog, the read store and the search helpers. No Service Studio types: the launcher loads it in the default load context,
+       launch and permit, the usage text, the check catalog, the read store and the search helpers, and ICoreEntry, the one
+       typed way from the launcher into Core. No Service Studio types: the launcher loads it in the default load context,
        and Core's load context hands it the same copy (ServiceStudioContext in Program.cs), so its state is one per process. -->
   <PropertyGroup>
     <AssemblyName>OmlCli.Shared</AssemblyName>

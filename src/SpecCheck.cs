@@ -5,18 +5,18 @@ using System.Text.Json.Nodes;
 namespace OmlCli;
 
 // The key and type knowledge comes from the Spec record types in OmlCli.Core (src/Core/Apply.cs, Builder.cs, ...),
-// read by reflection. Loading Core and reading those types needs no Service Studio assembly: the records only use
-// System types. Only the parts that apply keeps as raw JsonElement (flow nodes, widgets, edits, platform elements)
-// get a small hand-written shape check below; they hold no key lists except the edit operations.
+// whose constructors are read by reflection. Loading Core and reading those types needs no Service Studio assembly: the
+// records only use System types. Only the parts that apply keeps as raw JsonElement (flow nodes, widgets, edits, platform
+// elements) get a small hand-written shape check below; they hold no key lists except the edit operations.
 sealed record SpecProp(string Name, string Json, Type Type, bool Required);
 
 static class SpecModel
 {
-    static Assembly? core;
-    static Assembly Core => core ??= Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll"));
+    static ICoreEntry? core;
+    public static ICoreEntry Core => core ??= Program.EntryOf(Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")));
 
     public static Type Root => Type("Spec");
-    public static Type Type(string name) => Core.GetType("OmlCli." + name, throwOnError: true)!;
+    public static Type Type(string name) => Core.SpecRecord(name);
 
     public static Type Unwrap(Type t) => Nullable.GetUnderlyingType(t) ?? t;
     public static bool IsList(Type t) => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>);
@@ -50,7 +50,7 @@ static class SpecShapes
     };
 
     // The record of one onException entry (it lives in the Core assembly, reached like every spec record: from the root's assembly).
-    public static Type OnExceptionType => SpecModel.Root.Assembly.GetType("OmlCli.OnExceptionSpec") ?? throw new InvalidOperationException("OnExceptionSpec is missing");
+    public static Type OnExceptionType => SpecModel.Type("OnExceptionSpec");
 
     public static readonly string[] NodeKinds =
     {
@@ -424,16 +424,11 @@ sealed class SpecChecker
     // The objects inside an aggregate's lists (sorts, groupBy, joins, ...): the same check apply runs, read from Core.
     void Query(JsonElement aggregate, string path)
     {
-        var found = (List<string>)SpecModel.Type("QueryShapes").GetMethod("Problems", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { aggregate })!;
-        foreach (var problem in found) Add(path, problem);
+        foreach (var problem in SpecModel.Core.QueryProblems(aggregate)) Add(path, problem);
         // A sort on a grouped attribute: apply stores it as a group sort and says so; the check names the direct form.
-        var grouped = SpecModel.Type("QueryShapes").GetMethod("GroupedSorts", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { aggregate })!;
-        var moves = (System.Collections.IDictionary)grouped.GetType().GetField("Item1")!.GetValue(grouped)!;
-        foreach (System.Collections.DictionaryEntry move in moves)
+        foreach (var (index, (column, written)) in SpecModel.Core.GroupedSortMoves(aggregate))
         {
-            var (column, written) = ((string, string))move.Value!;
-            Add(path, $"sorts[{move.Key}]: '{written}' names the column {column} of this grouped aggregate, so it is stored as a group sort. Write \"groupSorts\": [{{ \"attribute\": \"{column}\" }}] instead of it in \"sorts\"");
+            Add(path, $"sorts[{index}]: '{written}' names the column {column} of this grouped aggregate, so it is stored as a group sort. Write \"groupSorts\": [{{ \"attribute\": \"{column}\" }}] instead of it in \"sorts\"");
         }
         // Expressions inside an aggregate: filters and group filters are flat expression strings; joins carry a
         // condition; calculated aggregates carry an expression.

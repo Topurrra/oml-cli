@@ -344,7 +344,7 @@ static partial class Dashboard
     // Every command runs on this one thread, one at a time: they share Console.Out, and Service Studio's model is not
     // meant for parallel use. Long commands make the next ones wait; the page shows them as running.
     static readonly BlockingCollection<Action> Queue = new();
-    static MethodInfo? capture, abandoned;
+    static ICoreEntry? core;   // once a command has gone to Core
 
     static void Worker()
     {
@@ -406,7 +406,7 @@ static partial class Dashboard
         string stdout, stderr;
         int code;
         // After a self-test past its limit (Core), every command is refused with its message; see Cli.SelfTestAbandoned.
-        if (capture is not null && (abandoned ??= capture.DeclaringType!.GetMethod("SelfTestAbandoned")!).Invoke(null, null) is string stopped)
+        if (core?.SelfTestAbandoned is { } stopped)
             return new Result(2, new JsonObject { ["error"] = stopped }, "", CliText(args));
         // oml studio's reads (applications, api, changes) and status (the Home page's canary check) run in the launcher, as on
         // the command line (CommandTable: StudioBridge); bare oml studio and its other forms go to Core.
@@ -459,9 +459,8 @@ static partial class Dashboard
         {
             var ss = Locations.ServiceStudio;
             if (Program.CoreProblem(ss) is { } problem) return new Result(2, new JsonObject { ["error"] = problem }, "", CliText(args));
-            capture ??= Program.LoadCore(ss).GetType("OmlCli.Cli", throwOnError: true)!.GetMethod("Capture")!;
-            var parts = (string[])capture.Invoke(null, [ss, args])!;
-            (code, stdout, stderr) = (int.Parse(parts[0]), parts[1], parts[2]);
+            core ??= Program.LoadCore(ss);
+            (code, stdout, stderr) = core.Capture(ss, args);
         }
         JsonNode? parsed;
         var text = stdout.Trim();
@@ -490,11 +489,11 @@ static partial class Dashboard
     {
         var ss = Locations.ServiceStudio;
         if (Program.CoreProblem(ss) is { } problem) { Console.Error.WriteLine(problem); return 2; }
-        capture ??= Program.LoadCore(ss).GetType("OmlCli.Cli", throwOnError: true)!.GetMethod("Capture")!;
-        var parts = (string[])capture.Invoke(null, [ss, args])!;
-        Console.Out.Write(parts[1]);
-        Console.Error.Write(parts[2]);
-        return int.Parse(parts[0]);
+        core ??= Program.LoadCore(ss);
+        var (code, stdout, stderr) = core.Capture(ss, args);
+        Console.Out.Write(stdout);
+        Console.Error.Write(stderr);
+        return code;
     }
 
     // The same command as a person would type it, so the page can teach the CLI.

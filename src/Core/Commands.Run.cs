@@ -10,9 +10,9 @@ namespace OmlCli;
 // of a normal `oml` command and prints through its own writer, so its JSON comes back inside the result.
 public static partial class Cli
 {
-    // Set by the launcher: the commands that live there and need no Service Studio (`spec`, `doc`, `warn`). It takes
-    // the whole step, command name first.
-    public static Func<string[], int>? LauncherRun;
+    // From the launcher (CoreHost): the commands that live there and need no Service Studio (`spec`, `doc`, `warn`). It
+    // takes the whole step, command name first.
+    internal static Func<string[], int>? LauncherRun;
     static readonly string[] LauncherCommands = ["spec", "doc", "explain-warning", "memory", "map"];
     // `oml map` in a run reads the stored map only: `build` writes it and `impact --html` writes a page.
     static readonly string[] MapReads = ["brief", "overview", "uses", "impact", "data", "api", "list"];
@@ -238,10 +238,10 @@ public static partial class Cli
         ? s.Length > 1 && DashboardAllowed.Contains(s[0] + " " + s[1])
         : DashboardAllowed.Contains(s[0]);
 
-    public static string[] Capture(string serviceStudioDir, string[] step)
+    public static (int Code, string Stdout, string Stderr) Capture(string serviceStudioDir, string[] step)
     {
         // A self-test past its limit may still hold the model: refuse before anything touches it.
-        if (SelfTest.Abandoned is { } stopped) return ["2", JsonOutput.Serialize(new { error = stopped }), ""];
+        if (SelfTest.Abandoned is { } stopped) return (2, JsonOutput.Serialize(new { error = stopped }), "");
         Model.ServiceStudioDir = serviceStudioDir;
         Model.ShareModules = true;
         Model.TrimShared();
@@ -250,7 +250,7 @@ public static partial class Cli
             !DashboardAllows(s) ? Refuse($"'{s[0]}' is not available in the dashboard.")
             : s[0] == "image" ? ImageAssets.Run(s[1..])
             : Run(serviceStudioDir, s));
-        return [code.ToString(), stdout, stderr];
+        return (code, stdout, stderr);
     }
 
     // `oml mcp`: called before each Core command of the server, in its one command thread. Modules a command only reads

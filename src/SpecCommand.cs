@@ -46,10 +46,10 @@ static class SpecCommand
         if (!File.Exists(module)) throw new FileNotFoundException($"Module not found: {module}");
         var ss = Locations.ServiceStudio;
         if (Program.CoreProblem(ss) is { } problem) throw new InvalidOperationException(problem);
-        var cli = Program.LoadCore(ss).GetType("OmlCli.Cli", throwOnError: true)!;
+        var core = Program.LoadCore(ss);
         string json;
-        try { json = (string)cli.GetMethod("SpecCheckNames")!.Invoke(null, [ss, Path.GetFullPath(module), new[] { Path.GetFullPath(file) }])!; }
-        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is not null) { throw new InvalidOperationException(e.InnerException.Message); } // exit 2, not a crash
+        try { json = core.SpecCheckNames(ss, Path.GetFullPath(module), [Path.GetFullPath(file)]); }
+        catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // exit 2, not a crash
         return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
     }
 
@@ -71,10 +71,10 @@ static class SpecCommand
     {
         var ss = Locations.ServiceStudio;
         if (Program.CoreProblem(ss) is not null) return [];
-        var cli = Program.LoadCore(ss).GetType("OmlCli.Cli", throwOnError: true)!;
+        var core = Program.LoadCore(ss);
         string json;
-        try { json = (string)cli.GetMethod("SpecCheckModelOps")!.Invoke(null, [ss, text])!; }
-        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is not null) { throw new InvalidOperationException(e.InnerException.Message); }
+        try { json = core.SpecCheckModelOps(ss, text); }
+        catch (Exception e) { throw new InvalidOperationException(e.Message, e); }
         return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
     }
 
