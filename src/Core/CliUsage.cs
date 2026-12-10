@@ -17,7 +17,7 @@ static class CliUsage
         Project:
         oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the project's profile .oml/oml-config.json, every setting with its value and a comment: what agents do, skip, ask; presets: work styles; example: all settings)
-        oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
+        oml project refresh [--dir <project>] [--dry-run]   (bring a project up to date with this oml: skill/, AGENTS.md, config file, agent files, hooks; --dry-run lists the changes)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
         oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (the specialist agents oml-data, oml-logic, oml-ui, oml-review as files for each harness; edited files stay; tiers: cheap, mid)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
@@ -176,7 +176,7 @@ static class CliUsage
     // command word of its lines (tests/doc-check.ps1 and `oml commands --check` check it). `oml help --all` prints Text instead.
     public const string Overview = """
         Commands by area (OutSystems 11 modules; compact JSON out, --human for a readable view; oml menu for a menu):
-        Project: create, config, skill, hooks, agents, doctor, version (a folder ready to work in; what agents do, skip and ask; refresh skill/; agent guards; specialist agent files; the setup and build check)
+        Project: create, config, project, hooks, agents, doctor, version (a folder ready to work in; what agents do, skip and ask; bring a project up to date with this oml; agent guards; specialist agent files; the setup and build check)
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)

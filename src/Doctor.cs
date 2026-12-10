@@ -118,7 +118,7 @@ static partial class Doctor
         // 9. skill: a project's skill/ copy from an older oml misses the newer rules and recipes.
         if (CreateCommand.StaleSkill(Environment.CurrentDirectory) is { } stale)
             checks.Add(new Check("skill", "warn", $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
-                "Run: oml skill refresh   (the project's own files in skill/ stay)"));
+                "Run: oml project refresh   (the project's own files in skill/ stay; --dry-run shows what changes)"));
 
         // 9b. map: this folder's map (.oml/map.json) holds input files read with another map schema (an older oml built it).
         if (MapCommand.OtherSchema(Environment.CurrentDirectory) is { } map)

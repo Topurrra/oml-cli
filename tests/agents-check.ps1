@@ -8,7 +8,7 @@
 #   3. an edited file is kept by install, refresh and remove (and listed); an unmarked user file is never touched; --force
 #      replaces an edited file; remove deletes only intact marked files;
 #   4. status reports current, stale (an older marker), edited, unmarked and hooks missing; doctor warns;
-#   5. oml skill refresh re-renders stale files, keeps edited ones and gives agents only to a harness that has them;
+#   5. oml project refresh re-renders stale files, keeps edited ones and gives agents only to a harness that has them;
 #   6. commands.agents off: install, status, refresh's render step and the gate on every route refuse with one message.
 # Manual step, once per harness release (nothing here starts an agent): open each harness in a project with these files,
 # confirm that the four agents load and that a Copilot file without model runs on the session's model (no Copilot display
@@ -290,7 +290,7 @@ $agentChecks = @($d.Json.checks | Where-Object name -eq 'agents')
 Require (($agentChecks.detail -join ' ') -match 'older than this oml' -and ($agentChecks.detail -join ' ') -match 'were edited' -and ($agentChecks.detail -join ' ') -match 'Codex has oml agents but no oml hooks') "doctor agent checks: $($agentChecks | ConvertTo-Json -Compress)"
 Write-Host 'ok   agents status and doctor: current, stale (older marker), edited, missing, hooks present or missing'
 
-# --- 5. oml skill refresh. ---
+# --- 5. oml project refresh. ---
 $p8 = Fresh 'p8'
 New-Item -ItemType Directory -Force (Join-Path $p8 'skill') | Out-Null
 Set-Content (Join-Path $p8 'skill/SKILL.md') 'old skill' -Encoding utf8NoBOM
@@ -300,8 +300,8 @@ $d1 = Join-Path $p8 '.claude/agents/oml-data.md'
 $t = Read-Lf $d1; [IO.File]::WriteAllText($d1, [regex]::Replace($t, 'oml-agent \d+\.\d+\.\d+ ', 'oml-agent 1.0.0 '), [Text.UTF8Encoding]::new($false))
 $l1 = Join-Path $p8 '.claude/agents/oml-logic.md'
 [IO.File]::WriteAllText($l1, ((Read-Lf $l1) + "edit`n"), [Text.UTF8Encoding]::new($false))
-$r = Call 'skill', 'refresh', '--dir', $p8
-Require ($r.Exit -eq 0) "skill refresh: $($r.Text)"
+$r = Call 'project', 'refresh', '--dir', $p8
+Require ($r.Exit -eq 0) "project refresh: $($r.Text)"
 $ag = @($r.Json.agents); $res = @{}; foreach ($f in $ag) { $res[$f.role] = $f.result }
 Require ($res['oml-data'] -eq 'written' -and $res['oml-logic'] -eq 'kept-edited' -and $ag.Count -eq 2) "refresh agents: $($r.Json.agents | ConvertTo-Json -Compress)"
 Require (($ag | Where-Object role -eq 'oml-logic').hint -match 'oml agents install --force') 'refresh does not say how to replace the edited file'
@@ -325,11 +325,11 @@ Require ($beforeHash -eq (Get-FileHash (Join-Path $p9 '.claude/agents/oml-data.m
 # --no-profile never passes a gate
 $r = Call 'agents', 'status', '--dir', $p9, '--no-profile'
 Require ($r.Exit -eq 2 -and $r.Json.setting -eq 'commands.agents') "--no-profile passed the gate: $($r.Text)"
-# oml skill refresh: the skill is renewed, the render step is refused with the same message and no agent file changes
+# oml project refresh: the skill is renewed, the render step is refused with the same message and no agent file changes
 $t = Read-Lf (Join-Path $p9 '.claude/agents/oml-data.md'); [IO.File]::WriteAllText((Join-Path $p9 '.claude/agents/oml-data.md'), [regex]::Replace($t, 'oml-agent \d+\.\d+\.\d+ ', 'oml-agent 1.0.0 '), [Text.UTF8Encoding]::new($false))
 $staleHash = (Get-FileHash (Join-Path $p9 '.claude/agents/oml-data.md')).Hash
-$r = Call 'skill', 'refresh', '--dir', $p9
+$r = Call 'project', 'refresh', '--dir', $p9
 Require ($r.Exit -eq 0 -and $r.Json.agents.setting -eq 'commands.agents' -and $r.Json.agents.refused -match 'commands\.agents is off') "refresh with commands.agents off: $($r.Text)"
 Require ($staleHash -eq (Get-FileHash (Join-Path $p9 '.claude/agents/oml-data.md')).Hash) 'refresh rendered an agent file with commands.agents off'
-Write-Host 'ok   agents gate: commands.agents off refuses install, status, remove, --force, --no-profile and the render step of skill refresh, and changes no file'
+Write-Host 'ok   agents gate: commands.agents off refuses install, status, remove, --force, --no-profile and the render step of project refresh, and changes no file'
 } finally { Remove-TestWorkFolder $Tmp }

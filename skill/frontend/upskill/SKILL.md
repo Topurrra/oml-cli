@@ -59,7 +59,7 @@ A rule already written and still broken moves up a rung. Prefer what the project
 | A command agents must not run, or must run first | A hook | `oml hooks install`, `oml config set hooks.<key>` |
 | A trap agents hit again and again | oml memory | `oml memory add "<fact>" --kind trap` |
 | A procedure the user explains on different days | A team rule | `oml team-rules add <file.md>` |
-| A line every agent on this project should read | `CLAUDE.md` below `@AGENTS.md`, or a team rule | `oml skill refresh` replaces `AGENTS.md` and the project's `skill/` copy, so a project line there is lost; a file only your project has in `skill/` stays |
+| A line every agent on this project should read | `CLAUDE.md` below `@AGENTS.md`, or a team rule | `oml project refresh` replaces `AGENTS.md` and the project's `skill/` copy, so a project line there is lost; a file only your project has in `skill/` stays |
 | A fault in oml's own skill or docs | `skill/` in the oml repository | Tell the user: `oml learn propose --maintainer` is for oml's developers |
 
 ## Private history stays private
@@ -131,5 +131,5 @@ A team rule: a Markdown file with `name` (lower-case letters, digits and hyphens
 | A quote with a key, a server name or a customer's words | Replace it with a description |
 | An `oml learn accept` in the command log | Never for the user |
 | A team rule longer than a screen | Cut it to its steps |
-| A line added to `AGENTS.md` or the project's `skill/` copy | `oml skill refresh` replaces it: use `CLAUDE.md` or a team rule |
+| A line added to `AGENTS.md` or the project's `skill/` copy | `oml project refresh` replaces it: use `CLAUDE.md` or a team rule |
 | `.upskill/` left behind | Delete it when the user has picked |

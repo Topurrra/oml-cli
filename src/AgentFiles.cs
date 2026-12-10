@@ -21,7 +21,7 @@ namespace OmlCli;
 // skill/reference/harnesses.md), or the id comes from the profile key agents.models.<harness>.<tier> (only the person edits it; oml config set
 // refuses it from an agent route) or --model <tier>=<id>. Tool lists are not a boundary: oml hooks are
 // (the result says so when they are missing).
-// commands.agents (on by default) is the gate: off, install, remove, status, the render step of `oml skill refresh` and any
+// commands.agents (on by default) is the gate: off, install, remove, status, the render step of `oml project refresh` and any
 // other route are refused (ProjectConfig.Gate).
 static class AgentFiles
 {
@@ -138,7 +138,7 @@ static class AgentFiles
         {
             folder = dir, version = CreateCommand.OmlVersion, agents = perHarness,
             stale = states.Count(s => s == "stale"), edited = states.Count(s => s == "edited"),
-            next = states.Any(s => s == "stale") ? "Stale agent files: run oml skill refresh (it re-renders them)."
+            next = states.Any(s => s == "stale") ? "Stale agent files: run oml project refresh (it re-renders them)."
                 : states.Any(s => s == "edited") ? "Edited agent files are yours: oml agents install --force replaces them with oml's."
                 : states.All(s => s == "missing") ? "No agent files yet: oml agents install --agent claude|copilot|codex|gemini|qwen|cursor." : null,
         });
@@ -285,7 +285,7 @@ static class AgentFiles
 
     // ---------------------------------------------------------------- install, remove, state
 
-    static List<object> Install(string dir, Harness h, Source source, ProjectConfig.Values profile, Dictionary<string, string> cli, bool force)
+    static List<object> Install(string dir, Harness h, Source source, ProjectConfig.Values profile, Dictionary<string, string> cli, bool force, bool dryRun = false)
     {
         var list = new List<object>();
         foreach (var role in source.Roles)
@@ -302,7 +302,7 @@ static class AgentFiles
                 else if (!marker.Value.Intact) result = force ? "replaced-edited" : "kept-edited";
                 else result = existing.Replace("\r\n", "\n") == rendered ? "unchanged" : "written";
             }
-            if (result is "written" or "replaced-edited")
+            if (result is "written" or "replaced-edited" && !dryRun)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, rendered, new UTF8Encoding(false));
@@ -359,11 +359,12 @@ static class AgentFiles
         return warnings;
     }
 
-    // ---------------------------------------------------------------- skill refresh and doctor
+    // ---------------------------------------------------------------- project refresh and doctor
 
-    // `oml skill refresh`: re-renders the stale files of the harnesses that already have agents, keeps the edited ones (and
-    // lists them). A harness gets agents only if it already has them. Refused when commands.agents is off.
-    internal static object? Refresh(string dir)
+    // The agent-files step of `oml project refresh`: re-renders the stale files of the harnesses that already have agents,
+    // keeps the edited ones (and lists them). A harness gets agents only if it already has them. Refused when commands.agents
+    // is off. dryRun: writes nothing; a file that would be written says "written" too (the caller says it is a dry run).
+    internal static object? Refresh(string dir, bool dryRun = false)
     {
         if (ProjectConfig.Gate(["agents", "install"], dir) is { } gate)
             return new { refused = gate.Error, setting = gate.Setting, next = gate.Next };
@@ -371,7 +372,7 @@ static class AgentFiles
         var profile = ProjectConfig.Load(dir);
         var files = new List<object>();
         foreach (var h in Harnesses.Where(h => HasAgents(dir, h, source)))
-            foreach (var item in Install(dir, h, source, profile, [], force: false))
+            foreach (var item in Install(dir, h, source, profile, [], force: false, dryRun))
             {
                 var result = Field(item, "result");
                 if (result == "unchanged") continue;
@@ -391,7 +392,7 @@ static class AgentFiles
             foreach (var h in Harnesses.Where(h => HasAgents(dir, h, source)))
             {
                 var states = source.Roles.Select(r => Field(State(dir, h, r, source, profile, null), "state")).ToList();
-                if (states.Contains("stale")) found.Add(($"{h.For}: {states.Count(s => s == "stale")} oml agent file(s) in {h.Dir} are older than this oml or its settings.", "Run: oml skill refresh   (re-renders them; files you edited stay)"));
+                if (states.Contains("stale")) found.Add(($"{h.For}: {states.Count(s => s == "stale")} oml agent file(s) in {h.Dir} are older than this oml or its settings.", "Run: oml project refresh   (re-renders them; files you edited stay)"));
                 if (states.Contains("edited")) found.Add(($"{h.For}: {states.Count(s => s == "edited")} oml agent file(s) in {h.Dir} were edited, so oml leaves them alone.", "Run: oml agents install --force   (replaces them with oml's)"));
                 if (h.HooksAgent is not null && AgentHooks.HooksInstalled(dir, h.HooksAgent) != true)
                     found.Add(($"{h.For} has oml agents but no oml hooks: tool lists in agent files are not a boundary.", $"Run: oml hooks install --agent {h.HooksAgent}"));

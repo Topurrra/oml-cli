@@ -131,7 +131,7 @@ static class CreateCommand
             else
             {
                 notes.Add("The skill folder was not found next to oml, so no skill/, AGENTS.md or CLAUDE.md was written. Copy skill/ from the oml release.");
-                Step("skill", "failed", "skill/ was not found next to oml", "copy skill/ from the oml release, then: oml skill refresh --dir " + root);
+                Step("skill", "failed", "skill/ was not found next to oml", "copy skill/ from the oml release, then: oml project refresh --dir " + root);
             }
         }
         else Step("skill", "skipped", "--no-skill");
@@ -317,41 +317,6 @@ static class CreateCommand
         var stamp = Path.Combine(skill, VersionFile);
         var version = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
         return version is not null && Version.TryParse(version, out var v) && Version.TryParse(OmlVersion, out var now) && v >= now ? null : (skill, version);
-    }
-
-    // `oml skill refresh [--dir <project>]`: the project's skill/ and AGENTS.md from this oml. Files of this oml's skill
-    // replace their copies; files only the project has (its own notes) stay. CLAUDE.md and the memory are not touched.
-    public static int Skill(string[] args)
-    {
-        if (args.Length == 0 || args[0] is "--help" or "-h" || args[0] != "refresh") { Console.WriteLine(CliUsage.For("skill")); return args.Length > 0 && args[0] is "--help" or "-h" ? 0 : 2; }
-        var dir = Path.GetFullPath(args.Length > 2 && args[1] == "--dir" ? args[2] : Environment.CurrentDirectory);
-        var target = Path.Combine(dir, "skill");
-        if (!File.Exists(Path.Combine(target, "SKILL.md")))
-            return Fail($"{dir} has no skill/ copy (skill/SKILL.md).", "Run it in a project made by oml create, or pass --dir <project>.");
-        if (SkillFolder() is not { } source) return Fail("The skill folder was not found next to oml.", "Use an oml release, which has skill/ beside bin/.");
-        if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
-            return Fail("That skill/ is oml's own copy, not a project's.");
-        var stamp = Path.Combine(target, VersionFile);
-        var before = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
-        int updated = 0, added = 0;
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var copy = Path.Combine(target, Path.GetRelativePath(source, file));
-            var exists = File.Exists(copy);
-            if (exists && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(file))) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-            File.Copy(file, copy, overwrite: true);
-            if (exists) updated++; else added++;
-        }
-        var agents = Path.Combine(dir, "AGENTS.md");
-        var agentsUpdated = File.Exists(Path.Combine(source, "AGENTS.md")) && (!File.Exists(agents) || File.ReadAllText(agents) != File.ReadAllText(Path.Combine(source, "AGENTS.md")));
-        if (agentsUpdated) File.Copy(Path.Combine(source, "AGENTS.md"), agents, overwrite: true);
-        File.WriteAllText(stamp, OmlVersion + "\n");
-        // The specialist agent files that were installed before: stale ones are rendered again, edited ones are kept and listed.
-        var agentFiles = AgentFiles.Refresh(dir);
-        TerminalOutput.PrintObject(new { skill = target, from = before ?? "unknown", to = OmlVersion, updated, added, agentsMd = agentsUpdated ? "updated" : "unchanged", agents = agentFiles,
-            note = "Files only this project has in skill/ were kept. Start a new agent session so it reads the new rules." });
-        return 0;
     }
 
     // The skill next to this oml: <release>/skill beside bin/, or the repository's skill/ for a build from source.

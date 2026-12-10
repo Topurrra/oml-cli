@@ -66,6 +66,9 @@ static class ConfigTest
         var note = ProjectConfig.DefaultsChangedNote(v, old);
         check(note is not null && note.Contains("2.6.0", StringComparison.Ordinal) && note.Contains("ui.rtl on -> off (yours: on)", StringComparison.Ordinal) && note.Contains("ui.translations on -> off (not in your file", StringComparison.Ordinal)
             && note.Contains("Your values were not changed", StringComparison.Ordinal) && note.Contains(ProjectConfig.PathIn(dir), StringComparison.Ordinal) && note.Contains("oml config set <key> <value>", StringComparison.Ordinal), "the notice: " + note);
+        // oml project refresh lists the exact command for each changed default the file set to another value (not ui.translations: not in the file).
+        var adopt = ProjectCommand.Adopt(changed);
+        check(adopt.Count == 2 && adopt.Contains("oml config set ui.rtl off") && adopt.Contains("oml config set ui.accessibility on"), "the adopt commands: " + string.Join("; ", adopt));
         check(ProjectConfig.DefaultsChangedNote(v, new Dictionary<string, string> { ["ui.rtl"] = "false", ["checks.review"] = "true" }) is null, "no notice when no default changed");
         check(ProjectConfig.DefaultsChangedNote(new ProjectConfig.Values(), old) is null, "no notice without a file");
         var noStamp = new ProjectConfig.Values { File = ProjectConfig.PathIn(dir) };

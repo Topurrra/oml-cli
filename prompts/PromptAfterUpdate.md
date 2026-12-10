@@ -1,7 +1,9 @@
 # PromptAfterUpdate
 
-After you update oml, run `oml skill refresh` in each project first: the project's `skill/` and `AGENTS.md` become this
-oml's (an edit you made to them is replaced; files only the project has stay). From 2.2.2 to 2.4.0 or later, also run
+After you update oml, run `oml project refresh` in each project first (`--dry-run` lists what would change): the
+project's `skill/` and `AGENTS.md` become this oml's (an edit you made to them is replaced; files only the project has
+stay), `.oml/oml-config.json` is written again with every value kept and the changed defaults listed, and the agent
+files and hooks you installed are rendered again. From 2.2.2 to 2.4.0 or later, also run
 `oml map build <project>` once where `oml doctor` names an older map. Then give your agent the prompt below
 once. It learns what is new and saves it, so later sessions use it without reading the whole command reference. Each
 version has its own section, newest first; the agent reads only the sections newer than the version it used before.
@@ -36,6 +38,9 @@ oml was updated. Do not change any module in this session.
   one part of `content` (themes, images, scripts, ...).
 - Note: oml 2.7.0: turning a safety setting off with `oml config` (`code.requireTerminal`, `ask.*`, `hooks.*`, or on:
   `autoApprove.*`) needs a person at a terminal; hand the command to the user.
+- Note: oml 2.7.0: `oml project refresh [--dry-run]` brings a project up to date with this oml (skill/, AGENTS.md, the
+  config file with every value kept, installed agent files and hooks) and replaces `oml skill refresh`; it never
+  changes a config value, it lists changed defaults with the `oml config set` command for each.
 
 ## 2.6.0
 
