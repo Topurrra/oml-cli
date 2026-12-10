@@ -691,6 +691,17 @@ Unit 'check-check' {
 Unit 'check-golden-check' {
   try { & (Join-Path $tests 'check-golden-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL check golden checks: $_" }
 }
+# Every command's --help, one argument error and one success path, byte for byte against tests/golden (stdout, stderr, exit code; the
+# normaliser is described in the header of golden-check.ps1). About 1 min. A change that is meant to change an output re-records it:
+# pwsh tests/golden-check.ps1 -Update -Only <command>.
+Unit 'golden-check' {
+  try { & (Join-Path $tests 'golden-check.ps1') -Oml $oml -Tmp $tmp -Throttle 4 } catch { $global:fail++; Write-Host "FAIL golden outputs: $_" }
+}
+# Representative commands under tr-TR, de-DE and ar-SA against the invariant culture. Fails only on a difference that is not in
+# tests/golden/culture-known.txt, so that the culture fixes can drive the list to zero. About 1 min.
+Unit 'culture-check' {
+  try { & (Join-Path $tests 'culture-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL culture differences: $_" }
+}
 Unit 'review-check' {
   try { & (Join-Path $tests 'review-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL review checks: $_" }
 }
