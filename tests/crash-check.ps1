@@ -102,7 +102,7 @@ Write-Host 'ok   oml app guard: a crash exits 4 with the bug hint; a refused ite
 # oml font and oml image follow the same rule in their catch-alls (they gave 2 for everything): a crash is 4 with the bug
 # hint, while a broken input stays the person's, 2 (a failed item in a batch, 1). A font whose table offset does not fit an
 # int threw OverflowException, which that rule would call a crash: it is a broken font. (ImageAssets.ExitCode and the batch
-# publish's codes are checked in the self-test, PublishOrderSelfTest; no command makes the font code crash on purpose.)
+# publish's codes are checked in the unit tests, PublishOrderTests; no command makes the font code crash on purpose.)
 $fontDir = Join-Path $Tmp 'font-overflow'; New-Item -ItemType Directory $fontDir | Out-Null
 $badFont = Join-Path $fontDir 'overflow.ttf'
 # sfnt 1.0 with one table record: 'head', checksum 0, offset 0xFFFFFFF0, length 54.

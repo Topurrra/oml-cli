@@ -184,17 +184,6 @@ function Invoke-OmlAsPerson([string]$Oml, [string[]]$OmlArgs, [string]$WorkDir =
   [pscustomobject]@{ Exit = $p.ExitCode; Error = '' }
 }
 
-# Runs the script block with TEMP and TMP in a scratch folder that has no project config above it (every test folder is below
-# the run config at the repository root). For the self-tests (menu-test and the like) that make their own folders under TEMP and
-# expect "no profile yet". The folder is in the machine-wide ProgramData, never in a person's own folders, and removed after.
-function Invoke-WithoutProjectAbove([scriptblock]$Script) {
-  $outside = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('oml-cli-test-' + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Force $outside | Out-Null
-  $saved = @($env:TEMP, $env:TMP)
-  $env:TEMP = $outside; $env:TMP = $outside
-  try { & $Script } finally { $env:TEMP = $saved[0]; $env:TMP = $saved[1]; Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue }
-}
-
 # The project configuration of a test folder: <Dir>\.oml\oml-config.json with these settings (dotted keys, which oml reads
 # like the nested form). The folder's file REPLACES the harness's (tests/regress.ps1 writes one at the repository root with
 # performance.warm and usage.log off): only the nearest file counts, so a file made here says warm and log itself.

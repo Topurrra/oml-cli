@@ -1,6 +1,6 @@
 {
   "about": "Which regress units a change needs. tests/affected.ps1 reads this; tests/affected-map-check.ps1 keeps it complete. The first rule that matches a file is used. A rule: paths (globs, forward slashes; ** crosses folders) -> units (regress unit names, or sets below; \"*\" is the full suite; an empty list says on purpose that no unit covers the path). A unit that runs or reads a test file (its script, a fixture, a mock) is selected when that file changes without a rule here. A file that matches no rule and no unit selects the full suite.",
-  "always": ["affected-map-check", "structure-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check"],
+  "always": ["affected-map-check", "structure-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check", "unit-tests"],
   "sets": {
     "fixtures": ["sql.json", "delete.json", "static.json", "logic.json", "block.json", "service.json", "datamodel.json", "edits.json", "queries.json", "scaffold.json", "rest.json", "platform.json", "web.json", "references.json"],
     "model": [
@@ -144,6 +144,7 @@
     { "id": "tests-json-specs", "paths": ["tests/*.json"], "units": ["spec-check"], "why": "spec-check runs oml spec check on every tests/*.json (except the exclusion list in spec-check.ps1)" },
     { "id": "tests-bench", "paths": ["tests/bench/**"], "units": ["prompts-check"], "why": "task files are link-checked by prompts-check; the benchmark scripts are run by hand" },
     { "id": "tests-skill-evals", "paths": ["tests/skill-evals/**", "tests/skill-scan*"], "units": [], "why": "run by hand and by release.ps1, not by regress" },
+    { "id": "unit-tests", "paths": ["tests/OmlCli.Tests/**", "tests/unit-tests-check.ps1"], "units": ["unit-tests"], "why": "the xUnit project and its unit; a change under src/** reaches it through the always list" },
     { "id": "tests-live-notes", "paths": ["tests/live-pass.md", "tests/*/README.md", "tests/*.md"], "units": [], "why": "notes" }
   ]
 }
