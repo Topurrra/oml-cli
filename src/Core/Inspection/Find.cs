@@ -65,7 +65,7 @@ static class Finder
 
         void Near(string owner, object element, string n)
         {
-            if (!Exact || n.Length == Name.Length || n.IndexOf(Name,StringComparison.OrdinalIgnoreCase) is var at && at < 0) return;
+            if (!Exact || n.Length == Name.Length || n.IndexOf(Name, StringComparison.OrdinalIgnoreCase) is var at && at < 0) return;
             Close.Add((owner, n, Kind(element), at == 0));
         }
 

@@ -91,7 +91,7 @@ static class SelfTest
         File.Exists(Store) && File.ReadAllLines(Store).Contains(build);
 
     // True while Run is on the stack. Its `oml batch` step calls commands that call EnsurePassed; on a build not
-    // recorded yet that started the self-test again inside itself, without end (1.2.0 to 1.3.0).
+    // recorded yet that started the self-test again inside itself, without end.
     static bool running;
 
     // A self-test that never ends (a Service Studio call that waits forever) must not hang the caller.

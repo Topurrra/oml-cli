@@ -17,7 +17,7 @@ static class ModuleSearch
 
     // Several modules: one index over all their elements, so the scores compare across modules. Each module is read and
     // closed before the next (`open` gives it and its owner to dispose); a module that cannot be read is an error entry.
-    // Only the hits get a path, from their module opened again: a path for every element of every module (2.2.2) grew
+    // Only the hits get a path, from their module opened again: a path for every element of every module grew
     // much faster than the module (a 5.5 MB module ran for minutes), and the hits are at most --top. `located` in the
     // output counts the paths worked out, so tests/search-check.ps1 holds it to --top.
     // stored: a module's fresh read store with find (ReadStore), whose documents and paths are the ones Read and PathTo give;

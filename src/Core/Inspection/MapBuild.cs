@@ -25,7 +25,7 @@ namespace OmlCli.Core.Inspection;
 // One file per input file, so a rebuild reads only the inputs whose bytes changed. Read only: no module is saved.
 static partial class MapBuild
 {
-    // 2: a file with a module that could not be read is marked partial and read again (1.16.0 kept such files as complete).
+    // 2: a file with a module that could not be read is marked partial and read again.
     // 3: calls also hold actions used as functions in expressions ("function") and $actions of JavaScript nodes
     // ("javascript"); a file read by an older schema is read again, and the map queries call it stale until then.
     // 4: a call to a screen's or block's own action holds that action's path (schema 3 files have none, so a module
