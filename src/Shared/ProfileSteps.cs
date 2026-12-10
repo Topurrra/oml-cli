@@ -71,47 +71,4 @@ static class ProfileSteps
             $"Deleting an existing element: {(on("autoApprove.deletes") ? "no question" : "ask first")}. Changing or deleting data: {(on("autoApprove.dataDeletion") ? "no question" : "ask first")}.",
         ];
     }
-
-    // `oml profile-steps-test`: each sentence under each profile, with the mirrors set here and restored after.
-    internal static string SelfTest()
-    {
-        string[] names = [InternalEnv.CommandsOff, InternalEnv.AutoApproveInstall, InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences];
-        var saved = names.ToDictionary(n => n, InternalEnv.Get);
-        var failures = new List<string>();
-        void Expect(string label, string? actual, string? expected)
-        {
-            if (actual != expected) failures.Add($"{label}: got '{actual}', expected '{expected}'");
-        }
-        void Set(string? off = null, params string[] on)
-        {
-            foreach (var n in names) InternalEnv.Set(n, null);
-            InternalEnv.Set(InternalEnv.CommandsOff, off);
-            foreach (var n in on) InternalEnv.Set(n, "1");
-        }
-        try
-        {
-            Set();
-            Expect("install default", Install("oml install S.oml M.oml"), "ask before oml install.");
-            Expect("install batch default", Install("oml install --batch i.json"), "ask before oml install --batch.");
-            Expect("publish default", Publish("M"), null);
-            Expect("publish default asked", Publish("M", "Ask first."), "Ask first.");
-            Expect("references default", References("C"), null);
-            Expect("long way default", LongWay("M.oml", "s.json"), null);
-
-            Set(null, InternalEnv.AutoApproveInstall, InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences);
-            Expect("install on", Install("oml install S.oml M.oml"), "then install without asking: oml install S.oml M.oml (project profile: autoApprove.install).");
-            Expect("publish on", Publish("M"), "Publish without asking when the task needs it: oml publish M (project profile: autoApprove.publish).");
-            Expect("references on", References("C"), "Refresh references without asking: oml references C (project profile: autoApprove.references).");
-            Expect("long way on", LongWay("M.oml", "s.json"),
-                "autoApprove.install is on: next time run oml apply M.oml s.json without a staged path; it backs up, changes and checks the module in one step.");
-
-            // A command turned off wins over its autoApprove setting.
-            Set("install,publish,references", InternalEnv.AutoApprovePublish, InternalEnv.AutoApproveReferences);
-            Expect("install off", Install("oml install S.oml M.oml"), "the user installs (project profile: commands.install is off): tell them the command, oml install S.oml M.oml, for after they turn it on (only the user does: oml config set commands.install on).");
-            Expect("publish off", Publish("M"), "The user publishes M in Service Studio (project profile: commands.publish is off).");
-            Expect("references off", References("C"), "The user refreshes references in Service Studio (project profile: commands.references is off).");
-        }
-        finally { foreach (var (n, v) in saved) InternalEnv.Set(n, v); }
-        return failures.Count == 0 ? "ok" : string.Join(Environment.NewLine, failures);
-    }
 }

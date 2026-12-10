@@ -22,21 +22,6 @@ static class Review
             : $"{parts.Length} parts of the modules could not be read; they are not compared. They are listed in \"unreadable\".");
     }
 
-    // oml review-count-test (hidden, tests/watch-check.ps1): one part that fails in both copies is one part.
-    internal static string UnreadableCountSelfTest()
-    {
-        var failures = new List<string>();
-        var choice = new Unreadable.Item("MainFlow/TScreen/Main/Choice property SourceEntity", "InvalidCastException: AnonymousStructure");
-        var (same, sameWarning) = UnreadableParts([choice], [choice]);
-        if (!(same?.Length == 1 && sameWarning == "1 part of the modules could not be read; it is not compared. It is listed in \"unreadable\"."))
-            failures.Add($"one part in both copies: {same?.Length} listed, warning {sameWarning}");
-        var (two, twoWarning) = UnreadableParts([choice], [choice, new Unreadable.Item("Other", "x")]);
-        if (!(two?.Length == 2 && twoWarning?.StartsWith("2 parts of the modules could not be read", StringComparison.Ordinal) == true))
-            failures.Add($"two parts: {two?.Length} listed, warning {twoWarning}");
-        if (UnreadableParts([], []) is not (null, null)) failures.Add("none: a warning");
-        return failures.Count == 0 ? "ok" : string.Join(Environment.NewLine, failures);
-    }
-
     public const string NotCovered = "Logic bugs are not covered; 0 findings does not mean the code is correct.";
 
     // Texts: changed lines of long text and code, for --md and --out only.

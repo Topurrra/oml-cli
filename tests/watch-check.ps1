@@ -386,14 +386,8 @@ try {
     Set-State @($reg3, $svc5, $web)
     Write-Host 'ok   watch: feed rows without an application are placed from the module list (one --app, two --app, a list cut short)'
 
-    # 5e. How a run takes a review or check, with a fake Core (oml watch-test): a review that could not read a part or had a rule
-    #     fail keeps them in the module's row, the report warnings, report.md and next (it said "Nothing new to fix."); a module
-    #     the model refuses is skipped with a note; a Core that throws is that module's error, never the end of the run.
-    $t = & $Oml watch-test 2>&1
-    Assert ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "watch-test: $($t -join "`n")"
-    # oml review counts unreadable parts as it lists them (a part that fails in both copies said "2 parts" over a list of 1).
-    $t = & $Oml review-count-test 2>&1
-    Assert ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "review-count-test: $($t -join "`n")"
+    # 5e. (How a run takes a review or check with a fake Core, and how oml review counts unreadable parts, are unit-tested in
+    #     tests/OmlCli.Tests/Studio/StudioWatchTests.cs and Core/ReviewTests.cs.)
     # A module Service Studio's model refuses outside Service Studio (one OutSystems protects, such as OutSystems Sample Data;
     # the hidden --test-refuse-load option stands in for it): oml review and oml inspect say so (exit 2, no "bug in oml"); watch skips it, new
     # and then changed, with a note in its row, warnings, report.md and latest.json, and keeps the download. The run finishes:
