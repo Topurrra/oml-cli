@@ -136,10 +136,13 @@ internal static class WarmWorker
             catch (Exception) { }   // nothing or part of the answer reached the caller: it runs the command itself or reports the crash
             finally
             {
-                pipe.Dispose();
                 Interlocked.Increment(ref commands);
                 Interlocked.Exchange(ref lastUsed, Environment.TickCount64);
+                // Idle before the pipe closes: the caller has its answer when the last frame is written, and its next
+                // command (a loaded machine delays this thread by tens of milliseconds) must not find the worker busy
+                // and start a second one.
                 Volatile.Write(ref busy, 0);
+                pipe.Dispose();
                 Wake.Set();
             }
         }

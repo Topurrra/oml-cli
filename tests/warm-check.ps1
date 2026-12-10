@@ -175,14 +175,17 @@ try {
   } -ArgumentList $Oml, $long, $project, $stopFile
   for ($i = 0; $i -lt 300 -and -not ((Status).running | Where-Object { $_.thisBuild -and $_.busy }); $i++) { Start-Sleep -Milliseconds 100 }
   $results = @()
-  for ($wave = 0; $wave -lt 6 -and (Ready-Workers).Count -lt 2; $wave++) {
+  # At least one wave: on a loaded machine the second worker can be ready before the first wave (a batch that came
+  # while the first worker was still closing its last call started it), and no callers at all would prove nothing.
+  for ($wave = 0; $wave -lt 1 -or ($wave -lt 6 -and (Ready-Workers).Count -lt 2); $wave++) {
     $jobs = foreach ($i in 1..6) {
       Start-ThreadJob -ScriptBlock {
         param($oml, $logic, $project)
         $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'describe', $logic, 'CreateOrderFor') { $psi.ArgumentList.Add($a) }
         $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $project
+        $watch = [Diagnostics.Stopwatch]::StartNew()
         $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync(); $p.WaitForExit()
-        [pscustomobject]@{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result }
+        [pscustomobject]@{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result; Ms = $watch.ElapsedMilliseconds }
       } -ArgumentList $Oml, $logic, $project
     }
     $results += @($jobs | Wait-Job | Receive-Job); $jobs | Remove-Job
@@ -191,7 +194,22 @@ try {
   }
   Set-Content -LiteralPath $stopFile -Value 'stop'
   $longResults = @($longJob | Wait-Job | Receive-Job); $longJob | Remove-Job
-  Require ($results.Count -ge 6 -and $results.Count % 6 -eq 0 -and @($results | Where-Object { $_.Code -ne 0 -or $_.Out -cne $expectedOut }).Count -eq 0) "warm: a parallel caller failed or printed something else: $(($results | ForEach-Object { "$($_.Code) $($_.Err)" }) -join '; ')"
+  $badCallers = @($results | Where-Object { $_.Code -ne 0 -or $_.Out -cne $expectedOut })
+  if (-not ($results.Count -ge 6 -and $results.Count % 6 -eq 0 -and $badCallers.Count -eq 0)) {
+    function Head([string]$text) { (@($text -split "`r?`n") | Select-Object -First 20) -join "`n    " }
+    $report = "$($results.Count) callers ran in $wave wave(s), $($badCallers.Count) bad (a wave has 6 callers)`n"
+    $n = 0
+    foreach ($r in $results) {
+      $n++
+      $state = if ($r.Code -ne 0) { 'exit code' } elseif ($r.Out -cne $expectedOut) { 'different stdout' } else { 'ok' }
+      if ($state -ne 'ok') { $report += "  caller ${n}: $state $($r.Code), $($r.Ms) ms`n  stdout:`n    $(Head $r.Out)`n  stderr:`n    $(Head $r.Err)`n" }
+    }
+    $report += "  slowest caller: $(($results | Measure-Object Ms -Maximum).Maximum) ms`n"
+    $report += "  pool status: $((Status) | ConvertTo-Json -Compress -Depth 5)`n"
+    $stateFiles = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'oml-cli\warm') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name): $((Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue).Trim())" }
+    $report += "  pool state files:`n    $($stateFiles -join "`n    ")"
+    throw "warm: a parallel caller failed or printed something else:`n$report"
+  }
   Require ($longResults.Count -ge 1 -and @($longResults | Where-Object { $_.Code -ne 0 -or $_.Steps -ne 40 }).Count -eq 0) "warm: a long batch failed: $($longResults | ConvertTo-Json -Compress)"
   Wait-Ready 2
   Require ((Ready-Workers).Count -le 2) "warm: more workers than performance.warmWorkers: $((Ready-Workers).Count)"
