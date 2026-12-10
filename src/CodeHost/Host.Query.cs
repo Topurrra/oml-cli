@@ -10,7 +10,7 @@ namespace OmlCli.CodeHost;
 // cmd_search, cmd_describe, cmd_prompt, cmd_instructions and cmd_config in codemode_runtime/cli.py. Each returns null for
 // what it does not take (an option other than the ones argparse has spelled out in full, --daemon, a config that only the
 // Python host reads: a guidance file, a relative helpers folder, an llm endpoint in the environment, a connector that is
-// not plain), and then the Python host answers as before; nothing has been printed by then.
+// not plain), and then the Python host answers; nothing has been printed by then.
 //
 // The long texts are not copied here. prompt and instructions read them out of the Python files that own them
 // (codemode_runtime/runtime.py, instructions.py, codemode/oml_guide.py), as the Python host does when it imports them:
@@ -19,8 +19,6 @@ namespace OmlCli.CodeHost;
 // policy words of oml_guide.prompt, and the config's resolved view (ConfigView).
 internal sealed partial class Host
 {
-    // -- the command line ---------------------------------------------------------------------------------------------
-
     // argparse for a command of this file: names of flags, names of options that take a value, how many positionals.
     // Null for anything else (a prefix of a long option, "--", a negative number, an unknown option): argparse says what is wrong.
     static (List<string> Positional, HashSet<string> Flags, Dictionary<string, string> Values)? ParseQuery(
@@ -120,8 +118,7 @@ internal sealed partial class Host
         return PyJson.PyLen(text) <= (int)Limit("max_guidance_chars");
     }
 
-    // -- stdout and stderr as Python wrote them under -X utf8 ---------------------------------------------------------
-
+    // stdout and stderr as Python wrote them under -X utf8.
     static void WriteUtf8(Stream stream, string text)
     {
         var bytes = new UTF8Encoding(false).GetBytes((text + "\n").Replace("\n", Environment.NewLine));
@@ -156,8 +153,6 @@ internal sealed partial class Host
         return false;
     }
 
-    // -- search ---------------------------------------------------------------------------------------------------
-
     int? CmdSearch(List<string> rest, bool json)
     {
         if (ParseQuery(rest, ["--full", "--describe"], ["--limit", "--namespace"], 1) is not { } a) return null;
@@ -185,8 +180,6 @@ internal sealed partial class Host
         if (total > hits.Count) ErrU($"showing {hits.Count} of {total} matches; pass --limit {total} for all of them, or narrow the query");
         return 0;
     }
-
-    // -- describe -------------------------------------------------------------------------------------------------
 
     int? CmdDescribe(List<string> rest, bool json)
     {
@@ -218,8 +211,6 @@ internal sealed partial class Host
         if (json) OutU(PyJson.Dumps(detail)); else OutU(Indent(detail, 0));
         return 0;
     }
-
-    // -- the texts the Python files own ---------------------------------------------------------------------------------
 
     // The value of NAME = """...""" in a Python source file: the text of the literal, with \\ and a trailing line
     // continuation unescaped. Null for any other escape, or a file or name that is not there.
@@ -306,8 +297,6 @@ internal sealed partial class Host
         catch (Gateway.ToolFail) { return []; }
     }
 
-    // -- prompt ---------------------------------------------------------------------------------------------------
-
     // Runtime.tool_description plus oml's section; null when the Python host has to say it (a server that does not answer, a guidance file).
     string? ToolDescription()
     {
@@ -360,8 +349,6 @@ internal sealed partial class Host
         return 0;
     }
 
-    // -- instructions ---------------------------------------------------------------------------------------------
-
     // project.folder_in_project: the folder below the root with forward slashes, or null when it is the root or not inside it.
     static string? FolderInProject(string folder, string root)
     {
@@ -407,8 +394,6 @@ internal sealed partial class Host
         if (json) OutU(PyJson.Dumps(new JsonObject { ["instructions"] = text })); else OutU(text);
         return 0;
     }
-
-    // -- config ---------------------------------------------------------------------------------------------------
 
     // str(Path(text)) on Windows: backslashes, no repeated or trailing separator, no "." part. Null for a UNC path.
     static string? PyPath(string text)
@@ -458,11 +443,14 @@ internal sealed partial class Host
         catch (JsonException e) { throw new HostError("ConfigError", $"{own} is not valid JSON: {e.Message}", "Fix the file, or remove it to use oml's defaults.", 2); }
     }
 
+    // An llm endpoint in the environment is read by the Python host only.
+    static readonly string[] LlmEnvironment = ["CODEMODE_BASE_URL", "CODEMODE_MODEL", "CODEMODE_API_KEY"];
+
     int? CmdConfig(List<string> rest, bool json)
     {
         if (rest.Contains("--engine")) return CmdConfigEngine(rest.ToArray());
         if (ParseQuery(rest, [], [], 0) is null || !PlainConfig()) return null;
-        if (new[] { "CODEMODE_BASE_URL", "CODEMODE_MODEL", "CODEMODE_API_KEY" }.Any(n => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n)))) return null;
+        if (LlmEnvironment.Any(n => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n)))) return null;
         if (Config["guidance"] is { } && !PyJson.IsString(Config["guidance"], out _)) return null;
         var source = PyPath(Path.Combine(Home, "config.json"));
         var home = PyPath(Home);

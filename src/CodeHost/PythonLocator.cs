@@ -59,7 +59,7 @@ internal static class PythonLocator
                 var file = Path.Combine(dir.Trim('"'), name + ".exe");
                 if (File.Exists(file)) return file;
             }
-            catch (ArgumentException) { }
+            catch (ArgumentException) { /* a PATH entry with characters a path cannot hold is skipped */ }
         }
         return null;
     }
@@ -75,7 +75,7 @@ internal static class PythonLocator
             using var p = Process.Start(start)!;
             var output = p.StandardOutput.ReadToEndAsync();
             p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch (InvalidOperationException) { } return new(null, null, "no answer in 15 s"); }
+            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch (InvalidOperationException) { /* exited on its own */ } return new(null, null, "no answer in 15 s"); }
             var lines = output.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (p.ExitCode != 0 || lines.Length < 2 || !Version.TryParse(lines[0], out var version)) return new(null, null, $"not a working Python (exit {p.ExitCode})");
             return version >= new Version(3, 9) && File.Exists(lines[1]) ? new(lines[1], lines[0], "") : new(null, lines[0], "");

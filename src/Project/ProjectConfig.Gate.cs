@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Project;
@@ -113,15 +111,14 @@ static partial class ProjectConfig
         return dirs;
     }
 
-    // ---------------------------------------------------------------- the one reader of switches for a decision
-    // Written once, applied everywhere: every decision oml takes from a profile (a command may run, a check or a size or a
+    // The one reader of switches for a decision, written once and applied everywhere: every decision oml takes from a profile (a command may run, a check or a size or a
     // theme is refused, a step runs without asking, a hook refuses, the warm workers or the code daemon run, oml code's
     // policy) reads it through a Concern: the profiles of every project the line could concern (GateFolders), fail closed.
     // A switch that lets something happen (commands.*, autoApprove.*, checks.*, performance.warm, ...) counts only when
     // every one of them has it on (AllOn); a guard (hooks.*, code.requireTerminal) counts when any has it on (AnyOn); a
     // list (ui.targets, ui.themes) offers only what all of them support (Common). A profile that cannot be read lets
     // nothing through and guards everything. A folder with no profile has the defaults, and no commands.* off (Gate).
-    // Nothing outside this file reads a switch itself: tests/gate-check.ps1 greps src and fails on one.
+    // Nothing outside the ProjectConfig files reads a switch itself: tests/gate-check.ps1 greps src and fails on one.
     internal sealed class Concern
     {
         readonly List<Values> all;

@@ -1,7 +1,5 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Project;
 
@@ -217,6 +215,9 @@ static partial class ProjectConfig
     internal static string Author(Values v, Func<string?>? detect = null) =>
         v.Get("author") is { Length: > 0 } configured ? configured : DefaultsOnly ? "" : (detect ?? AuthorDetect.Detect)() ?? "";
 
+    // The commands.* switches that Core needs to know about (ApplyEnvironment).
+    static readonly string[] EnvironmentGated = ["install", "publish", "references", "studio"];
+
     // The project configuration as the mirrors Core and OmlCli.Shared read (InternalEnv): the Service Studio MCP
     // address, the author, the switches, output.format, usage.log and the rest. Every run sets or clears every mirror from the
     // project's file and nothing else: no environment variable of a person counts. A broken config file changes no value.
@@ -240,7 +241,7 @@ static partial class ProjectConfig
         Set(InternalEnv.AutoApprovePublish, c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
         Set(InternalEnv.AutoApproveReferences, c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
         // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply), so the switch reaches it here too.
-        var off = new[] { "install", "publish", "references", "studio" }.Where(x => !c.AllOn("commands." + x)).ToList();
+        var off = EnvironmentGated.Where(x => !c.AllOn("commands." + x)).ToList();
         Set(InternalEnv.CommandsOff, off.Count > 0 ? string.Join(",", off) : null);
         var url = v.Get("outsystems.mcpServer");
         var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;

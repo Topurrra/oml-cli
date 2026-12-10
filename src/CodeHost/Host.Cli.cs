@@ -1,20 +1,11 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCodeMode.Errors;
-using OmlCodeMode.Models;
-using OmlCodeMode.Policy;
-using OmlCodeMode.Runtime;
-using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 internal sealed partial class Host
 {
-    // -- the command line -----------------------------------------------------------------------------------------
-
     sealed class Options
     {
         public string Command = "";
@@ -106,7 +97,7 @@ internal sealed partial class Host
         if (PortedWord(args) is { } word) return RunPorted(word, args, home, configPath, codemode, python);
         Options? o;
         try { o = Parse(args); }
-        catch (Exception e) when (e is HostError or FormatException) { return null; } // argparse says what is wrong, as before
+        catch (Exception e) when (e is HostError or FormatException) { return null; } // argparse says what is wrong
         if (o is null) return null;
         string? id = null;
         if (o.Command is not ("run" or "executions"))
@@ -156,13 +147,13 @@ internal sealed partial class Host
                     _ => host.Reject(id!, o, "cancel"),
                 };
             }
-            catch (HostError e) { return host.Error(e, o.Json); }
+            catch (HostError e) { return Error(e, o.Json); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return 130; }
             finally { Console.CancelKeyPress -= stop; }
         }
     }
 
-    int Error(HostError e, bool json)
+    static int Error(HostError e, bool json)
     {
         if (json) Out(PyJson.Dumps(new JsonObject { ["status"] = "error", ["error"] = e.ToJson() }));
         else

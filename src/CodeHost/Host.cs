@@ -1,12 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCodeMode.Errors;
-using OmlCodeMode.Models;
-using OmlCodeMode.Policy;
-using OmlCodeMode.Runtime;
 using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
@@ -16,18 +11,13 @@ namespace OmlCli.CodeHost;
 // with one outcome per call, the execution id) with the same arguments, JSON fields, exit codes, records and hints as
 // the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
 // (WarmSandboxPool: one process per command, started before the host is built, not replaced after the run) and its
-// runner (codemode/engine/sandbox_runner.py and sandbox_runner_lib.py, NDJSON v1, as vendored), on the engine's guest
-// API: tool calls (call, call_batch), repeat/grep/head/tail, summarize/shape/pick/table/diff, typed --arg text and its notes
-// (args + the run context), helper modules. oml's guest helper (codemode/engine/oml_guest.py, about half the 0.5.0
-// library's size; the library itself no longer goes into the guest) keeps what the engine's guest
-// does differently and what oml's records depend on: how a program runs (top-level return anywhere, the value of a
-// trailing if/with/try, SystemExit as an outcome, no special `result` variable), state across programs, steps, search,
-// describe, catalog, run(snippet), tools.ns.tool, the helpers object, and the outcome with oml's hints, so programs,
-// records, JSON fields and hints are as before. The guest process is what the 0.5.0 runner's was on main: a plain child
-// process (no job isolation: it may write files and start processes), `python -I`, an empty scratch folder as its
-// working folder, and a clean environment: exactly the names main's had (PATH, SYSTEMROOT, SYSTEMDRIVE, WINDIR, TEMP,
-// TMP, TMPDIR, LANG, LC_ALL; sandbox.cleanEnvAllow). A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not
-// approved or rejected here (run it again), while show and verify still read it.
+// runner (codemode/engine/sandbox_runner.py, NDJSON v1), on the engine's guest API. oml's guest helper
+// (codemode/engine/oml_guest.py) keeps what the engine's guest does differently and what oml's records depend on: how a
+// program runs (top-level return anywhere, the value of a trailing if/with/try, SystemExit as an outcome, no special
+// `result` variable), state across programs, steps, search, describe, catalog, run(snippet), tools.ns.tool, the helpers
+// object, and the outcome with oml's hints. The guest process and its environment are described at Executor.
+// A record says which sandbox ran it (start.sandbox); a paused execution of the older sandbox is not approved or
+// rejected here (run it again), while show and verify still read it.
 //
 // Not taken from the engine (it does it differently, or refuses it):
 //   - The engine's step/state ($step.get/$step.put, a per-run dict) and session: oml's state is the session dict under
@@ -35,33 +25,31 @@ namespace OmlCli.CodeHost;
 //     record replays and verifies on either host. The engine's result repr, notes and failed-program variables need a
 //     run context (a compile of the engine's report code on every run, 0.76 ms measured) and differ in detail (the
 //     engine computes every result's repr, adds reprs of variables, and its trailing-block rules are its own); oml's
-//     helper does those as the 0.5.0 runner did. The engine's preload of helper modules (sandbox.preloadHelpers) is not
-//     used: it measured slower for a one-shot command (Executor). The engine's search/describe/describe_many/
+//     helper does those as the Python host's runner did. The engine's preload of helper modules (sandbox.preloadHelpers)
+//     is not used: it measured slower for a one-shot command (Executor). The engine's search/describe/describe_many/
 //     catalog/snippet/skills read its own catalog and write no record; oml's are requests to oml's catalog.
 //   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
 //   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
 //   - McpStdioConnector: oml keeps McpConnector (its result shapes, inherit_env and masking match the Python host's).
 //
-// Taken from OmlCodeMode 397ca6d (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
-//   - PolicyEngine decides every call (OmlPolicy builds it from the config; PyPolicy is gone).
+// Taken from OmlCodeMode (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
+//   - PolicyEngine decides every call (OmlPolicy builds it from the config).
 //   - The runtime times each call out (ToolTimeoutsMs, resolved per tool by TimeoutLimits) and records a timed-out or
 //     failed call as call_failed, which a resumed pass replays as the same failure without calling again. A
-//     connector's failure is a ToolFailureException; McpConnector's own timer and its failure-as-a-value are gone.
+//     connector's failure is a ToolFailureException.
 //
 // Kept here, not taken from it:
-//   - McpConnector, not McpStdioConnector (397ca6d has schemas, a lazy start, notifications/cancelled, a grace period and
-//     protocol negotiation now; see the header of McpConnector.cs for what is still missing: deep replies, inherit_env
-//     globs, secret masking, unwrapping, startup and concurrency limits).
-//   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it now
+//   - McpConnector, not McpStdioConnector; the header of McpConnector.cs says what the library's connector still lacks
+//     (deep replies, inherit_env globs, secret masking, unwrapping, startup and concurrency limits).
+//   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it
 //     (one "pass" entry per resume), but a pass killed between the runtime's entry and oml's would leave a gap.
 //
 // Everything else stays on the Python host (oml_code.py): serve, daemon (retired: code.daemon has no effect, the Python
-// host is always told it is off), doctor, config, prompt, instructions, search, describe, init, demo, snippet, agent,
-// bench, prune; run with --interactive, --detach, --check, --reuse or --daemon; executions while a listed one says
-// running (the Python host settles it); "last"
-// for a named agent; a config with a connector other than mcp-stdio, an executor command, compact_results or anything
-// this host does not know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded
-// (show reads both). The hidden option --host python (CodeMode.Run) sends every command there. TryRun returns null for all of those.
+// host is always told it is off), demo, bench, agent (Host.Misc.cs); run with --interactive, --detach, --check, --reuse
+// or --daemon; executions while a listed one says running (the Python host settles it); "last" for a named agent; a
+// config with a connector other than mcp-stdio, an executor command, compact_results or anything this host does not
+// know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded (show reads both).
+// The hidden option --host python (CodeMode.Run) sends every command there. TryRun returns null for all of those.
 internal sealed partial class Host : IDisposable
 {
     public const string Version = "OmlCodeMode f52b9a1";
@@ -165,7 +153,6 @@ internal sealed partial class Host : IDisposable
         var spec = Config["connectors"]?[connector] as JsonObject;
         return spec?["call_timeout_s"] is JsonValue v && v.TryGetValue<double>(out var s) && s > 0 ? s : Limit("call_timeout_s");
     }
-
 
     // procutil.stdin_is_terminal: a console handle, not merely a character device (NUL is one).
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr GetStdHandle(int which);

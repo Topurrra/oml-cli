@@ -1,20 +1,12 @@
-using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCodeMode.Errors;
-using OmlCodeMode.Models;
-using OmlCodeMode.Policy;
-using OmlCodeMode.Runtime;
 using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 internal sealed partial class Host
 {
-    // -- the engine's sandbox -------------------------------------------------------------------------------------
-
     public const string EngineSandbox = "OmlCodeMode NDJSON v1";
 
     // oml's guest helper (codemode/engine/oml_guest.py): runs the program in the engine's guest the way oml programs run.
@@ -47,15 +39,13 @@ internal sealed partial class Host
 
     // The engine's executor and its runner. A pass command starts it before anything else (Sandbox.Start in TryRun, on
     // another thread while the host is built), so the guest's start-up overlaps building the host, reading the program
-    // and starting the oml MCP server. One warm process (WarmSandboxPool) that serves this one command and is not replaced
-    // (replenish off; with a replacement process 1 + 1 took 159.7 ms instead of 153.5, medians of 15). The helpers are
-    // not preloaded: the run frame reaches the
-    // guest before its Python has started, so a preload only adds the engine lib's compile to the start (interleaved
-    // medians of 15: 1 + 1 159.7 ms preloaded, 156.0 without; one oml call 215.6 and 211.7). The guest gets what the
-    // 0.5.0 runner's process got on main: a plain child process (isolation off: it may write files and start processes,
-    // as before), `python -I`, a clean environment (main's exact list)
-    // and an empty scratch folder of its own as its working folder, deleted afterwards. No memory cap, as before. The
-    // engine's own time limit is above oml's (limits.timeout_s, in Gateway).
+    // and starting the oml MCP server. One warm process (WarmSandboxPool) serves this one command and is not replaced:
+    // a replacement process made "1 + 1" take 159.7 ms instead of 153.5 (medians of 15). The helpers are not preloaded:
+    // the run frame reaches the guest before its Python has started, so a preload only adds the engine lib's compile to
+    // the start (interleaved medians of 15: 159.7 ms preloaded, 156.0 without; one oml call 215.6 and 211.7).
+    // The guest is a plain child process (isolation off: it may write files and start processes) running `python -I`
+    // with a clean environment and an empty scratch folder of its own as its working folder, deleted afterwards, and no
+    // memory cap. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
     {
         if (_executor is not null) return _executor;
@@ -94,8 +84,7 @@ internal sealed partial class Host
         });
     }
 
-    // The guest's environment: exactly the names the 0.5.0 runner's process got on main (the engine replaces its own
-    // list by this one; SYSTEMROOT is always kept).
+    // The guest's environment: only these names (the engine replaces its own list by this one; SYSTEMROOT is always kept).
     static readonly string[] GuestEnv = ["PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
 
     static readonly GuestIsolationOptions Isolation = new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
@@ -103,7 +92,7 @@ internal sealed partial class Host
     static string NewScratch() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
 
     // One process per check, for the doctor.
-    ISandboxExecutor NewExecutor(string python)
+    SubprocessSandboxExecutor NewExecutor(string python)
     {
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);

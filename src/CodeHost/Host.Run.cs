@@ -1,26 +1,21 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 using OmlCodeMode.Policy;
 using OmlCodeMode.Runtime;
-using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 internal sealed partial class Host
 {
-    // -- run ----------------------------------------------------------------------------------------------------
-
     int Run(Options o, CancellationToken ct)
     {
         // Started first: the sandbox's Python and the oml MCP server start while the program and the config are read.
         Executor();
         var code = ReadCode(o);
-        if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync();
+        if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync(CancellationToken.None); // a background start, not tied to this run's token
         if (code.Trim().Length == 0) throw new HostError("UsageError", "the program is empty", "Pass Python source as the code.", 2);
         if (Encoding.UTF8.GetByteCount(code) > Limit("max_value_bytes")) throw new HostError("UsageError", "the program is larger than limits.max_value_bytes", null, 2);
         Stores.CheckSession(o.Session);
@@ -93,10 +88,10 @@ internal sealed partial class Host
                     File.Delete(Path.Combine(engine, ordered[i].Id + ".jsonl"));
                 }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { /* best effort: a failed prune must not fail the run */ }
     }
 
-    void Interrupted(Gateway gateway)
+    static void Interrupted(Gateway gateway)
     {
         if (gateway.Record is null) return;
         gateway.Record.Append(new JsonObject
@@ -153,7 +148,7 @@ internal sealed partial class Host
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    string ReadCode(Options o)
+    static string ReadCode(Options o)
     {
         try
         {
@@ -204,7 +199,7 @@ internal sealed partial class Host
 
     static Encoding Strict(Encoding e) => Encoding.GetEncoding(e.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
 
-    (JsonObject Values, Dictionary<string, string> Typed) ProgramArgs(Options o)
+    static (JsonObject Values, Dictionary<string, string> Typed) ProgramArgs(Options o)
     {
         var values = new JsonObject();
         var typed = new Dictionary<string, string>();

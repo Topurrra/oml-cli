@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Project;
 
@@ -19,18 +17,17 @@ namespace OmlCli.Project;
 // Settings are per project only: per key, defaults < the project's file < the environment variables that exist today.
 // Every write (set, preset, the dashboard, create, init) rewrites the whole file: every setting with its value and a
 // comment line with what it does, grouped by section, plus "omlVersion" (the oml that wrote it).
-// A per-user file from oml 2.4 to 2.7 (%APPDATA%\oml-cli\oml-config.json) is never read for settings; oml create copies its
-// non-default values once, and oml config names the keys of it that differ from the project's.
+// A per-user file of older oml versions (%APPDATA%\oml-cli\oml-config.json) is never read for settings; oml create copies
+// its non-default values once, and oml config names the keys of it that differ from the project's.
 // autoApprove.* true means agents run that step without asking; commands.* off makes oml refuse the command. The .oml
 // write guard is locked on. oml hooks read the same file: the session-start hook gives the profile to the agent, the
 // pre-tool hook follows the hooks.* and testing.browser settings, the end-of-turn hook follows memory.reminder.
-// Up to 1.22 the file was .oml/config.json: that name is still read, and the next change writes the new one.
+// Older versions named the file .oml/config.json: that name is still read, and the next change writes the new one.
 static partial class ProjectConfig
 {
     const string Usage = "Usage: oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project folder>]";
     internal const string FileName = "oml-config.json";
     internal const string LegacyFileName = "config.json";
-
 
     // The test settings that moved into testing.*: old key -> the new key it feeds. A file that still has an old key is read
     // through ResolveLegacy (the next write saves only the new keys); `oml config set <old key>` names the new key.
@@ -99,7 +96,7 @@ static partial class ProjectConfig
             for (var dir = new DirectoryInfo(Path.GetFullPath(string.IsNullOrWhiteSpace(start) ? Environment.CurrentDirectory : start)); dir is not null; dir = dir.Parent)
                 if (File.Exists(Path.Combine(dir.FullName, ".oml", FileName)) || File.Exists(Path.Combine(dir.FullName, ".oml", LegacyFileName))) return dir.FullName;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { /* a folder that cannot be read ends the search: no project is found */ }
         return null;
     }
 
@@ -120,7 +117,7 @@ static partial class ProjectConfig
 
     // Old defaults oml itself wrote into every profile it made (oml create writes every setting). A stored value equal to
     // one is read as today's default, so a changed default reaches existing projects, and oml config says so under
-    // `problems`. code.maxResultChars 24000 cut what a program returns to the agent (2.2.2: oml never cuts; 0 = whole).
+    // `problems`. code.maxResultChars 24000 cut what a program returns to the agent; oml never cuts now (0 = whole).
     static readonly Dictionary<string, (string Value, string Why)> RetiredDefaults = new(StringComparer.OrdinalIgnoreCase)
     {
         ["code.maxResultChars"] = ("24000", "24000 was oml's old default, which cut what a program returns; the whole result applies now (0). Set another number only to cut on purpose."),

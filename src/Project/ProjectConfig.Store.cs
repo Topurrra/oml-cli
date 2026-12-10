@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Project;
 
@@ -89,12 +88,11 @@ static partial class ProjectConfig
         if (File.Exists(LegacyPathIn(root))) File.Delete(LegacyPathIn(root));
     }
 
-    // ---------------------------------------------------------------- defaults of every version
     // config-defaults.json (embedded) holds the defaults of each oml version that changed one: { "2.7.0": { "<key>": "<value>", ... } }
-    // with every setting, the value in its stored form (Values.Get). tests: the unit test Snapshot (ConfigTests) fails when Settings and the entry of this
-    // version differ (or, with no entry for this version, when they differ from the newest older entry). A file stamped by an
-    // older oml (omlVersion) gets a notice of the defaults that changed since (DefaultsChangedNote); no value is changed.
-
+    // with every setting, the value in its stored form (Values.Get). The unit test Snapshot (ConfigTests) fails when Settings
+    // and the entry of this version differ (or, with no entry for this version, when they differ from the newest older entry).
+    // A file stamped by an older oml (omlVersion) gets a notice of the defaults that changed since (DefaultsChangedNote); no
+    // value is changed.
     internal static string CurrentVersion => CreateCommand.OmlVersion;
 
     // Today's defaults, as a snapshot entry.
@@ -188,12 +186,10 @@ static partial class ProjectConfig
             + $"Your values were not changed. Look at {v.File} and change any you want: oml config set <key> <value>, or the dashboard Settings page. This note goes away after the next change to the file.";
     }
 
-    // ---------------------------------------------------------------- the old per-user file
-    // oml 2.4 to 2.7 read %APPDATA%\oml-cli\oml-config.json for every project. Settings are per project only now: that file is
+    // Older oml versions read %APPDATA%\oml-cli\oml-config.json for every project. Settings are per project only: that file is
     // never read for a setting, never written and never deleted. oml create and oml config init copy its non-default values into
     // the new project's file once, and oml config says which keys of it differ from the project's. APPDATA from the environment
     // first (as oml doctor --install does), so a test can point it at a scratch folder.
-
     internal static string OldGlobalPath() =>
         Path.Combine(Locations.RoamingApp, "oml-cli", FileName);
 

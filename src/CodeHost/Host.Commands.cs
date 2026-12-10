@@ -1,20 +1,14 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
-using OmlCodeMode.Policy;
-using OmlCodeMode.Runtime;
-using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 internal sealed partial class Host
 {
-    // -- get, approve, reject, cancel ------------------------------------------------------------------------------
-
     int Get(string id, Options o) => Print(Record.Open(Home, id), o);
 
     int Approve(string id, Options o, CancellationToken ct)
@@ -54,8 +48,8 @@ internal sealed partial class Host
     }
 
     // An execution that oml's older sandbox (the 0.5.0 runner's own process) paused: this oml runs programs in the engine's
-    // sandbox, so it does not resume or settle one (the owner's decision). show and verify still read it.
-    void RefuseOldSandbox(Record record, string what)
+    // sandbox, so it does not resume or settle one. show and verify still read it.
+    static void RefuseOldSandbox(Record record, string what)
     {
         if (PyJson.Str(record.Start["sandbox"]) == EngineSandbox) return;
         throw new HostError("StateError", $"execution {record.Id} was paused by an older oml, whose sandbox this oml no longer runs, so it cannot be {what} here",
@@ -95,8 +89,7 @@ internal sealed partial class Host
         return Print(record, o);
     }
 
-    // -- show, executions, verify (cli.py cmd_show, cmd_executions, cmd_verify) -------------------------------------
-
+    // cli.py cmd_show: the record's entries, one line each.
     int Show(string id, Options o)
     {
         var record = Record.Open(Home, id);

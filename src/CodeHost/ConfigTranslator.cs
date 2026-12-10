@@ -10,8 +10,8 @@ namespace OmlCli.CodeHost;
 // sandbox, limits in milliseconds camelCase). Pure: JSON in, JSON out, no oml state, so tests/CodeHostTests compiles this
 // file alone. Not wired into the run path yet (that comes with the runner switch); `oml code config --engine` prints it.
 //
-// Keys the engine does not have yet are written under the name the owner's upstream asks give them (CODEMODE-UPSTREAM-ASKS.md:
-// helpers, approval, per-connector startup/concurrency/inherit_env) so a re-vendored engine reads them; the connector type
+// Keys the engine does not have yet (helpers, approval, per-connector startup/concurrency/inherit_env) are written under
+// the names that were asked of the engine's authors, so a newer engine reads them; the connector type
 // "mcp_stdio" is likewise not in the engine's Validate yet. What has no engine counterpart at all is dropped and listed in
 // `unmapped`, so the caller can say so.
 internal sealed class ConfigTranslateException(string message, string hint) : Exception(message)
@@ -92,8 +92,6 @@ internal static class ConfigTranslator
         }
         return warnings;
     }
-
-    // -- the translation ------------------------------------------------------------------------------------------
 
     // `old` is the merged old-format config (oml's defaults with the project's file over them). `unmapped` gets one line
     // for each old key that has no engine key. Throws ConfigTranslateException for a key or a value it cannot read.
@@ -256,8 +254,6 @@ internal static class ConfigTranslator
         return result;
     }
 
-    // -- merging an engine-format project file over the translated defaults -----------------------------------------------
-
     // The rules of the old merge (CodeMode.Merge) in the engine's shapes: connectors by namespace (key by key, null removes),
     // policy rules added (a duplicate is not added), defaultAction replaced, limits and sandbox key by key (the project wins),
     // approval key by key but only tighter (requireTerminal never off, standing never wider, ttlMs never longer), other keys
@@ -331,8 +327,6 @@ internal static class ConfigTranslator
         static int Rank(string? s) => s switch { "off" => 0, "same-tool" => 1, "all" => 2, _ => 3 };
         return Rank(asked) <= Rank(current) ? asked : current;
     }
-
-    // -- small helpers ---------------------------------------------------------------------------------------------
 
     static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
