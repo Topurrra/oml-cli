@@ -65,8 +65,8 @@ $permitSaved = $env:OML_STUDIO_PERMIT; $env:OML_STUDIO_PERMIT = Join-Path $Tmp "
 # oml studio's home (token, port): an empty folder, so the canary's "Check now" finds no oml studio and asks no real one.
 $studioHomeSaved = $env:OML_STUDIO_HOME; $env:OML_STUDIO_HOME = Join-Path $Tmp "dash-$id-studio-home"
 New-Item -ItemType Directory -Force $env:OML_STUDIO_HOME | Out-Null
-# The global oml config the dashboard's oml commands read: its own file (not there until a test writes it), never the person's.
-$globalSaved = $env:OML_GLOBAL_CONFIG; $globalFile = Join-Path $Tmp "dash-$id-global-oml-config.json"; $env:OML_GLOBAL_CONFIG = $globalFile
+# The old per-user config (APPDATA\oml-cli\oml-config.json) the dashboard's oml commands may name: a scratch APPDATA, never the person's.
+$appDataSaved = $env:APPDATA; $env:APPDATA = Join-Path $Tmp "dash-$id-appdata"
 $savedTemp = $env:TEMP, $env:TMP; $env:TEMP = $dashTemp; $env:TMP = $dashTemp
 # Application maps (the Impact page builds one): in a folder of this check (OML_MAPS), never the person's own maps.
 $mapsSaved = $env:OML_MAPS; $env:OML_MAPS = Join-Path $Tmp "dash-$id-maps"
@@ -683,25 +683,26 @@ try {
     Remove-Item -LiteralPath $cfgDir -Recurse -Force
     Write-Host 'ok   dashboard: project settings (config show, set, host clean-up, locked, range and input refusals)'
 
-    # The global config on the Settings page: every setting shows its source, a change goes to the project or, with scope
-    # global, to the per-user file (OML_GLOBAL_CONFIG here); a bad scope is refused; no project open means global.
+    # Settings are per project: every setting shows its source (default or project), a change goes to the picked project's
+    # file, which becomes whole (every setting, comments); the old per-user file (APPDATA\oml-cli, a scratch one here) is
+    # never read or written, and the page gets one line about it; a scope is no option any more.
     $gDir = Join-Path $Tmp "dash-$id-gconfig"; New-Item -ItemType Directory -Force (Join-Path $gDir '.oml') | Out-Null
     Set-Content (Join-Path $gDir '.oml\oml-config.json') '{ "checks": { "review": false } }' -Encoding utf8NoBOM
+    $oldGlobal = Join-Path $env:APPDATA 'oml-cli\oml-config.json'; New-Item -ItemType Directory -Force (Split-Path $oldGlobal) | Out-Null
+    Set-Content $oldGlobal '{ "checks": { "browser": false } }' -Encoding utf8NoBOM
     $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
     $rowOf = { param($k) @($shown.output.settings | Where-Object key -eq $k)[0] }
-    Require ((& $rowOf 'checks.review').source -eq 'project' -and (& $rowOf 'checks.browser').source -eq 'default' -and $shown.globalFile -eq $globalFile -and -not (Test-Path $globalFile)) "config show sources: $($shown.output.settings | Select-Object -First 3 | ConvertTo-Json -Compress)"
-    $gSet = Api 'config/set' @{ key = 'checks.browser'; value = 'off'; scope = 'global'; dir = $gDir }
-    Require ($gSet.code -eq 0 -and $gSet.output.file -eq $globalFile -and $gSet.cli -match '--global' -and ((Get-Content $globalFile -Raw | ConvertFrom-Json).checks.browser -eq $false)) "config set scope global: $($gSet | ConvertTo-Json -Depth 3 -Compress)"
-    Require (-not ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match 'browser')) 'scope global leaves the project file alone'
+    Require ((& $rowOf 'checks.review').source -eq 'project' -and (& $rowOf 'checks.browser').source -eq 'default' -and (& $rowOf 'checks.browser').value -eq 'true' -and $null -eq $shown.globalFile) "config show sources: $($shown.output.settings | Select-Object -First 3 | ConvertTo-Json -Compress)"
+    Require ($shown.output.oldGlobal -like "*$oldGlobal*" -and $shown.output.oldGlobal -like '*oml config set checks.browser off*') "the old per-user file is named with the command: $($shown.output.oldGlobal)"
+    $pSet = Api 'config/set' @{ key = 'checks.uiChecklist'; value = 'off'; dir = $gDir }
+    Require ($pSet.code -eq 0 -and $pSet.output.file -eq (Join-Path $gDir '.oml\oml-config.json') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match '"uiChecklist": false') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw) -match '(?m)^    // Follow oml doc ui-checklist')) "config set: $($pSet | ConvertTo-Json -Depth 3 -Compress)"
+    Require ((Get-Content $oldGlobal -Raw).Trim() -ceq '{ "checks": { "browser": false } }') 'the old per-user file was changed'
     $shown = Api "config?dir=$([uri]::EscapeDataString($gDir))"
-    Require ((& $rowOf 'checks.browser').source -eq 'global' -and (& $rowOf 'checks.browser').value -eq 'false' -and (& $rowOf 'checks.review').source -eq 'project') 'after a global change the page sees it as global'
-    $pSet = Api 'config/set' @{ key = 'checks.browser'; value = 'on'; scope = 'project'; dir = $gDir }
-    Require ($pSet.code -eq 0 -and $pSet.output.file -eq (Join-Path $gDir '.oml\oml-config.json') -and ((Get-Content (Join-Path $gDir '.oml\oml-config.json') -Raw | ConvertFrom-Json).checks.browser -eq $true)) "config set scope project: $($pSet | ConvertTo-Json -Depth 3 -Compress)"
-    Refused 'config/set' @{ key = 'checks.browser'; value = 'on'; scope = 'everywhere'; dir = $gDir } 'config set with an unknown scope'
-    $gPreset = Api 'config/preset' @{ name = 'solo'; scope = 'global'; dryRun = $true }
-    Require ($gPreset.code -eq 0 -and $gPreset.output.file -eq $globalFile -and $gPreset.cli -match '--global') "config preset scope global (dry run): $($gPreset | ConvertTo-Json -Depth 3 -Compress)"
-    Remove-Item -LiteralPath $gDir -Recurse -Force; Remove-Item -LiteralPath $globalFile -Force
-    Write-Host 'ok   dashboard: config shows each value''s source and writes to the project or, with scope global, the global file'
+    Require ((& $rowOf 'checks.browser').value -eq 'true' -and (& $rowOf 'checks.uiChecklist').value -eq 'false') 'the page sees the project values, not the old file'
+    $gPreset = Api 'config/preset' @{ name = 'solo'; scope = 'global'; dryRun = $true; dir = $gDir }
+    Require ($gPreset.code -eq 0 -and $gPreset.cli -notmatch '--global') "config preset ignores a scope: $($gPreset | ConvertTo-Json -Depth 3 -Compress)"
+    Remove-Item -LiteralPath $gDir -Recurse -Force; Remove-Item -LiteralPath $oldGlobal -Force
+    Write-Host 'ok   dashboard: config shows each value''s source, writes the whole project file, and only names the old per-user file'
 
     # The project picker: the start project and the recent ones (a gone folder drops out); a change for a picked project
     # lands in that project's file only; another folder is checked, and config init makes it a project.
@@ -881,7 +882,7 @@ try {
     Require ($process.ExitCode -eq 0) "oml dashboard stopped with exit code $($process.ExitCode)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved; $env:OML_GLOBAL_CONFIG = $globalSaved
+    $env:OML_STUDIO_PORT = $studioPort; $env:OML_STUDIO_CANARY = $canarySaved; $env:OML_STUDIO_PERMIT = $permitSaved; $env:OML_STUDIO_HOME = $studioHomeSaved; $env:APPDATA = $appDataSaved
 }
 Write-Host 'ok   dashboard stopped cleanly'
 } finally {

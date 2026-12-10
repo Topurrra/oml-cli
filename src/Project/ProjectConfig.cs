@@ -12,18 +12,20 @@ namespace OmlCli;
 //   oml config set <key> <value>  change one setting (the file is made when it is missing)
 //   oml config presets            the work styles (careful, solo, devfast, readonly) and which one the project matches
 //   oml config preset <name>      set the approval and command keys of one work style (--dry-run: only show them)
-//   oml config init               write the file with every default, to edit by hand
+//   oml config init               write the file with every setting, to edit by hand
 // The file holds only settings: no secrets, no paths outside the project. A missing file or key means the default.
-// A per-user file (%APPDATA%\oml-cli\oml-config.json, OML_GLOBAL_CONFIG for tests) applies to every project: per key,
-// defaults < global < project < the environment variables that exist today. --global on set, init, preset and the bare
-// command works on that file alone; oml config show names the source of every value (default, global, project, env).
+// Settings are per project only: per key, defaults < the project's file < the environment variables that exist today.
+// Every write (set, preset, the dashboard, create, init) rewrites the whole file: every setting with its value and a
+// comment line with what it does, grouped by section, plus "omlVersion" (the oml whose defaults an untouched value has).
+// A per-user file from oml 2.4 to 2.7 (%APPDATA%\oml-cli\oml-config.json) is never read for settings; oml create copies its
+// non-default values once, and oml config names the keys of it that differ from the project's.
 // autoApprove.* true means agents run that step without asking; commands.* off makes oml refuse the command. The .oml
 // write guard is locked on. oml hooks read the same file: the session-start hook gives the profile to the agent, the
 // pre-tool hook follows the hooks.* and browser settings, the end-of-turn hook follows memory.reminder.
 // Up to 1.22 the file was .oml/config.json: that name is still read, and the next change writes the new one.
 static class ProjectConfig
 {
-    const string Usage = "Usage: oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project folder> | --global]";
+    const string Usage = "Usage: oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project folder>]";
     internal const string FileName = "oml-config.json";
     internal const string LegacyFileName = "config.json";
 
@@ -74,7 +76,7 @@ static class ProjectConfig
         new("lane.fast", "bool", "true", null, "Small changes (only CSS values or texts of existing elements) skip the browser check, the review file and questions."),
         new("browser", "choice", "oml", ["oml", "agent"], "Who opens the app to look at it: oml (oml browser, its own Edge or Chrome) or agent (the agent's built-in browser)."),
         new("app.devUrl", "text", "", null, "Base URL of the app in DEV, such as https://dev.example.com/Orders."),
-        new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project; empty means not set. The variable OML_AUTHOR wins over it.", Max: 100),
+        new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project. The variable OML_AUTHOR wins over it. Empty: oml uses your Windows user name (unless it is user, admin or administrator), else your GitHub user name from the GitHub CLI's hosts.yml, and asks only when neither exists.", Max: 100),
         new("outsystems.mcpServer", "url-local", "", null, "Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost)."),
         new("outsystems.odcMcpServer", "url", "", null, "Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it."),
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
@@ -132,14 +134,14 @@ static class ProjectConfig
         _ => long.TryParse(value, out var more) && long.TryParse(now, out var was) ? more > was : value == "true" && now != "true",
     };
 
-    // The refusal when these changes would loosen a guarded setting and no person asks for it; null otherwise. root null:
-    // the global config. Turning a guard on, or setting a value that does not loosen, is always allowed.
-    internal static string? LoosenRefusal(string? root, Values current, IEnumerable<(string Key, string Value)> changes)
+    // The refusal when these changes would loosen a guarded setting and no person asks for it; null otherwise.
+    // Turning a guard on, or setting a value that does not loosen, is always allowed.
+    internal static string? LoosenRefusal(string root, Values current, IEnumerable<(string Key, string Value)> changes)
     {
         if (fromDashboard || PersonAtTerminal()) return null;
         var loosening = changes.Where(c => Find(c.Key) is { } s && GuardOf(s.Key) is { } g && Loosens(g, current.Get(s.Key), c.Value)).ToList();
         if (loosening.Count == 0) return null;
-        var where = root is null ? " --global" : $" --dir \"{root}\"";
+        var where = $" --dir \"{root}\"";
         var commands = string.Join("; ", loosening.Select(c => $"oml config set {c.Key} {(c.Value == "true" ? "on" : c.Value == "false" ? "off" : c.Value)}{where}"));
         return $"{string.Join(", ", loosening.Select(c => c.Key))} would loosen a safety setting ({GuardOf(loosening[0].Key)!.Why}) and only a person at a terminal does that. Nothing was changed. Ask the user to run: {commands}";
     }
@@ -174,10 +176,6 @@ static class ProjectConfig
     // Where it is read: the new name, else the older one while it is the only one there.
     internal static string ReadPathIn(string root) => !File.Exists(PathIn(root)) && File.Exists(LegacyPathIn(root)) ? LegacyPathIn(root) : PathIn(root);
 
-    // A write target: a project root, or null for the global config.
-    internal static string FileFor(string? root) => root is null ? GlobalPath() : PathIn(root);
-    internal static Values LoadTarget(string? root) => root is null ? LoadGlobal() : Load(root);
-
     // Settings that were renamed or replaced: the message a file that still has them gets.
     static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -200,59 +198,43 @@ static class ProjectConfig
     internal sealed class Values
     {
         readonly Dictionary<string, string> set = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, string> from = new(StringComparer.OrdinalIgnoreCase);
-        // The project's file (null: no project), and the global file when it exists and was read.
+        // The project's file (null: no project).
         public string? File { get; internal set; }
-        public string? GlobalFile { get; internal set; }
         public string? Error { get; internal set; }
-        // The file Error is about (the global one or the project's).
+        // The file Error is about.
         public string? ErrorFile { get; internal set; }
         public List<string> Problems { get; } = [];
+        // "omlVersion" of the file: the oml whose defaults its untouched values are (null: an older file without it).
+        public string? OmlVersion { get; internal set; }
+        // Keys the file holds that are no setting: kept when the file is written again (name as typed, value as JSON).
+        internal List<(string Key, JsonNode? Value)> Unknown { get; } = [];
         public bool IsSet(string key) => set.ContainsKey(key);
         public string Get(string key) => set.TryGetValue(key, out var v) ? v : Find(key)?.Default ?? "";
         public bool On(string key) => Get(key) == "true";
         public string[] List(string key) => Get(key).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         // A "paths" setting: folders, stored with | between them (a path may hold a comma; Windows paths never hold |).
         public string[] Paths(string key) => Get(key).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        internal void Put(string key, string value, string source = "project") { set[key] = value; from[key] = source; }
-        // Where the value comes from: "project", "global" or "default".
-        public string Origin(string key) => from.TryGetValue(key, out var s) ? s : "default";
-        // The file that decides this key: the one that sets it; for a default, the project's file (else null).
-        public string? FileOf(string key) => Origin(key) switch { "global" => GlobalFile, "project" => File, _ => File ?? GlobalFile };
-        public string ErrorKind => ErrorFile is not null && ErrorFile == GlobalFile ? "global oml config" : "project profile";
+        internal void Put(string key, string value) => set[key] = value;
+        // Where the value comes from: "project" (the file sets it) or "default".
+        public string Origin(string key) => set.ContainsKey(key) ? "project" : "default";
+        // The file that decides this key: the project's file (null when there is none).
+        public string? FileOf(string key) => File;
     }
 
-    // The per-user config: %APPDATA%\oml-cli\oml-config.json (OML_GLOBAL_CONFIG names another file: the tests).
-    internal static string GlobalPath() =>
-        Environment.GetEnvironmentVariable("OML_GLOBAL_CONFIG") is { Length: > 0 } custom ? Path.GetFullPath(custom)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "oml-cli", FileName);
-
-    internal static bool GlobalExists() { try { return !DefaultsOnly && System.IO.File.Exists(GlobalPath()); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; } }
-
-    // Defaults, then the global file, then the project's file, key by key.
+    // The defaults, then the project's file, key by key.
     internal static Values Load(string? start)
     {
-        if (DefaultsOnly) return new Values();
-        var values = LoadGlobal();
+        var values = new Values();
+        if (DefaultsOnly) return values;
         if (RootOf(start) is { } root)
         {
             values.File = ReadPathIn(root);
-            ReadFile(values, values.File, "project");
+            ReadFile(values, values.File);
         }
         return values;
     }
 
-    // The global file alone over the defaults (oml config --global).
-    internal static Values LoadGlobal()
-    {
-        var values = new Values();
-        if (!GlobalExists()) return values;
-        values.GlobalFile = GlobalPath();
-        ReadFile(values, values.GlobalFile, "global");
-        return values;
-    }
-
-    static void ReadFile(Values values, string file, string source)
+    static void ReadFile(Values values, string file)
     {
         JsonObject? json;
         try
@@ -261,21 +243,20 @@ static class ProjectConfig
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { values.Error ??= $"{file} cannot be read ({e.Message}); the defaults apply."; values.ErrorFile ??= file; return; }
         if (json is null) { values.Error ??= $"{file} is not a JSON object; the defaults apply."; values.ErrorFile ??= file; return; }
-        var before = values.Problems.Count;
-        Read(json, "", values, source);
-        if (source == "global") for (var i = before; i < values.Problems.Count; i++) values.Problems[i] = "global config: " + values.Problems[i];
+        Read(json, "", values);
     }
 
     // The file is nested ({"ui":{"targets":[...]}}); a dotted key at the top ("ui.targets") is read too.
-    static void Read(JsonObject o, string prefix, Values values, string source)
+    static void Read(JsonObject o, string prefix, Values values)
     {
         foreach (var (name, node) in o)
         {
             var key = prefix + name;
             if (key == "version") continue;
-            if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values, source); continue; }
+            if (key == "omlVersion") { values.OmlVersion = node?.ToString(); continue; }
+            if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values); continue; }
             if (Replaced.TryGetValue(key, out var replaced)) { values.Problems.Add($"{key}: {replaced} (ignored)"); continue; }
-            if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); continue; }
+            if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); values.Unknown.Add((key, node?.DeepClone())); continue; }
             var text = node switch
             {
                 JsonArray a => string.Join(setting.Kind == "paths" ? "|" : ",", a.Select(x => x?.ToString() ?? "")),
@@ -286,7 +267,7 @@ static class ProjectConfig
             if (Normalize(setting, text, out var value, fromFile: true) is { } problem) { values.Problems.Add($"{key}: {problem} The default applies."); continue; }
             if (setting.Locked && value != setting.Default) { values.Problems.Add($"{key}: cannot be turned off. It stays {setting.Default}."); continue; }
             if (RetiredDefaults.TryGetValue(setting.Key, out var retired) && value == retired.Value) { values.Problems.Add($"{key}: {retired.Why}"); continue; }
-            values.Put(setting.Key, value, source);
+            values.Put(setting.Key, value);
         }
     }
 
@@ -371,16 +352,12 @@ static class ProjectConfig
         Presets.FirstOrDefault(p => p.Set.All(kv => v.Get(kv.Key) == kv.Value))?.Name;
 
     // One preset applied: the keys that change, the ones already so, the ones a lock keeps. Writes the file unless dryRun.
-    // root null: the global config. With a global file (or in the global file) a value counts as already so only when this
-    // file itself sets it, so the preset pins its keys there.
-    internal static (string? Problem, Dictionary<string, string> Changed, List<string> Unchanged, List<string> Locked) ApplyPreset(string? root, Preset preset, bool dryRun)
+    internal static (string? Problem, Dictionary<string, string> Changed, List<string> Unchanged, List<string> Locked) ApplyPreset(string root, Preset preset, bool dryRun)
     {
         var changed = new Dictionary<string, string>();
         var unchanged = new List<string>();
         var locked = new List<string>();
-        var current = LoadTarget(root);
-        var source = root is null ? "global" : "project";
-        var pinned = root is null || GlobalExists();
+        var current = Load(root);
         if (current.Error is not null) return (current.Error + " Fix or remove the file first. Nothing was changed.", changed, unchanged, locked);
         if (!dryRun && TurnOnRefusal(current, preset.Set) is { } refused) return (refused, changed, unchanged, locked);
         if (!dryRun && LoosenRefusal(root, current, preset.Set) is { } loosened) return (loosened, changed, unchanged, locked);
@@ -388,9 +365,9 @@ static class ProjectConfig
         {
             var setting = Find(key)!;
             if (setting.Locked && value != setting.Default) { locked.Add(key); continue; }
-            if (current.Get(key) == value && (!pinned || current.Origin(key) == source)) { unchanged.Add(key); continue; }
+            if (current.Get(key) == value) { unchanged.Add(key); continue; }
             changed[key] = value;
-            current.Put(key, value, source);
+            current.Put(key, value);
         }
         if (!dryRun) Save(root, current);
         return (null, changed, unchanged, locked);
@@ -456,7 +433,7 @@ static class ProjectConfig
         if (url.Length > 0) lines.Add($"DEV URL of the app: {url}");
         if (!v.On("ask.devUrl")) lines.Add(url.Length > 0 ? "Do not ask for the DEV URL; build screen URLs from the one above." : "Do not ask for a DEV URL; skip the checks that need a running page and say so.");
         lines.Add(Author(v) is { Length: > 0 } author ? $"Author for what you create: {author}."
-            : "Before the first change, ask the user which author name to write on what you create, then run oml config set author \"<name>\".");
+            : "No author name could be found (OML_AUTHOR, the author setting, the Windows user name, the GitHub CLI user name). Before the first change, ask the user which author name to write on what you create, then run oml config set author \"<name>\".");
         if (!v.On("ask.producerChoice")) lines.Add("When exactly one producer element matches, use it without asking; say which one you used.");
 
         if (v.On("lane.fast"))
@@ -487,7 +464,6 @@ static class ProjectConfig
         if (v.On("migrate.copyExposed")) migrate.Add("exposed REST and SOAP services are copied without asking");
         if (migrate.Count > 0) lines.Add($"oml migrate in this project: {Join(migrate)}.");
         lines.AddRange(Approvals(v));
-        if (v.GlobalFile is not null) lines.Add($"Some settings come from the user's global oml config ({v.GlobalFile}); the project's own file overrides them key by key. Follow this profile as it stands.");
         return lines;
     }
 
@@ -540,15 +516,15 @@ static class ProjectConfig
     internal static string? SessionText(string? cwd)
     {
         var v = Load(cwd);
-        if (v.File is null && v.GlobalFile is null || v.Error is not null || !v.On("hooks.sessionProfile")) return null;
-        return $"oml project profile ({(v.File is null ? v.GlobalFile + ", the user's global config" : ".oml/oml-config.json")}, set by the user; follow it: it overrides the defaults of the skill and AGENTS.md):\n- " + string.Join("\n- ", Profile(v));
+        if (v.File is null || v.Error is not null || !v.On("hooks.sessionProfile")) return null;
+        return "oml project profile (.oml/oml-config.json, set by the user; follow it: it overrides the defaults of the skill and AGENTS.md):\n- " + string.Join("\n- ", Profile(v));
     }
 
-    // The author name for what oml creates or changes: OML_AUTHOR when it is a valid name, else the profile's `author`;
-    // "" when neither is set.
+    // The author name for what oml creates or changes: OML_AUTHOR when it is a valid name, else the profile's `author`, else
+    // the detected name (AuthorDetect: the Windows user name, then the GitHub CLI's user name); "" when none is found.
     internal static string Author(Values v) =>
         Environment.GetEnvironmentVariable("OML_AUTHOR") is { } variable && Normalize(Find("author")!, variable, out var name, fromFile: true) is null && name.Length > 0
-            ? name : v.Get("author");
+            ? name : v.Get("author") is { Length: > 0 } configured ? configured : DefaultsOnly ? "" : AuthorDetect.Detect() ?? "";
 
     // The Service Studio MCP address of the project, for the commands that call it (Locations.StudioUrl reads
     // OML_STUDIO_URL), and the author Core writes on what it creates or changes (Authorship reads OML_AUTHOR).
@@ -558,7 +534,8 @@ static class ProjectConfig
     {
         var v = Load(null);
         var c = ConcernOf(args ?? []);
-        if (Environment.GetEnvironmentVariable("OML_AUTHOR") is not { Length: > 0 } && v.Get("author") is { Length: > 0 } author)
+        // The author: the variable, else the project's setting, else the detected name (Author).
+        if (Environment.GetEnvironmentVariable("OML_AUTHOR") is not { Length: > 0 } && Author(v) is { Length: > 0 } author)
         {
             Environment.SetEnvironmentVariable("OML_AUTHOR", author);
             fromConfig.Add("OML_AUTHOR");
@@ -596,7 +573,7 @@ static class ProjectConfig
         return name is not null && !fromConfig.Contains(name) && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
     }
 
-    // Where the effective value of a key comes from: env, project, global or default.
+    // Where the effective value of a key comes from: env, project or default.
     internal static string SourceOf(Values v, string key) => EnvOverride(key) is not null ? "env" : v.Origin(key);
     // The effective value: an environment variable that overrides the key, else the config's.
     internal static string ValueOf(Values v, string key) => EnvOverride(key) ?? v.Get(key);
@@ -645,7 +622,7 @@ static class ProjectConfig
     {
         // A profile that cannot be read cannot say the command is on, so it does not run (breaking the file is no way past a gate).
         if (v.Error is not null)
-            return new GateRefusal($"The {v.ErrorKind} {v.ErrorFile ?? v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
+            return new GateRefusal($"The project profile {v.ErrorFile ?? v.File} cannot be read, so {gate.Command} is not run: oml cannot tell whether {gate.Key} is off. {v.Error.Replace("; the defaults apply.", ".")}", gate.Key,
                 "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio or the environment's own pages. An agent must not change this file.");
         if (gate.Key == "docs.library")
             return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)}, so {gate.Command} is not run: the downloaded OutSystems docs are not searched.", gate.Key,
@@ -661,12 +638,11 @@ static class ProjectConfig
             $"Do this step in Service Studio or the environment's own pages, or ask the user. Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
     }
 
-    // Which file made a setting's value: "for this project (<file>)", "in the global oml config (<file>)", or "by default" (no project).
-    internal static string Where(Values v, string key) =>
-        v.Origin(key) == "global" ? $"in the global oml config ({v.GlobalFile})" : v.File is { } f ? $"for this project ({f})" : "by default";
+    // Which file made a setting's value: "for this project (<file>)", or "by default" (no project).
+    internal static string Where(Values v, string key) => v.File is { } f ? $"for this project ({f})" : "by default";
 
-    // The command that turns a setting on where it was turned off (--global when the global file decides).
-    internal static string TurnOnCommand(Values v, string key) => $"oml config set {key} on" + (v.Origin(key) == "global" ? " --global" : "");
+    // The command that turns a setting on where it was turned off.
+    internal static string TurnOnCommand(Values v, string key) => $"oml config set {key} on";
 
     // The folder this oml process was started in (Program.Main sets it; a warm worker leaves it null, as it runs in the
     // caller's folder). A server (the dashboard, oml mcp) that is handed another folder still answers to
@@ -722,7 +698,7 @@ static class ProjectConfig
         readonly List<Values> all;
         internal Concern(List<Values> all) => this.all = all;
 
-        // No profile and no global value for it: a command is on (only a file that says so turns one off).
+        // No profile and no value for it: a command is on (only a file that says so turns one off).
         static bool OnIn(Values v, string key) => v.File is null && !v.IsSet(key) && key.StartsWith("commands.", StringComparison.OrdinalIgnoreCase) || v.On(key);
 
         // The project that keeps a switch from letting the line through: the first with it off or a profile that cannot be
@@ -782,7 +758,7 @@ static class ProjectConfig
         var c = ConcernOf(args);
         var command = args[0] == "test" ? "test scenarios" : args[0];
         static string Unreadable(Values v, string what) =>
-            $"The {v.ErrorKind} {v.ErrorFile ?? v.File} cannot be read, so {what}: oml cannot tell what the project allows. {v.Error!.Replace("; the defaults apply.", ".")} Ask the user to fix the file (oml config show names the problem), or add --no-profile when the user asked for this in this task.";
+            $"The project profile {v.ErrorFile ?? v.File} cannot be read, so {what}: oml cannot tell what the project allows. {v.Error!.Replace("; the defaults apply.", ".")} Ask the user to fix the file (oml config show names the problem), or add --no-profile when the user asked for this in this task.";
         // Only the commands that do the check: browser start, stop and the bare browser only manage the browser session.
         var check = args[0] == "test" ? "checks.testScenarios" : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "checks.browser" : null;
         if (check is not null && c.Off(check) is { } off)
@@ -837,25 +813,23 @@ static class ProjectConfig
         if (args is ["--help" or "-h"]) { Console.WriteLine(CliUsage.For("config")); return 0; }
         string? dir = null;
         var dryRun = false;
-        var global = false;
         var rest = new List<string>();
         string? token = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--dir" && i + 1 < args.Length) dir = args[++i];
             else if (args[i] == "--dry-run") dryRun = true;
-            else if (args[i] == "--global") global = true;
             else if (args[i] == "--from-dashboard" && i + 1 < args.Length) token = args[++i];
             else rest.Add(args[i]);
         }
         // An option this command does not take is refused, never ignored: `config set k v --dry-run` must not write.
         var takesDryRun = rest is ["preset", ..];
         if (dryRun && !takesDryRun)
-            return Fail($"Unknown option --dry-run for oml config{(rest.Count > 0 ? " " + rest[0] : "")}. Valid options: --dir <project folder>, --global. Nothing was changed.", Usage);
+            return Fail($"Unknown option --dry-run for oml config{(rest.Count > 0 ? " " + rest[0] : "")}. Valid options: --dir <project folder>. Nothing was changed.", Usage);
         foreach (var word in rest)
         {
             if (!word.StartsWith("--") || word is "--help") continue;
-            var valid = takesDryRun ? "--dir <project folder>, --global, --dry-run" : "--dir <project folder>, --global";
+            var valid = takesDryRun ? "--dir <project folder>, --dry-run" : "--dir <project folder>";
             return Fail(word is "--dir" or "--from-dashboard" ? $"{word} needs a value. Nothing was changed."
                 : $"Unknown option {word} for oml config{(rest.Count > 0 && !rest[0].StartsWith("--") ? " " + rest[0] : "")}. Valid options: {valid}. Nothing was changed.", Usage);
         }
@@ -864,36 +838,36 @@ static class ProjectConfig
         var previous = fromDashboard;
         fromDashboard = token is not null;
         askAtTerminal = true;
-        try { return RunConfig(rest, dir, dryRun, global); }
+        try { return RunConfig(rest, dir, dryRun); }
         finally { fromDashboard = previous; askAtTerminal = false; }
     }
 
-    static int RunConfig(List<string> rest, string? dir, bool dryRun, bool global)
+    static int RunConfig(List<string> rest, string? dir, bool dryRun)
     {
         if (dir is not null && !Directory.Exists(dir)) return Fail($"Folder not found: {dir}");
         var start = Path.GetFullPath(dir ?? Environment.CurrentDirectory);
-        // The file a write goes to: the project (root, or the folder itself when it has no file yet) or, with --global, the per-user one (null).
-        var target = global ? null : RootOf(start) ?? start;
-        var targetFile = FileFor(target);
+        // The folder a write goes to: the project root, or the folder itself when it has no file yet.
+        var target = RootOf(start) ?? start;
+        var targetFile = PathIn(target);
         switch (rest)
         {
             case []:
-                var v = global ? LoadGlobal() : Load(start);
+                var v = Load(start);
                 var summary = ProfileSteps.Summary(v.On).ToList();
-                if (!global && v.GlobalFile is not null) summary.Add($"Global config: {v.GlobalFile} supplies the settings this project's file does not set (oml config show names the source of each).");
                 TerminalOutput.PrintObject(new
                 {
-                    summary, profile = Profile(v), file = global ? v.GlobalFile : v.File, globalFile = global ? null : v.GlobalFile, error = v.Error, problems = v.Problems.Count == 0 ? null : v.Problems,
-                    note = global ? (v.GlobalFile is null ? $"No global config at {GlobalPath()}: these are the defaults. oml config init --global writes the file." : null)
-                        : v.File is null ? (v.GlobalFile is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file." : "No .oml/oml-config.json here or above: the global config and the defaults apply. oml config init writes the project's file.")
+                    summary, profile = Profile(v), file = v.File, error = v.Error, problems = v.Problems.Count == 0 ? null : v.Problems,
+                    oldGlobal = OldGlobalNote(v),
+                    note = v.File is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file."
                         : Path.GetFileName(v.File) == LegacyFileName ? $"{v.File} is the older name: oml config init renames it to {FileName}, and oml config set writes the new name." : null,
                 });
                 return v.Error is null ? 0 : 1;
             case ["show"]:
-                var all = global ? LoadGlobal() : Load(start);
+                var all = Load(start);
                 TerminalOutput.PrintObject(new
                 {
-                    file = (global ? all.GlobalFile : all.File) ?? targetFile + " (not there yet)", globalFile = global ? null : all.GlobalFile ?? GlobalPath() + " (not there yet)", error = all.Error, problems = all.Problems.Count == 0 ? null : all.Problems,
+                    file = all.File ?? targetFile + " (not there yet)", error = all.Error, problems = all.Problems.Count == 0 ? null : all.Problems,
+                    oldGlobal = OldGlobalNote(all),
                     settings = Settings.Select(s => new
                     {
                         key = s.Key, value = ValueOf(all, s.Key), source = SourceOf(all, s.Key), @default = all.Get(s.Key) == s.Default ? null : s.Default,
@@ -907,7 +881,7 @@ static class ProjectConfig
                 Console.Write(Example());
                 return 0;
             case ["presets"]:
-                var known = global ? LoadGlobal() : Load(start);
+                var known = Load(start);
                 // Built as a tree: PrintObject drops empty values, and `current` null and empty lists belong to the shape.
                 TerminalOutput.PrintNode(new JsonObject
                 {
@@ -922,20 +896,19 @@ static class ProjectConfig
                 var (presetProblem, presetChanged, presetSame, presetLocked) = ApplyPreset(target, chosenPreset, dryRun);
                 if (presetProblem is not null) return Fail(presetProblem);
                 TerminalOutput.PrintNode(PresetReport(chosenPreset, targetFile, presetChanged, presetSame, presetLocked,
-                    dryRun ? $"Dry run: nothing was written. oml config preset {chosenPreset.Name}{(global ? " --global" : "")} writes it." : "Agents see it in a new session (the session-start hook), or at once with oml config."));
+                    dryRun ? $"Dry run: nothing was written. oml config preset {chosenPreset.Name} writes it." : "Agents see it in a new session (the session-start hook), or at once with oml config."));
                 return 0;
             }
             case ["preset"]:
                 return Fail($"Name a preset: {string.Join(", ", Presets.Select(p => p.Name))}. {Usage}");
             case ["init"]:
-                if (File.Exists(targetFile)) return Fail($"{targetFile} exists.", $"Change it with oml config set <key> <value>{(global ? " --global" : "")}, or edit the file.");
-                var old = LoadTarget(target);   // an older .oml/config.json: its values move to the new file
+                if (File.Exists(targetFile)) return Fail($"{targetFile} exists.", "Change it with oml config set <key> <value>, or edit the file.");
+                var old = Load(target);   // an older .oml/config.json: its values move to the new file
                 if (old.Error is not null) return Fail(old.Error, "Fix or remove the file first. Nothing was changed.");
-                // The global file, and a project's file where no global config exists, get every setting; a project's file under a global config gets none
-                // of its own yet (a value it wrote would override the global one), so it holds only what it sets.
-                Save(target, old, full: global);
-                TerminalOutput.PrintObject(new { file = targetFile, next = global ? "Edit the file or use oml config set <key> <value> --global. Every project uses it for what its own file does not set; oml config show names the source of each setting."
-                    : GlobalExists() ? "The global config supplies the settings this file does not set. Add a setting with oml config set <key> <value>; oml config example lists every key." : "Edit the file or use oml config set <key> <value>. oml config show explains every setting." });
+                var copied = CopyOldGlobal(old);
+                FillAuthor(old);
+                Save(target, old);
+                TerminalOutput.PrintObject(new { file = targetFile, copiedFromOldGlobal = OldGlobalCopiedNote(copied), next = "Edit the file or use oml config set <key> <value>. oml config show explains every setting." });
                 return 0;
             case ["set"] or ["set", _] when Prompt.Person():
             {
@@ -950,7 +923,7 @@ static class ProjectConfig
                 }
                 if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : $"Unknown setting '{asked}'.", "oml config show lists the settings.");
                 Console.WriteLine(TerminalColors.Paint("  " + chosen.About, TerminalColors.Dim));
-                var now = LoadTarget(target).Get(chosen.Key);
+                var now = Load(target).Get(chosen.Key);
                 var value = chosen.Kind switch
                 {
                     "bool" => Prompt.Choose(chosen.Key, [("on", ""), ("off", "")], now == "true" ? "on" : "off"),
@@ -963,7 +936,7 @@ static class ProjectConfig
                 var (askedBad, askedHint, askedSaved, askedCurrent) = Change(target, chosen, value);
                 if (askedBad is not null) return Fail(askedBad, askedHint);
                 if (Warning(chosen, askedSaved) is { } askedWarning) Console.Error.WriteLine("oml config: " + askedWarning);
-                TerminalOutput.PrintObject(new { file = targetFile, key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!), warning = Warning(chosen, askedSaved), note = Overridden(global, start, chosen.Key) });
+                TerminalOutput.PrintObject(new { file = targetFile, key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!), warning = Warning(chosen, askedSaved) });
                 return 0;
             }
             case ["set", var key, .. var words] when words.Count > 0:
@@ -971,7 +944,7 @@ static class ProjectConfig
                 var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : setting.Kind == "paths" ? "|" : " ", words));
                 if (bad is not null) return Fail(bad, hint);
                 if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
-                TerminalOutput.PrintObject(new { file = targetFile, key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = Overridden(global, start, setting.Key) ?? "Agents see it in a new session (the session-start hook), or at once with oml config." });
+                TerminalOutput.PrintObject(new { file = targetFile, key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
                 return 0;
             default:
                 return Fail($"Unknown or incomplete config command. {Usage}" + (rest.FirstOrDefault() == "set" ? " A person can add --ask to be asked for the setting and its value." : ""));
@@ -980,28 +953,19 @@ static class ProjectConfig
 
     // One change, validated and saved: the path of `oml config set` and of the menu's settings editor, so both follow the
     // same rules. Problem is null when the file was written; Saved is then the values as written.
-    // root null: the global config.
-    internal static (string? Problem, string? Hint, string Value, Values? Saved) Change(string? root, Setting setting, string text)
+    internal static (string? Problem, string? Hint, string Value, Values? Saved) Change(string root, Setting setting, string text)
     {
         if (Normalize(setting, text, out var value) is { } problem) return ($"{setting.Key}: {problem}", null, value, null);
         if (setting.Locked && value != setting.Default) return ($"{setting.Key} cannot be turned off.", setting.About, value, null);
-        var current = LoadTarget(root);
+        var current = Load(root);
         if (current.Error is not null) return (current.Error, "Fix or remove the file first. Nothing was changed.", value, null);
         if (TurnOnRefusal(current, [(setting.Key, value)]) is { } refused) return (refused, $"{setting.Key}: {setting.About}", value, null);
         if (LoosenRefusal(root, current, [(setting.Key, value)]) is { } loosened) return (loosened, $"{setting.Key}: {setting.About}", value, null);
         if (setting.Key.StartsWith("agents.models.", StringComparison.Ordinal) && !fromDashboard && !PersonAtTerminal())
             return ($"{setting.Key} names the model of the agent files, and only the user sets it: at their own terminal (oml config set {setting.Key} \"<id>\") or in the Settings page of a dashboard they started themselves. An agent must not change this setting. Nothing was changed.", setting.About, value, null);
-        current.Put(setting.Key, value, root is null ? "global" : "project");
+        current.Put(setting.Key, value);
         Save(root, current);
         return (null, null, value, current);
-    }
-
-    // After a --global change: the project here sets the same key, so its value still wins. Null when it does not.
-    static string? Overridden(bool global, string start, string key)
-    {
-        if (!global) return null;
-        var effective = Load(start);
-        return effective.Origin(key) == "project" ? $"This project's own file ({effective.File}) sets {key} too and wins here; the global value applies to every project that does not set it." : null;
     }
 
     static int Fail(string message, string? hint = null)
@@ -1011,71 +975,223 @@ static class ProjectConfig
     }
 
     // Every setting with its default and a comment, as .oml/oml-config.json takes it (comments are allowed there): a
-    // file to copy and change. docs/oml-config.example.jsonc is this text.
-    internal static string Example()
+    // file to copy and change. docs/oml-config.example.jsonc is this text (the same writer as the project's file).
+    internal static string Example() => Render(new Values(), example: true);
+
+    const string ExampleHeader =
+        "// .oml/oml-config.json: every setting with its default. Copy it, change what you need, delete the rest.\n"
+        + "// Comments are allowed. oml config show explains each setting; oml config prints what agents follow.\n";
+    const string FileHeader =
+        "// .oml/oml-config.json: the settings of this project. Every setting is here with its value and what it does.\n"
+        + "// Comments are allowed. oml rewrites this file whenever a setting changes (oml config set, the dashboard) and keeps\n"
+        + "// only its own comments, so write your notes somewhere else. oml config show explains each setting.\n";
+
+    static readonly JsonSerializerOptions TextOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static string Quote(string text) => JsonSerializer.Serialize(text, TextOptions);
+
+    static string JsonValueOf(Setting s, string value) => s.Kind switch
+    {
+        "bool" => value == "true" ? "true" : "false",
+        "number" => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "paths" => "[" + string.Join(", ", value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(Quote)) + "]",
+        "list" => "[" + string.Join(", ", value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Quote)) + "]",
+        _ => Quote(value),
+    };
+
+    static string CommentOf(Setting s)
+    {
+        var choices = s.Kind switch { "choice" or "list" => " One" + (s.Kind == "list" ? " or more" : "") + " of: " + string.Join(", ", s.Choices!) + ".", "number" => $" A whole number from {s.Min} to {s.Max}.", _ => "" };
+        return s.About + choices;
+    }
+
+    // The whole text of the project's file: every setting (locked ones too) with its value from `values` and a comment line
+    // above it, grouped by the first part of its key (a group stands where its first setting is), then the keys oml does not
+    // know, kept as they are. "omlVersion" is the oml whose defaults the untouched values are: the file's own stamp while
+    // it has one, so a later oml can tell which values are old defaults (UntouchedOldDefaults); a new file gets this oml's.
+    // example: the file `oml config example` prints (every default, no stamp, its own header).
+    internal static string Render(Values values, bool example = false)
     {
         var b = new System.Text.StringBuilder();
-        b.Append("// .oml/oml-config.json: every setting with its default. Copy it, change what you need, delete the rest.\n");
-        b.Append("// Comments are allowed. oml config show explains each setting; oml config prints what agents follow.\n");
+        b.Append(example ? ExampleHeader : FileHeader);
         b.Append("{\n  \"version\": 1");
-        string? group = null;
-        string Value(Setting s) => s.Kind switch
-        {
-            "bool" or "number" => s.Default,
-            "paths" => "[]",
-            "list" => "[" + string.Join(", ", s.Default.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => "\"" + x + "\"")) + "]",
-            _ => System.Text.Json.JsonSerializer.Serialize(s.Default),
-        };
-        foreach (var s in Settings.Where(s => !s.Locked))
+        if (!example) b.Append($",\n  \"omlVersion\": {Quote(values.OmlVersion is { Length: > 0 } stamp ? stamp : CurrentVersion)}");
+        var order = new List<string>();
+        var groups = new Dictionary<string, List<Setting>>(StringComparer.Ordinal);
+        foreach (var s in Settings)
         {
             var dot = s.Key.IndexOf('.');
-            var g = dot < 0 ? null : s.Key[..dot];
-            var name = dot < 0 ? s.Key : s.Key[(dot + 1)..];
-            if (g != group)
-            {
-                if (group is not null) b.Append("\n  }");
-                if (g is not null) b.Append($",\n\n  \"{g}\": {{");
-                group = g;
-            }
-            else b.Append(',');
-            var indent = g is null ? "  " : "    ";
-            if (g is null) b.Append(",\n");
-            var choices = s.Kind switch { "choice" or "list" => " One" + (s.Kind == "list" ? " or more" : "") + " of: " + string.Join(", ", s.Choices!) + ".", "number" => $" A whole number from {s.Min} to {s.Max}.", _ => "" };
-            b.Append($"\n{indent}// {s.About}{choices}\n{indent}\"{name}\": {Value(s)}");
+            var g = dot < 0 ? s.Key : s.Key[..dot];
+            if (!groups.TryGetValue(g, out var list)) { order.Add(g); groups[g] = list = []; }
+            list.Add(s);
         }
-        if (group is not null) b.Append("\n  }");
+        foreach (var g in order)
+        {
+            var list = groups[g];
+            if (list.Count == 1 && list[0].Key == g)
+            {
+                b.Append($",\n\n  // {CommentOf(list[0])}\n  {Quote(g)}: {JsonValueOf(list[0], values.Get(g))}");
+                continue;
+            }
+            b.Append($",\n\n  {Quote(g)}: {{");
+            for (var i = 0; i < list.Count; i++)
+                b.Append($"{(i > 0 ? "," : "")}\n    // {CommentOf(list[i])}\n    {Quote(list[i].Key[(g.Length + 1)..])}: {JsonValueOf(list[i], values.Get(list[i].Key))}");
+            b.Append("\n  }");
+        }
+        if (!example && values.Unknown.Count > 0)
+        {
+            b.Append(",\n\n  // Keys oml does not know: kept as they are.");
+            for (var i = 0; i < values.Unknown.Count; i++)
+                b.Append($"{(i > 0 ? "," : "")}\n  {Quote(values.Unknown[i].Key)}: {(values.Unknown[i].Value?.ToJsonString(TextOptions) ?? "null")}");
+        }
         b.Append("\n}\n");
         return b.ToString();
     }
 
-    // Writes every setting, nested by its first key part, so the file documents itself. Locked settings are left out.
-    // With a global config, a project's file holds only the keys it sets (a key it wrote from the defaults would hide the global value);
-    // the global file (root null) holds the keys it sets, or every key with `full` (oml config init --global).
-    internal static void Save(string? root, Values values, bool full = false)
+    // Writes the whole file again (Render), and removes the older .oml/config.json: its values are in the new file now.
+    internal static void Save(string root, Values values)
     {
-        var json = new JsonObject { ["version"] = 1 };
-        var own = root is null ? "global" : "project";
-        var only = root is null ? !full : GlobalExists();
-        foreach (var s in Settings.Where(s => !s.Locked && (!only || values.Origin(s.Key) == own)))
-        {
-            var value = values.Get(s.Key);
-            JsonNode node = s.Kind switch
-            {
-                "bool" => JsonValue.Create(value == "true"),
-                "number" => JsonValue.Create(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
-                "paths" => new JsonArray(value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
-                "list" => new JsonArray(value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
-                _ => JsonValue.Create(value),
-            };
-            var dot = s.Key.IndexOf('.');
-            if (dot < 0) { json[s.Key] = node; continue; }
-            if (json[s.Key[..dot]] is not JsonObject group) json[s.Key[..dot]] = group = [];
-            group[s.Key[(dot + 1)..]] = node;
-        }
-        var file = FileFor(root);
+        var file = PathIn(root);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n") + "\n");
-        // The older name is oml's own file: its values are in the new one now.
-        if (root is not null && File.Exists(LegacyPathIn(root))) File.Delete(LegacyPathIn(root));
+        File.WriteAllText(file, Render(values));
+        if (File.Exists(LegacyPathIn(root))) File.Delete(LegacyPathIn(root));
+    }
+
+    // ---------------------------------------------------------------- defaults of every version
+    // config-defaults.json (embedded) holds the defaults of each oml version that changed one: { "2.7.0": { "<key>": "<value>", ... } }
+    // with every setting, the value in its stored form (Values.Get). tests: oml config-test fails when Settings and the entry of this
+    // version differ (or, with no entry for this version, when they differ from the newest older entry). A file stamped by an
+    // older oml (omlVersion) can then be told from one a person changed: UntouchedOldDefaults.
+
+    internal static string CurrentVersion => CreateCommand.OmlVersion;
+
+    // Today's defaults, as a snapshot entry.
+    internal static Dictionary<string, string> CurrentDefaults() => Settings.ToDictionary(s => s.Key, s => s.Default, StringComparer.OrdinalIgnoreCase);
+
+    static SortedDictionary<Version, Dictionary<string, string>>? snapshots;
+
+    // Every version in the embedded snapshot, oldest first.
+    internal static SortedDictionary<Version, Dictionary<string, string>> Snapshots()
+    {
+        if (snapshots is not null) return snapshots;
+        var all = new SortedDictionary<Version, Dictionary<string, string>>();
+        using var stream = typeof(ProjectConfig).Assembly.GetManifestResourceStream("OmlCli.config-defaults.json");
+        if (stream is not null && JsonNode.Parse(stream) is JsonObject root)
+            foreach (var (name, node) in root)
+                if (Version.TryParse(name, out var version) && node is JsonObject entry)
+                    all[version] = entry.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "", StringComparer.OrdinalIgnoreCase);
+        return snapshots = all;
+    }
+
+    // The defaults the oml of `version` had: the newest snapshot entry that is not newer than it (versions that changed no
+    // default have no entry); null for a version older than the first entry or one that is no version.
+    internal static Dictionary<string, string>? DefaultsFor(string? version) =>
+        Version.TryParse(version, out var wanted) ? Snapshots().Where(e => e.Key <= wanted).Select(e => e.Value).LastOrDefault() : null;
+
+    // What is wrong between Settings and the snapshot: null when they agree. The entry of this version must equal today's
+    // defaults; without one, today's defaults must equal the newest older entry.
+    internal static string? SnapshotProblem()
+    {
+        var now = CurrentDefaults();
+        var all = Snapshots();
+        var current = Version.Parse(CurrentVersion);
+        var entry = all.TryGetValue(current, out var own) ? own : all.Where(e => e.Key < current).Select(e => e.Value).LastOrDefault();
+        var where = all.ContainsKey(current) ? $"the entry {CurrentVersion}" : "the newest older entry";
+        if (entry is null) return $"config-defaults.json has no entry for {CurrentVersion} or older. Add the entry \"{CurrentVersion}\" with: {SnapshotEntryText()}";
+        var differing = now.Where(kv => !entry.TryGetValue(kv.Key, out var was) || was != kv.Value).Select(kv => kv.Key)
+            .Concat(entry.Keys.Where(k => !now.ContainsKey(k))).ToList();
+        return differing.Count == 0 ? null : $"Settings and {where} of config-defaults.json differ in {string.Join(", ", differing)}. Add or replace the entry \"{CurrentVersion}\" with: {SnapshotEntryText()}";
+    }
+
+    // The entry to put in config-defaults.json for this version.
+    internal static string SnapshotEntryText() =>
+        "{ " + string.Join(", ", CurrentDefaults().Select(kv => $"{Quote(kv.Key)}: {Quote(kv.Value)}")) + " }";
+
+    // The file was written by an older oml than this one (it has a stamp, and the stamp is older).
+    internal static bool WrittenByOlder(Values v) => Version.TryParse(v.OmlVersion, out var was) && Version.TryParse(CurrentVersion, out var now) && was < now;
+
+    // For a file written by an older oml: the keys it sets to what that oml's default was, where today's default is another
+    // value. These are the values nobody chose, which a refresh may move to today's default. Empty for a file with no stamp or
+    // one written by this oml.
+    internal static List<(string Key, string OldDefault, string NewDefault)> UntouchedOldDefaults(Values v)
+    {
+        return !WrittenByOlder(v) || DefaultsFor(v.OmlVersion) is not { } old ? [] : UntouchedAgainst(v, old);
+    }
+
+    // The same against a given set of old defaults (the test hands in one).
+    internal static List<(string Key, string OldDefault, string NewDefault)> UntouchedAgainst(Values v, Dictionary<string, string> old)
+    {
+        var result = new List<(string, string, string)>();
+        foreach (var s in Settings)
+            if (v.IsSet(s.Key) && old.TryGetValue(s.Key, out var was) && v.Get(s.Key) == was && was != s.Default)
+                result.Add((s.Key, was, s.Default));
+        return result;
+    }
+
+    // ---------------------------------------------------------------- the old per-user file
+    // oml 2.4 to 2.7 read %APPDATA%\oml-cli\oml-config.json for every project. Settings are per project only now: that file is
+    // never read for a setting, never written and never deleted. oml create and oml config init copy its non-default values into
+    // the new project's file once, and oml config says which keys of it differ from the project's. APPDATA from the environment
+    // first (as oml doctor --install does), so a test can point it at a scratch folder.
+
+    internal static string OldGlobalPath() =>
+        Path.Combine(Environment.GetEnvironmentVariable("APPDATA") is { Length: > 0 } app ? app : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "oml-cli", FileName);
+
+    // The values of the old file, or null when it is not there or cannot be read.
+    static Values? ReadOldGlobal()
+    {
+        if (DefaultsOnly) return null;
+        try
+        {
+            var file = OldGlobalPath();
+            if (!File.Exists(file)) return null;
+            var old = new Values { File = file };
+            ReadFile(old, file);
+            return old.Error is null ? old : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    // The command that sets a key to a value, as oml config set takes it.
+    internal static string SetCommand(Setting s, string value)
+    {
+        var words = s.Kind switch
+        {
+            "bool" => value == "true" ? "on" : "off",
+            "paths" => string.Join(" ", value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(f => $"\"{f}\"")),
+            _ => value.Length == 0 || value.Any(char.IsWhiteSpace) ? $"\"{value}\"" : value,
+        };
+        return $"oml config set {s.Key} {(words.Length == 0 ? "\"\"" : words)}";
+    }
+
+    // New project: the old file's non-default values the project does not set yet go into `target`. Returns what was copied.
+    internal static List<(string Key, string Value)> CopyOldGlobal(Values target)
+    {
+        var copied = new List<(string, string)>();
+        if (ReadOldGlobal() is not { } old) return copied;
+        foreach (var s in Settings)
+            if (old.IsSet(s.Key) && old.Get(s.Key) != s.Default && !target.IsSet(s.Key)) { target.Put(s.Key, old.Get(s.Key)); copied.Add((s.Key, old.Get(s.Key))); }
+        return copied;
+    }
+
+    internal static string? OldGlobalCopiedNote(List<(string Key, string Value)> copied) =>
+        copied.Count == 0 ? null
+        : $"Copied from the old global config {OldGlobalPath()} (it is no longer read; oml never changes or deletes it): {string.Join(", ", copied.Select(c => $"{c.Key} = {c.Value}"))}.";
+
+    // One line for oml config: the old file exists and holds values that differ from this project's, with the commands that
+    // take them over. Null when there is no old file or nothing differs.
+    internal static string? OldGlobalNote(Values project)
+    {
+        if (ReadOldGlobal() is not { } old) return null;
+        var differing = Settings.Where(s => old.IsSet(s.Key) && old.Get(s.Key) != project.Get(s.Key)).ToList();
+        if (differing.Count == 0) return null;
+        return $"The old global config {OldGlobalPath()} is no longer read (settings are per project). It held values that differ from this project's: "
+            + string.Join(", ", differing.Select(s => $"{s.Key} = {old.Get(s.Key)} (here: {project.Get(s.Key)})"))
+            + ". To take them over: " + string.Join("; ", differing.Select(s => SetCommand(s, old.Get(s.Key)))) + ".";
+    }
+
+    // A project file made by oml create or oml config init gets the detected author name when it has none.
+    internal static void FillAuthor(Values v)
+    {
+        if (v.Get("author").Length == 0 && !DefaultsOnly && AuthorDetect.Detect() is { } name && Normalize(Find("author")!, name, out var clean, fromFile: true) is null) v.Put("author", clean);
     }
 }

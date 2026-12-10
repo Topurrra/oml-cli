@@ -306,11 +306,9 @@ try {
     Set-Content (Join-Path $notesDir 'Web notes.md') "# Web module`n`nThe Web module shows the Cart and Basket screens and takes payments.`n"
     New-Item -ItemType Directory -Force (Join-Path $bw '.oml') | Out-Null
     (@{ docs = @{ folders = @($notesDir) } } | ConvertTo-Json -Depth 4) | Set-Content (Join-Path $bw '.oml\oml-config.json') -Encoding utf8NoBOM
-    $savedGlobal = $env:OML_GLOBAL_CONFIG; $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'
     $n = Json map brief --module Web --project shop
     Require ($LASTEXITCODE -eq 0 -and @($n.notes).Count -ge 1 -and @($n.notes).Count -le 2 -and $n.notes[0].title -eq 'Web module' -and $n.notes[0].source -eq 'brief-notes' -and $n.notes[0].open -like 'oml doc open "*Web notes.md"') "brief notes: $($n | ConvertTo-Json -Compress -Depth 6)"
     Remove-Item (Join-Path $bw '.oml') -Recurse -Force
-    if ($null -eq $savedGlobal) { Remove-Item env:OML_GLOBAL_CONFIG -ErrorAction SilentlyContinue } else { $env:OML_GLOBAL_CONFIG = $savedGlobal }
     # map impact Web.Refresh (a module client action) follows calls to it only, never the Cart screen's own Refresh;
     # the impact report from a names file too. The screen action by its path, and Load (only a screen action has that
     # name), still find OnReady.

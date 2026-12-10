@@ -460,7 +460,7 @@ public static partial class Cli
                 failed = true;
                 results.Add(new { path = Path.GetFullPath(file), error = "not a readable module (old ZIP modules are not decoded)" });
             }
-            else results.Add(new { path = Path.GetFullPath(file), info });
+            else results.Add(new { path = Path.GetFullPath(file), info, ui = info.ESpaceType is { Length: > 0 } t ? WebUi.UiType(t) : null });
         }
         Emit(results.Count == 1 ? results[0] : results);
         return failed ? 1 : 0;

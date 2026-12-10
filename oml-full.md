@@ -32,7 +32,7 @@ A short tour of every feature, grouped by job. Each command has more options: `o
 | Command | What it does |
 |---|---|
 | `create` | A project folder: `modules/`, `staged/`, `specs/`, `browser/`, `mocks/`, `scenarios/`, the skill, settings, project memory, the OutSystems docs and a setup check. With `--in`, the modules are copied in and the application map is built. |
-| `config` | Project settings in `.oml/oml-config.json`: which steps run without a yes, which commands may run, which screen widths and themes to check, the author name. `oml config show` lists every setting and where it comes from; `--global` sets it for every project. |
+| `config` | Project settings in `.oml/oml-config.json`: which steps run without a yes, which commands may run, which screen widths and themes to check, the author name. `oml config show` lists every setting and where it comes from. Settings are per project: the file holds every setting with a comment. |
 | `skill refresh` | Updates the project's `skill/` and `AGENTS.md` to this oml. |
 | `hooks install` | Optional agent guards (see [AI agents](#ai-agents)). |
 

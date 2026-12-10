@@ -82,6 +82,7 @@ internal static class CommandTable
         // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 4 (CrashGuard.ExitCode) and one JSON line (tests/crash-check.ps1).
         new("crash-test", null, NoTimings: true, Hidden: true),
         new("menu-test", (_, _) => { var result = MenuTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
+        new("config-test", (_, _) => { var result = ConfigTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
         new("platform-predicates-test", null, NoTimings: true, Hidden: true),
         new("review-count-test", null, NoTimings: true, Hidden: true),
         new("platform-flags-test", (_, _) => { var result = PlatformApps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),

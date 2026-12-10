@@ -3,9 +3,9 @@
 // change goes to that project with --dir and is saved at once with `oml config set`, which checks it (kind, range,
 // locked). A save changes only its own row: the page never redraws, so the scroll position and the focus stay.
 // The most used settings come first, then one card per group; a search box filters them. Logins and tokens are never
-// settings, so none can be typed here. Each row shows where its value comes from (Default, Global, Project, Variable),
-// and one choice at the top says where a change is written: this project (the default when one is open) or the
-// per-user global file (scope: global; always Global when no project is open).
+// settings, so none can be typed here. Each row shows where its value comes from (Default, Project, Variable). Settings
+// are per project only: a change is written to the picked project's file, and with no project open nothing can be saved.
+// An old per-user file (oml 2.4 to 2.7) is never read; when it holds values that differ, one line names it with the commands.
 import { h, add, icon } from '../core/dom.js';
 import { api, need } from '../core/api.js';
 import { task, cli, toast, errorBox } from '../core/ui.js';
@@ -50,7 +50,7 @@ const label = key => {
 const firstSentence = text => { const m = /^(.+?\.)(\s|$)/.exec(String(text || '')); return m ? m[1] : String(text || ''); };
 const quote = s => /[\s"]/.test(s) ? '"' + s.replace(/"/g, '\\"') + '"' : s;
 const ANOTHER = '*another';
-const SOURCES = { default: 'Default', global: 'Global', project: 'Project', env: 'Variable' };
+const SOURCES = { default: 'Default', project: 'Project', env: 'Variable' };
 
 export default {
   async render(main) {
@@ -59,7 +59,6 @@ export default {
     const otherOut = h('div');
     const picked = h('p', { class: 'cfg-picked-line', 'aria-live': 'polite' });
     const filter = h('input', { type: 'search', id: 'cfg-filter', placeholder: 'Search settings', autocomplete: 'off' });
-    const scopeBox = h('div', { class: 'cfg-scope' });
     const status = h('div');
     const body = h('div', { class: 'cfg-groups' });
     const presetBox = h('div');
@@ -67,16 +66,12 @@ export default {
       h('section', { class: 'card cfg-project' },
         h('div', { class: 'toolbar' }, h('label', { for: 'cfg-project', class: 'cfg-name' }, 'Project'), h('div', { class: 'grow' }, picker), reload),
         picked, otherOut),
-      h('div', { class: 'cfg-search' }, h('div', { class: 'table-search' }, icon('search'), h('label', { for: 'cfg-filter', class: 'sr-only' }, 'Search settings'), filter), scopeBox),
+      h('div', { class: 'cfg-search' }, h('div', { class: 'table-search' }, icon('search'), h('label', { for: 'cfg-filter', class: 'sr-only' }, 'Search settings'), filter)),
       status, body, presetBox);
 
     let rows = [];
     let current = null; // the picked project: { name, path, file }; null when none is open
-    let globalFile = '';
-    let target = 'project'; // where a change is written, when a project is open
-    // The write target: the project when one is open and not switched to Global; the global file otherwise.
-    const scope = () => (!current || target === 'global') ? 'global' : 'project';
-    const whereText = () => scope() === 'global' ? globalFile : (current ? current.file : '');
+    const whereText = () => current ? current.file : '';
     let known = [];
     const applyFilter = () => {
       const q = filter.value.trim().toLowerCase();
@@ -92,25 +87,6 @@ export default {
     };
     filter.addEventListener('input', applyFilter);
     reload.addEventListener('click', () => load());
-
-    // The write-target choice, once for the whole page.
-    function renderScope() {
-      if (!current) {
-        scopeBox.replaceChildren(h('span', { class: 'cfg-scope-label', title: globalFile }, 'No project open: changes apply to all projects'));
-        return;
-      }
-      // The file paths are long: each button carries its file in its tooltip instead of a line of text.
-      const files = { project: current.file, global: globalFile };
-      const buttons = [['project', 'This project'], ['global', 'All projects']].map(([id, text]) => {
-        const b = h('button', { type: 'button', 'data-scope': id, 'aria-pressed': String(target === id), title: files[id] || '' }, text);
-        b.addEventListener('click', () => {
-          target = id;
-          buttons.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-        });
-        return b;
-      });
-      scopeBox.replaceChildren(h('span', { class: 'cfg-scope-label' }, 'Save to'), h('div', { class: 'segmented', role: 'group', 'aria-label': 'Save changes to' }, buttons));
-    }
 
     async function listProjects(want) {
       let data = { projects: [], startFolder: '' };
@@ -147,7 +123,6 @@ export default {
     function pick(p) {
       if (!p) return;
       current = p;
-      target = 'project'; // a project is open: Project is the default write target
       otherOut.replaceChildren();
       store.set('config-project', p.path);
       // The folder's own name, with the full file path as its tooltip.
@@ -157,18 +132,18 @@ export default {
     }
 
     async function load() {
-      // No project open: the settings are the global ones, and a change is written there.
+      // No project open: these are the defaults, and nothing can be saved.
       const dir = current ? current.path : '';
       const y = window.scrollY; // a reload keeps the place on the page
       const data = await task(null, status, 'Reading the settings…', async () => need(await api(dir ? 'config?dir=' + encodeURIComponent(dir) : 'config'), [0, 1]));
       if (!data || (current ? current.path : '') !== dir) return;
-      globalFile = data.globalFile || '';
       if (!current) picked.replaceChildren();
-      renderScope();
       const o = data.output || {};
       const missing = !!current && /\(not there yet\)$/.test(o.file || '');
       status.replaceChildren();
       add(status,
+        !current ? h('p', { class: 'hint' }, 'No project open: these are the defaults. Pick a project above to change its settings.') : null,
+        o.oldGlobal ? h('div', { class: 'message info', 'data-old-global': 'on' }, o.oldGlobal) : null,
         missing ? h('p', { class: 'hint' }, 'No settings file yet: these are the defaults. The first change creates it.') : null,
         o.error ? h('div', { class: 'message error', role: 'alert' }, h('strong', {}, 'The file has a problem. '), o.error) : null,
         (o.problems || []).length ? h('div', { class: 'message warn' }, h('strong', {}, 'Ignored: '), o.problems.join(' ')) : null);
@@ -228,12 +203,12 @@ export default {
 
     async function previewPreset(p, button, out, dir) {
       const name = p.title || p.name;
-      const dry = await task(button, out, `Checking what ${name} changes…`, async () => need(await api('config/preset', { name: p.name, dir, scope: scope(), dryRun: true })));
+      const dry = await task(button, out, `Checking what ${name} changes…`, async () => need(await api('config/preset', { name: p.name, dir, dryRun: true })));
       if (!dry) return;
       const o = dry.output || {};
       const changes = Object.entries(o.set || {});
       const apply = actionButton('run', 'Apply', async () => {
-        const r = await task(apply, out, `Applying ${name}…`, async () => need(await api('config/preset', { name: p.name, dir, scope: scope() })));
+        const r = await task(apply, out, `Applying ${name}…`, async () => need(await api('config/preset', { name: p.name, dir })));
         if (r) { toast(`${name} applied to ${(r.output && r.output.file) || dir}`); await load(); }
       }, { primary: true, small: true });
       const cancel = actionButton('close', 'Cancel', () => out.replaceChildren(), { small: true });
@@ -257,11 +232,11 @@ export default {
         note.textContent = 'Saving…'; note.className = 'cfg-saved';
         problem.replaceChildren();
         try {
-          const written = scope();
-          const r = need(await api('config/set', { key: s.key, value, dir, scope: written }));
+          if (!current) throw new Error('Pick a project first: settings are saved in a project\'s own file.');
+          const r = need(await api('config/set', { key: s.key, value, dir }));
           // The value as oml config stored it (it drops https:// and a path from a host, for example).
           s.value = r.output && r.output.value !== undefined ? String(r.output.value) : value;
-          s.source = (r.output && r.output.source) || written;
+          s.source = (r.output && r.output.source) || 'project';
           badge.textContent = SOURCES[s.source] || 'Default'; badge.dataset.source = s.source;
           note.textContent = 'Saved'; note.className = 'cfg-saved ok';
           defaultBox.hidden = !(s.default !== null && s.default !== undefined && String(s.value) !== String(s.default) && !s.locked);

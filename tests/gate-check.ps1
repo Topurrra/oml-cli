@@ -54,6 +54,7 @@ try {
     'Menu\MenuApp.cs'         = 'the settings editor shows and changes the values'
     'Menu\MenuTest.cs'        = 'reads back what the settings editor wrote'
     'Project\CreateCommand.cs' = 'writes the profile of a new project'
+    'Project\ConfigTest.cs'   = 'oml config-test: the writer, the old defaults and the old per-user file over scratch projects (no decision)'
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
     'CompanySkillsSync.cs'    = 'teamRules.source, the remembered sync source, read and written back (no decision; sync is gated through oml mcp)'
@@ -63,11 +64,11 @@ try {
     'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
     'CodeMode.cs'                = 'finds the project root by the files there (no value read)'
     'Core\Commands.Read.cs'      ='finds the project root by the files there for find over the project (no value read; Core cannot reach ProjectConfig)'
-    'DocNotes.cs'                = 'a cheap text test for the word "folders" before loading the profile, so a search without docs.folders costs nothing (no decision)'
+    'Project\ConfigTest.cs'      = 'oml config-test reads back the files it wrote in a scratch folder (no decision)'
   }
   $rules = @(
-    @{ re = '\.On\("|\.List\("ui\.'; what = 'reads a switch or a list setting of one profile'; allow = @('Menu\MenuTest.cs') },
-    @{ re = '\.Get\("(commands|checks|hooks|autoApprove|ui|ask|lane|memory|docs|map|migrate|performance|browser|code\.(use|daemon|requireTerminal))\b'; what = 'reads a switch of one profile as text'; allow = @('Menu\MenuTest.cs') },
+    @{ re = '\.On\("|\.List\("ui\.'; what = 'reads a switch or a list setting of one profile'; allow = @('Menu\MenuTest.cs', 'Project\ConfigTest.cs') },
+    @{ re = '\.Get\("(commands|checks|hooks|autoApprove|ui|ask|lane|memory|docs|map|migrate|performance|browser|code\.(use|daemon|requireTerminal))\b'; what = 'reads a switch of one profile as text'; allow = @('Menu\MenuTest.cs', 'Project\ConfigTest.cs') },
     @{ re = 'ProjectConfig\.(Load\(|Values\b)'; what = 'holds one profile'; allow = @($holders.Keys) },
     @{ re = '"oml-config\.json"|ReadAllText\(ProjectConfig\.'; what = 'reads the profile file itself'; allow = @($readers.Keys) }
   )

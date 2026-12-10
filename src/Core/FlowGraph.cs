@@ -55,13 +55,13 @@ static class FlowGraph
             var held = FlowsUnder(owner);
             if (held.Count == 0)
             {
-                var kind = ElementPaths.Kind(owner);
+                var kind = Describe.Shown(owner);
                 throw new ModelError($"'{path}' is {("AEIOU".Contains(kind[0]) ? "an" : "a")} {kind}, not a flow; oml describe {module} {Quote(path)} shows it.");
             }
             return new
             {
                 element = CheckRules.PathOf(owner),
-                kind = ElementPaths.Kind(owner),
+                kind = Describe.Shown(owner),
                 nodes = Array.Empty<object>(),
                 edges = Array.Empty<object>(),
                 flows = held.Select(h => new { path = CheckRules.PathOf(h.Flow), @event = h.Event }),
@@ -76,7 +76,7 @@ static class FlowGraph
         return new
         {
             element = CheckRules.PathOf(owner),
-            kind = ElementPaths.Kind(owner),
+            kind = Describe.Shown(owner),
             nodes = nodes.Select(n => new
             {
                 id = ids[n],

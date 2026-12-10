@@ -6,6 +6,12 @@ namespace OmlCli;
 static class WebUi
 {
     internal static bool IsTraditional(IESpace m) => m.Kind.ToString().StartsWith("Web", StringComparison.OrdinalIgnoreCase);
+
+    // The module's UI in plain words: Traditional (Web kinds), Mobile (phone app), Reactive (a CrossDevice web app;
+    // its flows are MobileFlow in the model).
+    internal static string UiType(IESpace m) => UiType(m.Kind.ToString());
+    internal static string UiType(string kind) => kind.StartsWith("Web", StringComparison.OrdinalIgnoreCase) ? "Traditional"
+        : kind.Contains("Mobile", StringComparison.OrdinalIgnoreCase) ? "Mobile" : "Reactive";
 }
 
 partial class Builder

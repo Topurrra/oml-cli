@@ -156,20 +156,25 @@ static partial class CompanySkills
         File.WriteAllText(Path.Combine(root, SyncFile), new JsonObject { ["source"] = source, ["files"] = list }.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
-    // Saves the source in the project's config (the global one outside a project) when it is new. A failure only warns.
+    // Saves the source in the project's config (teamRules.source) when it is new. Outside a project nothing is saved: it only warns.
     static JsonNode Remember(ProjectConfig.Setting setting, string source, bool given, JsonObject output)
     {
         var root = ProjectConfig.RootOf(null);
         var current = ProjectConfig.Load(null);
         if (current.Get(setting.Key) == source) return new JsonObject { ["saved"] = false, ["file"] = current.FileOf(setting.Key) };
         if (!given) return new JsonObject { ["saved"] = false };
+        if (root is null)
+        {
+            output["warning"] = "The source was not remembered: this folder is not an oml project (no .oml/oml-config.json here or above). Run oml create or oml config init first, then oml team-rules <source> again.";
+            return new JsonObject { ["saved"] = false };
+        }
         var (problem, hint, _, _) = ProjectConfig.Change(root, setting, source);
         if (problem is not null)
         {
             output["warning"] = $"The source was not remembered: {problem}" + (hint is null ? "" : " " + hint);
             return new JsonObject { ["saved"] = false };
         }
-        return new JsonObject { ["saved"] = true, ["file"] = ProjectConfig.FileFor(root), ["scope"] = root is null ? "global" : "project" };
+        return new JsonObject { ["saved"] = true, ["file"] = ProjectConfig.PathIn(root) };
     }
 
     // A git source: a URL (scheme://, git@host:path, ending .git) or a folder that is a bare repository. A folder is a folder.

@@ -53,7 +53,8 @@ static class Inspect
             name = ((IModule)m).Name,
             module = !want("module") ? null : One("module", () => ModuleSettings.Inspect(m)),
             kind = m.Kind.ToString(),
-            content = !want("content") ? null : One("content", () => Content.Inspect(m)),
+            ui = WebUi.UiType(m),
+            content =!want("content") ? null : One("content", () => Content.Inspect(m)),
             defaultScreen = !want("defaultScreen") ? null : One("defaultScreen", () => m.DefaultScreen is { } landing ? Model.NameOf(landing) : null),
             // The spec's entity keys for its special attributes, when set (identifier only when it is not Id): a dropdown's options read them.
             entities = !want("entities") ? null : Rows("entities", h.Keep(m.Entities), e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Select(Attr),
@@ -331,7 +332,7 @@ static class Inspect
             var root = ElementPaths.Resolve(m, name);
             using var unreadable = new Unreadable();
             var limit = new TreeLimit(depth);
-            var tree = JsonSerializer.SerializeToNode(Unreadable.Try(name, () => Node(root, 0, name, limit), new { kind = ElementPaths.Kind(root), name = Model.NameOf(root), path = name }))!.AsObject();
+            var tree = JsonSerializer.SerializeToNode(Unreadable.Try(name, () => Node(root, 0, name, limit), new { kind = Describe.Shown(root), name = Model.NameOf(root), path = name }))!.AsObject();
             if (unreadable.Items() is { } items) tree["unreadable"] = JsonSerializer.SerializeToNode(items);
             return tree;
         }
@@ -374,8 +375,9 @@ static class Inspect
         var (children, more) = TreeChildren(o, depth, path, limit);
         return new
         {
-            type = o.GetType().Name,
-            kind = ElementPaths.Kind(o),
+            // The model type of a UI flow, screen or block is its interface (MobileScreen), not the runtime class (WebScreen).
+            type = Describe.Shown(o) != ElementPaths.Kind(o) ? o.GetInterface().Name[1..].Replace("Signature", "") : o.GetType().Name,
+            kind = Describe.Shown(o),
             name = Model.NameOf(o),
             folder = Reflect.Get(o, "Folder") is { } folder ? Model.NameOf(folder) : null,
             requiredScripts = Content.Items(o, "RequiredScripts").Select(Model.NameOf).ToArray(),

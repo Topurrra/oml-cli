@@ -1,7 +1,7 @@
 # oml team-rules sync: a local folder source and a local bare git repository (both made here, no network): added, updated,
 # unchanged, stale (kept), a local skill with the same name (conflict, --force), a file with a fake secret refused, a file
 # without frontmatter skipped, the source remembered in the project config and repeated with no argument, --dry-run,
-# a missing git (empty PATH) and a bad source. OML_SKILLS, OML_TEAM_RULES_CACHE and OML_GLOBAL_CONFIG point at scratch
+# a missing git (empty PATH) and a bad source. OML_SKILLS and OML_TEAM_RULES_CACHE point at scratch
 # folders, so the user's skills, cache and config are never touched. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -19,13 +19,12 @@ function Skill([string]$dir, [string]$file, [string]$name, [string]$body = 'Rule
   New-Item -ItemType Directory -Force (Split-Path (Join-Path $dir $file)) | Out-Null
   Set-Content (Join-Path $dir $file) "---`nname: $name`ndescription: Use when you work on $name in Acme projects.`n---`n# $name`n`n## Rules`n`n$body`n"
 }
-$saved = @{}; foreach ($n in 'OML_SKILLS', 'OML_TEAM_RULES_CACHE', 'OML_GLOBAL_CONFIG') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'OML_SKILLS', 'OML_TEAM_RULES_CACHE') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $savedPath = $env:PATH
 Push-Location
 try {
   $env:OML_SKILLS = Join-Path $Tmp 'installed'
   $env:OML_TEAM_RULES_CACHE = Join-Path $Tmp 'cache'
-  $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'global.json'
   $project = Join-Path $Tmp 'project'; New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
   Set-Content (Join-Path $project '.oml\oml-config.json') '{ "version": 1 }'
   Set-Location $project
@@ -56,7 +55,7 @@ try {
   Require ($r.Json.skipped -contains 'README.md' -and -not ($r.Json.added -contains 'acme-hidden')) "skipped: $($r.Text)"
   Require (-not (Test-Path (Join-Path $env:OML_SKILLS 'acme-db.md'))) 'the secret file was installed'
   Require ((Test-Path (Join-Path $env:OML_SKILLS 'acme-naming.md')) -and (Test-Path (Join-Path $env:OML_SKILLS 'acme-modules.md'))) 'installed files missing'
-  Require ($r.Json.remembered.saved -and $r.Json.remembered.scope -eq 'project') "remembered: $($r.Text)"
+  Require ($r.Json.remembered.saved -and $r.Json.remembered.file -like '*.oml*oml-config.json') "remembered: $($r.Text)"
   Require ((Get-Content (Join-Path $project '.oml\oml-config.json') -Raw) -match 'teamRules') 'project config has no teamRules'
 
   # Remove the refused file; then a second run: all unchanged, exit 0, repeated with no argument.

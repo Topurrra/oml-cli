@@ -126,7 +126,6 @@ Require ($r.Exit -eq 0 -and $r.Json.hits[0].open -like 'oml doc read "*handmade-
 # 7. docs.folders: a vault of notes in a temp folder (never a real one). Without --in the search covers oml's docs and the vault, each hit with
 # its source; recall and map brief add notes; oml doc open follows [[wikilinks]] and #headings; a missing folder warns with the fix; the vault is never written;
 # with no folders the output is byte for byte what it was before the setting existed.
-$env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'
 # oml's search indexes (its own docs and the notes) go to a test folder, never the user's cache
 $searchCache = Join-Path $Tmp 'search-cache'
 $env:OML_SEARCH_CACHE = Join-Path $searchCache 'idx.oml2'
@@ -279,7 +278,6 @@ try {
   Require ($r.Exit -eq 0 -and $r.Text -notmatch '"notes"' -and $r.Text -notmatch 'notesWarning') "recall without folders has notes: $($r.Text)"
 } finally { Pop-Location }
 Require ((Snapshot) -ceq $vaultBefore) 'oml wrote into the notes folder'
-Remove-Item env:OML_GLOBAL_CONFIG -ErrorAction SilentlyContinue
 Write-Host 'ok   doc search: docs.folders hits with a source, recall notes, doc open follows wikilinks and headings, a missing folder warns, no folders = unchanged output, the vault is never written'
 Write-Host 'ok   doc read: docx, xls, xlsx, ppt, html, eml, tsv convert; a scanned pdf is needsOcr; a .txt is text; io error; a long document whole, --full accepted; --format; --out, --force, --assets; refusals; doc --search --in finds a docx, notes the pdf, and reads the cache the second time'
 }

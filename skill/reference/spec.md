@@ -495,8 +495,8 @@ Use these keys on a flow aggregate or screen aggregate:
 | Key | Shape or rule |
 |---|---|
 | `name` | Aggregate name. Existing aggregates remain unchanged through creation lists. |
-| `sources` | Array of entity names. |
-| `joins` | Array with type, left, right, condition. Endpoints name entries in sources. |
+| `sources` | Array of entity names. An entity of another module may be written `Module.Entity`; the source is still named `Entity`, and expressions write `Entity.Attribute`, never `Module.Entity.Attribute`. SQL `outputs` follow the same rule. |
+| `joins` | Array with type, left, right, condition. Endpoints name entries in sources (`Entity` or `Module.Entity`). |
 | `filters` | Array of Boolean expressions. |
 | `sorts` | Array with attribute expression, optional descending and dynamic booleans. |
 | `groupBy` | Array of expressions, or `{ "attribute", "as" }` objects to name the group. |

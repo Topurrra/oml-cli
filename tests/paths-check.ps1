@@ -70,6 +70,20 @@ Require ((Kind 'Entity:Sector').kind -eq 'ServerEntity') 'Kind:Name (Entity)'
 Require ((Kind 'PathsTest.Admin/Users').element -eq 'PathsTest.Users') 'own Module.Flow/Screen'
 Require ((Kind 'Admin/Users').element -eq 'PathsTest.Users') 'the rest of the path did not pick the flow Admin over the screen Admin'
 $t = Oml @('tree', $m, 'PathsProd.Thing'); Require ($t.Code -eq 0 -and $t.Json.name -eq 'Thing') 'tree Module.Name'
+# One kind name for a UI flow, a screen and a block in a Reactive app, in inspect, tree, describe and flow; inspect says "ui".
+$ins = Oml @('inspect', $m)
+Require ($ins.Json.kind -eq 'CrossDevice' -and $ins.Json.ui -eq 'Reactive') "inspect ui: $($ins.Json.kind) $($ins.Json.ui)"
+$hdr = Oml @('inspect', '--header', $m); Require ($hdr.Json.ui -eq 'Reactive') 'inspect --header ui'
+$flowKind = @($ins.Json.uiFlows | Where-Object name -eq 'MainFlow')[0].kind
+$tf = Oml @('tree', $m, 'MainFlow', '--depth', '1')
+$ts = @($tf.Json.children | Where-Object name -eq 'Sector')[0]
+$tb = Oml @('tree', $m, 'Common/Card')
+Require ($flowKind -eq 'MobileFlow' -and $tf.Json.kind -eq $flowKind -and $tf.Json.type -eq $flowKind) "flow kind: inspect $flowKind, tree $($tf.Json.kind)/$($tf.Json.type)"
+Require ($ts.kind -eq 'Screen' -and $ts.kind -eq (Kind 'MainFlow/Sector').kind -and $ts.type -eq 'MobileScreen') "screen kind: tree $($ts.kind)/$($ts.type)"
+Require ($tb.Json.kind -eq 'Block' -and $tb.Json.kind -eq (Kind 'Common/Card').kind) "block kind: tree $($tb.Json.kind)"
+$ft = (& $Oml flow $m 'MainFlow/Sector' 2>&1) -join ''
+Require ($ft -match "is a Screen, not a flow" -and $ft -notmatch 'WebScreen|MobileScreen') "flow prints the same screen kind: $ft"
+$fd = Oml @('find', 'Sector', $m); Require ($fd.Text -match '"kind":"Screen"' -and $fd.Text -notmatch 'MobileScreen|WebScreen') "find screen kind: $($fd.Text)"
 
 # A path never falls through: the first group with a match decides, also for writes.
 foreach ($case in @(@('Dashboard/Title', "no element 'Title' under 'Dashboard' \(Screen\)"), @('Region/Label', "no element 'Label' under 'Region' \(Screen\)"))) {

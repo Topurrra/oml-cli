@@ -389,8 +389,6 @@ td > .button:last-child { margin-top: 8px; }
 .cfg-preset:hover { border-color: var(--line-strong); }
 .cfg-preset.current { border-color: var(--accent); background: var(--raised); }
 .cfg-preset-preview ul { margin: 8px 0 0; padding-left: 20px; }
-.cfg-scope { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
-.cfg-scope-label { font-size: 13px; color: var(--muted); }
 .cfg-part { border-top: 1px solid var(--line); }
 .cfg-part:first-of-type { border-top: 0; }
 .cfg-part > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-size: 14px; color: var(--text); }

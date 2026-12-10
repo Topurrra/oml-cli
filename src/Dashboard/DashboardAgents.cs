@@ -53,7 +53,7 @@ static partial class Dashboard
 
     // memory.write of the project (and every profile that governs it): off means nobody edits memory from here.
     static string? MemoryWriteOff(string dir) =>
-        ProjectConfig.ConcernOf([], dir).AllOn("memory.write") ? null : "Editing is off: memory.write is off in the settings (this project's or the global ones).";
+        ProjectConfig.ConcernOf([], dir).AllOn("memory.write") ? null : "Editing is off: memory.write is off in this project's settings.";
 
     static Reply MemoryRecords(string? typed, bool all)
     {

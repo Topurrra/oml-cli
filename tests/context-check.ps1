@@ -8,11 +8,11 @@ param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'context'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_GLOBAL_CONFIG', 'OML_SESSION') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_SESSION') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "context: $message" } }
   function Run { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a 2>&1; $text = ($out | ForEach-Object { "$_" }) -join "`n"; $json = $null; try { $json = $text | ConvertFrom-Json } catch { }; [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Json = $json } }
-  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'; $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'no-global.json'; $env:OML_SESSION = 'session-a'
+  $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'; $env:OML_SESSION = 'session-a'
   $empty = Join-Path $Tmp 'empty-maps'; New-Item -ItemType Directory $empty | Out-Null
 
   # A project with two modules (blank ones are enough: the map and the module commands only need to read them).

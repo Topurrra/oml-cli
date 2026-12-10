@@ -93,8 +93,7 @@ static class Export
             return RefName(exception);
         }
 
-        string ModuleKind() => WebUi.IsTraditional(m) ? "Traditional"
-            : m.Kind.ToString().Contains("Mobile", StringComparison.OrdinalIgnoreCase) ? "Mobile" : "Reactive";
+        string ModuleKind() => WebUi.UiType(m);
 
         // The part of a tree path for `child` under `parent`, as tree prints it; its name or kind when the parent does not list it.
         static string Seg(object child, IObjectSignature parent)

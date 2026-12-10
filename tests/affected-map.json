@@ -10,7 +10,7 @@
       "export-check", "query-check", "paths-check", "readers-check", "unreadable-check", "history-check", "turns-check", "run-check", "batch-check", "traditional-check", "inplace-check", "content-check", "validate-check",
       "corpus-check", "packages-check", "check-check", "review-check", "selftest"
     ],
-    "routing": ["commands-check", "aliases-check", "doc-check", "crash-check", "badinput-check", "terminal-check", "mcp-check", "log-check", "config-check", "global-config-check", "setup-check", "select-check", "out-check", "selftest"],
+    "routing": ["commands-check", "aliases-check", "doc-check", "crash-check", "badinput-check", "terminal-check", "mcp-check", "log-check", "config-check", "setup-check", "select-check", "out-check", "selftest"],
     "check": ["check-check", "check-golden-check", "check-page-check", "recipes-check", "architect-check", "corpus-check", "selftest"],
     "review": ["review-check", "review-page-check", "architect-check", "selftest"],
     "architecture": ["architecture-check", "architecture-page-check", "corpus-check", "selftest"],
@@ -63,7 +63,7 @@
     { "id": "src-map", "paths": ["src/Map/**", "src/Core/MapBuild.cs"], "units": ["map-check", "impact-check", "scenarios-check", "oap-check", "code-check"] },
     { "id": "src-memory", "paths": ["src/Memory/**"], "units": ["memory-check", "evolve-check", "hooks-check", "code-check", "prompts-check"] },
     { "id": "src-menu", "paths": ["src/Menu/**"], "units": ["menu-check", "setup-check"] },
-    { "id": "src-project", "paths": ["src/Project/**"], "units": ["create-check", "config-check", "global-config-check", "inplace-check", "oap-check", "dashboard-check", "platform-guard-check", "profile-next-check"] },
+    { "id": "src-project", "paths": ["src/Project/**"], "units": ["create-check", "config-check", "inplace-check", "oap-check", "dashboard-check", "platform-guard-check", "profile-next-check"] },
     { "id": "src-qa", "paths": ["src/Qa/**"], "sets": ["qa"], "units": ["hooks-check", "style-conflicts-check", "dashboard-check"] },
     { "id": "src-terminal", "paths": ["src/Terminal/**"], "units": ["terminal-check", "selftest", "crash-check", "aliases-check"] },
     { "id": "src-testdata", "paths": ["src/TestData/**", "src/Core/TestDataModule.cs"], "units": ["testdata-check", "test-scaffold-check"] },

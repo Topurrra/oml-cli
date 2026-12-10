@@ -414,6 +414,36 @@ sealed class SpecChecker
             foreach (var (i, c) in ArrayItems(aggregate, key))
                 if (c.ValueKind == JsonValueKind.Object && c.TryGetProperty("expression", out var expr))
                     Expression($"{path}.{key}[{i}].expression", expr);
+        QualifiedUse(aggregate, path);
+    }
+
+    // A source written "JWT.Supplier" is named Supplier in expressions: "JWT.Supplier.Name" is unknown to OutSystems.
+    void QualifiedUse(JsonElement aggregate, string path)
+    {
+        var qualified = ArrayItems(aggregate, "sources").Where(s => s.v.ValueKind == JsonValueKind.String && s.v.GetString()!.Split(' ')[0].Contains('.'))
+            .Select(s => s.v.GetString()!.Split(' ')[0]).ToList();
+        if (qualified.Count == 0) return;
+        void Look(string at, JsonElement v)
+        {
+            if (v.ValueKind != JsonValueKind.String) return;
+            foreach (var q in qualified)
+                if (System.Text.RegularExpressions.Regex.IsMatch(v.GetString()!, $@"(?<![\w.]){System.Text.RegularExpressions.Regex.Escape(q)}\."))
+                    Add(at, $"'{q}.' in an expression: an expression names the entity without its module. Write '{q[(q.LastIndexOf('.') + 1)..]}.<Attribute>', not '{q}.<Attribute>'");
+        }
+        foreach (var key in new[] { "filters", "groupFilters", "groupBy" })
+            foreach (var (i, f) in ArrayItems(aggregate, key))
+            {
+                Look($"{path}.{key}[{i}]", f);
+                if (f.ValueKind == JsonValueKind.Object && f.TryGetProperty("attribute", out var a)) Look($"{path}.{key}[{i}].attribute", a);
+            }
+        foreach (var key in new[] { "sorts", "groupSorts", "aggregates" })
+            foreach (var (i, s) in ArrayItems(aggregate, key))
+                if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("attribute", out var a)) Look($"{path}.{key}[{i}].attribute", a);
+        foreach (var (i, j) in ArrayItems(aggregate, "joins"))
+            if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("condition", out var c)) Look($"{path}.joins[{i}].condition", c);
+        foreach (var key in new[] { "calculated", "groupCalculated" })
+            foreach (var (i, c) in ArrayItems(aggregate, key))
+                if (c.ValueKind == JsonValueKind.Object && c.TryGetProperty("expression", out var x)) Look($"{path}.{key}[{i}].expression", x);
     }
 
     void Widgets(JsonElement list, string path)

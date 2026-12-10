@@ -113,6 +113,8 @@
     <!-- oml migrate: what each Traditional UI library element (OutSystemsUIWeb, RichWidgets, OutSystemsChartsWeb) becomes in Reactive. -->
     <EmbeddedResource Include="Data\ui-library-map.json" LogicalName="OmlCli.ui-library-map.json" />
     <EmbeddedResource Include="Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
+    <!-- The defaults of every oml version that changed one (ProjectConfig.Snapshots): which values of an older project file nobody chose. -->
+    <EmbeddedResource Include="Project\config-defaults.json" LogicalName="OmlCli.config-defaults.json" />
     <!-- oml map impact with html output: the offline impact report for people (MapImpactReport.cs). -->
     <EmbeddedResource Include="Map\impact-template.html" LogicalName="OmlCli.impact.template.html" />
     <!-- Its words, one table (ImpactText.cs). -->

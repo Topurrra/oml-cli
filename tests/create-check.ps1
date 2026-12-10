@@ -6,11 +6,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
 $Tmp = New-TestFolder $Tmp 'create'
-$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$saved = @{}; foreach ($n in 'OML_MAPS', 'OML_LOG', 'OML_AUTHOR_DETECT', 'OML_AUTHOR', 'APPDATA') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 try {
   function Require($condition, $message) { if (-not $condition) { throw "create: $message" } }
   function Json { param([Parameter(ValueFromRemainingArguments)]$a) $out = & $Oml @a; ($out -join "`n") | ConvertFrom-Json }
   $env:OML_LOG = '0'; $env:OML_MAPS = Join-Path $Tmp 'maps'
+  # No author is found for this check (tests/config-check.ps1 tests detection), and no old per-user config is copied.
+  $env:OML_AUTHOR_DETECT = '0'; $env:OML_AUTHOR = $null; $env:APPDATA = Join-Path $Tmp 'appdata'
 
   # 1. Without modules: the layout, memory, skill; no hooks.
   $r = Json create alpha --dir $Tmp --no-library --no-doctor

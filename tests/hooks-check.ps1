@@ -145,6 +145,7 @@ try {
   Require ($LASTEXITCODE -eq 0 -and ((& $Oml config) -join '') -match '41999') 'outsystems.mcpServer is not in the profile'
   # author: stored and shown; without one the profile says to ask; a bad name is refused; OML_AUTHOR wins over the file
   $savedAuthor = $env:OML_AUTHOR; Remove-Item Env:OML_AUTHOR -ErrorAction SilentlyContinue
+  $savedDetect = $env:OML_AUTHOR_DETECT; $env:OML_AUTHOR_DETECT = '0'   # detection (tests/config-check.ps1) would find a name
   try {
     Require (((& $Oml config) -join '') -match 'ask the user which author name') 'the profile does not ask for an author when none is set'
     & $Oml config set author "Ana Silva" | Out-Null
@@ -159,7 +160,7 @@ try {
     Remove-Item Env:OML_AUTHOR
     & $Oml config set author "" | Out-Null
     Require ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $prof '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq '' -and ((& $Oml config) -join '') -match 'ask the user which author name') 'an empty author did not clear it'
-  } finally { if ($null -ne $savedAuthor) { $env:OML_AUTHOR = $savedAuthor } }
+  } finally { if ($null -ne $savedAuthor) { $env:OML_AUTHOR = $savedAuthor }; $env:OML_AUTHOR_DETECT = $savedDetect }
   # a check that is off is refused by the command; --no-profile skips it; qa --help is never refused
   & $Oml config set checks.browser off | Out-Null
   $x = (& $Oml browser page http://127.0.0.1:9 2>&1) -join ''

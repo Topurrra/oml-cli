@@ -69,7 +69,7 @@ partial class Builder
             {
                 object Source(string key)
                 {
-                    var name = join.GetProperty(key).GetString();
+                    var name = Refs.Unqualified(join.GetProperty(key).GetString()!);
                     return ((System.Collections.IEnumerable)Reflect.Get(db, "Sources")!).Cast<object>()
                         .SingleOrDefault(s => Model.NameOf(s) == name)
                         ?? throw new ModelError($"no aggregate source '{name}'");

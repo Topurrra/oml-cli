@@ -16,7 +16,7 @@ static class Authorship
     // A variable that is set but not a valid name is named as the cause: it wins over the profile, so setting the profile alone does not help.
     public static string Ask => Environment.GetEnvironmentVariable("OML_AUTHOR") is { } raw && raw.Trim().Length > 0
         ? "OML_AUTHOR is not a valid name (one line, at most 100 characters), so Service Studio will show Unknown for what this change created. Ask the user which name to use, correct or remove OML_AUTHOR, run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply."
-        : "No author is set, so Service Studio will show Unknown for what this change created. Ask the user which name to use, then run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply.";
+        : "No author name could be found (oml tries OML_AUTHOR, the author setting, the Windows user name unless it is user, admin or administrator, then the GitHub CLI's user name), so Service Studio will show Unknown for what this change created. Ask the user which name to use, then run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply.";
 
     // The report line when no element took the name.
     public const string NotWritable = "The author could not be written on this Service Studio build (its history fields are read-only), so Service Studio shows Unknown for what this change created.";

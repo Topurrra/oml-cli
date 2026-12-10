@@ -86,8 +86,7 @@ static partial class Dashboard
         var name = Str(body, "name");
         if (name is null || !PresetName.IsMatch(name)) throw new BadInput("Choose a preset, such as careful.");
         var args = new List<string> { "config", "preset", name };
-        if (GlobalScope(body)) args.Add("--global");
-        else if (ProjectDir(Str(body, "dir")) is { } d) args.AddRange(["--dir", d]);
+        if (ProjectDir(Str(body, "dir")) is { } d) args.AddRange(["--dir", d]);
         if (body["dryRun"] is JsonValue v && v.TryGetValue<bool>(out var dry) && dry) args.Add("--dry-run");
         var r = await PersonConfig(args);
         return Wrap(r, new JsonObject { ["available"] = !Unknown(r) });

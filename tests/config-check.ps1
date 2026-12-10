@@ -196,11 +196,102 @@ try {
   # Not an agent's only by the variable: OML_ASK=1 and an agent variable around a console do not make a person.
   $env:OML_ASK = '1'; $r = Run $g @('config', 'set', 'autoApprove.publish', 'on'); $env:OML_ASK = $null
   Require ($r.Exit -eq 2) "OML_ASK=1 does not make a person: exit $($r.Exit) $($r.Text)"
-  # --global too: the command for the person carries it, and the global file is not written.
-  $globalSaved = $env:OML_GLOBAL_CONFIG; $env:OML_GLOBAL_CONFIG = Join-Path $Tmp 'global-guard.json'
+  # --global is gone: it is an option the command does not take (exit 2, nothing written).
+  $beforeGlobal = Get-Content $cfg -Raw
+  $r = Run $g @('config', 'set', 'autoApprove.publish', 'on', '--global')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match 'Unknown option --global' -and (Get-Content $cfg -Raw) -ceq $beforeGlobal) "--global is not an option: $($r.Text)"
+  Write-Host 'ok   config: an agent cannot loosen a guarded key (exit 2, command for the person, nothing written); a person can; everyday keys and turning a guard on stay open; --global is refused'
+
+  # 9. The C# checks: author detection with injected inputs (a hosts.yml with a token), the defaults snapshot against Settings,
+  #    the writer and its round trip, the old-defaults helper, the old per-user file.
+  $t = (& $Oml config-test | Out-String).Trim()
+  Require ($t -eq 'ok') "oml config-test: $t"
+  Write-Host 'ok   config: config-test (author detection, defaults snapshot, writer, old defaults, old per-user file)'
+
+  # 10. The project file holds every setting with its real value and a comment; every write makes it whole again.
+  $savedAppData = $env:APPDATA; $savedDetect = $env:OML_AUTHOR_DETECT; $savedAuthor = $env:OML_AUTHOR; $savedGh = $env:GH_CONFIG_DIR
   try {
-    $r = Run $g @('config', 'set', 'autoApprove.publish', 'on', '--global')
-    Require ($r.Exit -eq 2 -and $r.Json.error -match '--global' -and -not (Test-Path $env:OML_GLOBAL_CONFIG)) "agent loosening in the global config: $($r.Text)"
-  } finally { $env:OML_GLOBAL_CONFIG = $globalSaved }
-  Write-Host 'ok   config: an agent cannot loosen a guarded key (exit 2, command for the person, nothing written); a person can; everyday keys and turning a guard on stay open'
+    $env:APPDATA = Join-Path $Tmp 'appdata'; $env:OML_AUTHOR_DETECT = '0'; $env:OML_AUTHOR = $null
+    $made = & $Oml create whole --dir $Tmp --no-skill --no-hooks --no-library --no-doctor | ConvertFrom-Json
+    $wholeFile = Join-Path $Tmp 'whole\.oml\oml-config.json'
+    $text = (Get-Content $wholeFile -Raw) -replace "`r`n", "`n"
+    $all = (Run (Join-Path $Tmp 'whole') @('config', 'show')).Json.settings
+    Require ($text.StartsWith('// .oml/oml-config.json') -and $text -match '"version": 1,\n  "omlVersion": "\d+\.\d+\.\d+"') 'create: header, version and omlVersion'
+    foreach ($s in $all) { Require ($text.Contains("// $($s.about)")) "create: no comment line for $($s.key)" }
+    Require ($text -match '"rtl": false' -and $text -match '"accessibility": true' -and $text -match '"warmWorkers": 2,' -and $text -match '"targets": \["desktop", "tablet", "phone"\]' -and $text -match '"folders": \[\]' -and $text -match '"omlWrites": true') 'create: JSON booleans, numbers, arrays and the locked setting'
+    $file = $text -replace '(?m)^\s*//.*$', '' | ConvertFrom-Json
+    Require ($file.ui.rtl -is [bool] -and $file.performance.warmWorkers -is [long] -and $file.ui.targets.Count -eq 3) 'create: the file with its comments removed is plain JSON of the right types'
+    Require (@(Select-String -Path $wholeFile -Pattern '"performance": \{').Count -eq 1) 'create: a section is written once'
+    # A change rewrites the whole file in the same format; a reset writes the default value.
+    $r = Run (Join-Path $Tmp 'whole') @('config', 'set', 'ui.rtl', 'on')
+    $t2 = (Get-Content $wholeFile -Raw) -replace "`r`n", "`n"
+    Require ($r.Exit -eq 0 -and $t2 -match '"rtl": true' -and ($t2 -replace '"rtl": true', '"rtl": false') -ceq $text) "set: the file is the same but for the value: $($r.Text)"
+    $r = Run (Join-Path $Tmp 'whole') @('config', 'set', 'ui.rtl', 'off')
+    Require (((Get-Content $wholeFile -Raw) -replace "`r`n", "`n") -ceq $text) 'reset: the default value is written back and the file stays whole'
+    # Unknown keys stay, in a last section.
+    Set-Content $wholeFile ($text -replace '"version": 1,', '"version": 1, "mystery": 7,') -Encoding utf8NoBOM -NoNewline
+    Require ((Run (Join-Path $Tmp 'whole') @('config', 'set', 'ui.rtl', 'on')).Exit -eq 0) 'set with an unknown key in the file'
+    $t3 = (Get-Content $wholeFile -Raw) -replace "`r`n", "`n"
+    Require ($t3 -match '(?s)"performance".*"mystery": 7\n\}') 'an unknown key is kept in the last section'
+    # A sparse file of 2.7.0 keeps working; the next write makes it whole.
+    $sp = Fresh 'sparse'; Set-Content (Join-Path $sp '.oml\oml-config.json') '{ "version": 1, "ui": { "rtl": true } }' -Encoding utf8NoBOM
+    $r = Run $sp @('config', 'show')
+    Require ((@($r.Json.settings | Where-Object key -eq 'ui.rtl').value -eq 'true') -and (@($r.Json.settings | Where-Object key -eq 'ui.accessibility').source -eq 'default')) 'a sparse file: its value, defaults for the rest'
+    Require ((Run $sp @('config', 'set', 'checks.review', 'off')).Exit -eq 0) 'set in a sparse file'
+    $sf = (Get-Content (Join-Path $sp '.oml\oml-config.json') -Raw) | ConvertFrom-Json
+    Require ($sf.ui.rtl -eq $true -and $sf.checks.review -eq $false -and $sf.ui.accessibility -eq $true -and $sf.omlVersion -match '^\d+\.\d+\.\d+$') 'the next write makes a sparse file whole'
+    Write-Host 'ok   config: create and every write give the whole file (every setting, comments, omlVersion); unknown keys kept; a sparse file keeps working'
+
+    # 11. The old per-user file is never read for a setting, never changed; create copies its non-default values once; oml config names it.
+    $oldDir = Join-Path $Tmp 'appdata\oml-cli'; New-Item -ItemType Directory -Force $oldDir | Out-Null
+    $oldFile = Join-Path $oldDir 'oml-config.json'
+    $oldText = '{ "ui": { "themes": ["dark"] }, "author": "Old Name", "autoApprove": { "deletes": true }, "checks": { "review": true } }'
+    Set-Content $oldFile $oldText -Encoding utf8NoBOM -NoNewline
+    $og = Fresh 'oldglobal'
+    $r = Run $og @('config', 'show')
+    $theme = @($r.Json.settings | Where-Object key -eq 'ui.themes')[0]
+    Require ($theme.value -eq 'light,dark' -and $theme.source -eq 'default') "the old file is not read: $($theme | ConvertTo-Json -Compress)"
+    Require ($r.Json.oldGlobal -like "*$oldFile*" -and $r.Json.oldGlobal -like '*oml config set ui.themes dark*' -and $r.Json.oldGlobal -like '*oml config set autoApprove.deletes on*' -and $r.Json.oldGlobal -notlike '*checks.review*') "oml config show names the old file and the differing keys: $($r.Json.oldGlobal)"
+    $r = Run $og @('config')
+    Require ($r.Json.oldGlobal -like "*$oldFile*" -and $r.Json.oldGlobal -like '*oml config set author "Old Name"*') "bare oml config names it too: $($r.Text)"
+    Require ((@($r.Json.profile) -join ' ') -notmatch 'Theme: dark') 'the old file does not change the profile'
+    $copy = & $Oml create fromold --dir $Tmp --no-skill --no-hooks --no-library --no-doctor | ConvertFrom-Json
+    $cf = Get-Content (Join-Path $Tmp 'fromold\.oml\oml-config.json') -Raw | ConvertFrom-Json
+    Require ($cf.author -eq 'Old Name' -and ($cf.ui.themes -join ',') -eq 'dark' -and $cf.autoApprove.deletes -eq $true -and $cf.checks.review -eq $true) 'create copies the non-default values'
+    Require ((@($copy.notes) -join ' ') -like "*$oldFile*" -and (@($copy.notes) -join ' ') -like '*ui.themes*') "create says what it copied: $($copy | ConvertTo-Json -Compress -Depth 4)"
+    $r = Run (Join-Path $Tmp 'fromold') @('config', 'show')
+    Require ($null -eq $r.Json.oldGlobal) "no line once the project holds the old values: $($r.Json.oldGlobal)"
+    Require ((Get-Content $oldFile -Raw) -ceq $oldText) 'the old file was changed'
+    Remove-Item $oldFile -Force
+    Write-Host 'ok   config: the old per-user file is ignored, named by oml config with the commands, copied once by create, never changed'
+
+    # 12. The author is found, and asked for only when nothing gives it: OML_AUTHOR, the setting, the Windows user name
+    #     (not user, admin, administrator), then the GitHub CLI's user name (only the user: line of hosts.yml is read).
+    $token = 'gho_SECRETtokenSECRET0123456789abcdef'
+    $gh = Join-Path $Tmp 'gh'; New-Item -ItemType Directory -Force $gh | Out-Null
+    Set-Content (Join-Path $gh 'hosts.yml') "github.com:`n    oauth_token: $token`n    git_protocol: https`n    user: octocat`n" -Encoding utf8NoBOM
+    $env:GH_CONFIG_DIR = $gh; Remove-Item Env:OML_AUTHOR_DETECT
+    $winUser = [Environment]::UserName.ToLowerInvariant()
+    $expected = if ($winUser -in 'user', 'admin', 'administrator') { 'octocat' } else { $winUser }
+    $ad = Fresh 'authdet'
+    $r = Run $ad @('config')
+    Require ((@($r.Json.profile) -join ' ') -match [regex]::Escape("Author for what you create: $expected.")) "an empty author is detected: $($r.Text)"
+    Require ($r.Text -notmatch 'ask the user which author' -and -not $r.Text.Contains($token)) 'no question, and no token in the output'
+    Run $ad @('config', 'set', 'author', 'Ana Silva') | Out-Null
+    Require ((@((Run $ad @('config')).Json.profile) -join ' ') -match 'Author for what you create: Ana Silva\.') 'the setting wins over detection'
+    $env:OML_AUTHOR = 'Env Name'
+    Require ((@((Run $ad @('config')).Json.profile) -join ' ') -match 'Author for what you create: Env Name\.') 'OML_AUTHOR wins over the setting'
+    $env:OML_AUTHOR = $null
+    $made = & $Oml create authnew --dir $Tmp --no-skill --no-hooks --no-library --no-doctor
+    $madeText = $made | Out-String
+    Require ((Get-Content (Join-Path $Tmp 'authnew\.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq $expected) 'create writes the detected name as author'
+    Require (-not $madeText.Contains($token) -and -not ((Get-Content (Join-Path $Tmp 'authnew\.oml\oml-config.json') -Raw).Contains($token))) 'the token is nowhere in create or its file'
+    Require ((($made | ConvertFrom-Json).optional -join ' ') -notmatch 'config set author') 'create no longer suggests setting the author'
+    # With detection off and no setting, the profile asks, as before.
+    $env:OML_AUTHOR_DETECT = '0'
+    Require ((@((Run (Fresh 'authask') @('config')).Json.profile) -join ' ') -match 'ask the user which author name') 'nothing found: the profile says to ask'
+    Write-Host 'ok   config: the author is detected (user name, then GitHub CLI), never printed with its token; asked only as a last resort'
+  } finally {
+    $env:APPDATA = $savedAppData; $env:OML_AUTHOR_DETECT = $savedDetect; $env:OML_AUTHOR = $savedAuthor; $env:GH_CONFIG_DIR = $savedGh
+  }
 } finally { $env:OML_LOG = $savedLog }

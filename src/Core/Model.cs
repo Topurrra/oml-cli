@@ -360,11 +360,27 @@ static class Model
             var sample = new Dictionary<string, object?>();
             if ((ModuleName(e.Owner) ?? module) is { } name) sample["module"] = name;
             sample["owner"] = OwnerName(e.Owner); sample["message"] = e.Message; sample["detail"] = e.Detail;
+            if (ModulePrefixFix(e) is { } fix) sample["fix"] = fix;
             if (inStudio?.Invoke(e) is { } flag) sample["inStudio"] = flag;
             var count = same.Count();
             if (count > 1) { sample["count"] = count; sample["alsoAt"] = same.Skip(1).Select(x => OwnerName(x.Owner)).ToArray(); }
             return (object)sample;
         }).ToArray();
+
+    // "Can't identify 'JWT' element": an expression that starts with a module name (JWT.Supplier.Name). OutSystems
+    // expressions never take the module prefix; the element is written by its own name.
+    static string? ModulePrefixFix(IValidationMessage e)
+    {
+        if (e.Id != "ExpressionUnknownObject" || e.Detail is null) return null;
+        var match = System.Text.RegularExpressions.Regex.Match(e.Detail, @"Can't identify '([^']+)'");
+        if (!match.Success) return null;
+        var word = match.Groups[1].Value;
+        var o = e.Owner;
+        while (o is not null && o is not IESpace) o = o.Parent;
+        if (o is not IESpace space) return null;
+        var isModule = ((IModule)space).Name == word || space.References.Any(r => r.Name == word);
+        return isModule ? $"'{word}' is a module name. An expression names an element without its module: write Entity.Attribute, not {word}.Entity.Attribute." : null;
+    }
 
     internal static string? ModuleName(IObjectSignature? o)
     {

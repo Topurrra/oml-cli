@@ -26,7 +26,7 @@ static class DocNotes
     // beyond reading the config) when docs.folders is not set.
     internal static List<Source> Folders(List<string> warnings, string? start = null)
     {
-        // No setting, no work: the files are only read as text for the word, before any JSON is parsed or any other code loads.
+        // No project, no work: nothing is parsed.
         if (!Mentioned(start)) return [];
         var values = ProjectConfig.Load(start);
         var configured = values.Paths("docs.folders");
@@ -49,16 +49,8 @@ static class DocNotes
         return found;
     }
 
-    // True when the project's or the global config file holds the word "folders" (cheap: one small read of each).
-    static bool Mentioned(string? start)
-    {
-        try
-        {
-            if (ProjectConfig.RootOf(start) is { } root && File.ReadAllText(ProjectConfig.ReadPathIn(root)).Contains("folders", StringComparison.Ordinal)) return true;
-            return ProjectConfig.GlobalExists() && File.ReadAllText(ProjectConfig.GlobalPath()).Contains("folders", StringComparison.Ordinal);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; } // unreadable: Load reports it as it always does
-    }
+    // True when there is a project file to read (a file made by oml holds every setting, so the word "folders" says nothing any more).
+    static bool Mentioned(string? start) => ProjectConfig.RootOf(start) is not null;
 
     // The ranked hits of the folders for a question, best first, and whether the best is weak. Read errors become notes.
     // The index is saved in oml's own cache (SearchCache.PartFile: search-index.oml2.notes-<folders>), never inside a folder. Its key holds

@@ -267,11 +267,11 @@ $null = Invoke-Oml @('check', '--init-rules', '--all-rules', '--out', (Join-Path
 # flow on a screen answers (exit 0) with the flows it holds, the handler its OnReady runs first, and the next command;
 # an element that is no flow and holds none says its kind first; a screen asked for under the wrong UI flow names where it is.
 $r = Invoke-Oml @('flow', $clean, 'MainFlow/Dashboard')
-Assert ($r.kind -eq 'WebScreen' -and -not $r.nodes -and $r.flows[0].path -eq 'MainFlow/Dashboard/MarkReady' -and $r.flows[0].event -eq 'OnReady' -and $r.next -like 'oml flow * MainFlow/Dashboard/MarkReady') "flow on a screen: $($r | ConvertTo-Json -Compress)"
+Assert ($r.kind -eq 'Screen' -and -not $r.nodes -and $r.flows[0].path -eq 'MainFlow/Dashboard/MarkReady' -and $r.flows[0].event -eq 'OnReady' -and $r.next -like 'oml flow * MainFlow/Dashboard/MarkReady') "flow on a screen: $($r | ConvertTo-Json -Compress)"
 $text = (& $Oml flow $clean 'OrderDto' 2>&1) -join ''
 Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'OrderDto' is a Structure, not a flow; oml describe .+ OrderDto shows it\.") "flow on a structure: $text"
 $text = (& $Oml flow $clean 'Common/Dashboard/MarkReady' 2>&1) -join ''
-Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'Dashboard' is at MainFlow/Dashboard \(WebScreen\): MainFlow/Dashboard/MarkReady\.") "a screen under the wrong UI flow: $text"
+Assert ($LASTEXITCODE -eq 2 -and $text -match "^\{`"error`":`"'Dashboard' is at MainFlow/Dashboard \(Screen\): MainFlow/Dashboard/MarkReady\.") "a screen under the wrong UI flow: $text"
 # Where small-model agents stumbled (the Haiku examples experiment): a misspelled name lists the close names with their
 # kinds; the module second says the order; inspect with an element name names describe, flow and map uses.
 $text = (& $Oml flow $clean 'OrderDt' 2>&1) -join ''

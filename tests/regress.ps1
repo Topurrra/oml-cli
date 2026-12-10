@@ -49,7 +49,7 @@ $env:TEMP = $tmp; $env:TMP = $tmp
 # test hooks) are cleared for the whole run, and the units that need one set it themselves. Where the process runs is the
 # other way in: a project profile in the repository or any folder above it applies to every unit (they run below tmp), so
 # the run stops and names the file. (-Warm writes its own, below, after this check.)
-foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_JS_CHECK','OML_STUDIO_HOME','OML_STUDIO_URL','OML_STUDIO_PORT','OML_STUDIO_PERMIT','OML_STUDIO_CANARY','OML_SELFTEST_RECORD','OML_SELFTEST_LIMIT_SECONDS','OML_OUTPUT','OML_ASK','OML_DEBUG','OML_TEST','OML_TEST_LOAD_REFUSED','OML_TEST_NOW','OML_MAPS','OML_STAGED_DIR','OML_SKILLS','OML_LIBRARY','OML_DOC_CACHE','OML_SEARCH_CACHE','OML_MEMORY_REMINDER','OML_BROWSER','OML_BROWSER_SESSION','OML_STACK','OML_GLOBAL_CONFIG') {
+foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELETES','OML_AUTO_APPROVE_DATA','OML_AUTO_APPROVE_PUBLISH','OML_AUTO_APPROVE_REFERENCES','OML_COMMANDS_OFF','OML_FLOW_LAYOUT','OML_EXPR_STRICT','OML_JS_CHECK','OML_STUDIO_HOME','OML_STUDIO_URL','OML_STUDIO_PORT','OML_STUDIO_PERMIT','OML_STUDIO_CANARY','OML_SELFTEST_RECORD','OML_SELFTEST_LIMIT_SECONDS','OML_OUTPUT','OML_ASK','OML_DEBUG','OML_TEST','OML_TEST_LOAD_REFUSED','OML_TEST_NOW','OML_MAPS','OML_STAGED_DIR','OML_SKILLS','OML_LIBRARY','OML_DOC_CACHE','OML_SEARCH_CACHE','OML_MEMORY_REMINDER','OML_BROWSER','OML_BROWSER_SESSION','OML_STACK','OML_AUTHOR_DETECT') {
   [Environment]::SetEnvironmentVariable($name, $null)
 }
 for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
@@ -61,9 +61,11 @@ for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
 $env:OML_LOG = '0' # the suite must not write to a person's usage log (it is on by default)
 # Nor add its temporary projects (oml create, the dashboard) to the person's recent projects (src/Project/RecentProjects.cs).
 $env:OML_RECENT_PROJECTS = Join-Path $tmp 'recent-projects.json'
-# The person's global oml config (%APPDATA%\oml-cli\oml-config.json) applies to every project, so it would change every unit: the
-# run reads a file that is not there. Units that test the global config point OML_GLOBAL_CONFIG at their own file and restore it.
-$env:OML_GLOBAL_CONFIG = Join-Path $tmp 'no-global-oml-config.json'
+# The person's old per-user config (%APPDATA%\oml-cli\oml-config.json) is never read for a setting, but oml create copies it and
+# oml config names it: the run looks at a folder that has none (oml reads APPDATA from the environment first). The author is not
+# detected from the Windows user name or the GitHub CLI (OML_AUTHOR_DETECT=0): units that test detection turn it back on.
+$env:APPDATA = Join-Path $tmp 'no-appdata'
+$env:OML_AUTHOR_DETECT = '0'
 # The read store (src/Core/ReadStore.cs) of every module a unit reads goes to tmp, never to the person's %LOCALAPPDATA%\oml-cli\maps\_store.
 $env:OML_STORE = Join-Path $tmp 'store'
 # Every unit runs its commands cold, as they always did: what a unit checks (timing phases, the self-test record, process
@@ -583,10 +585,6 @@ Unit 'oap-check' {
 Unit 'config-check' {
   try { & (Join-Path $tests 'config-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL config checks: $_" }
-}
-Unit 'global-config-check' {
-  try { & (Join-Path $tests 'global-config-check.ps1') -Oml $oml -Tmp $tmp }
-  catch { $global:fail++; Write-Host "FAIL global config checks: $_" }
 }
 Unit 'gate-check' {
   try { & (Join-Path $tests 'gate-check.ps1') -Oml $oml -Tmp $tmp }

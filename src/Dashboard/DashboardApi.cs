@@ -725,16 +725,8 @@ static partial class Dashboard
         if (folder is not null) args.AddRange(["--dir", folder]);
         var shown = await Oml([.. args]);
         Opened(folder);
-        return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory, ["globalFile"] = ProjectConfig.GlobalPath() });
+        return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory });
     }
-
-    // Where a change is written: scope "global" (the per-user file, --global) or "project" / none (the picked project).
-    internal static bool GlobalScope(JsonObject body) => Str(body, "scope") switch
-    {
-        null or "" or "project" => false,
-        "global" => true,
-        _ => throw new BadInput("scope is project or global."),
-    };
 
     static async Task<Reply> ConfigSet(JsonObject body)
     {
@@ -744,10 +736,8 @@ static partial class Dashboard
         if (value.Length > 500 || value.Any(char.IsControl)) throw new BadInput("The value is longer than 500 characters or has a control character.");
         if (value.StartsWith("--")) throw new BadInput("A value cannot start with --.");
         var args = new List<string> { "config", "set", key, value };
-        var global = GlobalScope(body);
-        var folder = global ? null : ProjectDir(Str(body, "dir"));
-        if (global) args.Add("--global");
-        else if (folder is not null) args.AddRange(["--dir", folder]);
+        var folder = ProjectDir(Str(body, "dir"));
+        if (folder is not null) args.AddRange(["--dir", folder]);
         var r = await PersonConfig(args);
         if (r.Code == 0) Opened(folder);
         return Wrap(r);

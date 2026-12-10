@@ -16,8 +16,6 @@ $ErrorActionPreference = 'Stop'
 $Oml = [IO.Path]::GetFullPath($Oml)
 $work = New-TestFolder $Tmp 'out'
 $p = $null
-$savedGlobal = $env:OML_GLOBAL_CONFIG
-$env:OML_GLOBAL_CONFIG = Join-Path $work 'no-global-config.json'   # no per-user settings in the way
 function Require($condition, $message) { if (-not $condition) { throw "out: $message" } }
 
 function Invoke-Oml([string[]]$Arguments) {
@@ -217,7 +215,6 @@ try {
 }
 finally {
   if ($p -and -not $p.HasExited) { try { $p.Kill($true) } catch { } }
-  $env:OML_GLOBAL_CONFIG = $savedGlobal
   Remove-Item Env:OML_WARM -ErrorAction SilentlyContinue
   Remove-TestWorkFolder $work
 }

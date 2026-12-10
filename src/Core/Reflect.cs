@@ -272,6 +272,9 @@ static class Refs
         }
     }
 
+    /// The element name inside a spec name: "JWT.Supplier" -> "Supplier". Expressions never take the module prefix.
+    public static string Unqualified(string name) => name.Contains('.') ? name[(name.LastIndexOf('.') + 1)..] : name;
+
     public static object Find(IESpace m, string name, Type wanted)
     {
         // Built-in exceptions have no Name; specs use the IESpace property names.

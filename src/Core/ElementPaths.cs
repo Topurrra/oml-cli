@@ -203,7 +203,7 @@ static class ElementPaths
             var hits = Matches(root, root, [parts[k]], 0, new Failure()).ToList();
             if (hits.Count == 0) continue;
             var tail = string.Join("", parts[(k + 1)..].Select(p => "/" + p));
-            return $"'{parts[k]}' is at {string.Join(", ", hits.Select(h => $"{CheckRules.PathOf(h)} ({Kind(h)})"))}"
+            return $"'{parts[k]}' is at {string.Join(", ", hits.Select(h => $"{CheckRules.PathOf(h)} ({Describe.Shown(h)})"))}"
                 + (tail.Length > 0 ? $": {string.Join(", ", hits.Select(h => CheckRules.PathOf(h) + tail))}. " : ". ");
         }
         return "";

@@ -141,7 +141,7 @@
     "devUrl": ""
   },
 
-  // The name written as creator and last modifier of what oml creates or changes in this project; empty means not set. The variable OML_AUTHOR wins over it.
+  // The name written as creator and last modifier of what oml creates or changes in this project. The variable OML_AUTHOR wins over it. Empty: oml uses your Windows user name (unless it is user, admin or administrator), else your GitHub user name from the GitHub CLI's hosts.yml, and asks only when neither exists.
   "author": "",
 
   "outsystems": {
@@ -214,23 +214,22 @@
     // With browser = agent, the hook refuses shell commands that start Edge, Chrome or Firefox.
     "externalBrowser": true,
     // The session-start hook gives this profile to the agent, so it needs no command to read it.
-    "sessionProfile": true
+    "sessionProfile": true,
+    // The hook refuses editing or writing .oml files with a tool or a shell.
+    "omlWrites": true
   },
 
   "performance": {
     // Model commands (inspect, describe, apply, check, ...) run in a warm oml worker that keeps Service Studio loaded, so they take a fraction of a second instead of 2 to 5. Off: every command starts Service Studio itself.
     "warm": true,
     // How many warm workers may run at once. A command that finds every worker busy runs on its own, so parallel agents never wait. A whole number from 1 to 8.
-    "warmWorkers": 2
+    "warmWorkers": 2,
+    // A warm worker stops after this many minutes without a command. A whole number from 1 to 1440.
+    "warmIdleMinutes": 20
   },
 
   "teamRules": {
     // Where oml team-rules sync gets the company skills: a git URL or a folder. oml team-rules <source> sets it; with no source, sync repeats it.
     "source": ""
-  },
-
-  "performance": {
-    // A warm worker stops after this many minutes without a command. A whole number from 1 to 1440.
-    "warmIdleMinutes": 20
   }
 }

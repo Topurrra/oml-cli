@@ -15,6 +15,7 @@ partial class Builder
                 var name = output.GetString()!;
                 if (Model.Resolve(m, name) is not IRecordTypeSignature record)
                     throw new ModelError($"SQL output '{name}' must be an entity or structure");
+                name = Refs.Unqualified(name);   // "JWT.Supplier" is output Supplier, used as {Supplier} in the statement
                 var made = Reflect.Call(node, "CreateOutput", record, name)!;
                 Fresh(made, name, where + ".outputs");
             }

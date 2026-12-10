@@ -39,6 +39,24 @@ foreach ($name in @('PrivateAction','MissingElement')) {
   $r = & $Oml apply $Source $spec $refused | ConvertFrom-Json
   if ($r.saved -or (Test-Path $refused) -or $r.problems.Count -eq 0) { throw "invalid reference $name saved" }
 }
+# A source written Module.Entity is named Entity, as in Service Studio: expressions, joins and SQL outputs use the plain name.
+Set-Content $spec '{ "serverActions": [{ "name": "QualifiedSource", "outputs": [{ "name": "Count", "type": "Integer" }], "flow": [
+  { "kind": "aggregate", "name": "Found", "sources": ["ReferenceProducer.Customer"], "filters": ["Customer.Name <> \"\""], "sorts": [{ "attribute": "Customer.Name" }] },
+  { "kind": "sql", "name": "Raw", "sql": "SELECT {Customer}.* FROM {Customer}", "outputs": ["ReferenceProducer.Customer"] },
+  { "kind": "assign", "assign": { "Count": "Found.List.Length + Raw.List.Length" } } ] }] }'
+$qualified = Join-Path $Tmp 'references-qualified.oml'
+$r = & $Oml apply $extended $spec $qualified | ConvertFrom-Json
+if (-not $r.saved -or $r.problems.Count -or $r.newErrors.Count -or $r.reopenNewErrors.Count) { throw "qualified source: $($r | ConvertTo-Json -Depth 8 -Compress)" }
+$text = (& $Oml describe $qualified QualifiedSource | ConvertFrom-Json).text
+if ($text -notmatch 'query Found: Customer where Customer\.Name') { throw "qualified source is not named Customer: $text" }
+# The module name inside an expression is refused with the fix, by spec check and by apply.
+Set-Content $spec '{ "serverActions": [{ "name": "QualifiedUse", "flow": [
+  { "kind": "aggregate", "name": "Found", "sources": ["ReferenceProducer.Customer"], "filters": ["ReferenceProducer.Customer.Name <> \"\""] } ] }] }'
+$check = (& $Oml spec check $spec) -join ''
+if ($check -notmatch "write 'Customer\.<Attribute>'") { throw "spec check did not name the fix: $check" }
+$r = & $Oml apply $extended $spec (Join-Path $Tmp 'references-qualified-use.oml') | ConvertFrom-Json
+$fix = @($r.newErrors | ForEach-Object { $_.samples } | ForEach-Object { $_.fix })
+if ($r.saved -or -not ($fix -match 'module name')) { throw "apply did not name the fix: $($r | ConvertTo-Json -Depth 8 -Compress)" }
 # Elements of a referenced module cannot be changed from the consumer: every write path refuses with one message, and nothing is staged.
 $consumerHash = (Get-FileHash $extended).Hash
 $cases = @(

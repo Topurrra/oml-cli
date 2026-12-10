@@ -533,8 +533,9 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         foreach (var source in spec.TryGetProperty("sources", out var ss) ? ss.EnumerateArray() : Enumerable.Empty<JsonElement>())
         {
             var name = source.GetString()!;
+            // "JWT.Supplier" finds the entity of that module; the source is named Supplier, as Service Studio names it.
             references.Add(($"{where}.sources", () =>
-                Reflect.Call(db, "CreateSource", Refs.Find(m, name, typeof(OutSystems.Model.Logic.Aggregates.IDataSource)), name)));
+                Reflect.Call(db, "CreateSource", Refs.Find(m, name, typeof(OutSystems.Model.Logic.Aggregates.IDataSource)), Refs.Unqualified(name))));
         }
         QueryAttributes(db, spec, where);
         foreach (var filter in spec.TryGetProperty("filters", out var fs) ? fs.EnumerateArray() : Enumerable.Empty<JsonElement>())

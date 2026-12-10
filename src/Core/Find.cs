@@ -187,7 +187,9 @@ static class Finder
         throw new CliError($"Not found: {full}", 2);
     }
 
-    static string Kind(object element) => element is IObjectSignature o ? o.GetInterface().Name[1..].Replace("Signature", "") : element.GetType().Name;
+    static string Kind(object element) => element is IObjectSignature o
+        ? o.GetInterface().Name[1..].Replace("Signature", "") is "MobileScreen" or "WebScreen" or "MobileBlock" or "WebBlock" ? Describe.Kind(o) : o.GetInterface().Name[1..].Replace("Signature", "")
+        : element.GetType().Name;
 
     static string Quote(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
 

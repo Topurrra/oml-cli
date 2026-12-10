@@ -43,6 +43,10 @@ static class Describe
         if (o is IObjectSignature s && s.GetInterface() is { } face) return face.Name[1..].Replace("Signature", "");   // none: a test case, an assert
         return ElementPaths.Kind(o);
     }
+    // The kind every command prints for an element. A UI flow, screen or block has one name (Screen, Block, MobileFlow or
+    // WebFlow, as inspect and export print it), not the runtime class (WebScreen in a Reactive web app); other elements
+    // keep the name path segments use (ElementPaths.Kind).
+    internal static string Shown(object o) => ElementPaths.Kind(o) is "WebFlow" or "WebScreen" or "WebBlock" or "MobileFlow" or "MobileScreen" or "MobileBlock" ? Kind(o) : ElementPaths.Kind(o);
     internal static string Qualified(IESpace m, object o)
     {
         var hit = Refs.All(m).FirstOrDefault(x => ReferenceEquals(x.element, o));
