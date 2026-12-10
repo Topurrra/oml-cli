@@ -22,6 +22,10 @@ Copilot's frontmatter has no documented effort key, so none is written. Codex, G
 
 The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; the rest run the session's model, or come from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. `oml-review` should run on another vendor than the model that did the work when the harness offers one: set the `mid` id.
 
+## Spec Kit
+
+oml works next to GitHub Spec Kit through the extension in `speckit/` (in the release zip). Spec Kit keeps the feature flow in `specs/<feature>/`; the extension grounds the plan in the real modules, tags tasks, and checks done. Install: `specify extension add --dev <oml folder>/speckit`. oml's JSON files stay "oml change files" in `specs/<feature>/oml/`.
+
 ## Rules
 
 - Subagents cannot start subagents. The main session does the work and calls `oml-review` once on the merged result.
