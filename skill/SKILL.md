@@ -23,14 +23,14 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
 10. **Never run `install`, `publish`, or `references` without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
-11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, choose the least destructive option and say what you assumed. Ask only at a safety stop (rules 2 to 7, 10).
+11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. Unsure: take the least destructive option and say what you assumed; ask only at rules 2 to 7 and 10.
 
 Also:
 
 - Change modules only with `oml apply`: to a NEW staged file, or in place (no staged path) when the profile says so.
 - Inspect before you design; reuse existing elements.
 - Confirm with the user before `install`, `publish`, `references` and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
-- Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: list them and pick by the brief, saying which. Use its `Module.Name`; never guess.
+- Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. Use one match and report it; of several, pick by the brief and say which. Use its `Module.Name`; never guess.
 - Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use. Its first call shows an `oml-cli` approval dialog. Do not repeat a blocked publish.
 - A running Service Studio: bring it forward with `oml studio focus`. Never use computer use's `open_application` for it: that opens a second, empty window.
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.
@@ -91,7 +91,7 @@ After the loop: install after a yes (zero validation errors needed; report the b
 
 Topics: `golden-rules`, `best-practices`, `ui-reactive`, `osui-patterns`, `ui-checklist`, `data-rules`, `logic-rules`, `security`, `rest`, `processes-timers-email`, `architecture-rules`, `traditional-to-reactive`, `warnings`, `testing`, `troubleshooting`, `dif`, `harnesses`.
 
-Domain skills (`oml doc <name>` when the work starts): `oml-data` (entities, SQL), `oml-logic` (actions, REST, roles), `oml-ui` (screens, blocks, CSS).
+Load per area with `oml doc <name>`: `oml-data`, `oml-logic`, `oml-ui`.
 
 ## Recipes
 

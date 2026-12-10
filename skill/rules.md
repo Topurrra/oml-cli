@@ -13,6 +13,6 @@ Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always re
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
 10. **Never run `install`, `publish`, or `references` without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
-11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, choose the least destructive option and say what you assumed. Ask only at a safety stop (rules 2 to 7, 10).
+11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. Unsure: take the least destructive option and say what you assumed; ask only at rules 2 to 7 and 10.
 
 **OutSystems applications are read only.** Never change a module of an OutSystems platform, system or OutSystems-owned application (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Maps, Templates, Sample Data, ...). Read them; put a copy of what you need in your own application or a new one. Apply in place, `install`, `tidy`, `publish`, and `references` refuse them (Service Studio's own predicates decide, oml's list is the fallback). Independent Modules holds the user's own modules: not one of them.
