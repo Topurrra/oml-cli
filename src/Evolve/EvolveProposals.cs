@@ -141,7 +141,7 @@ static class EvolveProposals
         }
         else
         {
-            if (repo is null || !File.Exists(Path.Combine(repo, "skill", "rules.md"))) throw new EvolveException("--maintainer needs the oml-cli repository: run it there, or give --repo <folder>.", 2);
+            if (repo is null || !File.Exists(Path.Combine(repo, "skill", "rules.md"))) throw new CommandException("--maintainer needs the oml-cli repository: run it there, or give --repo <folder>.", 2);
             foreach (var family in lessons.GroupBy(l => l.Family).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 var (rel, heading) = DocTarget(family.Key);

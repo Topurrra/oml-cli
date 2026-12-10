@@ -9,38 +9,27 @@ namespace OmlCli;
 // .oml/map.json in the current folder (written by map build), else the only map there is.
 static partial class MapCommand
 {
-    sealed class MapException(string message, int code = 2, string? hint = null) : Exception(message)
-    {
-        public int Code { get; } = code;
-        public string? Hint { get; } = hint;
-    }
-
     public static int Run(string[] args)
     {
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help") { Console.WriteLine(CliUsage.For("map")); return args.Length == 0 ? 2 : 0; }
             // impact takes more: several elements, --change, --versions, --html (the plain report for people).
             if (args[0] == "impact") return ImpactCommand(args[1..]);
             var (words, project, module) = Options(args[1..], args[0]);
-            if (module is not null && args[0] != "brief") throw new MapException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
+            if (module is not null && args[0] != "brief") throw new CommandException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
             return args[0] switch
             {
                 "list" => List(),
                 "overview" => Overview(Load(project)),
-                "brief" => words.Count == 0 ? Brief(Load(project), module) : throw new MapException("Usage: oml map brief [--module <Name>] [--project <name>]", 2),
+                "brief" => words.Count == 0 ? Brief(Load(project), module) : throw new CommandException("Usage: oml map brief [--module <Name>] [--project <name>]", 2),
                 "uses" => Uses(Load(project), One(words, "uses <element>")),
                 "data" => Data(Load(project), One(words, "data <Entity>")),
                 "api" => Api(Load(project), One(words, "api <RestMethod>")),
                 "selftest" => SelfTest(),   // hidden: the link tracing on a large synthetic map (tests/map-check.ps1)
-                _ => throw new MapException($"Unknown map command '{args[0]}'.", 2, "Run 'oml map --help'."),
+                _ => throw new CommandException($"Unknown map command '{args[0]}'.", 2, "Run 'oml map --help'."),
             };
-        }
-        catch (MapException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.Code;
-        }
+        });
     }
 
     static (List<string> words, string? project, string? module) Options(string[] args, string sub)
@@ -51,14 +40,14 @@ static partial class MapCommand
         {
             if (args[i] == "--project" && i + 1 < args.Length) project = args[++i].ToLowerInvariant();
             else if (args[i] == "--module" && i + 1 < args.Length) module = args[++i];
-            else if (args[i].StartsWith("--")) throw new MapException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
+            else if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
             else words.Add(args[i]);
         }
         return (words, project, module);
     }
 
     static string One(List<string> words, string usage) =>
-        words.Count == 1 ? words[0] : throw new MapException($"Usage: oml map {usage} [--project <name>]", 2);
+        words.Count == 1 ? words[0] : throw new CommandException($"Usage: oml map {usage} [--project <name>]", 2);
 
     internal static string Root => Locations.Maps;
 
@@ -145,7 +134,7 @@ static partial class MapCommand
             else if (Directory.Exists(Root) && Directory.GetDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json"))).ToList() is { Count: 1 } only)
                 project = Path.GetFileName(only[0]);
         }
-        if (project is null) throw new MapException("Which project? This folder has no .oml/map.json.", 2, "Give --project <name>, or list the maps: oml map list");
+        if (project is null) throw new CommandException("Which project? This folder has no .oml/map.json.", 2, "Give --project <name>, or list the maps: oml map list");
         var folder = Path.Combine(Root, project);
         var projectFile = Path.Combine(folder, "project.json");
         if (!File.Exists(projectFile))
@@ -153,7 +142,7 @@ static partial class MapCommand
             // The maps there are: the closest names, else every one, so a misspelt --project gets the right name (oml map list too).
             var names = MapNames();
             var close = StudioBridge.Closest(project, names).Where(n => !n.Equals(project, StringComparison.OrdinalIgnoreCase)).ToArray();
-            throw new MapException($"No map named '{project}'." + (close.Length > 0 ? $" Closest: {string.Join(", ", close)}." : names.Count > 0 ? $" Maps: {string.Join(", ", names)}." : " There is no map yet."), 1,
+            throw new CommandException($"No map named '{project}'." + (close.Length > 0 ? $" Closest: {string.Join(", ", close)}." : names.Count > 0 ? $" Maps: {string.Join(", ", names)}." : " There is no map yet."), 1,
                 close.Length > 0 ? $"Give --project {close[0]} (oml map list lists the maps), or build it: oml map build {project} --in <folder of the project's .oap files>"
                 : names.Count > 0 ? $"Give --project with one of them (oml map list), or build it: oml map build {project} --in <folder of the project's .oap files>"
                 : $"Build it: oml map build {project} --in <folder of the project's .oap files>");
@@ -352,7 +341,7 @@ static partial class MapCommand
         {
             facts = map.Facts.Where(f => Is(S(f["name"]), only)).ToList();
             if (facts.Count == 0)
-                throw new MapException($"No module named '{only}' in the map. Its modules: {Few(map.Facts.Select(f => S(f["name"])).Order(StringComparer.OrdinalIgnoreCase))}.", 1, "oml map brief (the whole project)");
+                throw new CommandException($"No module named '{only}' in the map. Its modules: {Few(map.Facts.Select(f => S(f["name"])).Order(StringComparer.OrdinalIgnoreCase))}.", 1, "oml map brief (the whole project)");
         }
         var inScope = facts.Select(f => S(f["name"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var flows = map.Flows.Where(f => inScope.Contains(f.Module)).ToList();
@@ -595,7 +584,7 @@ static partial class MapCommand
             if (unread.Length > 0) answer["usesUnread"] = new JsonArray(unread);
             return (answer, null);
         }
-        catch (MapException e) { return (null, e.Message + (e.Hint is { Length: > 0 } hint ? " " + hint : "")); }
+        catch (CommandException e) { return (null, e.Message + (e.Hint is { Length: > 0 } hint ? " " + hint : "")); }
     }
 
     // The environment version of a map input: the version the oml-studio.json manifest (oml studio pull --app or --all, in
@@ -889,18 +878,13 @@ static partial class MapCommand
         if (watch.Elapsed.TotalSeconds > 5) failures.Add($"map links: {2 * n} flows took {watch.Elapsed.TotalSeconds:0.0} s");
     }
 
-    // For oml map mock: the facts of every module and the resolved links, or why the map cannot be read.
-    internal sealed class MapLoadException(string message, int code, string? hint) : Exception(message)
-    {
-        public int Code { get; } = code;
-        public string? Hint { get; } = hint;
-    }
+    // For oml map mock: the facts of every module and the resolved links; a CommandException says why the map cannot be read.
     internal sealed record Facts(string Project, List<JsonObject> Modules, List<Link> Links);
 
     internal static Facts LoadFacts(string? project)
     {
-        try { var map = Load(project); return new Facts(map.Project, map.Facts, Links(map)); }
-        catch (MapException e) { throw new MapLoadException(e.Message, e.Code, e.Hint); }
+        var map = Load(project);
+        return new Facts(map.Project, map.Facts, Links(map));
     }
 
     static int Data(Map map, string entity)
@@ -944,11 +928,11 @@ static partial class MapCommand
             // An API's name instead of one of its methods: name the methods to use.
             var methods = map.Facts.SelectMany(f => Each(f["restConsumed"])).Where(a => Is(S(a["name"]), text))
                 .SelectMany(a => Methods(a).Select(m => S(a["name"]) + "." + S(m["name"]))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (methods.Count > 0) throw new MapException($"'{text}' is a consumed REST API, not a method. Its methods: {string.Join(", ", methods)}.", 1, $"oml map api {methods[0]}");
-            throw new MapException($"No REST method named '{text}' in the map, consumed or exposed.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map brief");
+            if (methods.Count > 0) throw new CommandException($"'{text}' is a consumed REST API, not a method. Its methods: {string.Join(", ", methods)}.", 1, $"oml map api {methods[0]}");
+            throw new CommandException($"No REST method named '{text}' in the map, consumed or exposed.", 1, "Use Api.Method, such as CrmApi.GetClient. List them: oml map brief");
         }
         if (defs.Count > 1 && defs.Select(d => d.api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            throw new MapException($"'{text}' is a method of several APIs: {string.Join(", ", defs.Select(d => d.api + "." + method).Distinct())}.", 2, "Write it as Api.Method.");
+            throw new CommandException($"'{text}' is a method of several APIs: {string.Join(", ", defs.Select(d => d.api + "." + method).Distinct())}.", 2, "Write it as Api.Method.");
         var d = defs[0];
         var key = $"api:{d.api}.{S(d.method["name"])}";
         var links = Links(map);
@@ -994,10 +978,10 @@ static partial class MapCommand
         {
             var methods = all.Where(x => Is(x.api, text)).Select(x => x.api + "." + S(x.method["name"])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (methods.Count == 0) return null;
-            throw new MapException($"'{text}' is a REST API exposed by {all.First(x => Is(x.api, text)).module}, not a method. Its methods: {Few(methods)}.", 1, $"oml map api {methods[0]}");
+            throw new CommandException($"'{text}' is a REST API exposed by {all.First(x => Is(x.api, text)).module}, not a method. Its methods: {Few(methods)}.", 1, $"oml map api {methods[0]}");
         }
         if (hits.Select(h => h.module + "." + h.api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            throw new MapException($"'{text}' is a method of several exposed APIs: {Few(hits.Select(h => $"{h.api}.{S(h.method["name"])} ({h.module})").Distinct())}.", 2, "Write it as Api.Method.");
+            throw new CommandException($"'{text}' is a method of several exposed APIs: {Few(hits.Select(h => $"{h.api}.{S(h.method["name"])} ({h.module})").Distinct())}.", 2, "Write it as Api.Method.");
         var d = hits[0];
         var name = S(d.method["name"]);
         var path = d.api + "/" + name;

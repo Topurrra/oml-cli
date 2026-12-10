@@ -27,42 +27,37 @@ static partial class MemoryCommand
         args = Evidence.TakeNow(args);
         try
         {
-            if (args.Length == 0) { Console.Error.WriteLine(CliUsage.For("memory")); return 2; }
-            if (args[0] is "--help" or "-h" or "help") { Console.WriteLine(CliUsage.For("memory")); return 0; }
-            var rest = args[1..];
-            if (rest.Any(a => a is "--help" or "-h")) { Console.WriteLine(CliUsage.For("memory")); return 0; }
-            // memory.recall and memory.write off: refused here, whichever route called (the CLI, oml mcp, oml code, oml batch, oml learn).
-            if (ProjectConfig.Refuse(["memory", .. args]) is { } refused) return refused;
-            return args[0] switch
-            {
-                "init" => Init(rest),
-                "add" => Add(rest),
-                "recall" => Recall(rest),
-                "list" => List(rest),
-                "show" => Show(rest),
-                "history" => History(rest),
-                "retract" => Retract(rest),
-                "doctor" => Doctor(rest),
-                "handoff" => Handoff(rest),
-                "traps" => Traps(rest),
-                "pack" => Pack(rest),
-                "graph" => Graph(rest),
-                "dream" => Dream(rest),
-                "bench" => MemoryBench.Run(rest),
-                _ => throw new MemoryException($"Unknown memory command '{args[0]}'.", 2, "Run 'oml memory --help'."),
-            };
-        }
-        catch (MemoryException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.ExitCode;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            TerminalOutput.PrintObject(new { error = "Cannot read or write the memory files: " + e.Message, hint = "Close what holds the files, then run the command again." });
-            return 1;
+            return CommandRunner.Run(() => Dispatch(args), CommandFailure.Files("Cannot read or write the memory files: ", "Close what holds the files, then run the command again."));
         }
         finally { MemStore.CloseAll(); }   // the engine saves its index when it closes
+    }
+
+    static int Dispatch(string[] args)
+    {
+        if (args.Length == 0) { Console.Error.WriteLine(CliUsage.For("memory")); return 2; }
+        if (args[0] is "--help" or "-h" or "help") { Console.WriteLine(CliUsage.For("memory")); return 0; }
+        var rest = args[1..];
+        if (rest.Any(a => a is "--help" or "-h")) { Console.WriteLine(CliUsage.For("memory")); return 0; }
+        // memory.recall and memory.write off: refused here, whichever route called (the CLI, oml mcp, oml code, oml batch, oml learn).
+        if (ProjectConfig.Refuse(["memory", .. args]) is { } refused) return refused;
+        return args[0] switch
+        {
+            "init" => Init(rest),
+            "add" => Add(rest),
+            "recall" => Recall(rest),
+            "list" => List(rest),
+            "show" => Show(rest),
+            "history" => History(rest),
+            "retract" => Retract(rest),
+            "doctor" => Doctor(rest),
+            "handoff" => Handoff(rest),
+            "traps" => Traps(rest),
+            "pack" => Pack(rest),
+            "graph" => Graph(rest),
+            "dream" => Dream(rest),
+            "bench" => MemoryBench.Run(rest),
+            _ => throw new CommandException($"Unknown memory command '{args[0]}'.", 2, "Run 'oml memory --help'."),
+        };
     }
 
     static void Print(object value) => TerminalOutput.PrintObject(value);
@@ -86,11 +81,11 @@ static partial class MemoryCommand
             var a = args[i];
             if (valueOptions.Contains(a))
             {
-                if (i + 1 >= args.Length) throw new MemoryException($"{a} needs a value.", 2, "Run 'oml memory --help'.");
+                if (i + 1 >= args.Length) throw new CommandException($"{a} needs a value.", 2, "Run 'oml memory --help'.");
                 o.Values[a] = args[++i];
             }
             else if (flagOptions.Contains(a)) o.Flags.Add(a);
-            else if (a.StartsWith("--", StringComparison.Ordinal)) throw new MemoryException(CliUsage.UnknownOptionAmong([.. valueOptions, .. flagOptions], a), 2, "Run 'oml memory --help'.");
+            else if (a.StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOptionAmong([.. valueOptions, .. flagOptions], a), 2, "Run 'oml memory --help'.");
             else o.Words.Add(a);
         }
         return o;
@@ -116,18 +111,18 @@ static partial class MemoryCommand
     }
 
     static MemStore OpenStore(string folder) =>
-        MemStore.Open(folder) ?? throw new MemoryException($"No memory store in {folder}.", 1, "To start one, run 'oml memory init' in the project root folder.");
+        MemStore.Open(folder) ?? throw new CommandException($"No memory store in {folder}.", 1, "To start one, run 'oml memory init' in the project root folder.");
 
     static int ParseId(string? text)
     {
         var t = (text ?? "").Trim().TrimStart('#', 'm', 'M');
-        return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : throw new MemoryException($"'{text}' is not a record id. Use the number from 'oml memory recall' or 'list', such as 12.", 2);
+        return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : throw new CommandException($"'{text}' is not a record id. Use the number from 'oml memory recall' or 'list', such as 12.", 2);
     }
 
     static int ParseTop(Opts o, int fallback, int max)
     {
         if (o.Get("--top") is not { } t) return fallback;
-        return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= max ? n : throw new MemoryException($"--top takes a number from 1 to {max}.", 2);
+        return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= max ? n : throw new CommandException($"--top takes a number from 1 to {max}.", 2);
     }
 
     static object? Repaired((long Bytes, string SavedTo)? r) => r is { } x ? new { bytes = x.Bytes, savedTo = x.SavedTo } : null;
@@ -141,12 +136,12 @@ static partial class MemoryCommand
     static int Init(string[] args)
     {
         var o = Parse(args, ["--module", "--dir"], ["--force"]);
-        if (o.Words.Count > 0) throw new MemoryException($"Unexpected '{o.Words[0]}'. Run 'oml memory init' in the project root folder, or give --dir <folder>.", 2);
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'. Run 'oml memory init' in the project root folder, or give --dir <folder>.", 2);
         var module = o.Get("--module");
-        if (module is not null && !module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new MemoryException("--module for init takes a module file (Orders.oml); it never changes the folder.", 2);
+        if (module is not null && !module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new CommandException("--module for init takes a module file (Orders.oml); it never changes the folder.", 2);
         var (folder, _) = Where(o);
-        if (module is not null && !File.Exists(Path.GetFullPath(module))) throw new MemoryException($"Module file not found: {Path.GetFullPath(module)}", 2);
-        if (!Directory.Exists(folder)) throw new MemoryException($"Folder not found: {folder}", 2);
+        if (module is not null && !File.Exists(Path.GetFullPath(module))) throw new CommandException($"Module file not found: {Path.GetFullPath(module)}", 2);
+        if (!Directory.Exists(folder)) throw new CommandException($"Folder not found: {folder}", 2);
         if (MemStore.Open(folder) is { } existing)
         {
             Print(new { created = false, store = existing.WalPath, records = existing.Count, imported = existing.Imported > 0 ? existing.Imported : (int?)null, hint = "The store exists already. Nothing changed." });
@@ -163,7 +158,7 @@ static partial class MemoryCommand
             insideTree = full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
         if (!insideTree && !o.Flags.Contains("--force") && !Directory.EnumerateFiles(folder, "*.oml", scan).Any() && !Directory.EnumerateFiles(folder, "*.oap", scan).Any())
-            throw new MemoryException($"No .oml or .oap file in {folder} or its subfolders, so this may be the wrong folder.", 2, "Run the command in the project root folder, give --dir <folder>, or add --force.");
+            throw new CommandException($"No .oml or .oap file in {folder} or its subfolders, so this may be the wrong folder.", 2, "Run the command in the project root folder, give --dir <folder>, or add --force.");
         var store = MemStore.Create(folder);
         Print(new { created = true, store = store.WalPath, hint = "Add records with: oml memory add \"<one fact>\" --kind decision --module <Name>" });
         return 0;
@@ -181,7 +176,7 @@ static partial class MemoryCommand
     static DateTime ParseDate(string option, string text) =>
         DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d)
             ? new DateTime(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, DateTimeKind.Utc)
-            : throw new MemoryException($"{option} takes a date such as 2026-10-22.", 2);
+            : throw new CommandException($"{option} takes a date such as 2026-10-22.", 2);
 
     const double SimilarShare = 0.6;
 
@@ -191,19 +186,19 @@ static partial class MemoryCommand
     {
         var o = Parse(args, ["--kind", "--module", "--elements", "--why", "--tags", "--supersedes", "--conf", "--src", "--valid-from", "--valid-until", "--dir"], []);
         var text = MemoryFormat.Sanitize(o.Text);
-        if (text.Length == 0) throw new MemoryException("The record has no text.", 2, "Usage: oml memory add \"<one fact>\" --kind decision --module <Name>");
+        if (text.Length == 0) throw new CommandException("The record has no text.", 2, "Usage: oml memory add \"<one fact>\" --kind decision --module <Name>");
         var why = MemoryFormat.Sanitize(o.Get("--why") ?? "");
         var (folder, module) = Where(o);
         var kind = o.Get("--kind")?.ToLowerInvariant();
-        if (kind == MemoryFormat.Retract) throw new MemoryException("A retraction is written with 'oml memory retract <id> --why \"<reason>\"'.", 2);
-        if (kind is not null && !MemoryFormat.Kinds.Contains(kind)) throw new MemoryException($"--kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.", 2);
+        if (kind == MemoryFormat.Retract) throw new CommandException("A retraction is written with 'oml memory retract <id> --why \"<reason>\"'.", 2);
+        if (kind is not null && !MemoryFormat.Kinds.Contains(kind)) throw new CommandException($"--kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.", 2);
         var elements = SplitList(o.Get("--elements"));
         var tags = SplitList(o.Get("--tags")).Select(t => t.ToLowerInvariant()).ToArray();
         var src = MemoryFormat.Sanitize(o.Get("--src") ?? "agent").Replace(" ", "-").Replace(",", "-");
         var conf = 80;
-        if (o.Get("--conf") is { } c && !(int.TryParse(c, NumberStyles.None, CultureInfo.InvariantCulture, out conf) && conf <= 100)) throw new MemoryException("--conf takes a number from 0 to 100.", 2);
+        if (o.Get("--conf") is { } c && !(int.TryParse(c, NumberStyles.None, CultureInfo.InvariantCulture, out conf) && conf <= 100)) throw new CommandException("--conf takes a number from 0 to 100.", 2);
         DateTime? validFrom = o.Get("--valid-from") is { } vf ? ParseDate("--valid-from", vf) : null, validUntil = o.Get("--valid-until") is { } vu ? ParseDate("--valid-until", vu) : null;
-        if (validFrom is not null && validUntil is not null && validUntil <= validFrom) throw new MemoryException("--valid-until must be after --valid-from.", 2);
+        if (validFrom is not null && validUntil is not null && validUntil <= validFrom) throw new CommandException("--valid-until must be after --valid-from.", 2);
         var supersedes = o.Get("--supersedes") is { } sup ? ParseId(sup) : -1;
         CheckFields(text, why, module, elements, tags, src);
 
@@ -212,10 +207,10 @@ static partial class MemoryCommand
         if (supersedes >= 0)
         {
             var state = store.Load(useIndex: true);
-            target = store.ReadAt(supersedes) ?? throw new MemoryException($"No record {supersedes} to supersede.", 1, "List the records with: oml memory list --all");
-            if (target.Kind == MemoryFormat.Retract) throw new MemoryException($"Record {supersedes} is a retraction. Nothing to supersede.", 1);
+            target = store.ReadAt(supersedes) ?? throw new CommandException($"No record {supersedes} to supersede.", 1, "List the records with: oml memory list --all");
+            if (target.Kind == MemoryFormat.Retract) throw new CommandException($"Record {supersedes} is a retraction. Nothing to supersede.", 1);
             if (state.Replaced.TryGetValue(supersedes, out var by))
-                throw new MemoryException($"Record {supersedes} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.", 1, $"Supersede the current one instead. See: oml memory history {supersedes}");
+                throw new CommandException($"Record {supersedes} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.", 1, $"Supersede the current one instead. See: oml memory history {supersedes}");
         }
         kind ??= target?.Kind ?? "fact";
         module ??= "";
@@ -266,21 +261,21 @@ static partial class MemoryCommand
         try
         {
             var size = MemoryFormat.Bytes(text);
-            if (size > MemoryFormat.TextMax) throw new MemoryException($"The text is {size} bytes; the limit is {MemoryFormat.TextMax}. One fact per record: cut it or split it.", 2);
+            if (size > MemoryFormat.TextMax) throw new CommandException($"The text is {size} bytes; the limit is {MemoryFormat.TextMax}. One fact per record: cut it or split it.", 2);
             var srcSize = MemoryFormat.Bytes(src);
-            if (srcSize > MemoryFormat.SrcMax) throw new MemoryException($"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
+            if (srcSize > MemoryFormat.SrcMax) throw new CommandException($"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
             var whySize = MemoryFormat.Bytes(why);
-            if (whySize > MemoryFormat.WhyMax) throw new MemoryException($"--why is {whySize} bytes; the limit is {MemoryFormat.WhyMax}. Give the reason in one short sentence.", 2);
-            if (module is not null && (!ModuleForm.IsMatch(module) || MemoryFormat.Bytes(module) > MemoryFormat.ModuleMax)) throw new MemoryException($"--module must be a module name (letters, digits, _ . - and single spaces inside) of at most {MemoryFormat.ModuleMax} bytes.", 2);
+            if (whySize > MemoryFormat.WhyMax) throw new CommandException($"--why is {whySize} bytes; the limit is {MemoryFormat.WhyMax}. Give the reason in one short sentence.", 2);
+            if (module is not null && (!ModuleForm.IsMatch(module) || MemoryFormat.Bytes(module) > MemoryFormat.ModuleMax)) throw new CommandException($"--module must be a module name (letters, digits, _ . - and single spaces inside) of at most {MemoryFormat.ModuleMax} bytes.", 2);
             if (elements.Any(e => !NameForm.IsMatch(e.Replace("/", ""))) || MemoryFormat.Bytes(string.Join(',', elements)) > MemoryFormat.ElementsMax)
-                throw new MemoryException($"--elements takes element names or paths separated by commas, at most {MemoryFormat.ElementsMax} bytes in all. Name the main ones.", 2);
+                throw new CommandException($"--elements takes element names or paths separated by commas, at most {MemoryFormat.ElementsMax} bytes in all. Name the main ones.", 2);
             if (tags.Any(t => !NameForm.IsMatch(t)) || MemoryFormat.Bytes(string.Join(',', tags)) > MemoryFormat.TagsMax)
-                throw new MemoryException($"--tags takes short words separated by commas, at most {MemoryFormat.TagsMax} bytes in all.", 2);
+                throw new CommandException($"--tags takes short words separated by commas, at most {MemoryFormat.TagsMax} bytes in all.", 2);
         }
-        catch (EncoderFallbackException) { throw new MemoryException("The text holds a character that cannot be stored (an unpaired surrogate). Write the character itself.", 2); }
+        catch (EncoderFallbackException) { throw new CommandException("The text holds a character that cannot be stored (an unpaired surrogate). Write the character itself.", 2); }
         foreach (var (field, value) in new[] { ("text", text), ("--why", why), ("--tags", string.Join(',', tags)), ("--elements", string.Join(',', elements)), ("--module", module ?? ""), ("--src", src) })
             if (MemorySecrets.Find(value) is { } secret)
-                throw new MemoryException($"The {field} holds what looks like a secret ({secret}). Memory is plain text, so nothing was written. Do not store keys or tokens. Write what it is for instead.", 2,
+                throw new CommandException($"The {field} holds what looks like a secret ({secret}). Memory is plain text, so nothing was written. Do not store keys or tokens. Write what it is for instead.", 2,
                     "For example: \"the API token is in an environment variable\".");
     }
 
@@ -306,7 +301,7 @@ static partial class MemoryCommand
     static string? CheckKind(Opts o)
     {
         var kind = o.Get("--kind")?.ToLowerInvariant();
-        if (kind is not null && !MemoryFormat.Kinds.Contains(kind)) throw new MemoryException($"--kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.", 2);
+        if (kind is not null && !MemoryFormat.Kinds.Contains(kind)) throw new CommandException($"--kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.", 2);
         return kind;
     }
 
@@ -398,7 +393,7 @@ static partial class MemoryCommand
     {
         var o = Parse(args, ["--module", "--kind", "--top", "--dir"], ["--no-index", "--include-stale"]);
         var query = o.Text;
-        if (query.Length == 0) throw new MemoryException("Give the question in words.", 2, "Usage: oml memory recall \"<question>\" [--module <Name>] [--top N]");
+        if (query.Length == 0) throw new CommandException("Give the question in words.", 2, "Usage: oml memory recall \"<question>\" [--module <Name>] [--top N]");
         var (folder, module) = Where(o);
         var kind = CheckKind(o);
         var top = ParseTop(o, DefaultTop, MaxTop);
@@ -517,7 +512,7 @@ static partial class MemoryCommand
     static int Show(string[] args)
     {
         var o = Parse(args, ["--dir", "--module"], []);
-        if (o.Words.Count != 1) throw new MemoryException("Give one record id.", 2, "Usage: oml memory show <id>");
+        if (o.Words.Count != 1) throw new CommandException("Give one record id.", 2, "Usage: oml memory show <id>");
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
         var id = ParseId(o.Words[0]);
@@ -551,7 +546,7 @@ static partial class MemoryCommand
     static int History(string[] args)
     {
         var o = Parse(args, ["--dir", "--module"], []);
-        if (o.Words.Count != 1) throw new MemoryException("Give one record id.", 2, "Usage: oml memory history <id>");
+        if (o.Words.Count != 1) throw new CommandException("Give one record id.", 2, "Usage: oml memory history <id>");
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
         var id = ParseId(o.Words[0]);
@@ -584,28 +579,28 @@ static partial class MemoryCommand
     static int Retract(string[] args)
     {
         var o = Parse(args, ["--why", "--dir", "--module", "--src"], []);
-        if (o.Words.Count != 1) throw new MemoryException("Give one record id.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
+        if (o.Words.Count != 1) throw new CommandException("Give one record id.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
         var why = MemoryFormat.Sanitize(o.Get("--why") ?? "");
-        if (why.Length == 0) throw new MemoryException("--why is required: say why the record is no longer true.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
+        if (why.Length == 0) throw new CommandException("--why is required: say why the record is no longer true.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
         var src = MemoryFormat.Sanitize(o.Get("--src") ?? "agent").Replace(" ", "-").Replace(",", "-");
         try
         {
             var size = MemoryFormat.Bytes(why);
-            if (size > MemoryFormat.TextMax) throw new MemoryException($"--why is {size} bytes; the limit is {MemoryFormat.TextMax}.", 2);
+            if (size > MemoryFormat.TextMax) throw new CommandException($"--why is {size} bytes; the limit is {MemoryFormat.TextMax}.", 2);
             var srcSize = MemoryFormat.Bytes(src);
-            if (srcSize > MemoryFormat.SrcMax) throw new MemoryException($"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
+            if (srcSize > MemoryFormat.SrcMax) throw new CommandException($"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
         }
-        catch (EncoderFallbackException) { throw new MemoryException("--why or --src holds a character that cannot be stored (an unpaired surrogate).", 2); }
-        if (MemorySecrets.Find(why) is { } secret) throw new MemoryException($"--why holds what looks like a secret ({secret}). Nothing was written. Do not store keys or tokens.", 2);
+        catch (EncoderFallbackException) { throw new CommandException("--why or --src holds a character that cannot be stored (an unpaired surrogate).", 2); }
+        if (MemorySecrets.Find(why) is { } secret) throw new CommandException($"--why holds what looks like a secret ({secret}). Nothing was written. Do not store keys or tokens.", 2);
         var (folder, _) = Where(o);
         var id = ParseId(o.Words[0]);
         var store = OpenStore(folder);
         store.RequireReadableHeader();
         var target = Need(store, id);
-        if (target.Kind == MemoryFormat.Retract) throw new MemoryException($"Record {id} is a retraction already.", 1);
+        if (target.Kind == MemoryFormat.Retract) throw new CommandException($"Record {id} is a retraction already.", 1);
         var state = store.Load(useIndex: true);
         if (state.Replaced.TryGetValue(id, out var by))
-            throw new MemoryException($"Record {id} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.", 1, $"See: oml memory history {id}");
+            throw new CommandException($"Record {id} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.", 1, $"See: oml memory history {id}");
         var record = store.Retract(id, why, src, out var repaired);
         Print(new { id = record.Seq, retracted = id, text = why, repaired = Repaired(repaired) });
         return 0;
@@ -614,18 +609,18 @@ static partial class MemoryCommand
     // The record with this number; or why it is not shown: it failed its check (it was changed outside oml), or there is none.
     static MemRecord Need(MemStore store, int id) =>
         store.ReadAt(id) ?? throw (store.Scan().Problems.FirstOrDefault(p => p.Id == id) is { } problem
-            ? new MemoryException($"Record {id} failed its check and is not shown: {problem.What}.", 1, "Run: oml memory doctor")
-            : new MemoryException($"No record {id}. The store has {store.Count} records.", 1, "List them with: oml memory list --all"));
+            ? new CommandException($"Record {id} failed its check and is not shown: {problem.What}.", 1, "Run: oml memory doctor")
+            : new CommandException($"No record {id}. The store has {store.Count} records.", 1, "List them with: oml memory list --all"));
 
     // ---- doctor --------------------------------------------------------------------------------------------------
 
     static int Doctor(string[] args)
     {
         var o = Parse(args, ["--module", "--dir", "--file"], []);
-        if (o.Words.Count > 0) throw new MemoryException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml memory doctor [--module <file.oml>] [--file <usage.jsonl>]");
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml memory doctor [--module <file.oml>] [--file <usage.jsonl>]");
         var module = o.Get("--module");
-        if (module is not null && !module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new MemoryException("--module for doctor takes a module file (Orders.oml).", 2);
-        if (module is not null && !File.Exists(Path.GetFullPath(module))) throw new MemoryException($"Module file not found: {Path.GetFullPath(module)}", 2);
+        if (module is not null && !module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new CommandException("--module for doctor takes a module file (Orders.oml).", 2);
+        if (module is not null && !File.Exists(Path.GetFullPath(module))) throw new CommandException($"Module file not found: {Path.GetFullPath(module)}", 2);
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
         var (records, problems, total, tail) = store.Scan();
@@ -672,7 +667,7 @@ static partial class MemoryCommand
         // Traps that repeat: the same failure 3 times or more, in 2 sessions or more, with no live trap record. Only the
         // command to add one is printed; nothing is written.
         var usage = o.Get("--file") is { } usageFile ? Path.GetFullPath(usageFile) : Evidence.LoggedFile();
-        if (usage is not null && !File.Exists(usage)) throw new MemoryException($"No usage log at {usage}.", 2);
+        if (usage is not null && !File.Exists(usage)) throw new CommandException($"No usage log at {usage}.", 2);
         // The usage log is per machine: keep the failures on this project's modules (a module file under the project
         // folder, or a module its records name), so another project's failures are not suggested here.
         var projectModules = new HashSet<string>(state.LiveNow().Select(r => r.Module).Where(m => m.Length > 0), StringComparer.OrdinalIgnoreCase);
@@ -785,10 +780,10 @@ static partial class MemoryCommand
     static int Traps(string[] args)
     {
         var o = Parse(args, ["--command", "--module", "--top", "--dir"], []);
-        if (o.Words.Count > 0) throw new MemoryException($"Unexpected '{o.Words[0]}'. Give the command with --command \"<command>\".", 2, "Usage: oml memory traps [--command \"<command>\"] [--module <Name>] [--top N]");
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'. Give the command with --command \"<command>\".", 2, "Usage: oml memory traps [--command \"<command>\"] [--module <Name>] [--top N]");
         var (folder, module) = Where(o);
         var command = o.Get("--command");
-        if (command is not null && command.Trim().Length == 0) throw new MemoryException("--command is empty.", 2, "Usage: oml memory traps --command \"<command>\"");
+        if (command is not null && command.Trim().Length == 0) throw new CommandException("--command is empty.", 2, "Usage: oml memory traps --command \"<command>\"");
         if (command is not null) module ??= MemoryTraps.ModuleOf(command);
         var top = ParseTop(o, command is null ? int.MaxValue : TrapsShown, command is null ? MaxList : MaxTop);
         var state = OpenStore(folder).Load(useIndex: true);
@@ -837,18 +832,18 @@ static partial class MemoryCommand
     {
         var o = Parse(args, ["--module", "--kind", "--budget", "--level", "--dir"], ["--no-why", "--no-traps"]);
         var query = o.Text;
-        if (query.Length == 0) throw new MemoryException("Give the question in words.", 2, "Usage: oml memory pack \"<question>\" [--module <Name>] [--budget N]");
+        if (query.Length == 0) throw new CommandException("Give the question in words.", 2, "Usage: oml memory pack \"<question>\" [--module <Name>] [--budget N]");
         var (folder, module) = Where(o);
         var kind = CheckKind(o);
         var budget = 250;
         if (o.Get("--budget") is { } b && !(int.TryParse(b, NumberStyles.None, CultureInfo.InvariantCulture, out budget) && budget >= 32 && budget <= 8000))
-            throw new MemoryException("--budget takes a number of tokens from 32 to 8000.", 2);
+            throw new CommandException("--budget takes a number of tokens from 32 to 8000.", 2);
         var level = o.Get("--level")?.ToLowerInvariant() switch
         {
             null or "telegraphic" => OmlMemory.Models.CompressionLevel.Telegraphic,
             "lossless" => OmlMemory.Models.CompressionLevel.LosslessStructured,
             "ultradense" => OmlMemory.Models.CompressionLevel.UltraDense,
-            _ => throw new MemoryException("--level is lossless, telegraphic or ultradense.", 2),
+            _ => throw new CommandException("--level is lossless, telegraphic or ultradense.", 2),
         };
         var store = OpenStore(folder);
         var state = store.Load(useIndex: true);
@@ -883,10 +878,10 @@ static partial class MemoryCommand
     static int Graph(string[] args)
     {
         var o = Parse(args, ["--depth", "--dir"], []);
-        if (o.Words.Count != 1) throw new MemoryException("Give one entity: a module, an element or an identifier.", 2, "Usage: oml memory graph <Entity> [--depth 1-3]");
+        if (o.Words.Count != 1) throw new CommandException("Give one entity: a module, an element or an identifier.", 2, "Usage: oml memory graph <Entity> [--depth 1-3]");
         var depth = 2;
         if (o.Get("--depth") is { } d && !(int.TryParse(d, NumberStyles.None, CultureInfo.InvariantCulture, out depth) && depth >= 1 && depth <= 3))
-            throw new MemoryException("--depth takes a number from 1 to 3.", 2);
+            throw new CommandException("--depth takes a number from 1 to 3.", 2);
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
         var state = store.Load(useIndex: true);
@@ -917,7 +912,7 @@ static partial class MemoryCommand
     static int Handoff(string[] args)
     {
         var o = Parse(args, ["--module", "--dir", "--top"], []);
-        if (o.Words.Count > 0) throw new MemoryException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml memory handoff [--module <Name>]");
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml memory handoff [--module <Name>]");
         var (folder, module) = Where(o);
         var top = ParseTop(o, 6, MaxTop);
         var store = OpenStore(folder);

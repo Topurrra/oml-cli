@@ -130,12 +130,12 @@ static class AfkEvidence
         string basis;
         if (o.Get("--since") is { } sinceText)
         {
-            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new AfkException($"--since {sinceText} is not a date or a date and time.");
+            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new CommandException($"--since {sinceText} is not a date or a date and time.");
             basis = "--since " + sinceText;
         }
         else if (o.Get("--hours") is { } hoursText)
         {
-            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new AfkException($"--hours {hoursText} must be a number above 0.");
+            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new CommandException($"--hours {hoursText} must be a number above 0.");
             since = now.AddHours(-hours);
             basis = "--hours " + hoursText;
         }
@@ -365,8 +365,8 @@ static class AfkEvidence
             return given.Select(g =>
             {
                 var full = AfkCommand.Abs(root, g);
-                if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new AfkException($"--module {g}: an existing .oml module is needed.");
-                if (AfkCommand.Inside(Path.Combine(root, ".afk"), full)) throw new AfkException($"--module {g} is a staged copy inside .afk. Ideas start from the source module.");
+                if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new CommandException($"--module {g}: an existing .oml module is needed.");
+                if (AfkCommand.Inside(Path.Combine(root, ".afk"), full)) throw new CommandException($"--module {g} is a staged copy inside .afk. Ideas start from the source module.");
                 return full;
             }).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var found = new List<string>();

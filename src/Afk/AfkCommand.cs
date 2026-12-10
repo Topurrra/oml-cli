@@ -23,7 +23,7 @@ static class AfkCommand
     public static int Run(string[] args)
     {
         args = Evidence.TakeNow(args);
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help" || args.Contains("--help") || args.Contains("-h"))
             {
@@ -40,19 +40,9 @@ static class AfkCommand
                 "report" => Report(o),
                 "show" => Show(o),
                 "list" => List(o),
-                _ => throw new AfkException($"Unknown afk command '{args[0]}'.", 2, "Run 'oml afk --help'."),
+                _ => throw new CommandException($"Unknown afk command '{args[0]}'.", 2, "Run 'oml afk --help'."),
             };
-        }
-        catch (AfkException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.Code;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            TerminalOutput.PrintObject(new { error = "Cannot read or write the afk files: " + e.Message });
-            return 1;
-        }
+        }, CommandFailure.Files("Cannot read or write the afk files: "));
     }
 
     // ---- folders ----
@@ -65,7 +55,7 @@ static class AfkCommand
     internal static string Root(AfkOpts o)
     {
         var start = Path.GetFullPath(o.Get("--dir") ?? ".");
-        if (!Directory.Exists(start)) throw new AfkException($"Folder not found: {start}", 2, "Give the project folder with --dir.");
+        if (!Directory.Exists(start)) throw new CommandException($"Folder not found: {start}", 2, "Give the project folder with --dir.");
         if (o.Get("--dir") is not null) return start;
         for (var d = new DirectoryInfo(start); d is not null; d = d.Parent)
             if (Directory.Exists(Path.Combine(d.FullName, ".afk")) || Directory.Exists(Path.Combine(d.FullName, ".oml"))) return d.FullName;
@@ -80,10 +70,10 @@ static class AfkCommand
     {
         var afk = Path.Combine(root, ".afk");
         var date = o.Get("--date");
-        if (date is not null && !DatePattern.IsMatch(date)) throw new AfkException($"--date {date} is not a run name: use a date such as 2026-12-02, with a short word after it for a second run that day (2026-12-02-b).");
-        date ??= create ? Today() : Latest(afk) ?? throw new AfkException("No afk run in this project yet.", 1, "Run: oml afk plan");
+        if (date is not null && !DatePattern.IsMatch(date)) throw new CommandException($"--date {date} is not a run name: use a date such as 2026-12-02, with a short word after it for a second run that day (2026-12-02-b).");
+        date ??= create ? Today() : Latest(afk) ?? throw new CommandException("No afk run in this project yet.", 1, "Run: oml afk plan");
         var folder = Path.Combine(afk, date);
-        if (!create && !Directory.Exists(folder)) throw new AfkException($"No afk run {date} in {root}.", 1, Latest(afk) is { } latest ? $"The latest run is {latest}. Run: oml afk list" : "Run: oml afk plan");
+        if (!create && !Directory.Exists(folder)) throw new CommandException($"No afk run {date} in {root}.", 1, Latest(afk) is { } latest ? $"The latest run is {latest}. Run: oml afk list" : "Run: oml afk plan");
         return folder;
     }
 
@@ -120,7 +110,7 @@ static class AfkCommand
         {
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
             catch (IOException) when (DateTime.UtcNow < until) { Thread.Sleep(50); }
-            catch (IOException e) { throw new AfkException("Another oml afk command holds ideas.json for more than 30 seconds: " + e.Message, 1); }
+            catch (IOException e) { throw new CommandException("Another oml afk command holds ideas.json for more than 30 seconds: " + e.Message, 1); }
         }
     }
 
@@ -128,7 +118,7 @@ static class AfkCommand
     {
         if (!File.Exists(path)) return null;
         try { return JsonNode.Parse(File.ReadAllText(path)) as JsonObject; }
-        catch (JsonException) { throw new AfkException($"{path} is not valid JSON. Move it away and run the command again.", 1); }
+        catch (JsonException) { throw new CommandException($"{path} is not valid JSON. Move it away and run the command again.", 1); }
     }
 
     // .afk/ is the person's working set, not the project's: keep it out of git (the same note the skill gives).
@@ -164,7 +154,7 @@ static class AfkCommand
         var shown = (JsonObject)doc.DeepClone();
         if (o.Get("--top") is { } topText)
         {
-            if (!int.TryParse(topText, out var top) || top < 1) throw new AfkException("--top must be a whole number from 1.");
+            if (!int.TryParse(topText, out var top) || top < 1) throw new CommandException("--top must be a whole number from 1.");
             var all = (JsonArray)shown["candidates"]!;
             if (all.Count > top)
             {
@@ -202,9 +192,9 @@ static class AfkCommand
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
-        var id = o.Words.FirstOrDefault() ?? throw new AfkException("Name the idea: oml afk idea <id> --title \"...\" [options].", 2, "Run 'oml afk --help'.");
-        if (o.Words.Count > 1) throw new AfkException($"Unexpected '{o.Words[1]}'. Quote a title that has spaces.", 2, "Usage: oml afk idea <id> --title \"...\" [options]");
-        if (!IdPattern.IsMatch(id)) throw new AfkException($"'{id}' is not an idea id: use letters, digits, '.', '_' and '-' (40 at most), such as i3 or slow-orders.");
+        var id = o.Words.FirstOrDefault() ?? throw new CommandException("Name the idea: oml afk idea <id> --title \"...\" [options].", 2, "Run 'oml afk --help'.");
+        if (o.Words.Count > 1) throw new CommandException($"Unexpected '{o.Words[1]}'. Quote a title that has spaces.", 2, "Usage: oml afk idea <id> --title \"...\" [options]");
+        if (!IdPattern.IsMatch(id)) throw new CommandException($"'{id}' is not an idea id: use letters, digits, '.', '_' and '-' (40 at most), such as i3 or slow-orders.");
         using var ideasLock = LockIdeas(folder);
         var data = IdeasOf(folder);
         var ideas = Array(data, "ideas");
@@ -212,7 +202,7 @@ static class AfkCommand
 
         if (o.Has("--remove"))
         {
-            if (existing is null) throw new AfkException($"No idea '{id}' in run {Path.GetFileName(folder)}.", 1);
+            if (existing is null) throw new CommandException($"No idea '{id}' in run {Path.GetFileName(folder)}.", 1);
             ideas.Remove(existing);
             Save(Path.Combine(folder, "ideas.json"), data);
             TerminalOutput.PrintNode(new JsonObject { ["removed"] = id, ["note"] = "Only the entry is gone; staged files and review files stay where they are.", ["summary"] = Counts(ideas) });
@@ -224,7 +214,7 @@ static class AfkCommand
         if (o.Get("--from") is { } from)
         {
             var candidate = (evidence?["candidates"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => c["id"]?.GetValue<string>() == from)
-                ?? throw new AfkException($"No candidate '{from}' in evidence.json of run {Path.GetFileName(folder)}.", 1, "oml afk show lists the candidates.");
+                ?? throw new CommandException($"No candidate '{from}' in evidence.json of run {Path.GetFileName(folder)}.", 1, "oml afk show lists the candidates.");
             idea["from"] = from;
             if (idea["title"] is null && o.Get("--title") is null) idea["title"] = candidate["title"]!.DeepClone();
             if (idea["evidence"] is null && o.Get("--evidence") is null) idea["evidence"] = AfkEvidence.CandidateText(candidate);
@@ -234,16 +224,16 @@ static class AfkCommand
         foreach (var (option, field) in IdeaFields)
             if (o.Get(option) is { } value) idea[field] = Flat(value, option);
         if (o.Get("--status") is { } status)
-            idea["status"] = Statuses.Contains(status) ? status : throw new AfkException($"--status {status}: one of {string.Join(", ", Statuses)}.");
+            idea["status"] = Statuses.Contains(status) ? status : throw new CommandException($"--status {status}: one of {string.Join(", ", Statuses)}.");
         if (o.Get("--kind") is { } kind)
-            idea["kind"] = Kinds.Contains(kind) ? kind : throw new AfkException($"--kind {kind}: one of {string.Join(", ", Kinds)}.");
+            idea["kind"] = Kinds.Contains(kind) ? kind : throw new CommandException($"--kind {kind}: one of {string.Join(", ", Kinds)}.");
         if (o.Get("--size") is { } size)
-            idea["size"] = Sizes.Contains(size) ? size : throw new AfkException($"--size {size}: one of {string.Join(", ", Sizes)}.");
+            idea["size"] = Sizes.Contains(size) ? size : throw new CommandException($"--size {size}: one of {string.Join(", ", Sizes)}.");
         if (o.Get("--module") is { } module)
         {
             var full = Abs(root, module);
-            if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new AfkException($"--module {module}: an existing .oml source module is needed.");
-            if (Inside(Path.Combine(root, ".afk"), full)) throw new AfkException($"--module {module} is inside .afk: the source of an idea is the module itself, never a staged copy.");
+            if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new CommandException($"--module {module}: an existing .oml source module is needed.");
+            if (Inside(Path.Combine(root, ".afk"), full)) throw new CommandException($"--module {module} is inside .afk: the source of an idea is the module itself, never a staged copy.");
             idea["module"] = Rel(root, full);
         }
         // Staged and review files: only inside the run folder, so nothing outside it is ever offered to the person as an install.
@@ -251,9 +241,9 @@ static class AfkCommand
         {
             if (o.Get(option) is not { } value) return null;
             var full = Abs(root, value);
-            if (!Inside(folder, full)) throw new AfkException($"{option} {value} is outside the run folder {Rel(root, folder)}. Staged files, reviews and previews live there.");
-            if (extensions is not null && !extensions.Contains(Path.GetExtension(full).ToLowerInvariant())) throw new AfkException($"{option} {value}: expected {string.Join(" or ", extensions)}.");
-            if (!File.Exists(full) && !Directory.Exists(full)) throw new AfkException($"{option} {value}: not found.", 1, option == "--staged" ? "Make it first: oml apply <Module>.oml <idea>.json .afk/<date>/<Module>.<n>-<idea>.oml" : null);
+            if (!Inside(folder, full)) throw new CommandException($"{option} {value} is outside the run folder {Rel(root, folder)}. Staged files, reviews and previews live there.");
+            if (extensions is not null && !extensions.Contains(Path.GetExtension(full).ToLowerInvariant())) throw new CommandException($"{option} {value}: expected {string.Join(" or ", extensions)}.");
+            if (!File.Exists(full) && !Directory.Exists(full)) throw new CommandException($"{option} {value}: not found.", 1, option == "--staged" ? "Make it first: oml apply <Module>.oml <idea>.json .afk/<date>/<Module>.<n>-<idea>.oml" : null);
             idea[field] = Rel(root, full);
             return full;
         }
@@ -262,11 +252,11 @@ static class AfkCommand
         File_("--preview", "preview", [".png", ".jpg", ".jpeg"]);
         File_("--scenarios", "scenarios", null);
         if (staged is not null && idea["module"] is { } m && string.Equals(Abs(root, m.GetValue<string>()), staged, StringComparison.OrdinalIgnoreCase))
-            throw new AfkException("--staged is the source module itself. An idea is always a new staged file.");
+            throw new CommandException("--staged is the source module itself. An idea is always a new staged file.");
 
         if (existing is null)
         {
-            if (idea["title"] is null) throw new AfkException($"A new idea needs --title (or --from <candidate>).", 2, $"oml afk idea {id} --title \"...\" --person \"...\" --kind fix --size small");
+            if (idea["title"] is null) throw new CommandException($"A new idea needs --title (or --from <candidate>).", 2, $"oml afk idea {id} --title \"...\" --person \"...\" --kind fix --size small");
             idea["status"] ??= id == "combined" ? "built" : "candidate";
             idea["kind"] ??= id == "combined" ? "combined" : "fix";
             ideas.Add(idea);
@@ -274,11 +264,11 @@ static class AfkCommand
         var statusNow = idea["status"]!.GetValue<string>();
         if (statusNow is "built" or "shrunk")
         {
-            if (idea["staged"] is null) throw new AfkException($"An idea that is {statusNow} needs its staged file: --staged .afk/{Path.GetFileName(folder)}/<Module>.<n>-<idea>.oml", 2, "Make it first: oml apply <Module>.oml <idea>.json <staged.oml>");
-            if (idea["module"] is null) throw new AfkException($"An idea that is {statusNow} needs --module <Module>.oml, the source its staged file came from (the install command names it).");
+            if (idea["staged"] is null) throw new CommandException($"An idea that is {statusNow} needs its staged file: --staged .afk/{Path.GetFileName(folder)}/<Module>.<n>-<idea>.oml", 2, "Make it first: oml apply <Module>.oml <idea>.json <staged.oml>");
+            if (idea["module"] is null) throw new CommandException($"An idea that is {statusNow} needs --module <Module>.oml, the source its staged file came from (the install command names it).");
         }
         if (statusNow is "dropped" or "not-built" or "shrunk" && idea["reason"] is null)
-            throw new AfkException($"An idea that is {statusNow} needs --reason: the evidence that decided it.", 2, $"oml afk idea {id} --status {statusNow} --reason \"...\"");
+            throw new CommandException($"An idea that is {statusNow} needs --reason: the evidence that decided it.", 2, $"oml afk idea {id} --status {statusNow} --reason \"...\"");
         idea["updated"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         Save(Path.Combine(folder, "ideas.json"), data);
 
@@ -296,7 +286,7 @@ static class AfkCommand
 
     static string Flat(string value, string option)
     {
-        if (value.Any(c => char.IsControl(c) && c is not '\n' and not '\t')) throw new AfkException($"{option} has a control character.");
+        if (value.Any(c => char.IsControl(c) && c is not '\n' and not '\t')) throw new CommandException($"{option} has a control character.");
         return value.Trim();
     }
 
@@ -315,9 +305,9 @@ static class AfkCommand
     {
         var root = Root(o);
         var folder = RunFolder(root, o, create: false);
-        if (o.Words.Count != 1) throw new AfkException("Usage: oml afk note \"<one line>\" [--section not-looked|decision|verified]", 2);
+        if (o.Words.Count != 1) throw new CommandException("Usage: oml afk note \"<one line>\" [--section not-looked|decision|verified]", 2);
         var section = o.Get("--section") ?? "not-looked";
-        if (!Sections.Contains(section)) throw new AfkException($"--section {section}: one of {string.Join(", ", Sections)}.");
+        if (!Sections.Contains(section)) throw new CommandException($"--section {section}: one of {string.Join(", ", Sections)}.");
         using var ideasLock = LockIdeas(folder);
         var data = IdeasOf(folder);
         Array(data, "notes").Add(new JsonObject { ["section"] = section, ["text"] = Flat(o.Words[0], "the note"), ["at"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) });
@@ -335,9 +325,9 @@ static class AfkCommand
         var data = IdeasOf(folder);
         var ideas = Array(data, "ideas").OfType<JsonObject>().ToList();
         var chosen = o.Words.Count > 0
-            ? o.Words.Select(w => ideas.FirstOrDefault(i => i["id"]?.GetValue<string>() == w) ?? throw new AfkException($"No idea '{w}' in run {Path.GetFileName(folder)}.", 1)).ToList()
+            ? o.Words.Select(w => ideas.FirstOrDefault(i => i["id"]?.GetValue<string>() == w) ?? throw new CommandException($"No idea '{w}' in run {Path.GetFileName(folder)}.", 1)).ToList()
             : ideas.Where(i => i["staged"] is not null && i["status"]?.GetValue<string>() is "built" or "shrunk").ToList();
-        if (chosen.Count == 0) throw new AfkException("No built idea has a staged file yet.", 1, "oml afk idea <id> --status built --module <Module>.oml --staged <staged.oml>");
+        if (chosen.Count == 0) throw new CommandException("No built idea has a staged file yet.", 1, "oml afk idea <id> --status built --module <Module>.oml --staged <staged.oml>");
         var results = new JsonArray();
         var rows = new System.Collections.Concurrent.ConcurrentDictionary<string, JsonObject>();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = 3 }, idea =>
@@ -373,7 +363,7 @@ static class AfkCommand
         var folder = RunFolder(root, o, create: false);
         var model = AfkReport.Model(root, folder);
         var html = o.Get("--out") is { } outFile ? Path.GetFullPath(outFile) : Path.Combine(folder, "report.html");
-        if (File.Exists(html) && o.Get("--out") is not null && !o.Has("--force")) throw new AfkException($"{html} exists. Add --force to replace it.", 1);
+        if (File.Exists(html) && o.Get("--out") is not null && !o.Has("--force")) throw new CommandException($"{html} exists. Add --force to replace it.", 1);
         Directory.CreateDirectory(Path.GetDirectoryName(html)!);
         File.WriteAllText(html, AfkReport.Html(model, root, folder), new System.Text.UTF8Encoding(false));
         Save(Path.Combine(folder, "report.json"), model);
@@ -433,12 +423,6 @@ static class AfkCommand
     }
 }
 
-sealed class AfkException(string message, int code = 2, string? hint = null) : Exception(message)
-{
-    public int Code { get; } = code;
-    public string? Hint { get; } = hint;
-}
-
 // The words, values and switches of one afk command.
 sealed class AfkOpts
 {
@@ -466,12 +450,12 @@ sealed class AfkOpts
             if (Switches.Contains(a)) { o.switches.Add(a); continue; }
             if (WithValue.Contains(a))
             {
-                if (i + 1 >= args.Length) throw new AfkException($"{a} needs a value.", 2, "Run 'oml afk --help'.");
+                if (i + 1 >= args.Length) throw new CommandException($"{a} needs a value.", 2, "Run 'oml afk --help'.");
                 if (!o.values.TryGetValue(a, out var list)) o.values[a] = list = [];
                 list.Add(args[++i]);
                 continue;
             }
-            if (a.StartsWith("--", StringComparison.Ordinal)) throw new AfkException(CliUsage.UnknownOptionAmong([.. WithValue, .. Switches], a), 2, "Run 'oml afk --help'.");
+            if (a.StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOptionAmong([.. WithValue, .. Switches], a), 2, "Run 'oml afk --help'.");
             o.Words.Add(a);
         }
         return o;

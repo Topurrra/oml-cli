@@ -15,12 +15,6 @@ namespace OmlCli;
 // same output: values come from a hash, not from a random generator. No network, no model.
 static class MockCommand
 {
-    sealed class MockException(string message, int code = 2, string? hint = null) : Exception(message)
-    {
-        public int Code { get; } = code;
-        public string? Hint { get; } = hint;
-    }
-
     sealed record Persona(string Name, int Items, int Status, Dictionary<string, string> Values, string Purpose);
 
     static readonly Persona[] Defaults =
@@ -34,14 +28,14 @@ static class MockCommand
 
     public static int Run(string[] args)
     {
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help") { Console.WriteLine(CliUsage.For("mock")); return args.Length == 0 ? 2 : 0; }
             string? method = null, api = null, project = null, personasFile = null, outDir = null;
             var all = false;
             for (var i = 0; i < args.Length; i++)
             {
-                string Value() => i + 1 < args.Length ? args[++i] : throw new MockException($"{args[i]} needs a value.");
+                string Value() => i + 1 < args.Length ? args[++i] : throw new CommandException($"{args[i]} needs a value.");
                 switch (args[i])
                 {
                     case "--all": all = true; break;
@@ -50,26 +44,16 @@ static class MockCommand
                     case "--personas": personasFile = Path.GetFullPath(Value()); break;
                     case "--out": outDir = Path.GetFullPath(Value()); break;
                     default:
-                        if (args[i].StartsWith("--")) throw new MockException(CliUsage.UnknownOption("map mock", args[i]), 2, "Run 'oml map mock --help'.");
-                        if (method is not null) throw new MockException("Give one Api.Method, or --api <Api>, or --all.");
+                        if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map mock", args[i]), 2, "Run 'oml map mock --help'.");
+                        if (method is not null) throw new CommandException("Give one Api.Method, or --api <Api>, or --all.");
                         method = args[i]; break;
                 }
             }
-            if ((method is null ? 0 : 1) + (api is null ? 0 : 1) + (all ? 1 : 0) != 1) throw new MockException("Give one Api.Method, or --api <Api>, or --all.", 2, "Usage: oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>]");
+            if ((method is null ? 0 : 1) + (api is null ? 0 : 1) + (all ? 1 : 0) != 1) throw new CommandException("Give one Api.Method, or --api <Api>, or --all.", 2, "Usage: oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>]");
             var map = MapCommand.LoadFacts(project);
             var personas = personasFile is null ? Defaults.ToList() : ReadPersonas(personasFile);
             return Generate(map, method, api, personas, outDir ?? Path.GetFullPath("mocks"), personasFile);
-        }
-        catch (MockException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.Code;
-        }
-        catch (MapCommand.MapLoadException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.Code;
-        }
+        });
     }
 
     // personas.json: [{ "name": "normal", "items": 2, "status": 200, "purpose": "...", "values": { "Customer.ExternalId": "C-1001" } }]
@@ -77,22 +61,22 @@ static class MockCommand
     // or a plain field name (FullName) that sets that field in every response of the persona.
     static List<Persona> ReadPersonas(string file)
     {
-        if (!File.Exists(file)) throw new MockException($"Personas file not found: {file}");
+        if (!File.Exists(file)) throw new CommandException($"Personas file not found: {file}");
         JsonArray list;
-        try { list = JsonNode.Parse(File.ReadAllText(file)) as JsonArray ?? throw new MockException("The personas file must be a JSON array of personas."); }
-        catch (JsonException e) { throw new MockException("The personas file is not valid JSON: " + e.Message); }
+        try { list = JsonNode.Parse(File.ReadAllText(file)) as JsonArray ?? throw new CommandException("The personas file must be a JSON array of personas."); }
+        catch (JsonException e) { throw new CommandException("The personas file is not valid JSON: " + e.Message); }
         var personas = new List<Persona>();
         foreach (var p in list.OfType<JsonObject>())
         {
-            var name = p["name"]?.GetValue<string>() ?? throw new MockException("Every persona needs a name.");
-            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9][a-z0-9-]{0,39}$")) throw new MockException($"Persona name '{name}': use lower-case letters, digits and hyphens.");
+            var name = p["name"]?.GetValue<string>() ?? throw new CommandException("Every persona needs a name.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9][a-z0-9-]{0,39}$")) throw new CommandException($"Persona name '{name}': use lower-case letters, digits and hyphens.");
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (k, v) in p["values"] as JsonObject ?? []) values[k] = v?.ToString() ?? "";
-            if (MemorySecrets.Find(string.Join(" ", values.Values)) is { } secret) throw new MockException($"Persona '{name}' holds what looks like a {secret}. Mock data is plain text: use test values.");
+            if (MemorySecrets.Find(string.Join(" ", values.Values)) is { } secret) throw new CommandException($"Persona '{name}' holds what looks like a {secret}. Mock data is plain text: use test values.");
             personas.Add(new Persona(name, p["items"]?.GetValue<int>() ?? 2, p["status"]?.GetValue<int>() ?? 200, values, p["purpose"]?.GetValue<string>() ?? ""));
         }
-        if (personas.Count == 0) throw new MockException("The personas file has no persona.");
-        if (personas.Select(p => p.Name).Distinct().Count() != personas.Count) throw new MockException("Two personas have the same name.");
+        if (personas.Count == 0) throw new CommandException("The personas file has no persona.");
+        if (personas.Select(p => p.Name).Distinct().Count() != personas.Count) throw new CommandException("Two personas have the same name.");
         return personas;
     }
 
@@ -126,10 +110,10 @@ static class MockCommand
             var dot = one.IndexOf('.');
             var (a, m) = dot > 0 ? (one[..dot], one[(dot + 1)..]) : ((string?)null, one);
             methods = methods.Where(x => string.Equals(x.Name, m, StringComparison.OrdinalIgnoreCase) && (a is null || string.Equals(x.Api, a, StringComparison.OrdinalIgnoreCase))).ToList();
-            if (methods.Select(x => x.Api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) throw new MockException($"'{one}' is a method of several APIs. Write it as Api.Method.");
+            if (methods.Select(x => x.Api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) throw new CommandException($"'{one}' is a method of several APIs. Write it as Api.Method.");
         }
         else if (apiName is not null) methods = methods.Where(x => string.Equals(x.Api, apiName, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (methods.Count == 0) throw new MockException(one is not null ? $"No consumed REST method '{one}' in the map." : apiName is not null ? $"No consumed REST API '{apiName}' in the map." : "The map has no consumed REST API.", 1, "List them: oml map overview");
+        if (methods.Count == 0) throw new CommandException(one is not null ? $"No consumed REST method '{one}' in the map." : apiName is not null ? $"No consumed REST API '{apiName}' in the map." : "The map has no consumed REST API.", 1, "List them: oml map overview");
 
         // Groups of linked values: an API output, the entity attribute it fills and the API input it feeds share one value.
         var links = map.Links;
@@ -191,7 +175,7 @@ static class MockCommand
                         }, groupsUsed);
                     var file = Path.Combine(folder, p.Name + ".json");
                     var text = body?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "";
-                    if (MemorySecrets.Find(text) is { } secret) throw new MockException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
+                    if (MemorySecrets.Find(text) is { } secret) throw new CommandException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
                     File.WriteAllText(file, text + "\n");
                     checklist.Append($"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
                     written.Add(new { api = m.Api, method = m.Name, persona = p.Name, status = p.Status, file, match = match.Count == 0 ? null : match });

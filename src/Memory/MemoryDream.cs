@@ -58,8 +58,8 @@ static partial class MemoryCommand
         var o = Parse(args, ["--import", "--module", "--file", "--dir"], ["--prepare", "--status"]);
         var modes = (o.Flags.Contains("--prepare") ? 1 : 0) + (o.Get("--import") is not null ? 1 : 0) + (o.Flags.Contains("--status") ? 1 : 0);
         const string usage = "Usage: oml memory dream --prepare [<folder>] | --import <ops.json> | --status";
-        if (modes != 1) throw new MemoryException("Give one of --prepare, --import or --status.", 2, usage);
-        if (o.Words.Count > (o.Flags.Contains("--prepare") ? 1 : 0)) throw new MemoryException($"Unexpected '{o.Words[^1]}'.", 2, usage);
+        if (modes != 1) throw new CommandException("Give one of --prepare, --import or --status.", 2, usage);
+        if (o.Words.Count > (o.Flags.Contains("--prepare") ? 1 : 0)) throw new CommandException($"Unexpected '{o.Words[^1]}'.", 2, usage);
         var (folder, _) = Where(o);
         var store = OpenStore(folder);
         if (o.Flags.Contains("--status")) return DreamStatus(store, o);
@@ -75,7 +75,7 @@ static partial class MemoryCommand
         if (o.Get("--file") is { } f)
         {
             var file = Path.GetFullPath(f);
-            if (!File.Exists(file)) throw new MemoryException($"No usage log at {file}.", 2);
+            if (!File.Exists(file)) throw new CommandException($"No usage log at {file}.", 2);
             return Evidence.Load([file], since);
         }
         var files = Evidence.DefaultFiles();
@@ -120,9 +120,9 @@ static partial class MemoryCommand
             this.folder = folder;
             foreach (var f in SplitList(option))
             {
-                if (!f.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new MemoryException("--module for dream takes module files (Orders.oml), separated by commas.", 2);
+                if (!f.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) throw new CommandException("--module for dream takes module files (Orders.oml), separated by commas.", 2);
                 var full = Path.GetFullPath(f);
-                if (!File.Exists(full)) throw new MemoryException($"Module file not found: {full}", 2);
+                if (!File.Exists(full)) throw new CommandException($"Module file not found: {full}", 2);
                 var (names, name, error) = ModuleNames(full);
                 var key = name ?? Path.GetFileNameWithoutExtension(full);
                 given[key] = full;
@@ -296,7 +296,7 @@ static partial class MemoryCommand
             File.WriteAllText(Path.Combine(packetFolder, DreamInstructions), DreamInstructionText(), new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(packetFolder, DreamPacket), md.ToString(), new UTF8Encoding(false));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new MemoryException("Cannot write the packet: " + e.Message, 2, "Give another folder: oml memory dream --prepare <folder>"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CommandException("Cannot write the packet: " + e.Message, 2, "Give another folder: oml memory dream --prepare <folder>"); }
         var ops = Path.Combine(packetFolder, DreamOps);
         Print(new
         {
@@ -398,13 +398,13 @@ static partial class MemoryCommand
     {
         JsonNode? node;
         try { node = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
-        catch (JsonException e) { throw new MemoryException($"{file} is not valid JSON: {e.Message}", 2, "Save the operations as a JSON array, as instructions.md shows."); }
-        catch (FileNotFoundException) { throw new MemoryException($"No operations file at {file}.", 2, "Run 'oml memory dream --prepare' first, and save the operations as a JSON array."); }
+        catch (JsonException e) { throw new CommandException($"{file} is not valid JSON: {e.Message}", 2, "Save the operations as a JSON array, as instructions.md shows."); }
+        catch (FileNotFoundException) { throw new CommandException($"No operations file at {file}.", 2, "Run 'oml memory dream --prepare' first, and save the operations as a JSON array."); }
         var ops = node switch
         {
             JsonArray a => a,
             JsonObject obj when obj["ops"] is JsonArray a => a,
-            _ => throw new MemoryException($"{file} must hold a JSON array of operations: [{{\"op\": \"add\", \"text\": ...}}, {{\"op\": \"retract\", \"id\": 7, \"why\": ...}}].", 2),
+            _ => throw new CommandException($"{file} must hold a JSON array of operations: [{{\"op\": \"add\", \"text\": ...}}, {{\"op\": \"retract\", \"id\": 7, \"why\": ...}}].", 2),
         };
 
         static string Str(JsonObject? o, string k) => o?[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
@@ -417,8 +417,8 @@ static partial class MemoryCommand
         static int Id(JsonObject? o, string k)
         {
             if (o?[k] is not JsonValue v) return -1;
-            if (v.TryGetValue<int>(out var n)) return n >= 0 ? n : throw new MemoryException($"{k} {n} is not a record id.");
-            return v.TryGetValue<string>(out var s) ? ParseId(s) : throw new MemoryException($"{k} must be a record id, such as 12.");
+            if (v.TryGetValue<int>(out var n)) return n >= 0 ? n : throw new CommandException($"{k} {n} is not a record id.");
+            return v.TryGetValue<string>(out var s) ? ParseId(s) : throw new CommandException($"{k} must be a record id, such as 12.");
         }
 
         // Element names are read before the lock: inspect takes seconds, and other writers wait for the lock.
@@ -449,9 +449,9 @@ static partial class MemoryCommand
                     var why = MemoryFormat.Sanitize(Str(o, "why"));
                     MemRecord Target(int id)
                     {
-                        var t = store.ReadAt(id) ?? throw new MemoryException($"no record {id}");
-                        if (t.Kind == MemoryFormat.Retract) throw new MemoryException($"record {id} is a retraction");
-                        if (replaced.Contains(id)) throw new MemoryException($"record {id} is already retracted or superseded");
+                        var t = store.ReadAt(id) ?? throw new CommandException($"no record {id}");
+                        if (t.Kind == MemoryFormat.Retract) throw new CommandException($"record {id} is a retraction");
+                        if (replaced.Contains(id)) throw new CommandException($"record {id} is already retracted or superseded");
                         return t;
                     }
                     if (op == "retract")
@@ -495,7 +495,7 @@ static partial class MemoryCommand
                     }
                     else Reject("op must be add or retract");
                 }
-                catch (MemoryException e) { Reject(e.Message.TrimEnd('.')); }
+                catch (CommandException e) { Reject(e.Message.TrimEnd('.')); }
             }
             var mark = ReadMark(store);
             WriteMark(store, mark with { Last = dreamTime, Records = store.Count });

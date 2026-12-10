@@ -158,7 +158,7 @@ static class ContextCommand
             var state = store.Load(useIndex: false);
             return new(state.LiveNow(), null, store, state);
         }
-        catch (Exception e) when (e is MemoryException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return new(null, "memory cannot be read (" + e.Message + "): oml memory doctor", null, null);
         }
@@ -182,7 +182,7 @@ static class ContextCommand
         var ranked = new List<int>();
         if (!string.IsNullOrWhiteSpace(task) && memory.Store is not null && memory.State is not null)
             try { ranked = MemoryCommand.RecallRaw(memory.Store, memory.State, module, null, task, 10).Hits.Select(h => h.Record.Seq).ToList(); }
-            catch (Exception e) when (e is MemoryException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
         string[] order = ["decision", "pref", "fact", "answer", "glossary"];
         var sorted = pool.Where(r => r.Kind == "trap").OrderByDescending(r => r.Seq)
             .Concat(pool.Where(r => r.Kind != "trap" && ranked.Contains(r.Seq)).OrderBy(r => ranked.IndexOf(r.Seq)))

@@ -60,7 +60,7 @@ static class ContextInject
                 text = augmented;
             }
         }
-        catch (Exception e) when (e is MemoryException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
             // context is a courtesy: a failure to build it never changes the command's answer
         }

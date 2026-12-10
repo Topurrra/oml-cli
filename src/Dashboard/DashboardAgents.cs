@@ -94,7 +94,7 @@ static partial class Dashboard
                 records = state.LiveNow();
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or MemoryException or FormatException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CommandException or FormatException or ArgumentException)
         {
             throw new BadInput($"The memory of {dir} cannot be read ({e.Message}). Run: oml memory doctor --dir \"{dir}\"");
         }
