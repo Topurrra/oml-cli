@@ -51,115 +51,159 @@ static partial class ProjectConfig
         switch (rest)
         {
             case []:
-                var v = Load(start);
-                var summary = ProfileSteps.Summary(v.On).ToList();
-                TerminalOutput.PrintObject(new
-                {
-                    summary,
-                    profile = Profile(v),
-                    file = v.File,
-                    error = v.Error,
-                    problems = v.Problems.Count == 0 ? null : v.Problems,
-                    oldGlobal = OldGlobalNote(v),
-                    note = v.File is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file."
-                        : Path.GetFileName(v.File) == LegacyFileName ? $"{v.File} is the older name: oml config init renames it to {FileName}, and oml config set writes the new name." : null,
-                });
-                return v.Error is null ? 0 : 1;
+                return PrintProfile(start);
             case ["show"]:
-                var all = Load(start);
-                TerminalOutput.PrintObject(new
-                {
-                    file = all.File ?? targetFile + " (not there yet)",
-                    error = all.Error,
-                    problems = all.Problems.Count == 0 ? null : all.Problems,
-                    oldGlobal = OldGlobalNote(all),
-                    defaultsChanged = DefaultsChangedNote(all),
-                    ignoredVariables = RemovedVariables.Lines() is { Count: > 0 } ignored ? ignored : null,
-                    settings = Settings.Select(s => new
-                    {
-                        key = s.Key,
-                        value = all.Get(s.Key),
-                        source = all.Origin(s.Key),
-                        @default = all.Get(s.Key) == s.Default ? null : s.Default,
-                        choices = s.Kind switch { "bool" => "on, off", "text" => null, "number" => $"a whole number from {s.Min} to {s.Max}", "url" or "url-local" => "an address, or \"\" to clear it", "paths" => "one or more folders (oml config set docs.folders <folder> [<folder> ...]); \"\" clears the list", _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : "") },
-                        locked = s.Locked ? true : (bool?)null,
-                        about = s.About,
-                    }),
-                    next = "oml config set <key> <value> changes one; agents read the result with oml config.",
-                });
-                return all.Error is null ? 0 : 1;
+                return PrintSettings(start, targetFile);
             case ["example"]:
                 Console.Write(Example());
                 return 0;
             case ["presets"]:
-                var known = Load(start);
-                // Built as a tree: PrintObject drops empty values, and `current` null and empty lists belong to the shape.
-                TerminalOutput.PrintNode(new JsonObject
-                {
-                    ["presets"] = new JsonArray(Presets.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["title"] = p.Title, ["summary"] = p.Summary, ["set"] = SetNode(p.Set) }).ToArray()),
-                    ["current"] = CurrentPreset(known),
-                });
-                return known.Error is null ? 0 : 1;
+                return PrintPresets(start);
             case ["preset", var presetName]:
-            {
-                if (Presets.FirstOrDefault(p => p.Name.Equals(presetName, StringComparison.OrdinalIgnoreCase)) is not { } chosenPreset)
-                    return Fail($"Unknown preset '{presetName}'. The presets are {string.Join(", ", Presets.Select(p => p.Name))}.", "oml config presets lists them with what each sets.");
-                var (presetProblem, presetChanged, presetSame, presetLocked) = ApplyPreset(target, chosenPreset, dryRun);
-                if (presetProblem is not null) return Fail(presetProblem);
-                TerminalOutput.PrintNode(PresetReport(chosenPreset, targetFile, presetChanged, presetSame, presetLocked,
-                    dryRun ? $"Dry run: nothing was written. oml config preset {chosenPreset.Name} writes it." : "Agents see it in a new session (the session-start hook), or at once with oml config."));
-                return 0;
-            }
+                return SetPreset(presetName, target, targetFile, dryRun);
             case ["preset"]:
                 return Fail($"Name a preset: {string.Join(", ", Presets.Select(p => p.Name))}. {Usage}");
             case ["init"]:
-                if (File.Exists(targetFile)) return Fail($"{targetFile} exists.", "Change it with oml config set <key> <value>, or edit the file.");
-                var old = Load(target);   // an older .oml/config.json: its values move to the new file
-                if (old.Error is not null) return Fail(old.Error, "Fix or remove the file first. Nothing was changed.");
-                var copied = CopyOldGlobal(old);
-                FillAuthor(old);
-                Save(target, old);
-                TerminalOutput.PrintObject(new { file = targetFile, copiedFromOldGlobal = OldGlobalCopiedNote(copied), next = "Edit the file or use oml config set <key> <value>. oml config show explains every setting." });
-                return 0;
+                return InitFile(target, targetFile);
             case ["set"] or ["set", _] when Prompt.Person():
-            {
-                var asked = rest.Count > 1 ? rest[1] : Prompt.Ask("Setting (such as ui.targets or testing.browser; oml config show lists them), or a work style: " + string.Join(", ", Presets.Select(p => p.Name)));
-                if (asked is not null && Presets.FirstOrDefault(p => p.Name.Equals(asked, StringComparison.OrdinalIgnoreCase)) is { } asPreset)
-                {
-                    Prompt.Same($"oml config preset {asPreset.Name}");
-                    var (askedProblem, askedChanged, askedSame, askedLocked) = ApplyPreset(target, asPreset, false);
-                    if (askedProblem is not null) return Fail(askedProblem);
-                    TerminalOutput.PrintNode(PresetReport(asPreset, targetFile, askedChanged, askedSame, askedLocked, null));
-                    return 0;
-                }
-                if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : UnknownSetting(asked), "oml config show lists the settings.");
-                Console.WriteLine(TerminalColors.Paint("  " + chosen.About, TerminalColors.Dim));
-                var now = Load(target).Get(chosen.Key);
-                var value = chosen.Kind switch
-                {
-                    "bool" => Prompt.Choose(chosen.Key, [("on", ""), ("off", "")], now == "true" ? "on" : "off"),
-                    "choice" => Prompt.Choose(chosen.Key, chosen.Choices!.Select(c => (c, "")).ToList(), now),
-                    "list" => Prompt.Ask($"{chosen.Key}: one or more of {string.Join(", ", chosen.Choices!)}, comma-separated", now),
-                    _ => Prompt.Ask(chosen.Key, now),
-                };
-                if (value is null) return Fail("Nothing was changed.");
-                Prompt.Same($"oml config set {chosen.Key} {(value.Contains(' ') ? $"\"{value}\"" : value)}");
-                var (askedBad, askedHint, askedSaved, askedCurrent) = Change(target, chosen, value);
-                if (askedBad is not null) return Fail(askedBad, askedHint);
-                if (Warning(chosen, askedSaved) is { } askedWarning) Console.Error.WriteLine("oml config: " + askedWarning);
-                TerminalOutput.PrintObject(new { file = targetFile, key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!), warning = Warning(chosen, askedSaved) });
-                return 0;
-            }
+                return SetAsked(rest.Count > 1 ? rest[1] : null, target, targetFile);
             case ["set", var key, .. var words] when words.Count > 0:
-                if (Find(key) is not { } setting) return Fail(UnknownSetting(key), "oml config show lists the settings.");
-                var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : setting.Kind == "paths" ? "|" : " ", words));
-                if (bad is not null) return Fail(bad, hint);
-                if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
-                TerminalOutput.PrintObject(new { file = targetFile, key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
-                return 0;
+                return SetFromWords(key, words, target, targetFile);
             default:
                 return Fail($"Unknown or incomplete config command. {Usage}" + (rest.FirstOrDefault() == "set" ? " A person can add --ask to be asked for the setting and its value." : ""));
         }
+    }
+
+    // oml config: the lines an agent follows, with the problems of the file.
+    static int PrintProfile(string start)
+    {
+        var v = Load(start);
+        var summary = ProfileSteps.Summary(v.On).ToList();
+        TerminalOutput.PrintObject(new
+        {
+            summary,
+            profile = Profile(v),
+            file = v.File,
+            error = v.Error,
+            problems = v.Problems.Count == 0 ? null : v.Problems,
+            oldGlobal = OldGlobalNote(v),
+            note = v.File is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file."
+                : Path.GetFileName(v.File) == LegacyFileName ? $"{v.File} is the older name: oml config init renames it to {FileName}, and oml config set writes the new name." : null,
+        });
+        return v.Error is null ? 0 : 1;
+    }
+
+    static string ChoicesText(Setting s) => s.Kind switch
+    {
+        "bool" => "on, off",
+        "text" => null!,
+        "number" => $"a whole number from {s.Min} to {s.Max}",
+        "url" or "url-local" => "an address, or \"\" to clear it",
+        "paths" => "one or more folders (oml config set docs.folders <folder> [<folder> ...]); \"\" clears the list",
+        _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : ""),
+    };
+
+    // oml config show: every setting with its value, source, choices and what it does.
+    static int PrintSettings(string start, string targetFile)
+    {
+        var all = Load(start);
+        TerminalOutput.PrintObject(new
+        {
+            file = all.File ?? targetFile + " (not there yet)",
+            error = all.Error,
+            problems = all.Problems.Count == 0 ? null : all.Problems,
+            oldGlobal = OldGlobalNote(all),
+            defaultsChanged = DefaultsChangedNote(all),
+            ignoredVariables = RemovedVariables.Lines() is { Count: > 0 } ignored ? ignored : null,
+            settings = Settings.Select(s => new
+            {
+                key = s.Key,
+                value = all.Get(s.Key),
+                source = all.Origin(s.Key),
+                @default = all.Get(s.Key) == s.Default ? null : s.Default,
+                choices = ChoicesText(s),
+                locked = s.Locked ? true : (bool?)null,
+                about = s.About,
+            }),
+            next = "oml config set <key> <value> changes one; agents read the result with oml config.",
+        });
+        return all.Error is null ? 0 : 1;
+    }
+
+    static int PrintPresets(string start)
+    {
+        var known = Load(start);
+        // Built as a tree: PrintObject drops empty values, and `current` null and empty lists belong to the shape.
+        TerminalOutput.PrintNode(new JsonObject
+        {
+            ["presets"] = new JsonArray(Presets.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["title"] = p.Title, ["summary"] = p.Summary, ["set"] = SetNode(p.Set) }).ToArray()),
+            ["current"] = CurrentPreset(known),
+        });
+        return known.Error is null ? 0 : 1;
+    }
+
+    static int SetPreset(string presetName, string target, string targetFile, bool dryRun)
+    {
+        if (Presets.FirstOrDefault(p => p.Name.Equals(presetName, StringComparison.OrdinalIgnoreCase)) is not { } chosenPreset)
+            return Fail($"Unknown preset '{presetName}'. The presets are {string.Join(", ", Presets.Select(p => p.Name))}.", "oml config presets lists them with what each sets.");
+        var (presetProblem, presetChanged, presetSame, presetLocked) = ApplyPreset(target, chosenPreset, dryRun);
+        if (presetProblem is not null) return Fail(presetProblem);
+        TerminalOutput.PrintNode(PresetReport(chosenPreset, targetFile, presetChanged, presetSame, presetLocked,
+            dryRun ? $"Dry run: nothing was written. oml config preset {chosenPreset.Name} writes it." : "Agents see it in a new session (the session-start hook), or at once with oml config."));
+        return 0;
+    }
+
+    static int InitFile(string target, string targetFile)
+    {
+        if (File.Exists(targetFile)) return Fail($"{targetFile} exists.", "Change it with oml config set <key> <value>, or edit the file.");
+        var old = Load(target);   // an older .oml/config.json: its values move to the new file
+        if (old.Error is not null) return Fail(old.Error, "Fix or remove the file first. Nothing was changed.");
+        var copied = CopyOldGlobal(old);
+        FillAuthor(old);
+        Save(target, old);
+        TerminalOutput.PrintObject(new { file = targetFile, copiedFromOldGlobal = OldGlobalCopiedNote(copied), next = "Edit the file or use oml config set <key> <value>. oml config show explains every setting." });
+        return 0;
+    }
+
+    // oml config set at a terminal with the setting (or a work style) not given in full: the person is asked for it and its value.
+    static int SetAsked(string? given, string target, string targetFile)
+    {
+        var asked = given ?? Prompt.Ask("Setting (such as ui.targets or testing.browser; oml config show lists them), or a work style: " + string.Join(", ", Presets.Select(p => p.Name)));
+        if (asked is not null && Presets.FirstOrDefault(p => p.Name.Equals(asked, StringComparison.OrdinalIgnoreCase)) is { } asPreset)
+        {
+            Prompt.Same($"oml config preset {asPreset.Name}");
+            var (askedProblem, askedChanged, askedSame, askedLocked) = ApplyPreset(target, asPreset, false);
+            if (askedProblem is not null) return Fail(askedProblem);
+            TerminalOutput.PrintNode(PresetReport(asPreset, targetFile, askedChanged, askedSame, askedLocked, null));
+            return 0;
+        }
+        if (asked is null || Find(asked) is not { } chosen) return Fail(asked is null ? "Nothing was changed." : UnknownSetting(asked), "oml config show lists the settings.");
+        Console.WriteLine(TerminalColors.Paint("  " + chosen.About, TerminalColors.Dim));
+        var now = Load(target).Get(chosen.Key);
+        var value = chosen.Kind switch
+        {
+            "bool" => Prompt.Choose(chosen.Key, [("on", ""), ("off", "")], now == "true" ? "on" : "off"),
+            "choice" => Prompt.Choose(chosen.Key, chosen.Choices!.Select(c => (c, "")).ToList(), now),
+            "list" => Prompt.Ask($"{chosen.Key}: one or more of {string.Join(", ", chosen.Choices!)}, comma-separated", now),
+            _ => Prompt.Ask(chosen.Key, now),
+        };
+        if (value is null) return Fail("Nothing was changed.");
+        Prompt.Same($"oml config set {chosen.Key} {(value.Contains(' ') ? $"\"{value}\"" : value)}");
+        var (askedBad, askedHint, askedSaved, askedCurrent) = Change(target, chosen, value);
+        if (askedBad is not null) return Fail(askedBad, askedHint);
+        if (Warning(chosen, askedSaved) is { } askedWarning) Console.Error.WriteLine("oml config: " + askedWarning);
+        TerminalOutput.PrintObject(new { file = targetFile, key = chosen.Key, value = askedSaved, profile = Profile(askedCurrent!), warning = Warning(chosen, askedSaved) });
+        return 0;
+    }
+
+    static int SetFromWords(string key, List<string> words, string target, string targetFile)
+    {
+        if (Find(key) is not { } setting) return Fail(UnknownSetting(key), "oml config show lists the settings.");
+        var (bad, hint, saved, current) = Change(target, setting, string.Join(setting.Kind == "list" ? "," : setting.Kind == "paths" ? "|" : " ", words));
+        if (bad is not null) return Fail(bad, hint);
+        if (Warning(setting, saved) is { } warning) Console.Error.WriteLine("oml config: " + warning);
+        TerminalOutput.PrintObject(new { file = targetFile, key = setting.Key, value = saved, profile = Profile(current!), warning = Warning(setting, saved), note = "Agents see it in a new session (the session-start hook), or at once with oml config." });
+        return 0;
     }
 
     // One change, validated and saved: the path of `oml config set` and of the menu's settings editor, so both follow the
