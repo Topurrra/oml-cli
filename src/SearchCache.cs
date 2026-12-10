@@ -39,14 +39,14 @@ static class SearchCache
         if (file is null) return SegmentSearchIndex.Build(build(), options);
         var key = $"{Format}|{typeof(SearchCache).Module.ModuleVersionId}|{(hybrid ? SemanticModel.KeyPartOf(options.Embedder) : SemanticModel.KeyPart)}";
         try { return SegmentSearchIndex.OpenFile(file, options, key); }
-        catch (Exception) { } // missing, locked, truncated, damaged or of another build: build it again
+        catch (Exception) { } // broad on purpose: a missing, locked or damaged file can fail in any reader; the index is then built again
         var docs = build();
         try
         {
             ParallelSegmentBuilder.BuildToFile(docs, file, options, key);
             return SegmentSearchIndex.OpenFile(file, options, key);
         }
-        catch (Exception) { } // a failed save is ignored: the index lives in memory for this run
+        catch (Exception) { } // broad on purpose: a cache that cannot be saved only costs speed; the index lives in memory for this run
         return SegmentSearchIndex.Build(docs, options);
     }
 }

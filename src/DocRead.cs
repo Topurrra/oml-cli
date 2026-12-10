@@ -89,27 +89,7 @@ static class DocRead
             }
             else markdown = Converter.ToMarkdownBytes(bytes, resolved, options);
 
-            JsonObject result;
-            if (output is not null)
-            {
-                var target = Path.GetFullPath(output);
-                Io(() =>
-                {
-                    if (Path.GetDirectoryName(target) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-                    File.WriteAllText(target, markdown, new UTF8Encoding(false));
-                });
-                result = new JsonObject { ["written"] = target, ["format"] = formatName, ["chars"] = markdown.Length };
-            }
-            else
-            {
-                result = new JsonObject();
-                result["file"] = file;
-                result["format"] = formatName;
-                result["chars"] = markdown.Length;
-                result["markdown"] = markdown;
-            }
-            if (assetCount is { } count) result["assets"] = count;
-            TerminalOutput.PrintNode(result);
+            TerminalOutput.PrintNode(Report(file, output, formatName, markdown, assetCount));
             return 0;
         }
         catch (ConvertException e)
@@ -117,6 +97,28 @@ static class DocRead
             TerminalOutput.PrintNode(new JsonObject { ["error"] = e.Message, ["code"] = e.Code });
             return 1;
         }
+    }
+
+    // Writes the Markdown to --out when given; the answer then names the file instead of holding the text.
+    static JsonObject Report(string file, string? output, string formatName, string markdown, int? assetCount)
+    {
+        JsonObject result;
+        if (output is not null)
+        {
+            var target = Path.GetFullPath(output);
+            Io(() =>
+            {
+                if (Path.GetDirectoryName(target) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+                File.WriteAllText(target, markdown, new UTF8Encoding(false));
+            });
+            result = new JsonObject { ["written"] = target, ["format"] = formatName, ["chars"] = markdown.Length };
+        }
+        else
+        {
+            result = new JsonObject { ["file"] = file, ["format"] = formatName, ["chars"] = markdown.Length, ["markdown"] = markdown };
+        }
+        if (assetCount is { } count) result["assets"] = count;
+        return result;
     }
 
     // A Format enum name (case-insensitive: docx, excel, ...) or a bare file extension (xlsx, docm, ...).
@@ -183,7 +185,7 @@ static class DocRead
         var bytes = ReadBytes(file);
         var cache = Path.Combine(CacheFolder, Converter.ParserVersion + "-" + ParserBuild + "-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
         try { if (File.Exists(cache)) return File.ReadAllText(cache, Encoding.UTF8); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an unreadable cache entry is converted again
         var format = FormatInfo.FromBytes(bytes) ?? FormatInfo.FromPath(file)
             ?? throw ConvertException.Unsupported($"unrecognized file content and extension: {file}");
         var markdown = Converter.ToMarkdownBytes(bytes, format);
@@ -194,8 +196,8 @@ static class DocRead
             File.WriteAllText(temp, markdown, new UTF8Encoding(false));
             File.Move(temp, cache, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // see the comment above: the conversion is still returned
+        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } // best-effort cleanup
         return markdown;
     }
 }
