@@ -20,7 +20,6 @@
     <Project Path="tests/AssetsTests/AssetsTests.csproj" />
     <Project Path="tests/CodeHostTests/CodeHostTests.csproj" />
     <Project Path="tests/OmlCli.Tests/OmlCli.Tests.csproj" />
-    <Project Path="tests/SelectTests/SelectTests.csproj" />
     <Project Path="tests/ShotTests/ShotTests.csproj" />
   </Folder>
 </Solution>

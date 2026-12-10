@@ -50,7 +50,7 @@
     { "id": "src-library", "paths": ["src/Library.cs", "src/LibraryIndex.cs"], "units": ["library-check", "search-check"] },
     { "id": "src-mcp", "paths": ["src/McpServer.cs"], "units": ["mcp-check", "code-check", "studio-check", "gate-check", "select-check", "out-check"] },
     { "id": "out", "paths": ["src/Shared/Terminal/OutFile.cs", "tests/out-check.ps1"], "units": ["out-check", "select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--out and oml mcp's automatic save of big answers: the hooks of the CLI, oml batch and oml mcp" },
-    { "id": "select", "paths": ["src/Shared/Terminal/SelectPath.cs", "tests/SelectTests/**", "tests/select-check.ps1"], "units": ["select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--select: the parser and evaluator, and the hooks of the CLI, oml batch and oml mcp" },
+    { "id": "select", "paths": ["src/Shared/Terminal/SelectPath.cs", "tests/select-check.ps1"], "units": ["select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--select: the parser and evaluator, and the hooks of the CLI, oml batch and oml mcp" },
     { "id": "src-migrate", "paths": ["src/Migrate*.cs", "src/Data/ui-library-map.json"], "units": ["migrate-check", "traditional-check", "ui-update-check"] },
     { "id": "src-platform-apps", "paths": ["src/Shared/PlatformApps.cs", "src/Core/StudioPredicates.cs", "src/Data/platform-apps.json"], "units": ["platform-guard-check", "oap-check", "platform.json"] },
     { "id": "src-setup", "paths": ["src/Setup.cs", "src/oml-dashboard.cmd"], "units": ["setup-check", "commands-check", "dashboard-check", "menu-check"] },
