@@ -2,7 +2,7 @@ namespace OmlCli.Tests.Core;
 
 // ListFilter, ListIndexOf, ListAny, ListAll and ListSort get their Condition or By the way Service Studio writes it: a
 // lambda over the element (`ThreadId = Wanted`), not the outer list's current row (`Mails.Current.ThreadId`), which
-// reads the wrong rows at run time (kanzo oml#257). The part that builds a module stays in the product self-test.
+// reads the wrong rows at run time (kanzo oml#257). The part that builds a module is WithStudio/ListLambdasTests.
 public class ListLambdasTests
 {
     [Theory]

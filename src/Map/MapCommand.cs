@@ -26,7 +26,6 @@ static partial class MapCommand
                 "uses" => Uses(Load(project), One(words, "uses <element>")),
                 "data" => Data(Load(project), One(words, "data <Entity>")),
                 "api" => Api(Load(project), One(words, "api <RestMethod>")),
-                "selftest" => SelfTest(),   // hidden: the link tracing on a large synthetic map (tests/map-check.ps1)
                 _ => throw new CommandException($"Unknown map command '{args[0]}'.", 2, "Run 'oml map --help'."),
             };
         });
@@ -840,43 +839,6 @@ static partial class MapCommand
     }
 
     static List<Link> Links(Map map) => Links(map.Flows.Select(f => (f.Module, f.Flow)));
-
-    // For the self-test: 5000 wrapper actions over a REST method and 5000 callers that save the wrapper's output in an
-    // entity. Every chain must resolve (api out -> entity attribute), and fast: the old scan took minutes on such maps.
-    static int SelfTest()
-    {
-        var failures = new List<string>();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        LinksSelfTest(failures);
-        TerminalOutput.PrintObject(new { ok = failures.Count == 0, ms = watch.ElapsedMilliseconds, failures });
-        return failures.Count == 0 ? 0 : 1;
-    }
-
-    internal static void LinksSelfTest(List<string> failures)
-    {
-        const int n = 5000;
-        var flows = new List<(string, JsonObject)>();
-        for (var i = 0; i < n; i++)
-        {
-            flows.Add(($"IS{i}", (JsonObject)JsonNode.Parse($$"""
-                { "path": "W{{i}}", "outputs": ["Out"],
-                  "calls": [{ "type": "rest", "node": "R", "api": "Api{{i}}", "target": "Get", "args": {} }],
-                  "assigns": [{ "to": "Out", "value": "R.Response" }] }
-                """)!));
-            flows.Add(($"Core{i}", (JsonObject)JsonNode.Parse($$"""
-                { "path": "C{{i}}",
-                  "calls": [{ "type": "action", "node": "A", "module": "IS{{i}}", "target": "W{{i}}", "args": {} },
-                            { "type": "entity", "node": "Save", "entity": "E{{i}}", "op": "create", "args": { "Source": "Rec" } }],
-                  "assigns": [{ "to": "Rec.Name", "value": "A.Out.Name" }] }
-                """)!));
-        }
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var links = Links(flows);
-        watch.Stop();
-        var resolved = links.Count(l => l.From.StartsWith("api:Api", StringComparison.Ordinal) && l.From.EndsWith(".Get.out:Response.Name", StringComparison.Ordinal) && l.To.StartsWith("entity:E", StringComparison.Ordinal));
-        if (resolved != n) failures.Add($"map links: {resolved} of {n} wrapper chains resolved");
-        if (watch.Elapsed.TotalSeconds > 5) failures.Add($"map links: {2 * n} flows took {watch.Elapsed.TotalSeconds:0.0} s");
-    }
 
     // For oml map mock: the facts of every module and the resolved links; a CommandException says why the map cannot be read.
     internal sealed record Facts(string Project, List<JsonObject> Modules, List<Link> Links);

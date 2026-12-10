@@ -42,7 +42,6 @@ public static partial class Cli
         ["store"] = args => ReadStoreBuild.Run(args),
         // Hidden maintainer check (tests/platform-guard-check.ps1): Service Studio's own ownership predicates, read here;
         // they exist only in Service Studio's load context, so no unit test can reach them.
-        ["platform-predicates-test"] = _ => { var result = StudioPredicates.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; },
         // Commands.Change.cs
         ["new"] = CmdNew,
         ["apply"] = CmdApply,

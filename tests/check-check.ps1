@@ -176,7 +176,7 @@ Assert (-not ($r.findings | Where-Object rule -eq 'unused-structure')) 'a public
 # and never on check-quality-clean.json, the same module with every pattern fixed. The rules that are off by default, and the ones whose limit
 # a small fixture cannot pass (disabled nodes, image and resource size), run through a rules file that switches them on or lowers the limit.
 # The three Traditional Web rules run on check-quality-web-bad.json. The Mobile rules need a local entity and a splash screen that no spec can
-# make: oml selftest builds them in CheckSelfTest.cs, and here they are checked negative (a Reactive module never reports them).
+# make: the unit tests build them (tests/OmlCli.Tests/WithStudio/CheckTests.cs), and here they are checked negative (a Reactive module never reports them).
 $qBad = New-Fixture 'CheckQualityBad' 'CrossDevice' 'check-quality-bad.json'
 $qClean = New-Fixture 'CheckQualityClean' 'CrossDevice' 'check-quality-clean.json'
 $qWebBad = New-Fixture 'CheckQualityWebBad' 'WebResponsive' 'check-quality-web-bad.json'
