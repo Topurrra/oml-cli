@@ -133,7 +133,7 @@ internal static partial class Studio
     }
 
     /// <summary>The refusal of flows names that match no flow: the names, and every flow path of the module to pick from.</summary>
-    private static BridgeException NoSuchFlows(string module, IReadOnlyCollection<string> unmatched, IReadOnlyCollection<string> paths) =>
+    private static BridgeException NoSuchFlows(string module, IReadOnlyCollection<string> unmatched, List<string> paths) =>
         // Said without a tool's name (oml studio passes it on to people), with an example from the module itself.
         new($"{module} has no logic flow {string.Join(", ", unmatched)}. Names are paths or flow names, as each flow's path gives them"
             + (paths.Count > 0 ? $" (\"{paths.First()}\"); " : "; ")
@@ -309,7 +309,7 @@ internal static partial class Studio
     /// A name that matches no flow is refused, before any row is built.
     /// </summary>
     private static object FlowLayoutAnswer(string module, IReadOnlyList<Flow> model, Func<FlowNode, string> kindOf, Func<FlowNode, string?> nameOf,
-        IReadOnlyList<string> missing, string? flows)
+        List<string> missing, string? flows)
     {
         var only = (flows ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         // Every name must match a flow: a typo next to a good name is refused too, never dropped in silence.

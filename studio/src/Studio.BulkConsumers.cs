@@ -437,7 +437,7 @@ internal static partial class Studio
     private const string ElementBulkNote = "Each element's consumers are the server's list, as getElementConsumers gives them for one element "
         + "(no usage counts: countUsages and part take one element).";
 
-    private static object ConsumersResult(int total, List<Dictionary<string, object?>> rows, int seconds, string itemsName, string note, int? limit)
+    private static Dictionary<string, object?> ConsumersResult(int total, List<Dictionary<string, object?>> rows, int seconds, string itemsName, string note, int? limit)
     {
         var failed = rows.Count(r => r.ContainsKey("Status"));
         return new Dictionary<string, object?>

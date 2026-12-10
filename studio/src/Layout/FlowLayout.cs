@@ -1,4 +1,4 @@
-// Ported from a team's Model API layout lambda (2026-11-22), then maintained here. The layout of
+// Ported from a team's Model API layout lambda, then maintained here. The layout of
 // OutSystems-style logic flows: nodes on Service Studio's grid, comment notes wrapped and placed.
 // It knows nothing of Service Studio: it reads and writes the Flow model (Flow.cs).
 // How it works and how to change it: oml studio/LAYOUT.md.
@@ -22,7 +22,6 @@ namespace ServiceStudioBridge.Layout
             // places its comment notes. Authors write notes as one-liners.
             // How it works and how to change it: oml studio/LAYOUT.md.
 
-            // ---- Algorithm -------------------------------------------------------------
             // The grid is Service Studio's own snap grid: 12800/7 (about 1828.57) per column and per row.
             // Rows are counted in half rows: every node of the flow sits on a whole row (an even
             // half row), except the nodes of a loop's ring drawn at half height or centred (3a).
@@ -68,7 +67,9 @@ namespace ServiceStudioBridge.Layout
             var FAR = 300; var BEAM = 80;    // search: penalty per cell a node strays beyond reach; candidates kept per step
             var SQUAT = 200;                    // most a ring in two half-height rows may cost over one three rows or more tall
             // Cells tried for a node, relative to a placed neighbour: the 8 around it and 2 away along its row or column.
-            var STEPS = new[] { -1, 0, 1 }.SelectMany(dy => new[] { -1, 0, 1 }.Select(dx => new[] { dx, dy })).Concat(new[] { new[] { -2, 0 }, new[] { 2, 0 }, new[] { 0, -2 }, new[] { 0, 2 } }).ToList();
+            int[] around = [-1, 0, 1];
+            int[][] twoAway = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+            var STEPS = around.SelectMany(dy => around.Select(dx => new[] { dx, dy })).Concat(twoAway).ToList();
 
             int Abs(int v) { return v < 0 ? -v : v; }
             int Min(int a, int b) { return a < b ? a : b; }
@@ -115,7 +116,7 @@ namespace ServiceStudioBridge.Layout
                 var hang = mark <= LINE_MAX / 4 ? new string(' ', mark) : "";
                 var quoted = new bool[s.Length + 1];                 // quoted[i]: an odd number of double quotes before i
                 for (var i = 0; i < s.Length; i++) quoted[i + 1] = s[i] == (char)34 ? !quoted[i] : quoted[i];
-                var wrapped = new string[0].ToList();
+                var wrapped = Array.Empty<string>().ToList();
                 var pos = 0; var prefix = "";
                 while (true)
                 {
@@ -154,7 +155,7 @@ namespace ServiceStudioBridge.Layout
                 var rows = text.Split((char)10).Select(l => l.TrimEnd()).ToList();
                 while (rows.Count > 0 && rows[0].Length == 0) rows.RemoveAt(0);
                 while (rows.Count > 0 && rows[rows.Count - 1].Length == 0) rows.RemoveAt(rows.Count - 1);
-                var result = new string[0].ToList();
+                var result = Array.Empty<string>().ToList();
                 string paragraph = null;
                 foreach (var row in rows)
                 {
@@ -283,7 +284,7 @@ namespace ServiceStudioBridge.Layout
                         var shut = blocked.Where(b => b[0] < x && x < b[1]).Select(b => new long[] { b[2], b[3] }).Concat(new[] { new[] { -BIG, 0L } });
                         if (pass < 2) shut = shut.Concat(wires.Select(line => LineRows(x, w, h, line)).Where(r => r != null));
                         if (pass < 1) shut = shut.Concat(ends.SelectMany((e, i) => avoid[i].Select(box => LinkRows(x, w, h, e, box))).Where(r => r != null));
-                        var merged = new long[0][].ToList();
+                        var merged = Array.Empty<long[]>().ToList();
                         foreach (var r in shut.OrderBy(r => r[0]).ThenBy(r => r[1]))
                         {
                             if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
@@ -305,7 +306,7 @@ namespace ServiceStudioBridge.Layout
             int[] Slide(int x, int y, int dx, int dy, int[][] blocked)
             {
                 var spans = (dx != 0 ? blocked.Where(b => b[2] < y && y < b[3]).Select(b => new[] { b[0], b[1] }) : blocked.Where(b => b[0] < x && x < b[1]).Select(b => new[] { b[2], b[3] })).OrderBy(r => r[0]).ThenBy(r => r[1]);
-                var merged = new int[0][].ToList();
+                var merged = Array.Empty<int[]>().ToList();
                 foreach (var r in spans)
                 {
                     if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
@@ -327,7 +328,7 @@ namespace ServiceStudioBridge.Layout
             if (unmatched.Count > 0) throw new ArgumentException("no logic flow matches " + string.Join(", ", unmatched) + ". Flows in the module: " + string.Join(", ", paths));
 
             var scanned = 0; var changing = 0; var moving = 0; var wrapping = 0;
-            var lines = new string[0].ToList();
+            var lines = Array.Empty<string>().ToList();
 
             for (var fi = 0; fi < flows.Count; fi++)
             {
@@ -363,7 +364,7 @@ namespace ServiceStudioBridge.Layout
                 //    the loop-back connectors, which root owns each node and the order
                 //    the walk reaches them in (it never depends on the model's order).
                 var state = new int[N]; var owner = new int[N]; var rank = new int[N]; var ranks = 0;
-                var back = new int[0].ToHashSet();
+                var back = Array.Empty<int>().ToHashSet();
                 void Visit(int u, int root)
                 {
                     state[u] = 1; owner[u] = root; rank[u] = ranks++;
@@ -377,7 +378,7 @@ namespace ServiceStudioBridge.Layout
                 var fed = new bool[N];
                 foreach (var source in order) foreach (var target in outs[source]) fed[target] = true;
                 foreach (var stray in strays.Where(i => !fed[i]).Concat(strays)) if (state[stray] == 0) { roots.Add(stray); Visit(stray, stray); }
-                var preds = order.Select(i => new int[0].ToList()).ToList();
+                var preds = order.Select(i => Array.Empty<int>().ToList()).ToList();
                 foreach (var source in order) foreach (var target in outs[source]) if (!back.Contains(source * N + target) && owner[source] == owner[target]) preds[target].Add(source);
 
                 // 3. Placement on a grid of columns and rows.
@@ -388,8 +389,8 @@ namespace ServiceStudioBridge.Layout
                 var free = new int[(N + 2) * (ROOT_GAP + 2)];        // per column, the first free half row: a row below its lowest node
                 var top = -ROOT_GAP;                                 // rightmost column used so far
                 var reach = 0;                                       // rightmost column used by the branch being placed
-                var drawn = new int[0].Select(q => new int[4]).ToList();   // connectors with both ends placed: column, row, column, row
-                var blockEdges = new int[0].Select(q => new int[2]).ToList();   // connectors of the loop Block() laid out last
+                var drawn = Array.Empty<int>().Select(q => new int[4]).ToList();   // connectors with both ends placed: column, row, column, row
+                var blockEdges = Array.Empty<int>().Select(q => new int[2]).ToList();   // connectors of the loop Block() laid out last
                 bool Reaches(int u, int goal, bool[] seen)
                 {
                     if (u == goal) return true;
@@ -443,8 +444,8 @@ namespace ServiceStudioBridge.Layout
                     // connector back to the head without passing through the head,
                     // through the cycles of the loops inside it too.
                     var reached = new bool[N]; foreach (var v in outs[F]) if (!back.Contains(F * N + v)) Collect(v, reached);
-                    var circuit = new int[0].ToList();
-                    var tracing = isLoop[F] ? new int[0].ToList() : order.Where(s => !placed[s] && back.Contains(s * N + F)).ToList();
+                    var circuit = Array.Empty<int>().ToList();
+                    var tracing = isLoop[F] ? Array.Empty<int>().ToList() : order.Where(s => !placed[s] && back.Contains(s * N + F)).ToList();
                     while (tracing.Count > 0)
                     {
                         var x = tracing[tracing.Count - 1]; tracing.RemoveAt(tracing.Count - 1);
@@ -452,7 +453,7 @@ namespace ServiceStudioBridge.Layout
                         circuit.Add(x); tracing.AddRange(order.Where(p => outs[p].Contains(x)));
                     }
                     circuit = circuit.OrderBy(x => x).ToList();
-                    var stack = isLoop[F] ? outs[F].Where(v => v != body[F] && !back.Contains(F * N + v)).ToList() : new int[0].ToList();
+                    var stack = isLoop[F] ? outs[F].Where(v => v != body[F] && !back.Contains(F * N + v)).ToList() : Array.Empty<int>().ToList();
                     if (!isLoop[F])
                     {
                         var hops = order.Select(i => N).ToArray(); hops[F] = 0;
@@ -463,7 +464,7 @@ namespace ServiceStudioBridge.Layout
                             .OrderBy(e => isRaise[e[1]] ? 1 : 0).ThenBy(e => -Count(e[1])).ThenBy(e => hops[e[0]]).ThenBy(e => rank[e[0]]).ThenBy(e => outs[e[0]].IndexOf(e[1])).FirstOrDefault();
                         if (exit != null) { pivot = exit[0]; after = exit[1]; stack.Add(exit[1]); }
                     }
-                    var inside = new int[0].ToList();
+                    var inside = Array.Empty<int>().ToList();
                     var start = isLoop[F] ? new[] { body[F] }.ToList() : outs[F].Where(v => !back.Contains(F * N + v)).ToList();
                     while (start.Count > 0)
                     {
@@ -471,7 +472,7 @@ namespace ServiceStudioBridge.Layout
                         if (x == F || placed[x] || inside.Contains(x)) continue;
                         inside.Add(x); start.AddRange(outs[x].Where(v => !back.Contains(x * N + v)));
                     }
-                    var beyond = new int[0].ToList();
+                    var beyond = Array.Empty<int>().ToList();
                     while (stack.Count > 0)
                     {
                         var x = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1);
@@ -484,7 +485,7 @@ namespace ServiceStudioBridge.Layout
                         again = false;
                         foreach (var x in inside.ToList()) if (preds[x].Any(p => p != F && !inside.Contains(p))) { inside.Remove(x); again = true; }
                     }
-                    if (isLoop[F] ? !inside.Contains(body[F]) : circuit.Count == 0 || !circuit.All(x => inside.Contains(x))) return new int[0][];
+                    if (isLoop[F] ? !inside.Contains(body[F]) : circuit.Count == 0 || !circuit.All(x => inside.Contains(x))) return Array.Empty<int[]>();
                     var members = new[] { F }.Concat(inside.OrderBy(x => x)).ToList();
                     var edges = members.SelectMany(a => outs[a].Where(b => b != a && members.Contains(b)).Select(b => new[] { a, b })).ToList();
                     var loops = new[] { F }.ToList();                // the nodes that lead back to the head
@@ -494,7 +495,7 @@ namespace ServiceStudioBridge.Layout
                         foreach (var e in edges) if (loops.Contains(e[1]) && !loops.Contains(e[0])) { loops.Add(e[0]); grew = true; }
                     }
                     // The nodes that may go in the head's column: from the head to the pivot.
-                    var column = new int[0].ToList();
+                    var column = Array.Empty<int>().ToList();
                     if (pivot != F)
                     {
                         for (var x = F; ;)
@@ -513,7 +514,7 @@ namespace ServiceStudioBridge.Layout
                     var m = seq.Count;
                     // The body of a For Each inside the loop (the nodes only its cycle leads
                     // to) stays to the right of that For Each, as a loop's block does.
-                    var within = seq.Select(x => new int[0].ToList()).ToList();
+                    var within = seq.Select(x => Array.Empty<int>().ToList()).ToList();
                     foreach (var L in members) if (L != F && isLoop[L] && body[L] >= 0 && members.Contains(body[L]))
                     {
                         var fromCycle = new bool[N]; fromCycle[L] = true; Collect(body[L], fromCycle);
@@ -524,7 +525,7 @@ namespace ServiceStudioBridge.Layout
                     var cyc = edges.Select(e => loops.Contains(e[0]) && loops.Contains(e[1])).ToList();
                     // An end node of an If or Switch, and every connector of a plain chain that ends
                     // separately from one (as outside a loop), runs to the right along the row.
-                    var tail = new int[0].ToHashSet();
+                    var tail = Array.Empty<int>().ToHashSet();
                     foreach (var a in members) if (outs[a].Count > 1) foreach (var v in outs[a])
                     {
                         var chain = Chain(a, v);
@@ -537,7 +538,7 @@ namespace ServiceStudioBridge.Layout
                     var fork = edges.Select(e => outs[e[0]].Count > 1 && !isLoop[e[0]] || outs[e[1]].Count > 1 && !isLoop[e[1]]).ToList();
                     var cycle = edges.Select(e => isLoop[e[0]] ? body[e[0]] == e[1] : e[0] == pivot && loops.Contains(e[1])).ToList();
                     var par = via.Select(x => seq.IndexOf(x)).ToList();
-                    var nb = seq.Select(x => new int[0].ToList()).ToList();
+                    var nb = seq.Select(x => Array.Empty<int>().ToList()).ToList();
                     foreach (var e in E) { if (!nb[e[0]].Contains(e[1])) nb[e[0]].Add(e[1]); if (!nb[e[1]].Contains(e[0])) nb[e[1]].Add(e[0]); }
                     // A state is { sort key, energy, x of each node, y of each node }. A search
                     // that finds no free cell for a node starts again keeping four times as
@@ -564,7 +565,7 @@ namespace ServiceStudioBridge.Layout
                             }
                             var mine = E.Select((e, k) => k).Where(k => (E[k][0] == i && E[k][1] < i) || (E[k][1] == i && E[k][0] < i)).ToList();
                             var old = E.Select((e, k) => k).Where(k => E[k][0] < i && E[k][1] < i).ToList();
-                            var next = new int[0].Select(q => new int[0]).ToList();
+                            var next = Array.Empty<int>().Select(q => Array.Empty<int>()).ToList();
                             foreach (var s in states)
                             {
                                 // candidate cells: STEPS away from a placed neighbour (in two rows: up to two columns
@@ -653,7 +654,7 @@ namespace ServiceStudioBridge.Layout
                         return n;
                     }
                     var best = Search(false);
-                    if (best == null) return new int[0][];
+                    if (best == null) return Array.Empty<int[]>();
                     blockEdges.AddRange(edges);
                     // Half height: the block is drawn half as tall, its rows becoming half
                     // rows, when every node stays at least a row from the others in its
@@ -722,10 +723,10 @@ namespace ServiceStudioBridge.Layout
                 // the branch from v isn't one.
                 int[] Chain(int u, int v)
                 {
-                    var chain = new int[0].ToList();
+                    var chain = Array.Empty<int>().ToList();
                     for (int p = u, x = v; ; p = x, x = outs[x][0])
                     {
-                        if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count > 1 || outs[x].Any(y => back.Contains(x * N + y))) return new int[0];
+                        if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count > 1 || outs[x].Any(y => back.Contains(x * N + y))) return Array.Empty<int>();
                         chain.Add(x);
                         if (outs[x].Count == 0) return chain.ToArray();
                     }
@@ -737,11 +738,11 @@ namespace ServiceStudioBridge.Layout
                 int[] Rejoin(int u, int v)
                 {
                     var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
-                    var chain = new int[0].ToList();
+                    var chain = Array.Empty<int>().ToList();
                     for (int p = u, x = v; ; p = x, x = outs[x][0])
                     {
                         if (others[x]) return chain.ToArray();
-                        if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count != 1 || back.Contains(x * N + outs[x][0])) return new int[0];
+                        if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count != 1 || back.Contains(x * N + outs[x][0])) return Array.Empty<int>();
                         chain.Add(x);
                     }
                 }
@@ -780,8 +781,8 @@ namespace ServiceStudioBridge.Layout
                         wanted = JoinRow(c);
                     }
                     // A For Each, or a node a connector loops back to, brings its loop along as one block.
-                    var block = isLoop[u] ? (body[u] >= 0 && !placed[body[u]] ? Block(u) : new int[0][])
-                        : order.Any(s => !placed[s] && back.Contains(s * N + u)) ? Block(u) : new int[0][];
+                    var block = isLoop[u] ? (body[u] >= 0 && !placed[body[u]] ? Block(u) : Array.Empty<int[]>())
+                        : order.Any(s => !placed[s] && back.Contains(s * N + u)) ? Block(u) : Array.Empty<int[]>();
                     var links = block.Length > 0 ? blockEdges.ToList() : blockEdges.Take(0).ToList();
                     var loopPivot = block.Length > 0 ? pivot : -1; var loopNext = block.Length > 0 ? after : -1;
                     var loopCentre = block.Length > 0 ? centred : 0;
@@ -851,7 +852,7 @@ namespace ServiceStudioBridge.Layout
                     // aside instead, to the right on the Switch's own row, as at an If,
                     // when another branch goes on: the shortest, on a tie the last, and
                     // only when it is no longer than the longest branch that goes on.
-                    var spine = -1; var aside = -1; var fan = new int[0].ToList();
+                    var spine = -1; var aside = -1; var fan = Array.Empty<int>().ToList();
                     if (isLoop[u]) spine = ready.Where(v => v != body[u]).DefaultIfEmpty(-1).Last();
                     else if (loopPivot == u) spine = ready.Contains(loopNext) ? loopNext : -1;
                     else if (isSwitch[u])
@@ -885,7 +886,7 @@ namespace ServiceStudioBridge.Layout
                     // leads to a node not placed yet: that connector, drawn later, would
                     // come down past the chain.
                     var pending = order.Any(p => placed[p] && col[p] > c && outs[p].Any(t => t != u && !placed[t] && !back.Contains(p * N + t)));
-                    var lean = isSwitch[u] || sides.Count != 1 || pending ? new int[0] : Chain(u, sides[0]).Length > 0 ? Chain(u, sides[0]) : Rejoin(u, sides[0]);
+                    var lean = isSwitch[u] || sides.Count != 1 || pending ? Array.Empty<int>() : Chain(u, sides[0]).Length > 0 ? Chain(u, sides[0]) : Rejoin(u, sides[0]);
                     bool Lean(int q)
                     {
                         if (lean.Length > 1 && Chain(u, sides[0]).Length > 0 && Fits(lean, c + 1, q)) return true;
@@ -1065,7 +1066,7 @@ namespace ServiceStudioBridge.Layout
                     {
                         if (placed[side]) continue;
                         var keep = reach; reach = next;
-                        var chain = sides.Count == 1 ? Chain(u, side) : new int[0];
+                        var chain = sides.Count == 1 ? Chain(u, side) : Array.Empty<int>();
                         Place(side, next, split ? r + 2 : r, !split && chain.Length > 1 && Fits(chain, next, r), false);
                         next = reach + 1;
                         if (keep > reach) reach = keep;
@@ -1140,7 +1141,7 @@ namespace ServiceStudioBridge.Layout
                     var aside = order.Any(n => half[n] && col[n] == flowCol && owner[n] == flowRoot) ? PITCH_N : 0;
                     return new { j, baseY, isLinked = anchor >= 0, labelX = X0 + (int)FloorDiv(2L * PITCH_N * flowCol - aside + PITCH_D, 2 * PITCH_D) - LABEL_GAP };
                 }).Where(q => noteIsLabel[q.j]).ToList();
-                var stacked = new int[0].Select(q => new int[3]).ToList();
+                var stacked = Array.Empty<int>().Select(q => new int[3]).ToList();
                 foreach (var label in labelInfo.OrderBy(q => q.isLinked ? 0 : 1).ThenBy(q => q.isLinked ? q.baseY : noteY0[q.j]).ThenBy(q => noteY0[q.j]).ThenBy(q => noteX0[q.j]).ThenBy(q => q.j))
                 {
                     var lx = label.labelX; var ly = label.baseY; var lh = noteH[label.j];
@@ -1181,7 +1182,7 @@ namespace ServiceStudioBridge.Layout
                         spot = Slide(x, y, across ? (offX >= 0 ? 1 : -1) : 0, across ? 0 : (offY >= 0 ? 1 : -1), blocked);
                     }
                     // Pulled from half a unit below and right of its centre, so a tie goes down, then right.
-                    if (spot == null) spot = Settle(w, h, new[] { 2 * x + w + 1 }, new[] { 2 * y + h + 1 }, 0, blocked, new long[0][], new long[0][][], new long[0][]);
+                    if (spot == null) spot = Settle(w, h, new[] { 2 * x + w + 1 }, new[] { 2 * y + h + 1 }, 0, blocked, Array.Empty<long[]>(), Array.Empty<long[][]>(), Array.Empty<long[]>());
                     noteX[j] = spot[0]; noteY[j] = spot[1];
                     settled.Add(new[] { noteX[j], noteY[j], w, h });
                 }
@@ -1239,7 +1240,7 @@ namespace ServiceStudioBridge.Layout
                             var j = bodies[bi];
                             if (Free(noteX[j], noteY[j], bodyBlocks[bi]) && Clear(j, noteX[j], noteY[j], tiers[bi])) continue;
                             touching = true;
-                            var spot = Settle(noteW[j], noteH[j], new[] { 2 * noteX[j] + noteW[j] }, new[] { 2 * noteY[j] + noteH[j] }, 0, bodyBlocks[bi], tiers[bi] < 1 ? linkEnds[bi] : new long[0][], linkAvoid[bi], tiers[bi] < 2 ? connectors : new long[0][]);
+                            var spot = Settle(noteW[j], noteH[j], new[] { 2 * noteX[j] + noteW[j] }, new[] { 2 * noteY[j] + noteH[j] }, 0, bodyBlocks[bi], tiers[bi] < 1 ? linkEnds[bi] : Array.Empty<long[]>(), linkAvoid[bi], tiers[bi] < 2 ? connectors : Array.Empty<long[]>());
                             noteX[j] = spot[0]; noteY[j] = spot[1];
                         }
                         if (!touching) break;

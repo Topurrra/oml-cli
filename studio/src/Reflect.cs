@@ -61,6 +61,7 @@ internal static class Reflect
         }
         catch
         {
+            // Any failure inside Service Studio's own getter reads as "not there".
             return null;
         }
     }
@@ -94,6 +95,7 @@ internal static class Reflect
         }
         catch
         {
+            // Any failure inside Service Studio's own method reads as "no answer".
             return null;
         }
     }

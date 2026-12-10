@@ -125,8 +125,9 @@ internal static partial class Studio
         object Constant(string name) => constants.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? throw new BridgeException($"Constants.{name} is missing");
         var info = Reflect.FindType("ServiceStudio.ServerCommunications.API.ApplicationInfo", "ServiceStudio.ServerCommunications.API");
+        string[] recordFields = ["Name", "Description", "PrimaryColor", "Icon", "ApplicationKind", "TemplateKey", "Modules"];
         if (info.GetMethod("Clone", Type.EmptyTypes) == null
-            || new[] { "Name", "Description", "PrimaryColor", "Icon", "ApplicationKind", "TemplateKey", "Modules" }.Any(f => info.GetField(f) == null)
+            || recordFields.Any(f => info.GetField(f) == null)
             || Reflect.FindType("ServiceStudio.Presenter.IServerPagePresenter", "ServiceStudio.Presenter").GetMethod("GetApplicationInfoFromServer") == null)
         {
             throw new BridgeException("a member of the application record oml studio edits is missing");
