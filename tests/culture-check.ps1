@@ -44,6 +44,8 @@ $cases = @(
   @{ id = 'check-fail-on-upper'; line = 'check {a} --fail-on HIGH' },
   @{ id = 'new-kind-upper'; line = 'new {out}/n.oml --name N --kind WEBRESPONSIVE' },
   @{ id = 'spec-key-upper'; line = 'spec ENTITIES' },
+  @{ id = 'find-wildcard-lower-i'; line = 'find *i* {a}' },
+  @{ id = 'find-text-lower-i'; line = 'find {a} --text "input id"' },
   @{ id = 'find-text'; line = 'find {a} --text "Invoice ID items orders"' },
   @{ id = 'check'; line = 'check {a}' },
   @{ id = 'check-sql'; line = 'check {sql}' },
