@@ -335,7 +335,11 @@ internal static class LegacyBinaryCache
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* ignore */ }
+            try { if (File.Exists(temp)) File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort: a leftover temp file is harmless.
+            }
         }
     }
 
