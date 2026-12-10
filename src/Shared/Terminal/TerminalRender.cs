@@ -12,7 +12,7 @@ namespace OmlCli;
 // indentation (code, indented comments), its wrapped lines two columns further right so a wrap never reads as a line break.
 internal static class TerminalRender
 {
-    const int Indent = 2;
+    internal const int Indent = 2;
     const int KeyCap = 24;
 
     // The column a "key: value" line's value starts at, where its wrapped and later lines continue (a key longer than KeyCap
@@ -22,8 +22,8 @@ internal static class TerminalRender
     static int Width => ConsoleFacts.Width;
     static bool Unicode => ConsoleFacts.Unicode ?? OwnUnicode;
     static readonly bool OwnUnicode = ConsoleFacts.OwnUnicode();
-    static string Bar => Unicode ? "─" : "-";
-    static string Bullet => Unicode ? "•" : "-";
+    internal static string Bar => Unicode ? "─" : "-";
+    internal static string Bullet => Unicode ? "•" : "-";
     static string Ellipsis => Unicode ? "…" : "...";
 
     static readonly (string field, string color)[] Specials =
@@ -315,7 +315,7 @@ internal static class TerminalRender
     }
 
     // A scalar as one line: runs of whitespace become one space.
-    static string Flat(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    internal static string Flat(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     // A text with its line breaks kept ('\n' between lines, a blank line kept blank). Each line keeps its leading indentation
     // (a tab is four spaces), so code and indented comments keep their shape; runs of whitespace inside the line become one space.
@@ -339,7 +339,7 @@ internal static class TerminalRender
     // padding must not count escape bytes. A line break in the text starts a new line at `next` (a blank line stays blank);
     // each part wraps on its own, and its wrapped lines continue Indent columns further right than the text's lines start
     // (than the part's own indentation, for an indented line), so a wrap never looks like one of the text's own line breaks.
-    static void Line(StringBuilder sb, int indent, string text, int width, int next)
+    internal static void Line(StringBuilder sb, int indent, string text, int width, int next)
     {
         if (text.Contains('\n'))
         {
@@ -405,7 +405,7 @@ internal static class TerminalRender
         sb.AppendLine();
     }
 
-    static string StripAnsi(string text)
+    internal static string StripAnsi(string text)
     {
         var sb = new StringBuilder(text.Length);
         for (var i = 0; i < text.Length; i++)
@@ -763,173 +763,5 @@ internal static class TerminalRender
             return copy;
         }).ToArray();
         RenderRows(sb, shown, indent);
-    }
-
-    // ------------------------------------------------------------------ self-tests
-
-    // Unit-style self-tests of the renderer, run by `oml terminal-test`: they need no console. They feed JSON and
-    // compare the rendered text, including the color on/off paths (NO_COLOR gives no escape sequences).
-    public static string SelfTest()
-    {
-        var failures = new List<string>();
-        void Check(string name, Func<bool> ok)
-        {
-            try { if (!ok()) failures.Add(name); }
-            catch (Exception e) { failures.Add($"{name}: {e.Message}"); }
-        }
-
-        var objectJson = """{"name":"Reg","kind":"CrossDevice","hidden":null,"attrs":[{"name":"Id","type":"Long Integer"},{"name":"Label","type":"Text"}]}""";
-        Check("object lines", () =>
-        {
-            var text = Human(objectJson);
-            return text.Contains("name: Reg") && text.Contains("kind: CrossDevice");
-        });
-        // A null that reaches the human view is meant (machine JSON drops empty values): it shows as null, in a block and in a table.
-        Check("a null value is shown as null", () => Human(objectJson).Contains("hidden: null"));
-        Check("an empty list is left out", () => !Human("""{"name":"x","items":[]}""").Contains("Items"));
-        Check("a null cell shows null, a missing one -", () =>
-        {
-            var text = Human("""{"nodes":[{"name":"a","width":null},{"name":"b"}]}""");
-            return text.Contains("Width") && text.Contains("null") && System.Text.RegularExpressions.Regex.IsMatch(text, @"(?m)^\s*b\s+-\s*$");
-        });
-        // A text's line breaks stay line breaks (they were joined into one line); a blank line stays blank.
-        Check("line breaks are kept", () =>
-        {
-            var text = Human("""{"text":"This runs when ready.\n\nDo:\n- Initialize components;"}""");
-            var lines = text.Split('\n').Select(l => l.TrimEnd()).ToArray();
-            return lines.Any(l => l.EndsWith("text: This runs when ready.", StringComparison.Ordinal)) && lines.Contains("") && lines.Any(l => l.Trim() == "Do:")
-                && lines.Any(l => l.Trim() == "- Initialize components;") && !text.Contains("ready. Do:");
-        });
-        // Each line kept its breaks but lost its leading indentation (code and indented comments were flattened to the left).
-        Check("a multi-line text keeps each line's indentation", () =>
-        {
-            var lines = Human("""{"code":"function f() {\n    if (x) {\n\ty();\n    }\n}"}""").Split('\n');
-            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
-            var open = lines.FirstOrDefault(l => l.Trim() == "if (x) {");
-            var call = lines.FirstOrDefault(l => l.Trim() == "y();");
-            var close = lines.LastOrDefault(l => l.Trim() == "}");
-            return open != null && call != null && close != null && Lead(call) - Lead(open) == 0 && Lead(open) - Lead(close) == 4;
-        });
-        // An indented line that wraps keeps its indentation, and its wrapped lines continue Indent further right, so a wrap
-        // never reads as one of the text's own lines (they started at the same column, and five lines read as three).
-        Check("an indented line that wraps keeps its indentation, its wraps two further", () =>
-        {
-            var words = string.Join(" ", Enumerable.Range(0, 60).Select(i => $"w{i}"));
-            var lines = Human("{\"code\":\"top\\n        " + words + "\"}").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains('w')).ToArray();
-            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
-            var lead = lines.Length > 0 ? Lead(lines[0]) : 0;
-            return lead >= 8 && lines.Length > 1 && lines.Skip(1).All(l => Lead(l) == lead + Indent) && string.Join(" ", lines.Select(l => l.Trim())) == words;
-        });
-        Check("a wrapped line of a multi-line text continues right of the text's lines, inside the width", () =>
-        {
-            var sb = new StringBuilder();
-            const string first = "javascript: var shown = callSomething(alpha, beta, gamma, delta, epsilon);";
-            const string second = "if (wait) { first(); } else { second(); third(); fourth(); fifth(); }";
-            Line(sb, 0, first + "\n    " + second + "\n    done();", 40, 4);
-            var lines = sb.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
-            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
-            var real = lines.Where(l => l.TrimStart().StartsWith("if (wait)", StringComparison.Ordinal) || l.Trim() == "done();").ToArray();
-            var wraps = lines.Skip(1).Except(real).ToArray();
-            var words = string.Join(" ", lines.Select(l => l.Trim()));
-            return real.Length == 2 && real.All(l => Lead(l) == 8) && wraps.Length >= 2 && wraps.All(l => Lead(l) == 10)
-                && lines.All(l => l.Length <= 40) && words == first + " " + second + " done();";
-        });
-        Check("a cell with a line break makes the rows blocks", () =>
-        {
-            var text = Human("""{"comments":[{"id":"c1","text":"one\ntwo"}]}""");
-            return text.Split('\n').Any(l => l.Trim() == "two") && !text.Contains("one two");
-        });
-        Check("table header and rows", () =>
-        {
-            var text = Human(objectJson);
-            return text.Contains("Attrs") && text.Contains("Id") && text.Contains("Long Integer");
-        });
-        Check("special fields first", () =>
-        {
-            var text = Human("""{"name":"x","error":"boom","hint":"fix it"}""");
-            var error = text.IndexOf("error:", StringComparison.Ordinal);
-            var hint = text.IndexOf("hint:", StringComparison.Ordinal);
-            var name = text.IndexOf("name:", StringComparison.Ordinal);
-            return error >= 0 && hint > error && name > hint;
-        });
-        Check("a table that would cut a cell becomes stacked blocks", () =>
-            Human("""{"items":[{"name":"a","path":"C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"}]}""")
-                .Contains("C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"));
-        Check("nested samples are shown, not counted", () =>
-            Human("""{"warnings":[{"id":"X","count":1,"samples":[{"owner":"Order_Save","message":"Unused"}]}]}""").Contains("Order_Save")); Check("a long list is shown whole", () =>
-        {
-            var items = string.Join(",", Enumerable.Range(0, 400).Select(i => $"{{\"name\":\"item{i}\"}}"));
-            var text = Human("{\"items\":[" + items + "]}");
-            return text.Contains("item399") && !text.Contains("more");
-        });
-        Check("a long table cell is shown whole", () =>
-        {
-            var detail = string.Join(" ", Enumerable.Repeat("word", 60)) + " END";
-            return Flat(Human("{\"checks\":[{\"name\":\"a\",\"status\":\"ok\",\"detail\":\"" + detail + "\"}]}")).Contains(detail);
-        });
-        Check("a deeply nested value is shown", () =>
-            Human("{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"g\":{\"h\":[[1,2],[3]]}}}}}}}}").Contains("[3]"));
-        Check("no color gives no escapes", () =>
-        {
-            var previous = TerminalColors.Enabled;
-            try
-            {
-                TerminalColors.Enabled = false;
-                var text = Human(objectJson);
-                return !text.Contains('\x1b');
-            }
-            finally { TerminalColors.Enabled = previous; }
-        });
-        Check("color highlights error", () =>
-        {
-            var previous = TerminalColors.Enabled;
-            try
-            {
-                TerminalColors.Enabled = true;
-                var text = Human("""{"error":"boom"}""");
-                return text.Contains('\x1b');
-            }
-            finally { TerminalColors.Enabled = previous; }
-        });
-        Check("bars render", () => Bar.Length > 0 && Bullet.Length > 0);
-        // A wrapped value continued at a fixed column 26 (28 inside a record) whatever its key, not under the value
-        // (live: "detail:" and "next:" of oml studio check --human).
-        Check("a long value wraps under the value's start", () =>
-        {
-            var words = string.Join(" ", Enumerable.Range(0, 80).Select(i => $"w{i}"));
-            var lines = Human("{\"next\":\"" + words + "\",\"a\":{\"detail\":\"" + words + "\",\"id\":\"x\"}}").Replace("\r\n", "\n").Split('\n');
-            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
-            int[] After(string label)
-            {
-                var at = Array.FindIndex(lines, l => StripAnsi(l).TrimStart().StartsWith(label, StringComparison.Ordinal));
-                if (at < 0) return [];
-                var start = StripAnsi(lines[at]).IndexOf(label, StringComparison.Ordinal) + label.Length;
-                return lines.Skip(at + 1).TakeWhile(l => StripAnsi(l).TrimStart().StartsWith('w')).Select(l => Lead(StripAnsi(l)) - start).ToArray();
-            }
-            var next = After("next: ");
-            var detail = After("detail: ");
-            return next.Length > 0 && next.All(d => d == 0) && detail.Length > 0 && detail.All(d => d == 0);
-        });
-        // The first line's wrap took the least indentation of the other lines (2, "javascript:") and landed on the column of
-        // the code lines under it (4): it read as a line of code (live: describe of a JavaScript node).
-        Check("a wrapped first line of a multi-line text continues right of every other line", () =>
-        {
-            var sb = new StringBuilder();
-            const string first = "JavaScriptNode ShowToast(Message: Text, Kind: Text, ActionLabel: Text) -> Clicked: Boolean";
-            Line(sb, 0, first + "\n  javascript:\n    var wait = 1;\n    done();", 40, 4);
-            var lines = sb.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
-            static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
-            var starts = new[] { "javascript:", "var wait = 1;", "done();" }.Select(t => lines.First(l => l.Trim() == t)).Select(Lead).ToArray();
-            var wraps = lines.Skip(1).TakeWhile(l => l.Trim() != "javascript:").ToArray();
-            return wraps.Length > 0 && wraps.All(w => !starts.Contains(Lead(w)) && Lead(w) > starts.Max());
-        });
-        Check("help groups areas", () =>
-        {
-            var help = Help(CliUsage.Text, null);
-            return CliUsage.Areas.Length == 11 && help.Contains("Project") && help.Contains("Read a module") && help.Contains("For people") && help.Contains("oml inspect")
-                && !help.Contains("Project:");
-        });
-
-        return failures.Count == 0 ? "ok" : "FAIL\n" + string.Join("\n", failures);
     }
 }

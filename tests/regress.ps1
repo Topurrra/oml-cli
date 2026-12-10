@@ -391,6 +391,11 @@ Unit 'mcp-check' {
   try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL mcp checks: $_" }
 }
+# unit-tests: the xUnit project tests/OmlCli.Tests (pure logic; no oml.exe, no Service Studio, no network).
+Unit 'unit-tests' {
+  try { & (Join-Path $tests 'unit-tests-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL unit tests: $_" }
+}
 # select-check: --select <path> (unit tests of the parser, then the CLI, batch, mcp and code routes; code skips without Python).
 Unit 'select-check' {
   try { & (Join-Path $tests 'select-check.ps1') -Oml $oml -Tmp $tmp }

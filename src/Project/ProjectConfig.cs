@@ -879,7 +879,7 @@ static class ProjectConfig
     // Set while `oml config` runs from the command line (Run), not the menu's settings screen.
     [ThreadStatic] static bool askAtTerminal;
 
-    // True only inside the in-process menu self-test (MenuTest), whose scripted keys stand for a person; no command line sets it.
+    // True only inside the in-process menu unit tests (MenuTests), whose scripted keys stand for a person; no command line sets it.
     internal static bool PersonInSelfTest;
 
     internal static bool PersonAtTerminal() =>
@@ -1164,7 +1164,7 @@ static class ProjectConfig
 
     // ---------------------------------------------------------------- defaults of every version
     // config-defaults.json (embedded) holds the defaults of each oml version that changed one: { "2.7.0": { "<key>": "<value>", ... } }
-    // with every setting, the value in its stored form (Values.Get). tests: oml config-test fails when Settings and the entry of this
+    // with every setting, the value in its stored form (Values.Get). tests: the unit test Snapshot (ConfigTests) fails when Settings and the entry of this
     // version differ (or, with no entry for this version, when they differ from the newest older entry). A file stamped by an
     // older oml (omlVersion) gets a notice of the defaults that changed since (DefaultsChangedNote); no value is changed.
 

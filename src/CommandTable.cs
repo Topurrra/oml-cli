@@ -83,17 +83,11 @@ internal static class CommandTable
         new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new("new", null, Mcp: "write", Warm: true),
         new("install", null, Mcp: "gated"), new("publish", null, Mcp: "gated"), new("references", null, Mcp: "gated"), new("pull", null, Mcp: "gated"),
         // Hidden maintainer commands: not in the usage text, not in help.
-        new("terminal-test", (_, _) => { var result = TerminalRender.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
         // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 4 (CrashGuard.ExitCode) and one JSON line (tests/crash-check.ps1).
         new("crash-test", null, NoTimings: true, Hidden: true),
-        new("menu-test", (_, _) => { var result = MenuTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, Hidden: true),
-        new("config-test", (_, _) => { var result = ConfigTest.Run(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
+        // oml platform-predicates-test: Service Studio's ownership predicates, which exist only in its load context (tests/platform-guard-check.ps1).
         new("platform-predicates-test", null, NoTimings: true, Hidden: true),
-        new("review-count-test", null, NoTimings: true, Hidden: true),
-        new("platform-flags-test", (_, _) => { var result = PlatformApps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
-        new("watch-test", (_, _) => { var result = StudioBridge.WatchSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
-        new("profile-steps-test", (_, _) => { var result = ProfileSteps.SelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; }, NoTimings: true, Hidden: true),
         // oml warm status | stop: the warm workers (WarmPool). Hidden from the overview; commands.md documents it.
         new("warm", (_, f) => WarmPool.Command(Rest(f)), NoTimings: true, Hidden: true),
     ];

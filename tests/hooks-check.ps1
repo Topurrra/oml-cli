@@ -157,7 +157,7 @@ try {
   # author: stored and shown; without one the profile says to ask; a bad name is refused; OML_AUTHOR is ignored (the file counts)
   $savedAuthor = $env:OML_AUTHOR; Remove-Item Env:OML_AUTHOR -ErrorAction SilentlyContinue
   # Without a setting the author is the Windows user name, unless it is shared (user, admin, administrator): then the profile asks.
-  # What it asks is checked in oml config-test with an injected detector; here the expectation follows this machine's user name.
+  # What it asks is checked in the unit tests (ConfigTests) with an injected detector; here the expectation follows this machine's user name.
   $winUser = [Environment]::UserName.ToLowerInvariant(); $shared = $winUser -in 'user', 'admin', 'administrator'
   $noAuthor = if ($shared) { 'ask the user which author name' } else { [regex]::Escape("Author for what you create: $winUser.") }
   try {

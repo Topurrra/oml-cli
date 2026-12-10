@@ -3,8 +3,8 @@ using System.Text;
 namespace OmlCli;
 
 // The menu as plain data and pure functions: groups, tasks, how a task turns answers into an argument array, the
-// filter and the settings rows. No console here, so `oml menu-test`
-// can check all of it without a terminal. Every command line is built from options that appear in CliUsage.Text.
+// filter and the settings rows. No console here, so the unit tests
+// (tests/OmlCli.Tests/Menu) can check all of it without a terminal. Every command line is built from options that appear in CliUsage.Text.
 internal enum AskKind { Text, Module, Folder, Font, Image }
 
 internal sealed record Ask(string Key, string Prompt, AskKind Kind, bool Optional = false);
@@ -113,7 +113,7 @@ internal static class MenuModel
     public static string? Refusal(string[] a)
     {
         if (a.Length == 0) return "Nothing to run.";
-        var refused = a[0] is "install" or "publish" or "references" or "apply" or "tidy" or "batch" or "menu" or "menu-test"
+        var refused = a[0] is "install" or "publish" or "references" or "apply" or "tidy" or "batch" or "menu"
             || a[0] == "test" && a.Length > 2 && a[1] == "data" && a[2] is "create" or "update" or "cleanup" or "allow";
         return refused ? $"The menu does not run oml {a[0]} like this: it changes a module, an environment or data. Type it in a shell." : null;
     }

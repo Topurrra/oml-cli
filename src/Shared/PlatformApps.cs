@@ -94,25 +94,6 @@ static class PlatformApps
         return Counts(names, true) || Counts(names, false);
     }
 
-    // `oml platform-flags-test`: Flagged on StudioFlags [] / [a predicate that counts] / [one that does not] / null / missing.
-    internal static string SelfTest()
-    {
-        bool Of(string json) => Flagged(JsonNode.Parse(json));
-        if (Of("{\"StudioFlags\":[]}")) return "[] was protected";
-        if (!Of("{\"StudioFlags\":[\"IsProtectedModule\"]}")) return "IsProtectedModule was not protected";
-        if (!Of("{\"StudioFlags\":[\"IsReadonlyApplication\"]}")) return "IsReadonlyApplication was not protected";
-        if (!Of("{\"StudioFlags\":[\"IsContentESpace\",\"IsSystemApplication\"]}")) return "a list with one that counts was not protected";
-        if (Of("{\"StudioFlags\":[\"IsContentESpace\",\"IsCloudComponent\"]}")) return "ownership-neutral predicates were protected";
-        if (Of("{\"StudioFlags\":null}")) return "null was protected by itself (unknown falls back to the list)";
-        if (Of("{\"Name\":\"x\"}") || Of("{\"IsSystem\":true,\"Owner\":\"OutSystems\"}")) return "a row without StudioFlags was protected by guessed field names";
-        if (Of("[]") || Flagged(null)) return "a non-row was protected";
-        // The list still decides when the row cannot say: null flags and a key of the list.
-        if (Application("992ce6c4-c3c4-4021-930a-ecd2a103cead", "OutSystems UI", JsonNode.Parse("{\"StudioFlags\":null}")) is null) return "a listed key with null flags was not protected";
-        if (Application(Guid.NewGuid().ToString(), "Mine", JsonNode.Parse("{\"StudioFlags\":[]}")) is not null) return "an unlisted key with [] was protected";
-        if (Application(Guid.NewGuid().ToString(), "Mine", JsonNode.Parse("{\"StudioFlags\":[\"IsSystemApplication\"]}")) != "Mine") return "an unlisted key with IsSystemApplication was not protected";
-        return "ok";
-    }
-
     internal static string Refusal(string module, string app) =>
         $"{module} belongs to {app}, an OutSystems application: oml never changes it. Put a copy of what you need in your own application or a new one.";
 }

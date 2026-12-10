@@ -13,18 +13,6 @@ static partial class SelfTest
     static void ListLambdasTest(string dir, List<string> failures)
     {
         void Check(bool condition, string detail) { if (!condition) failures.Add("list lambdas: " + detail); }
-        foreach (var (written, list, expected) in new[]
-        {
-            ("Mails.Current.ThreadId = Wanted", "Mails", "ThreadId = Wanted"),
-            ("mails.current . Rank > 1 and Mails.CurrentRowNumber > 0", "Mails", "Rank > 1 and Mails.CurrentRowNumber > 0"),
-            ("GetMails.List.Current.Mail.ThreadId = \"Mails.Current.x\"\"\" + GetMails.List.Current.Mail.Subject", "GetMails.List", "Mail.ThreadId = \"Mails.Current.x\"\"\" + Mail.Subject"),
-            ("Tags.Current = Wanted", "Tags", "Value = Wanted"),
-            ("Mails.Current.ThreadId = Others.Current.ThreadId and OtherMails.Current.Rank = 1", "Mails", "ThreadId = Others.Current.ThreadId and OtherMails.Current.Rank = 1"),
-            ("ThreadId = Wanted", "Mails", "ThreadId = Wanted"),
-            ("Mails.Current.ThreadId = Wanted", "", "Mails.Current.ThreadId = Wanted"),
-        })
-            Check(ListLambdas.Rewrite(written, list) == expected, $"'{written}' over '{list}' gave '{ListLambdas.Rewrite(written, list)}', expected '{expected}'");
-
         // A new module has no System list actions until Service Studio registers it: add them as Studio does while it loads one.
         var services = Model.Services();
         var source = Path.Combine(dir, "list-lambdas-source.oml");

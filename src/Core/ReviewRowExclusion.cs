@@ -233,31 +233,4 @@ static class ReviewRowExclusion
         }
         return -1;
     }
-
-    // oml selftest step: the rule on plain texts.
-    internal static void SelfTest(List<string> failures)
-    {
-        void Check(string condition, string source, bool warns) { if ((Rejects(condition, source) is not null) != warns) failures.Add($"row exclusion: '{condition}' on {source} should {(warns ? "" : "not ")}warn"); }
-        Check("CustomerCredit.ApplicationId = ApplicationId", "CustomerCredit", true);
-        Check("Order.Total > 0 and CustomerCredit.Amount >= 5", "CustomerCredit", true);
-        Check("(CustomerCredit.IsActive)", "CustomerCredit", true);
-        Check("Order.Total > 0", "CustomerCredit", false);
-        Check("CustomerCredit.Id = NullIdentifier() or CustomerCredit.Id = Order.CreditId", "CustomerCredit", false);
-        Check("CustomerCredit.Id = NullIdentifier()", "CustomerCredit", false);
-        Check("(CustomerCredit.Id = Order.CreditId or Order.CreditId = NullIdentifier()) and Order.Total > 0", "CustomerCredit", false);
-        Check("CustomerCredit.Name <> \"x\"", "CustomerCredit", false);
-        Check("CustomerCredit.Name = \"a and b\"", "CustomerCredit", true);
-        Check("CustomerCredit.Name = \"\"", "CustomerCredit", false);
-        Check("not CustomerCredit.IsActive", "CustomerCredit", false);
-        void Sql(string statement, int count) { if (SqlExclusions(statement).Count != count) failures.Add($"row exclusion sql: '{statement}' should give {count} warning(s)"); }
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann'", 1);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT OUTER JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Order}.[Total] > 0 AND {Customer}.[Age] >= 18 ORDER BY {Order}.[Id]", 1);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Order}.[Total] > 0", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Id] IS NULL", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE ({Customer}.[Name] = 'a' OR {Order}.[Total] = 0)", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE COALESCE({Customer}.[Name], '') = 'x'", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} INNER JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'Ann'", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] AND {Customer}.[Name] = 'Ann'", 0);
-        Sql("SELECT {Order}.[Id] FROM {Order} LEFT JOIN {Customer} ON {Customer}.[Id] = {Order}.[CustomerId] WHERE {Customer}.[Name] = 'a and b'", 1);
-    }
 }

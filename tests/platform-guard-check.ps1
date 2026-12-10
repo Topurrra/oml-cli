@@ -6,7 +6,7 @@
 # Service Studio's own predicates (OutSystems.RuntimeCommon.Constants) are asked first on the header key, in Core, with no
 # Studio running (oml platform-predicates-test reads them on real keys); the list always counts too and is the fallback
 # when the predicates cannot be read (oml platform-predicates-test switches them off inside itself), and it adds Maps, which
-# Studio's predicates miss. No switch turns the list off. StudioFlags [] / [x] / null of a bridge row: oml platform-flags-test.
+# Studio's predicates miss. No switch turns the list off. StudioFlags [] / [x] / null of a bridge row: unit-tested (PlatformAppsTests).
 # publish and references are refused before Service Studio is asked anything (outsystems.mcpServer points nowhere here).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
@@ -113,9 +113,7 @@ try {
     $r2 = Oml-Json @('tidy', $copy)
     Require ($r.Text -notmatch $refused -and $r2.Text -notmatch $refused) "the tutorial module is not an OutSystems application: $($r.Text) $($r2.Text)"
   }
-  $t = & $Oml platform-flags-test 2>&1
-  Require ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "StudioFlags [] / [x] / null in Flagged: $($t -join "`n")"
-  Write-Host "ok   platform-guard: StudioFlags [] / [x] / null / missing in Flagged; a module that is not OutSystems' is not refused"
+  Write-Host "ok   platform-guard: a module that is not OutSystems' is not refused"
 } finally {
   Set-Location $cwd
   Remove-TestWorkFolder $Tmp

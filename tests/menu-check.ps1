@@ -1,7 +1,6 @@
-# oml menu: the interactive menu is for people at a terminal and changes nothing for agents. `oml menu-test` (the model, the
-# keys, the settings editor and the bare-oml decision, all without a terminal) passes; a bare oml with redirected output
+# oml menu: the interactive menu is for people at a terminal and changes nothing for agents. A bare oml with redirected output
 # prints the overview as before; oml menu with redirected input exits 2 with one error line and never waits for a key.
-# Needs no Service Studio and no network. Throws on the first failure.
+# (The model, the keys and the settings editor are unit-tested in tests/OmlCli.Tests/Menu.) Needs no Service Studio and no network. Throws on the first failure.
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -14,11 +13,6 @@ function Call([string[]]$a, [string]$in = '') {
 $saved = @{}; foreach ($name in 'OML_MENU') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 try {
   $env:OML_MENU = $null
-
-  # 1. The self-test: tasks against the usage text, filter, keys, settings editor, file picker, the bare-oml decision.
-  $t = Invoke-WithoutProjectAbove { Call @('menu-test') }   # its scratch folders must have no project config above them
-  Require ($t.Exit -eq 0 -and $t.Text.Trim() -eq 'ok') "menu-test failed (exit $($t.Exit)):`n$($t.Text)"
-  Write-Host 'ok   menu self-test'
 
   # 2. A bare oml with redirected output is the overview, exactly as before (the menu needs a person at a terminal).
   $bare = Call @()

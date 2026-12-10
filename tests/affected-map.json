@@ -1,6 +1,6 @@
 {
   "about": "Which regress units a change needs. tests/affected.ps1 reads this; tests/affected-map-check.ps1 keeps it complete. The first rule that matches a file is used. A rule: paths (globs, forward slashes; ** crosses folders) -> units (regress unit names, or sets below; \"*\" is the full suite; an empty list says on purpose that no unit covers the path). A unit that runs or reads a test file (its script, a fixture, a mock) is selected when that file changes without a rule here. A file that matches no rule and no unit selects the full suite.",
-  "always": ["affected-map-check", "structure-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check"],
+  "always": ["affected-map-check", "structure-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check", "unit-tests"],
   "sets": {
     "fixtures": ["sql.json", "delete.json", "static.json", "logic.json", "block.json", "service.json", "datamodel.json", "edits.json", "queries.json", "scaffold.json", "rest.json", "platform.json", "web.json", "references.json"],
     "model": [
@@ -50,7 +50,7 @@
     { "id": "src-library", "paths": ["src/Library.cs", "src/LibraryIndex.cs"], "units": ["library-check", "search-check"] },
     { "id": "src-mcp", "paths": ["src/McpServer.cs"], "units": ["mcp-check", "code-check", "studio-check", "gate-check", "select-check", "out-check"] },
     { "id": "out", "paths": ["src/Shared/Terminal/OutFile.cs", "tests/out-check.ps1"], "units": ["out-check", "select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--out and oml mcp's automatic save of big answers: the hooks of the CLI, oml batch and oml mcp" },
-    { "id": "select", "paths": ["src/Shared/Terminal/SelectPath.cs", "tests/SelectTests/**", "tests/select-check.ps1"], "units": ["select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--select: the parser and evaluator, and the hooks of the CLI, oml batch and oml mcp" },
+    { "id": "select", "paths": ["src/Shared/Terminal/SelectPath.cs", "tests/select-check.ps1"], "units": ["select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--select: the parser and evaluator, and the hooks of the CLI, oml batch and oml mcp" },
     { "id": "src-migrate", "paths": ["src/Migrate*.cs", "src/Data/ui-library-map.json"], "units": ["migrate-check", "traditional-check", "ui-update-check"] },
     { "id": "src-platform-apps", "paths": ["src/Shared/PlatformApps.cs", "src/Core/StudioPredicates.cs", "src/Data/platform-apps.json"], "units": ["platform-guard-check", "oap-check", "platform.json"] },
     { "id": "src-setup", "paths": ["src/Setup.cs", "src/oml-dashboard.cmd"], "units": ["setup-check", "commands-check", "dashboard-check", "menu-check"] },
@@ -145,6 +145,7 @@
     { "id": "tests-json-specs", "paths": ["tests/*.json"], "units": ["spec-check"], "why": "spec-check runs oml spec check on every tests/*.json (except the exclusion list in spec-check.ps1)" },
     { "id": "tests-bench", "paths": ["tests/bench/**"], "units": ["prompts-check"], "why": "task files are link-checked by prompts-check; the benchmark scripts are run by hand" },
     { "id": "tests-skill-evals", "paths": ["tests/skill-evals/**", "tests/skill-scan*"], "units": [], "why": "run by hand and by release.ps1, not by regress" },
+    { "id": "unit-tests", "paths": ["tests/OmlCli.Tests/**", "tests/unit-tests-check.ps1"], "units": ["unit-tests"], "why": "the xUnit project and its unit; a change under src/** reaches it through the always list" },
     { "id": "tests-live-notes", "paths": ["tests/live-pass.md", "tests/*/README.md", "tests/*.md"], "units": [], "why": "notes" }
   ]
 }
