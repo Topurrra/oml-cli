@@ -13,7 +13,7 @@ static partial class ScreenTranslator
 
         string UniqueAction(string baseName) { var u = baseName; for (var i = 2; actionNames.Contains(u); i++) u = baseName + i; actionNames.Add(u); return u; }
 
-        // Rule 1. The Preparation has logic besides its aggregates. Returns null when the logic was lifted, else why it was not (the caller says so).
+        // The Preparation has logic besides its aggregates. Returns null when the logic was lifted, else why it was not (the caller says so).
         // Reactive aggregates fetch on their own, so the logic cannot run "between" them as in Traditional. The nodes that read no aggregate and come
         // before the first one that does go to onInitialize; the rest go to the onAfterFetch of the ONE aggregate they all read. Anything that would
         // need more than that (two aggregates read, SQL, an order that matters because a node writes what a filter reads, a branch that sends some
@@ -42,7 +42,7 @@ static partial class ScreenTranslator
             return null;
         }
 
-        string? LiftShape(List<JsonObject> calls, List<JsonObject> logic)
+        static string? LiftShape(List<JsonObject> calls, List<JsonObject> logic)
         {
             var bad = logic.Where(n => !LiftKinds.Contains(NodeKind(n))).ToList();
             if (bad.Count > 0) return $"{Summary(bad)} cannot be client logic here" + (bad.Any(n => NodeKind(n) == "sql") ? " (a SQL node needs a server action)" : "");

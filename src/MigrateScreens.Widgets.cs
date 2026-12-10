@@ -129,8 +129,6 @@ static partial class ScreenTranslator
             return t is "info" or "success" or "warning" or "error" ? t : null;
         }
 
-        // ---------- widgets ----------
-
         // WIDGET FACTS AND THE SPEC: for every fact of a widget that the translator reads, the spec key that carries it, or null when the spec has none
         // (then a Todo says what to set by hand). The widget code asks Carry, so turning a fact on is one line here: put the key's name in the table.
         // A widget key is the model property name with its first letter lowered, set through the generic path (Core's finding). Null stays a Todo with a hint.
@@ -198,7 +196,7 @@ static partial class ScreenTranslator
             return null;
         }
 
-        string Label(JsonObject w)
+        static string Label(JsonObject w)
         {
             var kind = S(w["type"]) ?? S(w["kind"]) ?? "widget";
             return !Blank(S(w["name"])) ? $"the widget {S(w["name"])} ({kind})" : S(w["path"]) is { Length: > 0 } p ? $"the {kind} widget at {p}" : $"a {kind} widget";
@@ -269,7 +267,7 @@ static partial class ScreenTranslator
             "description", "marginLeft", "isEditable", "labelsPosition"];   // a widget description is a design note; Adaptive and 0 margins are the default
         static readonly string[] DefaultStyles = ["evenLineStyle=TableRecords_EvenLine", "oddLineStyle=TableRecords_OddLine", "headerStyle=TableRecords_Header",
             "labelStyle=EditRecord_Label", "labelStyle=EditRecord_Caption", "valueStyle=EditRecord_Value", "labelStyle=ShowRecord_Label", "valueStyle=ShowRecord_Value"];
-        void Quiet(JsonObject w, HashSet<string> used)
+        static void Quiet(JsonObject w, HashSet<string> used)
         {
             if (w["props"] is not JsonObject p) return;
             foreach (var (k, v) in p)
@@ -415,12 +413,7 @@ static partial class ScreenTranslator
                     break;
                 case "placeholder": o = New("Placeholder", w, used); break;
                 case "upload":
-                case "fileupload":
-                    o = New("Upload", w, used); Visible(w, used, o);
-                    if (Prop(w, used, "fileContent", "variable") is { } fc) o["fileContent"] = Rw(fc, Label(w));
-                    if (Prop(w, used, "fileName", "filename") is { } fnm) o["fileName"] = Rw(fnm, Label(w));
-                    if (ActionRef(w, used, "its On Change", "onChange") is { } up) o["onChange"] = up;
-                    break;
+                case "fileupload": o = UploadWidget(w, used); break;
                 case "checkbox":
                     o = New("Checkbox", w, used); Visible(w, used, o);
                     if (Prop(w, used, "variable") is { } cv) o["variable"] = Rw(cv, Label(w));
@@ -473,6 +466,15 @@ static partial class ScreenTranslator
             return Wrapped(w, used, o);
         }
 
+        JsonObject UploadWidget(JsonObject w, HashSet<string> used)
+        {
+            var o = New("Upload", w, used); Visible(w, used, o);
+            if (Prop(w, used, "fileContent", "variable") is { } fc) o["fileContent"] = Rw(fc, Label(w));
+            if (Prop(w, used, "fileName", "filename") is { } fnm) o["fileName"] = Rw(fnm, Label(w));
+            if (ActionRef(w, used, "its On Change", "onChange") is { } up) o["onChange"] = up;
+            return o;
+        }
+
         JsonObject LabelOf(JsonObject w, HashSet<string> used)
         {
             var o = New("Label", w, used);
@@ -507,7 +509,7 @@ static partial class ScreenTranslator
             return o;
         }
 
-        // Rule 7: mandatory and the input type are carried; other validation types and messages are not.
+        // Mandatory and the input type are carried; other validation types and messages are not.
         JsonObject Input(JsonObject w, HashSet<string> used, bool area)
         {
             var at = Label(w);

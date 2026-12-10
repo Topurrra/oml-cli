@@ -109,7 +109,7 @@ static partial class ScreenTranslator
 
         // Whether a server action can read what one node reads, given the run's nodes before it (before) and all of its nodes (runNames):
         // null when it can (and what it needs is added to r), else why not.
-        string? NodeReads(JsonObject n, IReadOnlyList<JsonObject> before, IReadOnlySet<string> runNames, List<JsonObject> real, Dictionary<string, string> actionVars,
+        string? NodeReads(JsonObject n, IReadOnlyList<JsonObject> before, HashSet<string> runNames, List<JsonObject> real, Dictionary<string, string> actionVars,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> outs, Dictionary<string, IReadOnlyDictionary<string, string>> made, RunReads r)
         {
             var serverRoots = new[] { "Entities", "Site", "Roles", "Resources", "True", "False" };
@@ -204,7 +204,7 @@ static partial class ScreenTranslator
 
         // What later nodes read of the run: Node.Output of a call, Query.List and Query.Count, each one an output of the server action.
         // Returns why not when one of them cannot be an output.
-        string? RunOutputs(List<JsonObject> real, List<JsonObject> run, HashSet<string> runNames, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> outs,
+        static string? RunOutputs(List<JsonObject> real, List<JsonObject> run, HashSet<string> runNames, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> outs,
             out SortedDictionary<string, (string node, string output, string type)> outputs, out Dictionary<string, string> queries)
         {
             outputs = new SortedDictionary<string, (string node, string output, string type)>(StringComparer.OrdinalIgnoreCase);
@@ -282,7 +282,7 @@ static partial class ScreenTranslator
 
         // The client action: one call where the run was (then the written variables copied back); connectors to the run's first node and
         // reads of its outputs follow.
-        void ReplaceRunByCall(JsonArray flow, List<JsonObject> run, string serverName, string callName, string after, SortedDictionary<string, string> inputs, Dictionary<string, string> args,
+        static void ReplaceRunByCall(JsonArray flow, List<JsonObject> run, string serverName, string callName, string after, SortedDictionary<string, string> inputs, Dictionary<string, string> args,
             SortedDictionary<string, (string type, string output)> written, SortedDictionary<string, (string node, string output, string type)> outputs, Dictionary<string, string> queries)
         {
             var call = new JsonObject { ["kind"] = "execute", ["name"] = callName, ["action"] = serverName };

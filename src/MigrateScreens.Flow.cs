@@ -11,7 +11,7 @@ static partial class ScreenTranslator
     {
         static string UniqueIn(HashSet<string> taken, string wanted) { var u = wanted; for (var i = 2; !taken.Add(u); i++) u = wanted + i; return u; }
 
-        // Rule 2 and the lifecycle: a form record filled from an input or local at initialize, or from an aggregate after its fetch, becomes an assign
+        // The lifecycle: a form record filled from an input or local at initialize, or from an aggregate after its fetch, becomes an assign
         // at the start of the handler (made if there is none); then the handlers are added to the actions and named by their keys.
         void Lifecycle(JsonArray aggs, JsonArray actions, JsonObject spec)
         {
@@ -75,8 +75,6 @@ static partial class ScreenTranslator
             if (usedFunctions.Count > 0) spec["_serverFunctions"] = new JsonArray(usedFunctions.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
             return new Result(spec, kindWord, todo.Count == 0 ? "translated" : "partial", todo, entityActions, session);
         }
-
-        // ---------- screen and block actions ----------
 
         static readonly HashSet<string> ActionKinds = ["assign", "if", "switch", "foreach", "execute", "destination", "raiseexception", "message", "comment", "javascript", "end", "ajaxrefresh", "exceptionhandler", "refreshdata", "download"];
 
@@ -191,10 +189,12 @@ static partial class ScreenTranslator
             finally { serverSide = keep; }
         }
 
+        static readonly string[] ComputedKeys = ["groupBy", "aggregates", "calculated"];
+
         // The record of a query's list when it is one entity or structure (List.Current.<Record>.X), else null (several entities, groups, computed values).
         static string? QueryRecord(JsonObject node) => NodeKind(node) == "sql"
             ? (node["outputs"] as JsonArray is { Count: 1 } so ? S(so[0]) : null)
-            : (node["sources"] as JsonArray is { Count: 1 } src && !new[] { "groupBy", "aggregates", "calculated" }.Any(k => node[k] is JsonArray { Count: > 0 }) ? S(src[0])?.Split(' ')[0] : null);
+            : (node["sources"] as JsonArray is { Count: 1 } src && !ComputedKeys.Any(k => node[k] is JsonArray { Count: > 0 }) ? S(src[0])?.Split(' ')[0] : null);
 
         // The names a query's own expressions start with: its entities and aliases, joined entities, group and computed names.
         static HashSet<string> QueryNames(JsonObject n)
@@ -351,8 +351,6 @@ static partial class ScreenTranslator
             return o;
         }
 
-        // ---------- stored session variables written in a screen action ----------
-
         // An Assign of a screen action that writes SessionValues.<X> (the rewrite of Session.<X> for a stored variable) writes a screen local
         // Session<X> instead: it is loaded from SessionValues before the Assign, saved with SetSession_<X> after it, and SessionValues is
         // refreshed, so what the screen shows follows.
@@ -391,8 +389,6 @@ static partial class ScreenTranslator
                 for (var i = 0; i < chain.Count; i++) flow.Insert(at + 2 + i, chain[i]);
             }
         }
-
-        // ---------- consecutive server calls become one server action ----------
 
         readonly List<JsonObject> serverActions = [];   // the merged server actions, hoisted to the spec's serverActions by the plan (_serverActions)
         static readonly string[] NameKeys = ["kind", "name", "next", "true", "false", "cycle", "otherwise", "action", "dataSource", "event", "screen", "exception", "type"];

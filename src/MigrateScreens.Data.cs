@@ -38,7 +38,7 @@ static partial class ScreenTranslator
             return null;
         }
 
-        string? DataShape(List<JsonObject> calls, List<JsonObject> logic)
+        static string? DataShape(List<JsonObject> calls, List<JsonObject> logic)
         {
             var bad = logic.Where(n => !DataKinds.Contains(NodeKind(n))).ToList();
             if (bad.Count > 0) return $"{Summary(bad)} cannot run in a data action, which runs on the server and cannot navigate or show a message";

@@ -182,7 +182,7 @@ static partial class ScreenTranslator
             }
         }
 
-        Result Worklist(string kind, string line) => new(null, kind, "worklist", [line], [], []);
+        static Result Worklist(string kind, string line) => new(null, kind, "worklist", [line], [], []);
 
         // An email: a Reactive email has inputs, locals and widgets, and no Preparation (it sees only its inputs and locals), so one whose
         // Preparation loads data stays on the worklist. Its widgets are translated as a screen's are; the spec's emails key accepts only
@@ -245,8 +245,6 @@ static partial class ScreenTranslator
             });
             spec["dataActions"] = list;
         }
-
-        // ---------- skeleton parts ----------
 
         JsonArray Vars(JsonNode? list, bool input)
         {
@@ -330,8 +328,6 @@ static partial class ScreenTranslator
             return result;
         }
 
-        // ---------- expression paths (what a node reads) ----------
-
         // The dotted paths an expression starts: `GetOrders.List.Current.Order.Id` is one path, a member after a dot or a named argument is not
         // one, and string literals, #dates# and comments are skipped (the same scan as Rw).
         static List<string> Chains(string? text)
@@ -408,7 +404,7 @@ static partial class ScreenTranslator
             }
         }
 
-        // Rule 1b. A Preparation whose logic works on the server (SQL, server calls) or cannot be lifted becomes one data action, Preparation: it
+        // A Preparation whose logic works on the server (SQL, server calls) or cannot be lifted becomes one data action, Preparation: it
         // runs on the server in one request, in the Traditional order, as the Preparation did. Its nodes are the logic, plus the aggregates the logic
         // reads or that read a node's output; the other aggregates stay screen aggregates (one whose filter reads a local the logic sets is fetched
         // on demand, after the data action). A local or input the logic assigns is an output <Name>Value (a data action cannot set screen variables;

@@ -9,7 +9,7 @@ static partial class ScreenTranslator
 {
     internal sealed partial class Run
     {
-        // Rule 5: Button and Link. Navigate -> onClick destination with args; Submit and AjaxSubmit -> onClick calls the client action. The export says the
+        // Button and Link. Navigate -> onClick destination with args; Submit and AjaxSubmit -> onClick calls the client action. The export says the
         // method only when a property of the click event has "Method" in its name (Export.cs 623); without it a screen `destination` means Navigate
         // (Export.cs 619 writes it only for a screen) and an On Click handler without one means a call of a screen action (Submit).
         JsonObject Click(JsonObject w, HashSet<string> used, bool button)
@@ -136,7 +136,7 @@ static partial class ScreenTranslator
             return o;
         }
 
-        // Rule 5: Combo Box -> Dropdown (list, labels and values are evaluated in the option record, not as List.Current.X.Y).
+        // Combo Box -> Dropdown (list, labels and values are evaluated in the option record, not as List.Current.X.Y).
         JsonObject Combo(JsonObject w, HashSet<string> used)
         {
             var at = Label(w);
@@ -207,7 +207,7 @@ static partial class ScreenTranslator
             return nm;
         }
 
-        // Rule 5: Table Records -> table, List Records -> list, with the same source, header cells and row cells.
+        // Table Records -> table, List Records -> list, with the same source, header cells and row cells.
         JsonObject Records(JsonObject w, HashSet<string> used, bool table)
         {
             var at = Label(w);
@@ -283,7 +283,7 @@ static partial class ScreenTranslator
         bool Notifies(string source) =>
             cx.ProducerBlocks?.TryGetValue(source, out var pb) == true ? pb!.Events.Contains("Notify") : cx.NotifyingBlocks?.Contains(Leaf(source)) == true;
 
-        // Rule 5 and 8: web block instances. Same name for a block of this module, or the same block of the Reactive module a producer was
+        // Web block instances. Same name for a block of this module, or the same block of the Reactive module a producer was
         // migrated to; a Traditional block of another module cannot be used.
         JsonObject? Instance(JsonObject w, HashSet<string> used)
         {
@@ -411,7 +411,7 @@ static partial class ScreenTranslator
             return orphans.Count == 0 ? built : new JsonObject { ["type"] = "Container", ["children"] = new JsonArray(new JsonNode?[] { built }.Concat(orphans).ToArray()) };
         }
 
-        // Rule 6: Edit Record, Show Record and Form become a Form with a local variable for the record.
+        // Edit Record, Show Record and Form become a Form with a local variable for the record.
         JsonObject Form(JsonObject w, HashSet<string> used)
         {
             var at = Label(w);
@@ -463,7 +463,7 @@ static partial class ScreenTranslator
 
         bool IsInput(string variable) => Objs(el["inputs"]).Any(i => S(i["name"])?.Equals(variable, StringComparison.OrdinalIgnoreCase) == true);
 
-        // Rule 5: Popup has a Reactive widget, shown by a Boolean local.
+        // Popup has a Reactive widget, shown by a Boolean local.
         JsonObject Popup(JsonObject w, HashSet<string> used, JsonNode? content)
         {
             var popupName = !Blank(S(w["name"])) ? S(w["name"])! : "Popup";
@@ -477,9 +477,7 @@ static partial class ScreenTranslator
             return o;
         }
 
-        // ---------- top level content and layout ----------
-
-        // The widgets of the element as spec keys: `widgets`, or `layout` with `placeholders` (rule 1).
+        // The widgets of the element as spec keys: `widgets`, or `layout` with `placeholders`.
         List<(string key, JsonNode value)> Content(JsonObject spec)
         {
             var result = new List<(string, JsonNode)>();

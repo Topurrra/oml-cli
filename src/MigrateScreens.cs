@@ -35,7 +35,7 @@ namespace OmlCli;
 
 // The screen translator of `oml migrate`: a PURE function from the structured export of one Traditional Web screen, web block or
 // email (`oml export`, the keys are in the table above) to the spec entry of the same thing in a Reactive Web module, plus an
-// honest list of what is left to do. Nothing here reads a file, starts a process or touches a model. The rules are the owner's: build
+// honest list of what is left to do. Nothing here reads a file, starts a process or touches a model. The rules: build
 // what can be built without guessing, build a stub where a part cannot be translated, and say so in one plain Todo sentence that
 // names the element and the widget or action. A spec key is only emitted when skill/reference/spec.md has it.
 static partial class ScreenTranslator
@@ -129,8 +129,6 @@ static partial class ScreenTranslator
     // For the plan: is this exported widget a Placeholder (of a layout block)? Decided like every widget, by `type` then `kind`.
     internal static bool IsPlaceholder(JsonObject widget) => Run.WType(widget) == "placeholder";
 
-    // ---------- one translation ----------
-
     // The user exception that merged server actions raise when the user lacks the screen's roles; the plan adds it to the new module.
     internal const string AccessDenied = "AccessDenied";
 
@@ -181,8 +179,6 @@ static partial class ScreenTranslator
             name = S(el["name"]) ?? throw new InvalidOperationException("the element has no name");
         }
 
-        // ---------- small helpers ----------
-
         internal static string? S(JsonNode? n) => n is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.ToJsonString().Trim('"')) : null;
         static string Norm(string? s) => new string((s ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
         static bool Blank(string? s) => string.IsNullOrWhiteSpace(s);
@@ -224,8 +220,6 @@ static partial class ScreenTranslator
                 if (inner[i] == '"') { if (i + 1 < inner.Length && inner[i + 1] == '"') i++; else return null; }
             return inner.Replace("\"\"", "\"");
         }
-
-        // ---------- expression rewriting ----------
 
         // Rewrites the identifiers of an expression text by scanning it like the expression lexer does: string literals, #dates# and comments are
         // copied as they are, an identifier after a dot (a member) or before a colon (a named argument) is never touched. What is rewritten:
@@ -315,8 +309,6 @@ static partial class ScreenTranslator
                 default: return n?.DeepClone();
             }
         }
-
-        // ---------- lists that page and sort (RichWidgets List_Navigation, List_Counter, List_SortColumn) ----------
 
         static readonly Regex StartIndexCall = new(@"\b(?:RichWidgets\.)?List_Navigation_GetStartIndex\s*\(\s*(\w+)\.Id\b[^()]*\)", RegexOptions.CultureInvariant);
         static readonly Regex OrderByCall = new(@"\b(?:RichWidgets\.)?List_SortColumn_GetOrderBy\s*\(\s*(\w+)\.Id\s*,\s*(""(?:[^""]|"""")*"")\s*\)", RegexOptions.CultureInvariant);
