@@ -36,7 +36,9 @@ internal static class WarmWorker
         Console.SetOut(TextWriter.Null);
         Console.SetError(TextWriter.Null);
         using var mutex = new Mutex(false, WarmPool.MutexName(key, slot));
-        try { if (!mutex.WaitOne(0)) return 0; }   // another worker has this slot
+        // Another worker has this slot. One that was just killed may still hold the name for a moment (its process is
+        // still being torn down, most of all on a busy machine): wait for it for a few seconds, and only then give up.
+        try { if (!mutex.WaitOne(TimeSpan.FromSeconds(15))) return 0; }
         catch (AbandonedMutexException) { }        // the last one died: the slot is ours
         var home = WarmPool.StateDir;
         Directory.CreateDirectory(home);
