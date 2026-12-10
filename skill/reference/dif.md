@@ -10,7 +10,7 @@ Read this when a change is more than a small fix and the user should read it bef
 
 ## Where
 
-Write `specs/<short-name>.md` next to the module files, for example `specs/orders-export.md`. Use relative paths in it: they are read from the file's folder.
+Write `changes/<short-name>.md` next to the module files, for example `changes/orders-export.md`. Use relative paths in it: they are read from the file's folder.
 
 ## Shape
 
@@ -38,7 +38,7 @@ Other kinds: `grid` and `carousel` (one at a time). A title goes last: `:::galle
 ## Run it
 
 ```powershell
-oml dashboard --change specs/orders-export.md --no-open
+oml dashboard --change changes/orders-export.md --no-open
 ```
 
 Give the user the address it prints (the line with `url`). Leave it running: the page follows the file, so you can edit the walkthrough while the user reads. Write the file first and keep it under 2 MB.

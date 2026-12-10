@@ -11,7 +11,7 @@ namespace OmlCli;
 // step (done, skipped or failed, with the command that repeats it): folders, memory (as oml memory init), the project
 // profile (.oml/oml-config.json, see ProjectConfig), the skill, the OutSystems docs for oml doc --search
 // --library (downloaded once per machine; skipped when they are there), the modules and the map, and a setup check
-// (oml doctor). The starting point of a project. A new folder with a place for every kind of work (modules, staged copies, specs, browser scripts, mocks,
+// (oml doctor). The starting point of a project. A new folder with a place for every kind of work (modules, staged copies, change files, browser scripts, mocks,
 // scenarios), the project memory, the agent's instructions (the skill, AGENTS.md, CLAUDE.md), a
 // .gitignore and a PROJECT.md with the next steps. With --in it copies the project's modules in and builds the
 // application map under the project's name, so `oml map ...` works there at once. Nothing outside the new folder changes,
@@ -19,7 +19,7 @@ namespace OmlCli;
 static class CreateCommand
 {
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
-    static readonly string[] Folders = ["modules", "staged", "specs", "browser", "mocks", "scenarios"];
+    static readonly string[] Folders = ["modules", "staged", "changes", "browser", "mocks", "scenarios"];
 
     static int Fail(string message, string? hint = null, int code = 2)
     {
@@ -365,7 +365,7 @@ static class CreateCommand
         |---|---|
         | `modules/` | The project's `.oap` and `.oml` files, as saved (`oml pull`, `oml studio pull`). Never edited. An `.oap` holds several modules and no module command reads it: `oml create` puts its modules next to it as `.oml` files (`modules/<package>/`); for a later download, `oml app extract modules/<App>.oap modules/<App>`. |
         | `staged/` | The agent's staged copies (`oml apply` writes here), installed only after your yes. With `autoApprove.install` on, agents change the module itself instead, after a backup next to it (`<file>.<time>.bak`). |
-        | `specs/` | Change specs (JSON). |
+        | `changes/` | oml change files (JSON, for `oml apply`) and change walkthroughs (`oml dashboard --change`). `specs/` is left to GitHub Spec Kit. |
         | `browser/` | Browser scripts and saved replays (`oml browser run <file> --save <replay>`). |
         | `mocks/` | Mock responses for your mock server (`oml map mock --all --out mocks`). |
         | `scenarios/` | What to test after a change (`oml test scenarios <source> <staged> --out scenarios/<task>`). |

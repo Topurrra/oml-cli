@@ -445,7 +445,7 @@ JSON Schema in VS Code gives autocomplete and live errors for unknown keys and w
 or map spec files in `.vscode/settings.json`:
 
 ```json
-{ "json.schemas": [ { "fileMatch": ["*.spec.json", "specs/*.jsonc"], "url": "./spec.schema.json" } ] }
+{ "json.schemas": [ { "fileMatch": ["*.spec.json", "changes/*.json", "changes/*.jsonc"], "url": "./spec.schema.json" } ] }
 ```
 
 Regenerate the schema after you update `oml`. The schema checks shape only; `oml spec check` also checks node targets, node kinds and edit operations.
@@ -1594,7 +1594,7 @@ Only the user turns a switch on (`oml config set context.firstTouch on`). Turnin
 
 `oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"] [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]` is the starting point of a project, such as `oml create falcon --in C:\Downloads\falcon` or `oml create C:\work\falcon`. The name is 1-40 lower-case letters, digits and hyphens; a path gives the parent folder and the name, and missing folders are made; the folder `<parent>\<project>` must be new or empty, and nothing is created when an input is wrong. `--hooks` installs one agent's hooks (as `oml hooks install --agent`). `oml create --ask` asks a person for each of these, one question at a time, and shows the command line it stands for; without `--ask`, a missing name prints the usage.
 
-- **Folders:** `modules/` (the project's `.oap` and `.oml` files), `staged/`, `specs/`, `browser/`, `mocks/`, `scenarios/`.
+- **Folders:** `modules/` (the project's `.oap` and `.oml` files), `staged/`, `changes/` (oml change files; `specs/` is left to Spec Kit), `browser/`, `mocks/`, `scenarios/`.
 - **Memory:** `.oml/memory/memory.wal`, as `oml memory init` makes it.
 - **The agent's instructions:** a copy of the `skill/` that came with this oml, `AGENTS.md` (any agent) and `CLAUDE.md` with `@AGENTS.md` (Claude Code). `--no-skill` leaves them out.
 - **No hooks.** Agent hooks are optional: run `oml hooks install` in the project when you want them (see [Agent hooks](#agent-hooks)). `--no-hooks` is still accepted and does nothing.
@@ -1655,7 +1655,7 @@ The output has `ready`: one row per step with `status` (`done`, `skipped`, `fail
 
 ## Show change (the Dif page)
 
-`oml dashboard --change <file.md> [--port N] [--no-open]` (old name, still works: `oml show-change`) starts the dashboard on its Dif page for one Markdown file: a change walkthrough an agent writes for a person, such as `specs/orders-export.md`. The person reads what changes and why, opens the elements it names, sees the review of the staged module, and sends comments back. The idea comes from diffmap (MIT); oml rebuilds it for OutSystems modules, inside the dashboard, with no Node or npm.
+`oml dashboard --change <file.md> [--port N] [--no-open]` (old name, still works: `oml show-change`) starts the dashboard on its Dif page for one Markdown file: a change walkthrough an agent writes for a person, such as `changes/orders-export.md`. The person reads what changes and why, opens the elements it names, sees the review of the staged module, and sends comments back. The idea comes from diffmap (MIT); oml rebuilds it for OutSystems modules, inside the dashboard, with no Node or npm.
 
 The page shows normal Markdown (headings, lists, tables, code), and these oml parts. Relative paths are read from the Markdown file's folder.
 

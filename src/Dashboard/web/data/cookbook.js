@@ -217,8 +217,8 @@ export const cookbook = [
     ['oml map mock CrmApi.GetClient --personas personas.json', 'Mocks with your own test values (dev test customers, names the developer gives).'],
     ['oml map list', 'The maps on this computer.'],
     ['oml flow C:\\Work\\Orders.oml Customer_Save', 'One action\'s flow as nodes and connectors, with positions: what the Dif page draws.'],
-    ['oml dashboard --change specs\\orders-export.md', 'Read the walkthrough an agent wrote: call stacks, element links, the review of the staged module. Comment and copy your notes back.'],
-    ['oml dashboard --change specs\\orders-export.md --port 5050 --no-open', 'The same on port 5050, without opening the browser.'],
+    ['oml dashboard --change changes\\orders-export.md', 'Read the walkthrough an agent wrote: call stacks, element links, the review of the staged module. Comment and copy your notes back.'],
+    ['oml dashboard --change changes\\orders-export.md --port 5050 --no-open', 'The same on port 5050, without opening the browser.'],
   ] },
   { group: 'Skills', items: [
     ['oml skills add C:\\Team\\acme-naming.md', 'Install your team rules (Markdown with name and description frontmatter). They override OutSystems best practices, never the production rules.'],

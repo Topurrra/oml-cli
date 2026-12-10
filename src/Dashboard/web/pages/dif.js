@@ -295,7 +295,7 @@ export default {
     }
 
     // Last, so every helper above exists when the first file is drawn.
-    // #/dif?file=C:\Work\specs\x.md opens that file: a link a person can keep (as #/check?module=).
+    // #/dif?file=C:\Work\changes\x.md opens that file: a link a person can keep (as #/check?module=).
     const linked = hashParams().get('file');
     const first = await task(null, doc, 'Loading…', () => linked ? api('dif', { path: linked }) : api('dif'));
     if (!first) { if (linked) opener(); return; }

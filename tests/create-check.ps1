@@ -23,9 +23,10 @@ try {
   $r = Json create alpha --dir $Tmp --no-library --no-doctor
   $root = Join-Path $Tmp 'alpha'
   Require ($LASTEXITCODE -eq 0 -and $r.folder -eq $root) "create: $($r | ConvertTo-Json -Compress)"
-  foreach ($p in 'modules', 'staged', 'specs', 'browser', 'mocks', 'scenarios', '.oml\memory\memory.wal', '.oml\map.json', '.oml\oml-config.json', 'skill\SKILL.md', 'skill\frontend\README.md', 'skill\frontend\LICENSE.txt', 'skill\frontend\better-motion\recipes.md', 'AGENTS.md', 'CLAUDE.md', '.gitignore', 'PROJECT.md') {
+  foreach ($p in 'modules', 'staged', 'changes', 'browser', 'mocks', 'scenarios', '.oml\memory\memory.wal', '.oml\map.json', '.oml\oml-config.json', 'skill\SKILL.md', 'skill\frontend\README.md', 'skill\frontend\LICENSE.txt', 'skill\frontend\better-motion\recipes.md', 'AGENTS.md', 'CLAUDE.md', '.gitignore', 'PROJECT.md') {
     Require (Test-Path (Join-Path $root $p)) "missing $p"
   }
+  Require (-not (Test-Path (Join-Path $root 'specs'))) 'oml create made specs/: that folder is left to GitHub Spec Kit (oml uses changes/)'
   Quiet $root
   Require ((Get-Content (Join-Path $root 'CLAUDE.md') -Raw).Trim() -eq '@AGENTS.md') 'CLAUDE.md imports AGENTS.md'
   # Hooks are opt-in: create writes none, and names oml hooks install as optional.
