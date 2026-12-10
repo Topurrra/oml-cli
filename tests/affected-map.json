@@ -1,6 +1,6 @@
 {
   "about": "Which regress units a change needs. tests/affected.ps1 reads this; tests/affected-map-check.ps1 keeps it complete. The first rule that matches a file is used. A rule: paths (globs, forward slashes; ** crosses folders) -> units (regress unit names, or sets below; \"*\" is the full suite; an empty list says on purpose that no unit covers the path). A unit that runs or reads a test file (its script, a fixture, a mock) is selected when that file changes without a rule here. A file that matches no rule and no unit selects the full suite.",
-  "always": ["affected-map-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check"],
+  "always": ["affected-map-check", "structure-check", "doc-check", "prompts-check", "doc-read-check", "spec-check", "skills-check", "format-check", "golden-check"],
   "sets": {
     "fixtures": ["sql.json", "delete.json", "static.json", "logic.json", "block.json", "service.json", "datamodel.json", "edits.json", "queries.json", "scaffold.json", "rest.json", "platform.json", "web.json", "references.json"],
     "model": [
@@ -29,7 +29,7 @@
     { "id": "harness-regress", "paths": ["tests/regress.ps1"], "units": ["affected-map-check"], "why": "tests/affected.ps1 reads regress.ps1 by Unit block (changed blocks run, a change outside the blocks runs the full suite); this rule only keeps the file mapped" },
     { "id": "affected-tooling", "paths": ["tests/affected*"], "units": ["affected-map-check"], "why": "the tool and its map" },
     { "id": "routing", "paths": ["src/CommandTable.cs", "src/Shared/CliUsage.cs"], "sets": ["routing"], "why": "command routing and usage text: help, aliases, errors, terminal, mcp" },
-    { "id": "entry", "paths": ["src/Program.cs", "src/Core/Cli.cs", "src/Shared/ICoreEntry.cs", "src/Core/CoreEntry.cs", "src/Shared/JsonOutput.cs", "src/Shared/Locations.cs", "src/Shared/InternalEnv.cs"], "sets": ["model", "routing", "studio"], "units": ["warm-check", "dashboard-check", "spec-check", "model-ops-check", "doctor-check"], "why": "every command starts here; ICoreEntry is every way from the launcher into Core" },
+    { "id": "entry", "paths": ["src/Program.cs", "src/Core/Cli.cs", "src/Shared/ICoreEntry.cs", "src/Core/CoreEntry.cs", "src/Shared/JsonOutput.cs", "src/Shared/Locations.cs", "src/Shared/InternalEnv.cs"], "sets": ["model", "routing", "studio"], "units": ["warm-check", "dashboard-check", "spec-check", "model-ops-check", "doctor-check", "structure-check"], "why": "every command starts here; ICoreEntry is every way from the launcher into Core" },
 
     { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
     { "id": "src-assets", "paths": ["src/Shared/AssetFiles.cs", "src/FontAssets.cs", "src/Core/Commands.Assets.cs", "src/Core/Image*.cs", "src/Core/Svg*.cs"], "sets": ["image"], "units": ["crash-check", "setup-check"] },

@@ -738,6 +738,11 @@ Unit 'affected-map-check' {
   try { & (Join-Path $tests 'affected-map-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL affected map: $_" }
 }
+# structure-check: the launcher, OmlCli.Core and OmlCli.Shared reference each other only as designed; no file is built twice.
+Unit 'structure-check' {
+  try { & (Join-Path $tests 'structure-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL structure: $_" }
+}
 Unit 'format-check' {
   try { & (Join-Path $tests 'format-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL format check: $_" }
