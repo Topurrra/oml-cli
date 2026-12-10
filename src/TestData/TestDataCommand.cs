@@ -59,7 +59,7 @@ static class TestDataCommand
 
     static int Allow(string[] args)
     {
-        if (args.Length != 1 || args[0].StartsWith("--")) throw new CommandException("Usage: oml test data allow <dev host>", 2);
+        if (args.Length != 1 || args[0].StartsWith("--", StringComparison.Ordinal)) throw new CommandException("Usage: oml test data allow <dev host>", 2);
         var host = args[0].Trim().ToLowerInvariant();
         if (Uri.TryCreate(host, UriKind.Absolute, out var u)) host = u.Host.ToLowerInvariant();
         if (!System.Text.RegularExpressions.Regex.IsMatch(host, @"^[a-z0-9.-]+$")) throw new CommandException($"'{args[0]}' is not a host name.", 2);

@@ -194,8 +194,8 @@ sealed class ProductionRules
     // SQL that was already in the module is production code the user owns; only new or changed statements are checked.
     public bool UnchangedSql(OutSystems.Model.Logic.Nodes.ISQLNode node) => sourceSql.TryGetValue(Key(node), out var s) && s == (node.Statement ?? "");
     bool Protected(IObjectSignature o) => source.Contains(Key(o)) && !referenced.Contains(Key(o)) && o is not OutSystems.Model.Logic.Nodes.IActionNode &&
-        o.GetType().GetInterfaces().Any(i => (i.Namespace?.StartsWith("OutSystems.Model") == true
-            || i.Namespace?.StartsWith("ServiceStudio.Plugin.") == true) && Contracts.Contains(i.Name))
+        o.GetType().GetInterfaces().Any(i => (i.Namespace?.StartsWith("OutSystems.Model", StringComparison.Ordinal) == true
+            || i.Namespace?.StartsWith("ServiceStudio.Plugin.", StringComparison.Ordinal) == true) && Contracts.Contains(i.Name))
         && (o is not IAttributeSignature || o.Parent is IEntitySignature or IStructureSignature)
         && (o is not IParameterSignature || o.Parent is not OutSystems.Model.Logic.Nodes.IActionNode)
         // A widget's event handler parameter (a table's OnSort ClickedColumn, added by Service Studio on save) is part
@@ -367,7 +367,7 @@ sealed class ProductionRules
                 yield return new("breaking", 4, element, $"attribute '{element}' of a public structure changed: {string.Join(", ", changed.Select(Change))}. The modules that use the structure must refresh references.");
             yield break;
         }
-        int? Number(string? s, string property) => int.TryParse(Value(s, property, properties), out var n) ? n : null;
+        int? Number(string? s, string property) => int.TryParse(Value(s, property, properties), System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
         foreach (var x in changed)
         {
             switch (x.Item1)
@@ -493,7 +493,7 @@ sealed class ProductionRules
         }
     }
 
-    static string Words(string property) => Regex.Replace(property.StartsWith("Is") ? property[2..] : property, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
+    static string Words(string property) => Regex.Replace(property.StartsWith("Is", StringComparison.Ordinal) ? property[2..] : property, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
     // One property of a shape string. A type is stored by key; `module` turns it back into its name.
     static string Value(string? shape, string property, (string property, string what)[] names, IESpace? module = null)
     {

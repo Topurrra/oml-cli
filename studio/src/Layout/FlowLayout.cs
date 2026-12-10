@@ -323,7 +323,7 @@ namespace ServiceStudioBridge.Layout
                 return new[] { other[0] - w - gap, other[0] + other[2] + gap, other[1] - h - gap, other[1] + other[3] + gap };
             }
             var paths = flows.Select(flow => flow.Path).ToList();
-            var unmatched = only.Where(name => !paths.Any(path => path == name || path.EndsWith("/" + name))).ToList();
+            var unmatched = only.Where(name => !paths.Any(path => path == name || path.EndsWith("/" + name, StringComparison.Ordinal))).ToList();
             if (unmatched.Count > 0) throw new ArgumentException("no logic flow matches " + string.Join(", ", unmatched) + ". Flows in the module: " + string.Join(", ", paths));
 
             var scanned = 0; var changing = 0; var moving = 0; var wrapping = 0;
@@ -332,7 +332,7 @@ namespace ServiceStudioBridge.Layout
             for (var fi = 0; fi < flows.Count; fi++)
             {
                 var flowPath = paths[fi];
-                if (only.Length > 0 && !only.Any(name => flowPath == name || flowPath.EndsWith("/" + name))) continue;
+                if (only.Length > 0 && !only.Any(name => flowPath == name || flowPath.EndsWith("/" + name, StringComparison.Ordinal))) continue;
                 scanned++;
                 var all = flows[fi].Nodes.ToList();
                 var code = all.Where(n => n.Kind != NodeKind.Comment).ToList();

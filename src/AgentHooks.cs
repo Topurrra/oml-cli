@@ -91,8 +91,8 @@ static class AgentHooks
                 return 0;
             }
         if (args is ["--help" or "-h"]) { Console.WriteLine(Usage); return 0; }
-        var verb = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "status";
-        var rest = args.Length > 0 && !args[0].StartsWith("--") ? args[1..] : args;
+        var verb = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[0] : "status";
+        var rest = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[1..] : args;
         string? dir = null, agent = "all";
         for (var i = 0; i < rest.Length; i++)
         {
@@ -294,7 +294,7 @@ static class AgentHooks
         const string Profile = "the project profile (.oml/oml-config.json) is the user's: change a setting with oml config set <key> <value>, never by editing the file. A command the user turned off (commands.*) stays off until the user turns it on.";
         if (kind == Kind.Edit && path is not null && "/" + path.Trim().Replace('\\', '/') is var p
             && (p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase) || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase))) return Profile;
-        if (kind == Kind.Edit && Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)) return Profile;
+        if (kind == Kind.Edit && Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Profile;
         if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p))) return Profile;
         switch (kind)
         {
@@ -303,7 +303,7 @@ static class AgentHooks
             case Kind.Grep when bigDocs && BigDoc(path) is { } doc && Text("output_mode") == "content" && Number("head_limit") is not (> 0 and <= MaxGrepLines):
                 return $"Grep in content mode on {doc.File} returns large parts of it. Use {doc.Instead}, or set head_limit to at most {MaxGrepLines}.";
             // A patch (Codex apply_patch) names its files in "*** Update File: <path>" lines.
-            case Kind.Edit when IsOml(path) || Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*\.oml\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase):
+            case Kind.Edit when IsOml(path) || Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*\.oml\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant):
                 return "rule 9: an .oml file is a binary package. Never edit or write it with a tool; change modules only with oml apply.";
             case Kind.Web when testApi && Text("url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var u) && TestDataCommand.AllowedHosts(Environment.CurrentDirectory).Contains(u.Host.ToLowerInvariant()):
                 return TestDataOnly;
@@ -312,13 +312,13 @@ static class AgentHooks
                 foreach (var part in Rx.Separators.Split(command))
                 {
                     // The test-data API only through oml test data, so every value an agent reports comes from oml's output.
-                    if (testHosts.Any(h => part.Contains(h, StringComparison.OrdinalIgnoreCase)) && !Regex.IsMatch(part, @"^\s*(&\s*)?(""[^""]*\boml(\.exe)?""|\S*\boml(\.exe)?)\s+test\s+data\b", RegexOptions.IgnoreCase))
+                    if (testHosts.Any(h => part.Contains(h, StringComparison.OrdinalIgnoreCase)) && !Regex.IsMatch(part, @"^\s*(&\s*)?(""[^""]*\boml(\.exe)?""|\S*\boml(\.exe)?)\s+test\s+data\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                         return TestDataOnly;
                     if (noBrowser && Rx.Browser.IsMatch(part) && !Rx.OmlCommand.IsMatch(part))
                         return "this project sets browser = agent (.oml/oml-config.json): look at the app with your own built-in browser tool, not Edge, Chrome or Firefox started from a shell.";
                     if (Rx.OmlWrite.IsMatch(part))
                         return "rule 9: this command writes an .oml file. Change modules only with oml apply (and oml install for a staged copy).";
-                    if (bigDocs && Rx.Reader.IsMatch(part) && !Rx.LineLimit.IsMatch(part) && BigDocs.FirstOrDefault(d => Regex.IsMatch(part, @"reference[\\/]" + Regex.Escape(d.File) + @"\b", RegexOptions.IgnoreCase)) is { File: not null } doc)
+                    if (bigDocs && Rx.Reader.IsMatch(part) && !Rx.LineLimit.IsMatch(part) && BigDocs.FirstOrDefault(d => Regex.IsMatch(part, @"reference[\\/]" + Regex.Escape(d.File) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) is { File: not null } doc)
                         return $"{doc.File} is a large reference; do not print it whole. Use {doc.Instead}.";
                 }
                 return null;
@@ -389,7 +389,7 @@ static class AgentHooks
         {
             var file = Path.Combine(dir, t.File);
             if (!File.Exists(file) || Load(file, out _) is not { } root) continue;
-            var command = Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker) == true);
+            var command = Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
             if (command is not null && command.StartsWith('"') && Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?[0]?["powershell"] is null) found.Add(t.File);
         }
         return found;
@@ -488,7 +488,7 @@ static class AgentHooks
     {
         if (t.Agent == "copilot") return CopilotStatus(t, file, root);
         var entry = Entries(root, t)?.FirstOrDefault(Ours);
-        var command = entry?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker) == true);
+        var command = entry?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
         var exe = command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted ? quoted.Groups[1].Value : command[..^Marker.Length];
         var old = command is not null && command.StartsWith('"') && !NeedsQuotes;
         return new

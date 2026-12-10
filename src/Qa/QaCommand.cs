@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -47,7 +48,7 @@ static class QaCommand
                     TerminalOutput.PrintNode(answer.Output);
                     return answer.Code;
                 // Two snapshot files compare at once; a URL as the second side is the page now, taken by a browser.
-                case "diff" when args.Length >= 3 && !(Uri.TryCreate(args[2], UriKind.Absolute, out var live) && live.Scheme.StartsWith("http")):
+                case "diff" when args.Length >= 3 && !(Uri.TryCreate(args[2], UriKind.Absolute, out var live) && live.Scheme.StartsWith("http", StringComparison.Ordinal)):
                     if (args.Length > 3) throw new QaUsage("diff takes two snapshot files, or a snapshot file and a URL.");
                     TerminalOutput.PrintNode(BrowserTools.Diff(BrowserTools.ReadSnapshot(args[1]), BrowserTools.ReadSnapshot(args[2])));
                     return 0;
@@ -122,7 +123,7 @@ static class QaCommand
     {
         public bool Has(string name) => Values.ContainsKey(name);
         public string? Get(string name) => Values.GetValueOrDefault(name);
-        public int Int(string name, int fallback) => Get(name) is { } v ? int.TryParse(v, out var n) && n > 0 ? n : throw new QaUsage($"{name} takes a positive number.") : fallback;
+        public int Int(string name, int fallback) => Get(name) is { } v ? int.TryParse(v, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : throw new QaUsage($"{name} takes a positive number.") : fallback;
     }
 
     public static readonly string[] Valued = ["--base-url", "--width", "--height", "--timeout", "--out", "--screenshot", "--engine", "--save", "--style-conflicts",
@@ -199,7 +200,7 @@ static class QaCommand
     {
         var text = result.ValueKind == JsonValueKind.Undefined ? "{}" : result.GetRawText();
         if (text.Length <= 20_000) return JsonNode.Parse(text);
-        var file = Path.Combine(Path.GetTempPath(), "oml-browser", $"raw-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json");
+        var file = Path.Combine(Path.GetTempPath(), "oml-browser", $"raw-{DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, text);
         return new JsonObject { ["chars"] = text.Length, ["file"] = file, ["note"] = "The result is large; it is in the file." };
@@ -218,9 +219,9 @@ static class QaCommand
         var width = o.Int("--width", viewport.ValueKind == JsonValueKind.Object && vp.TryGetProperty("width", out var w) ? w.GetInt32() : 1366);
         var height = o.Int("--height", viewport.ValueKind == JsonValueKind.Object && vp.TryGetProperty("height", out var h) ? h.GetInt32() : 900);
         var timeout = o.Int("--timeout", root.TryGetProperty("timeout", out var t) ? t.GetInt32() : 15_000);
-        var outDir = o.Get("--out") ?? Path.Combine(Path.GetTempPath(), "oml-browser", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        var outDir = o.Get("--out") ?? Path.Combine(Path.GetTempPath(), "oml-browser", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
         var keepGoing = o.Has("--continue");
-        var retries = o.Get("--retries") is { } rt ? int.TryParse(rt, out var rn) && rn is >= 0 and <= 10 ? rn : throw new QaUsage("--retries takes a number from 0 to 10.") : 0;
+        var retries = o.Get("--retries") is { } rt ? int.TryParse(rt, CultureInfo.InvariantCulture, out var rn) && rn is >= 0 and <= 10 ? rn : throw new QaUsage("--retries takes a number from 0 to 10.") : 0;
         var traceMode = o.Get("--trace") ?? "retain-on-failure";
         if (traceMode is not ("on" or "off" or "retain-on-failure")) throw new QaUsage("--trace takes on, off or retain-on-failure (the default).");
         var junit = o.Get("--junit") is { } jf ? Path.GetFullPath(jf) : null;
@@ -249,7 +250,7 @@ static class QaCommand
         // trace.md: with --trace on, or when a step failed (or passed only on a retry): next to --out, else in <project>/.oml/browser-runs/<time>.
         if (done.Trace is { } kept && (traceMode == "on" || traceMode == "retain-on-failure" && (done.Code == 1 || done.Code == QaCache.StrictExit || flaky)))
         {
-            var folder = o.Has("--out") ? outDir : Path.Combine(QaCache.RootFor(file), ".oml", "browser-runs", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var folder = o.Has("--out") ? outDir : Path.Combine(QaCache.RootFor(file), ".oml", "browser-runs", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
             var outcome = flaky ? "flaky: failed, then passed on a retry" : done.Code == 0 ? "passed" : "failed";
             final["trace"] = kept.Write(folder, kept.Render(outcome, earlier.Count + 1, earlier.Count + 1, earlier.Select(e => $"attempt {e.Attempt} failed: {FirstFailure(e.Steps)}").ToList(), done.Mode, done.Secrets));
         }
@@ -368,7 +369,7 @@ static class QaCommand
 
     static async Task<(int, JsonObject)> Page(string url, Settings o, (IQaEngine Engine, string? Note)? shared)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Scheme.StartsWith("http")) throw new QaUsage($"{url} is not an http(s) URL.");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Scheme.StartsWith("http", StringComparison.Ordinal)) throw new QaUsage($"{url} is not an http(s) URL.");
         var clock = Stopwatch.StartNew();
         var (browser, engineNote) = shared ?? await Engine(o, o.Int("--width", 1366), o.Int("--height", 900));
         try
@@ -449,7 +450,7 @@ static class QaCommand
             saved.Add(s);
         }
         file["steps"] = saved;
-        file["saved"] = $"oml browser run --save, {DateTime.Now:yyyy-MM-dd HH:mm}: a passing run. Replay it with oml browser run; no agent needed.";
+        file["saved"] = $"oml browser run --save, {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}: a passing run. Replay it with oml browser run; no agent needed.";
         return file.ToJsonString(JsonOutput.EscapedIndented) + "\n";
     }
 

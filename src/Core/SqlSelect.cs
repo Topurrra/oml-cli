@@ -18,14 +18,14 @@ static class SqlSelect
     public static List<string?>? Columns(string statement, Func<string, List<string>?> entityColumns)
     {
         var text = StripComments(statement).Trim();
-        if (!Regex.IsMatch(text, @"^SELECT\b", RegexOptions.IgnoreCase)) return null;
+        if (!Regex.IsMatch(text, @"^SELECT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
         var list = Lead.Replace(SelectList(text[6..]), "", 1);
         var columns = new List<string?>();
         foreach (var raw in SplitTop(list))
         {
             var item = raw.Trim();
             if (item.Length == 0) return null;
-            if (item == "*" || item.EndsWith(".*") && EntityStar.Match(item) is not { Success: true }) return null;
+            if (item == "*" || item.EndsWith(".*", StringComparison.Ordinal) && EntityStar.Match(item) is not { Success: true }) return null;
             if (EntityStar.Match(item) is { Success: true } star)
             {
                 if (entityColumns(star.Groups[1].Value) is not { } names) return null;

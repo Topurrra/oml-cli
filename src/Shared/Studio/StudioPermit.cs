@@ -153,7 +153,7 @@ static partial class StudioLaunch
         }
         if (untilUtc > nowUtc + PermitMaximum)
         {
-            error = $"A permit lasts at most {PermitMaximum.TotalHours:0} hours: the latest --until now is {Local(nowUtc + PermitMaximum)} (local time), and {text} is {Local(untilUtc)}.";
+            error = string.Create(CultureInfo.InvariantCulture, $"A permit lasts at most {PermitMaximum.TotalHours:0} hours: the latest --until now is {Local(nowUtc + PermitMaximum)} (local time), and {text} is {Local(untilUtc)}.");
             return false;
         }
         return true;
@@ -305,7 +305,7 @@ static partial class StudioLaunch
                 if (!wantAnswer) return null;
                 var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 // JSON, or server-sent events: the last "data:" line.
-                var data = text.TrimStart().StartsWith('{') ? text : text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("data:"))?[5..].Trim() ?? "";
+                var data = text.TrimStart().StartsWith('{') ? text : text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("data:", StringComparison.Ordinal))?[5..].Trim() ?? "";
                 return JsonNode.Parse(data);
             }
             Send(new JsonObject

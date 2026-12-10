@@ -171,7 +171,7 @@ internal static class MenuApp
             if (optional) items.Add(new Item("(none)", "Leave this out", ""));
             if (exts is null) items.Add(new Item(".", "This folder", "."));
             foreach (var (path, when) in exts is null ? MenuModel.Folders(cwd) : MenuModel.Files(cwd, exts))
-                items.Add(new Item(path, when == DateTime.MinValue ? "" : when.ToString("yyyy-MM-dd HH:mm"), path));
+                items.Add(new Item(path, when == DateTime.MinValue ? "" : when.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), path));
             items.Add(new Item("Type a path...", "Any " + (exts is null ? "folder" : "file") + " on this computer", TypePath));
             var title = prompt + (exts is null ? " (a folder)" : " (" + string.Join(" ", exts) + " here, in modules/ and in staged/)");
             if (s.Pick(title, items, st, PickHint, status, statusBad: true) is not { } picked) return null;

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using OutSystems.Model;
 using OutSystems.Model.Types;
@@ -248,7 +249,7 @@ static class ReviewModel
                 Mappings(c, argument, item);
             }
             else if (c is OutSystems.Model.Logic.Nodes.ISwitchCondition)
-                item.Next.Add(("case " + (Get(c, "Value", snap) is IExpression { Text.Length: > 0 } e ? e.Text : (++cases).ToString()), Target(Get(c, "Link", snap) ?? c, snap)));
+                item.Next.Add(("case " + (Get(c, "Value", snap) is IExpression { Text.Length: > 0 } e ? e.Text : (++cases).ToString(CultureInfo.InvariantCulture)), Target(Get(c, "Link", snap) ?? c, snap)));
             else if (c is IExpression) continue;
             else if (Kind(c) == "Assignment")
             {

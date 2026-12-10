@@ -17,8 +17,8 @@ static partial class Migrate
 {
     static int CheckCommand(string[] a)
     {
-        var files = a.Where(x => !x.StartsWith("--")).ToList();
-        if (a.FirstOrDefault(x => x.StartsWith("--")) is { } option) throw new Refusal(CliUsage.UnknownOption("migrate check", option), "Usage: oml migrate check <old.oml> <new.oml>");
+        var files = a.Where(x => !x.StartsWith("--", StringComparison.Ordinal)).ToList();
+        if (a.FirstOrDefault(x => x.StartsWith("--", StringComparison.Ordinal)) is { } option) throw new Refusal(CliUsage.UnknownOption("migrate check", option), "Usage: oml migrate check <old.oml> <new.oml>");
         if (files.Count != 2) throw new Refusal("migrate check takes two modules: oml migrate check <old.oml> <new.oml>.");
         foreach (var f in files) if (!File.Exists(f)) throw new Refusal($"{Path.GetFullPath(f)} does not exist.");
         var (oldPath, newPath) = (Path.GetFullPath(files[0]), Path.GetFullPath(files[1]));
@@ -118,7 +118,7 @@ static partial class Migrate
         Add("blocks", blockWarns.Count > 0 ? "warn" : "pass", blockWarns, $"{blocksCompared} blocks in both modules: {blockWarns.Count} missing inputs");
 
         // todos left by the translator
-        var todos = texts.Select(kv => (name: kv.Key, count: Regex.Count(kv.Value, @"TODO migrate", RegexOptions.IgnoreCase))).Where(x => x.count > 0)
+        var todos = texts.Select(kv => (name: kv.Key, count: Regex.Count(kv.Value, @"TODO migrate", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))).Where(x => x.count > 0)
             .OrderByDescending(x => x.count).ThenBy(x => x.name, StringComparer.Ordinal).ToList();
         Add("todos", todos.Count > 0 ? "warn" : "pass", todos.Select(t => $"{t.name}: {t.count}"),
             $"{todos.Sum(t => t.count)} TODO migrate stubs in {todos.Count} of {texts.Count} screens and blocks");

@@ -17,22 +17,22 @@ static class Extensions
             ?? throw new ModelError($"Unknown extension type '{name}'");
     }
     static string Type(E.IExtension extension, E.IType type) => type is E.IListType list ? "List of " + Type(extension, list.ElementType)
-        : typeof(E.IExtension).GetProperties().FirstOrDefault(p => p.Name.EndsWith("Type") && ReferenceEquals(p.GetValue(extension), type))?.Name[..^4]
+        : typeof(E.IExtension).GetProperties().FirstOrDefault(p => p.Name.EndsWith("Type", StringComparison.Ordinal) && ReferenceEquals(p.GetValue(extension), type))?.Name[..^4]
           ?? Model.NameOf(type) ?? type.GetType().Name;
     internal static object Inspect(E.IExtension extension) => new
     {
         name = ((IModule)extension).Name,
         key = ((IModule)extension).Key.ToString(),
         description = ((IModule)extension).Description ?? "",
-        actions = extension.Actions.OrderBy(a => a.Name).Select(a => new
+        actions = extension.Actions.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Select(a => new
         {
             name = a.Name,
             description = a.Description ?? "",
             function = a.Function,
             parameters = a.Parameters.Select(p => new { name = p.Name, type = Type(extension, p.DataType), direction = p is E.IInputParameter ? "input" : "output" })
         }).ToArray(),
-        entities = extension.Entities.OrderBy(e => e.Name).Select(e => new { name = e.Name, attributes = e.Attributes.Select(a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray(),
-        structures = extension.Structures.OrderBy(s => s.Name).Select(s => new { name = s.Name, attributes = s.Attributes.Select(a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray()
+        entities = extension.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).Select(e => new { name = e.Name, attributes = e.Attributes.Select(a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray(),
+        structures = extension.Structures.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Select(s => new { name = s.Name, attributes = s.Attributes.Select(a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray()
     };
     static void Set(object o, string name, object? value) =>
         (Reflect.Property(o, name, true) ?? throw new ModelError($"{name} is not writable on this build")).SetValue(o, value);

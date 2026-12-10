@@ -42,7 +42,7 @@ static class Api
         Model.Services();
         var all = AllTypes().ToList();
         static System.Text.RegularExpressions.Regex Pattern(string n) => new("^" + System.Text.RegularExpressions.Regex.Escape(n).Replace(@"\*", ".*") + "$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         bool Matches(System.Text.RegularExpressions.Regex p) => all.Any(x => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!));
         var patterns = new List<System.Text.RegularExpressions.Regex>();
         var unknown = new List<string>();
@@ -94,7 +94,7 @@ static class Api
         var limit = Math.Max(2, word.Length / 3);
         return types.Where(t => t.IsPublic && !t.FullName!.Contains('+'))
             .Select(t => (name: t.FullName!, s: t.Name.ToLowerInvariant(), contract: t.IsInterface,
-                main: t.FullName!.StartsWith("OutSystems.Model.") || t.FullName!.StartsWith("ServiceStudio.Plugin.")))
+                main: t.FullName!.StartsWith("OutSystems.Model.", StringComparison.Ordinal) || t.FullName!.StartsWith("ServiceStudio.Plugin.", StringComparison.Ordinal)))
             .Select(t => (t.name, t.contract, t.main, contains: t.s.Contains(word),
                 d: Math.Min(SpecHelp.Distance(word, t.s), SpecHelp.Distance("i" + word, t.s))))
             .Where(t => t.contains || t.d <= limit)
@@ -118,6 +118,6 @@ static class Api
         Model.Services();
         return PluginProvider.Implementations
             .Select(d => new { name = d.GetType().Name.Replace("Descriptor", ""), plugin = d.GetType().Assembly.GetName().Name })
-            .OrderBy(d => d.name);
+            .OrderBy(d => d.name, StringComparer.OrdinalIgnoreCase);
     }
 }

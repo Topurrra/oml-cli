@@ -44,7 +44,7 @@ static class MockCommand
                     case "--personas": personasFile = Path.GetFullPath(Value()); break;
                     case "--out": outDir = Path.GetFullPath(Value()); break;
                     default:
-                        if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map mock", args[i]), 2, "Run 'oml map mock --help'.");
+                        if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOption("map mock", args[i]), 2, "Run 'oml map mock --help'.");
                         if (method is not null) throw new CommandException("Give one Api.Method, or --api <Api>, or --all.");
                         method = args[i]; break;
                 }
@@ -123,7 +123,7 @@ static class MockCommand
         foreach (var l in links) Union(l.From, l.To);
         // A group's name: its entity attribute when it has one (Customer.ExternalId), else its first API input.
         var members = group.Keys.GroupBy(Find, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        string GroupName(string root) => members[root].Where(x => x.StartsWith("entity:")).Select(x => x["entity:".Length..]).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+        string GroupName(string root) => members[root].Where(x => x.StartsWith("entity:", StringComparison.Ordinal)).Select(x => x["entity:".Length..]).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
             ?? members[root].Where(x => x.Contains(".in:")).Select(x => x["api:".Length..]).Order(StringComparer.OrdinalIgnoreCase).First();
         string? GroupOf(string endpoint) => group.ContainsKey(endpoint) ? GroupName(Find(endpoint)) : null;
 
@@ -144,7 +144,7 @@ static class MockCommand
         foreach (var api in methods.GroupBy(m => (m.Module, m.Api)))
         {
             var checklist = new StringBuilder();
-            checklist.Append($"# {api.Key.Api} mocks\n\nFrom module {api.Key.Module}, base URL in the module: {S(api.First().ApiDef["baseUrl"])}\n");
+            checklist.Append(CultureInfo.InvariantCulture, $"# {api.Key.Api} mocks\n\nFrom module {api.Key.Module}, base URL in the module: {S(api.First().ApiDef["baseUrl"])}\n");
             checklist.Append("Point the consumed API at the mock in Service Center (the API's effective URL); the module does not change.\n");
             foreach (var m in api.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
             {
@@ -152,7 +152,7 @@ static class MockCommand
                 Directory.CreateDirectory(folder);
                 var inputs = (m.Def["inputs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
                 var verb = S(m.Def["verb"]).ToUpperInvariant();
-                checklist.Append($"\n## {verb} {S(m.Def["url"])}  ({m.Name})\n\n| Persona | Status | Match the request on | Response file |\n|---|---|---|---|\n");
+                checklist.Append(CultureInfo.InvariantCulture, $"\n## {verb} {S(m.Def["url"])}  ({m.Name})\n\n| Persona | Status | Match the request on | Response file |\n|---|---|---|---|\n");
                 foreach (var p in personas)
                 {
                     // The request values that select this persona's answer: inputs linked to a group.
@@ -177,11 +177,11 @@ static class MockCommand
                     var text = body?.ToJsonString(JsonOutput.EscapedIndented) ?? "";
                     if (MemorySecrets.Find(text) is { } secret) throw new CommandException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
                     File.WriteAllText(file, text + "\n");
-                    checklist.Append($"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
+                    checklist.Append(CultureInfo.InvariantCulture, $"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
                     written.Add(new { api = m.Api, method = m.Name, persona = p.Name, status = p.Status, file, match = match.Count == 0 ? null : match });
                 }
                 var sample = m.Def["sampleRequest"] is JsonValue sr && sr.TryGetValue<string>(out var req) ? req : null;
-                if (sample is not null) checklist.Append($"\nExample request body (from the module): `{Clip(sample)}`\n");
+                if (sample is not null) checklist.Append(CultureInfo.InvariantCulture, $"\nExample request body (from the module): `{Clip(sample)}`\n");
             }
             File.WriteAllText(Path.Combine(outDir, Safe(api.Key.Api), "checklist.md"), checklist.ToString());
         }

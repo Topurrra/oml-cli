@@ -314,7 +314,7 @@ public static class ImageAssets
         // A plain <!DOCTYPE svg PUBLIC ...> (old editors write one) is skipped, never fetched. A DOCTYPE with its own
         // declarations (entities) is refused.
         var head = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
-        var doctype = Regex.Match(head, @"<!DOCTYPE[^>\[]*(\[)?", RegexOptions.IgnoreCase);
+        var doctype = Regex.Match(head, @"<!DOCTYPE[^>\[]*(\[)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var plain = doctype.Success && !doctype.Groups[1].Success && head.IndexOf('>', doctype.Index) > 0;
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = plain ? DtdProcessing.Ignore : DtdProcessing.Prohibit, XmlResolver = null });
         var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);

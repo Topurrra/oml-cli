@@ -227,7 +227,7 @@ static class Content
         {
             var contract = node.GetInterface();
             foreach (var property in contract.GetInterfaces().Append(contract)
-                .Concat(node.GetType().GetInterfaces().Where(t => t.Namespace?.StartsWith("ServiceStudio.Plugin.") == true))
+                .Concat(node.GetType().GetInterfaces().Where(t => t.Namespace?.StartsWith("ServiceStudio.Plugin.", StringComparison.Ordinal) == true))
                 .SelectMany(t => t.GetProperties()).Where(p => p.GetIndexParameters().Length == 0 && p.Name is not ("Parent" or "Children")))
             {
                 if (typeof(IObjectSignature).IsAssignableFrom(property.PropertyType)) Reference(property.GetValue(node));
@@ -249,7 +249,7 @@ static class Content
                     }
             }
         }
-        return missing.OrderBy(x => x).ToArray();
+        return missing.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     static void CheckName(object item, string requested, List<string> problems)

@@ -111,7 +111,7 @@ public static partial class Cli
         for (var i = 1; i < step.Length; i++)
         {
             if (step[i] is "--describe" or "--report") i++;
-            else if (!step[i].StartsWith("--")) paths.Add(step[i]);
+            else if (!step[i].StartsWith("--", StringComparison.Ordinal)) paths.Add(step[i]);
         }
         return paths;
     }

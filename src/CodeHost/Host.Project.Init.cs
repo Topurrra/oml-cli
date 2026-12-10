@@ -18,7 +18,7 @@ internal sealed partial class Host
 
     static readonly Regex InputRef = new(@"\$\{input:([A-Za-z0-9_.-]+)\}");
     static readonly Regex EnvRef = new(@"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}");
-    static readonly Regex SecretNameRule = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase);
+    static readonly Regex SecretNameRule = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex UrlPassword = new(@"://[^/\s:@]+:[^/\s@]+@");
     static readonly Regex TokenPrefix = new(@"^(sk-|pk-|rk-|ghp_|gho_|ghu_|ghs_|github_pat_|glpat-|xox[abprs]-|AKIA|ASIA|AIza|eyJ[A-Za-z0-9_-]{8,}\.)");
     static readonly Regex Opaque = new(@"^[A-Za-z0-9_+=-]{32,}$");
@@ -426,7 +426,7 @@ internal sealed partial class Host
         if (entry["args"] is JsonArray args) foreach (var arg in args) parts.Add(PrjStr(arg));
         if (!parts.Contains("serve")) return false;
         var joined = string.Join(" ", parts);
-        if (joined.ToLowerInvariant().Contains("codemode") || joined.Contains("codemode_runtime")) return true;
+        if (joined.Contains("codemode", StringComparison.OrdinalIgnoreCase) || joined.Contains("codemode_runtime")) return true;
         var exe = (Environment.GetEnvironmentVariable(InternalEnv.Exe) ?? Environment.ProcessPath ?? "oml").Replace('\\', '/');
         var own = (exe.Contains(' ') ? "\"" + exe + "\"" : exe) + " code";
         var words = Regex.Matches(own, "\"[^\"]*\"|\\S+").Select(m => m.Value.Trim('"')).ToList();

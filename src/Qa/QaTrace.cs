@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -106,14 +107,14 @@ sealed class QaTrace(string script, Uri? baseUrl)
     public string Render(string outcome, int attempt, int attempts, IReadOnlyList<string> earlier, string engine, IReadOnlyCollection<string> secrets)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"# Browser trace: {Path.GetFileName(script)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"# Browser trace: {Path.GetFileName(script)}");
         sb.AppendLine();
-        sb.AppendLine($"- result: {outcome}{(attempts > 1 ? $" (attempt {attempt} of {attempts})" : "")}");
-        sb.AppendLine($"- script: {script}");
-        sb.AppendLine($"- base URL: {baseUrl?.AbsoluteUri ?? "none"}; engine: {engine}; written {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- result: {outcome}{(attempts > 1 ? $" (attempt {attempt} of {attempts})" : "")}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- script: {script}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- base URL: {baseUrl?.AbsoluteUri ?? "none"}; engine: {engine}; written {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine("- how to read: each step shows what it did, the element it landed on, and what appeared or vanished on the screen after it. The failing step has the screenshot and the screen as a tree. The app log is last.");
         if (engine != "cdp") sb.AppendLine("- this run used UI Automation: no screen changes, app log or screen tree (they need the DevTools engine).");
-        foreach (var line in earlier) sb.AppendLine($"- earlier attempt: {line}");
+        foreach (var line in earlier) sb.AppendLine(CultureInfo.InvariantCulture, $"- earlier attempt: {line}");
         sb.AppendLine();
         sb.AppendLine("## Steps");
         sb.AppendLine();
@@ -123,33 +124,33 @@ sealed class QaTrace(string script, Uri? baseUrl)
             var soft = s["soft"] as JsonArray;
             var what = s["do"]?.GetValue<string>() ?? "";
             if (what.Length > 200) what = what[..200] + $" ... [{what.Length - 200} more characters]";
-            sb.AppendLine($"{s["n"]}. {what} - {(s["agent"] is not null ? "waiting for the agent" : ok ? soft is { Count: > 0 } ? "ok, with soft failures" : "ok" : "FAILED")} ({s["ms"]} ms)");
-            if (s["landed"] is JsonArray l && l.Count > 0) sb.AppendLine($"   - landed on: {string.Join("; ", l.Select(x => x!.GetValue<string>()))}");
-            if (s["url"] is { } url) sb.AppendLine($"   - page: {url}");
-            if (s["appeared"] is JsonArray a && a.Count > 0) sb.AppendLine($"   - appeared: {string.Join("; ", a.Select(x => x!.GetValue<string>()))}");
-            if (s["vanished"] is JsonArray v && v.Count > 0) sb.AppendLine($"   - vanished: {string.Join("; ", v.Select(x => x!.GetValue<string>()))}");
-            if (s["error"] is { } err) sb.AppendLine($"   - error: {err.GetValue<string>().Replace("\n", "\n     ")}");
-            if (soft is not null) foreach (var m in soft) sb.AppendLine($"   - soft failure: {m!.GetValue<string>().Replace("\n", "\n     ")}");
-            if (s["notes"] is JsonArray notes) foreach (var m in notes) sb.AppendLine($"   - note: {m!.GetValue<string>()}");
-            if (s["note"] is { } note) sb.AppendLine($"   - {note.GetValue<string>()}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{s["n"]}. {what} - {(s["agent"] is not null ? "waiting for the agent" : ok ? soft is { Count: > 0 } ? "ok, with soft failures" : "ok" : "FAILED")} ({s["ms"]} ms)");
+            if (s["landed"] is JsonArray l && l.Count > 0) sb.AppendLine(CultureInfo.InvariantCulture, $"   - landed on: {string.Join("; ", l.Select(x => x!.GetValue<string>()))}");
+            if (s["url"] is { } url) sb.AppendLine(CultureInfo.InvariantCulture, $"   - page: {url}");
+            if (s["appeared"] is JsonArray a && a.Count > 0) sb.AppendLine(CultureInfo.InvariantCulture, $"   - appeared: {string.Join("; ", a.Select(x => x!.GetValue<string>()))}");
+            if (s["vanished"] is JsonArray v && v.Count > 0) sb.AppendLine(CultureInfo.InvariantCulture, $"   - vanished: {string.Join("; ", v.Select(x => x!.GetValue<string>()))}");
+            if (s["error"] is { } err) sb.AppendLine(CultureInfo.InvariantCulture, $"   - error: {err.GetValue<string>().Replace("\n", "\n     ")}");
+            if (soft is not null) foreach (var m in soft) sb.AppendLine(CultureInfo.InvariantCulture, $"   - soft failure: {m!.GetValue<string>().Replace("\n", "\n     ")}");
+            if (s["notes"] is JsonArray notes) foreach (var m in notes) sb.AppendLine(CultureInfo.InvariantCulture, $"   - note: {m!.GetValue<string>()}");
+            if (s["note"] is { } note) sb.AppendLine(CultureInfo.InvariantCulture, $"   - {note.GetValue<string>()}");
             if (s["snapshots"] is JsonArray snaps)
                 foreach (var m in snaps.OfType<JsonObject>())
-                    sb.AppendLine($"   - screenshot {JsonSerializer.Serialize(m["name"]?.GetValue<string>())}: {m["status"]?.GetValue<string>()}; baseline {m["baseline"]?.GetValue<string>()}"
+                    sb.AppendLine(FormattableString.Invariant($"   - screenshot {JsonSerializer.Serialize(m["name"]?.GetValue<string>())}: {m["status"]?.GetValue<string>()}; baseline {m["baseline"]?.GetValue<string>()}")
                         + (m["actual"] is { } act ? $"; actual: {Path.GetFileName(act.GetValue<string>())}" : "") + (m["diff"] is { } dif ? $"; diff: {Path.GetFileName(dif.GetValue<string>())}" : "") + (m["actual"] is not null ? " (next to this file)" : ""));
         }
         if (failure is not null)
         {
             sb.AppendLine();
-            sb.AppendLine($"## The failure, at step {failure["n"]}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"## The failure, at step {failure["n"]}");
             sb.AppendLine();
             sb.AppendLine(failure["error"]?.GetValue<string>() ?? "");
             sb.AppendLine();
-            if (failure["screenshot"] is { } shot) sb.AppendLine($"- screenshot: {Path.GetFileName(shot.GetValue<string>())} (next to this file)");
-            if (failure["url"] is { } fu) sb.AppendLine($"- page: {fu.GetValue<string>()}");
+            if (failure["screenshot"] is { } shot) sb.AppendLine(CultureInfo.InvariantCulture, $"- screenshot: {Path.GetFileName(shot.GetValue<string>())} (next to this file)");
+            if (failure["url"] is { } fu) sb.AppendLine(CultureInfo.InvariantCulture, $"- page: {fu.GetValue<string>()}");
             if (failure["tree"] is JsonArray tree)
             {
                 var total = failure["total"]?.GetValue<int>() ?? tree.Count;
-                sb.AppendLine($"- the screen as a tree ({tree.Count} of {total} elements with a role, name or test id; hidden ones are not listed{(total > tree.Count ? $"; the other {total - tree.Count} were left out, ask for a narrower look with oml browser page" : "")}):");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- the screen as a tree ({tree.Count} of {total} elements with a role, name or test id; hidden ones are not listed{(total > tree.Count ? $"; the other {total - tree.Count} were left out, ask for a narrower look with oml browser page" : "")}):");
                 sb.AppendLine();
                 sb.AppendLine("```");
                 foreach (var line in tree) sb.AppendLine(line!.GetValue<string>());
@@ -171,12 +172,12 @@ sealed class QaTrace(string script, Uri? baseUrl)
         var other = log.Where(l => !IsLoud(l)).ToList();
         sb.AppendLine("Console errors and warnings, exceptions, failed requests and 4xx/5xx answers, then every other console line; each with its step.");
         sb.AppendLine();
-        foreach (var l in loud.Take(MaxErrors)) sb.AppendLine($"- step {l.Step} [{l.Kind}] {l.Text.Replace("\n", " | ")}");
-        if (loud.Count > MaxErrors) sb.AppendLine($"- {loud.Count - MaxErrors} more errors and warnings were left out (the cap is {MaxErrors}); they came in steps {string.Join(", ", loud.Skip(MaxErrors).Select(l => l.Step).Distinct())}.");
+        foreach (var l in loud.Take(MaxErrors)) sb.AppendLine(CultureInfo.InvariantCulture, $"- step {l.Step} [{l.Kind}] {l.Text.Replace("\n", " | ")}");
+        if (loud.Count > MaxErrors) sb.AppendLine(CultureInfo.InvariantCulture, $"- {loud.Count - MaxErrors} more errors and warnings were left out (the cap is {MaxErrors}); they came in steps {string.Join(", ", loud.Skip(MaxErrors).Select(l => l.Step).Distinct())}.");
         if (other.Count > 0) sb.AppendLine();
-        foreach (var l in other.Take(MaxOther)) sb.AppendLine($"- step {l.Step} [{l.Kind}] {l.Text.Replace("\n", " | ")}");
-        if (other.Count > MaxOther) sb.AppendLine($"- {other.Count - MaxOther} more console lines were left out (the cap is {MaxOther}); they came in steps {string.Join(", ", other.Skip(MaxOther).Select(l => l.Step).Distinct())}.");
-        if (logDropped > 0) sb.AppendLine($"- {logDropped} console lines after the first {QaLog.MaxLines} of the whole run were not even kept.");
+        foreach (var l in other.Take(MaxOther)) sb.AppendLine(CultureInfo.InvariantCulture, $"- step {l.Step} [{l.Kind}] {l.Text.Replace("\n", " | ")}");
+        if (other.Count > MaxOther) sb.AppendLine(CultureInfo.InvariantCulture, $"- {other.Count - MaxOther} more console lines were left out (the cap is {MaxOther}); they came in steps {string.Join(", ", other.Skip(MaxOther).Select(l => l.Step).Distinct())}.");
+        if (logDropped > 0) sb.AppendLine(CultureInfo.InvariantCulture, $"- {logDropped} console lines after the first {QaLog.MaxLines} of the whole run were not even kept.");
     }
 
     // A typed secret is replaced wherever it shows. A short one (under 4 characters) only as a whole word, so the trace stays readable.

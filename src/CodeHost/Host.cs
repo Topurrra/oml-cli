@@ -244,7 +244,7 @@ internal sealed partial class Host : IDisposable
             _ => null,
         };
         if (allowed is null) return null;
-        foreach (var a in args.Where(x => x.StartsWith('-') && x != "-").Select(x => x.Contains('=') && x.StartsWith("--") ? x[..x.IndexOf('=')] : x))
+        foreach (var a in args.Where(x => x.StartsWith('-') && x != "-").Select(x => x.Contains('=') && x.StartsWith("--", StringComparison.Ordinal) ? x[..x.IndexOf('=')] : x))
             if (!allowed.Contains(a)) return null;
         if (o.Command == "run") { if (rest.Count > 1) return null; o.Code = rest.FirstOrDefault(); }
         else if (o.Command == "executions") { if (rest.Count != 0) return null; }
@@ -1048,7 +1048,10 @@ internal sealed partial class Host : IDisposable
     }
 
     static string Duration(double seconds) =>
-        seconds < 90 ? $"{(int)seconds}s" : seconds < 5400 ? $"{Math.Round(seconds / 60)} min" : seconds < 2 * 86400 ? $"{seconds / 3600:0.0} h" : $"{seconds / 86400:0.0} days";
+        seconds < 90 ? FormattableString.Invariant($"{(int)seconds}s")
+        : seconds < 5400 ? FormattableString.Invariant($"{Math.Round(seconds / 60)} min")
+        : seconds < 2 * 86400 ? FormattableString.Invariant($"{seconds / 3600:0.0} h")
+        : FormattableString.Invariant($"{seconds / 86400:0.0} days");
 
     // -- what the caller sees: runtime.py _payload and select, cli.py _finish ----------------------------------------
 

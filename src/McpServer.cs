@@ -381,7 +381,7 @@ internal static class McpServer
     // Paths inside steps are relative to the current folder, not to the steps file, so the copy runs the same.
     static (string? refusal, string? useTool, string[] args, string? temp) CheckBatch(string tool, string[] args)
     {
-        var sources = args.Skip(1).Where(a => !a.StartsWith("--")).ToList();
+        var sources = args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         if (sources.Count != 1) return (null, null, args, null);   // oml batch prints its own usage
         if (sources[0] == "-") return ("oml mcp cannot pass steps on stdin: write them to a file and run ['batch', '<steps.json>'].", null, args, null);
         string text;
@@ -539,13 +539,13 @@ internal static class McpServer
         if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null) return envelope;
         if (NoSave) return envelope;   // oml code's server: the program holds the whole answer
         var limit = ProjectConfig.Load(ProjectConfig.StartedIn).Get("mcp.maxAnswerKb");
-        if (!long.TryParse(limit, out var kb) || kb <= 0) return envelope;
+        if (!long.TryParse(limit, System.Globalization.CultureInfo.InvariantCulture, out var kb) || kb <= 0) return envelope;
         var text = JsonOutput.Write(output);
         if (text.Length <= kb * 1024 && Encoding.UTF8.GetByteCount(text) <= kb * 1024) return envelope;
         var root = ProjectConfig.RootOf(ProjectConfig.StartedIn) ?? Environment.CurrentDirectory;
         var folder = Path.Combine(root, ".oml", "out");
         var name = new string(command[0].Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray());
-        var path = Path.Combine(folder, $"{(name.Length > 0 ? name : "answer")}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.json");
+        var path = Path.Combine(folder, $"{(name.Length > 0 ? name : "answer")}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}.json");
         try
         {
             Directory.CreateDirectory(folder);

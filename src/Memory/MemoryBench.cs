@@ -38,7 +38,7 @@ static class MemoryBench
         {
             if (args[i] == "--records" && i + 1 < args.Length && int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out records) && records > 0) continue;
             if (args[i] == "--runs" && i + 1 < args.Length && int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out runs) && runs > 0) continue;
-            if (!args[i].StartsWith("--") && folder is null) { folder = Path.GetFullPath(args[i]); continue; }
+            if (!args[i].StartsWith("--", StringComparison.Ordinal) && folder is null) { folder = Path.GetFullPath(args[i]); continue; }
             throw new CommandException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);
         }
         if (folder is null) throw new CommandException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -56,7 +57,7 @@ static class Scenarios
 
         Directory.CreateDirectory(outDir);
         var md = new StringBuilder();
-        md.Append($"# Scenarios for {Model.NameOf(after)}\n\nFrom `oml test scenarios`: {actions.Count} public action(s) and {screens.Count} screen(s) the change created or changed. ");
+        md.Append(CultureInfo.InvariantCulture, $"# Scenarios for {Model.NameOf(after)}\n\nFrom `oml test scenarios`: {actions.Count} public action(s) and {screens.Count} screen(s) the change created or changed. ");
         md.Append("The list comes from the flows; fill in the values and the results the model cannot know.\n");
         if (actions.Count > 0)
         {
@@ -93,11 +94,11 @@ static class Scenarios
 
     static void Section(StringBuilder md, string title, List<Scenario> scenarios)
     {
-        md.Append($"\n### {title}\n");
+        md.Append(CultureInfo.InvariantCulture, $"\n### {title}\n");
         foreach (var s in scenarios)
         {
-            md.Append($"\n**Scenario: {s.Title}**\n\n");
-            void Lines(string word, List<string> lines) { for (var i = 0; i < lines.Count; i++) md.Append($"- {(i == 0 ? word : "And")} {lines[i]}\n"); }
+            md.Append(CultureInfo.InvariantCulture, $"\n**Scenario: {s.Title}**\n\n");
+            void Lines(string word, List<string> lines) { for (var i = 0; i < lines.Count; i++) md.Append(CultureInfo.InvariantCulture, $"- {(i == 0 ? word : "And")} {lines[i]}\n"); }
             Lines("Given", s.Given); Lines("When", s.When); Lines("Then", s.Then);
         }
     }
@@ -155,8 +156,8 @@ static class Scenarios
         var nodes = FlowLayout.Nodes(action).Cast<IObjectSignature>().ToList();
         var writes = new List<string>();
         foreach (var n in nodes.Where(n => n is IExecuteServerActionNode))
-            if (Reflect.Get(n, "Action") is IObjectSignature { Parent: IEntitySignature entity } a && Model.NameOf(a) is { } an && !an.StartsWith("Get"))
-                writes.Add($"{(an.StartsWith("Delete") ? "deletes" : "saves")} a {Model.NameOf(entity)} record");
+            if (Reflect.Get(n, "Action") is IObjectSignature { Parent: IEntitySignature entity } a && Model.NameOf(a) is { } an && !an.StartsWith("Get", StringComparison.Ordinal))
+                writes.Add($"{(an.StartsWith("Delete", StringComparison.Ordinal) ? "deletes" : "saves")} a {Model.NameOf(entity)} record");
         var scenarios = new List<Scenario>();
         var given = inputs.Count == 0 ? ["nothing special"] : inputs.Select(i => $"{i.name} is a valid {i.type} (<FILL: value>)").ToList();
         scenarios.Add(new Scenario("Main path", given, [$"{name} runs"],
@@ -190,7 +191,7 @@ static class Scenarios
                 scenarios.Add(new Scenario($"Handles {exception}", [$"a step inside fails with {exception} (<FILL: how>)"], [$"{name} runs"], ["the handler runs: <FILL: expected result>"]));
             }
         }
-        foreach (var i in inputs.Where(i => i.mandatory && (i.type == "Text" || i.type.EndsWith(" Identifier"))))
+        foreach (var i in inputs.Where(i => i.mandatory && (i.type == "Text" || i.type.EndsWith(" Identifier", StringComparison.Ordinal))))
             scenarios.Add(new Scenario($"{i.name} is empty", [i.type == "Text" ? $"{i.name} is \"\"" : $"{i.name} is NullIdentifier()"], [$"{name} runs"], ["<FILL: it refuses with a clear message, or what the user expects>"]));
         return scenarios;
     }

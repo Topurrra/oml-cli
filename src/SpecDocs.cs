@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -69,7 +70,7 @@ static class SpecDocs
         var fence = false;
         foreach (var line in text.Split('\n'))
         {
-            if (line.TrimStart().StartsWith("```")) fence = !fence;
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal)) fence = !fence;
             var heading = fence ? null : Regex.Match(line, @"^(#{1,6}) (.+?)\s*$");
             if (heading is { Success: true })
             {
@@ -99,7 +100,7 @@ static class SpecDocs
         foreach (var line in text.Split('\n'))
         {
             if (line.StartsWith('#')) inTable = line.Contains("Spec keys");
-            if (!inTable || !line.StartsWith("| `")) continue;
+            if (!inTable || !line.StartsWith("| `", StringComparison.Ordinal)) continue;
             var cells = line.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray();
             if (cells.Length < 3) continue;
             var keys = Regex.Matches(cells[0], @"`([A-Za-z][A-Za-z0-9]*)`").Select(m => m.Groups[1].Value).ToArray();
@@ -135,7 +136,7 @@ static class SpecDocs
             if (partial.Count > 0) return partial;
         }
         // 3. a backticked name mentioned in a section: the section that mentions it most.
-        var mention = new Regex("`" + Regex.Escape(query) + "`", RegexOptions.IgnoreCase);
+        var mention = new Regex("`" + Regex.Escape(query) + "`", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return Sections.Where(s => s.Title != "Spec keys").Select(s => (s, n: mention.Count(string.Join("\n", s.Body)))).Where(x => x.n > 0)
             .OrderByDescending(x => x.n).Select(x => x.s).ToList();
     }
@@ -162,7 +163,7 @@ static class SpecDocs
             sb.AppendLine().AppendLine("Subtopics: " + string.Join(", ", main.Children.Select(c => $"oml spec \"{c.Title}\"")));
         if (found.Count > 1)
             sb.AppendLine().AppendLine("See also: " + string.Join(", ", found.Skip(1).Take(3).Select(c => $"oml spec \"{c.Title}\"")));
-        sb.AppendLine().Append($"Full reference: skill/reference/spec.md#{main.Anchor}");
+        sb.AppendLine().Append(CultureInfo.InvariantCulture, $"Full reference: skill/reference/spec.md#{main.Anchor}");
         Console.WriteLine(sb.ToString());
         return 0;
     }

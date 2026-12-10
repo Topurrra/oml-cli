@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -45,7 +46,7 @@ static class JsonOutput
         if (first < 0 || indented && !ConsoleFacts.OutputRedirected) return json;
         var ascii = new StringBuilder(json.Length + 64).Append(json, 0, first);
         foreach (var c in json.AsSpan(first))
-            if (c > '\x7F') ascii.Append("\\u").Append(((int)c).ToString("X4")); else ascii.Append(c);
+            if (c > '\x7F') ascii.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture)); else ascii.Append(c);
         return ascii.ToString();
     }
 

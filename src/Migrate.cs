@@ -57,7 +57,7 @@ static partial class Migrate
                     if (a[++i].Split('=') is not [var from, var to] || !ModuleName.IsMatch(from) || !ModuleName.IsMatch(to))
                         throw new Refusal($"--migrated {a[i]}: give <OldProducer>=<NewProducer>, two module names.", "The new producer's .oml must be under --in.");
                     migrated[from] = to; break;
-                case var o when o.StartsWith("--"): throw new Refusal($"Unknown or incomplete option {o}.{CliUsage.DidYouMean("migrate plan", o)}", "Usage: " + CliUsage.For("migrate").Split('\n')[0].Trim());
+                case var o when o.StartsWith("--", StringComparison.Ordinal): throw new Refusal($"Unknown or incomplete option {o}.{CliUsage.DidYouMean("migrate plan", o)}", "Usage: " + CliUsage.For("migrate").Split('\n')[0].Trim());
                 default: if (old is not null) throw new Refusal($"Unexpected argument {a[i]}: migrate plan takes one old module."); old = a[i]; break;
             }
         // Every refusal that needs no module comes before the first child process.
@@ -121,7 +121,7 @@ static partial class Migrate
         var files = new List<string>(); string? plan = null;
         for (var i = 0; i < a.Length; i++)
             if (a[i] == "--plan" && i + 1 < a.Length) plan = a[++i];
-            else if (a[i].StartsWith("--")) throw new Refusal($"Unknown or incomplete option {a[i]}.{CliUsage.DidYouMean("migrate status", a[i])}", "Usage: " + CliUsage.For("migrate").Split('\n')[1].Trim());
+            else if (a[i].StartsWith("--", StringComparison.Ordinal)) throw new Refusal($"Unknown or incomplete option {a[i]}.{CliUsage.DidYouMean("migrate status", a[i])}", "Usage: " + CliUsage.For("migrate").Split('\n')[1].Trim());
             else files.Add(a[i]);
         if (files.Count != 2) throw new Refusal("migrate status takes two modules: oml migrate status <old.oml> <new.oml> [--plan <folder>].");
         foreach (var f in files) if (!File.Exists(f)) throw new Refusal($"{Path.GetFullPath(f)} does not exist.");
@@ -572,7 +572,7 @@ static partial class Migrate
     // The calls of copied server and service actions inside the copied logic (the same tree batch as FindCalls).
     internal static List<ActionCall> FindActionCalls(JsonNode? batch, List<(string query, string name)> logic)
     {
-        var copied = logic.Where(l => l.query.StartsWith("ServerAction:") || l.query.StartsWith("ServiceAction:")).Select(l => l.name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var copied = logic.Where(l => l.query.StartsWith("ServerAction:", StringComparison.Ordinal) || l.query.StartsWith("ServiceAction:", StringComparison.Ordinal)).Select(l => l.name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var calls = new List<ActionCall>();
         var results = (P(batch, "results") as JsonArray)?.ToArray() ?? [];
         for (var i = 0; i < logic.Count && i < results.Length; i++)

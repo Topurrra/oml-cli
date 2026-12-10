@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using OutSystems.Model;
 
@@ -58,7 +59,7 @@ static class StudioPush
     internal static string Code(IEnumerable<TextEdit> edits)
     {
         var code = new StringBuilder("eSpace => {\n");
-        foreach (var e in edits) code.Append($"    eSpace.{e.Collection}.Named({Literal(e.Name)}).{e.Property} = {Literal(e.Text)};\n");
+        foreach (var e in edits) code.Append(CultureInfo.InvariantCulture, $"    eSpace.{e.Collection}.Named({Literal(e.Name)}).{e.Property} = {Literal(e.Text)};\n");
         return code.Append('}').ToString();
     }
 
@@ -100,8 +101,8 @@ static class StudioPush
     // Puts a new copy over a file, after a backup next to it (as oml install names them). Returns the backup's path.
     internal static string ReplaceWithBackup(string target, string copy)
     {
-        var backup = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-        for (var n = 1; File.Exists(backup); n++) backup = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}-{n}.bak";
+        var backup = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}.bak");
+        for (var n = 1; File.Exists(backup); n++) backup = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}-{n}.bak");
         File.Copy(target, backup);
         File.Copy(copy, target, overwrite: true);
         return backup;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -67,8 +68,8 @@ static class AgentFiles
     public static int Run(string[] args)
     {
         if (args is ["--help" or "-h"]) { Console.WriteLine(CliUsage.For("agents")); return 0; }
-        var verb = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "status";
-        var rest = args.Length > 0 && !args[0].StartsWith("--") ? args[1..] : args;
+        var verb = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[0] : "status";
+        var rest = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[1..] : args;
         string? dir = null, agent = null;
         var force = false;
         var retiredOnly = false;
@@ -207,7 +208,7 @@ static class AgentFiles
 
     static Role? ParseRole(string text)
     {
-        if (!text.StartsWith("---\n")) return null;
+        if (!text.StartsWith("---\n", StringComparison.Ordinal)) return null;
         var end = text.IndexOf("\n---\n", 3, StringComparison.Ordinal);
         if (end < 0) return null;
         var keys = new Dictionary<string, string>();
@@ -243,38 +244,38 @@ static class AgentFiles
         if (h.Ext == ".toml")
         {
             if (body.Contains("'''")) throw new InvalidOperationException($"{role.Name}: the body contains ''' and cannot be written as a TOML literal string.");
-            f.Append($"name = {Quote(role.Name)}\ndescription = {Quote(role.Description)}\nmodel_reasoning_effort = {Quote(role.Effort)}\n");
-            if (models is { Length: > 0 }) f.Append($"model = {Quote(models[0])}\n");
-            f.Append($"developer_instructions = '''\n{body}\n'''\n");
+            f.Append(CultureInfo.InvariantCulture, $"name = {Quote(role.Name)}\ndescription = {Quote(role.Description)}\nmodel_reasoning_effort = {Quote(role.Effort)}\n");
+            if (models is { Length: > 0 }) f.Append(CultureInfo.InvariantCulture, $"model = {Quote(models[0])}\n");
+            f.Append(CultureInfo.InvariantCulture, $"developer_instructions = '''\n{body}\n'''\n");
             text = f.ToString();
             return Mark(text, version, role.Name, "# ", "", atTop: true);
         }
-        f.Append($"---\nname: {role.Name}\ndescription: {Quote(role.Description)}\n");
+        f.Append(CultureInfo.InvariantCulture, $"---\nname: {role.Name}\ndescription: {Quote(role.Description)}\n");
         var geminiTools = string.Join(", ", new[] { "read_file", role.Writes ? "write_file" : null, role.Writes ? "replace" : null, "run_shell_command", "glob", "grep_search" }.OfType<string>());
         var qwenTools = string.Join(", ", new[] { "read_file", role.Writes ? "write_file" : null, role.Writes ? "edit" : null, "run_shell_command", "glob", "grep_search" }.OfType<string>());
         switch (h.Id)
         {
             case "claude":
-                if (models is { Length: > 0 }) f.Append($"model: {models[0]}\n");
-                f.Append($"effort: {role.Effort}\n");
+                if (models is { Length: > 0 }) f.Append(CultureInfo.InvariantCulture, $"model: {models[0]}\n");
+                f.Append(CultureInfo.InvariantCulture, $"effort: {role.Effort}\n");
                 f.Append(role.Writes ? "tools: Read, Write, Edit, Bash, Grep, Glob\n" : "tools: Read, Bash, Grep, Glob\ndisallowedTools: Write, Edit\n");
                 break;
             case "copilot":
-                f.Append($"tools: [{string.Join(", ", new[] { "'read'", role.Writes ? "'edit'" : null, "'search'", "'execute'" }.OfType<string>())}]\n");
+                f.Append(CultureInfo.InvariantCulture, $"tools: [{string.Join(", ", new[] { "'read'", role.Writes ? "'edit'" : null, "'search'", "'execute'" }.OfType<string>())}]\n");
                 if (models is { Length: > 0 }) f.Append("model: [" + string.Join(", ", models.Select(m => "'" + m + "'")) + "]\n");
                 // No effort key: Copilot's frontmatter has no documented one. Effort comes from the model picker (harnesses.md).
                 break;
             case "gemini":
-                f.Append($"tools: [{geminiTools}]\n");
-                if (models is { Length: > 0 }) f.Append($"model: {models[0]}\n");
+                f.Append(CultureInfo.InvariantCulture, $"tools: [{geminiTools}]\n");
+                if (models is { Length: > 0 }) f.Append(CultureInfo.InvariantCulture, $"model: {models[0]}\n");
                 f.Append("max_turns: 30\n");
                 break;
             case "qwen":
-                f.Append($"tools: [{qwenTools}]\n");
-                if (models is { Length: > 0 }) f.Append($"model: {models[0]}\n");
+                f.Append(CultureInfo.InvariantCulture, $"tools: [{qwenTools}]\n");
+                if (models is { Length: > 0 }) f.Append(CultureInfo.InvariantCulture, $"model: {models[0]}\n");
                 break;
             case "cursor":
-                f.Append($"model: {(models is { Length: > 0 } ? models[0] : "inherit")}\n");
+                f.Append(CultureInfo.InvariantCulture, $"model: {(models is { Length: > 0 } ? models[0] : "inherit")}\n");
                 if (!role.Writes) f.Append("readonly: true\n");
                 break;
         }

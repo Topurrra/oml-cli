@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -159,7 +160,7 @@ static partial class QaExpect
         if (last.Status >= 400 || last.Failed is not null) return $"{last.Call} failed: {last.Failed ?? "HTTP " + last.Status}";
         var read = await b.ReadCall(last);
         if (read.Exception is not null) return $"{last.Call} raised {read.Exception}";
-        if (rows is not null && !Compare(read.Rows, rows)) return $"{last.Call} returned {read.Rows?.ToString() ?? "no list"} rows, expected {rows}";
+        if (rows is not null && !Compare(read.Rows, rows)) return $"{last.Call} returned {read.Rows?.ToString(CultureInfo.InvariantCulture) ?? "no list"} rows, expected {rows}";
         return null;
     }
 
@@ -211,7 +212,7 @@ static partial class QaExpect
         if (actual is not { } a) return false;
         var m = Regex.Match(rule.Trim(), @"^(>=|<=|!=|>|<|=)?\s*(\d+)$");
         if (!m.Success) throw new QaUsage($"A count rule is a number with an optional >, >=, <, <=, = or != (not {QaRunner.Quote(rule)}).");
-        var n = int.Parse(m.Groups[2].Value);
+        var n = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
         return m.Groups[1].Value switch { ">" => a > n, ">=" => a >= n, "<" => a < n, "<=" => a <= n, "!=" => a != n, _ => a == n };
     }
 }

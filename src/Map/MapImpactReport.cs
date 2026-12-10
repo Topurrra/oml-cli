@@ -24,7 +24,7 @@ static partial class MapCommand
         var force = false;
         for (var i = 0; i < args.Length; i++)
         {
-            string Value() => i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : throw new CommandException($"{args[i]} needs a value.", 2, ImpactUsage);
+            string Value() => i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? args[++i] : throw new CommandException($"{args[i]} needs a value.", 2, ImpactUsage);
             switch (args[i])
             {
                 case "--project": project = Value().ToLowerInvariant(); break;
@@ -34,7 +34,7 @@ static partial class MapCommand
                 case "--force": force = true; break;
                 case "--module": throw new CommandException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
                 default:
-                    if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map impact", args[i]), 2, "Run 'oml map --help'.");
+                    if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOption("map impact", args[i]), 2, "Run 'oml map --help'.");
                     words.Add(args[i]);
                     break;
             }
@@ -365,7 +365,7 @@ static partial class MapCommand
                 Test("api:" + h.Flow.Id, T("test.api", $"{rest.api}.{S(rest.method["name"])}", S(rest.method["verb"]), S(rest.method["url"])), T("test.api.why", h.Why), "api", ring, h.Flow.Module);
             else if (parts.Length >= 2 && processNames.Contains(h.Flow.Module + "/" + parts[0]))
                 Test("process:" + h.Flow.Id, T("test.process", parts[0], parts[^1]), T("test.process.why", parts[^1], h.Why), "process", ring, h.Flow.Module);
-            else if (parts.Length >= 3 && !S(h.Flow.Flow["kind"]).StartsWith("RestService"))
+            else if (parts.Length >= 3 && !S(h.Flow.Flow["kind"]).StartsWith("RestService", StringComparison.Ordinal))
                 Test("screen:" + h.Flow.Id, T("test.screen", string.Join("/", parts[..^1]), parts[^1]), T("test.screen.why", parts[^1], h.Why), "screen", ring, h.Flow.Module);
             else continue;
             covered.Add(h.Flow.Id);
@@ -531,14 +531,14 @@ static partial class MapCommand
     // Why a flow is affected, in words: it calls the changed element (or a flow that does), writes or reads it, or is part of it.
     static string Why(FlowRef flow, string via, Changed c)
     {
-        if (via.StartsWith("uses entity "))
+        if (via.StartsWith("uses entity ", StringComparison.Ordinal))
         {
             var ops = Each(flow.Flow["calls"]).Where(x => S(x["type"]) == "entity" && Is(S(x["entity"]), c.Name) && S(x["op"]) != "get").Select(x => S(x["op"])).Distinct().ToList();
             return ops.Count > 0
                 ? ImpactText.T("why.writes", c.Name, string.Join(", ", ops.Select(o => ImpactText.Has("op." + o) ? ImpactText.T("op." + o) : o)))
                 : ImpactText.T("why.reads", c.Name);
         }
-        if (via.StartsWith("part of ")) return ImpactText.T("why.partOf", via["part of ".Length..]);
+        if (via.StartsWith("part of ", StringComparison.Ordinal)) return ImpactText.T("why.partOf", via["part of ".Length..]);
         return ImpactText.T("why.calls", via.Contains('/') ? Leaf(via) : via);
     }
 

@@ -203,8 +203,8 @@ static class Apply
         if (options.DescribeCreated)
         {
             // A part added to an existing screen or block ("aggregate Home/GetMore") is described through its owner.
-            var all = created.Select(c => DescribableKinds.FirstOrDefault(k => c.StartsWith(k + " ")) is { } k ? c[(k.Length + 1)..]
-                    : PartKinds.FirstOrDefault(k => c.StartsWith(k + " ")) is { } part ? c[(part.Length + 1)..].Split('/')[0] : null)
+            var all = created.Select(c => DescribableKinds.FirstOrDefault(k => c.StartsWith(k + " ", StringComparison.Ordinal)) is { } k ? c[(k.Length + 1)..]
+                    : PartKinds.FirstOrDefault(k => c.StartsWith(k + " ", StringComparison.Ordinal)) is { } part ? c[(part.Length + 1)..].Split('/')[0] : null)
                 .OfType<string>().Except(names).Distinct().ToList();
             names.AddRange(all);
         }
@@ -706,7 +706,7 @@ static class Apply
         {
             modules = modulesBefore.Where(n => !modulesAfter.Contains(n)).ToArray(),
             elements = before.Where(e => !after.Contains(e) && modulesAfter.Contains(e.module))
-                .GroupBy(e => e.module).ToDictionary(g => g.Key, g => g.Select(e => e.name).OrderBy(n => n).ToArray()),
+                .GroupBy(e => e.module).ToDictionary(g => g.Key, g => g.Select(e => e.name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray()),
         };
     }
 

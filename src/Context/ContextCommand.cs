@@ -287,7 +287,7 @@ static class ContextCommand
         var header = $"oml project context ({Notice}; {(map is null ? "no map" : "map " + map.Project)}{(memory.Records is null ? "" : ", top traps of " + memory.Records.Count + " live records")}):";
         var (text, left) = Fit(header, lines, budget, l =>
         {
-            var refs = l.Where(x => x.Label.StartsWith("refs ")).Select(x => x.Label[5..]).ToList();
+            var refs = l.Where(x => x.Label.StartsWith("refs ", StringComparison.Ordinal)).Select(x => x.Label[5..]).ToList();
             var records = l.Where(x => x.Label.StartsWith('#')).Select(x => x.Label).ToList();
             var parts = new List<string>();
             if (l.Any(x => x.Label == "modules")) parts.Add("modules");

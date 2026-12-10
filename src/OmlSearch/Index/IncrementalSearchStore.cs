@@ -2217,7 +2217,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
                 w.WriteNumber("id", seg.Id);
                 w.WriteString("fileName", seg.FileName);
                 w.WriteNumber("docCount", seg.DocCount);
-                w.WriteString("createdUtc", seg.CreatedUtc.ToString("O"));
+                w.WriteString("createdUtc", seg.CreatedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
                 w.WriteEndObject();
             }
 

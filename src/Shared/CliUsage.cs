@@ -242,7 +242,7 @@ static class CliUsage
         foreach (var line in Text.Split('\n').Select(l => l.TrimEnd('\r')))
         {
             if (IsArea(line)) areas.Add((line[..^1], []));
-            else if (line.StartsWith("oml ") && areas.Count > 0 && line[4..].Split(' ')[0] is { Length: > 0 } word && !areas[^1].Commands.Contains(word))
+            else if (line.StartsWith("oml ", StringComparison.Ordinal) && areas.Count > 0 && line[4..].Split(' ')[0] is { Length: > 0 } word && !areas[^1].Commands.Contains(word))
                 areas[^1].Commands.Add(word);
         }
         return areas.Select(a => (a.Area, a.Commands.ToArray())).ToArray();
@@ -343,7 +343,7 @@ static class CliUsage
         if (lines.Count == 0) lines = Lines(MergedText, args[0]);
         if (args.Length > 1 && !args[1].StartsWith('-'))
         {
-            if (lines.Where(l => l.StartsWith($"oml {args[0]} {args[1]} ") || l == $"oml {args[0]} {args[1]}").ToList() is { Count: > 0 } sub) return sub;
+            if (lines.Where(l => l.StartsWith($"oml {args[0]} {args[1]} ", StringComparison.Ordinal) || l == $"oml {args[0]} {args[1]}").ToList() is { Count: > 0 } sub) return sub;
             if (Alternative(lines, args[0], args[1]) is { } one) return [one];
         }
         return lines;
@@ -399,7 +399,7 @@ static class CliUsage
         if (from is null || args.Contains(to!) || args.Length < 2) return args;
         var lines = LinesFor(args);
         // Lines that hold every other option given: `check --init-rules --out <oml-rules.json>` is not the HTML report.
-        var given = args.Where(a => a.StartsWith("--") && a != from && !GlobalOptions.Contains(a)).ToList();
+        var given = args.Where(a => a.StartsWith("--", StringComparison.Ordinal) && a != from && !GlobalOptions.Contains(a)).ToList();
         if (lines.Where(l => given.All(o => OptionsIn([l]).Contains(o))).ToList() is { Count: > 0 } fitting) lines = fitting;
         bool Html(string option) => lines.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, System.Text.RegularExpressions.Regex.Escape(option) + @" <[^>]*\.html>"));
         if (OptionsIn(lines).Contains(from) || !Html(to!)) return args;
@@ -427,7 +427,7 @@ static class CliUsage
         if (Synonyms.TryGetValue(option, out var same) && same.FirstOrDefault(s => s != option && options.Contains(s)) is { } synonym) return synonym;
         var typed = option.TrimStart('-').ToLowerInvariant();
         if (typed.Length == 0) return null;
-        return options.Select(o => (o, word: o.TrimStart('-'))).Select(x => (x.o, d: Distance(typed, x.word), prefix: typed.Length >= 3 && (x.word.StartsWith(typed) || typed.StartsWith(x.word))))
+        return options.Select(o => (o, word: o.TrimStart('-'))).Select(x => (x.o, d: Distance(typed, x.word), prefix: typed.Length >= 3 && (x.word.StartsWith(typed, StringComparison.Ordinal) || typed.StartsWith(x.word, StringComparison.Ordinal))))
             .Where(x => x.d <= Math.Max(1, typed.Length / 3) || x.prefix).OrderBy(x => x.d).ThenBy(x => x.o, StringComparer.Ordinal).Select(x => x.o).FirstOrDefault();
     }
 
@@ -442,7 +442,7 @@ static class CliUsage
             var a = args[i];
             if (!a.StartsWith('-') || a.Length < 2 || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)) continue;
             if (GlobalOptions.Contains(a)) continue;
-            if (options.Contains(a)) { if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) i++; continue; }
+            if (options.Contains(a)) { if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) i++; continue; }
             return a;
         }
         return null;
@@ -463,7 +463,7 @@ static class CliUsage
             && lines.All(l => l.StartsWith($"oml {command} <module.oml>", StringComparison.Ordinal)))
         {
             var at = Array.IndexOf(args, option);
-            var value = at >= 0 && at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null;
+            var value = at >= 0 && at + 1 < args.Length && !args[at + 1].StartsWith("--", StringComparison.Ordinal) ? args[at + 1] : null;
             var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             var rest = args.Select((a, i) => (a, i)).Where(x => x.i >= words && x.i != at && !(value is not null && x.i == at + 1)).Select(x => QuoteArg(x.a));
             var call = value is null ? "" : $": oml {command} {QuoteArg(value)}{string.Concat(rest.Select(r => " " + r))}";
@@ -472,7 +472,7 @@ static class CliUsage
         // An option this form has with a value (or takes unlisted), refused all the same and nothing after it: the value
         // is missing.
         var at2 = Array.IndexOf(args, option);
-        var bare = at2 < 0 || at2 + 1 >= args.Length || args[at2 + 1].StartsWith("--");
+        var bare = at2 < 0 || at2 + 1 >= args.Length || args[at2 + 1].StartsWith("--", StringComparison.Ordinal);
         var holding2 = lines.Where(l => OptionsIn([l]).Contains(option)).ToList();
         var takesValue = Unlisted.GetValueOrDefault(args.FirstOrDefault() ?? "", []).Contains(option)
             || holding2.Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, System.Text.RegularExpressions.Regex.Escape(option) + @" [<A-Za-z0-9""]"));
@@ -533,8 +533,8 @@ static class CliUsage
             var fits = true;
             foreach (var word in words.Skip(1))
             {
-                if (word.StartsWith("--") ? !rest.Remove(word) : rest.Count == 0 || rest[0] != word) { fits = false; break; }
-                if (!word.StartsWith("--")) rest.RemoveAt(0);
+                if (word.StartsWith("--", StringComparison.Ordinal) ? !rest.Remove(word) : rest.Count == 0 || rest[0] != word) { fits = false; break; }
+                if (!word.StartsWith("--", StringComparison.Ordinal)) rest.RemoveAt(0);
             }
             // `oml doc warning` alone is the warnings topic (prefix of `warnings`), as before; an id or option follows the new form.
             if (!fits || form == "doc warning" && rest.Count == 0) continue;
@@ -580,8 +580,8 @@ static class CliUsage
     static List<string> Lines(string text, string command)
     {
         var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l == "oml " + command || l.StartsWith("oml " + command + " ")
-            || words.Length > 1 && l.StartsWith("oml " + words[0] + " ") && words.Skip(1).All(UsageWords(l).Contains)).ToList();
+        return text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l == "oml " + command || l.StartsWith("oml " + command + " ", StringComparison.Ordinal)
+            || words.Length > 1 && l.StartsWith("oml " + words[0] + " ", StringComparison.Ordinal) && words.Skip(1).All(UsageWords(l).Contains)).ToList();
     }
 
     // The words of a usage line before its description in parentheses.
@@ -590,12 +590,12 @@ static class CliUsage
     // The new form a usage line of Text shows ("inspect --stats" for `oml inspect <module.oml> --stats`), or null.
     public static string? FormOf(string line)
     {
-        if (!line.StartsWith("oml ")) return null;
+        if (!line.StartsWith("oml ", StringComparison.Ordinal)) return null;
         var words = UsageWords(line);
         foreach (var (form, _) in Merged)
         {
             var parts = form.Split(' ');
-            if (words.Count > 0 && words[0] == parts[0] && parts.Skip(1).All(p => p.StartsWith("--") ? words.Contains(p) : words.Count > 1 && words[1] == p)) return form;
+            if (words.Count > 0 && words[0] == parts[0] && parts.Skip(1).All(p => p.StartsWith("--", StringComparison.Ordinal) ? words.Contains(p) : words.Count > 1 && words[1] == p)) return form;
         }
         return null;
     }

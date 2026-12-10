@@ -34,7 +34,7 @@ static class OpenApi
         for (var i = 2; i < args.Count; i++)
         {
             var option = args[i];
-            if (option is not ("--api" or "--out" or "--server") || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
+            if (option is not ("--api" or "--out" or "--server") || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CliError("openapi accepts --api <name>, --out <file.json|folder>, and repeated --server <url>.", 2);
             var value = args[++i];
             if (option == "--server") servers.Add(value);

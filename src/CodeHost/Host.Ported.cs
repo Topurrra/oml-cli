@@ -42,9 +42,9 @@ internal sealed partial class Host
             if (!seen && !a.StartsWith('-')) { seen = true; continue; }
             if (a == "--json") { json = true; continue; }
             if (a is "--config" or "--home") { i++; continue; }
-            if (a.StartsWith("--config=") || a.StartsWith("--home=")) continue;
+            if (a.StartsWith("--config=", StringComparison.Ordinal) || a.StartsWith("--home=", StringComparison.Ordinal)) continue;
             if (a == "--agent" && i + 1 < args.Length) { agent = args[++i]; continue; }
-            if (a.StartsWith("--agent=")) { agent = a["--agent=".Length..]; continue; }
+            if (a.StartsWith("--agent=", StringComparison.Ordinal)) { agent = a["--agent=".Length..]; continue; }
             rest.Add(a);
         }
         return rest;

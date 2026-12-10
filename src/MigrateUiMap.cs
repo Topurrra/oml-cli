@@ -56,7 +56,7 @@ static class UiLibraryMap
             "The others are yours: follow the note. Confidence: high (both signatures checked), medium (OutSystems docs), low (inferred).", "",
             "| Element | Becomes | How | Note | Confidence |", "|---|---|---|---|---|" };
         var count = 0;
-        foreach (var (module, kind, name) in used.Distinct().OrderBy(u => u.module).ThenBy(u => u.kind).ThenBy(u => u.name))
+        foreach (var (module, kind, name) in used.Distinct().OrderBy(u => u.module, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.kind, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.name, StringComparer.OrdinalIgnoreCase))
         {
             var row = Rows.Value.GetValueOrDefault(kind + ":" + module + "." + name);
             if (row is null) continue;

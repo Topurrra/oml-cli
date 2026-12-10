@@ -28,8 +28,8 @@ static class WarningTable
         var section = "";
         foreach (var line in text.Split('\n'))
         {
-            if (line.StartsWith("## ")) { section = line[3..].Trim(); continue; }
-            if (!line.StartsWith("| ") || line.StartsWith("| Id |")) continue;
+            if (line.StartsWith("## ", StringComparison.Ordinal)) { section = line[3..].Trim(); continue; }
+            if (!line.StartsWith("| ", StringComparison.Ordinal) || line.StartsWith("| Id |", StringComparison.Ordinal)) continue;
             var cells = line.Trim().Trim('|').Split(" | ").Select(c => c.Trim()).ToArray();
             if (cells.Length != 4) continue; // tests/doc-check.ps1 fails on a table row that is not 4 cells
             var ids = Regex.Matches(cells[0], "`([A-Za-z0-9_]+)`").Select(m => m.Groups[1].Value).ToArray();

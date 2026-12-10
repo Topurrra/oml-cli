@@ -37,7 +37,7 @@ static class TestDataModule
                 case "--entity":
                     entitySpecs.Add(args[++i]);
                     // PowerShell passes Contact:Create=A,Delete=B unquoted as separate arguments: join the Kind=Action pieces back.
-                    while (i + 1 < args.Count && !args[i + 1].StartsWith("--") && args[i + 1].Contains('=') && !args[i + 1].Contains(':')) entitySpecs[^1] += "," + args[++i];
+                    while (i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && args[i + 1].Contains('=') && !args[i + 1].Contains(':')) entitySpecs[^1] += "," + args[++i];
                     break;
                 case "--name": name = args[++i]; break;
                 case "--out": outFile = Path.GetFullPath(args[++i]); break;

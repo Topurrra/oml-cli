@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 
 namespace OmlCli;
@@ -56,7 +57,7 @@ sealed record StudioSettings(int ReadSeconds, int WriteSeconds, bool? AutoMergeA
                 {
                     case "McpOmlToolReadTimeoutInSeconds": read = Seconds(text); break;
                     case "McpOmlToolWriteTimeoutInSeconds": write = Seconds(text); break;
-                    case "McpServerPort": port = int.TryParse(text.Trim(), out var p) && p is > 0 and < 65536 ? p : null; break;
+                    case "McpServerPort": port = int.TryParse(text.Trim(), CultureInfo.InvariantCulture, out var p) && p is > 0 and < 65536 ? p : null; break;
                     case "McpAutoMergeAndPublishAllowed": merge = Flag(text); break;
                     default: start = Flag(text); break;
                 }
@@ -67,7 +68,7 @@ sealed record StudioSettings(int ReadSeconds, int WriteSeconds, bool? AutoMergeA
         return new StudioSettings(read ?? DefaultReadSeconds, write ?? DefaultWriteSeconds, merge, port, start, any);
     }
 
-    static int? Seconds(string text) => int.TryParse(text.Trim(), out var n) && n > 0 ? n : null;
+    static int? Seconds(string text) => int.TryParse(text.Trim(), CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
     static bool? Flag(string text) => bool.TryParse(text.Trim(), out var b) ? b : null;
 
     // The tools that write: Service Studio gives them the write timeout; every other tool gets the read timeout.

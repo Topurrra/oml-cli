@@ -83,7 +83,7 @@ static class Library
                 ["source"] = name,
                 ["repo"] = $"{Owner}/{repo}",
                 ["commit"] = commit,
-                ["fetchedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                ["fetchedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
                 ["files"] = files,
                 ["kb"] = bytes / 1024,
                 ["license"] = LicenseNote,
@@ -258,7 +258,7 @@ static class Library
         void Draw()
         {
             var filled = total == 0 ? Width : done * Width / total;
-            Console.Error.Write($"\r{label,-13} {new string('\u2588', filled)}{new string('\u2591', Width - filled)} {done,5}/{total,-5} {bytes / 1048576.0,5:0.0} MB {clock.Elapsed.TotalSeconds,4:0} s ");
+            Console.Error.Write(FormattableString.Invariant($"\r{label,-13} {new string('\u2588', filled)}{new string('\u2591', Width - filled)} {done,5}/{total,-5} {bytes / 1048576.0,5:0.0} MB {clock.Elapsed.TotalSeconds,4:0} s "));
         }
 
         public void Dispose()

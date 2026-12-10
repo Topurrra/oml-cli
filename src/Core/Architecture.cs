@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -41,7 +42,7 @@ static partial class Architecture
             if (option == "--force") { force = true; continue; }
             if (option == "--publish-order") { publishOrder = true; continue; }
             if (option is not ("--in" or "--app" or "--layers" or "--out" or "--json" or "--team-label" or "--changed")
-                || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
+                || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CliError("architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.", 2);
             var value = args[++i];
             if (option == "--in") sources.Add(value);
@@ -253,7 +254,7 @@ static partial class Architecture
             var n = 0;
             foreach (var package in files.Where(f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
             {
-                var folder = Path.Combine(temp, (n++).ToString());
+                var folder = Path.Combine(temp, (n++).ToString(CultureInfo.InvariantCulture));
                 try
                 {
                     var members = Packages.Read(package, (applications, _) => applications.SelectMany(a => a.Modules.Select(m => (name: m.Name, app: a.Name))).ToArray());
@@ -523,7 +524,7 @@ static partial class Architecture
             var topLevel = ModuleReferences.Elements(r).Concat(r.Processes).ToArray();
             var keys = topLevel.Select(e => e.GlobalKey).ToHashSet();
             var elements = topLevel.Concat(refs[r.Name].OfType<IObjectSignature>().Where(e => keys.Contains(e.GlobalKey))).Distinct()
-                .Select(e => new Element(ElementKind(e), Name(e))).Distinct().OrderBy(e => e.kind).ThenBy(e => e.name, StringComparer.OrdinalIgnoreCase).ToArray();
+                .Select(e => new Element(ElementKind(e), Name(e))).Distinct().OrderBy(e => e.kind, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.name, StringComparer.OrdinalIgnoreCase).ToArray();
             return new Edge(Name(m), r.Name, Strong(elements), elements);
         }).ToArray();
     }

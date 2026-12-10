@@ -177,12 +177,12 @@ internal static class ChartExtractor
         int max = -1;
         foreach (var pt in cache.FindAll(Ns.Chart, "pt"))
         {
-            if (!int.TryParse(pt.AttrUnqualified("idx"), out int idx) || idx < 0 || idx >= MaxRows) continue;
+            if (!int.TryParse(pt.AttrUnqualified("idx"), System.Globalization.CultureInfo.InvariantCulture, out int idx) || idx < 0 || idx >= MaxRows) continue;
             if (pt.Find(Ns.Chart, "v") is not { } v) continue;
             map.TryAdd(idx, Text.CleanText(v.Text()));
             if (idx > max) max = idx;
         }
-        int count = cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, out int c) ? Math.Min(c, MaxRows) : 0;
+        int count = cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c) ? Math.Min(c, MaxRows) : 0;
         return new Pts(map, Math.Max(count, max + 1));
     }
 
@@ -191,7 +191,7 @@ internal static class ChartExtractor
         // c:lvl elements run innermost first; an outer label covers every
         // inner point from its idx up to the next outer label.
         var levels = cache.FindAll(Ns.Chart, "lvl").Select(ReadLevel).ToList();
-        int count = Math.Max(cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, out int c) ? Math.Min(c, MaxRows) : 0,
+        int count = Math.Max(cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c) ? Math.Min(c, MaxRows) : 0,
             levels.Count == 0 ? 0 : levels.Max(l => l.Count));
         var map = new Dictionary<int, string>();
         for (int i = 0; i < count; i++)

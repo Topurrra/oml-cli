@@ -93,11 +93,11 @@ static class Review
         var options = new Dictionary<string, string>();
         for (var i = 1; i < args.Count; i++)
         {
-            if (args[i] is "--md" or "--out" or "--notes" or "--rules" or "--prepare" or "--import" && i + 1 < args.Count && !args[i + 1].StartsWith("--"))
+            if (args[i] is "--md" or "--out" or "--notes" or "--rules" or "--prepare" or "--import" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 if (!options.TryAdd(args[i], args[++i])) throw new CliError($"Duplicate option {args[i - 1]}.", 2);
             }
-            else if (!args[i].StartsWith("--")) files.Add(args[i]);
+            else if (!args[i].StartsWith("--", StringComparison.Ordinal)) files.Add(args[i]);
             else throw new CliError("review accepts <before.oml> <after.oml>, --md <file.md>, --out <file.html>, --notes <file.md>, --rules <oml-rules.json>, --prepare <folder> and --import <findings.json>.", 2);
         }
         if (files.Count != 2) throw new CliError("review needs two module files: <before.oml> <after.oml>.", 2);

@@ -11,7 +11,7 @@ static class RecipesCommand
     internal const string Usage = "Usage: oml doc recipes [<name>] [--json]   (no name lists the spec recipes of skill/recipes: name, what it builds, path; a name prints that recipe; oml recipes is the same)";
 
     internal static List<string> Names() => typeof(RecipesCommand).Assembly.GetManifestResourceNames()
-        .Where(n => n.StartsWith(Prefix) && n.EndsWith(".jsonc")).Select(n => n[Prefix.Length..^6]).Order(StringComparer.Ordinal).ToList();
+        .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal)).Select(n => n[Prefix.Length..^6]).Order(StringComparer.Ordinal).ToList();
 
     static string Path(string name) => $"skill/recipes/{name}.jsonc";
 
@@ -32,7 +32,7 @@ static class RecipesCommand
         if (args.Length == 0) return List(names, json);
         var q = SpecDocs.Norm(args[0].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase) ? args[0][..^6] : System.IO.Path.GetFileNameWithoutExtension(args[0]));
         var found = names.Where(n => SpecDocs.Norm(n) == q).ToList();
-        if (found.Count == 0 && q.Length >= 3) found = names.Where(n => SpecDocs.Norm(n).StartsWith(q)).ToList();
+        if (found.Count == 0 && q.Length >= 3) found = names.Where(n => SpecDocs.Norm(n).StartsWith(q, StringComparison.Ordinal)).ToList();
         if (found.Count == 0 && q.Length >= 3) found = names.Where(n => SpecDocs.Norm(n).Contains(q)).ToList();
         if (found.Count != 1)
         {

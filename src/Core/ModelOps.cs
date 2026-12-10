@@ -14,8 +14,8 @@ static class ModelTypes
     internal static string Short(Type t) => t.IsGenericType ? t.Name[..t.Name.IndexOf('`')] : t.Name;
 
     // Model types first (not the extension model, not the plugin API), then plugins: the type a spec most likely means.
-    static int Rank(Type t) => t.Namespace!.StartsWith("OutSystems.Model.Extensions") ? 3 : t.Namespace.StartsWith("OutSystems.Model") ? 0
-        : t.Namespace.StartsWith("ServiceStudio.PluginAPI") ? 2 : 1;
+    static int Rank(Type t) => t.Namespace!.StartsWith("OutSystems.Model.Extensions", StringComparison.Ordinal) ? 3 : t.Namespace.StartsWith("OutSystems.Model", StringComparison.Ordinal) ? 0
+        : t.Namespace.StartsWith("ServiceStudio.PluginAPI", StringComparison.Ordinal) ? 2 : 1;
 
     /// A type by full name, short name, or short name without the I ("Entity"). Unknown names fail with the closest ones.
     internal static Type Resolve(string name)
@@ -180,7 +180,7 @@ partial class Builder
         if (factories.Count == 0)
         {
             var makers = typeName is null ? [] : ModelTypes.Makers(wanted);
-            var own = ModelTypes.Factories(parent.GetType(), typeof(object)).Where(f => f.Name.StartsWith("Create")).Select(f => f.Name).Distinct().ToList();
+            var own = ModelTypes.Factories(parent.GetType(), typeof(object)).Where(f => f.Name.StartsWith("Create", StringComparison.Ordinal)).Select(f => f.Name).Distinct().ToList();
             throw new ModelError($"{ModelTypes.Short(parentType)} '{parentPath ?? "(module)"}' has no {factoryName ?? "Create* method"}{(typeName is null ? "" : $" that makes a {ModelTypes.Short(wanted)}")}."
                 + (makers.Count > 0 ? $" A {ModelTypes.Short(wanted)} is made by: {string.Join(", ", makers)}; point \"parent\" at one of those." : "")
                 + (own.Count > 0 ? $" This parent makes: {string.Join(", ", own)}." : "") + $" See oml spec model-types {ModelTypes.Short(parentType)}.");

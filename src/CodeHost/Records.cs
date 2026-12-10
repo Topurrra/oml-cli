@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -211,7 +212,7 @@ internal static class Stores
             try
             {
                 var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-                var pid = Encoding.ASCII.GetBytes(Environment.ProcessId.ToString());
+                var pid = Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
                 stream.Write(pid);
                 stream.Flush();
                 return stream;

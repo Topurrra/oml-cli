@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -60,7 +61,7 @@ static partial class StudioBridge
                 TerminalOutput.PrintNode(early);
                 return earlyCode;
             }
-            var limit = One("--limit") is { } l ? int.TryParse(l, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : (int?)null;
+            var limit = One("--limit") is { } l ? int.TryParse(l, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= MaxLimit ? n : throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.") : (int?)null;
             using var client = Client.Find();
             // pull always reads the module list fresh: a module's latest upload decides whether its file is up to date.
             client.Refresh = flags.Contains("--refresh") || verb == "pull";
@@ -1501,7 +1502,7 @@ static partial class StudioBridge
         if (version is null) return "published";
         var v = version.ToLowerInvariant();
         if (v is "published" or "latest") return v;
-        if (allowNumber && int.TryParse(version, out var n) && n > 0) return n.ToString();
+        if (allowNumber && int.TryParse(version, out var n) && n > 0) return n.ToString(CultureInfo.InvariantCulture);
         throw new BridgeError(allowNumber
             ? "--version takes a version number (oml studio versions <Module> lists them), published or latest."
             : "--version with --app or --all takes published or latest; a version number is for one module (pull <Module> --version N).");
@@ -1582,7 +1583,7 @@ static partial class StudioBridge
         text = text[..end] + new string('_', text.Length - end);
         if (text.Length == 0) return "_";
         var stem = text.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && stem[3] is >= '0' and <= '9')
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '0' and <= '9')
             text = text.Insert(text.Split('.')[0].Length, "_");
         return text;
     }
@@ -1702,7 +1703,7 @@ static partial class StudioBridge
             { Next = "oml studio --help" };
         var verb = args[0];
         // search takes no text when --producer or --kind narrows it (every public element of a producer).
-        var takesName = verb is "versions" or "consumers" or "deps" or "uses" or "layout" or "check" or "api" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--");
+        var takesName = verb is "versions" or "consumers" or "deps" or "uses" or "layout" or "check" or "api" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal);
         string[] allowed = verb switch
         {
             "apps" => ["--filter", "--limit"],
@@ -1725,7 +1726,7 @@ static partial class StudioBridge
         if (verb == "search" && takesName && string.IsNullOrWhiteSpace(args[i])) { takesName = false; i++; }
         if (takesName)
         {
-            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--"))
+            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--", StringComparison.Ordinal))
                 throw new BridgeError($"{verb} needs {(verb is "deps" or "api" ? "the application's name" : verb == "uses" ? "an element's name (several: comma-separated)" : "the module's name")}. " + Usage);
             positional = args[i++];
         }
@@ -1752,7 +1753,7 @@ static partial class StudioBridge
             // The message names every option and flag the verb takes, and the closest of them.
             if (!allowed.Contains(option))
                 throw new BridgeError($"Unknown option {option}.{(CliUsage.ClosestIn(every, option) is { } near ? $" Did you mean {near}?" : "")} {verb} takes {(every.Length == 0 ? "no option" : string.Join(", ", every))}. " + Usage);
-            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) throw new BridgeError($"{option} needs a value. " + Usage);
+            if (i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--", StringComparison.Ordinal)) throw new BridgeError($"{option} needs a value. " + Usage);
             options[option] = args[i++];
         }
         if (verb == "consumers" && options.ContainsKey("--kind") && !options.ContainsKey("--element")) throw new BridgeError("--kind goes with --element <Name>. " + Usage);
@@ -1769,7 +1770,7 @@ static partial class StudioBridge
             if (!takesName && isFile) throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
             VersionArg(options.GetValueOrDefault("--version"), allowNumber: takesName);
         }
-        if (options.GetValueOrDefault("--limit") is { } limit && !(int.TryParse(limit, out var n) && n is >= 1 and <= MaxLimit))
+        if (options.GetValueOrDefault("--limit") is { } limit && !(int.TryParse(limit, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= MaxLimit))
             throw new BridgeError($"--limit takes a number from 1 to {MaxLimit}.");
         return (verb, positional, options, flags);
     }
@@ -1815,7 +1816,7 @@ static partial class StudioBridge
     };
     static int? Int(JsonNode? node) => node is JsonValue value
         ? value.TryGetValue<int>(out var n) ? n : value.TryGetValue<long>(out var l) && l is >= int.MinValue and <= int.MaxValue ? (int)l
-          : value.TryGetValue<string>(out var s) && int.TryParse(s, out var p) ? p : null
+          : value.TryGetValue<string>(out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out var p) ? p : null
         : null;
 
     // A tool's result: {"Environment": {...}, "Result": {"Total", "Returned", "Note", "Items"}} (or Result an array, or
@@ -2101,14 +2102,14 @@ static partial class StudioBridge
         // A JSON body, or server-sent events: the "data:" message with our id (else the last one).
         static JsonNode? Message(string text, string? mediaType, int requestId)
         {
-            if (mediaType == "text/event-stream" || text.TrimStart().StartsWith("event:") || text.TrimStart().StartsWith("data:"))
+            if (mediaType == "text/event-stream" || text.TrimStart().StartsWith("event:", StringComparison.Ordinal) || text.TrimStart().StartsWith("data:", StringComparison.Ordinal))
             {
                 JsonNode? last = null;
                 var data = new StringBuilder();
                 foreach (var raw in (text + "\n\n").Split('\n'))
                 {
                     var line = raw.TrimEnd('\r');
-                    if (line.StartsWith("data:")) { data.Append(line[5..].TrimStart()); continue; }
+                    if (line.StartsWith("data:", StringComparison.Ordinal)) { data.Append(line[5..].TrimStart()); continue; }
                     if (line.Length == 0 && data.Length > 0)
                     {
                         var node = JsonNode.Parse(data.ToString());

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -55,7 +56,7 @@ static partial class Migrate
         IReadOnlyDictionary<string, string> texts, IReadOnlyList<ActionCall> calls, IReadOnlyList<(string query, string name)> logic)
     {
         var queryOf = logic.ToDictionary(l => l.name, l => l.query, StringComparer.OrdinalIgnoreCase);
-        var writes = new Regex(@"(?m)^\s*set Session\." + Regex.Escape(variable) + @"(?![\w])", RegexOptions.IgnoreCase);
+        var writes = new Regex(@"(?m)^\s*set Session\." + Regex.Escape(variable) + @"(?![\w])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (readers.FirstOrDefault(a => texts.TryGetValue(a, out var t) && writes.IsMatch(t)) is { } writer)
             return new([], [], $"copied server logic writes it ({writer}), and a value written on the server cannot reach the browser's copy");
         var needs = new HashSet<string>(readers, StringComparer.OrdinalIgnoreCase);
@@ -68,8 +69,8 @@ static partial class Migrate
         string Param(string action)
         {
             var text = texts.GetValueOrDefault(action) ?? "";
-            var own = new Regex(@"(?<![\w.])" + Regex.Escape(variable) + @"(?!\w)", RegexOptions.IgnoreCase);
-            return own.IsMatch(Regex.Replace(text, @"Session\." + Regex.Escape(variable), "", RegexOptions.IgnoreCase)) ? "Session" + variable : variable;
+            var own = new Regex(@"(?<![\w.])" + Regex.Escape(variable) + @"(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return own.IsMatch(Regex.Replace(text, @"Session\." + Regex.Escape(variable), "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) ? "Session" + variable : variable;
         }
         var inputOf = needs.ToDictionary(a => a, Param, StringComparer.OrdinalIgnoreCase);
         var edits = new List<JsonObject>();
@@ -221,7 +222,7 @@ static partial class Migrate
                         ["flow"] = new JsonArray(new JsonObject
                         {
                             ["kind"] = "execute",
-                            ["name"] = "Save" + local + (i > 0 ? (i + 1).ToString() : ""),
+                            ["name"] = "Save" + local + (i > 0 ? (i + 1).ToString(CultureInfo.InvariantCulture) : ""),
                             ["action"] = $"SetSession_{v.Name}",
                             ["args"] = new JsonObject { [SessionKey] = SessionKey, ["Value"] = local }
                         })
@@ -507,7 +508,7 @@ static partial class Migrate
         r.Source["edits"] = edits;
         copy["from"] = r.MigrateSource;
         r.Plan["migrateSource"] = r.MigrateSource;
-        string Css(string css) => Regex.Replace(css, @"(url\(\s*[""']?/?img/)([^""')/]+?)(\.\w+)", m => renames.TryGetValue(m.Groups[2].Value, out var to) ? m.Groups[1].Value + to + m.Groups[3].Value : m.Value, RegexOptions.IgnoreCase);
+        string Css(string css) => Regex.Replace(css, @"(url\(\s*[""']?/?img/)([^""')/]+?)(\.\w+)", m => renames.TryGetValue(m.Groups[2].Value, out var to) ? m.Groups[1].Value + to + m.Groups[3].Value : m.Value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         void Walk(JsonNode? n)
         {
             if (n is JsonObject o)
@@ -798,18 +799,18 @@ static partial class Migrate
     internal static string ScreensMd(Result r, IReadOnlyList<Item> items, bool spec)
     {
         var sb = new StringBuilder();
-        sb.Append($"# Screens, blocks and emails of {r.OldName} in the new module\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"# Screens, blocks and emails of {r.OldName} in the new module\n\n");
         sb.Append("Read `oml doc traditional-to-reactive` first. " + (spec ? "`4-screens.json` holds what the translator built; apply it to the new module after `3-new-module.json`. " : "Nothing could be translated by code, so every element is a worklist item. ") + "A `partial` element is built with TODO stubs; a `worklist` element is not built: rebuild it from its description (`oml describe` of the original) and its raw export. Tick each item when it is built and checked.\n\n");
-        sb.Append($"The entities stay in {r.OldName} and are read only for the new module. A write goes through a wrapper server action of {r.OldName} (public, with the inputs and outputs of the entity action), never through CreateX, UpdateX or DeleteX directly. Wrappers: {(r.WrapperNames.Count > 0 ? string.Join(", ", r.WrapperNames) : "none")}. If an element needs another one, add it to {r.OldName} the same way and reference it from the new module.\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"The entities stay in {r.OldName} and are read only for the new module. A write goes through a wrapper server action of {r.OldName} (public, with the inputs and outputs of the entity action), never through CreateX, UpdateX or DeleteX directly. Wrappers: {(r.WrapperNames.Count > 0 ? string.Join(", ", r.WrapperNames) : "none")}. If an element needs another one, add it to {r.OldName} the same way and reference it from the new module.\n\n");
         sb.Append("## Summary\n\n| Element | Kind | Status |\n|---|---|---|\n");
-        foreach (var i in items) sb.Append($"| {i.S.Name} | {i.S.Kind} | {i.Status} |\n");
+        foreach (var i in items) sb.Append(CultureInfo.InvariantCulture, $"| {i.S.Name} | {i.S.Kind} | {i.Status} |\n");
         if (items.Count == 0) sb.Append("| (the old module has no screens, blocks or emails) | | |\n");
-        sb.Append($"\n{Coverage(items)}\n");
+        sb.Append(CultureInfo.InvariantCulture, $"\n{Coverage(items)}\n");
         foreach (var i in items.Where(i => i.Status != "translated"))
         {
-            sb.Append($"\n## {i.S.Name} ({i.S.Kind.ToLowerInvariant()}, {i.Status})\n\n");
-            if (i.S.Kind != "Email") sb.Append($"Flow {(i.S.Flow.Length > 0 ? i.S.Flow : "?")}; inputs: {(i.S.Inputs.Length > 0 ? string.Join(", ", i.S.Inputs) : "none")}; roles: {(i.S.Roles.Length > 0 ? string.Join(", ", i.S.Roles) : "none")}.\n\n");
-            foreach (var t in i.Todo) sb.Append($"- [ ] {t}\n");
+            sb.Append(CultureInfo.InvariantCulture, $"\n## {i.S.Name} ({i.S.Kind.ToLowerInvariant()}, {i.Status})\n\n");
+            if (i.S.Kind != "Email") sb.Append(CultureInfo.InvariantCulture, $"Flow {(i.S.Flow.Length > 0 ? i.S.Flow : "?")}; inputs: {(i.S.Inputs.Length > 0 ? string.Join(", ", i.S.Inputs) : "none")}; roles: {(i.S.Roles.Length > 0 ? string.Join(", ", i.S.Roles) : "none")}.\n\n");
+            foreach (var t in i.Todo) sb.Append(CultureInfo.InvariantCulture, $"- [ ] {t}\n");
             if (i.Todo.Count == 0) sb.Append("- [ ] rebuild it\n");
             sb.Append($"\nDescription: `{i.S.File}`" + (i.Error is null ? $"; raw export: `{i.S.Export}`" : "") + "\n");
         }
@@ -894,7 +895,7 @@ static partial class Migrate
         var kept = new StringBuilder();
         var left = new List<string>();
         var images = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        var imageUrl = new Regex(@"url\(\s*([""']?)/?img/([^""')/]+?)\.\w+\1\s*\)", RegexOptions.IgnoreCase);
+        var imageUrl = new Regex(@"url\(\s*([""']?)/?img/([^""')/]+?)\.\w+\1\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         Walk(Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline), kept, "");
         return (Regex.Replace(kept.ToString(), @"\n[ \t]*(?=\n)", "").Trim(), left.Distinct(StringComparer.Ordinal).ToList(), images.ToList());
 
@@ -904,7 +905,7 @@ static partial class Migrate
             var names = imageUrl.Matches(body).Select(m => m.Groups[2].Value).ToList();
             if (names.FirstOrDefault(n => !moduleImages.Contains(n)) is { } missing) { left.Add($"{what} (the image {missing} is not in the module)"); return null; }
             foreach (var n in names) images.Add(moduleImages.First(x => x.Equals(n, StringComparison.OrdinalIgnoreCase)));
-            return Regex.Replace(body, @"url\(\s*([""']?)/img/", "url($1img/", RegexOptions.IgnoreCase);
+            return Regex.Replace(body, @"url\(\s*([""']?)/img/", "url($1img/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
 
         void Walk(string text, StringBuilder into, string indent)
@@ -1013,7 +1014,7 @@ static partial class Migrate
             var what = !isTheme ? "travels with the translated element"
                 : theme is not null && theme.Chain.Contains(element, StringComparer.OrdinalIgnoreCase) && theme.Css.Length > 0 && theme.BaseTheme is not null ? $"theme: what still applies is in the theme {theme.Name} (4-screens.json); port the rest by hand"
                 : "theme: port by hand";
-            table.Append($"| {file[4..]} | {element} | {kind} | {Encoding.UTF8.GetByteCount(text)} bytes | {what} |\n");
+            table.Append(CultureInfo.InvariantCulture, $"| {file[4..]} | {element} | {kind} | {Encoding.UTF8.GetByteCount(text)} bytes | {what} |\n");
         }
         if (files.Count == 0) return [];
         var carried = theme is { BaseTheme: not null } && theme.Css.Length > 0;
@@ -1080,7 +1081,7 @@ static partial class Migrate
         }
         // 2. which copied server and service actions use Session.<Name>
         var serverUse = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        var serverLogic = r.Logic.Where(l => l.query.StartsWith("ServerAction:") || l.query.StartsWith("ServiceAction:")).ToList();
+        var serverLogic = r.Logic.Where(l => l.query.StartsWith("ServerAction:", StringComparison.Ordinal) || l.query.StartsWith("ServiceAction:", StringComparison.Ordinal)).ToList();
         var serverTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // copied action name -> its describe text
         if (r.Sessions.Length > 0 && serverLogic.Count > 0)
         {

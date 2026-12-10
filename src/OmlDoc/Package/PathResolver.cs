@@ -99,7 +99,7 @@ internal static class PathResolver
                 case '\t': sb.Append("\\t"); break;
                 case '\0': sb.Append("\\0"); break;
                 default:
-                    if (c < 0x20 || c == 0x7f) sb.Append($"\\u{{{(int)c:x}}}");
+                    if (c < 0x20 || c == 0x7f) sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"\\u{{{(int)c:x}}}");
                     else sb.Append(c);
                     break;
             }

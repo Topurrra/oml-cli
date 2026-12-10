@@ -9,7 +9,7 @@ static class Finder
 {
     public static object Find(string name, string? modulePath, List<string> searchIn)
     {
-        var pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
+        var pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // Sorted at the end: the model lists a module's elements in an order that changes between loads.
         var matches = new List<(int source, string module, string name, string kind, string path, string file, object row)>();
         var problems = new List<object>();

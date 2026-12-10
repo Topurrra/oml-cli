@@ -19,7 +19,7 @@ static class ImageIco
         var sizes = new List<int>();
         foreach (var part in parts)
         {
-            if (!int.TryParse(part.Trim(), out var n) || part.Trim().Length == 0)
+            if (!int.TryParse(part.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var n) || part.Trim().Length == 0)
                 throw new ArgumentException($"--sizes must be a comma-separated list of whole numbers, such as 16,32,48; '{part.Trim()}' is not one.");
             if (n is < 1 or > 256) throw new ArgumentException($"--sizes: {n} is outside 1-256. An ICO frame is at most 256 x 256 pixels.");
             if (sizes.Contains(n)) throw new ArgumentException($"--sizes lists {n} twice.");

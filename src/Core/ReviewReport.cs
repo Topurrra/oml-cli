@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -28,10 +29,10 @@ static class ReviewReport
     public static string Markdown(JsonObject d)
     {
         var md = new StringBuilder();
-        md.AppendLine($"# Review: {Md(S(d["module"]))}").AppendLine();
-        md.AppendLine($"Before: {Md(Path.GetFileName(S(d["before"])))}. After: {Md(Path.GetFileName(S(d["after"])))}.").AppendLine();
-        md.AppendLine($"**{Counts(d)}.** {Many(N(d, "risks"), "risk")}, {N(d, "info")} to look at. {Many(N(d, "newFindings"), "new check finding")} ({N(d, "resolvedFindings")} resolved).").AppendLine();
-        md.AppendLine($"> {Md(Review.NotCovered)}").AppendLine();
+        md.AppendLine(CultureInfo.InvariantCulture, $"# Review: {Md(S(d["module"]))}").AppendLine();
+        md.AppendLine(CultureInfo.InvariantCulture, $"Before: {Md(Path.GetFileName(S(d["before"])))}. After: {Md(Path.GetFileName(S(d["after"])))}.").AppendLine();
+        md.AppendLine(CultureInfo.InvariantCulture, $"**{Counts(d)}.** {Many(N(d, "risks"), "risk")}, {N(d, "info")} to look at. {Many(N(d, "newFindings"), "new check finding")} ({N(d, "resolvedFindings")} resolved).").AppendLine();
+        md.AppendLine(CultureInfo.InvariantCulture, $"> {Md(Review.NotCovered)}").AppendLine();
 
         md.AppendLine("## Risks").AppendLine();
         var risks = List(d, "risks").ToList();
@@ -39,7 +40,7 @@ static class ReviewReport
         else
         {
             md.AppendLine("| Rule | Element | What |").AppendLine("|---|---|---|");
-            foreach (var r in risks) md.AppendLine($"| {RuleLabel(r)} | {Md(S(r["element"]))} | {Md(S(r["text"]))} |");
+            foreach (var r in risks) md.AppendLine(CultureInfo.InvariantCulture, $"| {RuleLabel(r)} | {Md(S(r["element"]))} | {Md(S(r["text"]))} |");
         }
         md.AppendLine();
 
@@ -50,20 +51,20 @@ static class ReviewReport
         {
             var inArea = changes.Where(c => S(c["area"]) == id).ToList();
             if (inArea.Count == 0) continue;
-            md.AppendLine($"### {title}").AppendLine();
+            md.AppendLine(CultureInfo.InvariantCulture, $"### {title}").AppendLine();
             foreach (var c in inArea)
             {
-                md.AppendLine($"- **{Md(S(c["kind"]))} {Md(S(c["name"]))}**: {S(c["change"])}");
-                foreach (var detail in c["details"]!.AsArray()) md.AppendLine($"  - {Md(S(detail))}");
+                md.AppendLine(CultureInfo.InvariantCulture, $"- **{Md(S(c["kind"]))} {Md(S(c["name"]))}**: {S(c["change"])}");
+                foreach (var detail in c["details"]!.AsArray()) md.AppendLine(CultureInfo.InvariantCulture, $"  - {Md(S(detail))}");
                 foreach (var text in c["texts"]?.AsArray().Select(t => t!.AsObject()) ?? [])
                 {
                     var lines = text["lines"]!.AsArray().Select(S).ToList();
                     // A fence longer than any run of backticks in the lines, so code never closes it.
                     var fence = new string('`', Math.Max(3, lines.Select(l => Regex.Matches(l, "`+").Select(m => m.Length).DefaultIfEmpty(0).Max()).DefaultIfEmpty(0).Max() + 1));
-                    md.AppendLine($"  - Changed lines of {Md(S(text["subject"]))}:").AppendLine();
-                    md.AppendLine($"    {fence}diff");
+                    md.AppendLine(CultureInfo.InvariantCulture, $"  - Changed lines of {Md(S(text["subject"]))}:").AppendLine();
+                    md.AppendLine(CultureInfo.InvariantCulture, $"    {fence}diff");
                     foreach (var line in lines) md.AppendLine("    " + line);
-                    md.AppendLine($"    {fence}").AppendLine();
+                    md.AppendLine(CultureInfo.InvariantCulture, $"    {fence}").AppendLine();
                 }
             }
             md.AppendLine();
@@ -75,21 +76,21 @@ static class ReviewReport
         else
         {
             md.AppendLine("| Severity | Rule | Element | Finding |").AppendLine("|---|---|---|---|");
-            foreach (var f in findings) md.AppendLine($"| {Md(S(f["severity"]))} | {Md(S(f["rule"]))} | {Md(S(f["element"]))} | {Md(S(f["title"]))} |");
+            foreach (var f in findings) md.AppendLine(CultureInfo.InvariantCulture, $"| {Md(S(f["severity"]))} | {Md(S(f["rule"]))} | {Md(S(f["element"]))} | {Md(S(f["title"]))} |");
         }
         foreach (var (key, title) in new[] { ("skipped", "Not checked"), ("warnings", "Warnings") })
         {
             var items = d[key]!.AsArray();
             if (items.Count == 0) continue;
-            md.AppendLine().AppendLine($"## {title}").AppendLine();
-            foreach (var item in items) md.AppendLine($"- {Md(S(item))}");
+            md.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"## {title}").AppendLine();
+            foreach (var item in items) md.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(item))}");
         }
         if (d["unreadable"]!.AsArray() is { Count: > 0 } unreadable)
         {
             md.AppendLine().AppendLine("## Parts that could not be read").AppendLine();
-            foreach (var u in unreadable) md.AppendLine($"- {Md(S(u!["part"]))}: {Md(S(u["reason"]))}");
+            foreach (var u in unreadable) md.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(u!["part"]))}: {Md(S(u["reason"]))}");
         }
-        md.AppendLine().AppendLine($"Made by oml review {Md(S(d["omlVersion"]))}.");
+        md.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"Made by oml review {Md(S(d["omlVersion"]))}.");
         return md.ToString();
     }
 
@@ -99,7 +100,7 @@ static class ReviewReport
     public static string Notes(JsonObject d)
     {
         var text = new StringBuilder();
-        text.AppendLine($"# Release notes: {Md(S(d["module"]))}").AppendLine();
+        text.AppendLine(CultureInfo.InvariantCulture, $"# Release notes: {Md(S(d["module"]))}").AppendLine();
         var changes = List(d, "changes").ToList();
         text.AppendLine(changes.Count == 0 ? "No changes to test." : "What changed, to test:").AppendLine();
         foreach (var c in changes)
@@ -133,7 +134,7 @@ static class ReviewReport
         if (findings.Count > 0)
         {
             text.AppendLine().AppendLine("New check findings:").AppendLine();
-            foreach (var f in findings) text.AppendLine($"- {Md(S(f["title"]))}: {Md(S(f["element"]))} ({Md(S(f["severity"]))})");
+            foreach (var f in findings) text.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(f["title"]))}: {Md(S(f["element"]))} ({Md(S(f["severity"]))})");
         }
         text.AppendLine().AppendLine(Md(Review.NotCovered));
         return text.ToString();

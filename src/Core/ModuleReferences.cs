@@ -41,7 +41,7 @@ static class ModuleReferences
         foreach (var key in Collections.Concat(new[] { "MobileFlows", "WebFlows" }))
             if (Reflect.Get(module, key) is System.Collections.IEnumerable items)
                 foreach (var item in items.Cast<IObjectSignature>())
-                    if (key.EndsWith("Flows"))
+                    if (key.EndsWith("Flows", StringComparison.Ordinal))
                     {
                         if (Reflect.Get(item, "Nodes") is System.Collections.IEnumerable nodes)
                             foreach (var node in nodes.OfType<IObjectSignature>())

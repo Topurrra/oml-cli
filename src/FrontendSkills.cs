@@ -21,7 +21,7 @@ static class FrontendSkills
     static Dictionary<string, string> Build()
     {
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var resource in typeof(FrontendSkills).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(Prefix) && n.EndsWith(".md")))
+        foreach (var resource in typeof(FrontendSkills).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".md", StringComparison.Ordinal)))
         {
             var parts = resource[Prefix.Length..^3].Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
             var name = parts switch

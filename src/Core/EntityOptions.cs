@@ -151,7 +151,7 @@ static class EntityOptions
     {
         var current = Reflect.Get(owner, collection) ?? throw new ModelError($"{collection} is not available on this build");
         var type = current.GetType().GetInterfaces().Concat(new[] { current.GetType() })
-            .Where(t => t.IsGenericType && t.GetGenericTypeDefinition().Name.StartsWith("ICollection"))
+            .Where(t => t.IsGenericType && t.GetGenericTypeDefinition().Name.StartsWith("ICollection", StringComparison.Ordinal))
             .Select(t => t.GetGenericArguments()[0]).FirstOrDefault()
             ?? throw new ModelError($"cannot tell the element type of {collection}");
         var ctor = type.GetConstructors().FirstOrDefault(c => c.GetParameters() is [var p, var q]

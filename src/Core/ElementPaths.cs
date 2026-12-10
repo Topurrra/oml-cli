@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using OutSystems.Model;
 
@@ -427,7 +428,7 @@ static class ElementPaths
         if (index.Success)
         {
             bool At(IObjectSignature o) => Kind(o).Equals(index.Groups[1].Value, StringComparison.OrdinalIgnoreCase) && o.Parent is { } parent
-                && Children(parent).Where(c => Kind(c) == Kind(o)).ToList().IndexOf(o) == int.Parse(index.Groups[2].Value);
+                && Children(parent).Where(c => Kind(c) == Kind(o)).ToList().IndexOf(o) == int.Parse(index.Groups[2].Value, CultureInfo.InvariantCulture);
             foreach (var level in Levels(scope, null)) yield return (level.Where(At).ToList(), true);
             yield break;
         }
@@ -480,7 +481,7 @@ static class ElementPaths
             var index = Regex.Match(part, @"^(.+)\[(\d+)\]$");
             if (index.Success)
             {
-                if (!int.TryParse(index.Groups[2].Value, out var at)) return null;
+                if (!int.TryParse(index.Groups[2].Value, CultureInfo.InvariantCulture, out var at)) return null;
                 return Levelled(LevelIndex(scope, byName, byIndex).byIndex.GetValueOrDefault(index.Groups[1].Value.ToLowerInvariant() + "[" + at + "]") ?? []);
             }
             if (part == PreparationName || part.StartsWith("refresh ", StringComparison.OrdinalIgnoreCase)) return null;
@@ -589,6 +590,6 @@ static class ElementPaths
     // or a model interface name (Entity, Flow, Action).
     static bool KindIs(IObjectSignature o, string kind) =>
         Describe.Kind(o).Equals(kind, StringComparison.OrdinalIgnoreCase) || Kind(o).Equals(kind, StringComparison.OrdinalIgnoreCase)
-        || o.GetType().GetInterfaces().Any(i => i.Namespace?.StartsWith("OutSystems.Model") == true
+        || o.GetType().GetInterfaces().Any(i => i.Namespace?.StartsWith("OutSystems.Model", StringComparison.Ordinal) == true
             && Regex.Replace(i.Name, "^I|Signature$", "").Equals(kind, StringComparison.OrdinalIgnoreCase));
 }

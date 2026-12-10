@@ -26,13 +26,13 @@ static class QaLayout
         var findings = new List<string>();
         var width = boxes.GetProperty("viewport").GetProperty("w").GetDouble();
         if (boxes.TryGetProperty("scrollWidth", out var sw) && sw.ValueKind == JsonValueKind.Number && sw.GetDouble() > width + Slack)
-            findings.Add($"overflow: the page is {sw.GetDouble():0} px wide in a {width:0} px window (horizontal scroll)");
+            findings.Add(FormattableString.Invariant($"overflow: the page is {sw.GetDouble():0} px wide in a {width:0} px window (horizontal scroll)"));
         var items = Items(boxes);
         // Crossing an edge is a defect; lying wholly outside is how off-canvas menus hide, so that is left alone.
         foreach (var b in items.Where(b => b.X < -Slack && b.Right > Slack || b.X < width - Slack && b.Right > width + Slack))
-            findings.Add($"overflow: {b.Target} sticks out of the window ({b.X:0} to {b.Right:0} px of {width:0})");
+            findings.Add(FormattableString.Invariant($"overflow: {b.Target} sticks out of the window ({b.X:0} to {b.Right:0} px of {width:0})"));
         foreach (var b in items.Where(b => b.Tag != "a" && (b.W < MinTarget || b.H < MinTarget)))
-            findings.Add($"small: {b.Target} is {b.W:0} x {b.H:0} px; a click target needs 24 x 24 px");
+            findings.Add(FormattableString.Invariant($"small: {b.Target} is {b.W:0} x {b.H:0} px; a click target needs 24 x 24 px"));
         var overlaps = 0;
         for (var i = 0; i < items.Count && overlaps < 10; i++)
             for (var j = i + 1; j < items.Count && overlaps < 10; j++)
@@ -59,10 +59,10 @@ static class QaLayout
     {
         var view = boxes.GetProperty("viewport");
         var (w, h) = (view.GetProperty("w").GetDouble(), view.GetProperty("h").GetDouble());
-        var name = target.StartsWith("text:") ? target : target.Split('#')[0];
+        var name = target.StartsWith("text:", StringComparison.Ordinal) ? target : target.Split('#')[0];
         var box = Items(boxes).FirstOrDefault(b => b.Target == target || b.Target.Split('#')[0] == name || b.Target == "text:" + target);
         if (box is null) return $"{target} is not an action or field on the screen";
-        if (box.Y >= h - Slack) return $"{target} is below the visible part of the window (at {box.Y:0} px of {h:0}): the user must scroll";
+        if (box.Y >= h - Slack) return FormattableString.Invariant($"{target} is below the visible part of the window (at {box.Y:0} px of {h:0}): the user must scroll");
         if (box.X < -Slack || box.Right > w + Slack || box.Y < -Slack || box.Bottom > h + Slack) return $"{target} is only partly in the window";
         return null;
     }

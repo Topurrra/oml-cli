@@ -37,7 +37,7 @@ static class MapBuild
     public static int Run(List<string> args)
     {
         // args: map build <project> [--in x]... [--app y]...
-        if (args.Count < 3 || args[2].StartsWith("--"))
+        if (args.Count < 3 || args[2].StartsWith("--", StringComparison.Ordinal))
             throw new CliError("Usage: oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...", 2);
         var project = args[2].ToLowerInvariant();
         if (!ProjectName.IsMatch(project)) throw new CliError($"Project name '{args[2]}': use 1-40 lower-case letters, digits and hyphens, such as falcon.", 2);
@@ -579,8 +579,8 @@ static class MapBuild
                     {
                         call["type"] = "entity"; call["entity"] = Name(entity);
                         var actionName = Name(action);
-                        call["op"] = actionName.StartsWith("CreateOrUpdate") ? "createOrUpdate" : actionName.StartsWith("Create") ? "create"
-                            : actionName.StartsWith("Update") ? "update" : actionName.StartsWith("Delete") ? "delete" : "get";
+                        call["op"] = actionName.StartsWith("CreateOrUpdate", StringComparison.Ordinal) ? "createOrUpdate" : actionName.StartsWith("Create", StringComparison.Ordinal) ? "create"
+                            : actionName.StartsWith("Update", StringComparison.Ordinal) ? "update" : actionName.StartsWith("Delete", StringComparison.Ordinal) ? "delete" : "get";
                     }
                     else if (action is IObjectSignature { Parent: IProcessSignature process }) { call["type"] = "launch"; call["process"] = Name(process); }
                     else call["type"] = "action";

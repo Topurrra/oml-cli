@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OmlCli;
 
 // Questions for a person, for commands run without an argument they need (oml create, hooks install, config set,
@@ -40,12 +42,12 @@ internal static class Prompt
     internal static string? Choose(string question, IReadOnlyList<(string Value, string About)> options, string? keep = null)
     {
         for (var i = 0; i < options.Count; i++)
-            Console.WriteLine($"  {TerminalColors.Paint((i + 1).ToString(), TerminalColors.Cyan)} {options[i].Value}{(options[i].About.Length > 0 ? TerminalColors.Paint("  " + options[i].About, TerminalColors.Dim) : "")}");
+            Console.WriteLine($"  {TerminalColors.Paint((i + 1).ToString(CultureInfo.InvariantCulture), TerminalColors.Cyan)} {options[i].Value}{(options[i].About.Length > 0 ? TerminalColors.Paint("  " + options[i].About, TerminalColors.Dim) : "")}");
         while (true)
         {
             var answer = Ask(question, keep ?? "");
             if (answer is null) return null;
-            if (int.TryParse(answer, out var n) && n >= 1 && n <= options.Count) return options[n - 1].Value;
+            if (int.TryParse(answer, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= options.Count) return options[n - 1].Value;
             if (options.FirstOrDefault(o => o.Value.Equals(answer, StringComparison.OrdinalIgnoreCase)) is { Value: not null } hit) return hit.Value;
             Console.WriteLine(TerminalColors.Paint($"  Type a number from 1 to {options.Count}.", TerminalColors.Yellow));
         }

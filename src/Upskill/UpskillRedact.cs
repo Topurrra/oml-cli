@@ -41,7 +41,7 @@ static class UpskillRedact
         m.Groups[1].Value + NetUseToken.Replace(m.Groups[2].Value, t =>
         {
             var w = t.Value.Trim('"', '\'');
-            var keep = w.Length == 0 || w[0] is '/' or '*' || w.StartsWith(@"\\") || w.StartsWith("//") || DriveLetter.IsMatch(w) || w == "[REDACTED]";
+            var keep = w.Length == 0 || w[0] is '/' or '*' || w.StartsWith(@"\\", StringComparison.Ordinal) || w.StartsWith("//", StringComparison.Ordinal) || DriveLetter.IsMatch(w) || w == "[REDACTED]";
             return keep ? t.Value : "[REDACTED]";
         }));
 

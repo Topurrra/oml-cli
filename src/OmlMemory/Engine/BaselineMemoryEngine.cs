@@ -309,7 +309,7 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
         // Apply contradiction override deduplication (newer overrides older overlapping contradicting record)
         var kept = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>();
-        foreach (var hit in res.Hits.OrderByDescending(static h => int.Parse(h.Document.Id[1..])))
+        foreach (var hit in res.Hits.OrderByDescending(static h => int.Parse(h.Document.Id[1..], System.Globalization.CultureInfo.InvariantCulture)))
         {
             var rec = byId[hit.Document.Id];
             var newer = kept.FirstOrDefault(k =>

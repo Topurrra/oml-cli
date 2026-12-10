@@ -215,7 +215,7 @@ static class DocNotes
         if (folders.Count == 0)
             return Fail(warnings.Count > 0 ? "No folder of docs.folders can be read." : "No notes folder is set. Fix: oml config set docs.folders <folder of notes>");
         var target = string.Join(" ", args).Trim();
-        if (target.StartsWith("[[") && target.EndsWith("]]")) target = target[2..^2];
+        if (target.StartsWith("[[", StringComparison.Ordinal) && target.EndsWith("]]", StringComparison.Ordinal)) target = target[2..^2];
         var bar = target.IndexOf('|');
         if (bar >= 0) target = target[..bar]; // [[Note|alias]]
         var hash = target.IndexOf('#');
@@ -236,7 +236,7 @@ static class DocNotes
             var q = SpecDocs.Norm(anchor);
             var slug = anchor.ToLowerInvariant();
             var match = heads.Where(h => SpecDocs.Norm(h.Title) == q || SpecDocs.Slug(h.Title) == slug).ToList();
-            if (match.Count == 0 && q.Length >= 3) match = heads.Where(h => SpecDocs.Slug(h.Title).StartsWith(slug) || SpecDocs.Norm(h.Title).StartsWith(q)).ToList();
+            if (match.Count == 0 && q.Length >= 3) match = heads.Where(h => SpecDocs.Slug(h.Title).StartsWith(slug, StringComparison.Ordinal) || SpecDocs.Norm(h.Title).StartsWith(q, StringComparison.Ordinal)).ToList();
             if (match.Count == 0)
                 return Fail($"No heading '{anchor}' in {Display(file)}. Headings: {(heads.Count == 0 ? "(none)" : string.Join(", ", heads.Select(h => h.Title)))}.");
             var start = match[0];
@@ -294,7 +294,7 @@ static class DocNotes
     static bool Inside(string folder, string file)
     {
         var relative = Path.GetRelativePath(folder, file);
-        return !relative.StartsWith("..") && !Path.IsPathRooted(relative);
+        return !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative);
     }
 
     // Every heading of level 1 to 6 in lines[from..to] (a note's title is often a level 1).
@@ -304,7 +304,7 @@ static class DocNotes
         var fence = false;
         for (var i = from; i < to; i++)
         {
-            if (lines[i].TrimStart().StartsWith("```")) fence = !fence;
+            if (lines[i].TrimStart().StartsWith("```", StringComparison.Ordinal)) fence = !fence;
             if (!fence && Regex.Match(lines[i], @"^(#{1,6}) (.+?)\s*$") is { Success: true } m) list.Add((i, m.Groups[1].Length, m.Groups[2].Value));
         }
         return list;
@@ -317,7 +317,7 @@ static class DocNotes
         var fence = false;
         foreach (var line in text.Split('\n'))
         {
-            if (line.TrimStart().StartsWith("```")) { fence = !fence; continue; }
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal)) { fence = !fence; continue; }
             if (fence) continue;
             foreach (Match m in Regex.Matches(line, @"(?<!!)\[\[([^\[\]|]+)(?:\|[^\[\]]*)?\]\]"))
                 if (m.Groups[1].Value.Trim() is { Length: > 0 } link && !link.StartsWith('#') && !list.Contains(link, StringComparer.OrdinalIgnoreCase)) list.Add(link);

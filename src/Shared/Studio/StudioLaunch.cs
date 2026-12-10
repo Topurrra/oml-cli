@@ -146,7 +146,7 @@ static partial class StudioLaunch
     static bool ApprovalNamesParent(string value, int parentId, IntPtr parent)
     {
         var parts = value.Split('.');
-        if (parts.Length != 3 || !int.TryParse(parts[0], out var id) || id != parentId || !long.TryParse(parts[1], out var start) || start == 0 || start != ProcessStart(parent)) return false;
+        if (parts.Length != 3 || !int.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var id) || id != parentId || !long.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var start) || start == 0 || start != ProcessStart(parent)) return false;
         if (parts[2].Length != 32 || !parts[2].All(Uri.IsHexDigit)) return false;
         if (!Mutex.TryOpenExisting(ApprovalMutexPrefix + parts[2], out var held)) return false;
         held.Dispose();
@@ -273,7 +273,7 @@ static partial class StudioLaunch
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "QueryFullProcessImageNameW")] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
 
     // How long to wait for Service Studio to open a module.
-    public static int OpenWaitSeconds => int.TryParse(InternalEnv.Get(InternalEnv.OpenWaitSeconds), out var s) && s > 0 ? s : 180;
+    public static int OpenWaitSeconds => int.TryParse(InternalEnv.Get(InternalEnv.OpenWaitSeconds), System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 180;
 
     sealed class Held(Mutex mutex) : IDisposable
     {
@@ -345,7 +345,7 @@ static partial class StudioLaunch
                     stream.CopyTo(copy);
                     // One UTC time (ticks) per line; a time from the future (a clock set back) is dropped.
                     var recent = Encoding.ASCII.GetString(copy.ToArray()).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                        .Select(line => long.TryParse(line, out var ticks) && ticks > 0 && ticks < DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.MinValue)
+                        .Select(line => long.TryParse(line, System.Globalization.CultureInfo.InvariantCulture, out var ticks) && ticks > 0 && ticks < DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.MinValue)
                         .Where(t => t > now - LaunchWindow && t <= now.AddMinutes(1)).OrderBy(t => t).ToList();
                     if (recent.Count >= LaunchLimit)
                     {

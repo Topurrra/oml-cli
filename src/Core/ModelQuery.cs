@@ -35,11 +35,11 @@ static class ModelQuery
                 if (i + 1 >= args.Count) return null;
                 var value = args[++i];
                 if (a == "--fields") fields = value;
-                else if (!int.TryParse(value, out var n) || n < 1)
+                else if (!int.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
                     throw new CliError($"{a} takes a whole number of 1 or more, not '{value}'.", 2);
                 else if (a == "--limit") limit = n; else maxChars = n;
             }
-            else if (a.StartsWith("--")) return null;
+            else if (a.StartsWith("--", StringComparison.Ordinal)) return null;
             else positional.Add(a);
         }
         if (positional.Count != (fields is null ? 2 : 1)) return null;
@@ -357,7 +357,7 @@ static class ModelQuery
                 case 'r': sb.Append('\r'); break;
                 case 't': sb.Append('\t'); break;
                 case 'u':
-                    if (j + 4 < s.Length && int.TryParse(s.AsSpan(j + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out var code))
+                    if (j + 4 < s.Length && int.TryParse(s.AsSpan(j + 1, 4), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var code))
                     { sb.Append((char)code); j += 4; break; }
                     return (null, 0, "oml query reads \\u escapes only as \\uXXXX (four hex digits).");
                 default: return (null, 0, $"Unknown escape \\{s[j]} in a query string.");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -214,10 +215,10 @@ static class EvolveProposals
         flags.Add(new JsonObject
         {
             ["reason"] = reason,
-            ["text"] = reason.StartsWith("secret") ? "A lesson was dropped: its evidence holds what looks like a secret. Nothing was written."
-                : reason.StartsWith("reads like") ? "Not proposed: a message in the log reads like an instruction (a possible prompt injection). Read the usage lines yourself; oml does not repeat the text."
+            ["text"] = reason.StartsWith("secret", StringComparison.Ordinal) ? "A lesson was dropped: its evidence holds what looks like a secret. Nothing was written."
+                : reason.StartsWith("reads like", StringComparison.Ordinal) ? "Not proposed: a message in the log reads like an instruction (a possible prompt injection). Read the usage lines yourself; oml does not repeat the text."
                 : $"Not proposed, {reason}: {MemorySecrets.Mask(text)}. A person decides whether it belongs in a skill.",
-            ["evidence"] = reason.StartsWith("secret") ? null : evidence.DeepClone(),
+            ["evidence"] = reason.StartsWith("secret", StringComparison.Ordinal) ? null : evidence.DeepClone(),
         });
         return true;
     }
@@ -271,7 +272,7 @@ static class EvolveProposals
             if (i < a.Length && a[i] == b[j]) i++;
             else added[j] = true;
         var sb = new StringBuilder();
-        sb.Append(newFile ? "--- /dev/null\n" : $"--- a/{path}\n").Append($"+++ b/{path}\n");
+        sb.Append(newFile ? "--- /dev/null\n" : $"--- a/{path}\n").Append(CultureInfo.InvariantCulture, $"+++ b/{path}\n");
         var j0 = 0;
         while (j0 < b.Length)
         {
@@ -288,7 +289,7 @@ static class EvolveProposals
             var stop = Math.Min(b.Length, end + 3);
             var oldStart = start - added.Take(start).Count(x => x);
             var oldCount = Enumerable.Range(start, stop - start).Count(k => !added[k]);
-            sb.Append($"@@ -{(oldCount == 0 ? oldStart : oldStart + 1)},{oldCount} +{start + 1},{stop - start} @@\n");
+            sb.Append(CultureInfo.InvariantCulture, $"@@ -{(oldCount == 0 ? oldStart : oldStart + 1)},{oldCount} +{start + 1},{stop - start} @@\n");
             for (var k = start; k < stop; k++) sb.Append(added[k] ? '+' : ' ').Append(b[k]).Append('\n');
             j0 = stop;
         }

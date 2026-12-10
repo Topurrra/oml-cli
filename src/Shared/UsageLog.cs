@@ -114,7 +114,7 @@ static class UsageLog
         {
             var line = new JsonObject
             {
-                ["ts"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+                ["ts"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
                 ["cmd"] = CommandName(args),
                 ["exit"] = exitCode,
                 ["ms"] = ms,
@@ -214,7 +214,7 @@ static class UsageLog
     static string? ModuleName(IReadOnlyList<string> args)
     {
         foreach (var a in args.Skip(1))
-            if (!a.StartsWith("--") && ModuleExtensions.Contains(System.IO.Path.GetExtension(a), StringComparer.OrdinalIgnoreCase))
+            if (!a.StartsWith("--", StringComparison.Ordinal) && ModuleExtensions.Contains(System.IO.Path.GetExtension(a), StringComparer.OrdinalIgnoreCase))
                 return System.IO.Path.GetFileName(a);
         return null;
     }
@@ -231,7 +231,7 @@ static class UsageLog
         }
         var text = stderr.Length > 0 ? stderr : stdout;
         // The usage text is what a wrong command or wrong arguments print; one line says so.
-        if (text.StartsWith("oml version")) return "Usage shown: unknown command or wrong arguments";
+        if (text.StartsWith("oml version", StringComparison.Ordinal)) return "Usage shown: unknown command or wrong arguments";
         return text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
     }
 
@@ -391,8 +391,8 @@ static class UsageLog
                 var oml = g.Sum(r => r.Ms) / 1000.0;
                 return new
                 {
-                    start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
-                    end = last.ToLocalTime().ToString("HH:mm"),
+                    start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                    end = last.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
                     commands = g.Count,
                     omlSeconds = Math.Round(oml),
                     wallSeconds = Math.Round(Math.Max(wall, oml)),

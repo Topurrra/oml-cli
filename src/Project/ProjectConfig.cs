@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -144,7 +145,7 @@ static class ProjectConfig
         "off" => value == "false" && now != "false",
         "hosts" => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(h => !now.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(h, StringComparer.OrdinalIgnoreCase)),
-        _ => long.TryParse(value, out var more) && long.TryParse(now, out var was) ? more > was : value == "true" && now != "true",
+        _ => long.TryParse(value, CultureInfo.InvariantCulture, out var more) && long.TryParse(now, CultureInfo.InvariantCulture, out var was) ? more > was : value == "true" && now != "true",
     };
 
     // The refusal when these changes would loosen a guarded setting and no person asks for it; null otherwise.
@@ -651,7 +652,7 @@ static class ProjectConfig
         var url = v.Get("outsystems.mcpServer");
         var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;
         Set(InternalEnv.StudioUrl, uri is null ? null : url);
-        Set(InternalEnv.StudioPort, uri?.Port.ToString()); // the token file is named after the port
+        Set(InternalEnv.StudioPort, uri?.Port.ToString(CultureInfo.InvariantCulture)); // the token file is named after the port
         Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
         Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
         Set(InternalEnv.AllowPublic, v.On("apply.allowPublic") ? "1" : null);
@@ -762,7 +763,7 @@ static class ProjectConfig
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i] == "--dir" && i + 1 < args.Length) dirs.Add(args[i + 1]);
-            else if (args[i].StartsWith("--dir=")) dirs.Add(args[i][6..]);
+            else if (args[i].StartsWith("--dir=", StringComparison.Ordinal)) dirs.Add(args[i][6..]);
         }
         return dirs;
     }
@@ -801,7 +802,7 @@ static class ProjectConfig
         // The items of a list setting every concerned project supports, in the setting's order; none when a profile cannot be read.
         internal string[] Common(string key) => Find(key)!.Choices!.Where(item => NotSupporting(key, item) is null).ToArray();
         // The smallest value of a number setting among the concerned projects (how many warm workers, how long they idle).
-        internal int Least(string key) => all.Min(v => int.TryParse(v.Get(key), out var n) ? n : int.Parse(Find(key)!.Default));
+        internal int Least(string key) => all.Min(v => int.TryParse(v.Get(key), CultureInfo.InvariantCulture, out var n) ? n : int.Parse(Find(key)!.Default, CultureInfo.InvariantCulture));
         // The values of the first concerned folder (the one named, else the current one), for what decides nothing: the
         // limits of oml code, the model ids of agent files.
         internal Values First => all[0];
@@ -853,7 +854,7 @@ static class ProjectConfig
                 : $"{check} is off {Where(off, check)}, so oml {command} is not run. Turn it on with {(check == "testing.browser" ? $"oml config set {check} oml" : TurnOnCommand(off, check))}, or add --no-profile to run it once when the user asked for it in this task."
             });
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        if (Value("--width") is { } w && int.TryParse(w, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
+        if (Value("--width") is { } w && int.TryParse(w, CultureInfo.InvariantCulture, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
             return (args, new
             {
                 error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
@@ -922,10 +923,10 @@ static class ProjectConfig
             return Fail($"Unknown option --dry-run for oml config{(rest.Count > 0 ? " " + rest[0] : "")}. Valid options: --dir <project folder>. Nothing was changed.", Usage);
         foreach (var word in rest)
         {
-            if (!word.StartsWith("--") || word is "--help") continue;
+            if (!word.StartsWith("--", StringComparison.Ordinal) || word is "--help") continue;
             var valid = takesDryRun ? "--dir <project folder>, --dry-run" : "--dir <project folder>";
             return Fail(word is "--dir" or "--from-dashboard" ? $"{word} needs a value. Nothing was changed."
-                : $"Unknown option {word} for oml config{(rest.Count > 0 && !rest[0].StartsWith("--") ? " " + rest[0] : "")}. Valid options: {valid}. Nothing was changed.", Usage);
+                : $"Unknown option {word} for oml config{(rest.Count > 0 && !rest[0].StartsWith("--", StringComparison.Ordinal) ? " " + rest[0] : "")}. Valid options: {valid}. Nothing was changed.", Usage);
         }
         if (token is not null && token != DashboardToken)
             return Fail("--from-dashboard is for the dashboard's own Settings page; its proof is valid only inside that dashboard. Nothing was changed.");
@@ -1119,7 +1120,7 @@ static class ProjectConfig
         var b = new System.Text.StringBuilder();
         b.Append(example ? ExampleHeader : FileHeader);
         b.Append("{\n  \"version\": 1");
-        if (!example) b.Append($",\n  \"omlVersion\": {Quote(CurrentVersion)}");
+        if (!example) b.Append(CultureInfo.InvariantCulture, $",\n  \"omlVersion\": {Quote(CurrentVersion)}");
         var order = new List<string>();
         var groups = new Dictionary<string, List<Setting>>(StringComparer.Ordinal);
         foreach (var s in Settings)
@@ -1134,19 +1135,19 @@ static class ProjectConfig
             var list = groups[g];
             if (list.Count == 1 && list[0].Key == g)
             {
-                b.Append($",\n\n  // {CommentOf(list[0])}\n  {Quote(g)}: {JsonValueOf(list[0], values.Get(g))}");
+                b.Append(CultureInfo.InvariantCulture, $",\n\n  // {CommentOf(list[0])}\n  {Quote(g)}: {JsonValueOf(list[0], values.Get(g))}");
                 continue;
             }
-            b.Append($",\n\n  {Quote(g)}: {{");
+            b.Append(CultureInfo.InvariantCulture, $",\n\n  {Quote(g)}: {{");
             for (var i = 0; i < list.Count; i++)
-                b.Append($"{(i > 0 ? "," : "")}\n    // {CommentOf(list[i])}\n    {Quote(list[i].Key[(g.Length + 1)..])}: {JsonValueOf(list[i], values.Get(list[i].Key))}");
+                b.Append(CultureInfo.InvariantCulture, $"{(i > 0 ? "," : "")}\n    // {CommentOf(list[i])}\n    {Quote(list[i].Key[(g.Length + 1)..])}: {JsonValueOf(list[i], values.Get(list[i].Key))}");
             b.Append("\n  }");
         }
         if (!example && values.Unknown.Count > 0)
         {
             b.Append(",\n\n  // Keys oml does not know: kept as they are.");
             for (var i = 0; i < values.Unknown.Count; i++)
-                b.Append($"{(i > 0 ? "," : "")}\n  {Quote(values.Unknown[i].Key)}: {(values.Unknown[i].Value?.ToJsonString(JsonOutput.Relaxed) ?? "null")}");
+                b.Append(CultureInfo.InvariantCulture, $"{(i > 0 ? "," : "")}\n  {Quote(values.Unknown[i].Key)}: {(values.Unknown[i].Value?.ToJsonString(JsonOutput.Relaxed) ?? "null")}");
         }
         b.Append("\n}\n");
         return b.ToString();

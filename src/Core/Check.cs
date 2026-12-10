@@ -155,8 +155,8 @@ static class Check
             if (args[i] is "--diff" or "--flat") continue;
             else if (args[i] == "--all-rules") allRules = true;
             else if (args[i] == "--by-rule") flat = false;
-            else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count && !args[i + 1].StartsWith("--")) rulesFile = Path.GetFullPath(args[++i]);
-            else if (!args[i].StartsWith("--")) files.Add(args[i]);
+            else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) rulesFile = Path.GetFullPath(args[++i]);
+            else if (!args[i].StartsWith("--", StringComparison.Ordinal)) files.Add(args[i]);
             else throw new CliError(usage, 2);
         if (files.Count != 2) throw new CliError(usage, 2);
         foreach (var f in files)

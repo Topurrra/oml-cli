@@ -128,7 +128,7 @@ static class StaticEntities
                     return;
                 }
                 var used = e.Records.SelectMany(x => x.AttributeValues).Where(v => v.Attribute == e.IdentifierAttribute)
-                    .Select(v => int.TryParse(v.Value?.Text, out var n) ? n : 0).ToHashSet();
+                    .Select(v => int.TryParse(v.Value?.Text, CultureInfo.InvariantCulture, out var n) ? n : 0).ToHashSet();
                 var id = 1;
                 while (used.Contains(id)) id++;
                 var record = (IRecord)Reflect.Call(e, "CreateRecord", r.Identifier, Model.Services().NewKey())!;

@@ -175,7 +175,7 @@ static partial class StudioBridge
             };
         report["capabilities"] = capabilities is null ? JsonValue.Create("The running oml studio does not report Capabilities (it is older than this oml).") : groups;
 
-        var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         var saveError = SaveCanary(new CanaryState(running ?? before?.ServiceStudio, installed ?? before?.Installed, addin, now,
             changed ? before!.ServiceStudio : before?.Previous, changed ? now : before?.ChangedAt, offTools.ToArray(), missing));
         if (saveError is not null) report["state"] = $"not saved: {saveError}";

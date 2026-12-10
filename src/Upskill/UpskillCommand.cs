@@ -204,7 +204,7 @@ static class UpskillCommand
         {
             if (prompts == 0) return;
             number++;
-            var path = Path.Combine(dir, $"prompts-{number:000}.txt");
+            var path = Path.Combine(dir, string.Create(CultureInfo.InvariantCulture, $"prompts-{number:000}.txt"));
             File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
             files.Add(new JsonObject { ["file"] = path, ["prompts"] = prompts, ["chars"] = text.Length });
             total += prompts;

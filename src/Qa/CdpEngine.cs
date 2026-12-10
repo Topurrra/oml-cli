@@ -135,7 +135,7 @@ sealed partial class CdpEngine : IQaEngine
     public static int AttachPort(string? endpoint)
     {
         if (string.IsNullOrWhiteSpace(endpoint)) return 9222;
-        if (int.TryParse(endpoint, out var n)) return n is > 0 and < 65536 ? n : throw new QaUsage($"--attach: {endpoint} is not a port.");
+        if (int.TryParse(endpoint, System.Globalization.CultureInfo.InvariantCulture, out var n)) return n is > 0 and < 65536 ? n : throw new QaUsage($"--attach: {endpoint} is not a port.");
         if (!Uri.TryCreate(endpoint.Contains("://") ? endpoint : "http://" + endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("ws" or "http"))
             throw new QaUsage("--attach takes a port (9222), or a ws:// or http:// address on 127.0.0.1.");
         if (!Loopback(uri.Host)) throw new QaUsage($"--attach: {uri.Host} is not this computer. oml attaches only to a browser on 127.0.0.1 (localhost).");
@@ -179,7 +179,7 @@ sealed partial class CdpEngine : IQaEngine
             if (process.HasExited) throw new QaUsage($"The browser exited at start (code {process.ExitCode}).");
             try
             {
-                if (File.Exists(file) && File.ReadAllLines(file) is [var first, ..] && int.TryParse(first, out var port)) return port;
+                if (File.Exists(file) && File.ReadAllLines(file) is [var first, ..] && int.TryParse(first, System.Globalization.CultureInfo.InvariantCulture, out var port)) return port;
             }
             catch (IOException) { } // still being written
             await Task.Delay(50);

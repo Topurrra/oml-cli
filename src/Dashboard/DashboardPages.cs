@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -114,10 +115,10 @@ static partial class Dashboard
     // ---- Explorer additions ----
 
     static async Task<Reply> FindText(JsonObject body) =>
-        Wrap(await Oml([.. Timed(body, ["find", ModuleFile(body), "--text", Words(Str(body, "text"), "words to search for"), "--top", Number(body, "top", 1, 50, 10).ToString()])]));
+        Wrap(await Oml([.. Timed(body, ["find", ModuleFile(body), "--text", Words(Str(body, "text"), "words to search for"), "--top", Number(body, "top", 1, 50, 10).ToString(CultureInfo.InvariantCulture)])]));
 
     static async Task<Reply> TreeElement(JsonObject body) =>
-        Wrap(await Oml([.. Timed(body, ["tree", ModuleFile(body), ElementPath(Str(body, "name")), "--depth", Number(body, "depth", 1, 13, 2).ToString()])]));
+        Wrap(await Oml([.. Timed(body, ["tree", ModuleFile(body), ElementPath(Str(body, "name")), "--depth", Number(body, "depth", 1, 13, 2).ToString(CultureInfo.InvariantCulture)])]));
 
     static async Task<Reply> ValidateModule(JsonObject body) => Wrap(await Oml([.. Timed(body, ["validate", ModuleFile(body), "--warnings"])]));
 }

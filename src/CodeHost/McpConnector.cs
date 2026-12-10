@@ -37,7 +37,7 @@ internal sealed class McpConnector : IConnector, IDisposable
         "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
         "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERNAME",
         "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"];
-    static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase);
+    static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex Reference = new(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}");
 
     readonly JsonObject _spec;
@@ -178,7 +178,7 @@ internal sealed class McpConnector : IConnector, IDisposable
         }
         catch (OperationCanceledException)
         {
-            throw new InvalidOperationException($"the {Namespace} server did not answer within {_startupS:0.#}s{StderrNote()}");
+            throw new InvalidOperationException(FormattableString.Invariant($"the {Namespace} server did not answer within {_startupS:0.#}s{StderrNote()}"));
         }
     }
 

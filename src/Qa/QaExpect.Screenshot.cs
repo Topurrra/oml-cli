@@ -73,7 +73,7 @@ sealed class QaShotCheck
         foreach (var p in v.EnumerateObject())
             if (!Known.Contains(p.Name)) throw new QaUsage($"expect screenshot: unknown option {p.Name}. Options: {string.Join(", ", Known)}. For example {Example}.");
         name = v.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString()!.Trim().Length > 0 ? n.GetString()!.Trim() : throw new QaUsage($"expect screenshot: \"name\" is the baseline's name. For example {Example}.");
-        stem = Regex.Replace(Regex.Replace(name, @"\.png$", "", RegexOptions.IgnoreCase), @"[^\w\-. ]+", "_");
+        stem = Regex.Replace(Regex.Replace(name, @"\.png$", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), @"[^\w\-. ]+", "_");
         if (stem.Length == 0) throw new QaUsage("expect screenshot: \"name\" has no letters or digits for a file name.");
         file = Path.Combine(snaps.Folder, $"{stem}-{b.Mode}-{QaSnapshots.Platform}.png");
         shown = Path.GetFileName(snaps.Folder) + "/" + Path.GetFileName(file);
