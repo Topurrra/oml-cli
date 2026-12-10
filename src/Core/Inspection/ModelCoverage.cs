@@ -335,7 +335,7 @@ static class ModelCoverage
             foreach (var p in SafeProperties(t)) Visit(p.PropertyType);
             foreach (var m in SafeMethods(t))
             {
-                try { Visit(m.ReturnType); } catch (Exception) { }
+                try { Visit(m.ReturnType); } catch (Exception) { } // a return type that cannot load on this build: reflection throws many kinds
                 if (m.IsGenericMethodDefinition) foreach (var g in m.GetGenericArguments()) Visit(g);
             }
         }
@@ -343,6 +343,7 @@ static class ModelCoverage
     }
 
     const BindingFlags Declared = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    // Reflection over a type whose dependencies do not load throws TypeLoadException, FileNotFoundException and others: such a type has no members here.
     static PropertyInfo[] SafeProperties(Type t) { try { return t.GetProperties(Declared); } catch (Exception) { return []; } }
     static MethodInfo[] SafeMethods(Type t) { try { return t.GetMethods(Declared).Where(m => !m.IsSpecialName).ToArray(); } catch (Exception) { return []; } }
 
@@ -360,7 +361,7 @@ static class ModelCoverage
         }
     }
 
-    static string Signature(Func<string> f) { try { return f(); } catch (Exception) { return "?"; } }
+    static string Signature(Func<string> f) { try { return f(); } catch (Exception) { return "?"; } } // a signature type that cannot load
 
     // A name oml uses as a string (Reflect.Call, CallGeneric, Reflect.Property), with the static type of the object it
     // is used on when the IL shows it (the value loaded just before the string), and the keys of the calling code.
@@ -396,7 +397,7 @@ static class ModelCoverage
                         if (s.Length is > 2 and < 60 && s.All(char.IsLetterOrDigit) && char.IsUpper(s[0]))
                             used.Add((s, i > 0 ? Receiver(method, code[i - 1]) : null));
                     }
-                    catch (Exception) { }
+                    catch (Exception) { } // a string token that does not resolve: not a name oml uses
                     continue;
                 }
                 if (op.OperandType != OperandType.InlineMethod) continue;
@@ -450,7 +451,7 @@ static class ModelCoverage
             return method.Module.ResolveMethod(token, method.DeclaringType!.IsGenericType ? method.DeclaringType.GetGenericArguments() : null,
                 method.IsGenericMethod ? method.GetGenericArguments() : null);
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return null; } // a token into a module or type that does not load: the call is unknown
     }
 
     // The static type of the value an instruction loads, when it is a Model API interface.
@@ -472,7 +473,7 @@ static class ModelCoverage
             else if (name is "call" or "callvirt") type = (ResolveMethod(method, (int)load.operand) as MethodInfo)?.ReturnType;
             else if (name is "castclass" or "isinst" or "unbox.any") type = method.Module.ResolveType((int)load.operand);
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return null; } // an unresolvable token: no static receiver type
         return type is not null && type.IsInterface && IsApi(type) ? type : null;
     }
 
@@ -495,7 +496,7 @@ static class ModelCoverage
     static IEnumerable<(OpCode op, long operand)> Instructions(MethodBase method)
     {
         byte[]? il;
-        try { il = method.GetMethodBody()?.GetILAsByteArray(); } catch (Exception) { yield break; }
+        try { il = method.GetMethodBody()?.GetILAsByteArray(); } catch (Exception) { yield break; } // a body that cannot be read counts as no instructions
         if (il is null) yield break;
         for (var i = 0; i < il.Length;)
         {
