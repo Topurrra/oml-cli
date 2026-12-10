@@ -7,7 +7,7 @@ description: Use oml for OutSystems 11 modules and .oml files through the instal
 
 For ODC (ODC Studio) use the OutSystems MCP and [reference/odc.md](reference/odc.md). Never load ODC modules with oml; never send O11 work to the ODC MCP.
 
-**For every change task, follow the Standard loop below.**
+For every change task, follow the Standard loop below.
 
 ## Rules
 
@@ -27,12 +27,11 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 
 Also:
 
-- Change modules only with `oml apply`: to a NEW staged file, or in place (no staged path) when the profile says so.
-- Inspect before you design; reuse existing elements.
-- Confirm with the user before `install`, `publish`, `references` and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
-- Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. Use one match and report it; of several, pick by the brief and say which. Use its `Module.Name`; never guess.
-- Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use. Its first call shows an `oml-cli` approval dialog. Do not repeat a blocked publish.
-- A running Service Studio: bring it forward with `oml studio focus`. Never use computer use's `open_application` for it: that opens a second, empty window.
+- Inspect before you design; reuse existing elements. Apply to a new staged file, or in place (no staged path) when the profile says so.
+- Before `install`, `publish`, `references` and each `needsApproval` item, restate the exact command or item and wait for a yes. A step the profile approves (rule 10): run it and report the command and result.
+- Another module's element: `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: pick by the brief and say which. Use its `Module.Name`; never guess.
+- Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use (it shows an `oml-cli` approval dialog). Do not repeat a blocked publish.
+- Bring a running Service Studio forward with `oml studio focus`, not computer use's `open_application` (that opens a second, empty window).
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.
 - Keep credentials out of commands, files, logs and messages.
 - Never claim a command ran or passed unless you saw its output.
@@ -40,50 +39,44 @@ Also:
 
 ## Golden rules
 
-Two quality rules for all work; details in `oml doc golden-rules`.
+Details in `oml doc golden-rules`.
 
-1. **UI: preview first, no AI slop.** Before you build UI, inject the planned CSS and HTML into the running page (your browser's dev tools, or `oml browser try`), show it, and build only after a yes. Use the app's theme and OutSystems UI patterns; no generic gradients, emoji icons or filler text.
-2. **Optimized, maintainable, built to scale.** Fetch only what is shown; no queries or server calls in loops; small reusable actions on the right layer; nothing that fails with many users or rows. Run `oml check --diff` before you report.
+1. **UI: preview first, no AI slop.** Before you build UI, inject the planned CSS and HTML into the running page (your browser's dev tools, or `oml browser try`), show it, and build after a yes. Use the app's theme and OutSystems UI patterns; no generic gradients, emoji icons or filler text.
+2. **Optimized, maintainable, built to scale.** Fetch only what is shown; no queries or server calls in loops; small reusable actions on the right layer. Run `oml check --diff` before you report.
 
 ## Writing to the user
 
-Plain technical English (ISO 24495-1; ASD-STE100 style):
-- Conclusion first. Put the key word at the start of each line.
-- Instructions: 20 words or fewer. Descriptions: 25 or fewer. Active voice, common words.
-- Paragraphs: 6 sentences or fewer. Lists: 5 items or fewer; group longer ones.
-- Exact names: files, commands, numbers. No filler.
+Plain technical English. Conclusion first; the key word at the start of each line. Instructions 20 words or fewer, descriptions 25 or fewer. Active voice, common words. Paragraphs 6 sentences or fewer, lists 5 items or fewer. Exact names, no filler.
 
 ## Standard loop (every tool call costs a full turn)
 
-Many commands = ONE tool call (`;` or `oml batch`); 3+ calls with logic between: `oml code run --json -f .oml/code/<name>.py`. A normal task: 4 to 8 tool calls; past 12, you repeat reads or apply elements one by one.
+Many commands in one tool call (`;` or `oml batch`); 3+ calls with logic between: `oml code run --json -f .oml/code/<name>.py`. A normal task takes 4 to 8 tool calls; past 12, you repeat reads or apply elements one by one.
 
-Project profile: a session may start with an "oml project profile" (`.oml/oml-config.json`: sizes, themes, checks, questions, approvals, commands, browser, fast lane). Follow every line; it overrides this loop and the rules above. No such text? Add `oml config` to the read call.
+A session may start with an "oml project profile" (`.oml/oml-config.json`). Follow every line; it overrides this loop. No such text? Add `oml config` to the read call.
 
 0. No `.oml` file? Ask the user to open the module in Service Studio, then `oml pull --out <Module>.oml`. If pull reports `attention`, follow it.
 1. **Read (1 call).** Write `read.json` and run `oml batch read.json; oml skills`:
    `{ "steps": [ ["inspect","<module.oml>","--own","--only","entities,actions,screens,blocks"], ["describe","<module.oml>","<ElementToChange>","<OtherElement>"] ] }`
-   Describe only elements you change or call. Producer files: add `--in <folder|file.oml>`. Another module's element: add a `find` step. New entities, screens or flows without a recipe: add `; oml doc best-practices` to this call.
+   Describe only elements you change or call. Producer files: add `--in <folder|file.oml>`. Another module's element: add a `find` step. New entities, screens or flows without a recipe: add `; oml doc best-practices`.
    `.oml/memory/` exists? Add step `["memory","recall","<task words>","--module","<Module>"]`; at the end, follow its `write` field.
    User says "that's it for today", "done for today" or "wrap up the day": run `oml memory dream --prepare` and follow its `next`. Recall shows `endOfDay`: tell the user once.
-2. **Write the spec (no doc reads if a recipe fits).** Copy the closest recipe. For a key no recipe shows, run `oml spec <key>` (never read `reference/spec.md` whole). Put ALL requested elements in one spec; generate many similar elements with a small script file (not an inline heredoc: it breaks escaped quotes and `\n`).
+2. **Write the spec.** Copy the closest recipe. For a key no recipe shows, run `oml spec <key>` (never read `reference/spec.md` whole). Put all requested elements in one spec; generate many similar elements with a small script file, not an inline heredoc (it breaks escaped quotes and `\n`).
 3. **Check, apply and see the result (1 call):**
    `oml spec check <spec.json>; oml apply <source.oml> <spec.json> <new-staged.oml> --describe-created`
-   Read `summary` first, then its lists. After a good apply, do not run `validate`, `inspect` or `describe` again.
-   `needsApproval`: nothing was saved; follow rule 3. `breaking`: tell the user (rule 4).
-   **A good apply means `saved: true`, no `newErrors`, and no `newWarnings`.** Every new warning is a defect until you prove otherwise. Entries have a `hint` when the fix is known; otherwise `oml doc warning <id>`. Fix each one or explain it to the user.
-4. **Fix (only if needed, 1 call per attempt).** Change only what the report names, then repeat step 3 with a NEW staged path. Never retry an unchanged spec.
-5. **UI work: see it in the real app.** Ask the user for the DEV URL of the screen if you do not have it. Before step 2, preview the UI (golden rule 1). Before a publish there is no visual check: report "pending visual check". After step 6 the user installs and publishes to DEV. Then run `oml browser page <screen url> --screenshot <Screen>.png` (or open the screen in your own browser when the profile says `browser agent`), look at the picture, and read `layout` and `errors`. Fix in a new staged file if needed. A login page? Ask the user to run `oml browser start --headed` and log in; then run it again. Follow `oml doc ui-checklist`.
-6. **Report.** Run `oml review <source.oml> <staged.oml> --md <new path>.md`, then show the staged path, what was built, `changed`, `approved`, `breaking` and the .md. 0 findings does not mean the code is correct. Ask before `install` or `publish`; run `oml validate <staged.oml> --warnings` right before `install`. A change the user should read first (several parts, a UI): `oml doc dif`. Then ask whether the user wants test scenarios for what was built: `oml test scenarios <source.oml> <staged.oml>` (BDD per public action, a browser script per screen). You may suggest `oml learn report` to the user; never accept, reject or undo a proposal for them.
+   Read `summary`, then its lists. A good apply has `saved: true`, no `newErrors` and no `newWarnings`; apply already validated, so do not run `validate`, `inspect` or `describe` again. `needsApproval`: nothing was saved; follow rule 3. `breaking`: tell the user (rule 4). Each new warning is a defect until you prove otherwise: use its `hint`, or `oml doc warning <id>`.
+4. **Fix (only if needed).** Change what the report names and repeat step 3 with a new staged path.
+5. **UI work: see it in the real app.** Ask the user for the DEV URL of the screen if you lack it. Before step 2, preview the UI (golden rule 1). Before a publish there is no visual check: report "pending visual check". After step 6 the user installs and publishes to DEV. Then run `oml browser page <screen url> --screenshot <Screen>.png` (or open the screen in your own browser when the profile says `browser agent`), look at the picture, and read `layout` and `errors`. A login page? Ask the user to run `oml browser start --headed` and log in. Follow `oml doc ui-checklist`.
+6. **Report.** Run `oml review <source.oml> <staged.oml> --md <new path>.md`, then show the staged path, what was built, `changed`, `approved`, `breaking` and the .md. 0 findings does not mean the code is correct. Ask before `install` or `publish`; run `oml validate <staged.oml> --warnings` right before `install`. A change the user should read first (several parts, a UI): `oml doc dif`. Then ask whether the user wants test scenarios: `oml test scenarios <source.oml> <staged.oml>`. You may suggest `oml learn report`; never accept, reject or undo a proposal for the user.
 
 Expressions use OutSystems syntax; text literals need escaped quotes (`"\"Text\""`). Parts: `oml apply <source.oml> <part1.json> <part2.json> <new-staged.oml>`.
 
-After the loop: install after a yes (zero validation errors needed; report the backup path and hash), then publish or refresh after a yes, or name the manual Service Studio step. Tell the user what to test in the target environment.
+After the loop: install after a yes (report the backup path and hash), then publish or refresh after a yes, or name the manual Service Studio step. Tell the user what to test in the target environment.
 
-## Find things fast (no Service Studio)
+## Find things fast
 
 | Need | Command |
 |---|---|
-| Not sure which key, topic or recipe? | `oml doc --search "<words>"`; use OutSystems terms (entity, screen, aggregate) when you can |
+| Which key, topic or recipe? | `oml doc --search "<words>"` (use OutSystems terms) |
 | Spec keys; one key | `oml spec [<key>]` |
 | Rules for a topic | `oml doc [<topic>[#<section>]]` |
 | Fix of an error or warning | `oml doc warning <id or title words>` |
@@ -100,13 +93,8 @@ Copy one from `recipes/` and read its header ([README](recipes/README.md)):
 
 ## Commands
 
-| Command | Use it for |
-|---|---|
-| `oml inspect`, `describe`, `find`, `tree` | Read a module: overview (`--own --only ...`), what an element does, who owns a name, exact paths for `edits`. No name yet: `find --text "<words>"` over one module or `--in <folder>`. |
-| `oml apply`, `spec`, `batch`, `validate`, `install` | Change: staged apply, spec help, many commands at once, check, copy over the target (confirm). |
-| `oml new`, `openapi`, `architecture`, `test bdd` | New module, export OpenAPI, layer report, BDD tests. |
-| `oml studio`, `pull`, `publish`, `references` | Service Studio. Confirm every change. |
-| `oml check` | Code Quality-like (AI Mentor) findings (module, folder). |
-| More | doctor, census, translations, app, extension, templates, font, image, api, widgets. Lead workers: [architect.md](architect.md); `oml agents` |
+`oml --help` lists the commands by area; `oml <command> --help` one command's usage; `oml help --all` every usage line. Details: `oml doc commands#<section>` (never read `reference/commands.md` whole). Lead workers: [architect.md](architect.md); `oml agents`.
 
-Output is compact JSON; take only the fields you need with `--select <path>` (no jq; works in batch steps, `oml mcp` and `oml code` too): `oml find X A.oml --select "matches[*].{name,path}"`, syntax in `oml help --all`; `--out <file>` saves a whole answer to a file and prints a short summary (`oml mcp` does it itself above 32 KB). Exit 0 ok, 1 model or validation failure, 2 usage or setup. `oml --help` lists the commands by area; usage of one command: `oml <command> --help`; every usage line: `oml help --all`. Details: `oml doc commands#<section>` (no section lists them); never read `reference/commands.md` whole.
+Read: `inspect`, `describe`, `find` (`find --text "<words>"` searches one module or `--in <folder>`), `tree` (exact paths for `edits`). Change: `apply`, `spec`, `batch`, `validate`, `install` (confirm). Service Studio: `studio`, `pull`, `publish`, `references` (confirm every change). Also `check` (AI Mentor findings), `new`, `openapi`, `architecture`, `test bdd`.
+
+Output is compact JSON; take only the fields you need with `--select <path>` (works in batch steps, `oml mcp` and `oml code`): `oml find X A.oml --select "matches[*].{name,path}"`. `--out <file>` saves a whole answer to a file and prints a short summary. Exit 0 ok, 1 model or validation failure, 2 usage or setup.

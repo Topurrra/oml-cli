@@ -232,8 +232,8 @@ static class Apply
         : InternalEnv.Is(kind == "delete" ? InternalEnv.AutoApproveDeletes : InternalEnv.AutoApproveData)
             ? (kind == "delete" ? "autoApprove.deletes" : "autoApprove.dataDeletion") : null;
 
-    internal const string ApprovalNext = "Nothing was saved. Ask the user about each needsApproval item, in plain words, and wait. On a clear yes, run the same oml apply again with --user-approved and a NEW staged path. On a no, take that part out of the spec.";
-    const string ApprovalNextInPlace = "Nothing was changed. Ask the user about each needsApproval item, in plain words, and wait. On a clear yes, run the same oml apply again with --user-approved. On a no, take that part out of the spec.";
+    internal const string ApprovalNext = "Nothing was saved. Ask the user about each needsApproval item. On a yes, run the same apply again with --user-approved and a new staged path. On a no, take that part out of the spec.";
+    const string ApprovalNextInPlace = "Nothing was changed. Ask the user about each needsApproval item. On a yes, run the same apply again with --user-approved. On a no, take that part out of the spec.";
 
     // raw: the spec's JSON, to tell keys the spec sets on an existing element from record defaults (Reuse).
     static (int code, object report) Execute(Spec spec, System.Text.Json.Nodes.JsonNode? raw, IESpace m, string source, string output, int commentsRemoved, IReadOnlyList<string>? specs, ApplyOptions? options, List<IESpace> opened, List<string>? pathWarnings = null, bool dryRun = false, HashSet<int>? skipEdits = null, bool inPlace = false)
@@ -497,7 +497,7 @@ static class Apply
             return (1, new { saved = false, problems, needsApproval = pending.Count > 0 ? pending : null, warnings, newErrors = Model.Grouped(newErrors), changed,
                 // Nothing was saved: no created and no existing (an existing element without the parts this change would
                 // add to it reads as a change that did nothing).
-                next = pending.Count > 0 ? "Fix the problems and newErrors first. The needsApproval items also need the user's yes: ask, and on a clear yes apply again with --user-approved" + (inPlace ? "." : " and a NEW staged path.") : null });
+                next = pending.Count > 0 ? "Fix the problems and newErrors first. The needsApproval items also need the user's yes: ask, and on a yes apply again with --user-approved" + (inPlace ? "." : " and a new staged path.") : null });
         }
 
         // spec check --module: the build ran, nothing is written. Its new warnings (a Long Integer into an Integer, ...) are
