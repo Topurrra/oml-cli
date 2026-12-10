@@ -39,7 +39,7 @@ public static class Program
         var real = Console.Out;
         var collected = new StringWriter();
         Console.SetOut(collected);
-        TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (Core has its own copy of this state: --json reaches it)
+        TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (--json says so to the command too)
         int code;
         try { code = Run([.. rest, "--json"]); }
         finally { Console.SetOut(real); }
@@ -290,6 +290,8 @@ class ServiceStudioContext(string ss, string corePath) : AssemblyLoadContext("Se
     protected override Assembly? Load(AssemblyName name)
     {
         if (name.Name == "OmlCli.Core") return LoadFromAssemblyPath(corePath);
+        // The launcher's own copy: the output, usage log and Service Studio launch state are one copy per process.
+        if (name.Name == "OmlCli.Shared") return null;
         var local = dirs.Select(d => Path.Combine(d, name.Name + ".dll")).FirstOrDefault(File.Exists);
         if (local is null) return null;
         // Share the runtime's own copy unless Service Studio ships a newer one (e.g. its .NET 10 System.Text.Json).

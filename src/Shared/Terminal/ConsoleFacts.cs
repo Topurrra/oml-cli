@@ -4,7 +4,6 @@ namespace OmlCli;
 // it is and whether it shows Unicode. A normal oml process reads its own console. A warm worker (WarmWorker) runs the
 // command of another oml process and has no console of its own that matters, so it sets the caller's facts here before
 // each command; the human view, colors, progress lines and --pretty then come out exactly as in the caller.
-// Compiled into Core as well (the Terminal folder is linked), so the worker sets both copies.
 internal static class ConsoleFacts
 {
     static bool? outputRedirected, errorRedirected, unicode;

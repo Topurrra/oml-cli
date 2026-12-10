@@ -474,7 +474,7 @@ try {
     Push-Location $helpDir
     try { foreach ($w in @($cookLines | ForEach-Object { $_[0] } | Sort-Object -Unique)) { $wholeHelp[$w] = (& $Oml $w --help 2>&1 | Out-String) } }
     finally { Pop-Location }
-    # Accepted by the command but missing from its usage line (src/Core/CliUsage.cs): add it there, then drop it here.
+    # Accepted by the command but missing from its usage line (src/Shared/CliUsage.cs): add it there, then drop it here.
     # inspect --out is the generic --out (any command that prints JSON and has none of its own; see oml help --all).
     $usageGaps = @{ 'test' = @('--file'); 'inspect' = @('--out') }
     $cookWrong = @(foreach ($a in $cookAnswers) {

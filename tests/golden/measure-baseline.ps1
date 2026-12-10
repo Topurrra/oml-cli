@@ -22,7 +22,7 @@ $md = [System.Collections.Generic.List[string]]::new()
 try {
   # --- sizes ---
   $md.Add('### Sizes (bytes)'); $md.Add('')
-  $files = @('oml.exe', 'oml.dll', 'OmlCli.Core.dll') + @($builds | ForEach-Object { Get-ChildItem -LiteralPath $_.Dir -File | Where-Object { $_.Extension -eq '.dll' } | ForEach-Object Name } | Sort-Object -Unique | Where-Object { $_ -notin 'oml.dll', 'OmlCli.Core.dll' })
+  $files = @('oml.exe', 'oml.dll', 'OmlCli.Core.dll', 'OmlCli.Shared.dll') + @($builds | ForEach-Object { Get-ChildItem -LiteralPath $_.Dir -File | Where-Object { $_.Extension -eq '.dll' } | ForEach-Object Name } | Sort-Object -Unique | Where-Object { $_ -notin 'oml.dll', 'OmlCli.Core.dll', 'OmlCli.Shared.dll' })
   $files = @($files | Select-Object -Unique) + @('studio\ServiceStudioBridge.dll', 'studio\ServiceStudioBridge.Hook.dll')
   $md.Add('| file | ' + (($builds | ForEach-Object Label) -join ' | ') + ' |'); $md.Add('|---|' + (('---:|') * $builds.Count))
   foreach ($f in $files) { $md.Add("| $f | " + (($builds | ForEach-Object { $p = Join-Path $_.Dir $f; if (Test-Path -LiteralPath $p) { '{0:N0}' -f (Get-Item -LiteralPath $p).Length } else { '-' } }) -join ' | ') + ' |') }

@@ -623,7 +623,7 @@ static class ProjectConfig
     internal static string Author(Values v, Func<string?>? detect = null) =>
         v.Get("author") is { Length: > 0 } configured ? configured : DefaultsOnly ? "" : (detect ?? AuthorDetect.Detect)() ?? "";
 
-    // The project configuration as the mirrors Core and the readers linked into it use (InternalEnv): the Service Studio MCP
+    // The project configuration as the mirrors Core and OmlCli.Shared read (InternalEnv): the Service Studio MCP
     // address, the author, the switches, output.format, usage.log and the rest. Every run sets or clears every mirror from the
     // project's file and nothing else: no environment variable of a person counts. A broken config file changes no value.
     // The switches (autoApprove.*, commands.*) are decisions, so they come from Concern: every project the line (args,

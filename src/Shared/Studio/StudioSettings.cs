@@ -4,7 +4,7 @@ namespace OmlCli;
 
 // What Service Studio 11.55.95+ keeps in its AI agent configuration dialog ("MCP Configuration"), read from its
 // Settings.xml under %LOCALAPPDATA%\OutSystems\ServiceStudio 11* (FromFile: at least one of them was found there). Only the five elements below are read: the file also
-// holds sensitive fields, which are never read, logged or stored. The file is never written. Linked into OmlCli.Core too.
+// holds sensitive fields, which are never read, logged or stored. The file is never written.
 sealed record StudioSettings(int ReadSeconds, int WriteSeconds, bool? AutoMergeAndPublish, int? McpPort, bool? AutoStart, bool FromFile)
 {
     public const int DefaultReadSeconds = 120;

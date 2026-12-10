@@ -57,7 +57,7 @@ for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
 }
 # oml keeps all its state and caches in %LOCALAPPDATA%\oml-cli (maps, the read store, staged records, search and doc caches, the
 # library, team rules, recent projects, the self-test record, the setup log, oml studio's folder, the Studio permit and its log,
-# the browser session) and reads the old per-user config from %APPDATA%\oml-cli (src/Locations.cs; no variable moves a folder).
+# the browser session) and reads the old per-user config from %APPDATA%\oml-cli (src/Shared/Locations.cs; no variable moves a folder).
 # So the run, and every unit below, has APPDATA, LOCALAPPDATA, TEMP and TMP of its own below tmp: nothing of the person's is read
 # or written, and a unit that needs another unit's output makes it itself. The real folders are read with
 # [Environment]::GetFolderPath, which a redirected variable does not move (regress-times.json, regress-passed.json, Get-RealLaunchState).

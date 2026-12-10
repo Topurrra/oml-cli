@@ -3,7 +3,7 @@ namespace OmlCli;
 // oml never changes a module of an OutSystems application (PlatformApps): every command that writes over a module
 // file, or changes a module in Service Studio, asks here first and is refused with exit 2. A staged output of such a
 // module is fine (the original does not change); installing it over the module is not.
-// A file is protected when Service Studio's own predicates (PlatformApps.StudioFlags) say its module key (from the header, no
+// A file is protected when Service Studio's own predicates (StudioPredicates.Flags) say its module key (from the header, no
 // model load) is OutSystems', or the key is in the list (the fallback), or the applications file
 // oml studio pull wrote next to it marks it protected or names a protected application.
 static class PlatformGuard
@@ -15,9 +15,9 @@ static class PlatformGuard
         var header = ModuleHeader.Read(omlFile);
         var name = header?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(omlFile);
         // The header keeps the key as 22 characters of base64; the list has it as a Guid.
-        if (PlatformApps.ModuleApplication(ModuleHeader.NormalizeKey(header?.Key) is { Length: > 0 } k ? k : null) is { } app) return PlatformApps.Refusal(name, app);
+        if (PlatformApps.ModuleApplication(ModuleHeader.NormalizeKey(header?.Key) is { Length: > 0 } k ? k : null, studioFlags: StudioPredicates.Flags) is { } app) return PlatformApps.Refusal(name, app);
         var (hint, marked) = Architecture.ApplicationEntry(omlFile);
-        if (hint is not null && PlatformApps.Application(null, hint) is { } named) return PlatformApps.Refusal(name, named);
+        if (hint is not null && PlatformApps.Application(null, hint, studioFlags: StudioPredicates.Flags) is { } named) return PlatformApps.Refusal(name, named);
         return marked ? PlatformApps.Refusal(name, hint ?? "its application") : null;
     }
 

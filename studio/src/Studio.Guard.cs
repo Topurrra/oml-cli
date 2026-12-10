@@ -4,7 +4,7 @@ namespace ServiceStudioBridge;
 /// oml never changes an OutSystems application, inside Service Studio too: a tool that changes a module or an
 /// application (upload, convert, layout, a dependency or a reference setting, create, clone or move a module, edit an
 /// application) first refuses one whose StudioFlags is not empty, with the message oml itself uses
-/// (oml-cli src/PlatformApps.cs, Refusal). StudioFlags are Service Studio's own ownership predicates (Studio.Ownership.cs):
+/// (oml-cli src/Shared/PlatformApps.cs, Refusal). StudioFlags are Service Studio's own ownership predicates (Studio.Ownership.cs):
 /// a module's, and its application's. Independent Modules, the bucket of modules in no application, is the user's.
 /// Unknown flags (null: Studio's predicates couldn't be read) refuse nothing; the tool goes on and reports its own errors.
 /// </summary>

@@ -1,4 +1,4 @@
-# The read store (src/Core/ReadStore.cs): describe and find --text answered from a module's store are the live answers byte
+# The read store (src/Shared/Search/ReadStore.cs): describe and find --text answered from a module's store are the live answers byte
 # for byte (find's `ms`, a time, aside); a live read writes the store (describe: the answers it printed; find: the whole
 # module), the next read is served from it (a store changed on purpose shows in the answer); a changed module file, a
 # damaged or deleted store and an option the store does not hold are read live; `oml store build` + `oml store verify`

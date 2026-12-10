@@ -99,7 +99,7 @@ try {
     Invoke-Checked dotnet (@('publish', 'src/OmlCli.csproj') + $buildArgs + @(
         '-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin
     ))
-    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll',
+    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlCli.Shared.dll',
         # oml doc read: the vendored omldoc (src/OmlDoc) and its two NuGet packages.
         'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
         # oml doc --search: the bundled Model2Vec model of the semantic search (models/NOTICE.md), next to oml.exe.

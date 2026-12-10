@@ -20,7 +20,7 @@ namespace OmlCli;
 // --in, --history, --css, --js, --sql, --depth other than 1, --timings.
 //
 // The stores are in _store under the map folder (%LOCALAPPDATA%\oml-cli\maps), which map commands never list.
-// No model types: compiled into the launcher too (OmlCli.csproj), which serves fresh stores before any worker or model.
+// No model types: the launcher serves fresh stores with it before any worker or model.
 static class ReadStore
 {
     // 1: describe (depth 1) and find --text.

@@ -37,7 +37,7 @@ internal static class TerminalOutput
     }
 
     // The global --debug flag: failures print their full stack and details to stderr (for a bug report). Taken out of the
-    // arguments before the command sees them; Core takes it again for its own copy of this class.
+    // arguments before the command sees them; Core takes it again from the arguments it is given.
     internal static bool Debug;
 
     public static string[] TakeDebug(string[] args)

@@ -5,33 +5,13 @@
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The search engine (vendored OmlSearch) and its OutSystems pack; resolved at run time from next to oml.exe. -->
+    <!-- Resolved at run time from the default load context, so the launcher and Core share one copy (ServiceStudioContext). -->
+    <ProjectReference Include="..\Shared\OmlCli.Shared.csproj" />
+    <!-- The search engine (vendored OmlSearch); resolved at run time from next to oml.exe. -->
     <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />
-    <ProjectReference Include="..\OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
     <EmbeddedResource Include="Architecture\template.html" LogicalName="OmlCli.Architecture.template.html" />
     <EmbeddedResource Include="Check\template.html" LogicalName="OmlCli.Check.template.html" />
     <EmbeddedResource Include="Review\template.html" LogicalName="OmlCli.Review.template.html" />
-    <Compile Include="..\JsonOutput.cs" Link="JsonOutput.cs" />
-    <Compile Include="..\AssetFiles.cs" Link="AssetFiles.cs" />
-    <Compile Include="..\Locations.cs" Link="Locations.cs" />
-    <Compile Include="..\InternalEnv.cs" Link="InternalEnv.cs" />
-    <Compile Include="..\StudioSettings.cs" Link="StudioSettings.cs" />
-    <Compile Include="..\StudioLaunch.cs" Link="StudioLaunch.cs" />
-    <!-- The publish writes it, oml studio reads it: a publish makes what oml studio keeps stale. -->
-    <Compile Include="..\StudioPublishRecord.cs" Link="StudioPublishRecord.cs" />
-    <Compile Include="..\StudioPermit.cs" Link="StudioPermit.cs" />
-    <Compile Include="..\UsageLog.cs" Link="UsageLog.cs" />
-    <Compile Include="..\Memory\MemorySecrets.cs" Link="MemorySecrets.cs" />
-    <!-- The human terminal view: compiled into Core too, so every command's output can use it. -->
-    <Compile Include="..\Terminal\*.cs" Link="Terminal\%(Filename)%(Extension)" />
-    <!-- Validation message hints in apply and validate reports; the same file `oml explain-warning` prints. -->
-    <Compile Include="..\WarningTable.cs" Link="WarningTable.cs" />
-    <!-- The OutSystems applications oml never changes (PlatformGuard here; oml studio pull in the launcher). -->
-    <Compile Include="..\PlatformApps.cs" Link="PlatformApps.cs" />
-    <EmbeddedResource Include="..\Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
-    <!-- The search engine of oml doc search; oml find text ranks a module's elements with it. -->
-    <Compile Include="..\Search.cs" Link="Search.cs" />
-    <EmbeddedResource Include="..\..\skill\reference\warnings.md" LogicalName="OmlCli.doc.warnings.md" />
     <!-- Compile-time only. At run time every one of these, and whatever they depend on,
          comes from the installed Service Studio through the launcher's load context. -->
     <Reference Include="$(SS)\OutSystems.Model.V1.dll" Private="false" />

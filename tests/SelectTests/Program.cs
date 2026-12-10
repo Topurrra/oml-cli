@@ -1,4 +1,4 @@
-// `SelectTests.exe`: unit tests of --select (src/Terminal/SelectPath.cs). Every form of the syntax, the edge cases (empty
+// `SelectTests.exe`: unit tests of --select (src/Shared/Terminal/SelectPath.cs). Every form of the syntax, the edge cases (empty
 // arrays, missing keys, nested [*], filters on numbers, booleans and null as text, bad syntax, Take, Apply). Exit 1 when a case fails.
 using System.Text.Json.Nodes;
 using OmlCli;

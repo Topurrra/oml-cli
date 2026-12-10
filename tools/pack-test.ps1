@@ -45,7 +45,7 @@ try {
 
     # The same publish as release.ps1: ReadyToRun, framework-dependent, with an apphost (oml.exe).
     Invoke-Checked dotnet (@('publish', 'src/OmlCli.csproj') + $buildArgs + @('-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin, '--nologo', '-v', 'q'))
-    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
+    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlCli.Shared.dll', 'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
         'potion-base-8M.omlv', 'studio/ServiceStudioBridge.dll', 'studio/ServiceStudioBridge.Hook.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bin $required) -PathType Leaf)) { throw "Publish output is missing $required." }
     }

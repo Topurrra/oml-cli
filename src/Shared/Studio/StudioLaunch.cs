@@ -4,8 +4,8 @@ using System.Text;
 
 namespace OmlCli;
 
-// The one place where oml starts Service Studio or shell-opens a .oml file in it. Linked into OmlCli.Core as well (see the
-// Core csproj), so the launcher's `oml studio start` and Core's publish/references follow the same three rules. Service
+// The one place where oml starts Service Studio or shell-opens a .oml file in it, so the launcher's `oml studio start` and
+// Core's publish/references follow the same three rules. Service
 // Studio opens a window for every start, and an agent in a loop once opened about 46 of them. The rules make an agent's
 // launch harder and bound an accidental loop; they cannot prove that a person is there, and they do not stop an agent that
 // sets out to get past them (see what is not caught below):

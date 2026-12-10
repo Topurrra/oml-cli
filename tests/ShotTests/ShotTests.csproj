@@ -6,7 +6,7 @@
     <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\src\Core\ScreenshotSize.cs" Link="ScreenshotSize.cs" />
+    <Compile Include="..\..\src\Shared\ScreenshotSize.cs" Link="ScreenshotSize.cs" />
     <Compile Include="..\..\src\Qa\QaPng.cs" Link="QaPng.cs" />
     <Compile Include="..\..\src\Qa\QaPixelMatch.cs" Link="QaPixelMatch.cs" />
   </ItemGroup>

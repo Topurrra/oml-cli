@@ -34,7 +34,7 @@ exe built before the re-vendor. Index format v4 (older indexes open; oml's cache
 
 The OutSystems pack of 0090959 has a new concept, "LifeTime" (target troubleshooting#lifetime), for which oml's docs have no heading: inert, but
 `oml doc --search-verify` rejects it, and adding the heading moves 5 benchmark queries. oml's searches use `OmlDomainPack.Instance`
-(src/Core/OmlDomainPack.cs) = `OutSystemsDomainPack.Instance.WithoutConcepts("LifeTime")` (the pack's own API since 1c8e1d9; before that oml
+(src/Shared/Search/OmlDomainPack.cs) = `OutSystemsDomainPack.Instance.WithoutConcepts("LifeTime")` (the pack's own API since 1c8e1d9; before that oml
 wrapped the pack). Search-verify: 713 entries, as before.
 
 Measured on tests/search-bench.json (the engine's new defaults against oml's: gated, potion, Rrf): no combination of {potion, blink} x {Rrf, Linear}
