@@ -537,9 +537,9 @@ Unit 'recipes-check' {
   try { & (Join-Path $tests 'recipes-check.ps1') -Oml $oml }
   catch { $global:fail++; Write-Host "FAIL recipes checks: $_" }
 }
-Unit 'architect-check' {
-  try { & (Join-Path $tests 'architect-check.ps1') -Oml $oml -Tmp $tmp }
-  catch { $global:fail++; Write-Host "FAIL architect skill checks: $_" }
+Unit 'multipart-apply-check' {
+  try { & (Join-Path $tests 'multipart-apply-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL multipart apply checks: $_" }
 }
 Unit 'spec-check' {
   try { & (Join-Path $tests 'spec-check.ps1') -Oml $oml -Tmp $tmp }

@@ -151,20 +151,13 @@ for ($i = 1; $i -le $site.Count; $i++) {
 # The production rules apply enforces: 2 is refused, 3, 5 and 6 stop for the user's yes.
 if ((@($ruleLines.Keys | Where-Object { $ruleLines[$_].Contains('**(enforced)**') } | Sort-Object) -join ',') -ne '2,3,5,6') { Fail 'rules.md must mark rules 2, 3, 5 and 6 (enforced)' }
 
-# 7d. the architect skill files (loaded only by an architect, never by default): ASCII, size, and SKILL.md points to them
-foreach ($x in @(@('skill/architect.md', 2500), @('skill/reference/worker-brief.md', 700))) {
-  $p = Join-Path $repo $x[0]
-  if (-not (Test-Path $p)) { Fail "$($x[0]) is missing" }
-  if ((Get-Content -Raw $p) -match '[^\x00-\x7F]') { Fail "$($x[0]) has a non-ASCII character" }
-  $n = Tokens $p
-  if ($n -gt $x[1] * 1.15) { Fail "$($x[0]) is $n tokens; budget $($x[1]) (+15%)" }
-}
-if (-not $skill.Contains('(architect.md)')) { Fail 'SKILL.md does not point to architect.md' }
+# 7d. the conductor guide (skill/architect.md) and the worker brief (skill/reference/worker-brief.md) are retired (2026-12-10:
+# one agent does as well as lanes, at a third of the tokens); one agent loads the domain skills below. SKILL.md names oml agents.
+foreach ($gone in 'skill/architect.md', 'skill/reference/worker-brief.md') { if (Test-Path (Join-Path $repo $gone)) { Fail "$gone is retired and must stay deleted" } }
+if ($skill -match 'architect\.md|worker-brief') { Fail 'SKILL.md still points to a retired conductor file' }
 if (-not $skill.Contains('oml agents')) { Fail 'SKILL.md does not name oml agents' }
-# the specialist agents (3.0.0): sources within budget (tests/agents-check.ps1 checks them whole), named by the conductor guide, the brief has its three lines
-$architectText = Get-Content -Raw (Join-Path $repo 'skill/architect.md')
+# the review agent: source within budget (tests/agents-check.ps1 checks it whole)
 foreach ($a in 'oml-review') {
-  if (-not $architectText.Contains("``$a``")) { Fail "architect.md does not name $a" }
   $ap = Join-Path $repo "skill/agents/$a.md"
   if (-not (Test-Path $ap)) { Fail "skill/agents/$a.md is missing" }
   if ((Get-Content -Raw $ap) -match '[^\x00-\x7F]') { Fail "skill/agents/$a.md has a non-ASCII character" }
@@ -188,8 +181,6 @@ foreach ($a in 'oml-data', 'oml-logic', 'oml-ui') {
   if ($r.Exit -ne 0 -or $r.Text -ne ($st -replace '(?s)\A---\n.*?\n---\n', '').Trim()) { Fail "oml doc $a does not print skill/domain/$a/SKILL.md (exit $($r.Exit))" }
 }
 if (Test-Path (Join-Path $repo 'skill/agents/_worker.md')) { Fail 'skill/agents/_worker.md is still there: only oml-review is an agent' }
-$briefText = Get-Content -Raw (Join-Path $repo 'skill/reference/worker-brief.md')
-foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contains($line)) { Fail "worker-brief.md has no $line line" } }
 
 # 7e. the command reference (commands.md, about 47k tokens) is read by section only: oml doc commands lists the
 # sections, each one prints within its budget (the largest, check with its rule table, is about 5.6k tokens; the usage lines

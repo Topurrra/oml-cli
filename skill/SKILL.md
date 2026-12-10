@@ -92,7 +92,7 @@ Copy one from `recipes/` and read its header ([README](recipes/README.md)):
 
 ## Commands
 
-`oml --help` lists the commands by area; `oml <command> --help` one command's usage; `oml help --all` every usage line. Details: `oml doc commands#<section>` (never read `reference/commands.md` whole). Lead workers: [architect.md](architect.md); `oml agents`.
+`oml --help` lists the commands by area; `oml <command> --help` one command's usage; `oml help --all` every usage line. Details: `oml doc commands#<section>` (never read `reference/commands.md` whole). Review agent: `oml agents`.
 
 Read: `inspect`, `describe`, `find` (`find --text "<words>"` searches one module or `--in <folder>`), `tree` (exact paths for `edits`). Change: `apply`, `spec`, `batch`, `validate`, `install` (confirm). Service Studio: `studio`, `pull`, `publish`, `references` (confirm every change). Also `check` (AI Mentor findings), `new`, `openapi`, `architecture`, `test bdd`.
 

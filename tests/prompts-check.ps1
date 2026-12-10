@@ -35,7 +35,7 @@ foreach ($n in $names) {
 }
 # The task record per task is 3.0.0 work, not measured on 2.4.0: nothing that ships names it. ContinuePrompt.md is the
 # third prompt (the dashboard's Ready prompts list the three).
-foreach ($f in @($names | ForEach-Object { "prompts/$_" }) + 'skill/AGENTS.md', 'skill/architect.md', 'release.ps1') {
+foreach ($f in @($names | ForEach-Object { "prompts/$_" }) + 'skill/AGENTS.md', 'release.ps1') {
   $text = Read-Lf (Join-Path $repo $f)
   Require ($text -notmatch '--tags task|## Memory and sessions') "$f names the task record (it waits for 3.0.0)"
 }

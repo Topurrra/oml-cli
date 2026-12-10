@@ -1,7 +1,7 @@
 # oml agents: the review agent (skill/agents/oml-review.md) as files for each harness. The lane agents oml-data, oml-logic and
 # oml-ui are skills now (skill/domain); their old files are reported as retired.
 #   1. the source: ASCII, size budget (body 350 tokens, +15%), frontmatter keys, the report contract, no write tool in oml-review;
-#      the brief story of worker-brief.md and architect.md; no lane agent source and no common worker block is left;
+#      the retired conductor files stay deleted; no lane agent source and no common worker block is left;
 #   2. oml agents install --agent all in a throwaway project: every file parses (YAML frontmatter; TOML for Codex), has the
 #      marker with the right sha, the effort of its tier, no absolute path and no unknown key, and equals tests/agents-golden/
 #      (the file without its marker line); a second install is byte-identical; --model lands only in its tier;
@@ -54,12 +54,8 @@ $roles = 'oml-review'
 Require (-not (Test-Path (Join-Path $src '_worker.md'))) 'skill/agents/_worker.md is still there: only oml-review is an agent'
 foreach ($gone in 'oml-data', 'oml-logic', 'oml-ui') { Require (-not (Test-Path (Join-Path $src "$gone.md"))) "skill/agents/$gone.md is still there: $gone is a skill (skill/domain)" }
 Require ((@(Get-ChildItem $src -File | ForEach-Object Name) -join ',') -eq 'oml-review.md') 'skill/agents holds more than oml-review.md'
-# the brief story of the files the main agent still reads (worker-brief.md, architect.md); no 3.0.0 in any agent text
-$brief = Read-Lf (Join-Path $repo 'skill/reference/worker-brief.md'); $arch = Read-Lf (Join-Path $repo 'skill/architect.md')
-Require ($brief -match 'UnusedUserAction, UnusedAction and UnusedEntity on a new element' -and $brief -match 'other Unused\* \(UnusedArgument, UnusedScreenData\) are real' -and $brief -notmatch 'is always expected') 'worker-brief.md: a blanket Unused* is expected again'
-Require ($brief -match 'Never send the worker a path' -and $brief -match '<scratch>/part\.json' -and $brief -notmatch 'specs/<task>' -and $brief -match '"validate" means') 'worker-brief.md: the brief story, the part path or the glossary line'
-Require ($arch -match 'never a path to it' -and $arch -match 'its part \(`part\.json`\)' -and $arch -notmatch 'specs/<task>') 'architect.md: the brief story or the part path'
-foreach ($t in @($brief, $arch)) { Require ($t -notmatch '3\.0\.0') 'an agent text names 3.0.0' }
+# the conductor guide and the worker brief are retired (2026-12-10): the files stay deleted
+foreach ($gone in 'skill/architect.md', 'skill/reference/worker-brief.md') { Require (-not (Test-Path (Join-Path $repo $gone))) "$gone is still there: the conductor guide is retired" }
 $parsed = @{}
 foreach ($r in $roles) {
   $text = Read-Lf (Join-Path $src "$r.md")
