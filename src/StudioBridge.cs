@@ -1293,11 +1293,11 @@ static partial class StudioBridge
         try
         {
             manifest.Write(folder);
-            WriteApplications(folder, manifest);
-            // The manifest an older oml left behind a failed write (the exact old name only).
+            // The file an older oml left behind a failed write (the exact old name only).
             try { File.Delete(Path.Combine(folder, ManifestName + ".tmp")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         catch (BridgeError e) { manifestProblem = e.Message; }
+        WriteApplications(folder, manifest);   // derived from the manifest; a failure here still stops the command (oml watch relies on it)
         // Listed: also the protected modules --all left out, so a file an earlier --app pulled is not "notListed".
         var listed = new HashSet<string>(selected.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
         var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null || apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
