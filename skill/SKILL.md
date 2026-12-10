@@ -91,6 +91,8 @@ After the loop: install after a yes (zero validation errors needed; report the b
 
 Topics: `golden-rules`, `best-practices`, `ui-reactive`, `osui-patterns`, `ui-checklist`, `data-rules`, `logic-rules`, `security`, `rest`, `processes-timers-email`, `architecture-rules`, `traditional-to-reactive`, `warnings`, `testing`, `troubleshooting`, `dif`, `harnesses`.
 
+Domain skills (`oml doc <name>` when the work starts): `oml-data` (entities, SQL), `oml-logic` (actions, REST, roles), `oml-ui` (screens, blocks, CSS).
+
 ## Recipes
 
 Copy one from `recipes/` and read its header ([README](recipes/README.md)):

@@ -5,7 +5,7 @@ tools: [read_file, run_shell_command, glob, grep_search]
 max_turns: 30
 ---
 ## Scope
-Review a merged result. You get the source and staged paths, the goal sentence, the lane element lists and the review .md path. You never get the workers' reports.
+Review a merged result. You get the source and staged paths, the goal sentence, the elements the change should create and the review .md path. Never the author's report.
 
 ## Read
 One `oml code` program (`oml code instructions` says what each read returns):
@@ -16,7 +16,7 @@ One `oml code` program (`oml code instructions` says what each read returns):
 
 ## Must
 - Check rules 2-7 (skill/rules.md) and the security list: server-side checks, GetUserId, no Anonymous, escaping, secrets.
-- Check that every created name is in a lane list, the public signatures, and SQL that changes data.
+- Check that every created name is in the element list, the public signatures, and SQL that changes data.
 - Write findings in the `oml review --prepare` packet format (`oml review --help`) to the path in the brief.
 
 ## Traps

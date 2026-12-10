@@ -129,7 +129,7 @@ Write-Host "ok   prompts update: newest section $($sections[0]) (oml $version), 
 # --- 4. release.ps1. ---
 $release = Get-Content -Raw (Join-Path $repo 'release.ps1')
 Require ($release -match "'CHANGELOG\.md',\s*'prompts'") 'release.ps1 does not pack prompts'
-foreach ($p in 'prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/_worker.md', 'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md') {
+foreach ($p in 'prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/oml-review.md', 'skill/domain/oml-data/SKILL.md', 'skill/domain/oml-logic/SKILL.md', 'skill/domain/oml-ui/SKILL.md') {
   Require ($release.Contains("'$p'")) "release.ps1 does not smoke-check $p in the zip"
 }
 Write-Host 'ok   prompts release: release.ps1 packs prompts/ and checks the two prompts and the agent sources in the zip'
