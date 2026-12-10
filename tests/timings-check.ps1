@@ -63,15 +63,22 @@ Write-Host 'ok   timings: a logic-only spec skips the scratch reload with the sa
 # Source scan: every LogicKeys entry is a Spec property, and the data phase (Apply's Execute up to the reload, and
 # the methods it passes the whole spec to) never reads one. A new key read there must leave LogicKeys.
 $src = Join-Path $PSScriptRoot '..\src\Core'
-$applySrc = Get-Content (Join-Path $src 'Specs\Apply.cs') -Raw
+# Apply is a partial class over Apply.cs and Apply.*.cs: read them as one text.
+$applySrc = (Get-ChildItem (Join-Path $src 'Specs') -Filter 'Apply*.cs' | Sort-Object Name | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
 $keys = [regex]::Matches([regex]::Match($applySrc, '(?s)LogicKeys = new\(StringComparer\.OrdinalIgnoreCase\)\s*\{(.*?)\};').Groups[1].Value, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value }
 $specProps = [regex]::Matches([regex]::Match($applySrc, '(?s)record Spec\((.*?)\);').Groups[1].Value, '\b([A-Z]\w*)\s*=') | ForEach-Object { $_.Groups[1].Value }
 Require ($keys.Count -ge 20) "logic keys: could not read LogicKeys from Apply.cs ($($keys.Count))"
 foreach ($k in $keys) { Require ($specProps -contains $k) "logic keys: '$k' is not a Spec property" }
-$start = $applySrc.IndexOf('static (int code, object report) Execute(Spec spec'); $end = $applySrc.IndexOf('if (!LogicOnly(raw))')
-Require ($start -ge 0 -and $end -gt $start) 'logic keys: the data phase of Apply.Execute was not found'
-$region = [regex]::Replace($applySrc.Substring($start, $end - $start), '(?s)var logic = .*?;', '')
+# Execute runs one Pass: the data phase is Pass.Run up to the HasLogic() test that starts the logic phase.
+$start = $applySrc.IndexOf('public (int code, object report) Run()'); $end = if ($start -ge 0) { $applySrc.IndexOf('if (HasLogic())', $start) } else { -1 }
+Require ($start -ge 0 -and $end -gt $start) 'logic keys: the data phase of Apply (Pass.Run up to HasLogic) was not found'
+$region = $applySrc.Substring($start, $end - $start)
 $bodies = @($region)
+# The Pass methods the data phase calls read the spec from the Pass's field, so their bodies are scanned too.
+foreach ($name in @([regex]::Matches($region, '(?<![.\w])([A-Z]\w*)\(') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) {
+  $m = [regex]::Match($applySrc, "(?s)\n        (?:static )?[\w<>\[\](), ?]+ $name\([^\n]*\)\s*\{.*?\n        \}")
+  if ($m.Success) { $bodies += $m.Value }
+}
 foreach ($call in [regex]::Matches($region, '\.(\w+)\(([^()]*\bspec\b[^()]*)\)') | Where-Object { $_.Groups[2].Value -match '(^|,\s*)spec(\s*,|$)' }) {
   $method = $call.Groups[1].Value
   $body = Get-ChildItem $src -Recurse -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; $m = [regex]::Match($t, "(?s)void $method\(IESpace m, Spec spec[^)]*\)\s*\{.*?\n    \}|void $method\(Spec spec\)\s*\{.*?\n    \}"); if ($m.Success) { $m.Value } }

@@ -139,7 +139,7 @@ if (@($messages | Where-Object { $_ -match "^sorts\[2\]: 'Lines' names the colum
 
 # 8. every edit op that src/Core/Authoring/Edits.cs switches on is known to the checker
 $edits = Get-Content -Raw (Join-Path $repo 'src/Core/Authoring/Edits.cs')
-$block = [regex]::Match($edits, '(?s)switch \(Required\("op"\)\)(.*?)default:').Groups[1].Value
+$block = [regex]::Match($edits, '(?s)switch \(Required\((?:\w+, )?"op"\)\)(.*?)default:').Groups[1].Value
 $ops = [regex]::Matches($block, 'case "(\w+)":') | ForEach-Object { $_.Groups[1].Value }
 if ($ops.Count -lt 9) { Fail "found only $($ops.Count) edit ops in Edits.cs" }
 foreach ($op in $ops) {
