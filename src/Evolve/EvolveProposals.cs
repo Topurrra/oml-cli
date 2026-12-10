@@ -76,8 +76,6 @@ static class EvolveProposals
         return lessons;
     }
 
-    // ---- building the proposals ----
-
     public sealed class Made
     {
         public JsonArray Proposals = [];

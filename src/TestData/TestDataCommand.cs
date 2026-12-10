@@ -41,8 +41,6 @@ static class TestDataCommand
             "Check testing.dataUrl, the network, and that the module is published in that environment."));
     }
 
-    // ---- configuration ----
-
     // The hosts oml test data may call: the ones set with oml test data allow plus testing.dataHosts (set once, in the config).
     internal static List<string> AllowedHosts(string folder)
     {
@@ -104,8 +102,6 @@ static class TestDataCommand
     // An OutSystems REST error: {"Errors": ["..."], "StatusCode": 500}.
     static string Problem(int status, JsonNode? body, string text) =>
         $"HTTP {status}: " + ((body?["Errors"] as JsonArray)?.FirstOrDefault()?.ToString() ?? text);
-
-    // ---- runs ----
 
     sealed class RunFile
     {
@@ -177,8 +173,6 @@ static class TestDataCommand
 
     static string Entity(string[] args, string usage) =>
         args.Length >= 1 && System.Text.RegularExpressions.Regex.IsMatch(args[0], "^[A-Za-z_][A-Za-z0-9_]*$") ? args[0] : throw new CommandException("Usage: " + usage, 2);
-
-    // ---- create, check, cleanup, status ----
 
     static int Create(string[] args)
     {

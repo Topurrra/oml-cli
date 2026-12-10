@@ -108,8 +108,6 @@ static class ContextInject
         return text + (text.EndsWith('\n') ? "" : "\n") + context + "\n";
     }
 
-    // ---- the session marker --------------------------------------------------------------------------------------
-
     // The agent's session, hashed the way the usage log does (UsageLog.Session is private); null without one.
     static string? SessionId()
     {

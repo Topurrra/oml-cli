@@ -42,8 +42,6 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
     static string Fit(string t, int n) => TerminalRender.Clip(t, Math.Max(1, n));
     static string Pad(string t, int n) => t.Length >= n ? t : t + new string(' ', n - t.Length);
 
-    // ---------------------------------------------------------------- drawing
-
     // Redraws this screen where it was: up to its first line, each line cleared and written, anything below erased.
     // caretRow puts the cursor on that line at column caretCol (a text input); null leaves it below the last line.
     void Draw(List<string> lines, int? caretRow = null, int caretCol = 0)
@@ -78,8 +76,6 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         if (cursor) w.Write(Show);
         w.Flush();
     }
-
-    // ---------------------------------------------------------------- a list
 
     static List<Item> Shown(IReadOnlyList<Item> items, PickState st, Func<string, IReadOnlyList<Item>>? deep) =>
         st.Filter.Length == 0 ? items.ToList() : deep is not null ? deep(st.Filter).ToList() : items.Where(i => MenuModel.Match(i.Label + " " + i.Value + " " + i.About, st.Filter)).ToList();
@@ -185,8 +181,6 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         return lines;
     }
 
-    // ---------------------------------------------------------------- one line of text
-
     // A line with editing: Backspace, Delete, Left, Right, Home, End, typing inserts. Enter returns it, Esc null.
     // header: lines above the prompt (usage lines, what the setting does).
     public string? ReadLine(string prompt, string initial = "", IReadOnlyList<string>? header = null)
@@ -223,8 +217,6 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         }
     }
 
-    // ---------------------------------------------------------------- confirm and wait
-
     // Lines, then Enter (true) or Esc and Left (false); q or Ctrl+C quits. Plain: "Press Enter, or type n".
     public bool Confirm(string title, IReadOnlyList<string> lines, string hint)
     {
@@ -258,8 +250,6 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         if (IsQuit(k)) throw new QuitMenu();
         up = 0; // what the command printed is not ours to erase
     }
-
-    // ---------------------------------------------------------------- without cursor movement
 
     // Plain input: echo each key; Backspace erases one; Esc gives null.
     string? ReadPlain(string prompt, IReadOnlyList<string> header)

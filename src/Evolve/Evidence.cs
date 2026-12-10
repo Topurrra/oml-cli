@@ -59,8 +59,6 @@ static class Evidence
         return UsageLog.Sessions(rows);
     }
 
-    // ---- memory usefulness ----
-
     public sealed record Use(int Recalled, int Helped, int Failed, DateTime LastRecalled);
 
     // Per record id: how often a recall returned it, and how the next work commands of that session went (all passed:
@@ -130,8 +128,6 @@ static class Evidence
         var last = u is null || u.LastRecalled < created ? created : u.LastRecalled;
         return now - last > TimeSpan.FromDays(StaleDays);
     }
-
-    // ---- failures ----
 
     public sealed record Failure(string Cmd, string Message, List<UsageLog.Row> Rows)
     {
@@ -206,7 +202,7 @@ static class Evidence
         return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 
-    // ---- trap suggestions (oml memory doctor, oml learn propose) ----
+    // Trap suggestions (oml memory doctor, oml learn propose)
 
     public sealed record TrapSuggestion(Failure Failure, string Text, string Why, string Command, string? PassedWith);
 

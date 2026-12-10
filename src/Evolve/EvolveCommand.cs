@@ -57,7 +57,7 @@ static class EvolveCommand
             "Run 'oml learn --help'.", a => CliUsage.UnknownOption("learn", a)));
     }
 
-    // ---- state: .oml/evolve/state.json in the project folder ----
+    // State: .oml/evolve/state.json in the project folder
 
     static string EvolveDir(string folder) => Path.Combine(folder, ".oml", "evolve");
     static string StatePath(string folder) => Path.Combine(EvolveDir(folder), "state.json");
@@ -94,8 +94,6 @@ static class EvolveCommand
 
     static string Now() => Evidence.Now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    // ---- report ----
-
     static List<string> LogFiles(Opts o)
     {
         foreach (var f in o.Files) if (!File.Exists(f)) throw new CommandException($"No usage log at {f}.", 2);
@@ -127,8 +125,6 @@ static class EvolveCommand
         TerminalOutput.PrintNode(report);
         return 0;
     }
-
-    // ---- propose ----
 
     static HashSet<string> Closed(JsonObject state)
     {
@@ -196,8 +192,6 @@ static class EvolveCommand
         ["accept"] = p["accept"]!.DeepClone(),
     };
 
-    // ---- show ----
-
     static int Show(Opts o)
     {
         var state = LoadState(o.Folder);
@@ -217,8 +211,6 @@ static class EvolveCommand
         });
         return 0;
     }
-
-    // ---- accept, reject, undo, history ----
 
     static int Reject(Opts o)
     {

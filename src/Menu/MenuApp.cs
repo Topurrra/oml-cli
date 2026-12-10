@@ -63,8 +63,6 @@ internal static class MenuApp
         return Program.Dispatch(a, a);
     }
 
-    // ---------------------------------------------------------------- the main list
-
     // Returns when the person quits (q or Ctrl+C anywhere, or Esc at the main list).
     internal static void Loop(Screen s, Func<string[], int> exec, string cwd)
     {
@@ -103,8 +101,6 @@ internal static class MenuApp
             s.Clear();
         }
     }
-
-    // ---------------------------------------------------------------- a task
 
     // Questions, then the exact command line, then the run with the human view, then "Press any key to go back".
     static void RunTask(Screen s, MenuTask t, Func<string[], int> exec, string cwd)
@@ -160,8 +156,6 @@ internal static class MenuApp
         }
     }
 
-    // ---------------------------------------------------------------- the file picker
-
     // Files (exts) or folders (null) of this folder and modules/ and staged/, newest first, then "Type a path...".
     // "" when an optional folder is skipped; null when the person goes back.
     internal static string? PickPath(Screen s, string prompt, string[]? exts, bool optional, string cwd)
@@ -186,8 +180,6 @@ internal static class MenuApp
         }
     }
 
-    // ---------------------------------------------------------------- every command
-
     static void Commands(Screen s, Func<string[], int> exec)
     {
         var st = new PickState();
@@ -209,8 +201,6 @@ internal static class MenuApp
             s.Clear();
         }
     }
-
-    // ---------------------------------------------------------------- project settings
 
     // One row per setting of .oml/oml-config.json: its value and what it does. Space or Enter changes it and saves at once.
     internal static void Settings(Screen s, string dir)

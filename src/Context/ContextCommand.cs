@@ -86,8 +86,6 @@ static class ContextCommand
 
     internal sealed record Pack(string Module, string Text, int Tokens, bool Over, string[] Left, object Used);
 
-    // ---- one module ----------------------------------------------------------------------------------------------
-
     internal static Pack Build(string folder, string module, string? task, int budget, string? project, ProjectConfig.Concern c)
     {
         var lines = new List<Line>();
@@ -146,8 +144,6 @@ static class ContextCommand
         if (Strs(notice?["sameNameInSeveralModules"]).ToList() is { Count: > 0 } sn) yield return new Line("COMPUTED", "same-names", "- same names in several modules (separate copies unless referenced): " + Few(sn.Select(x => x.Split(':')[0]), 4));
     }
 
-    // ---- memory --------------------------------------------------------------------------------------------------
-
     internal sealed record Mem(List<MemRecord>? Records, string? Note, MemStore? Store, MemState? State);
 
     internal static Mem LoadMemory(string folder, ProjectConfig.Concern c)
@@ -193,8 +189,6 @@ static class ContextCommand
         foreach (var r in sorted) yield return new Line("REMEMBERED", "#" + r.Seq, "- " + RecordText(r));
         if (memory.State!.Bad > 0) yield return new Line("REMEMBERED", "warning", $"- {memory.State.Bad} record(s) failed the hash check and are not shown: oml memory doctor");
     }
-
-    // ---- fitting the budget --------------------------------------------------------------------------------------
 
     internal static string Compose(string header, List<Line> kept, string? leftOut)
     {
@@ -254,7 +248,7 @@ static class ContextCommand
         return (Compose(header, Of(keptIndex), left.Count > 0 ? leftOut(left) : null), left);
     }
 
-    // ---- the project line (session start, oml context --session) ---------------------------------------------------
+    // The project line (session start, oml context --session)
 
     internal sealed record ProjectLine(string Text, string[] Left, object Used);
 
