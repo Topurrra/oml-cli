@@ -57,7 +57,7 @@ try {
     'Project\ConfigTest.cs'   = 'oml config-test: the writer, the old defaults and the old per-user file over scratch projects (no decision)'
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
-    'CompanySkillsSync.cs'    = 'teamRules.source, the remembered sync source, read and written back (no decision; sync is gated through oml mcp)'
+    'CompanySkillsSync.cs'    = 'skills.sources, the remembered sync sources, read and written back (no decision; sync is gated through oml mcp)'
     'McpServer.cs'            = 'mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
     'TestData\TestDataCommand.cs' = 'testing.dataUrl, the address of the test-data API (no decision; the host rules and the testing.data gate do not depend on it)'
     'Qa\QaShot.cs'            = 'browser.screenshotMaxWidth and browser.screenshotMaxHeight, the default size of a screenshot (no decision)'

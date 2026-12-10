@@ -106,7 +106,7 @@ static class ProjectConfig
         new("hooks.omlWrites", "bool", "true", null, "The hook refuses editing or writing .oml files with a tool or a shell.", Locked: true),
         new("performance.warm", "bool", "true", null, "Model commands (inspect, describe, apply, check, ...) run in a warm oml worker that keeps Service Studio loaded, so they take a fraction of a second instead of 2 to 5. Off: every command starts Service Studio itself."),
         new("performance.warmWorkers", "number", "2", null, "How many warm workers may run at once. A command that finds every worker busy runs on its own, so parallel agents never wait.", Max: 8, Min: 1),
-        new("teamRules.source", "text", "", null, "Where oml team-rules sync gets the company skills: a git URL or a folder. oml team-rules <source> sets it; with no source, sync repeats it."),
+        new("skills.sources", "paths", "", null, "Where oml skills sync gets skills, hooks and MCP servers: git URLs or folders, one entry per source. oml skills sync <source> adds one; with no source, sync repeats every source. Each source is remembered and tracked on its own. The sources are the only trust: the hooks and MCP servers of a source are listed and written to an agent tool's config only after the person picks the tool (oml skills sync --apply --agent <claude|copilot|vscode>).", Max: 2000),
         new("performance.storeMaxKb", "number", "262144", null, "The size cap, in KB, of the read store oml keeps on this computer so repeated reads of a large module are fast (the default is 256 MB). The oldest files go first.", Max: 67_108_864, Min: 1),
         new("outsystems.openWaitSeconds", "number", "180", null, "oml studio open and the commands that open a module in Service Studio wait this many seconds for the module to open before they stop waiting.", Max: 3600, Min: 1),
         new("performance.warmIdleMinutes", "number", "20", null, "A warm worker stops after this many minutes without a command.", Max: 1440, Min: 1),
@@ -306,6 +306,8 @@ static class ProjectConfig
             if (key == "omlVersion") { values.OmlVersion = node?.ToString(); continue; }
             if (node is JsonObject child && Find(key) is null) { Read(child, key + ".", values); continue; }
             if (Replaced.TryGetValue(key, out var replaced)) { values.Problems.Add($"{key}: {replaced} (ignored)"); continue; }
+            // The one source of oml team-rules sync (before oml skills sync took a list): it is the first entry of skills.sources.
+            if (key == "teamRules.source") { if (node?.ToString() is { Length: > 0 } oldSource && !values.IsSet("skills.sources")) values.Put("skills.sources", oldSource); continue; }
             if (Find(key) is null && Renamed.ContainsKey(key)) { ReadOld(key, node, values); continue; }
             if (Find(key) is not { } setting) { values.Problems.Add($"{key}: unknown setting (ignored)."); values.Unknown.Add((key, node?.DeepClone())); continue; }
             var text = node switch
@@ -383,7 +385,7 @@ static class ProjectConfig
             default:
                 if (value.Length > s.Max || value.Any(char.IsControl)) return $"a text of at most {s.Max} characters on one line.";
                 // Only when a person sets it: the hooks load this file on every tool call, and the secret patterns are slow to build.
-                if (!fromFile && value.Length > 0 && s.Key != "teamRules.source" && MemorySecrets.Find(value) is not null) return "this looks like a secret; the config file holds no secrets.";
+                if (!fromFile && value.Length > 0 && MemorySecrets.Find(value) is not null) return "this looks like a secret; the config file holds no secrets.";
                 return null;
         }
     }

@@ -358,7 +358,7 @@ static class AgentHooks
             && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal) || c.EndsWith(SessionMarker, StringComparison.Ordinal)) && c.Contains("oml", StringComparison.OrdinalIgnoreCase));
 
     // The settings file, or null when it is not valid JSON (then nothing is written).
-    static JsonObject? Load(string settings, out string? error)
+    internal static JsonObject? Load(string settings, out string? error)
     {
         error = null;
         if (!File.Exists(settings)) return [];
@@ -371,7 +371,7 @@ static class AgentHooks
         return null;
     }
 
-    static void Save(string settings, JsonObject root)
+    internal static void Save(string settings, JsonObject root)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
         File.WriteAllText(settings, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + Environment.NewLine);

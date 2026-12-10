@@ -3,13 +3,14 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
-// `oml team-rules`: the user's own company skills (team rules, naming, Confluence pages saved as Markdown). Each one is a
+// `oml skills`: the user's own skills (team rules, naming, Confluence pages saved as Markdown). Each one is a
 // Markdown file with `name` and `description` frontmatter, as SKILL.md has. `add` checks it and copies it into
 // %LOCALAPPDATA%\oml-cli\skills. Then `oml doc <name>` prints it, `oml doc` lists it,
-// and `oml doc --search` ranks it before oml's own docs: company rules override OutSystems best practices, never rules.md.
+// and `oml doc --search` ranks it before oml's own docs: these skills override OutSystems best practices, never rules.md.
+// The class and file names still say CompanySkills (internal); the command was `oml team-rules` before 2.8.
 static partial class CompanySkills
 {
-    const string Usage = "Usage: oml team-rules [list]\n       oml team-rules add <file.md> [--force]\n       oml team-rules remove <name>\n       oml team-rules sync [<git-url|folder>] [--force] [--dry-run]";
+    const string Usage = "Usage: oml skills [list]\n       oml skills add <file.md> [--force]\n       oml skills remove <name>\n       oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]";
     const int WarnTokens = 2000, MaxTokens = 8000, LongSentence = 25;
     internal const string Kind = "company";
 
@@ -36,7 +37,7 @@ static partial class CompanySkills
     public static int Run(string[] args) => args switch
     {
         [] or ["list"] => List(),
-        ["add"] when Prompt.Person() => Prompt.Ask("Company rules file to add (.md with name and description frontmatter)") is { Length: > 0 } asked ? Add(asked, force: false) : Fail("Nothing was added."),
+        ["add"] when Prompt.Person() => Prompt.Ask("Skill file to add (.md with name and description frontmatter)") is { Length: > 0 } asked ? Add(asked, force: false) : Fail("Nothing was added."),
         ["add", var file] => Add(file, force: false),
         ["add", var file, "--force"] => Add(file, force: true),
         ["add", "--force", var forced] => Add(forced, force: true),
@@ -46,7 +47,14 @@ static partial class CompanySkills
         _ => Fail(Usage),
     };
 
-    static int Help() { Console.WriteLine(CliUsage.For("team-rules")); return 0; }
+    static int Help() { Console.WriteLine(CliUsage.For("skills")); return 0; }
+
+    // The old command names: one line on stderr naming the new command, exit 2.
+    internal static int Moved(string oldName)
+    {
+        Console.Error.WriteLine($"oml {oldName} is now oml skills. Run: oml skills sync (or oml skills, oml skills add <file.md>, oml skills remove <name>).");
+        return 2;
+    }
 
     static int List()
     {
@@ -57,7 +65,7 @@ static partial class CompanySkills
             skills.Add(new JsonObject { ["name"] = name, ["description"] = Header(text)!.Value.Description, ["tokens"] = Tokens(text), ["open"] = $"oml doc {name}" });
         }
         var output = new JsonObject { ["folder"] = Root, ["skills"] = skills };
-        if (skills.Count == 0) output["hint"] = "No company skills yet. Write a .md file with name and description frontmatter, then: oml team-rules add <file.md>";
+        if (skills.Count == 0) output["hint"] = "No skills yet. Write a .md file with name and description frontmatter, then: oml skills add <file.md>; or pull a team's: oml skills sync <git-url|folder>";
         TerminalOutput.PrintNode(output);
         return 0;
     }
@@ -65,7 +73,7 @@ static partial class CompanySkills
     static int Add(string path, bool force)
     {
         if (!File.Exists(path)) return Fail($"File not found: {path}");
-        if (!path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return Fail("A company skill is a Markdown file (.md). Save a Confluence or Word page as Markdown first.");
+        if (!path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return Fail("A skill is a Markdown file (.md). Save a Confluence or Word page as Markdown first.");
         var text = File.ReadAllText(path);
         var (header, tokens, problem) = Check(text);
         if (problem is not null) return Fail(problem);
@@ -102,7 +110,7 @@ static partial class CompanySkills
 
     static int Remove(string name)
     {
-        if (!Installed().TryGetValue(name, out var file)) return Fail($"No company skill named '{name}'. Run 'oml team-rules' for the list.", 1);
+        if (!Installed().TryGetValue(name, out var file)) return Fail($"No skill named '{name}'. Run 'oml skills' for the list.", 1);
         File.Delete(file);
         TerminalOutput.PrintObject(new { removed = name });
         return 0;

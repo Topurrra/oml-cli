@@ -79,7 +79,7 @@
     "hooks.omlWrites": "true",
     "performance.warm": "true",
     "performance.warmWorkers": "2",
-    "teamRules.source": "",
+    "skills.sources": "",
     "performance.warmIdleMinutes": "20",
     "testing.dataUrl": "",
     "output.format": "auto",
