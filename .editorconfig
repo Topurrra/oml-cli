@@ -106,20 +106,16 @@ dotnet_diagnostic.CA1875.severity = warning
 dotnet_diagnostic.CA2026.severity = warning
 
 # The crash tests throw NullReferenceException and ArgumentOutOfRangeException on purpose to check the crash guard.
-[src/Core/{CrashTest,PublishOrderSelfTest}.cs]
+[src/Core/CrashTest.cs]
 dotnet_diagnostic.CA2201.severity = none
 dotnet_diagnostic.CA2208.severity = none
 
-# Culture rules (CA1304, CA1305, CA1310, CA1862) guard the product. The maintainer self-tests still compiled into it and the
-# test projects keep their calls until those are moved or rewritten.
-[{src/Core/*SelfTest*.cs,src/Core/SelfTest.*.cs,tests/**.cs}]
+# Culture rules (CA1304, CA1305, CA1310, CA1862) guard the product; the test projects compare fixed ASCII text.
+[tests/**.cs]
 dotnet_diagnostic.CA1304.severity = suggestion
 dotnet_diagnostic.CA1305.severity = suggestion
 dotnet_diagnostic.CA1310.severity = suggestion
 dotnet_diagnostic.CA1862.severity = suggestion
-
-[src/StudioWatchSelfTest.cs]
-dotnet_diagnostic.CA2201.severity = none
 
 # FakeOnException stands in for Service Studio's own type of that name.
 [studio/tests/fake-host/Fakes.cs]
