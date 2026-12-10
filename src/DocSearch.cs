@@ -98,10 +98,7 @@ static partial class DocSearch
         {
             try
             {
-                var second = library ? LibraryIndex(Library.Folders(), [], meaning)
-                    : folder is null ? SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options with { Embedder = meaning }, hybrid: true)
-                    : SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, [], MaxFiles, MaxBytes, "file")), SearchCache.Options with { Embedder = meaning });
-                hits = second.Ask(query, top, only).Hits.ToList();
+                hits = SecondIndex(library, folder, meaning).Ask(query, top, only).Hits.ToList();
                 weak = hits.Count > 0;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
@@ -122,6 +119,12 @@ static partial class DocSearch
         TerminalOutput.PrintNode(Answer(query, hitsNode, notes, weak, specOnly, plainDocs: !library && folder is null));
         return 0;
     }
+
+    // The index of words and meaning for the same source the words-only search used.
+    static SegmentSearchIndex SecondIndex(bool library, string? folder, OmlSearch.Semantic.ITextEmbedder meaning) =>
+        library ? LibraryIndex(Library.Folders(), [], meaning)
+        : folder is null ? SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options with { Embedder = meaning }, hybrid: true)
+        : SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, [], MaxFiles, MaxBytes, "file")), SearchCache.Options with { Embedder = meaning });
 
     // Without folders: the hits exactly as before. With them: DocNotes.Merge (every hit has a source).
     static JsonArray HitsNode(List<SearchHit> hits, List<DocNotes.Note>? noteHits, int top) =>
