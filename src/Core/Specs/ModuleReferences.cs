@@ -34,11 +34,12 @@ static class ModuleReferences
     static readonly string[] Collections = { "Entities", "Structures", "ServerActions", "ServiceActions",
         "ClientActions", "Roles", "UserExceptions", "MobileThemes", "WebThemes",
         "Images", "Scripts", "Resources" };
+    static readonly string[] FlowCollections = { "MobileFlows", "WebFlows" };
 
     internal static IEnumerable<IObjectSignature> Elements(object module)
     {
         var seen = new HashSet<IObjectSignature>();
-        foreach (var key in Collections.Concat(new[] { "MobileFlows", "WebFlows" }))
+        foreach (var key in Collections.Concat(FlowCollections))
             if (Reflect.Get(module, key) is System.Collections.IEnumerable items)
                 foreach (var item in items.Cast<IObjectSignature>())
                     if (key.EndsWith("Flows", StringComparison.Ordinal))
@@ -131,7 +132,7 @@ static class ModuleReferences
                             throw new ModelError($"name clash: {NameClash.Taken(imported, Model.NameOf(element)!)}; model renamed the reference to {Model.NameOf(imported)}");
                         created.Add(where);
                     }
-                    catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }
+                    catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }   // the model API throws odd types; each becomes a problem line
                 }
             }
             catch (Exception e) { problems.Add($"{label}: {Reason(e)}"); }
@@ -283,7 +284,7 @@ static class ModuleReferences
                 if (action.Function && Reflect.Property(added, "IsFunction", writable: true) is { } function) function.SetValue(added, true);
                 created.Add(where);
             }
-            catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }
+            catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }   // the model API throws odd types; each becomes a problem line
         }
     }
 

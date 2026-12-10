@@ -129,106 +129,10 @@ static class TestDataModule
         var rest = new JsonArray();
         foreach (var w in entities)
         {
-            var e = w.Entity;
-            var creator = w.Create ?? w.CreateOrUpdate!;
-            // Create: the wrapper saves the record and returns its id. The record goes in with Id 0, so CreateOrUpdate creates.
-            actions.Add(N(new
-            {
-                name = "Create_" + e,
-                description = $"Creates a {e} through {creator}.",
-                inputs = new object[] { new { name = "Record", type = e, mandatory = true } },
-                outputs = new[] { new { name = "Id", type = "Long Integer" } },
-                locals = new[] { new { name = "Rec", type = e } },
-                flow = new object[]
-                {
-                    new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "NullIdentifier()" } },
-                    new { kind = "execute", name = "Save", action = creator, args = new Dictionary<string, string> { [w.RecordInput] = "Rec" } },
-                    new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = $"IdentifierToLongInteger(Save.{w.IdOutput})" } },
-                },
-            }));
-            rest.Add(N(new
-            {
-                name = "Create" + e,
-                method = "POST",
-                url = "/" + e,
-                inputs = new object[] { new { name = "Record", type = e, location = "body", mandatory = true } },
-                outputs = new[] { new { name = "Id", type = "Long Integer" } },
-                flow = new object[]
-                {
-                    new { kind = "execute", name = "Run", action = "Create_" + e, args = new { Record = "Record" } },
-                    new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = "Run.Id" } },
-                },
-            }));
-            // Read: the Get wrapper when there is one, else an aggregate on the public entity (reading is open to consumers).
-            object[] readFlow = w.Get is not null
-                ? [new { kind = "execute", name = "Fetch", action = w.Get, args = new Dictionary<string, string> { [w.GetInput!] = "LongIntegerToIdentifier(Id)" } },
-                    new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Fetch.{w.GetOutput}" } }]
-                : [new { kind = "aggregate", name = "Match", sources = new[] { e }, filters = new[] { $"{e}.Id = LongIntegerToIdentifier(Id)" }, maxRecords = 1 },
-                    new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Match.List.Current.{e}" } }];
-            actions.Add(N(new
-            {
-                name = "Read_" + e,
-                description = $"Reads one {e} by its id{(w.Get is null ? "" : $" through {w.Get}")}. An Id of 0 means not found.",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
-                outputs = new[] { new { name = "Record", type = e } },
-                flow = readFlow,
-            }));
-            rest.Add(N(new
-            {
-                name = "Read" + e,
-                method = "GET",
-                url = $"/{e}/{{Id}}",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
-                outputs = new[] { new { name = "Record", type = e } },
-                flow = new object[]
-                {
-                    new { kind = "execute", name = "Run", action = "Read_" + e, args = new { Id = "Id" } },
-                    new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = "Run.Record" } },
-                },
-            }));
-            // Update: through Update, else CreateOrUpdate, with the id from the URL.
-            var updater = w.Update ?? w.CreateOrUpdate;
-            if (updater is not null)
-            {
-                actions.Add(N(new
-                {
-                    name = "Update_" + e,
-                    description = $"Changes a {e} through {updater}.",
-                    inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true }, new { name = "Record", type = e, mandatory = true } },
-                    locals = new[] { new { name = "Rec", type = e } },
-                    flow = new object[]
-                    {
-                        new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "LongIntegerToIdentifier(Id)" } },
-                        new { kind = "execute", name = "Save", action = updater, args = new Dictionary<string, string> { [w.UpdateInput!] = "Rec" } },
-                    },
-                }));
-                rest.Add(N(new
-                {
-                    name = "Update" + e,
-                    method = "PUT",
-                    url = $"/{e}/{{Id}}",
-                    inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, new { name = "Record", type = e, location = "body", mandatory = true } },
-                    flow = new object[] { new { kind = "execute", name = "Run", action = "Update_" + e, args = new { Id = "Id", Record = "Record" } } },
-                }));
-            }
-            actions.Add(N(new
-            {
-                name = "Delete_" + e,
-                description = $"Deletes a {e} through {w.Delete}.",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
-                flow = new object[]
-                {
-                    new { kind = "execute", name = "Remove", action = w.Delete, args = new Dictionary<string, string> { [w.DeleteInput] = "LongIntegerToIdentifier(Id)" } },
-                },
-            }));
-            rest.Add(N(new
-            {
-                name = "Delete" + e,
-                method = "DELETE",
-                url = $"/{e}/{{Id}}",
-                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
-                flow = new object[] { new { kind = "execute", name = "Run", action = "Delete_" + e, args = new { Id = "Id" } } },
-            }));
+            AddCreate(w, actions, rest);
+            AddRead(w, actions, rest);
+            AddUpdate(w, actions, rest);
+            AddDelete(w, actions, rest);
         }
         return new JsonObject
         {
@@ -236,5 +140,125 @@ static class TestDataModule
             ["serverActions"] = actions,
             ["restServices"] = N(new[] { new { name = "TestDataApi", authentication = "none", actions = rest } }),
         };
+    }
+
+    // Create: the wrapper saves the record and returns its id. The record goes in with Id 0, so CreateOrUpdate creates.
+    static void AddCreate(Wrappers w, JsonArray actions, JsonArray rest)
+    {
+        var e = w.Entity;
+        var creator = w.Create ?? w.CreateOrUpdate!;
+        actions.Add(N(new
+        {
+            name = "Create_" + e,
+            description = $"Creates a {e} through {creator}.",
+            inputs = new object[] { new { name = "Record", type = e, mandatory = true } },
+            outputs = new[] { new { name = "Id", type = "Long Integer" } },
+            locals = new[] { new { name = "Rec", type = e } },
+            flow = new object[]
+            {
+                new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "NullIdentifier()" } },
+                new { kind = "execute", name = "Save", action = creator, args = new Dictionary<string, string> { [w.RecordInput] = "Rec" } },
+                new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = $"IdentifierToLongInteger(Save.{w.IdOutput})" } },
+            },
+        }));
+        rest.Add(N(new
+        {
+            name = "Create" + e,
+            method = "POST",
+            url = "/" + e,
+            inputs = new object[] { new { name = "Record", type = e, location = "body", mandatory = true } },
+            outputs = new[] { new { name = "Id", type = "Long Integer" } },
+            flow = new object[]
+            {
+                new { kind = "execute", name = "Run", action = "Create_" + e, args = new { Record = "Record" } },
+                new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Id"] = "Run.Id" } },
+            },
+        }));
+    }
+
+    // Read: the Get wrapper when there is one, else an aggregate on the public entity (reading is open to consumers).
+    static void AddRead(Wrappers w, JsonArray actions, JsonArray rest)
+    {
+        var e = w.Entity;
+        object[] readFlow = w.Get is not null
+            ? [new { kind = "execute", name = "Fetch", action = w.Get, args = new Dictionary<string, string> { [w.GetInput!] = "LongIntegerToIdentifier(Id)" } },
+                new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Fetch.{w.GetOutput}" } }]
+            : [new { kind = "aggregate", name = "Match", sources = new[] { e }, filters = new[] { $"{e}.Id = LongIntegerToIdentifier(Id)" }, maxRecords = 1 },
+                new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Match.List.Current.{e}" } }];
+        actions.Add(N(new
+        {
+            name = "Read_" + e,
+            description = $"Reads one {e} by its id{(w.Get is null ? "" : $" through {w.Get}")}. An Id of 0 means not found.",
+            inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
+            outputs = new[] { new { name = "Record", type = e } },
+            flow = readFlow,
+        }));
+        rest.Add(N(new
+        {
+            name = "Read" + e,
+            method = "GET",
+            url = $"/{e}/{{Id}}",
+            inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
+            outputs = new[] { new { name = "Record", type = e } },
+            flow = new object[]
+            {
+                new { kind = "execute", name = "Run", action = "Read_" + e, args = new { Id = "Id" } },
+                new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = "Run.Record" } },
+            },
+        }));
+    }
+
+    // Update: through Update, else CreateOrUpdate, with the id from the URL.
+    static void AddUpdate(Wrappers w, JsonArray actions, JsonArray rest)
+    {
+        var e = w.Entity;
+        var updater = w.Update ?? w.CreateOrUpdate;
+        if (updater is not null)
+        {
+            actions.Add(N(new
+            {
+                name = "Update_" + e,
+                description = $"Changes a {e} through {updater}.",
+                inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true }, new { name = "Record", type = e, mandatory = true } },
+                locals = new[] { new { name = "Rec", type = e } },
+                flow = new object[]
+                {
+                    new { kind = "assign", name = "Copy", assign = new Dictionary<string, string> { ["Rec"] = "Record", ["Rec.Id"] = "LongIntegerToIdentifier(Id)" } },
+                    new { kind = "execute", name = "Save", action = updater, args = new Dictionary<string, string> { [w.UpdateInput!] = "Rec" } },
+                },
+            }));
+            rest.Add(N(new
+            {
+                name = "Update" + e,
+                method = "PUT",
+                url = $"/{e}/{{Id}}",
+                inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, new { name = "Record", type = e, location = "body", mandatory = true } },
+                flow = new object[] { new { kind = "execute", name = "Run", action = "Update_" + e, args = new { Id = "Id", Record = "Record" } } },
+            }));
+        }
+    }
+
+    // Delete: through the Delete wrapper, with the id from the URL.
+    static void AddDelete(Wrappers w, JsonArray actions, JsonArray rest)
+    {
+        var e = w.Entity;
+        actions.Add(N(new
+        {
+            name = "Delete_" + e,
+            description = $"Deletes a {e} through {w.Delete}.",
+            inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
+            flow = new object[]
+            {
+                new { kind = "execute", name = "Remove", action = w.Delete, args = new Dictionary<string, string> { [w.DeleteInput] = "LongIntegerToIdentifier(Id)" } },
+            },
+        }));
+        rest.Add(N(new
+        {
+            name = "Delete" + e,
+            method = "DELETE",
+            url = $"/{e}/{{Id}}",
+            inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
+            flow = new object[] { new { kind = "execute", name = "Run", action = "Delete_" + e, args = new { Id = "Id" } } },
+        }));
     }
 }
