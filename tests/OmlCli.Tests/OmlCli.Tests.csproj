@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- oml's unit tests (xUnit v3). Development only: nothing here is packed, published or shipped, and no oml project references it.
+       `dotnet test tests/OmlCli.Tests -c Release` runs them (the regress unit unit-tests does). They see the internals of the
+       launcher (oml), OmlCli.Shared and OmlCli.Core through InternalsVisibleTo. Core is not loaded the way oml.exe loads it
+       (Program.LoadCore, Service Studio's load context): the tests use only Core code that touches no Service Studio type, so no
+       Service Studio is needed to run them. What needs the model (the self-test of a Service Studio build) stays in oml. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RollForward>LatestMajor</RollForward>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>OmlCli.Tests</RootNamespace>
+    <!-- Test code names its cases with underscores and builds its own samples; the product's analyzer level does not fit it. -->
+    <AnalysisMode>Default</AnalysisMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- xUnit v3 runs on Microsoft.Testing.Platform, which it brings; `dotnet test` uses it through the runner setting of the
+         repository's global.json. No VSTest packages. -->
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OmlCli.csproj" />
+    <ProjectReference Include="..\..\src\Shared\OmlCli.Shared.csproj" />
+    <ProjectReference Include="..\..\src\Core\OmlCli.Core.csproj" />
+  </ItemGroup>
+</Project>

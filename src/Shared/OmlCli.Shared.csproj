@@ -11,6 +11,7 @@
     <!-- An implementation part of oml, not an API: its types stay internal and only these two assemblies see them. -->
     <InternalsVisibleTo Include="oml" />
     <InternalsVisibleTo Include="OmlCli.Core" />
+    <InternalsVisibleTo Include="OmlCli.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />

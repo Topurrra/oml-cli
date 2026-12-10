@@ -5,6 +5,10 @@
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The unit tests (tests/OmlCli.Tests) call the Core code that touches no Service Studio type. -->
+    <InternalsVisibleTo Include="OmlCli.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Resolved at run time from the default load context, so the launcher and Core share one copy (ServiceStudioContext). -->
     <ProjectReference Include="..\Shared\OmlCli.Shared.csproj" />
     <!-- The search engine (vendored OmlSearch); resolved at run time from next to oml.exe. -->
