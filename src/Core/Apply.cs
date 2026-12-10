@@ -473,7 +473,10 @@ static class Apply
             warnings.AddRange(rules.Warnings.Where(w => !warnings.Contains(w)));
             if (review is not null && problems.Count == 0) ReviewCheck(review, m, warnings);
             var newPublic = rules.NewPublicServerActions(m).ToList();
-            notices.AddRange(newPublic.Select(a => ("PublicServerAction", a, $"server action {a} is public: other modules can call it (rule 7).", 1)));
+            var allowPublic = InternalEnv.Is(InternalEnv.AllowPublic);
+            notices.AddRange(newPublic.Select(a => ("PublicServerAction", a, allowPublic
+                ? $"server action {a} is public: other modules can call it (rule 7). It is kept because apply.allowPublic is on."
+                : $"server action {a} is public: other modules can call it (rule 7). Next step: remove `public` from the spec, or turn on apply.allowPublic (oml config set apply.allowPublic on).", 1)));
         });
         // Deletes of existing elements (rule 3) and changes that can lose production data (rules 5 and 6) save only with the user's yes.
         var userApproved = options?.UserApproved == true;

@@ -12,7 +12,7 @@ $dir = Join-Path $Tmp ('public-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $dir -Force | Out-Null
 function Require($condition, $message) { if (-not $condition) { throw "public: $message" } }
 function P($name) { Join-Path $dir $name }
-$hint = 'Ask the user. If they say no, remove `public` from the spec and apply again from the same source.'
+$hint = 'Kept if `apply.allowPublic` is on. Else remove `public` and apply again, or `oml config set apply.allowPublic on`.'
 
 & $Oml new (P 'blank.oml') --name Pub --kind CrossDevice | Out-Null
 & $Oml new (P 'svc-blank.oml') --name PubSvc --kind Service | Out-Null
@@ -78,7 +78,7 @@ function Saved($name, [string[]]$warned) {
   Require ((($names | Sort-Object) -join ',') -eq (($warned | Sort-Object) -join ',')) "$name`: PublicServerAction for '$($names -join ',')', expected '$($warned -join ',')'"
   if ($warned) {
     Require ($w[0].count -eq $warned.Count -and $w[0].hint -eq $hint) "$name`: count or hint: $($w | ConvertTo-Json -Depth 5 -Compress)"
-    Require (@($w[0].samples.message) -contains "server action $($warned[0]) is public: other modules can call it (rule 7).") "$name`: message"
+    Require (@($w[0].samples.message) -contains "server action $($warned[0]) is public: other modules can call it (rule 7). Next step: remove ``public`` from the spec, or turn on apply.allowPublic (oml config set apply.allowPublic on).") "$name`: message"
   }
 }
 # Public to private saves (rule 4 allows it) and is listed in "breaking", with what the consumer modules must do.

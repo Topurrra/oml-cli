@@ -19,18 +19,18 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 4. **Change existing elements in place. Never duplicate them.** You may rename, edit and restructure existing actions, screens, blocks, structures and entities, and change a public element's signature: inputs, outputs, events, public. Never make a copy such as GetOrders2 to avoid a change. `oml apply` lists each change that breaks the modules using a public element in `breaking`. Tell the user: those modules must refresh references and fix their callers.
 5. **Ask before a change that can lose data** in an existing attribute or entity: a shorter length, fewer decimals, a new mandatory setting, an auto number change, a new identifier or multi-tenant setting. Other settings, such as a longer length, are fine. Before a unique index on an existing entity, ask the user to check for duplicates. **(enforced)**
 6. **Ask before SQL that changes data:** `DELETE`, `UPDATE`, `TRUNCATE`, `DROP`, `ALTER`, `MERGE`. Read-only SQL and `INSERT` are fine. **(enforced)**
-7. **Never weaken security.** Do not add the Anonymous role, remove roles from existing screens, or set `exposeReadOnly` false on a public entity, unless the user asks for that exact change. Make a server action public only when the user agrees (apply warns `PublicServerAction`). Other elements may be public when the design needs it.
+7. **Never weaken security.** Do not add the Anonymous role, remove roles from existing screens, or set `exposeReadOnly` false on a public entity, unless the user asks for that exact change. Make a server action public only when the brief names it or `apply.allowPublic` is on (apply warns `PublicServerAction`). Other elements may be public when the design needs it.
 8. **Do only what the user asked.** No clean-up, refactoring, renames, or removal of "unused" elements or dependencies unless the user asks.
 9. **Never open, patch, or rewrite an `.oml` file** with an editor, patch tool, or script. It is a binary package. Change modules only through `oml apply`.
 10. **Never run `install`, `publish`, or `references` without a clear yes from the user** for that exact action. The profile's `autoApprove.*` gives that yes in advance.
-11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, ask the user. Do not guess.
+11. **Do not invent rules.** If something is not forbidden here and is not destructive, do what the user asked. If you are not sure, choose the least destructive option and say what you assumed. Ask only at a safety stop (rules 2 to 7, 10).
 
 Also:
 
 - Change modules only with `oml apply`: to a NEW staged file, or in place (no staged path) when the profile says so.
 - Inspect before you design; reuse existing elements.
 - Confirm with the user before `install`, `publish`, `references` and every `needsApproval` item of an apply. Restate the exact command or item and wait for a yes. Exception: a step the profile approves (rule 10): run it and report the command and result.
-- Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. Show the candidates and their parameters and ask which to use, even for one match. Use its `Module.Name`; never guess.
+- Before you use another module's element, run `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: list them and pick by the brief, saying which. Use its `Module.Name`; never guess.
 - Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use. Its first call shows an `oml-cli` approval dialog. Do not repeat a blocked publish.
 - A running Service Studio: bring it forward with `oml studio focus`. Never use computer use's `open_application` for it: that opens a second, empty window.
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.

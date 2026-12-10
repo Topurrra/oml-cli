@@ -16,8 +16,10 @@ static class StudioUiSelfTest
         Check(StudioTabs.Pick(tabs, "OUIAI").tab?.Index == 1, "exact label, not the longer name");
         Check(StudioTabs.Pick(tabs, "MCP_API").tab?.Index == 2, "label with application");
         Check(StudioTabs.Pick(tabs, "MCP_Core").refusal?.Contains("unsaved") == true, "an unsaved tab is refused");
+        Check(StudioTabs.Pick(tabs, "MCP_Core").refusal?.Contains("tab 3 \"* MCP_Core\"") == true, "an unsaved tab is named by index and label");
         Check(StudioTabs.Pick(tabs, "OU").tab is null, "a near match is no match");
         Check(StudioTabs.Pick([T(0, "OUI"), T(1, "OUI")], "OUI").refusal is not null, "two tabs with the label are refused");
+        Check(StudioTabs.Pick([T(0, "OUI"), T(5, "OUI")], "OUI").refusal is { } twin && twin.Contains("tab 0 \"OUI\"") && twin.Contains("tab 5 \"OUI\""), "two tabs with the label are named");
         Check(StudioTabs.CheckAfter("A", ["A", "B"], ["B"]) is null, "the module closed");
         Check(StudioTabs.CheckAfter("A", ["A", "B"], ["A", "B"])?.Contains("still open") == true, "the module stayed open");
         Check(StudioTabs.CheckAfter("A", ["A", "B"], [])?.Contains("B") == true, "another module closed");
@@ -27,7 +29,9 @@ static class StudioUiSelfTest
         var empty = JsonNode.Parse("""{"windows":[],"studioWindows":1}""");
         Check(StudioTabs.Read(empty).Count == 0 && StudioTabs.Windows(empty) == 1 && StudioTabs.NoWindow(1, StudioTabs.Windows(empty), 0) is null, "a window with no tab is an empty list");
         Check(StudioTabs.Windows(scan) == 1 && StudioTabs.Windows(null) == 0, "windows of an older scan without the count");
-        Check(StudioTabs.NoWindow(0, 0, 0)?.Contains("not running") == true, "no Service Studio process");
+        Check(StudioTabs.NoWindow(0, 0, 0) is { } notRunning && notRunning.Contains("not running") && notRunning.Contains("`oml studio start`") && !notRunning.Contains("ask the user"), "no Service Studio process: the command, no ask");
+        Check(Model.ProtectedModuleMessage.Contains("oml inspect <your module.oml> --only references"), "protected module: the references command");
+        Check(StudioLaunch.PublishNext("X.oml") == "Next: call `oml.gated` via `oml mcp`, or run `oml publish X.oml` in your own terminal." && StudioLaunch.IsFileRefusal(StudioLaunch.FileRefusalText("X.oml", null, null)), "publish from an agent shell: one line");
         Check(StudioTabs.NoWindow(2, 0, 0) is { } noWindow && noWindow.Contains("no Service Studio window was found") && noWindow.Contains("2 ServiceStudio processes"), "running, no window");
         Check(StudioTabs.NoTabNext.Contains("oml studio open"), "no tab: the next step opens a module");
         // The permit's creation answer keeps `created` the time, as the show answer has it, and adds new: true.

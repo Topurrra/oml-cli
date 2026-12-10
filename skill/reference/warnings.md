@@ -87,7 +87,7 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 | `ExposedRestApiWithoutAuthentication` | (oml) No authentication | New exposed API, open to all. | Set `authentication` (`"none"` if a gateway protects it) or `internalAccessOnly`. |
 | `RestAuthenticationNotImplemented` | (oml) OnAuthentication empty | It refuses every call. | Give `onAuthentication` a flow. |
 | `Entity_SuggestPartialUpdateBehavior`, `Entity_SuggestPartialUpdateBehavior_Many`, `Entity_SuggestPartialUpdateBehavior_Text` | Update Behavior | Suggests updating changed attributes only. | New entity: `"updateBehavior": "changedAttributes"`. Existing: by hand (rule 5). |
-| `PublicServerAction` | (oml) Public server action | Server action made public (rule 7). | Ask the user. If they say no, remove `public` from the spec and apply again from the same source. |
+| `PublicServerAction` | (oml) Public server action | Server action made public (rule 7). | Kept if `apply.allowPublic` is on. Else remove `public` and apply again, or `oml config set apply.allowPublic on`. |
 | `UniqueIndexOnExistingEntity` | (oml) Unique index | Unique index on an existing entity. | Tell the user: publish fails if production has duplicate values. Ask them to check before publishing. |
 | `ARR_MissingRef`, `ARR_MissingElem`, `ARR_IncompatibleRef`, `ARR_NoSigRef` | (no title) | Producer changed, removed or not published. | Tell the user; after a yes, `oml references`. |
 

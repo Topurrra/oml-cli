@@ -131,7 +131,10 @@ static class Studio
 
     static PublishBatch.PublishResult PublishOneGuarded(string target, bool close) => Guard("Publishing through Service Studio", ManualPublish, () =>
     {
-        var (name, how, pushed) = OpenModule(target, close: close);
+        string name, how; List<string> pushed;
+        try { (name, how, pushed) = OpenModule(target, close: close); }
+        catch (CliError e) when (e.ExitCode == 2 && StudioLaunch.IsFileRefusal(e.Message))
+        { throw new CliError(e.Message + " " + StudioLaunch.PublishNext(target), 2); }
         JsonNode? apps = null;
         try { apps = ListApps(); } catch (CliError) { } // only for the warning: a failed lookup never blocks a publish
         var warnings = new List<string>();
@@ -147,8 +150,9 @@ static class Studio
         // Without the user's permission for automatic merge and publish, omlPublish answers at once with status "blocked".
         var blocked = StudioGuards.Blocked(result);
         if (blocked)
-            warnings.Add($"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again: " +
-                         "ask the user to allow automatic merge and publish in Service Studio's MCP Server dialog, or to publish there.");
+            warnings.Add($"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again until that is changed. " +
+                         "In Service Studio open the AI agent configuration dialog (MCP Configuration) and tick the option \"allow automatic merge and publish\" (only the user can; it is the publish approval). " +
+                         $"Then run: oml publish {target}. Or publish '{name}' in Service Studio yourself.");
         if (how == "pushed")
             warnings.Add(pushed.Count == 0
                 ? $"'{name}' was open in Service Studio and already matched this file; the open copy was published."

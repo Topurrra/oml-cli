@@ -46,7 +46,7 @@ The check script creates a disposable producer named RecipeProducer with public 
 Use the producer version deployed in your target environment.
 
 Only `entity-with-crud` makes its server actions public: it is a core module that other modules call.
-Each public server action adds a `PublicServerAction` new warning (rule 7): ask the user, or leave out `public`.
+Each public server action adds a `PublicServerAction` new warning (rule 7): leave out `public`, or turn on `apply.allowPublic`.
 The other recipes keep their server actions private. In a standalone module some of them have no caller, so apply
 reports `UnusedUserAction` for them (aggregate-join-groupby, references-from-producer, rest-client, send-email,
 sql-query): call them from your own logic. Enforce authorization in your application.

@@ -149,7 +149,7 @@ static class Model
     internal static bool IsProtectedRefusal(string message) => message.Contains(ProtectedRefusal, StringComparison.OrdinalIgnoreCase);
     internal const string ProtectedModuleMessage = ProtectedRefusal + ": Service Studio's model does not open this module outside Service Studio "
         + "(OutSystems protects some of its own modules, such as those of OutSystems Sample Data), so oml cannot read it. This is not a bug in oml. "
-        + "Open it in Service Studio, or read what your own module uses from it: oml inspect <your module.oml> --only references.";
+        + "Open it in Service Studio. To list the referenced elements your own module uses from it, run: oml inspect <your module.oml> --only references.";
     // The model's refusal in the exception or one it wraps (TargetInvocationException, an inner exception), else null.
     static Exception? RefusalOf(Exception? e)
     {

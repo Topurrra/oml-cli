@@ -32,7 +32,18 @@
     // Base URL of the app in DEV, such as https://dev.example.com/Orders; agents build screen URLs from it, and oml does not read it.
     "devUrl": "",
     // Address of the test-data API in a DEV environment, such as https://dev.example.com/OrdersTestData/rest/TestDataApi (oml test data module builds it). oml test data calls only this address, and only on a host you allowed with oml test data allow. The API has no key: it is for DEV only.
-    "dataUrl": ""
+    "dataUrl": "",
+    // DEV hosts, comma-separated, that oml test data may call without a per-host oml test data allow, such as dev.example.com,dev2.example.com. Set it once for the project. Only DEV environments: the test-data API has no key. Plain http stays refused outside localhost.
+    "dataHosts": ""
+  },
+
+  "apply": {
+    // oml apply keeps a public server action and reports it (PublicServerAction). Off: the warning says to remove public or turn this on. oml test data module also asks for it when a wrapper action is not public.
+    "allowPublic": false,
+    // oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request).
+    "autoLayout": true,
+    // oml apply parses expression strings before it writes them to an expression property and refuses one that does not parse. Off: they are written as given.
+    "strictExpressions": false
   },
 
   "checks": {
@@ -108,13 +119,6 @@
     "models.cursor.cheap": "",
     // The model id for the mid tier in the cursor agent files that oml agents install writes (a model name or id that harness accepts; empty: the harness's session model). Only the user sets it; an agent must not.
     "models.cursor.mid": ""
-  },
-
-  "apply": {
-    // oml apply lays out new flows whole and places new nodes of existing flows at the change. Off: an existing flow is never laid out whole (tidyFlows still does it on request).
-    "autoLayout": true,
-    // oml apply parses expression strings before it writes them to an expression property and refuses one that does not parse. Off: they are written as given.
-    "strictExpressions": false
   },
 
   "migrate": {

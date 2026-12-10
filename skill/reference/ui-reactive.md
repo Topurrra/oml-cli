@@ -80,8 +80,7 @@ Bind Show Popup to a Boolean local; client actions set it to open or close. With
 
 - `body` has `.desktop`, `.tablet` or `.phone`, and `.is--touch`. Write `.phone .my-card {}`.
 - Phone is below 768 px; tablet is 768 to 1024 px.
-- Use OutSystems UI Columns and DisplayOnDevice, not your own breakpoints. Class `no-responsive` stops full-width buttons on phones.
-- `IsPhone()`, `IsTablet()`, `IsDesktop()` (OutSystemsUI) work in expressions.
+- Use OutSystems UI Columns and DisplayOnDevice, not your own breakpoints. Class `no-responsive` stops full-width buttons on phones.- `IsPhone()`, `IsTablet()`, `IsDesktop()` (OutSystemsUI) work in expressions.
 
 ## Accessibility musts
 

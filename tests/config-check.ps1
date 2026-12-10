@@ -91,6 +91,20 @@ try {
   Require ($ro.summary[0] -match 'ask before each apply' -and $ro.summary[1] -match 'the user''s step' -and $ro.summary[2] -match 'Publish: the user''s step') "readonly summary: $($ro.summary -join ' | ')"
   Write-Host 'ok   config: the summary follows the profile'
 
+  # 5b. apply.allowPublic (off by default) and testing.dataHosts (a list of DEV hosts): both loosen, so only a person sets them.
+  $shown = (Run $c @('config', 'show')).Json.settings
+  $ap = $shown | Where-Object key -eq 'apply.allowPublic'; $dh = $shown | Where-Object key -eq 'testing.dataHosts'
+  Require ($ap -and "$($ap.value)" -eq 'false' -and $dh -and -not $dh.value) "apply.allowPublic is off and testing.dataHosts is empty by default: $($ap | ConvertTo-Json -Compress) $($dh | ConvertTo-Json -Compress)"
+  foreach ($pair in @(@('apply.allowPublic', 'on'), @('testing.dataHosts', 'dev.example.com'))) {
+    $agent = Run $c @('config', 'set', $pair[0], $pair[1])
+    Require ($agent.Exit -eq 2 -and $agent.Text -match 'only a person') "an agent turning on $($pair[0]): exit $($agent.Exit) $($agent.Text)"
+    $person = Invoke-OmlAsPerson $Oml @('config', 'set', $pair[0], $pair[1], '--dir', $c)
+    Require ($person.Exit -eq 0) "a person sets $($pair[0]): exit $($person.Exit) $($person.Error)"
+  }
+  Require ((Run $c @('config', 'set', 'testing.dataHosts', '')).Exit -eq 0) 'an agent may clear testing.dataHosts'
+  Require ((Run $c @('config', 'set', 'apply.allowPublic', 'off')).Exit -eq 0) 'an agent may turn apply.allowPublic off'
+  Write-Host 'ok   config: apply.allowPublic and testing.dataHosts are guarded keys'
+
   # 6. code.* settings: set and warn; they reach .oml/codemode/config.json; .oml/codemode.json wins.
   # requireTerminal off loosens approval: only a person does it (the agent's refusal is tested in section 8).
   $set = Invoke-OmlAsPerson $Oml @('config', 'set', 'code.requireTerminal', 'off', '--dir', $c)
