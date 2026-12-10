@@ -656,7 +656,7 @@ static partial class MemoryCommand
             foreach (var file in Directory.EnumerateFiles(store.Folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 }))
                 if (Path.GetExtension(file).ToLowerInvariant() is ".oml" or ".oap") projectModules.Add(Path.GetFileNameWithoutExtension(file));
         }
-        catch (IOException) { }
+        catch (IOException) { /* an unreadable project folder only means fewer modules to match failures against */ }
         var suggested = usage is null ? [] : Evidence.TrapSuggestions(
                 Evidence.Load([usage], null).Where(r => r.Module is { } m && projectModules.Contains(Path.GetFileNameWithoutExtension(m))).ToList(),
                 state.LiveNow().Where(r => r.Kind == "trap"), ignoreFixed: true)

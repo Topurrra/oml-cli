@@ -123,7 +123,7 @@ sealed class Cdp : IDisposable
     public void Dispose()
     {
         stop.Cancel();
-        try { reader?.Wait(1_000); } catch (AggregateException) { }
+        try { reader?.Wait(1_000); } catch (AggregateException) { /* the reader failed with the socket: Fail() already told every waiter */ }
         socket.Dispose();
         stop.Dispose();
     }

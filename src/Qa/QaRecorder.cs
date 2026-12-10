@@ -47,7 +47,7 @@ static class QaRecorder
                 // Ctrl+C with the window still open: keep what was typed after the last click.
                 if (browser.Alive && stop.IsCancellationRequested)
                     try { AddChanges(steps, values, await Look(browser), touched, notes, locators); }
-                    catch (Exception e) when (e is QaFailure or CdpException) { }
+                    catch (Exception e) when (e is QaFailure or CdpException) { /* the window closed: what was recorded stands */ }
                 break;
             }
             AddChanges(steps, values, Inputs(c.GetProperty("inputs")), touched, notes, locators);

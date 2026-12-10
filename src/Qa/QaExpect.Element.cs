@@ -144,7 +144,7 @@ static partial class QaExpect
             if (at.GetProperty("found").GetInt32() > 0 && !at.TryGetProperty("error", out _))
                 f = await b.Facts(key == "attribute" ? o.GetProperty("name").GetString() : null);
         }
-        finally { try { await b.Helper("still", false); } catch (Exception x) when (x is not QaUsage) { } }
+        finally { try { await b.Helper("still", false); } catch (Exception x) when (x is not QaUsage) { /* cleanup after a possibly dead browser: the check's own result is reported */ } }
         var found = at.GetProperty("found").GetInt32();
         if (found == 0 || at.TryGetProperty("error", out _))
         {

@@ -116,7 +116,7 @@ static class QaCommand
         {
             if (shared is null) browser.Dispose();
             else if (browser is CdpEngine cdp && o.Has("--theme"))   // the session's browser goes back to the normal color scheme
-                try { await cdp.Cdp.Send("Emulation.setEmulatedMedia", new { features = Array.Empty<object>() }); } catch (CdpException) { }
+                try { await cdp.Cdp.Send("Emulation.setEmulatedMedia", new { features = Array.Empty<object>() }); } catch (CdpException) { /* cleanup: the browser is already gone */ }
         }
     }
 

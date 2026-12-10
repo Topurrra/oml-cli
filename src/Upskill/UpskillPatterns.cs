@@ -102,7 +102,7 @@ internal static class UpskillPatterns
                 return string.Join(' ', words.Prepend(program));
             }
         }
-        catch (RegexMatchTimeoutException) { }
+        catch (RegexMatchTimeoutException) { /* a pathological command line: falls through to the hashed key */ }
         // Nothing but preludes or $-segments: the program name (or "shell") and a short hash of the redacted text, so
         // different commands keep different keys and the text itself, which may hold a secret, is never shown.
         var first = command.Trim().Split([' ', (char)9, ';', '&', '|'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -210,7 +210,7 @@ internal static class UpskillPatterns
     internal static string? CorrectionKind(string text)
     {
         try { foreach (var (kind, rx) in Corrections) if (rx.IsMatch(text)) return kind; }
-        catch (RegexMatchTimeoutException) { }
+        catch (RegexMatchTimeoutException) { /* a text that stalls the pattern is not a correction */ }
         return null;
     }
 

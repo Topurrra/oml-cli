@@ -97,7 +97,7 @@ static class TestDataCommand
         using var response = await Http.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         JsonNode? json = null;
-        try { json = text.Trim().Length == 0 ? null : JsonNode.Parse(text); } catch (JsonException) { }
+        try { json = text.Trim().Length == 0 ? null : JsonNode.Parse(text); } catch (JsonException) { /* a body that is not JSON is returned as text */ }
         return ((int)response.StatusCode, json, text);
     }
 

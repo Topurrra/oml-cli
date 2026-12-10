@@ -35,14 +35,14 @@ sealed partial class CdpEngine
             await Eval(RecordListener);
             recording = true;            // The frames that are already there: a binding and script for each process of its own, the listener in every document.
             foreach (var session in frameSessions.Values.ToList())
-                try { await InstallRecorder(session, false); } catch (CdpException) { }
+                try { await InstallRecorder(session, false); } catch (CdpException) { /* that frame closed: the recorder reads the others */ }
             foreach (var (key, context) in contexts.ToList())
             {
                 if (key.Session.Length == 0 && key.Frame == mainFrame) continue;
                 try { await EvalIn(new Where(key.Session.Length == 0 ? null : key.Session, context.Id), RecordListener, 3_000); }
-                catch (Exception e) when (e is CdpException or QaFailure) { }
+                catch (Exception e) when (e is CdpException or QaFailure) { /* that document went away: the next one is set up when it appears */ }
             }
-            try { await FramePaths(); } catch (Exception e) when (e is CdpException or QaFailure) { }
+            try { await FramePaths(); } catch (Exception e) when (e is CdpException or QaFailure) { /* paths are read again at the next look */ }
         }
         try
         {

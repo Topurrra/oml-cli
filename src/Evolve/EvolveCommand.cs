@@ -423,7 +423,7 @@ static class EvolveCommand
         try { code = run(); }
         finally { Console.SetOut(previous); TerminalOutput.InRun = previousRun; }
         JsonNode? json = null;
-        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { }
+        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { /* the command printed text, not JSON: json stays null */ }
         return (code, json);
     }
 }

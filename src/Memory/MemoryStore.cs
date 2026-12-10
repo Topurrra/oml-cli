@@ -108,7 +108,7 @@ sealed class MemStore : IDisposable
                 Imported = result.ImportedCount;
                 Skipped = result.TotalLegacyRecords - result.ImportedCount;
             }
-            finally { try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            finally { try { Directory.Delete(temp, recursive: true); } catch (IOException) { /* scratch folder: the OS temp cleanup takes it */ } catch (UnauthorizedAccessException) { /* same */ } }
             return MemoryWalStore.Open(Folder)!;
         });
     }

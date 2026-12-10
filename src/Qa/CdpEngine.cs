@@ -126,7 +126,7 @@ sealed partial class CdpEngine : IQaEngine
         catch
         {
             try { using var _ = await http.GetAsync($"http://127.0.0.1:{port}/json/close/{id}"); }
-            catch (Exception x) when (x is HttpRequestException or TaskCanceledException) { }
+            catch (Exception x) when (x is HttpRequestException or TaskCanceledException) { /* the tab closes with the browser: the original error is rethrown */ }
             throw;
         }
     }
@@ -330,7 +330,7 @@ sealed partial class CdpEngine : IQaEngine
         catch (CdpException)
         {
             // A press is always released, even after a timeout fired: a button held down would stay down for the next step.
-            try { await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, 1_000); } catch (CdpException) { }
+            try { await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, 1_000); } catch (CdpException) { /* the original failure is rethrown below */ }
             throw;
         }
         await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 });
@@ -354,7 +354,7 @@ sealed partial class CdpEngine : IQaEngine
         var node = await Cdp.SendTo(last.Session, "Runtime.evaluate", Evaluate(last, "window.__omlqaLast", byValue: false));
         var objectId = node.GetProperty("result").GetProperty("objectId").GetString();
         try { await Cdp.SendTo(last.Session, "DOM.setFileInputFiles", new { files, objectId }); }
-        finally { try { await Cdp.SendTo(last.Session, "Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { } }
+        finally { try { await Cdp.SendTo(last.Session, "Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { /* cleanup: the page went away */ } }
     }
 
     // A control that opens a file chooser: the click is intercepted (Page.fileChooserOpened names the input the chooser would
@@ -382,7 +382,7 @@ sealed partial class CdpEngine : IQaEngine
         {
             chooser = null;
             chooserSession = null;
-            try { await Cdp.SendTo(session, "Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { }
+            try { await Cdp.SendTo(session, "Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { /* cleanup: the page went away */ }
         }
     }
 
@@ -556,11 +556,12 @@ sealed partial class CdpEngine : IQaEngine
         // any element changes, so a framework that is hydrating reads nothing odd), then taken away again.
         var hidden = false;
         var hide = freeze ? HideCaret.Replace("/*FREEZE*/", "freeze(doc);") : HideCaret;
+        // Hiding the caret and restoring it are best effort: without them the shot is taken as the page shows it.
         try { hidden = (await Eval(hide, 3_000)).ValueKind == JsonValueKind.True; }
-        catch (Exception e) when (e is CdpException or QaFailure) { }
+        catch (Exception e) when (e is CdpException or QaFailure) { /* shot is taken with the caret as it is */ }
         // Iframes of another origin than the page's: the same, in each of them.
         var others = OtherOrigins();
-        foreach (var w in others) try { await EvalIn(w, hide, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
+        foreach (var w in others) try { await EvalIn(w, hide, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { /* this frame keeps its caret */ }
         try
         {
             var r = await Cdp.Send("Page.captureScreenshot", request, 20_000);
@@ -568,8 +569,8 @@ sealed partial class CdpEngine : IQaEngine
         }
         finally
         {
-            if (hidden) try { await Eval(ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
-            foreach (var w in others) try { await EvalIn(w, ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { }
+            if (hidden) try { await Eval(ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { /* the page navigated: its new document has a caret again */ }
+            foreach (var w in others) try { await EvalIn(w, ShowCaret, 3_000); } catch (Exception e) when (e is CdpException or QaFailure) { /* same */ }
         }
     }
 
@@ -627,11 +628,11 @@ sealed partial class CdpEngine : IQaEngine
         if (process is null)
         {
             // Attached: close oml's own tab only; the user's browser and tabs stay open.
-            try { Cdp.Send("Page.close", null, 2_000).Wait(2_500); } catch (AggregateException) { }
+            try { Cdp.Send("Page.close", null, 2_000).Wait(2_500); } catch (AggregateException) { /* the tab or the connection is already closed */ }
             Cdp.Dispose();
             return;
         }
-        try { Cdp.Send("Browser.close", null, 2_000).Wait(2_500); } catch (AggregateException) { }
+        try { Cdp.Send("Browser.close", null, 2_000).Wait(2_500); } catch (AggregateException) { /* closing the browser ends the connection: Kill below makes sure */ }
         Cdp.Dispose();
         Kill(process, profile!);
         Win32.DestroyDesktop(desktop);
@@ -639,7 +640,7 @@ sealed partial class CdpEngine : IQaEngine
 
     static void Kill(Process process, string profile)
     {
-        try { if (!process.WaitForExit(3_000)) process.Kill(true); } catch (InvalidOperationException) { }
+        try { if (!process.WaitForExit(3_000)) process.Kill(true); } catch (InvalidOperationException) { /* already exited */ }
         process.Dispose();
         // The profile is locked for a moment after the browser exits.
         for (var i = 0; i < 10 && Directory.Exists(profile); i++)

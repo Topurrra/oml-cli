@@ -244,7 +244,7 @@ static class MemoryBench
             });
             return 0;
         }
-        finally { MemStore.CloseAll(); try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        finally { MemStore.CloseAll(); try { Directory.Delete(temp, recursive: true); } catch (IOException) { /* scratch folder: the OS temp cleanup takes it */ } catch (UnauthorizedAccessException) { /* same */ } }
     }
 
     sealed class Score

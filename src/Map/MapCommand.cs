@@ -607,7 +607,7 @@ static partial class MapCommand
                 return (null, dir);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException) { /* an unreadable manifest: the version is unknown */ }
         return (null, null);
     }
 

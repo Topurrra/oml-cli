@@ -30,7 +30,8 @@ internal static class MenuApp
         // A task writes its own output: Ctrl+C must stop it (not be a key of the menu) and the cursor must show.
         screen.Suspend = () => { SetControlC(false); if (cursor) Console.Out.Write(Screen.Show); };
         screen.Resume = () => SetControlC(true);
-        ConsoleCancelEventHandler restore = (_, _) => { try { if (cursor) Console.Out.Write(Screen.Show); } catch { } };
+        // Runs on the cancel thread while the process ends: a closed console must not raise a second failure there.
+        ConsoleCancelEventHandler restore = (_, _) => { try { if (cursor) Console.Out.Write(Screen.Show); } catch (Exception e) when (e is IOException or ObjectDisposedException) { /* console gone */ } };
         Console.CancelKeyPress += restore;
         SetControlC(true);
         try { Loop(screen, DefaultExec, Environment.CurrentDirectory); return 0; }
@@ -44,7 +45,7 @@ internal static class MenuApp
 
     static void SetControlC(bool asInput)
     {
-        try { Console.TreatControlCAsInput = asInput; } catch (Exception e) when (e is IOException or PlatformNotSupportedException) { }
+        try { Console.TreatControlCAsInput = asInput; } catch (Exception e) when (e is IOException or PlatformNotSupportedException) { /* no console to set: Ctrl+C keeps its default */ }
     }
 
     static (int Width, int Height) ConsoleSize()

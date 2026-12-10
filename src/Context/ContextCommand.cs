@@ -185,7 +185,7 @@ static class ContextCommand
         var ranked = new List<int>();
         if (!string.IsNullOrWhiteSpace(task) && memory.Store is not null && memory.State is not null)
             try { ranked = MemoryCommand.RecallRaw(memory.Store, memory.State, module, null, task, 10).Hits.Select(h => h.Record.Seq).ToList(); }
-            catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException) { /* recall failed: the records are listed without ranking */ }
         string[] order = ["decision", "pref", "fact", "answer", "glossary"];
         var sorted = pool.Where(r => r.Kind == "trap").OrderByDescending(r => r.Seq)
             .Concat(pool.Where(r => r.Kind != "trap" && ranked.Contains(r.Seq)).OrderBy(r => ranked.IndexOf(r.Seq)))

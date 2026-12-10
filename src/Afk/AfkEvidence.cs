@@ -46,7 +46,7 @@ static class AfkEvidence
             var (so, se) = (process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
             if (!process.WaitForExit(ChildMs))
             {
-                try { process.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                try { process.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* it ended on its own, or cannot be killed: reported as timed out either way */ }
                 return new Child(-1, "", "", true);
             }
             Task.WaitAll(so, se);
@@ -62,9 +62,9 @@ static class AfkEvidence
     {
         text = text.Trim();
         if (text.Length == 0) return null;
-        try { return JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { }
+        try { return JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { /* not whole JSON: look for an object inside the text */ }
         var (a, b) = (text.IndexOf('{'), text.LastIndexOf('}'));
-        if (a >= 0 && b > a) try { return JsonNode.Parse(text[a..(b + 1)]); } catch (System.Text.Json.JsonException) { }
+        if (a >= 0 && b > a) try { return JsonNode.Parse(text[a..(b + 1)]); } catch (System.Text.Json.JsonException) { /* no JSON: the caller treats null as no data */ }
         return null;
     }
 
@@ -173,7 +173,8 @@ static class AfkEvidence
             var header = Oml(root, "inspect", "--header", file).Json;
             var name = Find(header, "name") ?? Path.GetFileNameWithoutExtension(file);
             string? app = null;
-            try { app = PlatformApps.ModuleApplication(Find(header, "key"), name); } catch (Exception e) when (e is not OutOfMemoryException) { }
+            // Broad on purpose: the platform list is embedded data and any failure reading it only leaves the application unknown.
+            try { app = PlatformApps.ModuleApplication(Find(header, "key"), name); } catch (Exception e) when (e is not OutOfMemoryException) { /* app stays null */ }
             var info = new JsonObject { ["file"] = AfkCommand.Rel(root, file), ["name"] = name, ["touched"] = touchedModules.Contains(name) || touchedModules.Contains(Path.GetFileNameWithoutExtension(file)) };
             if (app is not null)
             {
@@ -382,7 +383,7 @@ static class AfkEvidence
                 found.AddRange(Directory.GetFiles(dir, "*.oml").Where(f => !f.EndsWith(".staged.oml", StringComparison.OrdinalIgnoreCase)));
                 foreach (var sub in Directory.GetDirectories(dir)) if (!SkipFolders.Contains(Path.GetFileName(sub))) stack.Push(sub);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* an unreadable folder has no modules to list */ }
         }
         return found.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -411,7 +412,7 @@ static class AfkEvidence
                 }
                 foreach (var sub in Directory.GetDirectories(dir)) if (!SkipFolders.Contains(Path.GetFileName(sub))) stack.Push(sub);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* an unreadable folder is left out of the tally */ }
         }
         return (new JsonArray(list.OrderBy(t => S(t["path"]), StringComparer.OrdinalIgnoreCase).ToArray<JsonNode?>()), scanned, scanned >= ScanLimit);
     }

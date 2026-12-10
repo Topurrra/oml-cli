@@ -74,7 +74,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
                 result["soft"] = soft;
                 foreach (var m in soft) SoftFailures.Add($"step {n} ({result["do"]!.GetValue<string>()}): {m!.GetValue<string>()}");
                 // The screen as it was when the check failed, for the trace.
-                if (Trace is not null) { browser.OperationLimitMs = stepLimit = 5_000; try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-soft.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { } }
+                if (Trace is not null) { browser.OperationLimitMs = stepLimit = 5_000; try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-soft.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { /* no shot: the failure is reported without it */ } }
             }
             // What happens on a login page while a person logs in (an identity provider's scripts) is not the app under test.
             var allowErrors = action is "handoff" or "login" || step.TryGetProperty("allowErrors", out var ae) && ae.GetBoolean();
@@ -90,7 +90,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             result["ok"] = false;
             result["agent"] = need.Payload;
             result["strict"] = need.Strict ? true : null;
-            try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { }
+            try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { /* no url in the report */ }
         }
         // A usage error stops the run; anything else (a failed check, an element that went away, a browser error) fails
         // this step only, with a screenshot, so one surprise does not lose the report of the steps before it.
@@ -102,8 +102,9 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
                 : $"{e.GetType().Name}: {e.Message}";
             // What a failure looks like is read with short calls: a page that hung would otherwise hold the report for as long again.
             browser.OperationLimitMs = stepLimit = 5_000;
-            try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-failed.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { }
-            try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { }
+            // Broad on purpose: a browser that died mid-step can fail these reads with any exception; the step already carries its error.
+            try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-failed.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { /* no shot */ }
+            try { result["url"] = await browser.Url(); } catch (Exception x) when (x is not QaUsage) { /* no url */ }
             if (action != "handoff" && await LoginHint(browser) is { } login) result["hint"] = login;
         }
         browser.OperationLimitMs = stepLimit = 0;
@@ -338,7 +339,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             throw new QaUsage("handoff: there is no terminal to press Enter in. Give \"until\" ({\"url\": \"...\"} or {\"visible\": \"...\"}) so oml sees when the person is done, and a \"timeout\" in ms.");
         if (!browser.Visible)
             throw new QaUsage("handoff: nobody can see this browser. Run with --headed, or attach to your own Chrome (oml browser start --attach).");
-        if (browser is CdpEngine cdp) try { await cdp.Cdp.Send("Page.bringToFront"); } catch (CdpException) { }
+        if (browser is CdpEngine cdp) try { await cdp.Cdp.Send("Page.bringToFront"); } catch (CdpException) { /* the window shows anyway; the check below says if nobody can see it */ }
         string url;
         try { url = await browser.Url(); } catch (Exception e) when (e is not QaUsage) { url = ""; }
         who.Attention(new JsonObject
@@ -405,7 +406,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             if (at.TryGetProperty("ambiguous", out _) || at.TryGetProperty("found", out var f) && f.GetInt32() > 0 && at.GetProperty("visible").GetBoolean())
                 return "This screen asks to log in. Attach to a browser where you are logged in (oml browser start --attach), or add a handoff step so a person logs in.";
         }
-        catch (Exception e) when (e is not QaUsage) { }
+        catch (Exception e) when (e is not QaUsage) { /* a hint only: any failure of the probe means no hint */ }
         return null;
     }
 
@@ -432,7 +433,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
                 if (DescribeNext && browser is CdpEngine cdp) { DescribeNext = false; Described = await QaCache.Describe(cdp); }
                 // The trace says what each action landed on, read before the input changes or removes it.
                 if (Trace is not null && browser is CdpEngine traced)
-                    try { if (await QaCache.Describe(traced) is { } d) landed.Add(d); } catch (Exception x) when (x is not QaUsage) { }
+                    try { if (await QaCache.Describe(traced) is { } d) landed.Add(d); } catch (Exception x) when (x is not QaUsage) { /* the trace misses this target; the action itself runs */ }
                 return again;
             }
             if (attempt >= 2) throw new QaFailure(problem + " (the element changed between the read and the input)");

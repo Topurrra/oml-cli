@@ -83,7 +83,7 @@ static class QaSession
             if (server.HasExited)
                 throw new QaUsage("The browser session stopped at start: " + (File.Exists(ErrorFile) ? File.ReadAllText(ErrorFile).Trim() : $"exit code {server.ExitCode}"));
         }
-        try { server.Kill(true); } catch (InvalidOperationException) { }
+        try { server.Kill(true); } catch (InvalidOperationException) { /* already exited */ }
         throw new QaUsage("The browser session did not start in 60 seconds.");
     }
 
@@ -101,7 +101,7 @@ static class QaSession
         try { Send(s, new JsonObject { ["stop"] = true }, 15_000); }
         catch (Exception e) when (e is IOException or TimeoutException or JsonException)
         {
-            try { using var p = Process.GetProcessById(s.Pid); p.Kill(true); } catch (Exception x) when (x is ArgumentException or InvalidOperationException) { }
+            try { using var p = Process.GetProcessById(s.Pid); p.Kill(true); } catch (Exception x) when (x is ArgumentException or InvalidOperationException) { /* no such process any more: the stop worked */ }
         }
         DeleteState();
         TerminalOutput.PrintObject(s.Attached is null ? (object)new { session = "stopped" }
@@ -154,7 +154,7 @@ static class QaSession
             _ = Task.Run(() =>
             {
                 try { if (Console.ReadLine() is not null) writer.WriteLine("{\"enter\":true}"); }
-                catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+                catch (Exception e) when (e is IOException or ObjectDisposedException) { /* the caller's stdin or the pipe closed: no Enter to pass on */ }
             });
         }
     }
@@ -194,7 +194,7 @@ static class QaSession
                 var args = request["args"]!.AsArray().Select(a => a!.GetValue<string>()).ToArray();
                 // A handoff step reaches the person through the caller: attention lines go back on the pipe, and when the
                 // caller has a terminal, its Enter comes back as {"enter": true}.
-                var person = new QaHandoff(line => { try { writer.WriteLine(line); } catch (IOException) { } },
+                var person = new QaHandoff(line => { try { writer.WriteLine(line); } catch (IOException) { /* the caller went away */ } },
                     request["terminal"]?.GetValue<bool>() == true ? async cancel =>
                     {
                         while (await reader.ReadLineAsync(cancel) is { } line) if (line.Contains("enter", StringComparison.Ordinal)) return;

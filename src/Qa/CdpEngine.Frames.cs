@@ -46,7 +46,7 @@ sealed partial class CdpEngine
     async Task WatchFrames()
     {
         Cdp.SessionEvent += OnSessionEvent;
-        try { mainFrame = (await Cdp.Send("Page.getFrameTree")).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString(); } catch (CdpException) { }
+        try { mainFrame = (await Cdp.Send("Page.getFrameTree")).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString(); } catch (CdpException) { /* no main frame id yet: frames are matched by session */ }
         await Cdp.Send("Target.setAutoAttach", AutoAttach());
     }
 
@@ -122,7 +122,7 @@ sealed partial class CdpEngine
         catch (CdpException) { }   // the frame went away meanwhile
         finally
         {
-            if (waiting) try { await Cdp.SendTo(session, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true); } catch (CdpException) { }
+            if (waiting) try { await Cdp.SendTo(session, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true); } catch (CdpException) { /* the frame went away meanwhile */ }
         }
     }
 
@@ -133,7 +133,7 @@ sealed partial class CdpEngine
             if (waiting) await Cdp.SendTo(child, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true);
             await Cdp.SendTo(parent, "Target.detachFromTarget", new { sessionId = child }, 5_000, quiet: true);
         }
-        catch (CdpException) { }
+        catch (CdpException) { /* the frame is already gone: nothing left to let go */ }
     }
 
     static JsonObject Evaluate(Where w, string expression, bool byValue = true)
@@ -179,7 +179,7 @@ sealed partial class CdpEngine
             var node = await Cdp.SendTo(parent.Session, "DOM.describeNode", new { objectId });
             frame = node.GetProperty("node").TryGetProperty("frameId", out var f) ? f.GetString() : null;
         }
-        finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { } }
+        finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { /* cleanup: the page went away */ } }
         if (frame is null) return null;
         if (frameSessions.TryGetValue(frame, out var session)) return (new Where(session, null), (session, frame));
         return contexts.TryGetValue((parent.Session ?? "", frame), out var c) ? (new Where(parent.Session, c.Id), (parent.Session ?? "", frame)) : null;

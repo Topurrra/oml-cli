@@ -141,7 +141,7 @@ static class AfkCommand
             Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
             File.AppendAllText(exclude, (text.Length > 0 && !text.EndsWith('\n') ? "\n" : "") + ".afk/\n");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort: .afk/ then shows in git status, nothing breaks */ }
     }
 
     // ---- plan ----
@@ -377,7 +377,7 @@ static class AfkCommand
         if (o.Has("--open"))
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(html) { UseShellExecute = true }); }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { /* no program for html: the report is written, its path is printed */ }
         }
         TerminalOutput.PrintNode(new JsonObject
         {

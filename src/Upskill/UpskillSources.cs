@@ -579,7 +579,7 @@ internal static class UpskillSources
             using var doc = Parse(line);
             if (doc is null || S(doc.RootElement, "role") != "user") continue;
             var text = TextOf(P(P(doc.RootElement, "message") ?? default, "content"));
-            try { if (UserQuery.Match(text) is { Success: true } m) text = m.Groups[1].Value; } catch (RegexMatchTimeoutException) { }
+            try { if (UserQuery.Match(text) is { Success: true } m) text = m.Groups[1].Value; } catch (RegexMatchTimeoutException) { /* keep the whole text as the prompt */ }
             AddPrompt(f, ts, text);
         }
         return f;
@@ -674,7 +674,7 @@ internal static class UpskillSources
                     var folder = S(doc.RootElement, "folder") ?? S(doc.RootElement, "workspace");
                     if (folder is not null && t.PathMatches(Uri.UnescapeDataString(folder))) files.AddRange(Files(Path.Combine(dir, "chatSessions"), "*.json"));
                 }
-                catch (JsonException) { }
+                catch (JsonException) { /* a workspace file that is not JSON names no folder */ }
             }
             if (files.Count > 0) found.Add((root, "prompts only", files));
         }
