@@ -44,7 +44,8 @@
     { "id": "src-doctor-install", "paths": ["src/DoctorInstall.cs"], "units": ["doctor-install-check", "doctor-check"] },
     { "id": "src-skills-sync", "paths": ["src/CompanySkillsSync.cs", "src/CompanySkillsTools.cs"], "units": ["skills-sync-check", "skills-check", "gate-check"] },
     { "id": "src-doc-notes", "paths": ["src/DocNotes.cs"], "units": ["doc-read-check", "memory-check", "map-check", "gate-check"] },
-    { "id": "src-plugin", "paths": ["src/Plugin/**", "tools/pack-test.ps1", "tools/install.ps1", "tools/README-install.md"], "units": ["plugin-check"], "why": "oml plugin export; the test package scripts (pack-test.ps1, install.ps1) run only with plugin-check.ps1 -Pack, by hand: the suite does not publish" },
+    { "id": "speckit", "paths": ["speckit/**", "tests/speckit-check.ps1"], "units": ["speckit-check", "doc-check"], "why": "the Spec Kit extension; its Markdown names oml commands, and the zip scripts copy the folder" },
+    { "id": "src-plugin", "paths": ["src/Plugin/**", "tools/pack-test.ps1", "tools/install.ps1", "tools/README-install.md"], "units": ["plugin-check", "speckit-check"], "why": "oml plugin export; the test package scripts (pack-test.ps1, install.ps1) run only with plugin-check.ps1 -Pack, by hand: the suite does not publish" },
     { "id": "src-library", "paths": ["src/Library.cs", "src/LibraryIndex.cs"], "units": ["library-check", "search-check"] },
     { "id": "src-mcp", "paths": ["src/McpServer.cs"], "units": ["mcp-check", "code-check", "studio-check", "gate-check", "select-check", "out-check"] },
     { "id": "out", "paths": ["src/Terminal/OutFile.cs", "tests/out-check.ps1"], "units": ["out-check", "select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--out and oml mcp's automatic save of big answers: the hooks of the CLI, oml batch and oml mcp" },
@@ -123,7 +124,7 @@
     { "id": "docs-config-example", "paths": ["docs/oml-config.example.jsonc"], "units": ["config-check", "doc-check", "hooks-check"] },
     { "id": "root-readme", "paths": ["README.md"], "units": ["doc-check", "create-check", "library-check", "migrate-check", "prompts-check"] },
     { "id": "root-prose", "paths": ["CHANGELOG.md", "BENCHMARKS.md", "CONTRIBUTING.md", "INSTRUCTION.md", "oml-full.md", "SECURITY.md"], "units": ["prompts-check", "doc-check"] },
-    { "id": "root-release", "paths": ["release.ps1"], "units": ["corpus-check", "prompts-check"], "why": "release.ps1 is exercised by the release, not by regress; these units read it" },
+    { "id": "root-release", "paths": ["release.ps1"], "units": ["corpus-check", "prompts-check", "speckit-check"], "why": "release.ps1 is exercised by the release, not by regress; these units read it" },
     { "id": "models", "paths": ["models/**"], "units": ["search-check", "doc-check"], "why": "the bundled semantic search model and its notice" },
     { "id": "root-meta", "paths": [".gitattributes", ".gitignore", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/**"], "units": ["create-check", "doc-check"] },
 

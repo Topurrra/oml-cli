@@ -1,0 +1,65 @@
+schema_version: "1.0"
+
+extension:
+  id: oml
+  name: "oml for OutSystems"
+  version: "2.7.0"
+  description: "Grounds the plan in the real OutSystems modules, turns tasks into oml changes and checks done, with oml."
+  author: "oml"
+  repository: "https://github.com/topurrra/oml-cli"
+  license: "MIT"
+  homepage: "https://github.com/topurrra/oml-cli"
+
+requires:
+  speckit_version: ">=0.1.0"
+  tools:
+    - name: oml
+      required: true
+      version: ">=2.7.0"
+
+provides:
+  commands:
+    - name: speckit.oml.ground
+      file: commands/ground.md
+      description: "Write specs/<feature>/oml/context.md: the real modules, entities, actions, screens and consumers the feature touches."
+    - name: speckit.oml.plan-check
+      file: commands/plan-check.md
+      description: "Check plan.md and data-model.md against the real modules and the oml rules."
+    - name: speckit.oml.tasks
+      file: commands/tasks.md
+      description: "Tag each task as oml apply, by hand in Service Studio, or not oml."
+    - name: speckit.oml.implement
+      file: commands/implement.md
+      description: "Do the tasks with oml: one oml change file per task, oml apply, approvals."
+    - name: speckit.oml.verify
+      file: commands/verify.md
+      description: "Check done with oml and write specs/<feature>/oml/verify.md."
+
+hooks:
+  before_plan:
+    command: speckit.oml.ground
+    optional: false
+    description: "Ground the plan in the real modules"
+  after_plan:
+    command: speckit.oml.plan-check
+    optional: true
+    prompt: "Check the plan against the real OutSystems modules?"
+    description: "Check the plan against the modules and the oml rules"
+  after_tasks:
+    command: speckit.oml.tasks
+    optional: true
+    prompt: "Tag the tasks as oml apply, by hand or not oml?"
+    description: "Tag the tasks"
+  before_implement:
+    command: speckit.oml.implement
+    optional: true
+    prompt: "Do the tasks with oml?"
+    description: "How to do the tasks with oml"
+  after_implement:
+    command: speckit.oml.verify
+    optional: false
+    description: "Check done with oml"
+
+tags:
+  - outsystems
+  - oml

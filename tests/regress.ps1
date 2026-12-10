@@ -401,6 +401,11 @@ Unit 'out-check' {
   try { & (Join-Path $tests 'out-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL out checks: $_" }
 }
+# The Spec Kit extension in speckit/: manifest, command files, hooks, the oml commands they name, token budgets, packaging.
+Unit 'speckit-check' {
+  try { & (Join-Path $tests 'speckit-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL speckit checks: $_" }
+}
 Unit 'plugin-check' {
   try { & (Join-Path $tests 'plugin-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL plugin checks: $_" }

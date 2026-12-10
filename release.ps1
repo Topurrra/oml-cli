@@ -122,7 +122,7 @@ try {
     if ((Get-FileHash -LiteralPath (Join-Path $bin 'potion-base-8M.omlv') -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash) {
         throw 'bin/potion-base-8M.omlv is not models/potion-base-8M.omlv.'
     }
-    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts')) {
+    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/oml-config.example.jsonc') -Destination $stage
@@ -178,7 +178,7 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (the semantic search model)." }
         }
         # The prompts for people and the specialist agents' sources (oml agents install reads skill/agents).
-        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/oml-review.md',
+        foreach ($required in @('speckit/extension.yml', 'prompts/FirstPrompt.md','prompts/PromptAfterUpdate.md', 'skill/agents/oml-review.md',
             'skill/domain/oml-data/SKILL.md', 'skill/domain/oml-logic/SKILL.md', 'skill/domain/oml-ui/SKILL.md')) {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required." }
         }
