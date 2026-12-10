@@ -192,13 +192,12 @@ public sealed class Model2VecEmbedder : ITextEmbedder
                     using var cfgDoc = JsonDocument.Parse(File.ReadAllBytes(cfgPath));
                     if (cfgDoc.RootElement.TryGetProperty("tokenizer_name", out var tn) && tn.ValueKind == JsonValueKind.String)
                     {
-                        // Keep concise dir name if available, otherwise fallback cleanly
                         modelId = string.IsNullOrWhiteSpace(modelId) ? tn.GetString() ?? "model2vec" : modelId;
                     }
                 }
-                catch
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 {
-                    // Ignore malformed optional config.json
+                    // config.json only names the model; an unreadable or malformed one falls back to the folder name.
                 }
             }
         }
@@ -263,7 +262,7 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch { /* ignore */ }
+                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort temp cleanup; the original error is rethrown */ }
             }
         }
     }
