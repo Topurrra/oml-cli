@@ -178,16 +178,45 @@ public static class ImageAssets
         bitmap.Width == w && bitmap.Height == h ? bitmap.Copy()
         : bitmap.Resize(new SKImageInfo(w, h), SKFilterQuality.High) ?? throw new InvalidDataException("SkiaSharp resize failed.");
 
+    // What one conversion made: the encoded file, the size read and the size written, and the details the report adds.
+    sealed record Converted(byte[] Encoded, int Width, int Height, int OutWidth, int OutHeight, object? Extra);
+
     static object Convert(string input, string output, Settings settings, bool force)
     {
         var inputFormat = Format(input); var outputFormat = settings.To ?? inputFormat;
+        CheckFormats(inputFormat, outputFormat, settings);
+        var bytes = File.ReadAllBytes(input);
+        var ignored = CheckOptions(input, inputFormat, settings);
+        var made = inputFormat == "svg" && outputFormat == "svg" ? SvgToSvg(bytes, settings, ignored)
+            : inputFormat == "svg" ? SvgToRaster(bytes, outputFormat, settings)
+            : RasterTo(bytes, inputFormat, outputFormat, settings);
+        AssetFiles.Write(output, made.Encoded, force);
+        return new
+        {
+            input,
+            output,
+            inputFormat,
+            outputFormat,
+            before = new { width = made.Width, height = made.Height },
+            after = new { width = made.OutWidth, height = made.OutHeight },
+            inputBytes = bytes.Length,
+            outputBytes = made.Encoded.Length,
+            ratio = AssetFiles.Ratio(made.Encoded.Length, bytes.Length),
+            details = made.Extra
+        };
+    }
+
+    static void CheckFormats(string inputFormat, string outputFormat, Settings settings)
+    {
         if (settings.To is null && inputFormat == "ico") throw new ArgumentException("ICO input needs --to png, jpeg, webp, svg or ico.");
         if (outputFormat is not ("png" or "jpeg" or "webp" or "svg" or "ico"))
             throw new ArgumentException($"SkiaSharp cannot encode {outputFormat}; select --to png, jpeg, webp, svg or ico.");
         if (inputFormat == "svg" && outputFormat is not ("svg" or "png" or "ico")) throw new ArgumentException("SVG output must be svg, png or ico.");
-        var bytes = File.ReadAllBytes(input);
-        byte[] encoded; int width, height, outWidth, outHeight;
-        object? extra = null;
+    }
+
+    // Refuses options that do not fit the input; returns the note for raster-only options that a batch ignores on an SVG.
+    static string? CheckOptions(string input, string inputFormat, Settings settings)
+    {
         // Raster-only options on an SVG: refused for one file, noted in a batch (where rasters may use them).
         string? ignored = null;
         if (inputFormat == "svg" && settings.RasterOnly is { } rasterOnly)
@@ -197,100 +226,82 @@ public static class ImageAssets
         }
         if ((settings.Aggressive || settings.RemoveIds) && inputFormat != "svg" && !settings.Batch)
             throw new ArgumentException($"{(settings.Aggressive ? "--aggressive" : "--remove-ids")} only applies to SVG input; {Path.GetFileName(input)} is a raster image.");
-        if (inputFormat == "svg" && outputFormat == "svg")
+        return ignored;
+    }
+
+    static Converted SvgToSvg(byte[] bytes, Settings settings, string? ignored)
+    {
+        var r = SvgOptimizer.Run(bytes, settings.Precision, settings.StripTitle, settings.Aggressive, settings.RemoveIds);
+        using var svg = new SKSvg();
+        var bounds = LoadSvg(ReadSvg(bytes), svg).CullRect;
+        int width = checked((int)Math.Ceiling(bounds.Width)), height = checked((int)Math.Ceiling(bounds.Height));
+        object extra = r.Kept ? new { kept = "original", reason = r.Reason, mismatch = Math.Round(r.Mismatch, 4), note = ignored }
+            : new { decimals = r.Decimals, mismatch = Math.Round(r.Mismatch, 4), note = ignored };
+        return new(r.Bytes, width, height, width, height, extra);
+    }
+
+    static Converted SvgToRaster(byte[] bytes, string outputFormat, Settings settings)
+    {
+        var document = ReadSvg(bytes);
+        using var svg = new SKSvg();
+        var picture = LoadSvg(document, svg);
+        var bounds = picture.CullRect;
+        int width = checked((int)Math.Ceiling(bounds.Width)), height = checked((int)Math.Ceiling(bounds.Height));
+        if (outputFormat == "ico")
         {
-            var r = SvgOptimizer.Run(bytes, settings.Precision, settings.StripTitle, settings.Aggressive, settings.RemoveIds);
-            using var svg = new SKSvg();
-            var bounds = LoadSvg(ReadSvg(bytes), svg).CullRect;
-            width = outWidth = checked((int)Math.Ceiling(bounds.Width)); height = outHeight = checked((int)Math.Ceiling(bounds.Height));
-            encoded = r.Bytes;
-            extra = r.Kept ? new { kept = "original", reason = r.Reason, mismatch = Math.Round(r.Mismatch, 4), note = ignored }
-                : new { decimals = r.Decimals, mismatch = Math.Round(r.Mismatch, 4), note = ignored };
+            // Each size is drawn from the vector, centred on a transparent square.
+            var ico = ImageIco.Write(settings.Sizes, size =>
+            {
+                var scale = size / Math.Max(bounds.Width, bounds.Height);
+                var bitmap = new SKBitmap(size, size, SKColorType.Bgra8888, SKAlphaType.Premul);
+                using var canvas = new SKCanvas(bitmap);
+                canvas.Clear(SKColors.Transparent);
+                canvas.Translate((size - bounds.Width * scale) / 2, (size - bounds.Height * scale) / 2); canvas.Scale(scale); canvas.Translate(-bounds.Left, -bounds.Top);
+                canvas.DrawPicture(picture); canvas.Flush();
+                return bitmap;
+            });
+            return new(ico, width, height, settings.Sizes[^1], settings.Sizes[^1], IcoReport(settings.Sizes));
         }
-        else if (inputFormat == "svg")
+        var (outWidth, outHeight) = Fit(bounds.Width, bounds.Height, settings);
+        using var drawn = new SKBitmap(outWidth, outHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(drawn))
         {
-            var document = ReadSvg(bytes);
-            using var svg = new SKSvg();
-            var picture = LoadSvg(document, svg);
-            var bounds = picture.CullRect;
-            width = checked((int)Math.Ceiling(bounds.Width)); height = checked((int)Math.Ceiling(bounds.Height));
-            if (outputFormat == "ico")
-            {
-                // Each size is drawn from the vector, centred on a transparent square.
-                encoded = ImageIco.Write(settings.Sizes, size =>
-                {
-                    var scale = size / Math.Max(bounds.Width, bounds.Height);
-                    var bitmap = new SKBitmap(size, size, SKColorType.Bgra8888, SKAlphaType.Premul);
-                    using var canvas = new SKCanvas(bitmap);
-                    canvas.Clear(SKColors.Transparent);
-                    canvas.Translate((size - bounds.Width * scale) / 2, (size - bounds.Height * scale) / 2); canvas.Scale(scale); canvas.Translate(-bounds.Left, -bounds.Top);
-                    canvas.DrawPicture(picture); canvas.Flush();
-                    return bitmap;
-                });
-                outWidth = outHeight = settings.Sizes[^1];
-                extra = IcoReport(settings.Sizes);
-            }
-            else
-            {
-                (outWidth, outHeight) = Fit(bounds.Width, bounds.Height, settings);
-                using var bitmap = new SKBitmap(outWidth, outHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
-                using (var canvas = new SKCanvas(bitmap))
-                {
-                    canvas.Clear(SKColors.Transparent);
-                    canvas.Scale(outWidth / bounds.Width, outHeight / bounds.Height); canvas.Translate(-bounds.Left, -bounds.Top);
-                    canvas.DrawPicture(picture); canvas.Flush();
-                }
-                encoded = Encode(bitmap, outputFormat, settings.Quality);
-            }
+            canvas.Clear(SKColors.Transparent);
+            canvas.Scale(outWidth / bounds.Width, outHeight / bounds.Height); canvas.Translate(-bounds.Left, -bounds.Top);
+            canvas.DrawPicture(picture); canvas.Flush();
         }
-        else
+        return new(Encode(drawn, outputFormat, settings.Quality), width, height, outWidth, outHeight, null);
+    }
+
+    static Converted RasterTo(byte[] bytes, string inputFormat, string outputFormat, Settings settings)
+    {
+        using var bitmap = LoadRaster(bytes, inputFormat);
+        int width = bitmap.Width, height = bitmap.Height;
+        if (outputFormat == "ico")
         {
-            using var bitmap = LoadRaster(bytes, inputFormat);
-            width = bitmap.Width; height = bitmap.Height;
-            if (outputFormat == "ico")
-            {
-                encoded = ImageIco.Write(settings.Sizes, size => ImageIco.Square(bitmap, size));
-                outWidth = outHeight = settings.Sizes[^1];
-                extra = IcoReport(settings.Sizes);
-            }
-            else
-            {
-                (outWidth, outHeight) = Fit(width, height, settings);
-                using var resized = Shrink(bitmap, outWidth, outHeight);
-                if (outputFormat == "svg" && settings.Mode == "embed")
-                {
-                    var png = Encode(resized, "png", 100);
-                    var doc = new XDocument(new XElement(SvgNs + "svg", new XAttribute("viewBox", $"0 0 {outWidth} {outHeight}"), new XAttribute("width", outWidth), new XAttribute("height", outHeight),
-                        new XElement(SvgNs + "image", new XAttribute("width", outWidth), new XAttribute("height", outHeight), new XAttribute("href", "data:image/png;base64," + System.Convert.ToBase64String(png)))));
-                    encoded = Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(doc));
-                    extra = new { mode = "embed", note = "A PNG inside an SVG file, not a vector: it does not stay sharp when scaled up. Meant for photos." };
-                }
-                else if (outputFormat == "svg")
-                {
-                    if ((long)outWidth * outHeight > 16_777_216) throw new InvalidDataException("Tracing is limited to 16 million pixels (4096 x 4096); set --max-width or --max-height.");
-                    var traced = ImageTrace.Trace(resized, settings.Trace);
-                    var decimals = settings.Precision ?? (Math.Max(outWidth, outHeight) <= 64 ? 2 : 1);
-                    SvgOptimizer.Optimize(traced.Svg, decimals, false);
-                    encoded = Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(traced.Svg));
-                    extra = new { mode = "trace", colors = traced.Colors, paths = traced.Paths, decimals, removedBackground = traced.RemovedBackground, note = traced.Note };
-                }
-                else encoded = Encode(resized, outputFormat, settings.Quality);
-            }
+            var ico = ImageIco.Write(settings.Sizes, size => ImageIco.Square(bitmap, size));
+            return new(ico, width, height, settings.Sizes[^1], settings.Sizes[^1], IcoReport(settings.Sizes));
         }
-        AssetFiles.Write(output, encoded, force);
-        return new
+        var (outWidth, outHeight) = Fit(width, height, settings);
+        using var resized = Shrink(bitmap, outWidth, outHeight);
+        if (outputFormat == "svg" && settings.Mode == "embed")
         {
-            input,
-            output,
-            inputFormat,
-            outputFormat,
-            before = new { width, height },
-            after = new { width = outWidth, height = outHeight },
-            inputBytes = bytes.Length,
-            outputBytes = encoded.Length,
-            ratio = AssetFiles.Ratio(encoded.Length, bytes.Length),
-            details = extra
-        };
+            var png = Encode(resized, "png", 100);
+            var doc = new XDocument(new XElement(SvgNs + "svg", new XAttribute("viewBox", $"0 0 {outWidth} {outHeight}"), new XAttribute("width", outWidth), new XAttribute("height", outHeight),
+                new XElement(SvgNs + "image", new XAttribute("width", outWidth), new XAttribute("height", outHeight), new XAttribute("href", "data:image/png;base64," + System.Convert.ToBase64String(png)))));
+            var extra = new { mode = "embed", note = "A PNG inside an SVG file, not a vector: it does not stay sharp when scaled up. Meant for photos." };
+            return new(Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(doc)), width, height, outWidth, outHeight, extra);
+        }
+        if (outputFormat == "svg")
+        {
+            if ((long)outWidth * outHeight > 16_777_216) throw new InvalidDataException("Tracing is limited to 16 million pixels (4096 x 4096); set --max-width or --max-height.");
+            var traced = ImageTrace.Trace(resized, settings.Trace);
+            var decimals = settings.Precision ?? (Math.Max(outWidth, outHeight) <= 64 ? 2 : 1);
+            SvgOptimizer.Optimize(traced.Svg, decimals, false);
+            var extra = new { mode = "trace", colors = traced.Colors, paths = traced.Paths, decimals, removedBackground = traced.RemovedBackground, note = traced.Note };
+            return new(Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(traced.Svg)), width, height, outWidth, outHeight, extra);
+        }
+        return new(Encode(resized, outputFormat, settings.Quality), width, height, outWidth, outHeight, null);
     }
 
     static readonly XNamespace SvgNs = "http://www.w3.org/2000/svg";
