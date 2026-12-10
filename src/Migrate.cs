@@ -18,8 +18,6 @@ static partial class Migrate
 {
     sealed class Refusal(string message, string? hint = null, int code = 2) : Exception(message) { public string? Hint = hint; public int Code = code; }
 
-    // ---------- the thin shell: arguments, child processes, files ----------
-
     public static int Run(string[] args)
     {
         if (ProjectConfig.Refuse(["migrate", .. args]) is { } refused) return refused;   // commands.migrate (ProjectConfig.Gate)
@@ -38,7 +36,6 @@ static partial class Migrate
     }
 
     static readonly Regex ModuleName = new("^[A-Za-z][A-Za-z0-9_]{0,49}$", RegexOptions.CultureInvariant);
-    // MigrateSelfTest.cs uses this name.
     static JsonSerializerOptions Indented => JsonOutput.RelaxedIndented;
 
     static int Plan(string[] a)
@@ -148,7 +145,7 @@ static partial class Migrate
     {
         if (work.Length < 2) return [.. work.Select(w => w())];
         var tasks = work.Select(w => Task.Run(w)).ToArray();
-        try { Task.WaitAll(tasks); } catch (AggregateException) { }
+        try { Task.WaitAll(tasks); } catch (AggregateException) { /* every task is waited for; the first failure in order is thrown by GetResult below */ }
         return [.. tasks.Select(t => t.GetAwaiter().GetResult())];
     }
 
@@ -168,7 +165,7 @@ static partial class Migrate
         var text = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         JsonNode? node = null;
-        try { node = JsonNode.Parse(text); } catch (JsonException) { }
+        try { node = JsonNode.Parse(text); } catch (JsonException) { /* not JSON: node stays null and the failure below says what oml printed */ }
         var message = node is JsonObject o && o["error"] is JsonNode e ? e.ToString() : null;
         if (node is null || p.ExitCode != 0 && (!tolerateFailure || message is not null))
         {
@@ -198,7 +195,5 @@ static partial class Migrate
                 else { texts[n] = $"(describe failed: {S(entry, "error") ?? "no text"})\n"; notes.Add($"oml describe could not read {n}: {S(entry, "error") ?? "no text"}"); }
         return texts;
     }
-
-    // ---------- the pure parts ----------
 
 }

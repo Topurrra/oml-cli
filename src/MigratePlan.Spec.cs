@@ -109,7 +109,7 @@ static partial class Migrate
     }
 
     // The placeholder names in the export of a layout block: its Placeholder widgets (type Placeholder, with a name) anywhere in the tree: in
-    // children, an If's true and false, a table's header and row, and the slots of a block instance (Export.cs 590-653).
+    // children, an If's true and false, a table's header and row, and the slots of a block instance.
     internal static List<string> Placeholders(JsonNode? export)
     {
         var names = new List<string>();

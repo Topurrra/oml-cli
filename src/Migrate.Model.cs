@@ -108,13 +108,14 @@ static partial class Migrate
     // Platform actions that act on a Traditional Web page from the server. Copied as they are, they do nothing useful in Reactive.
     static readonly HashSet<string> PageOnly = new(StringComparer.Ordinal) { "RunJavaScript", "AddJavaScriptTag", "AddStyleSheetTag", "AddMetaTag", "AddFavicon", "AddPostProcessingFilter", "IsAjaxRequest" };
 
-    // One call of an entity action in the copied logic: `element` is the copied element, `path` the path of the Execute node
-    // as `oml tree` prints it (the same in the new module), `op` is Create, CreateOrUpdate, Update or Delete.
     // A call between copied actions, from `oml tree`: the caller's name, the call node's exact path, the called action.
     internal sealed record ActionCall(string Caller, string Path, string Callee);
 
+    // One call of an entity action in the copied logic: `element` is the copied element, `path` the path of the Execute node
+    // as `oml tree` prints it (the same in the new module), `op` is Create, CreateOrUpdate, Update or Delete.
     internal sealed record Call(string Element, string Path, string Node, string Entity, string Op)
     { public string Wrapper => Entity + "_" + Op; }
+
     // The Assign nodes of the copied logic that write a session variable (the target of one of their assignments is Session.<Name>...),
     // from the same tree batch: action, node path, variable.
     internal sealed record SessionWrite(string Action, string Path, string Variable);
