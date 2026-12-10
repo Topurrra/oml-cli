@@ -128,9 +128,13 @@ internal static class WarmPool
         for (var slot = 0; slot < workers; slot++)
         {
             if (!Alive(call.Build.Key, slot)) { free ??= slot; continue; }
+            var before = running;
             running = true;
             var (outcome, code) = Send(call.Build.Key, slot, call.Request, output, error, ref crash);
             if (outcome == Outcome.Ran) return code;
+            // The slot's name is still held, but its worker's process is gone (killed a moment ago, still being torn
+            // down): the slot is free, and the worker started for it waits for the name (WarmWorker.Serve).
+            if (outcome == Outcome.Starting && ProcessGone(call.Build.Key, slot)) { free ??= slot; running = before; continue; }
             if (outcome == Outcome.Lost) return null;   // it died before it printed anything: run it here
             if (outcome != Outcome.Busy) spawn = false;   // one is starting (or refused): no new one yet
             if (outcome is not (Outcome.Busy or Outcome.Starting)) waitable = false;
@@ -139,6 +143,20 @@ internal static class WarmPool
         // Every worker that runs is busy, and the pool has room: one more for the next command. This one runs here.
         if (spawn && free is { } empty) Spawn(call.Build, empty, call.Settings.IdleMinutes);
         return null;
+    }
+
+    // True when the state file of this slot names a process that no longer runs. False when there is no state file
+    // yet (a worker that was just started writes it first) or the process still runs.
+    internal static bool ProcessGone(string key, int slot)
+    {
+        try
+        {
+            if (JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath(key, slot))) is not { } state) return false;
+            using var process = Process.GetProcessById(state.Pid);
+            return process.HasExited;
+        }
+        catch (ArgumentException) { return true; }   // no process with that id
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     static bool SelfTestRecorded(string build)

@@ -216,6 +216,38 @@ try {
   Wait-Ready
   Write-Host 'ok   warm: a killed worker falls back to cold, and a new one starts'
 
+  # 8a. A worker killed a moment ago: its process is gone but its name (the slot's mutex) is still held while Windows
+  #     tears the process down, most of all on a busy machine. The next warm command must still start a worker for the
+  #     slot, and that worker waits for the name instead of giving up. Here the name is held by this test for 2 s, with
+  #     state files that name a process that has ended, for both slots.
+  $gone = Start-Process cmd.exe -ArgumentList '/c', 'exit 0' -PassThru -WindowStyle Hidden; $gone.WaitForExit()
+  $stateDir = Join-Path $env:LOCALAPPDATA 'oml-cli\warm'
+  $runningPid = @((Status).running | Where-Object { $_.thisBuild -and $_.ready })[0].pid
+  $real = Get-ChildItem $stateDir -Filter '*.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } | Where-Object { $_.Pid -eq $runningPid } | Select-Object -First 1
+  Require ($null -ne $real) 'warm: no state file of the running worker to copy'
+  Invoke-Oml @('warm', 'stop') $warm | Out-Null
+  $held = foreach ($slot in 0, 1) {
+    $m = [Threading.Mutex]::new($false, "oml-warm-$($real.Key)-$slot")
+    # A worker that was spawned a moment ago writes its state file only when it has started, so one oml warm stop can miss it: stop again until the name is free.
+    $own = $false
+    for ($i = 0; $i -lt 60 -and -not $own; $i++) {
+      try { $own = $m.WaitOne(500) } catch [Threading.AbandonedMutexException] { $own = $true }
+      if (-not $own) { Invoke-Oml @('warm', 'stop') $warm | Out-Null }
+    }
+    Require $own "warm: could not take the name of slot $slot after oml warm stop"
+    $m
+  }
+  foreach ($slot in 0, 1) {
+    $copy = $real.PSObject.Copy(); $copy.Slot = $slot; $copy.Pid = $gone.Id
+    $copy | ConvertTo-Json -Compress | Set-Content (Join-Path $stateDir "$($real.Key)-$slot.json") -Encoding utf8
+  }
+  $late = Invoke-Oml @('inspect', $mod, '--own') $warm
+  Require ($late.Code -eq 0) "warm: a command while a dead worker's name is held failed: $($late.Err)"
+  Start-Sleep -Seconds 2
+  foreach ($m in $held) { $m.ReleaseMutex(); $m.Dispose() }
+  Wait-Ready
+  Write-Host 'ok   warm: a slot whose worker is gone but whose name is still held gets a new worker once the name is free'
+
   # 8b. oml mcp (and so oml code) sends a call it would run itself to a worker: no Service Studio start per program.
   Wait-Ready 1
   $before = Commands
