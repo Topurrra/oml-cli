@@ -30,24 +30,7 @@ static partial class MemoryCommand
         var findings = problems.Select(p => (object)new { id = p.Id, problem = p.What }).ToList();
         var missing = new List<object>();
         object? elements = null;
-        if (module is not null)
-        {
-            var (names, moduleName, error) = ModuleNames(Path.GetFullPath(module));
-            if (error is not null) notes.Add(error);
-            else
-            {
-                var checkedCount = 0;
-                var projectNames = ProjectModuleNames(store.Folder, [Path.GetFileNameWithoutExtension(module)]);
-                foreach (var r in state.Candidates.Where(r => r.Elements.Length > 0 && (r.Module.Length == 0 || string.Equals(r.Module, moduleName, StringComparison.OrdinalIgnoreCase))))
-                    foreach (var element in r.Elements)
-                    {
-                        checkedCount++;
-                        var name = element[(element.LastIndexOfAny(['/', '.']) + 1)..];
-                        if (!names.Contains(name) && !projectNames.Contains(name) && !projectNames.Contains(element) && !FindsElement(Path.GetFullPath(module), name)) missing.Add(new { id = r.Seq, module = Opt(r.Module), element });
-                    }
-                elements = new { module = moduleName, @checked = checkedCount, missing };
-            }
-        }
+        if (module is not null) elements = CheckModuleElements(module, store, state, notes, missing);
         // Records removed from the end of the file leave no trace in the log. The index remembers how many there were (best effort:
         // a deleted index forgets, and so does a log that was grown again).
         var warnings = new List<string>();
@@ -58,33 +41,7 @@ static partial class MemoryCommand
             notes.Add($"Record(s) {string.Join(", ", state.Lost)} stand for records of memory.log that failed their check at the import (memory.log was changed outside oml). They are not live and recall never returns them. The originals are in memory.log.");
         var torn = store.TornFiles();
         var ok = problems.Count == 0 && missing.Count == 0 && warnings.Count == 0;
-        // Traps that repeat: the same failure 3 times or more, in 2 sessions or more, with no live trap record. Only the
-        // command to add one is printed; nothing is written.
-        var usage = o.Get("--file") is { } usageFile ? Path.GetFullPath(usageFile) : Evidence.LoggedFile();
-        if (usage is not null && !File.Exists(usage)) throw new CommandException($"No usage log at {usage}.", 2);
-        // The usage log is per machine: keep the failures on this project's modules (a module file under the project
-        // folder, or a module its records name), so another project's failures are not suggested here.
-        var projectModules = new HashSet<string>(state.LiveNow().Select(r => r.Module).Where(m => m.Length > 0), StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(store.Folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 }))
-                if (Path.GetExtension(file).ToLowerInvariant() is ".oml" or ".oap") projectModules.Add(Path.GetFileNameWithoutExtension(file));
-        }
-        catch (IOException) { /* an unreadable project folder only means fewer modules to match failures against */ }
-        var suggested = usage is null ? [] : Evidence.TrapSuggestions(
-                Evidence.Load([usage], null).Where(r => r.Module is { } m && projectModules.Contains(Path.GetFileNameWithoutExtension(m))).ToList(),
-                state.LiveNow().Where(r => r.Kind == "trap"), ignoreFixed: true)
-            .Select(t => (object)new
-            {
-                command = "oml " + t.Failure.Cmd,
-                message = t.Failure.Message,
-                seen = t.Failure.Rows.Count,
-                sessions = t.Failure.Sessions,
-                passedWith = t.PassedWith,
-                // The oml versions that logged the failure ("unknown" for lines from before the log held a version), so an old failure shows as old.
-                omlVersions = t.Failure.Rows.Select(r => r.Version ?? "unknown").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
-                add = t.Command,
-            }).ToList();
+        var suggested = SuggestedTraps(o, store, state);
         var index = store.IndexState();
         Print(new
         {
@@ -106,6 +63,54 @@ static partial class MemoryCommand
                 : suggested.Count > 0 ? "suggestedTraps: failures that repeat with no trap record. Show them to the user; run an add command only when the user agrees." : null,
         });
         return ok ? 0 : 1;
+    }
+
+    // Null when the module could not be read: the reason is then added to the notes.
+    static object? CheckModuleElements(string module, MemStore store, MemState state, List<string> notes, List<object> missing)
+    {
+        var (names, moduleName, error) = ModuleNames(Path.GetFullPath(module));
+        if (error is not null) { notes.Add(error); return null; }
+        var checkedCount = 0;
+        var projectNames = ProjectModuleNames(store.Folder, [Path.GetFileNameWithoutExtension(module)]);
+        foreach (var r in state.Candidates.Where(r => r.Elements.Length > 0 && (r.Module.Length == 0 || string.Equals(r.Module, moduleName, StringComparison.OrdinalIgnoreCase))))
+            foreach (var element in r.Elements)
+            {
+                checkedCount++;
+                var name = element[(element.LastIndexOfAny(['/', '.']) + 1)..];
+                if (!names.Contains(name) && !projectNames.Contains(name) && !projectNames.Contains(element) && !FindsElement(Path.GetFullPath(module), name)) missing.Add(new { id = r.Seq, module = Opt(r.Module), element });
+            }
+        return new { module = moduleName, @checked = checkedCount, missing };
+    }
+
+    // Traps that repeat: the same failure 3 times or more, in 2 sessions or more, with no live trap record. Only the
+    // command to add one is printed; nothing is written.
+    static List<object> SuggestedTraps(ParsedOptions o, MemStore store, MemState state)
+    {
+        var usage = o.Get("--file") is { } usageFile ? Path.GetFullPath(usageFile) : Evidence.LoggedFile();
+        if (usage is not null && !File.Exists(usage)) throw new CommandException($"No usage log at {usage}.", 2);
+        // The usage log is per machine: keep the failures on this project's modules (a module file under the project
+        // folder, or a module its records name), so another project's failures are not suggested here.
+        var projectModules = new HashSet<string>(state.LiveNow().Select(r => r.Module).Where(m => m.Length > 0), StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(store.Folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 }))
+                if (Path.GetExtension(file).ToLowerInvariant() is ".oml" or ".oap") projectModules.Add(Path.GetFileNameWithoutExtension(file));
+        }
+        catch (IOException) { /* an unreadable project folder only means fewer modules to match failures against */ }
+        return usage is null ? [] : Evidence.TrapSuggestions(
+                Evidence.Load([usage], null).Where(r => r.Module is { } m && projectModules.Contains(Path.GetFileNameWithoutExtension(m))).ToList(),
+                state.LiveNow().Where(r => r.Kind == "trap"), ignoreFixed: true)
+            .Select(t => (object)new
+            {
+                command = "oml " + t.Failure.Cmd,
+                message = t.Failure.Message,
+                seen = t.Failure.Rows.Count,
+                sessions = t.Failure.Sessions,
+                passedWith = t.PassedWith,
+                // The oml versions that logged the failure ("unknown" for lines from before the log held a version), so an old failure shows as old.
+                omlVersions = t.Failure.Rows.Select(r => r.Version ?? "unknown").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                add = t.Command,
+            }).ToList();
     }
 
     // The last record the engine's index was kept in step with (.oml/memory/search/sync.meta, first line), or null.
