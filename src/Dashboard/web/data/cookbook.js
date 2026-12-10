@@ -135,7 +135,7 @@ export const cookbook = [
     ['oml studio changes --since 2026-12-01', 'What was published since a day, newest first: module, application, version, who, when and the commit message (default: the last 7 days; --app keeps one application).'],
     ['oml watch', 'Run it whenever you want: download what changed in the environment since the last run, review each changed module, and report new findings, broken references and who changed what (.oml/watch). Nothing is changed or published; the first run is the baseline. The dashboard has it on What changed.'],
     ['oml studio pull OrdersCore --version 12 --out C:\\Work\\OrdersCore-v12.oml', 'Save one version of a module to a file (default: the published one).'],
-    ['oml studio pull --app Orders,Shop --out C:\\Work\\Env','Save every module of applications into <folder>/<App>/<Module>.oml with a manifest; a rerun downloads only what changed. --all takes the whole environment.'],
+    ['oml studio pull --app Orders,Shop --out C:\\Work\\Env','Save every module of applications into <folder>/<App>/<Module>.oml with a manifest; a rerun downloads only what changed. --all takes the whole environment, or only the applications that start with project.prefix when it is set (--all --no-prefix: every one).'],
     ['oml pull Orders --out C:\\Work\\Orders.oml', 'Save the module open in Service Studio to a file.'],
     ['oml publish C:\\Work\\Orders.oml', '1-Click Publish through Service Studio. Ask before you publish.'],
     ['oml references Orders', 'Refresh All references through Service Studio.'],

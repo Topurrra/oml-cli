@@ -60,6 +60,7 @@ try {
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
     'CompanySkillsSync.cs'    = 'skills.sources, the remembered sync sources, read and written back (no decision; sync is gated through oml mcp)'
     'McpServer.cs'            = 'mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
+    'StudioBridge.cs'         = 'project.prefix, the applications oml studio pull --all takes (a scope, no decision: --all --no-prefix and --app pull any application)'
     'TestData\TestDataCommand.cs' = 'testing.dataUrl, the address of the test-data API (no decision; the host rules and the testing.data gate do not depend on it)'
     'Qa\QaShot.cs'            = 'browser.screenshotMaxWidth and browser.screenshotMaxHeight, the default size of a screenshot (no decision)'
   }

@@ -91,6 +91,7 @@
     "browser.screenshotMaxWidth": "0",
     "browser.screenshotMaxHeight": "0",
     "performance.storeMaxKb": "262144",
-    "outsystems.openWaitSeconds": "180"
+    "outsystems.openWaitSeconds": "180",
+    "project.prefix": ""
   }
 }
