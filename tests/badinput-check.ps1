@@ -11,7 +11,7 @@ function Require($condition, $message) { if (-not $condition) { throw $message }
 # Not run, and why: these start a server, open a window, reach the network, or reach Service Studio's MCP server.
 $skip = [ordered]@{
   'create'         = 'makes a project folder in the current folder; tests/create-check.ps1 covers its bad inputs'
-  'skill'          = 'rewrites a project''s skill/ folder; tests/create-check.ps1 covers it'
+  'project'        = 'project refresh rewrites a project''s skill/, AGENTS.md and config; tests/create-check.ps1 covers its bad inputs'
   'dashboard'      = 'starts a web server'
   'plugin'         = 'takes no module path (export --out writes a folder); tests/plugin-check.ps1 covers its bad inputs'
   'show-change'    = 'starts a web server'

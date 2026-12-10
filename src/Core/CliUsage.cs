@@ -73,7 +73,7 @@ static class CliUsage
         oml skills [list]   (your skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
         oml skills add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
         oml skills remove <name>   (uninstall one skill; the source file stays)
-        oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]   (pull skills from shared repositories or folders; hooks and MCP servers are listed, --apply writes them for one agent tool)
+        oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]   (pull skills from shared repos or folders; lists hooks and MCP servers, --apply writes them for one agent tool)
         Service Studio:
         oml pull [Module] [--out file.oml]  (save the module open in Service Studio to a file; needs 11.55.93+)
         oml install <staged.oml> <target.oml> [--allow-existing-errors]
