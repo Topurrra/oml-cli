@@ -371,4 +371,19 @@ Assert ($sx.Count -eq 1 -and $sx[0].element -eq 'SqlWarn/ReadWarn') "SQL row exc
 Assert ($sx[0].text.Contains("{Customer}.[Name] = 'Ann'") -and $sx[0].text.Contains('LEFT JOIN') -and $sx[0].text.Contains('not a confirmed defect')) "SQL row exclusion text: $($sx[0].text)"
 Assert ((Invoke-Oml @('review', $sBefore, $sBefore) | ConvertFrom-Json).risks.Count -eq 0) 'Unchanged SQL gives no row exclusion'
 Write-Host 'ok   review: SQL LEFT JOIN + null-rejecting WHERE warns; guarded, inner-join and unchanged-predicate SQL stay quiet'
+
+# A grouped aggregate with a computed group by (Month(Order.OrderDate)) and a group sort is read whole: nothing is left
+# unreadable, and changing the group expression is a change.
+$gBlank = Join-Path $dir 'group-blank.oml'; $gBefore = Join-Path $dir 'GroupBefore.oml'; $gAfter = Join-Path $dir 'GroupAfter.oml'; $gEdit = Join-Path $dir 'group-edit.json'
+Invoke-Oml @('new', $gBlank, '--name', 'ReviewGroup', '--kind', 'CrossDevice') | Out-Null
+$ga = Invoke-Oml @('apply', $gBlank, (Join-Path $PSScriptRoot 'review-group-before.json'), $gBefore) | ConvertFrom-Json
+Assert ($ga.saved -and $ga.newErrors.Count -eq 0) "review-group-before.json did not apply: $($ga | ConvertTo-Json -Depth 8 -Compress)"
+Set-Content $gEdit '{ "edits": [ { "op": "set", "element": "GetMonthlyRevenue/ByMonth/GroupBy[0]/Month", "properties": { "attribute": "Day(Order.OrderDate)" } } ] }'
+$ga = Invoke-Oml @('apply', $gBefore, $gEdit, $gAfter) | ConvertFrom-Json
+Assert $ga.saved "group edit did not apply: $($ga | ConvertTo-Json -Depth 8 -Compress)"
+$gr = Invoke-Oml @('review', $gBefore, $gAfter) | ConvertFrom-Json
+Assert (-not $gr.unreadable -and -not $gr.warnings) "Grouped aggregate left unreadable: $($gr | ConvertTo-Json -Depth 6 -Compress)"
+Assert (@($gr.changes | Where-Object { $_.details -like '*Month(Order.OrderDate) -> Day(Order.OrderDate)*' }).Count -eq 1) "Computed group by change missing: $($gr.changes | ConvertTo-Json -Depth 5 -Compress)"
+Assert ((Invoke-Oml @('review', $gBefore, $gBefore) | ConvertFrom-Json).summary.changes -eq 0) 'Unchanged grouped aggregate shows changes'
+Write-Host 'ok   review: computed group by and group sort are read and compared'
 } finally { Remove-TestWorkFolder $Tmp }

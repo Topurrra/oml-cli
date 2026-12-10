@@ -1,0 +1,16 @@
+// A grouped aggregate for the group part of tests/review-check.ps1: a computed group by (Month of a date), a sum and a
+// group sort.
+{
+  "structures": [{ "name": "MonthRevenue", "attributes": [{ "name": "Month", "type": "Integer" }, { "name": "Revenue", "type": "Currency" }] }],
+  "entities": [
+    { "name": "Order", "attributes": [{ "name": "OrderDate", "type": "Date Time" }, { "name": "Total", "type": "Currency" }] }
+  ],
+  "serverActions": [
+    { "name": "GetMonthlyRevenue", "outputs": [{ "name": "Months", "type": "List of MonthRevenue" }], "flow": [
+      { "kind": "aggregate", "name": "ByMonth", "sources": ["Order"],
+        "groupBy": [{ "attribute": "Month(Order.OrderDate)", "as": "Month" }],
+        "aggregates": [{ "name": "Revenue", "function": "Sum", "attribute": "Order.Total" }],
+        "groupSorts": [{ "attribute": "Month" }] }]
+    }
+  ]
+}
