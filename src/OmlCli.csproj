@@ -108,6 +108,8 @@
     <!-- `oml doc <name>` for the frontend skills (FrontendSkills.cs): skill\frontend\better-motion\SKILL.md becomes
          OmlCli.frontend.better-motion\SKILL.md. Not doc topics. -->
     <EmbeddedResource Include="..\skill\frontend\**\*.md" LogicalName="OmlCli.frontend.%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The domain skills (skill\domain\oml-data and so on) are read the same way: `oml doc oml-data`. -->
+    <EmbeddedResource Include="..\skill\domain\**\*.md" LogicalName="OmlCli.frontend.%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Verification message-id catalog (see VerifyCatalog.cs). -->
     <EmbeddedResource Include="Core\Data\verify-message-ids.txt" LogicalName="OmlCli.verifymessageids.txt" />
     <!-- oml migrate: what each Traditional UI library element (OutSystemsUIWeb, RichWidgets, OutSystemsChartsWeb) becomes in Reactive. -->

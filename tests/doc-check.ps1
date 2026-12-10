@@ -163,7 +163,7 @@ if (-not $skill.Contains('(architect.md)')) { Fail 'SKILL.md does not point to a
 if (-not $skill.Contains('oml agents')) { Fail 'SKILL.md does not name oml agents' }
 # the specialist agents (3.0.0): sources within budget (tests/agents-check.ps1 checks them whole), named by the conductor guide, the brief has its three lines
 $architectText = Get-Content -Raw (Join-Path $repo 'skill/architect.md')
-foreach ($a in 'oml-data', 'oml-logic', 'oml-ui', 'oml-review') {
+foreach ($a in 'oml-review') {
   if (-not $architectText.Contains("``$a``")) { Fail "architect.md does not name $a" }
   $ap = Join-Path $repo "skill/agents/$a.md"
   if (-not (Test-Path $ap)) { Fail "skill/agents/$a.md is missing" }
@@ -171,7 +171,23 @@ foreach ($a in 'oml-data', 'oml-logic', 'oml-ui', 'oml-review') {
   $n = Tokens $ap
   if ($n -gt 350 * 1.15 + 80) { Fail "skill/agents/$a.md is $n tokens (frontmatter included); body budget 350 (+15%)" }
 }
-if ((Tokens (Join-Path $repo 'skill/agents/_worker.md')) -gt 530 * 1.15) { Fail 'skill/agents/_worker.md is over 530 tokens (+15%); tests/agents-check.ps1 says why 530' }
+# the lane agents are skills (skill/domain): frontmatter name = folder and a description that says when to load it, ASCII, short,
+# listed in SKILL.md; no lane agent source or common worker block is left; oml doc <name> prints the file without frontmatter
+foreach ($a in 'oml-data', 'oml-logic', 'oml-ui') {
+  $sp = Join-Path $repo "skill/domain/$a/SKILL.md"
+  if (-not (Test-Path $sp)) { Fail "skill/domain/$a/SKILL.md is missing" }
+  if (Test-Path (Join-Path $repo "skill/agents/$a.md")) { Fail "skill/agents/$a.md is still there: $a is a skill now" }
+  $st = (Get-Content -Raw $sp).Replace("`r`n", "`n")
+  if ($st -match '[^\x00-\x7F]') { Fail "skill/domain/$a/SKILL.md has a non-ASCII character" }
+  $head = [regex]::Match($st, '(?s)\A---\n(.*?)\n---\n').Groups[1].Value
+  if ($head -notmatch "(?m)^name: $a$" -or $head -notmatch '(?m)^description: Load before .{20,}$') { Fail "skill/domain/$a/SKILL.md: frontmatter needs name: $a and a description that starts with 'Load before'" }
+  if ($st -match 'conductor|worker brief|hand-?off|lane') { Fail "skill/domain/$a/SKILL.md still has lane plumbing" }
+  if ((Tokens $sp) -gt 600) { Fail "skill/domain/$a/SKILL.md is $(Tokens $sp) tokens; budget 600" }
+  if (-not $skill.Contains("``$a``")) { Fail "SKILL.md does not tell the agent when to load $a" }
+  $r = Run 'doc', $a
+  if ($r.Exit -ne 0 -or $r.Text -ne ($st -replace '(?s)\A---\n.*?\n---\n', '').Trim()) { Fail "oml doc $a does not print skill/domain/$a/SKILL.md (exit $($r.Exit))" }
+}
+if (Test-Path (Join-Path $repo 'skill/agents/_worker.md')) { Fail 'skill/agents/_worker.md is still there: only oml-review is an agent' }
 $briefText = Get-Content -Raw (Join-Path $repo 'skill/reference/worker-brief.md')
 foreach ($line in 'Agent:', 'Effort:', 'Scratch:') { if (-not $briefText.Contains($line)) { Fail "worker-brief.md has no $line line" } }
 

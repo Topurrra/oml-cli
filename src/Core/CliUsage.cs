@@ -19,7 +19,7 @@ static class CliUsage
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project> | --global]   (the profile .oml/oml-config.json, or with --global the per-user one: what agents do, skip, ask; presets: work styles; example: all settings)
         oml skill refresh [--dir <project>]   (update a project's skill/ and AGENTS.md to this oml)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
-        oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (the specialist agents oml-data, oml-logic, oml-ui, oml-review as files for each harness; edited files stay; tiers: cheap, mid)
+        oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force] [--retired]   (the review agent as files for each harness; edited files stay; --retired: only the old oml-data, oml-logic, oml-ui files; tiers: cheap, mid)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
         oml doctor --install [--text]   (checks for a fresh install: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, the MCP config of Copilot and Claude Code; one fix per problem; changes nothing)
         oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build)

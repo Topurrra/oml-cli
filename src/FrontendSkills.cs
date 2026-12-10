@@ -68,7 +68,9 @@ static class FrontendSkills
     // One search entry per skill: the title is its name, the keys its description, the body its section headings.
     internal static IEnumerable<SearchDoc> SearchDocs()
     {
-        foreach (var skill in Skills())
+        // The domain skills (oml-data, oml-logic, oml-ui: skill/domain) are named in SKILL.md and stay out of this index, so they
+        // add no extra hit to the doc searches (tests/search-bench.json).
+        foreach (var skill in Skills().Where(s => !s.StartsWith("oml-", StringComparison.Ordinal)))
         {
             var raw = SpecDocs.Resource(Names[skill]);
             var description = CompanySkills.Header(raw)?.Description ?? "";

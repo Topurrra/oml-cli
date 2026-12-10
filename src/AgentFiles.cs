@@ -5,10 +5,11 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
-// `oml agents`: the specialist worker agents (oml-data, oml-logic, oml-ui, oml-review) as files in each harness's own
-// format. One source per role, skill/agents/<role>.md (frontmatter: name, description, tier, effort, tools), plus the
-// common block skill/agents/_worker.md that is appended to the three writing roles. The conductor is the main session
-// (skill/architect.md) and has no agent file: no harness lets a subagent start another one.
+// `oml agents`: the review agent (oml-review) as a file in each harness's own format. One source per role,
+// skill/agents/<role>.md (frontmatter: name, description, tier, effort, tools). One agent does the work and loads the
+// skills oml-data, oml-logic and oml-ui (skill/domain, `oml doc <name>`); those three were lane agents in earlier versions and are
+// retired: a marked file of theirs in a project is reported (status, install, doctor) with the command that removes it
+// (`oml agents remove --retired`), never deleted by anything else.
 //   install  writes the files for the harnesses named (--agent), or for every harness whose folder exists in the project
 //            (claude and copilot when none does). A file with oml's marker is rewritten when it is older or differs; one
 //            the person edited is kept unless --force; a file without the marker is the person's own and never touched.
@@ -25,7 +26,10 @@ namespace OmlCli;
 // other route are refused (ProjectConfig.Gate).
 static class AgentFiles
 {
-    const string Usage = "Usage: oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (tiers: cheap, mid)";
+    const string Usage = "Usage: oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force] [--retired]   (tiers: cheap, mid)";
+
+    // The lane agents of earlier versions. Their files are never written; a marked one is reported and `remove` takes it out.
+    static readonly string[] RetiredRoles = ["oml-data", "oml-logic", "oml-ui"];
 
     sealed record Harness(string Id, string Folder, string Dir, string Ext, string For, string? HooksAgent, bool InAll = true);
     static readonly Harness[] Harnesses =
@@ -45,7 +49,7 @@ static class AgentFiles
     {
         public bool Writes => Tools.Contains("write");
     }
-    sealed record Source(List<Role> Roles, string Common, string Folder);
+    sealed record Source(List<Role> Roles, string Folder);
 
     // The only verified default: Claude Code's alias haiku. Copilot's display names stay unwritten until a Copilot run
     // verifies them (harnesses.md): a Copilot file without model runs on the session's model, which costs no surprise credits.
@@ -67,12 +71,14 @@ static class AgentFiles
         var rest = args.Length > 0 && !args[0].StartsWith("--") ? args[1..] : args;
         string? dir = null, agent = null;
         var force = false;
+        var retiredOnly = false;
         var models = new Dictionary<string, string>();
         for (var i = 0; i < rest.Length; i++)
         {
             if (rest[i] == "--dir" && i + 1 < rest.Length) dir = rest[++i];
             else if (rest[i] == "--agent" && i + 1 < rest.Length) agent = rest[++i].ToLowerInvariant();
             else if (rest[i] == "--force") force = true;
+            else if (rest[i] == "--retired") retiredOnly = true;
             else if (rest[i] == "--no-profile") { }   // never passes the commands.agents gate
             else if (rest[i] == "--model" && i + 1 < rest.Length)
             {
@@ -91,6 +97,7 @@ static class AgentFiles
         if (agent is not null && agent != "all" && !HarnessIds.Contains(agent)) return Fail($"Unknown agent '{agent}'. {Usage}");
         if (models.Count > 0 && verb != "install") return Fail("--model belongs to install.");
         if (force && verb != "install") return Fail("--force belongs to install.");
+        if (retiredOnly && verb != "remove") return Fail("--retired belongs to remove.");
         if (LoadSource() is not { } source) return Fail("The skill/agents folder was not found next to oml (nor in the project's skill/). Use an oml release, which has skill/ beside bin/.");
 
         Harness[] targets = agent switch
@@ -106,9 +113,11 @@ static class AgentFiles
             var results = new List<object>();
             foreach (var h in targets) results.AddRange(Install(dir, h, source, profile, models, force));
             var warnings = HookWarnings(dir, targets);
+            var retired = targets.SelectMany(h => Retired(dir, h)).ToList();
             TerminalOutput.PrintObject(new
             {
                 folder = dir, written = results.Count(r => Field(r, "result") is "written" or "replaced-edited"), files = results,
+                retired = retired.Count == 0 ? null : retired,
                 warnings = warnings.Count == 0 ? null : warnings,
                 notes = new[]
                 {
@@ -116,14 +125,15 @@ static class AgentFiles
                     targets.Any(h => h.Id == "codex") ? "Codex has no tool list in an agent file: the read-only review rests on oml hooks." : null,
                     "A model id is written only where it is verified (Claude Code: haiku); every other file, Copilot's included, runs on the session's model. Set one with oml config set agents.models.<harness>.<cheap|mid> \"<id>\" or --model <tier>=<id>.",
                 }.OfType<string>().ToArray(),
-                next = "Start the harness in this folder; the conductor reads skill/architect.md. oml agents status shows what is installed, oml agents remove takes the files out.",
+                next = retired.Count > 0 ? RetiredNext
+                    : "Start the harness in this folder. One agent does the work and loads oml-data, oml-logic or oml-ui as skills (oml doc <name>); oml-review reviews a merged result. oml agents status shows what is installed, oml agents remove takes the files out.",
             });
             return 0;
         }
         if (verb == "remove")
         {
             var results = new List<object>();
-            foreach (var h in targets) results.AddRange(Remove(dir, h, source));
+            foreach (var h in targets) results.AddRange(Remove(dir, h, source, retiredOnly));
             TerminalOutput.PrintObject(new { folder = dir, removed = results.Count(r => Field(r, "result") == "removed"), files = results,
                 next = results.Any(r => Field(r, "result") is "kept-edited" or "kept-unmarked") ? "Edited and unmarked files were kept: they are yours. Delete them by hand if you do not want them." : null });
             return 0;
@@ -132,13 +142,16 @@ static class AgentFiles
         {
             agent = h.Id, @for = h.For, hooks = h.HooksAgent is null ? (bool?)null : AgentHooks.HooksInstalled(dir, h.HooksAgent),
             roles = source.Roles.Select(r => State(dir, h, r, source, profile, models: null)).ToList(),
+            retired = Retired(dir, h),
         }).ToList();
         var states = perHarness.SelectMany(p => p.roles).Select(r => Field(r, "state")).ToList();
+        var anyRetired = perHarness.Any(p => p.retired.Count > 0);
         TerminalOutput.PrintObject(new
         {
             folder = dir, version = CreateCommand.OmlVersion, agents = perHarness,
             stale = states.Count(s => s == "stale"), edited = states.Count(s => s == "edited"),
-            next = states.Any(s => s == "stale") ? "Stale agent files: run oml skill refresh (it re-renders them)."
+            next = anyRetired ? RetiredNext
+                : states.Any(s => s == "stale") ? "Stale agent files: run oml skill refresh (it re-renders them)."
                 : states.Any(s => s == "edited") ? "Edited agent files are yours: oml agents install --force replaces them with oml's."
                 : states.All(s => s == "missing") ? "No agent files yet: oml agents install --agent claude|copilot|codex|gemini|qwen|cursor." : null,
         });
@@ -167,12 +180,12 @@ static class AgentFiles
     {
         foreach (var folder in new[] { CreateCommand.SkillFolder() is { } own ? Path.Combine(own, "agents") : null, dir is null ? null : Path.Combine(dir, "skill", "agents") })
         {
-            if (folder is null || !Directory.Exists(folder) || !File.Exists(Path.Combine(folder, "_worker.md"))) continue;
+            if (folder is null || !Directory.Exists(folder)) continue;
             var roles = new List<Role>();
             foreach (var file in Directory.EnumerateFiles(folder, "oml-*.md").Order(StringComparer.Ordinal))
-                if (ParseRole(File.ReadAllText(file).Replace("\r\n", "\n")) is { } role) roles.Add(role);
+                if (ParseRole(File.ReadAllText(file).Replace("\r\n", "\n")) is { } role && !RetiredRoles.Contains(role.Name)) roles.Add(role);
             if (roles.Count == 0) continue;
-            return new Source(roles, File.ReadAllText(Path.Combine(folder, "_worker.md")).Replace("\r\n", "\n").Trim(), folder);
+            return new Source(roles, folder);
         }
         return null;
     }
@@ -211,7 +224,7 @@ static class AgentFiles
 
     static string Render(Harness h, Role role, Source source, ProjectConfig.Values profile, Dictionary<string, string>? cli, string version)
     {
-        var body = role.Writes ? role.Body + "\n\n" + source.Common : role.Body;
+        var body = role.Body;
         var models = ModelsFor(h, role.Tier, profile, cli);
         var f = new StringBuilder();
         string text;
@@ -279,7 +292,25 @@ static class AgentFiles
         return (m.Groups["v"].Value, m.Groups["r"].Value, Sha(without) == m.Groups["s"].Value);
     }
 
-    static string FileOf(string dir, Harness h, Role r) => Path.Combine(dir, h.Dir.Replace('/', Path.DirectorySeparatorChar), r.Name + h.Ext);
+    static string FileOf(string dir, Harness h, Role r) => FileOfName(dir, h, r.Name);
+    static string FileOfName(string dir, Harness h, string name) => Path.Combine(dir, h.Dir.Replace('/', Path.DirectorySeparatorChar), name + h.Ext);
+
+    const string RetiredNext = "Retired agent files are still here: oml-data, oml-logic and oml-ui are skills now (oml doc oml-data). Run: oml agents remove --retired   (it removes the unedited ones; an edited one stays for you to delete by hand).";
+
+    // The files of retired lane agents that oml wrote (they carry oml's marker): intact ones and edited ones. A file without
+    // the marker is the person's own and is not listed.
+    static List<object> Retired(string dir, Harness h)
+    {
+        var list = new List<object>();
+        foreach (var name in RetiredRoles)
+        {
+            var file = FileOfName(dir, h, name);
+            if (!File.Exists(file) || ReadMarker(File.ReadAllText(file)) is not { } marker) continue;
+            list.Add(new { agent = h.Id, role = name, file = Shown(dir, file), state = marker.Intact ? "retired" : "retired-edited",
+                hint = marker.Intact ? "retired: oml agents remove --retired takes it out" : "retired and edited: delete it by hand" });
+        }
+        return list;
+    }
     // The path as the results show it: relative to the project, forward slashes.
     static string Shown(string dir, string file) => Path.GetRelativePath(dir, file).Replace(Path.DirectorySeparatorChar, '/');
 
@@ -312,17 +343,18 @@ static class AgentFiles
         return list;
     }
 
-    static List<object> Remove(string dir, Harness h, Source source)
+    // retiredOnly: only the retired lane agents' files; else the current roles' too.
+    static List<object> Remove(string dir, Harness h, Source source, bool retiredOnly)
     {
         var list = new List<object>();
-        foreach (var role in source.Roles)
+        foreach (var name in (retiredOnly ? Enumerable.Empty<string>() : source.Roles.Select(r => r.Name)).Concat(RetiredRoles))
         {
-            var file = FileOf(dir, h, role);
+            var file = FileOfName(dir, h, name);
             if (!File.Exists(file)) continue;
             var marker = ReadMarker(File.ReadAllText(file));
             var result = marker is null ? "kept-unmarked" : marker.Value.Intact ? "removed" : "kept-edited";
             if (result == "removed") File.Delete(file);
-            list.Add(new { agent = h.Id, role = role.Name, file = Shown(dir, file), result });
+            list.Add(new { agent = h.Id, role = name, file = Shown(dir, file), result });
         }
         return list;
     }
@@ -386,6 +418,9 @@ static class AgentFiles
         var found = new List<(string, string)>();
         try
         {
+            var retired = Harnesses.Where(h => Retired(dir, h).Count > 0).ToList();
+            if (retired.Count > 0)
+                found.Add(($"{string.Join(", ", retired.Select(h => h.For))}: retired oml agent files (oml-data, oml-logic, oml-ui) are in {string.Join(", ", retired.Select(h => h.Dir))}. They are skills now (oml doc oml-data).", "Run: oml agents remove --retired   (removes the unedited ones; an edited one stays for you to delete)"));
             if (LoadSource(dir) is not { } source) return found;
             var profile = ProjectConfig.Load(dir);
             foreach (var h in Harnesses.Where(h => HasAgents(dir, h, source)))

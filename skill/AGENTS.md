@@ -36,7 +36,7 @@ Plain technical English (ISO 24495-1; ASD-STE100 style):
 
 ## Standard loop
 
-For every change task, follow the Standard loop in `skill/SKILL.md` (steps 0 to 6, one batched tool call per step; each tool call costs a full turn). A normal task needs 4 to 8 tool calls. If you are past 12, stop and check whether you are repeating reads or applying one element at a time.
+For every change task, follow the Standard loop in `skill/SKILL.md` (steps 0 to 6, one batched tool call per step; each tool call costs a full turn). Load the domain skill the work needs, `oml doc oml-data`, `oml-logic` or `oml-ui`, when that work starts. A normal task needs 4 to 8 tool calls. If you are past 12, stop and check whether you are repeating reads or applying one element at a time.
 
 Modules are `.oml` files. An `.oap` is an application package that holds several modules; no module command reads it. Extract it once, `oml app extract modules/<App>.oap modules/<App>`, and work on the `.oml` files in that folder (`oml create --in <App>.oap` already did it).
 

@@ -145,7 +145,7 @@ static class PluginExport
         foreach (var file in Directory.EnumerateFiles(skillFolder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             var rel = Path.GetRelativePath(skillFolder, file).Replace('\\', '/');
-            if (rel.StartsWith("agents/") || rel.StartsWith("frontend/") || rel == "AGENTS.md" || rel == CreateCommand.VersionFile) continue;
+            if (rel.StartsWith("agents/") || rel.StartsWith("frontend/") || rel.StartsWith("domain/") || rel == "AGENTS.md" || rel == CreateCommand.VersionFile) continue;
             files[$"skills/{ownName}/{rel}"] = File.ReadAllBytes(file);
         }
         var team = new List<string>();

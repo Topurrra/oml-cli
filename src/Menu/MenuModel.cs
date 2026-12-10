@@ -31,7 +31,7 @@ internal static class MenuModel
                 [Text("name", "Project name"), Folder("Folder of modules to bring in", optional: true, key: "in")],
                 a => a["in"].Length > 0 ? ["create", a["name"], "--in", a["in"]] : ["create", a["name"]]),
             new("Open the dashboard", "The local web dashboard in your browser (Ctrl+C stops it).", None, _ => ["dashboard"]),
-            new("Install specialist agents in this folder", "The oml-data, oml-logic, oml-ui and oml-review agent files for your harness; shows what is installed first.", None, _ => ["agents", "install"], Before: ["agents", "status"]),
+            new("Install the review agent in this folder", "The oml-review agent file for your harness; shows what is installed first.", None, _ => ["agents", "install"], Before: ["agents", "status"]),
             new("Install agent hooks in this folder", "Guards for AI agents working here; shows what is installed first.", None, _ => ["hooks", "install"], Before: ["hooks", "status"]),
         ]),
         new("Project settings", "What agents do, skip and ask in this project (.oml/oml-config.json)", [], "settings"),

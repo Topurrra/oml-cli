@@ -112,7 +112,7 @@
     { "id": "skill-reference", "paths": ["skill/reference/**"], "sets": ["skillfiles"], "units": ["spec-check", "evolve-check", "upskill-check", "memory-check", "recipes-check"] },
     { "id": "skill-recipes", "paths": ["skill/recipes/**"], "units": ["recipes-check", "spec-check", "create-check", "agents-check", "test-scaffold-check", "reapply-check", "search-check", "encoding-check", "architect-check", "dashboard-check"] },
     { "id": "skill-frontend", "paths": ["skill/frontend/**"], "units": ["doc-check", "create-check", "skills-check", "upskill-check", "afk-check"] },
-    { "id": "skill-agents", "paths": ["skill/agents/**"], "units": ["agents-check", "create-check", "gate-check", "doc-check", "prompts-check", "badinput-check", "impact-check", "dashboard-check"] },
+    { "id": "skill-agents", "paths": ["skill/agents/**", "skill/domain/**"], "units": ["agents-check", "create-check", "gate-check", "doc-check", "prompts-check", "badinput-check", "impact-check", "dashboard-check"] },
     { "id": "skill-rules", "paths": ["skill/rules.md"], "units": ["rules-check-1", "rules-check-2", "rules-check-3", "rules-check-4", "doc-check", "evolve-check", "create-check"] },
     { "id": "skill-root", "paths": ["skill/*.md"], "sets": ["skillfiles"], "units": ["hooks-check"] },
 

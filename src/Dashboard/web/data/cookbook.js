@@ -17,7 +17,7 @@ export const cookbook = [
     ['oml config set ui.targets desktop', 'Change one setting of the project profile (.oml/oml-config.json): what agents do, skip and ask. oml config show lists every setting; oml config prints the lines an agent follows.'],
     ['oml hooks status', 'Show for each agent whether oml\'s hook is in this project and its oml.exe still exists.'],
     ['oml hooks remove --dir C:\\Work\\Orders', 'Take oml\'s hook out of that project, and nothing else.'],
-    ['oml agents install --agent claude', 'Write the specialist agents oml-data, oml-logic, oml-ui and oml-review as files for Claude Code (or copilot, codex, gemini, qwen, cursor): edited files stay yours.'],
+    ['oml agents install --agent claude', 'Write the review agent oml-review as a file for Claude Code (or copilot, codex, gemini, qwen, cursor): edited files stay yours.'],
     ['oml agents status', 'Show for each harness and role whether the agent file is installed, current, stale or edited, and whether oml hooks guard it.'],
     ['oml agents remove --agent claude', 'Delete the agent files that oml wrote and nobody edited, and nothing else.'],
     ['oml plugin export --out C:\\Work\\oml-plugin', 'Write oml as one plugin folder for GitHub Copilot and Claude Code: the oml MCP server, the skill, your team rules and four helper agents.'],

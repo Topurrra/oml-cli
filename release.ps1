@@ -180,8 +180,8 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required (the semantic search model)." }
         }
         # The prompts for people and the specialist agents' sources (oml agents install reads skill/agents).
-        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/_worker.md',
-            'skill/agents/oml-data.md', 'skill/agents/oml-logic.md', 'skill/agents/oml-ui.md', 'skill/agents/oml-review.md')) {
+        foreach ($required in @('prompts/FirstPrompt.md', 'prompts/PromptAfterUpdate.md', 'skill/agents/oml-review.md',
+            'skill/domain/oml-data/SKILL.md', 'skill/domain/oml-logic/SKILL.md', 'skill/domain/oml-ui/SKILL.md')) {
             if (-not (Test-Path -LiteralPath (Join-Path $smoke $required) -PathType Leaf)) { throw "The zip is missing $required." }
         }
     }
