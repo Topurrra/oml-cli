@@ -248,6 +248,7 @@ validation: validation, validations
 valu: value, values
 vari: variable, variables
 version: version, versions
+wait: wait, waits
 walkthrough: walkthrough, walkthroughs
 warn: warning, warnings, warns
 widget: widget, widgets

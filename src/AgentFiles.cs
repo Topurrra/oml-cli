@@ -316,7 +316,7 @@ static class AgentFiles
 
     // ---------------------------------------------------------------- install, remove, state
 
-    static List<object> Install(string dir, Harness h, Source source, ProjectConfig.Values profile, Dictionary<string, string> cli, bool force)
+    static List<object> Install(string dir, Harness h, Source source, ProjectConfig.Values profile, Dictionary<string, string> cli, bool force, bool dryRun = false)
     {
         var list = new List<object>();
         foreach (var role in source.Roles)
@@ -333,7 +333,7 @@ static class AgentFiles
                 else if (!marker.Value.Intact) result = force ? "replaced-edited" : "kept-edited";
                 else result = existing.Replace("\r\n", "\n") == rendered ? "unchanged" : "written";
             }
-            if (result is "written" or "replaced-edited")
+            if (result is "written" or "replaced-edited" && !dryRun)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, rendered, new UTF8Encoding(false));
@@ -395,7 +395,8 @@ static class AgentFiles
 
     // `oml project refresh`: re-renders the stale files of the harnesses that already have agents, keeps the edited ones (and
     // lists them). A harness gets agents only if it already has them. Refused when commands.agents is off.
-    internal static object? Refresh(string dir)
+    // dryRun: writes nothing; a file that would be written says "written" too (the caller says it is a dry run).
+    internal static object? Refresh(string dir, bool dryRun = false)
     {
         if (ProjectConfig.Gate(["agents", "install"], dir) is { } gate)
             return new { refused = gate.Error, setting = gate.Setting, next = gate.Next };
@@ -403,7 +404,7 @@ static class AgentFiles
         var profile = ProjectConfig.Load(dir);
         var files = new List<object>();
         foreach (var h in Harnesses.Where(h => HasAgents(dir, h, source)))
-            foreach (var item in Install(dir, h, source, profile, [], force: false))
+            foreach (var item in Install(dir, h, source, profile, [], force: false, dryRun))
             {
                 var result = Field(item, "result");
                 if (result == "unchanged") continue;
