@@ -149,7 +149,7 @@ public static class ScriptText
         "ი",         // ი
     ];
 
-    private const string Plural = "ებ"; // ებ
+    private const string Plural = "ებ";
 
     /// <summary>
     /// Light Georgian suffix stripper for lower-case Mkhedruli words: postposition, then case ending, then the plural

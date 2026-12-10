@@ -132,7 +132,7 @@ public static class BuildMemory
         }
         catch (Exception)
         {
-            // fall through: unknown
+            // Broad on purpose: a probe of the runtime; any failure means "limit unknown" (0).
         }
 
         long free = 0;
@@ -170,9 +170,9 @@ public static class BuildMemory
                 }
             }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // unknown
+            // /proc/meminfo missing or unreadable (restricted container): available memory is unknown (0).
         }
 
         return 0;

@@ -210,7 +210,6 @@ public sealed class HfTokenizer
             return 0;
         }
 
-        // Normalize string once cleanly
         var normalized = Normalize(text);
         var count = 0;
 
@@ -268,7 +267,6 @@ public sealed class HfTokenizer
             return;
         }
 
-        // Direct lookup fast-path (hits most whole words!)
         var wordStr = word.ToString();
         if (_vocab.TryGetValue(wordStr, out var directId))
         {
