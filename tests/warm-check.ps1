@@ -175,7 +175,9 @@ try {
   } -ArgumentList $Oml, $long, $project, $stopFile
   for ($i = 0; $i -lt 300 -and -not ((Status).running | Where-Object { $_.thisBuild -and $_.busy }); $i++) { Start-Sleep -Milliseconds 100 }
   $results = @()
-  for ($wave = 0; $wave -lt 6 -and (Ready-Workers).Count -lt 2; $wave++) {
+  # At least one wave: on a loaded machine the second worker can be ready before the first wave (a batch that came
+  # while the first worker was still closing its last call started it), and no callers at all would prove nothing.
+  for ($wave = 0; $wave -lt 1 -or ($wave -lt 6 -and (Ready-Workers).Count -lt 2); $wave++) {
     $jobs = foreach ($i in 1..6) {
       Start-ThreadJob -ScriptBlock {
         param($oml, $logic, $project)
