@@ -3,14 +3,17 @@ using OutSystems.Model.Enumerations;
 
 namespace OmlCli;
 
-// Replaces a hardcoded list of known builds: every Service Studio build is checked once, on this machine,
-// by running the real apply path on a throwaway module: data model, flows (aggregate, if, for each, generated
-// CRUD call, raise), a client action, a block, and a screen with widgets, events and a table. A build that passes is remembered.
-static partial class SelfTest
+// The compatibility probe: instead of a hardcoded list of known builds, every Service Studio build is checked once, on this
+// machine, by running the real apply path on a throwaway module (data model, flows with an aggregate, if, for each, generated
+// CRUD call and raise, a client action, a block, and a screen with widgets, events and a table), reading it back, and
+// finding the Service Studio types oml reaches by name. A build that passes is remembered. The full engine tests that need
+// Service Studio live in tests/OmlCli.Tests/WithStudio.
+static class SelfTest
 {
     static readonly string Store = Path.GetFullPath(Locations.SelfTestRecord);   // absolute: the run changes the working folder
 
-    const string Spec = """
+    // Also the module the Service Studio tests start from (tests/OmlCli.Tests, StudioFixture).
+    internal const string Spec = """
         {
           "exceptions": ["SelfTestError"],
           "entities": [
@@ -75,7 +78,7 @@ static partial class SelfTest
     // What carries a setting or changes what a command decides or writes: the mirrors of approvals, switches, flow layout,
     // expression strictness and the author (the launcher sets them from the project's profile on every run,
     // ProjectConfig.ApplyEnvironment).
-    static readonly string[] IsolatedMirrors =
+    internal static readonly string[] IsolatedMirrors =
     [
         InternalEnv.Author, InternalEnv.AutoApproveInstall, InternalEnv.AutoApproveDeletes, InternalEnv.AutoApproveData, InternalEnv.AutoApprovePublish,
         InternalEnv.AutoApproveReferences, InternalEnv.CommandsOff, InternalEnv.FlowLayoutKeep, InternalEnv.StrictExpressions,
@@ -155,7 +158,7 @@ static partial class SelfTest
         var store = Store;
         var savedMirrors = IsolatedMirrors.ToDictionary(v => v, InternalEnv.Get);
         var folder = Environment.CurrentDirectory;
-        foreach (var v in savedMirrors.Keys) InternalEnv.Set(v, null);   // also the author: the checks expect modules built without an author (HistoryTest); AuthorTest sets it for its own apply
+        foreach (var v in savedMirrors.Keys) InternalEnv.Set(v, null);   // also the author: the module is built without one
         Isolate?.Invoke(true);
         Directory.SetCurrentDirectory(dir);
         running = true;
@@ -173,8 +176,6 @@ static partial class SelfTest
             else
             {
                 using var built = Model.Load(Path.Combine(dir, "built.oml"));
-                DescribeSelfTest.Check(built, failures);
-                ExportSelfTest.Check(built, failures);
                 var order = built.Entities.SingleOrDefault(e => e.Name == "Order");
                 var fk = order?.Attributes.SingleOrDefault(a => a.Name == "CustomerId");
                 if (fk is null || Model.Describe(built, fk.DataType) != "Customer Identifier")
@@ -200,107 +201,9 @@ static partial class SelfTest
                     failures.Add("screen Orders missing after reopen");
             }
 
-            RestSelfTest.Run(blank, dir, failures);
-            OpenApiTest(blank, dir, failures);
-            StaticTest(blank, dir, failures);
-            SqlDeletionSelfTest.Run(blank, dir, failures);
-            RulesTest(blank, dir, failures);
-            Platform(blank, dir, failures);
-            WebTest(dir, failures);
-            ExportSelfTest.Run(dir, failures);
-            ReferencesTest(blank, dir, failures);
-            QualifiedNamesTest(blank, dir, failures);
-            MinifyTest(blank, dir, failures);
-            FileValuesTest(blank, dir, failures);
-            JavaScriptSyntaxTest(blank, dir, failures);
-            RunCommandTest(blank, dir, failures);
-            TurnsTest(blank, dir, failures);
-            PackageSelfTest.Run(blank, dir, failures);
-            LogicTest(blank, dir, failures);
-            ListLambdasTest(dir, failures);
-            FlowLayoutTest(blank, dir, failures);
-            ContentSelfTest.Run(blank, dir, failures);
-            FormValidationTest(blank, dir, failures);
-            EventsTest(blank, dir, failures);
-            EventsFollowUpTest(blank, dir, failures);
-            DataTest(blank, dir, failures);
-            ArchitectureTest(Path.Combine(dir, "built.oml"), failures);
-            CheckSelfTest.Run(blank, dir, failures);
-            ReviewSelfTest.Run(blank, dir, failures);
-            FieldMappingSelfTest.Run(blank, dir, failures);
-            StudioCompareSelfTest.Run(blank, failures);
-            HistoryTest(Path.Combine(dir, "built.oml"), dir, failures);
-            AuthorTest(Path.Combine(dir, "built.oml"), dir, failures);
-            ReadersTest(blank, failures);
-            TestScaffoldTest(dir, failures);
-
-            // A clash with a generated CRUD action must be refused, not renamed.
-            File.WriteAllText(spec, """{ "entities": [ { "name": "Order", "attributes": [{ "name": "Name" }] } ], "serverActions": [ { "name": "GetOrder" } ] }""");
-            var (clashCode, _) = Apply.Execute(blank, spec, Path.Combine(dir, "clash.oml"));
-            if (clashCode == 0) failures.Add("name clash with a CRUD action was not detected");
-
-            // Exercise scaffolding on a bare module, including a dependency-owned layout's placeholder proxies.
-            var scaffoldSource = Path.Combine(dir, "scaffold-source.oml");
-            using (var producer = services.CreateESpace(SegmentationKind.CrossDevice, "Layouts", "", false, services.NewKey()))
-            using (var consumer = Model.Load(blank))
-            {
-                var block = producer.CreateMobileFlow("Common", services.NewKey()).CreateBlock("TestLayout", services.NewKey());
-                Reflect.Property(block, "Public", writable: true)!.SetValue(block, true);
-                foreach (var placeholder in new[] { "Title", "Actions", "MainContent", "Footer" })
-                    block.CreateWidget<OutSystems.Model.UI.Mobile.Widgets.IPlaceholderWidget>(placeholder, services.NewKey());
-                consumer.AddDependency<OutSystems.Model.UI.Mobile.IMobileBlock, OutSystems.Model.UI.Mobile.IMobileBlockSignature>(block);
-                var theme = consumer.CreateMobileTheme("ScaffoldTheme", services.NewKey());
-                Reflect.Property(consumer, "DefaultMobileTheme", writable: true)!.SetValue(consumer, theme);
-                Model.Save(consumer, scaffoldSource);
-            }
-            File.WriteAllText(spec, """
-                { "entities": [{ "name": "Category", "attributes": [{ "name": "Name" }] }, { "name": "Item", "attributes": [
-                    { "name": "Name", "mandatory": true, "length": 50 }, { "name": "Active", "type": "Boolean" },
-                    { "name": "CategoryId", "type": "Category Identifier" } ] }],
-                  "screens": [
-                    { "name": "Items", "template": "list", "entity": "Item", "layout": "TestLayout",
-                      "title": [{ "type": "Text", "text": "Items" }],
-                      "placeholders": { "Actions": [{ "type": "Text", "text": "Toolbar" }], "Footer": [{ "type": "Text", "text": "Footer content" }] } },
-                    { "name": "ItemDetail", "template": "detail", "entity": "Item", "layout": "TestLayout" },
-                    { "name": "BareItems", "template": "list", "entity": "Item" } ] }
-                """);
-            var scaffoldOut = Path.Combine(dir, "scaffold.oml");
-            var (scaffoldCode, scaffoldReport) = Apply.Execute(scaffoldSource, spec, scaffoldOut);
-            if (scaffoldCode != 0) failures.Add("scaffold: " + System.Text.Json.JsonSerializer.Serialize(scaffoldReport));
-            else
-            {
-                using var built = Model.Load(scaffoldOut);
-                var all = Descendants(built).ToList();
-                if (!all.Any(o => Reflect.Get(o, "Action") is { } action && Model.NameOf(action) == "CreateOrUpdateItem"))
-                    failures.Add("scaffold Save lost its CRUD reference");
-                foreach (var destination in new[] { "Items", "ItemDetail" })
-                    if (!all.Any(o => Reflect.Get(o, "Destination") is { } d && Model.NameOf(d) == destination))
-                        failures.Add("scaffold navigation missing: " + destination);
-                if (!all.Any(o => Reflect.Get(o, "SourceBlock") is { } b && Model.NameOf(b) == "TestLayout"))
-                    failures.Add("scaffold referenced layout missing");
-                if (!all.OfType<OutSystems.Model.UI.Mobile.Widgets.IPlaceholderContentWidgetSignature>()
-                    .Any(p => p.Placeholder.Name == "Footer" && p.Widgets.Any()))
-                    failures.Add("scaffold named placeholder content missing");
-                if (!all.OfType<IExpression>().Any(e => e.Text == "FetchItemRecords.List.Current.Item.Name"))
-                    failures.Add("scaffold form bindings missing");
-                if (!all.OfType<IExpression>().Any(e => e.Text == "\"btn btn-primary\""))
-                    failures.Add("scaffold theme classes missing");
-                // List tables leave out the identifier column; only the detail link passes the Id (both lists link to ItemDetail).
-                var idUses = new[] { "Items", "BareItems" }.Sum(s => Descendants(ElementPaths.Resolve(built, s))
-                    .OfType<IExpression>().Count(e => e.Text == "FetchItemRecords.List.Current.Item.Id"));
-                if (idUses != 2) failures.Add($"scaffold list shows the identifier column ({idUses} Id expressions, expected 2 link arguments)");
-            }
-            foreach (var invalid in new[] {
-                """{ "screens": [{ "name": "MissingLayout", "layout": "NoSuchLayout" }] }""",
-                """{ "screens": [{ "name": "BadSlot", "layout": "TestLayout", "placeholders": { "Wrong": [] } }] }""",
-                """{ "screens": [{ "name": "BadTemplate", "template": "unknown", "entity": "Item" }] }"""
-            })
-            {
-                File.WriteAllText(spec, invalid);
-                var rejectedOut = Path.Combine(dir, "rejected.oml");
-                var (invalidCode, _) = Apply.Execute(scaffoldSource, spec, rejectedOut);
-                if (invalidCode == 0 || File.Exists(rejectedOut)) failures.Add("invalid scaffold/layout spec was saved: " + invalid);
-            }
+            using (var module = Model.Load(blank))
+                foreach (var missing in MissingNamedTypes(module.GetType().Assembly))
+                    failures.Add("model API missing on this build: " + missing);
         }
         catch (Exception e) when (e is not CliError)
         {
@@ -323,12 +226,21 @@ static partial class SelfTest
         return (failures.Count == 0 ? 0 : 1, new { serviceStudio = build, passed = failures.Count == 0, failures });
     }
 
-    static IEnumerable<IObjectSignature> Descendants(IObjectSignature root)
+    // The Service Studio types oml reaches by name, not through the compiled API, so a build that renamed one fails here and
+    // not in the middle of a command: the model implementation's own (framework), then the REST service plugin's.
+    static readonly string[] FrameworkTypes =
+    [
+        "ServiceStudio.Model.API.ModelFactory", "ServiceStudio.Model.AbstractObject", "ServiceStudio.Model.PluginExtensions",
+        "ServiceStudio.Model.Signatures.References", "ServiceStudio.Model.Links+Sequence", "ServiceStudio.Model.Flows+EntityDiagram",
+        "ServiceStudio.Model.Nodes+DiagramEntity", "ServiceStudio.Model.TestFlows+TestCase", "ServiceStudio.Model.TestNodes+Assert",
+    ];
+    static readonly string[] RestServiceTypes =
+        ["ServiceStudio.Plugin.RESTService.RestServiceDescriptor", "ServiceStudio.Plugin.RESTService.RestServiceCallbackActionFlowDescriptor"];
+
+    static IEnumerable<string> MissingNamedTypes(System.Reflection.Assembly framework)
     {
-        foreach (var child in root.Children)
-        {
-            yield return child;
-            foreach (var nested in Descendants(child)) yield return nested;
-        }
+        var restService = RestModel.Contract(true).Assembly;
+        return FrameworkTypes.Where(t => framework.GetType(t) is null)
+            .Concat(RestServiceTypes.Where(t => restService.GetType(t) is null));
     }
 }

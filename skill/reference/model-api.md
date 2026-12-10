@@ -1063,7 +1063,7 @@ Unless stated otherwise, build-specific behavior below applies to Service Studio
 |---|---|
 | `src/Program.cs` | Runtime checks and load context that prefers Service Studio libraries. |
 | `src/Core/Model.cs` | Providers, runtime Init, type resolution, and validation helpers. |
-| `src/Core/SelfTest.cs` | Per-build behavior check and cached pass. |
+| `src/Core/SelfTest.cs` | Per-build compatibility probe and cached pass (the engine tests that need Service Studio: `tests/OmlCli.Tests/WithStudio`). |
 | `src/Core/NoOp.cs` | Generic no-op logger and tracer providers. |
 | `src/Core/Apply.cs` | Data phase, scratch save/reopen, logic phase, baseline comparison, staged save/reopen. |
 | `src/Core/Builder.cs` | Actions, nodes, connectors, arguments, aggregates, screens, blocks, widgets, and events. |

@@ -1,9 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- oml's unit tests (xUnit v3). Development only: nothing here is packed, published or shipped, and no oml project references it.
        `dotnet test tests/OmlCli.Tests -c Release` runs them (the regress unit unit-tests does). They see the internals of the
-       launcher (oml), OmlCli.Shared and OmlCli.Core through InternalsVisibleTo. Core is not loaded the way oml.exe loads it
-       (Program.LoadCore, Service Studio's load context): the tests use only Core code that touches no Service Studio type, so no
-       Service Studio is needed to run them. What needs the model (the self-test of a Service Studio build) stays in oml. -->
+       launcher (oml), OmlCli.Shared and OmlCli.Core through InternalsVisibleTo. The tests in WithStudio run oml's engine on
+       Service Studio's model: they resolve its assemblies from the installed Service Studio (WithStudio/StudioAssemblies) and
+       skip when it is not installed. All other tests need no Service Studio. -->
+  <PropertyGroup>
+    <!-- Service Studio's own assemblies disagree on library versions at compile time (as in OmlCli.Core). -->
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RollForward>LatestMajor</RollForward>
@@ -24,6 +28,17 @@
   <ItemGroup>
     <!-- The hand-built export of a Traditional screen: tests/export-sample.json, also read by spec-check.ps1. -->
     <Content Include="..\export-sample.json" Link="export-sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Compile-time only, as in OmlCli.Core: at run time WithStudio/StudioAssemblies resolves them from the installed
+         Service Studio, or the WithStudio tests skip. -->
+    <Reference Include="$(SS)\OutSystems.Model.V1.dll" Private="false" />
+    <Reference Include="$(SS)\ServiceStudio.PluginAPI.dll" Private="false" />
+    <Reference Include="$(SS)\ServiceStudio.Framework.dll" Private="false" />
+    <Reference Include="$(SS)\ServiceStudio.Common.dll" Private="false" />
+    <Reference Include="$(SS)\OutSystems.Model.Plugins.dll" Private="false" />
+    <Reference Include="$(SS)\Plugins\ServiceStudio\ServiceStudio.Plugin.NRWidgets.dll" Private="false" />
+    <Reference Include="$(SS)\Plugins\ServiceStudio\ServiceStudio.Plugin.RESTService.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\OmlCli.csproj" />

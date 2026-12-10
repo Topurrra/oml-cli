@@ -2,7 +2,7 @@
 # A module built by oml has no change history (a headless save sets none, and a spec may not write these fields),
 # so the checks for a built module cover what must NOT appear. The values and dates are read from the tutorial
 # module that ships with Service Studio (saved by Service Studio), when it is installed.
-# Setting, saving and reopening history values is in `oml selftest` (SelfTest.History.cs).
+# Setting, saving and reopening history values is in the unit tests (tests/OmlCli.Tests/WithStudio/HistoryTests.cs).
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
