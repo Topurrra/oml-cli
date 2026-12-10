@@ -269,7 +269,11 @@ public sealed class MemoryWalStore
             {
                 if (File.Exists(temp))
                 {
-                    try { File.Delete(temp); } catch { /* ignore */ }
+                    try { File.Delete(temp); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // Best effort: a leftover temp file is harmless.
+                    }
                 }
             }
 
@@ -655,6 +659,7 @@ public sealed class MemoryWalStore
         }
         catch
         {
+            // Broad on purpose: any decode or read failure means the last frame is not valid, and the caller treats that as a torn tail.
             return false;
         }
     }

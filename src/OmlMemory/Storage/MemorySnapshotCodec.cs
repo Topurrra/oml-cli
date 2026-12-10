@@ -247,6 +247,7 @@ internal static class MemorySnapshotCodec
         }
         catch
         {
+            // Broad on purpose: any failure on a damaged or truncated snapshot means "no snapshot", and the caller rebuilds from the WAL.
             fsHandle?.Dispose();
             return false;
         }
@@ -462,7 +463,7 @@ internal static class MemorySnapshotCodec
                 if (!string.IsNullOrEmpty(rec.Hash) && rec.Hash.Length == 32)
                 {
                     try { _ = Convert.FromHexString(rec.Hash.AsSpan(), hash16, out _, out _); }
-                    catch { Array.Clear(hash16); }
+                    catch (Exception e) when (e is FormatException or ArgumentException) { Array.Clear(hash16); }
                 }
 
                 dataW.Write(hash16);
@@ -610,9 +611,14 @@ internal static class MemorySnapshotCodec
         }
         catch
         {
+            // Broad on purpose: the snapshot is an optional cache, a failed write must never fail the caller.
             if (File.Exists(tmp))
             {
-                try { File.Delete(tmp); } catch { /* ignore */ }
+                try { File.Delete(tmp); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Best effort: a leftover tmp file is overwritten by the next write.
+                }
             }
         }
     }
