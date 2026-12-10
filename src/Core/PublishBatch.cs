@@ -117,11 +117,12 @@ static class PublishBatch
         var files = Directory.EnumerateFiles(dir, "*.oml", SearchOption.AllDirectories).ToList();
         var plan = Plan(order, files, path => { using var m = Model.Load(path); return ((OutSystems.Model.Applications.IModule)m).Name; });
         foreach (var item in plan) PlatformGuard.RefuseFile(item.file);   // before anything is published
-        RefuseOpen(plan, Studio.OpenModuleNames());
         // Every module here is a file Service Studio opens, so only a person runs the batch (StudioLaunch rule 1): without one
         // nothing is published (exit 2). Each module then takes the launch slot like a single publish: one launch at a time,
         // and only a module that starts a new Service Studio counts toward the limit (one opened in a running one does not).
+        // Asked before oml connects to Service Studio: every connection brings its window to the front.
         if (StudioLaunch.FileRefusal(plan[0].file) is { } refusal) throw new CliError("Nothing was published. " + refusal, 2);
+        RefuseOpen(plan, Studio.OpenModuleNames());
         var (code, report) = Run(plan, file => Studio.PublishOne(file));
         TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(report)!); // as a built tree: empty lists and a null stoppedAt stay in the output
         return code;

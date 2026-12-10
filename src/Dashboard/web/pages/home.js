@@ -14,7 +14,7 @@ import { num, count, time, prov } from '../core/format.js';
 
 const CHECK_NAMES = {
   serviceStudio: 'Service Studio', dotnet: '.NET runtime', model: 'Model API', selfTest: 'Self-test',
-  studioMcp: 'MCP server', studioCanary: 'Service Studio update', browser: 'Browser', path: 'PATH',
+  studioMcp: 'MCP server', studioSettings: 'MCP settings', studioCanary: 'Service Studio update', browser: 'Browser', path: 'PATH',
 };
 const label = c => CHECK_NAMES[c.name] || c.name;
 const STATUS_WORD = { ok: 'OK', warn: 'Check', fail: 'Fix needed', skip: 'Skipped' };

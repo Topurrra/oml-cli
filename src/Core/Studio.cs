@@ -14,9 +14,12 @@ static class Studio
     static readonly string Url = Locations.StudioUrl;
     // The token is an authorization secret: keep it in the temp folder, never in a project.
     static readonly string TokenFile = Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{Port}");
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(15) }; // a publish can take minutes
+    // No client-wide timeout: every call waits as long as Service Studio's own timeout for its tool, plus a grace (StudioSettings.WaitFor).
+    static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     static int nextId;
-    static TimeSpan? callTimeout; // set around one best-effort call; null means the 15 minute client timeout
+    static TimeSpan? callTimeout; // set around one best-effort call; null means the tool's own wait
+    // createSessionToken waits for a person to answer Service Studio's approval dialog, which has no Studio timeout.
+    static readonly TimeSpan ApprovalWait = TimeSpan.FromMinutes(5);
 
     const string ManualPublish = "Publish it manually instead: open the module in Service Studio and use 1-Click Publish.";
     const string ManualRefresh = "Refresh them manually instead: in Service Studio open Manage Dependencies and use Refresh All.";
@@ -337,15 +340,19 @@ static class Studio
     // style sheets and scripts, those texts are set in the open copy ("pushed", StudioPush); otherwise this refuses.
     static (string name, string how, List<string> pushed) OpenModule(string target, bool push = true, bool close = false)
     {
-        Connect();
         if (!target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+        {
+            Connect();
             return StudioGuards.SameNameRefusal(ListApps(), target) is { } refusal ? throw new CliError(refusal, 2)
                 : IsOpen(target) ? (target, "module", []) : throw new CliError($"Module '{target}' is not open in Service Studio. Open it, or pass its .oml file.", 2);
+        }
 
+        // A missing or unreadable file is refused before oml connects: every connection brings Service Studio to the front.
         var path = Path.GetFullPath(target);
         if (!File.Exists(path)) throw new CliError($"File not found: {path}", 2);
         string name;
         using (var m = Model.Load(path)) name = ((OutSystems.Model.Applications.IModule)m).Name;
+        Connect();
         // The launch slot: a person is present and no other launch is starting. Taken before the open copy is closed, so a
         // refusal leaves the person's tab as it is, and held until the module has opened.
         IDisposable? slot = null;
@@ -496,7 +503,7 @@ static class Studio
         catch (HttpRequestException e)
         {
             throw new CliError($"Service Studio's MCP server is not reachable at {Url} ({e.Message}). Open a module in Service Studio, " +
-                               "then Edit > MCP Server > Start MCP server. Set OML_STUDIO_PORT for another port.", 2);
+                               "then Edit > MCP Server > Start MCP server. For another port run: oml config set outsystems.mcpServer http://127.0.0.1:<port>/mcp", 2);
         }
         Notify("notifications/initialized");
         token = File.Exists(TokenFile) ? File.ReadAllText(TokenFile).Trim() : null;
@@ -534,6 +541,7 @@ static class Studio
         if (result["isError"]?.GetValue<bool>() == true)
         {
             var message = Text(result);
+            if (StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained) throw new CliError(explained, 2);
             throw new CliError($"{tool}: {Shorten(message)}" + (
                 message.Contains("MODULE_AMBIGUOUS") ? " Close the other tabs of that module in Service Studio, then run again." :
                 message.Contains("ENVIRONMENT_REQUIRED") ? " Pass --environment <host>, one of the environments the message names." : ""), 2);
@@ -563,11 +571,12 @@ static class Studio
 
     static JsonNode Rpc(string method, JsonObject parameters)
     {
-        var response = Post(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++nextId, ["method"] = method, ["params"] = parameters });
+        var tool = method == "tools/call" ? parameters["name"]?.GetValue<string>() : null;
+        var response = Post(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++nextId, ["method"] = method, ["params"] = parameters }, tool ?? method, WaitFor(tool));
         if (response?["error"] is { } error)
         {
-            var tool = parameters["name"]?.GetValue<string>();
             var message = error["message"]?.ToString() ?? error.ToJsonString();
+            if (tool is not null && StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained) throw new CliError(explained, 2);
             // -32601/-32602: unknown method or tool; it may have been renamed or removed in this release.
             var unknown = error["code"]?.ToString() is "-32601" or "-32602"
                           && !message.Contains("session token", StringComparison.OrdinalIgnoreCase);
@@ -578,10 +587,15 @@ static class Studio
         return response?["result"] ?? throw new CliError($"{method}: empty response", 2);
     }
 
-    static void Notify(string method) => Post(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method });
+    static void Notify(string method) => Post(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method }, method, WaitFor(null));
+
+    // How long oml waits for one call: Service Studio's own timeout for the tool (Settings.xml, else 120 s read / 300 s
+    // write) plus a grace, so Service Studio's OML_TOOL_TIMEOUT answer arrives before oml gives up.
+    static TimeSpan WaitFor(string? tool) =>
+        tool == "createSessionToken" ? ApprovalWait : StudioSettings.Current.WaitFor(tool ?? "");
 
     // The endpoint wants both content types and answers JSON or SSE ("data: {...}" lines).
-    static JsonNode? Post(JsonObject body)
+    static JsonNode? Post(JsonObject body, string what, TimeSpan wait)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Url)
         {
@@ -589,9 +603,24 @@ static class Studio
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        using var cts = new CancellationTokenSource(callTimeout ?? Timeout.InfiniteTimeSpan);
-        using var response = Http.Send(request, cts.Token);
-        var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        var limit = callTimeout ?? wait;
+        using var cts = new CancellationTokenSource(limit);
+        HttpResponseMessage? response = null;
+        string text;
+        try
+        {
+            response = Http.Send(request, cts.Token);
+            text = response.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            response?.Dispose();
+            var own = callTimeout is null && what != "createSessionToken"
+                ? $" (its own timeout of {StudioSettings.Current.TimeoutOf(what)} s plus {StudioSettings.GraceSeconds} s)" : "";
+            throw new CliError($"Service Studio did not answer {what} within {(int)limit.TotalSeconds} s{own}. " +
+                               "It may be stuck or waiting for you in a dialog. Answer any dialog in Service Studio, then run the same command again.", 2);
+        }
+        using var _ = response;
         var json = text.TrimStart().StartsWith('{') ? text
             : string.Join("", text.Split('\n').Where(l => l.StartsWith("data:")).Select(l => l[5..].Trim()));
         if (!response.IsSuccessStatusCode && !json.TrimStart().StartsWith('{'))

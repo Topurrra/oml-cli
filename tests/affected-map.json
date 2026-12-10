@@ -14,7 +14,7 @@
     "check": ["check-check", "check-golden-check", "check-page-check", "recipes-check", "architect-check", "corpus-check", "selftest"],
     "review": ["review-check", "review-page-check", "architect-check", "selftest"],
     "architecture": ["architecture-check", "architecture-page-check", "corpus-check", "selftest"],
-    "studio": ["studio-check", "studio-addin-check", "studio-detach-check", "studio-permit-check", "studio-addin-smoke", "studio-refs-check", "studio-verdict-check", "studio-traps-check", "watch-check", "doctor-check"],
+    "studio": ["studio-check", "studio-addin-check", "studio-detach-check", "studio-permit-check", "studio-addin-smoke", "studio-refs-check", "studio-verdict-check", "studio-traps-check", "studio-timeouts-check", "watch-check", "doctor-check"],
     "qa": ["qa-check", "qa-replay-check", "qa-attach-check", "accounts-check", "browser-e2e-check", "browser-cache-check", "browser-shot-check"],
     "docs": ["doc-check", "doc-read-check", "search-check"],
     "skillfiles": ["doc-check", "search-check", "agents-check", "create-check", "prompts-check", "hooks-check", "gate-check", "badinput-check", "architect-check"],

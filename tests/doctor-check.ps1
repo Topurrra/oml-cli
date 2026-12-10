@@ -3,7 +3,10 @@
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'))
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
-$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_STUDIO_CANARY','OML_MAPS')
+$names = @('OML_SERVICE_STUDIO','OML_STUDIO_PORT','OML_STUDIO_CANARY','OML_MAPS','LOCALAPPDATA')
+# Service Studio's Settings.xml is read from %LOCALAPPDATA%: a folder without one, so the studioSettings line (only written when the file
+# has the MCP settings; tests/studio-timeouts-check.ps1 covers it) stays out here, whatever is installed on this machine.
+$noAppData = Join-Path ([IO.Path]::GetTempPath()) ('no-localappdata-' + [guid]::NewGuid().ToString('N'))
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $errFile = Join-Path ([IO.Path]::GetTempPath()) ('doctor-err-' + [guid]::NewGuid().ToString('N') + '.txt')
 $noCanary = Join-Path ([IO.Path]::GetTempPath()) ('no-studio-canary-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -15,6 +18,7 @@ function Set-Env([hashtable]$Values) {
     [Environment]::SetEnvironmentVariable('OML_STUDIO_CANARY', $noCanary)
     # No maps: the map line (only written for a map of another schema) stays out.
     [Environment]::SetEnvironmentVariable('OML_MAPS', $noMaps)
+    [Environment]::SetEnvironmentVariable('LOCALAPPDATA', $noAppData)
     foreach ($key in $Values.Keys) { [Environment]::SetEnvironmentVariable($key, [string]$Values[$key]) }
 }
 function Invoke-Doctor([string[]]$Arguments) {

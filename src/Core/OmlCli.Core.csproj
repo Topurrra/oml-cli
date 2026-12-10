@@ -18,6 +18,7 @@
     <Compile Include="..\JsonOutput.cs" Link="JsonOutput.cs" />
     <Compile Include="..\AssetFiles.cs" Link="AssetFiles.cs" />
     <Compile Include="..\Locations.cs" Link="Locations.cs" />
+    <Compile Include="..\StudioSettings.cs" Link="StudioSettings.cs" />
     <Compile Include="..\StudioLaunch.cs" Link="StudioLaunch.cs" />
     <!-- The publish writes it, oml studio reads it: a publish makes what oml studio keeps stale. -->
     <Compile Include="..\StudioPublishRecord.cs" Link="StudioPublishRecord.cs" />

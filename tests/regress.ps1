@@ -510,6 +510,10 @@ Unit 'studio-addin-smoke' {
 Unit 'studio-traps-check' {
   try { & (Join-Path $tests 'studio-traps-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio traps checks: $_" }
 }
+# studio-timeouts-check: per-call waits from Service Studio's Settings.xml (a fake one under a redirected LOCALAPPDATA), the OML_TOOL_* messages, the doctor lines.
+Unit 'studio-timeouts-check' {
+  try { & (Join-Path $tests 'studio-timeouts-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio timeouts checks: $_" }
+}
 Unit 'pull-check' {
   try { & (Join-Path $tests "pull-check.ps1") -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL pull checks: $_" }
 }
