@@ -214,11 +214,7 @@ try {
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'Unknown option --global' -and (Get-Content $cfg -Raw) -ceq $beforeGlobal) "--global is not an option: $($r.Text)"
   Write-Host 'ok   config: an agent cannot loosen a guarded key (exit 2, command for the person, nothing written); a person can; everyday keys and turning a guard on stay open; --global is refused'
 
-  # 9. The C# checks: author detection with injected inputs, the defaults snapshot against Settings (across the testing.*
-  #    renames), the old test keys, the writer and its round trip, the old-defaults helper, the old per-user file.
-  $t = (& $Oml config-test | Out-String).Trim()
-  Require ($t -eq 'ok') "oml config-test: $t"
-  Write-Host 'ok   config: config-test (author detection, defaults snapshot and notice, old test keys, writer, old per-user file)'
+  # (The pure parts, with injected inputs, are unit-tested in tests/OmlCli.Tests/Project/ConfigTests.cs.)
 
   # 10. The project file holds every setting with its real value and a comment; every write makes it whole again.
   $savedAppData = $env:APPDATA; $savedAuthor = $env:OML_AUTHOR
@@ -279,7 +275,7 @@ try {
 
     # 12. The author is found, and asked for only when nothing gives it: the setting, the Windows user name
     #     (not user, admin, administrator). The user name is the machine's own, so what is expected depends on it; the
-    #     injected cases (Ana, USER, admin) are in oml config-test.
+    #     injected cases (Ana, USER, admin) are in the unit tests (ConfigTests.Detection).
     $winUser = [Environment]::UserName.ToLowerInvariant()
     $shared = $winUser -in 'user', 'admin', 'administrator'
     $ad = Fresh 'authdet'
@@ -297,7 +293,7 @@ try {
     $made = & $Oml create authnew --dir $Tmp --no-skill --no-hooks --no-library --no-doctor
     $madeAuthor = (Get-Content (Join-Path $Tmp 'authnew\.oml\oml-config.json') -Raw | ConvertFrom-Json).author
     Require ($madeAuthor -eq $(if ($shared) { '' } else { $winUser })) "create writes the detected name as author: '$madeAuthor'"
-    # (The profile's question when no name is found is checked in oml config-test with an injected detector.)
+    # (The profile's question when no name is found is checked in the unit tests with an injected detector.)
     $authorAbout = (@((Run (Fresh 'authabout') @('config', 'show')).Json.settings) | Where-Object key -eq 'author').about
     Require ($authorAbout -notmatch 'GitHub' -and $authorAbout -match 'Windows user name') "the author setting names no GitHub: $authorAbout"
     Write-Host 'ok   config: the author is detected from the Windows user name only (not user, admin, administrator), asked only as a last resort; no text names GitHub'
