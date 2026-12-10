@@ -342,7 +342,9 @@ static partial class Architecture
             {
                 var candidate = Path.Combine(dir, ApplicationsFile);
                 if (!File.Exists(candidate)) continue;
-                var doc = JsonNode.Parse(StudioBridge.ReadShared(candidate));   // never blocks oml studio pull replacing the file
+                JsonNode? doc;   // a shared reader: never blocks oml studio pull replacing the file
+                using (var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream)) doc = JsonNode.Parse(reader.ReadToEnd());
                 if (doc?["files"] is not JsonObject files) return (null, false);
                 var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
                 bool Same(string path) => string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase);
