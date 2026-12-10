@@ -120,8 +120,6 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         throw new ModelError($"{what} {requested}: {taken}");
     }
 
-    // ---- actions ----
-
     public void Action(string kind, ActionSpec s) => Try($"{kind} {s.Name}", () => CreateAction(kind, s));
 
     void CreateAction(string kind, ActionSpec s)
@@ -176,8 +174,6 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             catch (ModelError e) { problems.Add($"{where}: {e.Message}"); }
         }
     }
-
-    // ---- flows ----
 
     static readonly HashSet<string> FlowKeys = new(StringComparer.OrdinalIgnoreCase)
         { "kind", "name", "next", "true", "false", "cycle", "assign", "action", "args", "sources", "filters", "sorts", "maxRecords", "joins", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated", "fetch", "onAfterFetch", "timeout", "cacheInMinutes", "screen", "dataSource", "cases", "otherwise", "sql", "params", "outputs", "inputs", "attributeSelection" };
