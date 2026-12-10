@@ -13,7 +13,6 @@ public static class MemoryKinds
     public const string Glossary = "glossary";
     public const string Answer = "answer";
 
-    // Cognitive / episodic / reflective kinds used across Phases 1-3
     public const string Observation = "observation";
     public const string Opinion = "opinion";
     public const string Episode = "episode";

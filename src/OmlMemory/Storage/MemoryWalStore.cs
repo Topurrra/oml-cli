@@ -43,7 +43,7 @@ public sealed partial class MemoryWalStore
 
     public string SealPath => Path.Combine(MemoryDir, "memory.seal");
 
-    // WAL seal (item 45). A 64-byte sidecar the engine rewrites after each of ITS OWN successful WAL writes, under
+    // WAL seal. A 64-byte sidecar the engine rewrites after each of ITS OWN successful WAL writes, under
     // the same WAL lock the append used: "OMLSEAL1", WAL length, WAL last-write ticks (UTC), offset of the last frame,
     // hash of the last frame, then the first 16 bytes of SHA256 over those 48 bytes.
     //
@@ -56,7 +56,7 @@ public sealed partial class MemoryWalStore
     // same lock) wrote since. Anything else (no seal, unreadable or torn seal, length or mtime different) means a full
     // verified scan, reported like any other bad frame, and the snapshot and seal are rebuilt from the verified state.
     // A crash between append and seal leaves a mismatch: the next open scans fully once (safe, slower once).
-    // Out of scope, like the mtime check of item A: an attacker who also forges the mtime and the seal.
+    // Out of scope: an attacker who also forges the mtime and the seal.
     // The seal is overwritten in place (one 64-byte write, no flush, no rename): a torn write fails its checksum and
     // is "no seal", which is the safe case, and in-place keeps the cost of Add to one small write.
     internal const int SealBytes = 64;
