@@ -118,7 +118,7 @@ static partial class Migrate
         Add("blocks", blockWarns.Count > 0 ? "warn" : "pass", blockWarns, $"{blocksCompared} blocks in both modules: {blockWarns.Count} missing inputs");
 
         // todos left by the translator
-        var todos = texts.Select(kv => (name: kv.Key, count: Regex.Matches(kv.Value, @"TODO migrate", RegexOptions.IgnoreCase).Count)).Where(x => x.count > 0)
+        var todos = texts.Select(kv => (name: kv.Key, count: Regex.Count(kv.Value, @"TODO migrate", RegexOptions.IgnoreCase))).Where(x => x.count > 0)
             .OrderByDescending(x => x.count).ThenBy(x => x.name, StringComparer.Ordinal).ToList();
         Add("todos", todos.Count > 0 ? "warn" : "pass", todos.Select(t => $"{t.name}: {t.count}"),
             $"{todos.Sum(t => t.count)} TODO migrate stubs in {todos.Count} of {texts.Count} screens and blocks");
@@ -126,7 +126,8 @@ static partial class Migrate
         var statuses = checks.Select(c => c!["status"]!.GetValue<string>()).ToList();
         return new JsonObject
         {
-            ["old"] = S(oldI, "name"), ["new"] = S(newI, "name"),
+            ["old"] = S(oldI, "name"),
+            ["new"] = S(newI, "name"),
             ["ok"] = !statuses.Contains("fail"),
             ["line"] = string.Join("; ", checks.Select(c => $"{c!["check"]} {c["status"]}")),
             ["checks"] = checks,

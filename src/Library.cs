@@ -80,8 +80,13 @@ static class Library
             var (commit, files, bytes) = from is null ? Download(repo, temp) : Copy(from, temp);
             var info = new JsonObject
             {
-                ["source"] = name, ["repo"] = $"{Owner}/{repo}", ["commit"] = commit, ["fetchedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                ["files"] = files, ["kb"] = bytes / 1024, ["license"] = LicenseNote,
+                ["source"] = name,
+                ["repo"] = $"{Owner}/{repo}",
+                ["commit"] = commit,
+                ["fetchedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                ["files"] = files,
+                ["kb"] = bytes / 1024,
+                ["license"] = LicenseNote,
             };
             File.WriteAllText(Path.Combine(temp, "source.json"), JsonOutput.Write(info));
             var target = Path.Combine(Root, repo);

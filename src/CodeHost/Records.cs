@@ -109,8 +109,12 @@ internal sealed class Record
     // records.py summary(): one row of `oml code executions`.
     public JsonObject Summary() => new()
     {
-        ["executionId"] = Id, ["status"] = Status, ["session"] = Start["session"]?.DeepClone(), ["agent"] = Start["agent"]?.DeepClone(),
-        ["startedAt"] = Start["ts"]?.DeepClone(), ["passes"] = Passes,
+        ["executionId"] = Id,
+        ["status"] = Status,
+        ["session"] = Start["session"]?.DeepClone(),
+        ["agent"] = Start["agent"]?.DeepClone(),
+        ["startedAt"] = Start["ts"]?.DeepClone(),
+        ["passes"] = Passes,
         ["toolCalls"] = Calls.Values.Count(c => PyJson.Str(c["kind"]) == "tool" && PyJson.Str(c["state"]) == "applied"),
         ["verification"] = Verification,
     };

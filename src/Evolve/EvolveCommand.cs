@@ -212,8 +212,13 @@ static class EvolveCommand
 
     static JsonNode Summary(JsonObject p) => new JsonObject
     {
-        ["id"] = p["id"]!.DeepClone(), ["kind"] = p["kind"]!.DeepClone(), ["title"] = p["title"]!.DeepClone(), ["status"] = p["status"]!.DeepClone(),
-        ["lines"] = (p["lines"] as JsonArray)?.Count ?? 0, ["target"] = p["target"]!.DeepClone(), ["accept"] = p["accept"]!.DeepClone(),
+        ["id"] = p["id"]!.DeepClone(),
+        ["kind"] = p["kind"]!.DeepClone(),
+        ["title"] = p["title"]!.DeepClone(),
+        ["status"] = p["status"]!.DeepClone(),
+        ["lines"] = (p["lines"] as JsonArray)?.Count ?? 0,
+        ["target"] = p["target"]!.DeepClone(),
+        ["accept"] = p["accept"]!.DeepClone(),
     };
 
     // ---- show ----
@@ -335,7 +340,11 @@ static class EvolveCommand
         p["acceptedAt"] = Now();
         Accepted(state).Add(new JsonObject
         {
-            ["id"] = id, ["title"] = p["title"]!.DeepClone(), ["kind"] = p["kind"]!.DeepClone(), ["at"] = Now(), ["commands"] = p["commands"]!.DeepClone(),
+            ["id"] = id,
+            ["title"] = p["title"]!.DeepClone(),
+            ["kind"] = p["kind"]!.DeepClone(),
+            ["at"] = Now(),
+            ["commands"] = p["commands"]!.DeepClone(),
             ["keys"] = new JsonArray((p["lines"] as JsonArray ?? []).Select(l => (JsonNode)JsonValue.Create(l!["key"]!.GetValue<string>())!).ToArray()),
             ["undo"] = undo,
         });
@@ -361,9 +370,10 @@ static class EvolveCommand
                 var retracted = new List<int>();
                 foreach (var rid in (JsonArray)undo["records"]!)
                 {
-                    var (code, output) = Captured(() => MemoryCommand.Run(["retract", rid!.GetValue<int>().ToString(CultureInfo.InvariantCulture), "--why", $"undone with oml learn undo {id}", "--src", "evolve", "--dir", folder]));
+                    var recordId = rid!.GetValue<int>();
+                    var (code, output) = Captured(() => MemoryCommand.Run(["retract", recordId.ToString(CultureInfo.InvariantCulture), "--why", $"undone with oml learn undo {id}", "--src", "evolve", "--dir", folder]));
                     if (code != 0 && output?["error"]?.GetValue<string>() is { } error && !error.Contains("already", StringComparison.Ordinal)) throw new EvolveException("oml memory retract failed: " + error, 1);
-                    retracted.Add(rid.GetValue<int>());
+                    retracted.Add(recordId);
                 }
                 result = new { undone = id, retracted };
                 break;
@@ -412,7 +422,10 @@ static class EvolveCommand
         {
             ["accepted"] = new JsonArray(accepted.OfType<JsonObject>().Select(a => (JsonNode)new JsonObject
             {
-                ["id"] = a["id"]!.DeepClone(), ["title"] = a["title"]!.DeepClone(), ["kind"] = a["kind"]!.DeepClone(), ["at"] = a["at"]!.DeepClone(),
+                ["id"] = a["id"]!.DeepClone(),
+                ["title"] = a["title"]!.DeepClone(),
+                ["kind"] = a["kind"]!.DeepClone(),
+                ["at"] = a["at"]!.DeepClone(),
                 ["undoneAt"] = a["undoneAt"]?.DeepClone(),
                 ["effect"] = effects?.OfType<JsonObject>().FirstOrDefault(e => e["id"]?.GetValue<string>() == a["id"]!.GetValue<string>())?.DeepClone(),
                 ["undo"] = a["undoneAt"] is null ? $"oml learn undo {a["id"]}" : null,

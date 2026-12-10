@@ -363,7 +363,11 @@ static class FlowLayout
                 // without one (a Switch case) leaves this path on the shared End.
                 var props = Edges(p).Where(e => ReferenceEquals(e.target, end)).Select(e => e.kind switch
                 {
-                    "True" => "TrueTarget", "False" => "FalseTarget", "Sequence" => "Target", "Otherwise" => "OtherwiseTarget", _ => null,
+                    "True" => "TrueTarget",
+                    "False" => "FalseTarget",
+                    "Sequence" => "Target",
+                    "Otherwise" => "OtherwiseTarget",
+                    _ => null,
                 }).Distinct().ToList();
                 if (props.Count == 0 || props.Any(x => x is null)) continue;
                 var setters = props.Select(x => Reflect.Property(p, x!, writable: true)).ToList();
@@ -1087,18 +1091,18 @@ static class FlowLayout
             if (ps.Count != 3 || ps.Any(p => cell[p] is null || fig.ContainsKey(p) || halfRow.ContainsKey(p))) return false;
             if (ps.Select(p => cell[p]!.Value.c).Distinct().Count() != 3) return false;
             var byCol = ps.ToDictionary(p => cell[p]!.Value.c);
-            if (byCol.Count != 3 || !byCol.ContainsKey(c) || !byCol.ContainsKey(c + 1) || !byCol.ContainsKey(c + 2)) return false;
+            if (byCol.Count != 3 || !byCol.TryGetValue(c, out var value) || !byCol.ContainsKey(c + 1) || !byCol.ContainsKey(c + 2)) return false;
             var m = cell[byCol[c + 1]]!.Value;
-            var row = Math.Max(m.r + 1, Math.Max(cell[byCol[c]]!.Value.r, cell[byCol[c + 2]]!.Value.r));
+            var row = Math.Max(m.r + 1, Math.Max(cell[value]!.Value.r, cell[byCol[c + 2]]!.Value.r));
             for (var rr = m.r + 1; rr <= row; rr++) if (occ.ContainsKey((c + 1, rr))) return false;
-            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            foreach (var p in new[] { value, byCol[c + 2] })
             {
                 var (pc, pr) = cell[p]!.Value;
                 if (pr == row) continue;
                 if (outs[p].Count != 1 || isIf[p] || isLoop[p] || preds[p].Any(q => cell[q] is not { } qc || qc.c != pc || qc.r >= pr)) return false;
                 if (occ.Keys.Any(k => k.c == pc && k.r > pr)) return false;
             }
-            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            foreach (var p in new[] { value, byCol[c + 2] })
             {
                 var at = cell[p]!.Value;
                 if (at.r == row) continue;
@@ -1396,29 +1400,29 @@ static class FlowLayout
 
             ((int sc, int thr, int crs, double size) score, double x, List<(int k, double x, double y)> at)? best = null;
             foreach (var span in new[] { 150.0, 120, 180 })
-            foreach (var chord in new[] { 5.0, 6 })
-            {
-                var m = lines.Count + lines.Count % 2;
-                var step = span / (m - 1);
-                var angles = Enumerable.Range(0, m).Select(k => (-span / 2 + k * step) * Math.PI / 180).ToList();
-                if (lines.Count % 2 == 1) angles.RemoveAt(m / 2);
-                // Neighbouring first nodes at least `chord` grid steps apart, and no nearer the Switch than a column step.
-                var r1 = Math.Max(steps.Col, chord / (2 * Math.Sin(step / 2 * Math.PI / 180)));
-                var rT = r1 + (lines.Max(l => l.Count) - 1) * steps.Row;
-                for (var X = Math.Ceiling(rT + 4); X <= Math.Ceiling(rT) + 24; X++)
+                foreach (var chord in new[] { 5.0, 6 })
                 {
-                    var at = new List<(int k, double x, double y)>();
-                    for (var b = 0; b < lines.Count; b++)
-                        for (var j = 0; j < lines[b].Count; j++)
-                        {
-                            var radius = r1 + j * steps.Row;
-                            at.Add((lines[b][j], Math.Round(X - radius * Math.Cos(angles[b])), Math.Round(radius * Math.Sin(angles[b]))));
-                        }
-                    var score = Score(f, s, X, lines, at, others, fixedLinks, otherwise);
-                    var key = (score.sc, score.thr, score.crs, X + span / 1000);
-                    if (best is null || key.CompareTo(best.Value.score) < 0) best = (key, X, at);
+                    var m = lines.Count + lines.Count % 2;
+                    var step = span / (m - 1);
+                    var angles = Enumerable.Range(0, m).Select(k => (-span / 2 + k * step) * Math.PI / 180).ToList();
+                    if (lines.Count % 2 == 1) angles.RemoveAt(m / 2);
+                    // Neighbouring first nodes at least `chord` grid steps apart, and no nearer the Switch than a column step.
+                    var r1 = Math.Max(steps.Col, chord / (2 * Math.Sin(step / 2 * Math.PI / 180)));
+                    var rT = r1 + (lines.Max(l => l.Count) - 1) * steps.Row;
+                    for (var X = Math.Ceiling(rT + 4); X <= Math.Ceiling(rT) + 24; X++)
+                    {
+                        var at = new List<(int k, double x, double y)>();
+                        for (var b = 0; b < lines.Count; b++)
+                            for (var j = 0; j < lines[b].Count; j++)
+                            {
+                                var radius = r1 + j * steps.Row;
+                                at.Add((lines[b][j], Math.Round(X - radius * Math.Cos(angles[b])), Math.Round(radius * Math.Sin(angles[b]))));
+                            }
+                        var score = Score(f, s, X, lines, at, others, fixedLinks, otherwise);
+                        var key = (score.sc, score.thr, score.crs, X + span / 1000);
+                        if (best is null || key.CompareTo(best.Value.score) < 0) best = (key, X, at);
+                    }
                 }
-            }
             if (best is not { } pick || pick.score.sc > 0) return false;
             // The cells the fan covers, its labels too, must be free; they are kept free for what is placed later.
             var half = pick.at.Max(p => label[p.k]) * Px / Grid / 2;

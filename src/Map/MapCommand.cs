@@ -301,13 +301,23 @@ static partial class MapCommand
             }).ToArray();
         var apis = map.Facts.SelectMany(f => Each(f["restConsumed"]).Select(a => (JsonNode)new JsonObject
         {
-            ["api"] = S(a["name"]), ["module"] = S(f["name"]), ["baseUrl"] = S(a["baseUrl"]), ["methods"] = Each(a["methods"]).Count(),
+            ["api"] = S(a["name"]),
+            ["module"] = S(f["name"]),
+            ["baseUrl"] = S(a["baseUrl"]),
+            ["methods"] = Each(a["methods"]).Count(),
         })).ToArray();
         return Print(map, new JsonObject
         {
-            ["applications"] = new JsonArray(apps), ["consumedApis"] = new JsonArray(apis),
-            ["totals"] = new JsonObject { ["applications"] = apps.Length, ["modules"] = map.Modules.Count, ["flows"] = map.Flows.Count,
-                ["processes"] = map.Facts.Sum(f => Each(f["processes"]).Count()), ["apiMethods"] = map.Facts.Sum(f => Each(f["restConsumed"]).Sum(a => Each(a["methods"]).Count())) },
+            ["applications"] = new JsonArray(apps),
+            ["consumedApis"] = new JsonArray(apis),
+            ["totals"] = new JsonObject
+            {
+                ["applications"] = apps.Length,
+                ["modules"] = map.Modules.Count,
+                ["flows"] = map.Flows.Count,
+                ["processes"] = map.Facts.Sum(f => Each(f["processes"]).Count()),
+                ["apiMethods"] = map.Facts.Sum(f => Each(f["restConsumed"]).Sum(a => Each(a["methods"]).Count()))
+            },
             ["next"] = "oml map brief (the whole picture) | uses <element> | impact <element> | data <Entity> | api <RestMethod>",
         });
     }
@@ -906,9 +916,13 @@ static partial class MapCommand
         var definedIn = map.Facts.Where(f => Each(f["entities"]).Any(e => Is(S(e["name"]), entity))).Select(f => S(f["name"])).ToArray();
         var body = new JsonObject
         {
-            ["entity"] = entity, ["definedIn"] = new JsonArray(definedIn.Select(d => (JsonNode)JsonValue.Create(d)!).ToArray()),
-            ["writtenBy"] = new JsonArray(writers), ["readBy"] = new JsonArray(readers), ["launches"] = new JsonArray(launches),
-            ["valuesFrom"] = new JsonArray(into), ["valuesTo"] = new JsonArray(outOf),
+            ["entity"] = entity,
+            ["definedIn"] = new JsonArray(definedIn.Select(d => (JsonNode)JsonValue.Create(d)!).ToArray()),
+            ["writtenBy"] = new JsonArray(writers),
+            ["readBy"] = new JsonArray(readers),
+            ["launches"] = new JsonArray(launches),
+            ["valuesFrom"] = new JsonArray(into),
+            ["valuesTo"] = new JsonArray(outOf),
         };
         if (definedIn.Length == 0) body["hint"] = $"No entity named '{entity}' in the map.";
         return Print(map, body);
@@ -938,8 +952,13 @@ static partial class MapCommand
         var callers = CallersOf(map, d.api, S(d.method["name"]));
         var body = new JsonObject
         {
-            ["api"] = d.api, ["method"] = S(d.method["name"]), ["module"] = d.module, ["verb"] = S(d.method["verb"]), ["url"] = S(d.method["url"]),
-            ["inputs"] = d.method["inputs"]?.DeepClone(), ["outputs"] = d.method["outputs"]?.DeepClone(),
+            ["api"] = d.api,
+            ["method"] = S(d.method["name"]),
+            ["module"] = d.module,
+            ["verb"] = S(d.method["verb"]),
+            ["url"] = S(d.method["url"]),
+            ["inputs"] = d.method["inputs"]?.DeepClone(),
+            ["outputs"] = d.method["outputs"]?.DeepClone(),
             ["hasSample"] = d.method["sampleResponse"] is not null,
             ["calledBy"] = new JsonArray(callers.Select(c => (JsonNode)new JsonObject { ["flow"] = c.flow.Id, ["args"] = InInputOrder(c.call["args"], d.method["inputs"]) }).ToArray()),
             ["inputsFrom"] = new JsonArray(links.Where(l => l.To.StartsWith(key + ".in:", StringComparison.OrdinalIgnoreCase))
@@ -988,11 +1007,16 @@ static partial class MapCommand
         var next = new List<string>();
         if (flow is not null) next.Add($"oml flow {FileOf(map, d.module)} {Quote(path)}");
         next.Add($"oml map brief --module {d.module}");
-        foreach (var target in Each(flow?.Flow["calls"]).Where(c => S(c["type"]) == "action" && !S(c["module"]).StartsWith("(")).Take(2))
+        foreach (var target in Each(flow?.Flow["calls"]).Where(c => S(c["type"]) == "action" && !S(c["module"]).StartsWith('(')).Take(2))
             next.Add($"oml map impact {S(target["module"])}.{S(target["target"])}");
         return Print(map, new JsonObject
         {
-            ["api"] = d.api, ["method"] = name, ["exposed"] = true, ["module"] = d.module, ["verb"] = verb, ["url"] = url,
+            ["api"] = d.api,
+            ["method"] = name,
+            ["exposed"] = true,
+            ["module"] = d.module,
+            ["verb"] = verb,
+            ["url"] = url,
             ["implementedBy"] = flow?.Id ?? $"{d.module}/{path} (the map holds no call, aggregate or assignment of it)",
             ["calls"] = new JsonArray((Each(flow?.Flow["calls"]).Select(c => S(c["type"]) == "entity" ? $"{S(c["entity"])} {S(c["op"])}" : S(c["type"]) == "rest" ? $"{S(c["api"])}.{S(c["target"])} (REST)" : $"{S(c["module"])}.{S(c["target"])}")
                 .Distinct(StringComparer.OrdinalIgnoreCase).Select(s => (JsonNode)JsonValue.Create(s)!)).ToArray()),

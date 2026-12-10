@@ -73,8 +73,12 @@ static partial class StudioBridge
             {
                 ["schema"] = 1,
                 ["about"] = "The Service Studio version oml studio last saw and which of its tools were off; written by oml studio status, read by oml doctor and the dashboard.",
-                ["serviceStudio"] = state.ServiceStudio, ["installed"] = state.Installed, ["addin"] = state.Addin, ["checkedAt"] = state.CheckedAt,
-                ["previous"] = state.Previous, ["changedAt"] = state.ChangedAt,
+                ["serviceStudio"] = state.ServiceStudio,
+                ["installed"] = state.Installed,
+                ["addin"] = state.Addin,
+                ["checkedAt"] = state.CheckedAt,
+                ["previous"] = state.Previous,
+                ["changedAt"] = state.ChangedAt,
                 ["off"] = new JsonArray(state.Off.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
                 ["missing"] = new JsonArray(state.Missing.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             };

@@ -75,8 +75,10 @@ sealed class QaTrace(string script, Uri? baseUrl)
                     var tree = await cdp.E2e($"window.__omlE2e.tree('data-testid', {MaxTree})");
                     failure = new JsonObject
                     {
-                        ["n"] = n, ["error"] = step["error"]?.GetValue<string>() ?? (step["soft"] as JsonArray)?.FirstOrDefault()?.GetValue<string>(),
-                        ["screenshot"] = result["screenshot"]?.GetValue<string>(), ["url"] = step["url"]?.GetValue<string>(),
+                        ["n"] = n,
+                        ["error"] = step["error"]?.GetValue<string>() ?? (step["soft"] as JsonArray)?.FirstOrDefault()?.GetValue<string>(),
+                        ["screenshot"] = result["screenshot"]?.GetValue<string>(),
+                        ["url"] = step["url"]?.GetValue<string>(),
                         ["total"] = tree.TryGetProperty("total", out var total) ? total.GetInt32() : null,
                         ["tree"] = tree.TryGetProperty("lines", out var ls) ? new JsonArray([.. ls.EnumerateArray().Select(x => (JsonNode)x.GetString()!)]) : null,
                     };

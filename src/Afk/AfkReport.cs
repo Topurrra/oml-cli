@@ -126,12 +126,17 @@ static class AfkReport
 
         return new JsonObject
         {
-            ["date"] = date, ["project"] = root, ["startedAt"] = startedAt.ToString("o", CultureInfo.InvariantCulture),
+            ["date"] = date,
+            ["project"] = root,
+            ["startedAt"] = startedAt.ToString("o", CultureInfo.InvariantCulture),
             ["summary"] = summary,
             ["where"] = new JsonObject
             {
-                ["folder"] = AfkCommand.Rel(root, folder), ["notes"] = AfkCommand.Rel(root, Path.Combine(folder, "notes.md")), ["evidence"] = AfkCommand.Rel(root, Path.Combine(folder, "evidence.json")),
-                ["ideas"] = AfkCommand.Rel(root, Path.Combine(folder, "ideas.json")), ["report"] = AfkCommand.Rel(root, Path.Combine(folder, "report.html")),
+                ["folder"] = AfkCommand.Rel(root, folder),
+                ["notes"] = AfkCommand.Rel(root, Path.Combine(folder, "notes.md")),
+                ["evidence"] = AfkCommand.Rel(root, Path.Combine(folder, "evidence.json")),
+                ["ideas"] = AfkCommand.Rel(root, Path.Combine(folder, "ideas.json")),
+                ["report"] = AfkCommand.Rel(root, Path.Combine(folder, "report.html")),
                 ["stagedFiles"] = new JsonArray(Directory.GetFiles(folder, "*.oml").Order(StringComparer.OrdinalIgnoreCase).Select(f => (JsonNode?)AfkCommand.Rel(root, f)).ToArray()),
             },
             ["built"] = new JsonArray(built.ToArray<JsonNode?>()),
@@ -143,8 +148,13 @@ static class AfkReport
             ["notBuilt"] = new JsonArray(left.ToArray<JsonNode?>()),
             ["candidates"] = new JsonArray(Objects(evidence?["candidates"]).Select(cn => (JsonNode?)new JsonObject
             {
-                ["id"] = cn["id"]?.DeepClone(), ["rank"] = cn["rank"]?.DeepClone(), ["score"] = cn["score"]?.DeepClone(), ["area"] = cn["area"]?.DeepClone(), ["kind"] = cn["kind"]?.DeepClone(),
-                ["title"] = cn["title"]?.DeepClone(), ["idea"] = regular.FirstOrDefault(i => S(i["from"]) == S(cn["id"]))?["id"]?.DeepClone(),
+                ["id"] = cn["id"]?.DeepClone(),
+                ["rank"] = cn["rank"]?.DeepClone(),
+                ["score"] = cn["score"]?.DeepClone(),
+                ["area"] = cn["area"]?.DeepClone(),
+                ["kind"] = cn["kind"]?.DeepClone(),
+                ["title"] = cn["title"]?.DeepClone(),
+                ["idea"] = regular.FirstOrDefault(i => S(i["from"]) == S(cn["id"]))?["id"]?.DeepClone(),
             }).ToArray()),
             ["clusterWarning"] = evidence?["clusterWarning"]?.DeepClone(),
             ["safety"] = safety,

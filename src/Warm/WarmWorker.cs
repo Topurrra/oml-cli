@@ -118,8 +118,11 @@ internal static class WarmWorker
 
     static string Status() => new JsonObject
     {
-        ["busy"] = Volatile.Read(ref busy) == 1, ["ready"] = ready, ["commands"] = Volatile.Read(ref commands),
-        ["idleSeconds"] = (Environment.TickCount64 - Interlocked.Read(ref lastUsed)) / 1000, ["idleMinutes"] = idleMinutes,
+        ["busy"] = Volatile.Read(ref busy) == 1,
+        ["ready"] = ready,
+        ["commands"] = Volatile.Read(ref commands),
+        ["idleSeconds"] = (Environment.TickCount64 - Interlocked.Read(ref lastUsed)) / 1000,
+        ["idleMinutes"] = idleMinutes,
         ["memoryMb"] = Environment.WorkingSet / (1024 * 1024),
     }.ToJsonString();
 

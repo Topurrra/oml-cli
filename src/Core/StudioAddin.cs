@@ -101,7 +101,8 @@ static class StudioAddin
         {
             Rpc("initialize", new JsonObject
             {
-                ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
+                ["protocolVersion"] = "2025-06-18",
+                ["capabilities"] = new JsonObject(),
                 ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = typeof(StudioAddin).Assembly.GetName().Version?.ToString(3) ?? "0" },
             }, 1);
             var result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = arguments }, 2);

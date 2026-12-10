@@ -9,8 +9,13 @@ public static partial class Cli
         if (args.FirstOrDefault(a => a.StartsWith('-') && a is not ("--pretty" or "--json" or "--human" or "--ask" or "--debug" or "--no-profile" or "--timings")) is { } option)
             throw new CliError(CliUsage.UnknownOption("version", option), 2);
         var build = Model.InstalledBuild();
-        return Emit(new { oml = typeof(Cli).Assembly.GetName().Version?.ToString(3), serviceStudio = build,
-            selfTestPassed = SelfTest.Passed(build), runtime = Environment.Version.ToString() });
+        return Emit(new
+        {
+            oml = typeof(Cli).Assembly.GetName().Version?.ToString(3),
+            serviceStudio = build,
+            selfTestPassed = SelfTest.Passed(build),
+            runtime = Environment.Version.ToString()
+        });
     }
 
     static int? CmdSelfTest(List<string> args)
@@ -419,9 +424,15 @@ public static partial class Cli
         var warnings = args.Contains("--warnings") ? allWarnings : null;
         var name = ((OutSystems.Model.Applications.IModule)module).Name;
         // `summary` comes first, so output cut short still shows the totals.
-        Emit(new { summary = new { module = name, errors = errors.Length, warnings = allWarnings.Length }, note = scriptNote,
-                   errorCount = errors.Length, errors = Model.Grouped(errors, module: name),
-                   warningCount = warnings?.Length, warnings = warnings is null ? null : Model.Grouped(warnings, module: name) });
+        Emit(new
+        {
+            summary = new { module = name, errors = errors.Length, warnings = allWarnings.Length },
+            note = scriptNote,
+            errorCount = errors.Length,
+            errors = Model.Grouped(errors, module: name),
+            warningCount = warnings?.Length,
+            warnings = warnings is null ? null : Model.Grouped(warnings, module: name)
+        });
         return errors.Length == 0 ? 0 : 1;
     }
 

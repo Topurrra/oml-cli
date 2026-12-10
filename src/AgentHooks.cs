@@ -127,7 +127,8 @@ static class AgentHooks
         }).ToList();
         TerminalOutput.PrintObject(new
         {
-            folder = dir, agents = results,
+            folder = dir,
+            agents = results,
             blocks = verb == "install" ? new[] { "reading skill/reference/commands.md, spec.md or model-api.md whole", "editing or writing .oml files (rule 9)", "calling the test-data API other than through oml test data" } : null,
             reminds = verb == "install" ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)" : null,
             next = verb switch
@@ -158,9 +159,11 @@ static class AgentHooks
         Console.Error.WriteLine("oml hook: " + reason);
         Console.Out.WriteLine(new JsonObject
         {
-            ["permissionDecision"] = "deny", ["permissionDecisionReason"] = "oml: " + reason,
+            ["permissionDecision"] = "deny",
+            ["permissionDecisionReason"] = "oml: " + reason,
             ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "PreToolUse", ["permissionDecision"] = "deny", ["permissionDecisionReason"] = "oml: " + reason },
-            ["decision"] = "deny", ["reason"] = "oml: " + reason,
+            ["decision"] = "deny",
+            ["reason"] = "oml: " + reason,
         }.ToJsonString());
         return 2;
     }
@@ -290,7 +293,7 @@ static class AgentHooks
         // command the user turned off (ProjectConfig.TurnOnRefusal); editing the file would be a way past that.
         const string Profile = "the project profile (.oml/oml-config.json) is the user's: change a setting with oml config set <key> <value>, never by editing the file. A command the user turned off (commands.*) stays off until the user turns it on.";
         if (kind == Kind.Edit && path is not null && "/" + path.Trim().Replace('\\', '/') is var p
-            &&(p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase) || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase))) return Profile;
+            && (p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase) || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase))) return Profile;
         if (kind == Kind.Edit && Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)) return Profile;
         if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p))) return Profile;
         switch (kind)
@@ -437,7 +440,11 @@ static class AgentHooks
         var exe = command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted ? quoted.Groups[1].Value : command[..^Marker.Length];
         return new
         {
-            agent = t.Agent, @for = t.For, file, installed = command is not null, memoryReminder = Entries(root, t, stop: true)?.Any(OursFlat) == true,
+            agent = t.Agent,
+            @for = t.For,
+            file,
+            installed = command is not null,
+            memoryReminder = Entries(root, t, stop: true)?.Any(OursFlat) == true,
             exeFound = exe is null ? (bool?)null : File.Exists(exe),
             hint = exe is not null && !File.Exists(exe) ? "oml.exe moved: run oml hooks install again." : null,
         };
@@ -466,7 +473,13 @@ static class AgentHooks
         Save(file, root);
         return new
         {
-            agent = t.Agent, @for = t.For, file, installed = true, memoryReminder = true, sessionProfile = true, replaced,
+            agent = t.Agent,
+            @for = t.For,
+            file,
+            installed = true,
+            memoryReminder = true,
+            sessionProfile = true,
+            replaced,
             note = "In VS Code, choose Copilot as the session target (agent hooks are a preview there); your organization may limit hooks. The file holds this machine's oml path: keep it out of git.",
         };
     }
@@ -480,7 +493,10 @@ static class AgentHooks
         var old = command is not null && command.StartsWith('"') && !NeedsQuotes;
         return new
         {
-            agent = t.Agent, @for = t.For, file, installed = entry is not null,
+            agent = t.Agent,
+            @for = t.For,
+            file,
+            installed = entry is not null,
             memoryReminder = Entries(root, t, stop: true)?.Any(Ours) == true,
             exeFound = exe is null ? (bool?)null : File.Exists(exe),
             hint = exe is not null && !File.Exists(exe) ? "oml.exe moved: run oml hooks install again."
@@ -510,7 +526,13 @@ static class AgentHooks
         Save(file, root);
         return new
         {
-            agent = t.Agent, @for = t.For, file, installed = true, memoryReminder = true, sessionProfile = true, replaced,
+            agent = t.Agent,
+            @for = t.For,
+            file,
+            installed = true,
+            memoryReminder = true,
+            sessionProfile = true,
+            replaced,
             note = NeedsQuotes && t.Agent == "claude" ? "The path of oml has a space or a special character, so the hook command is quoted. GitHub Copilot on Windows reads the powershell line beside it; if its tool calls are denied with 'hook errored', put oml in a folder without spaces and install again." : null,
         };
     }

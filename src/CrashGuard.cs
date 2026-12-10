@@ -51,7 +51,8 @@ static class CrashGuard
             Thread.Sleep(5000);
             try { TerminateProcess(GetCurrentProcess(), ExitCode); } catch { /* not Windows: below */ }
             Environment.FailFast("oml: the crash handler could not end the process with exit code 4.");
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         watchdog.Start();
         Environment.Exit(ExitCode);
     }

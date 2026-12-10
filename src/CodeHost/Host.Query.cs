@@ -518,10 +518,21 @@ internal sealed partial class Host
         var agent = string.IsNullOrEmpty(Agent) ? "anonymous" : Agent; // --agent, else CODEMODE_AGENT, else the config's (RunPorted)
         var detail = new JsonObject
         {
-            ["source"] = source, ["connectors"] = connectors, ["policy"] = policy, ["approval"] = approval, ["retention"] = retention,
-            ["limits"] = limits, ["executor"] = executor, ["llm"] = new JsonObject(), ["mcp"] = new JsonObject { ["expose_direct"] = new JsonArray() },
-            ["compact_results"] = false, ["agent"] = agent, ["helpers"] = helpers, ["work_dir"] = WorkDir(),
-            ["guidance"] = Config["guidance"]?.DeepClone(), ["home"] = home,
+            ["source"] = source,
+            ["connectors"] = connectors,
+            ["policy"] = policy,
+            ["approval"] = approval,
+            ["retention"] = retention,
+            ["limits"] = limits,
+            ["executor"] = executor,
+            ["llm"] = new JsonObject(),
+            ["mcp"] = new JsonObject { ["expose_direct"] = new JsonArray() },
+            ["compact_results"] = false,
+            ["agent"] = agent,
+            ["helpers"] = helpers,
+            ["work_dir"] = WorkDir(),
+            ["guidance"] = Config["guidance"]?.DeepClone(),
+            ["home"] = home,
         };
         if (json) OutU(PyJson.Dumps(detail)); else OutU(Indent(detail, 0));
         return 0;

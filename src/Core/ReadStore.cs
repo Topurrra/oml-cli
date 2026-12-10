@@ -89,9 +89,16 @@ static class ReadStore
         }
         var header = new JsonObject
         {
-            ["format"] = Format, ["producer"] = producer, ["file"] = Path.GetFullPath(module), ["size"] = size, ["mtime"] = mtime, ["sha256"] = sha256,
-            ["module"] = moduleName, ["builtAt"] = DateTime.UtcNow.ToString("O"),
-            ["describe"] = new JsonObject { ["aliases"] = aliases, ["blobs"] = offsets }, ["find"] = findAt,
+            ["format"] = Format,
+            ["producer"] = producer,
+            ["file"] = Path.GetFullPath(module),
+            ["size"] = size,
+            ["mtime"] = mtime,
+            ["sha256"] = sha256,
+            ["module"] = moduleName,
+            ["builtAt"] = DateTime.UtcNow.ToString("O"),
+            ["describe"] = new JsonObject { ["aliases"] = aliases, ["blobs"] = offsets },
+            ["find"] = findAt,
         };
         var head = Encoding.UTF8.GetBytes(header.ToJsonString());
         var temp = target + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
@@ -278,7 +285,16 @@ static class ReadStore
         // The documents as ModuleSearch.Read gives them, ids prefixed.
         public List<SearchDocument> Documents(string prefix) => docs.Select(d => new SearchDocument
         {
-            Id = prefix + d.Key, Kind = d.Kind, Title = d.Title, Open = "", Keys = d.Keys, Body = d.Body, Shown = "", Names = d.Names, Parent = null, TitleIsName = true,
+            Id = prefix + d.Key,
+            Kind = d.Kind,
+            Title = d.Title,
+            Open = "",
+            Keys = d.Keys,
+            Body = d.Body,
+            Shown = "",
+            Names = d.Names,
+            Parent = null,
+            TitleIsName = true,
         }).ToList();
 
         public string? PathOf(string key) => byKey.TryGetValue(key, out var d) ? d.Path : null;

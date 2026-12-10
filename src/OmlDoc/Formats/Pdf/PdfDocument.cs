@@ -104,7 +104,7 @@ internal sealed class PdfDocument
                 if (tr.DictGet("XRefStm")?.AsInt() is { } xstm && xstm > 0 && xstm < _bytes.Length)
                 {
                     if (seenOffsets.Add((int)xstm))
-                        TryParseXrefStreamSection((int)xstm, out _);
+                        _ = TryParseXrefStreamSection((int)xstm, out _);
                 }
                 nextOffset = tr.DictGet("Prev")?.AsInt() is { } p && p > 0 && p < int.MaxValue ? (int)p : null;
             }

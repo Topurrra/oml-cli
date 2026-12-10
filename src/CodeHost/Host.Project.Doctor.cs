@@ -222,7 +222,11 @@ internal sealed partial class Host
     {
         var start = new ProcessStartInfo(python)
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             StandardOutputEncoding = Encoding.ASCII,
         };
         foreach (var arg in new[] { "-I", "-X", "utf8", "-c", DoctorProbe }) start.ArgumentList.Add(arg);

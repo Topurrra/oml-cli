@@ -1,0 +1,18 @@
+<Project>
+  <!-- Settings every project in the repo shares. A project keeps only what is its own: its output type, references,
+       resources and the few settings that differ (a different target framework, trimming, unsafe code).
+       src/OmlCodeMode is the user's vendored runtime: it keeps its own settings (src/Directory.Build.props) and is left out here.
+       src/Directory.Build.props and studio/src/Directory.Build.props import this file first. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'OmlCodeMode'">
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <!-- The build stays at 0 warnings. A rule that is not fixed yet is set to suggestion in .editorconfig, with its phase. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Service Studio's install folder: the compile-time references of Core and AssetsTests come from it (oml reads it from there at run time). -->
+    <SS Condition="'$(SS)' == ''">C:\Program Files\OutSystems\Service Studio 11\Service Studio</SS>
+  </PropertyGroup>
+</Project>

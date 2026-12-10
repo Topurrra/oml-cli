@@ -31,20 +31,21 @@ static class Uia
 
     static readonly Guid CUIAutomation8 = new("e22ad333-b25f-460c-83d0-0581107395c9");
 
-    public static IUIAutomation Create() =>
-        (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(CUIAutomation8, throwOnError: true)!)!;
+    public static IUIAutomation Create() => OperatingSystem.IsWindows()
+        ? (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(CUIAutomation8, throwOnError: true)!)!
+        : throw new PlatformNotSupportedException("UI Automation exists on Windows only.");
 
     // A cached property, or null when the provider does not support it (UIA answers with a "not supported" object).
     public static object? Cached(IUIAutomationElement e, int property)
     {
         var v = e.GetCachedPropertyValue(property);
-        return v is string or bool or int or double or double[] ? v : null;
+        return v is string or bool or int or double or double[]? v : null;
     }
 
     public static object? Current(IUIAutomationElement e, int property)
     {
         var v = e.GetCurrentPropertyValue(property);
-        return v is string or bool or int or double or double[] ? v : null;
+        return v is string or bool or int or double or double[]? v : null;
     }
 
     // What a UI Automation call throws when the element or the action is not available: COM errors, and the .NET
@@ -284,7 +285,7 @@ static class Win32
             SelectObject(dc, old);
             DeleteObject(bitmap);
             DeleteDC(dc);
-            ReleaseDC(IntPtr.Zero, screen);
+            _ = ReleaseDC(IntPtr.Zero, screen);
         }
     }
 

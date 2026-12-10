@@ -32,11 +32,17 @@ static class Templates
                 if (Path.GetExtension(path).ToLowerInvariant() is ".oap" or ".osp")
                     return (object)new { name = Path.GetFileNameWithoutExtension(path), path, available = false, problem = "Application/solution bundle; export its Reactive module as .oml first." };
                 using var m = Model.Load(copy);
-                return new { name = Path.GetFileNameWithoutExtension(path), path, available = true, kind = m.Kind.ToString(),
+                return new
+                {
+                    name = Path.GetFileNameWithoutExtension(path),
+                    path,
+                    available = true,
+                    kind = m.Kind.ToString(),
                     templateBundle = Reflect.Get(m, "IsTemplateBundle"),
                     theme = Reflect.Get(m, "DefaultMobileTheme") is { } theme ? Model.NameOf(theme) : null,
                     references = m.References.Select(r => r.Name).ToArray(),
-                    blocks = m.MobileFlows.SelectMany(f => f.Nodes).Where(n => n is OutSystems.Model.UI.Mobile.IMobileBlockSignature).Select(Model.NameOf).ToArray() };
+                    blocks = m.MobileFlows.SelectMany(f => f.Nodes).Where(n => n is OutSystems.Model.UI.Mobile.IMobileBlockSignature).Select(Model.NameOf).ToArray()
+                };
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or ModelError or NotSupportedException or NotImplementedException)
             { return new { name = Path.GetFileNameWithoutExtension(path), path, available = false, problem = e.Message }; }

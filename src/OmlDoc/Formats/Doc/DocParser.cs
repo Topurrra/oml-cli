@@ -664,7 +664,7 @@ internal static class DocParser
                 _style = style;
             }
             if (c.Value <= 0xFFFF) _text.Append((char)c.Value);
-            else _text.Append(c.ToString());
+            else _text.Append(c);
         }
 
         public void PushInline(Inline inline)

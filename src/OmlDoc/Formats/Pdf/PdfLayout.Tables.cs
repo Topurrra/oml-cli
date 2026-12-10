@@ -766,7 +766,7 @@ internal static partial class PdfLayout
                 bool pair = TableAnalysis && b > 0 && bl.Count == 2;
                 if ((bl.Count >= 3 || pair) && LinesAreRows(bandRuns, bl, bounds, strict: pair, numbers: pair, wrappedHeader: header))
                 {
-                    var wrapped = TableAnalysis && !header ?TightLines(bl) : null;
+                    var wrapped = TableAnalysis && !header ? TightLines(bl) : null;
                     for (int k = 0; k < bl.Count; k++)
                     {
                         rowDefs.Add((b, bl[k].Y));

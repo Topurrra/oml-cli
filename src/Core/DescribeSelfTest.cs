@@ -1,5 +1,5 @@
-using OutSystems.Model;
 using System.Text.Json;
+using OutSystems.Model;
 
 namespace OmlCli;
 

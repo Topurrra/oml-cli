@@ -234,7 +234,10 @@ static partial class Dashboard
 
     static JsonObject Scope(bool all, (HashSet<string> names, bool stoppedEarly, string root) p) => new()
     {
-        ["scope"] = all ? "all" : "project", ["project"] = p.root, ["modules"] = p.names.Count, ["stoppedEarly"] = p.stoppedEarly,
+        ["scope"] = all ? "all" : "project",
+        ["project"] = p.root,
+        ["modules"] = p.names.Count,
+        ["stoppedEarly"] = p.stoppedEarly,
     };
 
     // The Check action: `oml check <module.oml>`, the read-only form (it prints findings and writes nothing). Only the
@@ -408,11 +411,22 @@ static partial class Dashboard
         foreach (var file in found.Order(StringComparer.OrdinalIgnoreCase))
         {
             var info = new FileInfo(file);
-            files.Add(new JsonObject { ["path"] = file, ["name"] = info.Name, ["kind"] = info.Extension.TrimStart('.').ToLowerInvariant(), ["bytes"] = info.Length,
-                ["modified"] = info.LastWriteTimeUtc.ToString("o") });
+            files.Add(new JsonObject
+            {
+                ["path"] = file,
+                ["name"] = info.Name,
+                ["kind"] = info.Extension.TrimStart('.').ToLowerInvariant(),
+                ["bytes"] = info.Length,
+                ["modified"] = info.LastWriteTimeUtc.ToString("o")
+            });
         }
-        return new Reply(200, new JsonObject { ["folder"] = folder, ["files"] = files, ["stoppedEarly"] = timedOut,
-            ["cli"] = $"Get-ChildItem {Quote(folder)} -Recurse -Include *.oml,*.oap" });
+        return new Reply(200, new JsonObject
+        {
+            ["folder"] = folder,
+            ["files"] = files,
+            ["stoppedEarly"] = timedOut,
+            ["cli"] = $"Get-ChildItem {Quote(folder)} -Recurse -Include *.oml,*.oap"
+        });
     }
 
     static async Task<Reply> ExtractPackage(JsonObject body)
@@ -518,12 +532,21 @@ static partial class Dashboard
     // Each image field of the page: its label there and its CLI option. Errors name both: "Colours (--colors) must ...".
     static readonly Dictionary<string, (string label, string option)> ImageFields = new()
     {
-        ["to"] = ("Format", "--to"), ["maxWidth"] = ("Max width", "--max-width"), ["maxHeight"] = ("Max height", "--max-height"),
-        ["quality"] = ("Quality", "--quality"), ["sizes"] = ("Icon sizes", "--sizes"), ["mode"] = ("Mode", "--mode"),
-        ["colors"] = ("Colours", "--colors"), ["tolerance"] = ("Smoothness", "--tolerance"), ["minArea"] = ("Remove specks under", "--min-area"),
-        ["alphaThreshold"] = ("Alpha threshold", "--alpha-threshold"), ["transparentBg"] = ("Transparent background", "--transparent-bg"),
-        ["precision"] = ("Decimals", "--precision"), ["removeIds"] = ("Remove unused ids", "--remove-ids"),
-        ["aggressive"] = ("Smallest result", "--aggressive"), ["stripTitle"] = ("Remove the title and description", "--strip-title"),
+        ["to"] = ("Format", "--to"),
+        ["maxWidth"] = ("Max width", "--max-width"),
+        ["maxHeight"] = ("Max height", "--max-height"),
+        ["quality"] = ("Quality", "--quality"),
+        ["sizes"] = ("Icon sizes", "--sizes"),
+        ["mode"] = ("Mode", "--mode"),
+        ["colors"] = ("Colours", "--colors"),
+        ["tolerance"] = ("Smoothness", "--tolerance"),
+        ["minArea"] = ("Remove specks under", "--min-area"),
+        ["alphaThreshold"] = ("Alpha threshold", "--alpha-threshold"),
+        ["transparentBg"] = ("Transparent background", "--transparent-bg"),
+        ["precision"] = ("Decimals", "--precision"),
+        ["removeIds"] = ("Remove unused ids", "--remove-ids"),
+        ["aggressive"] = ("Smallest result", "--aggressive"),
+        ["stripTitle"] = ("Remove the title and description", "--strip-title"),
     };
     static readonly string[] TraceKeys = ["mode", "colors", "tolerance", "minArea", "alphaThreshold", "transparentBg"];
     static readonly string[] SvgInputKeys = ["removeIds", "aggressive", "stripTitle"];

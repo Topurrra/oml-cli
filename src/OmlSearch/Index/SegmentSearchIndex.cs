@@ -479,19 +479,19 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests and benchmarks: CountMatches walks every matching document (before S15a).</summary>
-    internal static bool LegacyCountWalk;
+    internal static bool LegacyCountWalk { get; set; }
 
     /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size (before S17).</summary>
-    internal static bool LegacyCapacity;
+    internal static bool LegacyCapacity { get; set; }
 
     /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a time (before S17).</summary>
-    internal static bool LegacyAdvance;
+    internal static bool LegacyAdvance { get; set; }
 
     /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position loop (before S17).</summary>
-    internal static bool LegacySkipPositions;
+    internal static bool LegacySkipPositions { get; set; }
 
     /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in v5.</summary>
-    internal static bool LegacyPositionTable;
+    internal static bool LegacyPositionTable { get; set; }
 
     /// <summary>Documents in both posting lists (both cursors at their start; the rarer one drives, the other skips).</summary>
     private static int CountCommon(TermCursor a, TermCursor b)
@@ -977,7 +977,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         Dictionary<int, double>? preScores = null;
         if (globalHybrid || rankedRrf)
         {
-            preScores =new Dictionary<int, double>(candidateDocs.Count);
+            preScores = new Dictionary<int, double>(candidateDocs.Count);
             foreach (var c in candidateDocs) preScores[c.DocId] = c.Score;
         }
 
@@ -1155,51 +1155,51 @@ public sealed class SegmentSearchIndex : ISearchEngine
             else
             {
 
-            // Fuse Lexical + Semantic ranks via Weighted RRF
-            var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
-            for (var r = 0; r < candidateDocs.Count; r++)
-            {
-                lexRankByDoc[candidateDocs[r].DocId] = (r, candidateDocs[r].Tier, candidateDocs[r].Score);
-            }
+                // Fuse Lexical + Semantic ranks via Weighted RRF
+                var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
+                for (var r = 0; r < candidateDocs.Count; r++)
+                {
+                    lexRankByDoc[candidateDocs[r].DocId] = (r, candidateDocs[r].Tier, candidateDocs[r].Score);
+                }
 
-            var semRankByDoc = new Dictionary<int, (int Rank, float Cos)>(semHits.Count);
-            for (var r = 0; r < semHits.Count; r++)
-            {
-                semRankByDoc[semHits[r].DocId] = (r, semHits[r].Cos);
-            }
+                var semRankByDoc = new Dictionary<int, (int Rank, float Cos)>(semHits.Count);
+                for (var r = 0; r < semHits.Count; r++)
+                {
+                    semRankByDoc[semHits[r].DocId] = (r, semHits[r].Cos);
+                }
 
-            var unionIds = new HashSet<int>(lexRankByDoc.Count + semRankByDoc.Count);
-            foreach (var docId in lexRankByDoc.Keys) unionIds.Add(docId);
-            foreach (var docId in semRankByDoc.Keys) unionIds.Add(docId);
+                var unionIds = new HashSet<int>(lexRankByDoc.Count + semRankByDoc.Count);
+                foreach (var docId in lexRankByDoc.Keys) unionIds.Add(docId);
+                foreach (var docId in semRankByDoc.Keys) unionIds.Add(docId);
 
-            var rrfK = _options.HybridRrfK;
-            var lexW = _options.LexicalRrfWeight;
-            var semW = _options.SemanticRrfWeight;
+                var rrfK = _options.HybridRrfK;
+                var lexW = _options.LexicalRrfWeight;
+                var semW = _options.SemanticRrfWeight;
 
-            var fused = new List<CandidateDoc>(unionIds.Count);
-            foreach (var docId in unionIds)
-            {
-                var hasLex = lexRankByDoc.TryGetValue(docId, out var lexInfo);
-                var hasSem = semRankByDoc.TryGetValue(docId, out var semInfo);
+                var fused = new List<CandidateDoc>(unionIds.Count);
+                foreach (var docId in unionIds)
+                {
+                    var hasLex = lexRankByDoc.TryGetValue(docId, out var lexInfo);
+                    var hasSem = semRankByDoc.TryGetValue(docId, out var semInfo);
 
-                var lexPart = hasLex ? lexW / (rrfK + lexInfo.Rank + 1.0) : 0.0;
-                var semPart = hasSem ? (semW * Math.Max(0.0, semInfo.Cos)) / (rrfK + semInfo.Rank + 1.0) : 0.0;
-                var exactBoost = exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Boost : 0.0;
-                var tier = hasLex ? lexInfo.Tier : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
+                    var lexPart = hasLex ? lexW / (rrfK + lexInfo.Rank + 1.0) : 0.0;
+                    var semPart = hasSem ? (semW * Math.Max(0.0, semInfo.Cos)) / (rrfK + semInfo.Rank + 1.0) : 0.0;
+                    var exactBoost = exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Boost : 0.0;
+                    var tier = hasLex ? lexInfo.Tier : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
 
-                var score = 100.0 * (lexPart + semPart) + exactBoost;
-                fused.Add(new CandidateDoc(docId, tier, score));
-            }
+                    var score = 100.0 * (lexPart + semPart) + exactBoost;
+                    fused.Add(new CandidateDoc(docId, tier, score));
+                }
 
-            fused.Sort(static (a, b) =>
-            {
-                var cmp = b.Tier.CompareTo(a.Tier);
-                if (cmp != 0) return cmp;
-                cmp = b.Score.CompareTo(a.Score);
-                return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
-            });
+                fused.Sort(static (a, b) =>
+                {
+                    var cmp = b.Tier.CompareTo(a.Tier);
+                    if (cmp != 0) return cmp;
+                    cmp = b.Score.CompareTo(a.Score);
+                    return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
+                });
 
-            candidateDocs = fused;
+                candidateDocs = fused;
             }
 
             QueryProfiler.Stop(QueryProfiler.Fusion, tPhase);
@@ -1478,7 +1478,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: the semantic scan of large segments with a priority queue per shard (the code before S11).</summary>
-    internal static bool LegacySemanticScan;
+    internal static bool LegacySemanticScan { get; set; }
 
     /// <summary>
     /// <see cref="SemKey"/> packed so that unsigned order is <see cref="SemKey"/> order: the cosine's bits mapped to an
@@ -1804,7 +1804,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: the ranked hybrid scan of a store's source on one thread (before S11).</summary>
-    internal static bool LegacyDenseScan;
+    internal static bool LegacyDenseScan { get; set; }
 
     /// <summary>
     /// The ranked hybrid scan (every accepted score into <paramref name="dense"/>, nothing pruned) over
@@ -1927,7 +1927,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: never remember id filter answers (every document asks the filter, as before S11).</summary>
-    internal static bool DisableIdMemo;
+    internal static bool DisableIdMemo { get; set; }
 
     /// <summary>
     /// The gate for the combined id filters (<paramref name="mask"/>, then the scope's). It remembers answers only when
@@ -2007,22 +2007,22 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: every pruning bound carries the full proximity bonus (before S13).</summary>
-    internal static bool LegacyProximitySlack;
+    internal static bool LegacyProximitySlack { get; set; }
 
     /// <summary>Tests: the pruned union scan walks WAND pivots as before S13 (no block-max MaxScore).</summary>
-    internal static bool LegacyUnionScan;
+    internal static bool LegacyUnionScan { get; set; }
 
     /// <summary>Tests: decode posting blocks through bounds-checked spans only (before S13).</summary>
-    internal static bool SafeDecode;
+    internal static bool SafeDecode { get; set; }
 
     /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a block (before S15a).</summary>
-    internal static bool StorePassedPositions;
+    internal static bool StorePassedPositions { get; set; }
 
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads (0 = off).</summary>
     internal static int PrefetchAhead = 6;
 
     /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan (before S13).</summary>
-    internal static bool LegacyWandScan;
+    internal static bool LegacyWandScan { get; set; }
 
     /// <summary>True when an upper bound (with a margin for float rounding of the stored maxima) cannot reach the threshold.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3294,7 +3294,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: build every excluded-document set up front as before S12 (no skipping).</summary>
-    internal static bool EagerExclusion;
+    internal static bool EagerExclusion { get; set; }
 
     /// <summary>
     /// The documents a query's -terms and -"phrases" exclude. Phrases are expanded into a set as before; a -term is not:
@@ -3986,7 +3986,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     private const int TermIdMemoSize = 64;
 
     /// <summary>Tests and benchmarks: every term lookup searches the dictionary (before S15a).</summary>
-    internal static bool NoTermIdMemo;
+    internal static bool NoTermIdMemo { get; set; }
 
     private int LookupTermId(ReadOnlySpan<byte> span, string term)
     {
@@ -4264,7 +4264,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests and benchmarks: hits carry their body decoded (before S15a).</summary>
-    internal static bool EagerBodies;
+    internal static bool EagerBodies { get; set; }
 
     internal string DecodeDocIdInternal(ReadOnlySpan<byte> span, int docId) => DecodeDocId(span, docId);
 

@@ -117,8 +117,15 @@ static class UpskillCommand
             ["project"] = new JsonObject { ["name"] = name, ["matchedNames"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()), ["folders"] = new JsonArray(history.MatchedFolders.Select(f => (JsonNode)f).ToArray()) },
             ["sources"] = new JsonArray(history.Sources.Select(s => (JsonNode)new JsonObject
             {
-                ["harness"] = s.Harness, ["path"] = s.Path, ["files"] = s.Files, ["sessions"] = s.Sessions, ["prompts"] = s.Prompts, ["calls"] = s.Calls,
-                ["from"] = s.From is { } f ? Day(f) : null, ["to"] = s.To is { } t ? Day(t) : null, ["note"] = s.Note,
+                ["harness"] = s.Harness,
+                ["path"] = s.Path,
+                ["files"] = s.Files,
+                ["sessions"] = s.Sessions,
+                ["prompts"] = s.Prompts,
+                ["calls"] = s.Calls,
+                ["from"] = s.From is { } f ? Day(f) : null,
+                ["to"] = s.To is { } t ? Day(t) : null,
+                ["note"] = s.Note,
             }).ToArray()),
             ["missing"] = new JsonArray(history.Missing.Select(m => (JsonNode)new JsonObject { ["harness"] = m.Harness, ["looked"] = new JsonArray(m.Looked.Select(l => (JsonNode)l).ToArray()), ["why"] = m.Why }).ToArray()),
             ["prompts"] = counts.Prompts,
@@ -126,7 +133,9 @@ static class UpskillCommand
             ["oml"] = oml,
             ["limits"] = new JsonObject
             {
-                ["examples"] = options.Examples, ["top"] = options.Top == int.MaxValue ? JsonValue.Create("all") : JsonValue.Create(options.Top), ["exampleChars"] = options.ExampleChars == 0 ? JsonValue.Create("whole") : JsonValue.Create(options.ExampleChars),
+                ["examples"] = options.Examples,
+                ["top"] = options.Top == int.MaxValue ? JsonValue.Create("all") : JsonValue.Create(options.Top),
+                ["exampleChars"] = options.ExampleChars == 0 ? JsonValue.Create("whole") : JsonValue.Create(options.ExampleChars),
                 ["longOutputChars"] = options.LongChars,
                 ["note"] = "Counts are whole. Only the example lists (--examples) and the top lists (--top) are limited, and each says how many exist. Examples are redacted for secrets, never for meaning: describe a prompt that carries a customer's words, never quote it.",
             },
@@ -176,7 +185,10 @@ static class UpskillCommand
         var failures = rows.Count(r => r.Exit != 0);
         var repeated = Evidence.Repeated(rows).Select(f => new JsonObject
         {
-            ["command"] = f.Cmd, ["message"] = UpskillRedact.Text(f.Message), ["count"] = f.Rows.Count, ["sessions"] = f.Sessions,
+            ["command"] = f.Cmd,
+            ["message"] = UpskillRedact.Text(f.Message),
+            ["count"] = f.Rows.Count,
+            ["sessions"] = f.Sessions,
         });
         var retries = Evidence.Retries(rows);
         var misses = rows.Where(r => r.Query is { Length: > 0 }).GroupBy(r => r.Query!).Where(g => g.Count() >= 2).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
@@ -198,7 +210,9 @@ static class UpskillCommand
                 ["count"] = retries.Count,
                 ["top"] = Top(retries.GroupBy(r => r.First.Cmd).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => new JsonObject
                 {
-                    ["command"] = g.Key, ["count"] = g.Count(), ["extraRuns"] = g.Sum(r => r.Attempts - 1),
+                    ["command"] = g.Key,
+                    ["count"] = g.Count(),
+                    ["extraRuns"] = g.Sum(r => r.Attempts - 1),
                     ["fix"] = string.Join("; ", g.Select(r => string.Join(' ', r.Added.Select(a => "+" + a).Concat(r.Removed.Select(x => "-" + x)))).Where(s => s.Length > 0).GroupBy(s => s).OrderByDescending(x => x.Count()).Select(x => x.Key)),
                 }), options),
             },
@@ -248,7 +262,10 @@ static class UpskillCommand
         File.WriteAllText(reportPath, report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n", new UTF8Encoding(false));
         return new JsonObject
         {
-            ["dir"] = dir, ["promptFiles"] = files, ["prompts"] = total, ["report"] = reportPath,
+            ["dir"] = dir,
+            ["promptFiles"] = files,
+            ["prompts"] = total,
+            ["report"] = reportPath,
             ["gitExclude"] = ExcludeFromGit(root, dir),
             ["note"] = "Private: these files hold what you typed to agents, with secrets masked. Keep them out of commits and delete them when the run is done.",
         };

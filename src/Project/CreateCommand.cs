@@ -155,7 +155,7 @@ static class CreateCommand
             "staged/", "*.staged.oml", "browser/out/", "*.blank.oml",
             "# oml: caches and local state (memory.wal itself is kept)",
             ".oml/memory/search/", ".oml/memory/.lock", ".oml/memory/.wal.lock", ".oml/memory/memory.wal.torn-*", ".oml/memory/memory.idx", ".oml/memory/memory.log.torn-*", ".oml/testdata/", ".oml/evolve/*/", ".oml/codemode/", ".oml/code/", ".oml/test-accounts.local.json",
-            ".oml/work/", ".oml/out/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", "") );
+            ".oml/work/", ".oml/out/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", ""));
         created.Add(".gitignore");
 
         // Modules and the application map.
@@ -226,7 +226,12 @@ static class CreateCommand
         created.Add("PROJECT.md");
         TerminalOutput.PrintObject(new
         {
-            project = name, folder = root, ready, created, map, notes = notes.Count == 0 ? null : notes,
+            project = name,
+            folder = root,
+            ready,
+            created,
+            map,
+            notes = notes.Count == 0 ? null : notes,
             optional = new[]
             {
                 author is { Length: > 0 } ? null : "oml config set author \"<name>\"   (the name Service Studio shows as creator and last modifier of what oml creates)",

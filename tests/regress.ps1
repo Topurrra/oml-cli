@@ -727,6 +727,10 @@ Unit 'affected-map-check' {
   try { & (Join-Path $tests 'affected-map-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL affected map: $_" }
 }
+Unit 'format-check' {
+  try { & (Join-Path $tests 'format-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL format check: $_" }
+}
 Unit 'selftest' {
   try { & (Join-Path $tests 'selftest-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL self-test on an unrecorded build: $_" }

@@ -94,7 +94,8 @@ partial class Builder
                 return;
             }
             WebWidget(screen, JsonSerializer.SerializeToElement(new { type = "BlockInstance", sourceBlock = s.Layout, placeholders = content }), label, actions);
-        }));
+        }
+        ));
     }
 
     // Traditional widgets without a public model interface. Image and List Box are Service Studio's own widget classes (made as its
@@ -213,7 +214,7 @@ partial class Builder
                 "headercell" or "rowcell" or "cell" => Reflect.Call(parent, "CreateCell", name, services.NewKey())!,
                 "row" => Reflect.Call(parent, "CreateRow", name, services.NewKey())!,
                 _ => OtherWebWidget(parent, type, name) is { } made ? Other(made) : PublicWebWidget(parent, WebWidgetType(type.ToLowerInvariant() switch
-                    { "form" => "EditRecord", "upload" => "InputFilename", "dropdown" => "ComboBox", "textarea" => throw new ModelError("Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"), _ => type }), name),
+                { "form" => "EditRecord", "upload" => "InputFilename", "dropdown" => "ComboBox", "textarea" => throw new ModelError("Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"), _ => type }), name),
             };
             if (name is not null && !Fresh(widget, name, where)) return;
             result = widget;

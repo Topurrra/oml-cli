@@ -815,7 +815,7 @@ internal static class TerminalRender
         Check("an indented line that wraps keeps its indentation, its wraps two further", () =>
         {
             var words = string.Join(" ", Enumerable.Range(0, 60).Select(i => $"w{i}"));
-            var lines = Human("{\"code\":\"top\\n        " + words + "\"}").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains("w")).ToArray();
+            var lines = Human("{\"code\":\"top\\n        " + words + "\"}").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains('w')).ToArray();
             static int Lead(string l) => l.Length - l.TrimStart(' ').Length;
             var lead = lines.Length > 0 ? Lead(lines[0]) : 0;
             return lead >= 8 && lines.Length > 1 && lines.Skip(1).All(l => Lead(l) == lead + Indent) && string.Join(" ", lines.Select(l => l.Trim())) == words;
@@ -856,7 +856,7 @@ internal static class TerminalRender
             Human("""{"items":[{"name":"a","path":"C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"}]}""")
                 .Contains("C:\\a\\very\\long\\path\\that\\does\\not\\fit\\in\\any\\column\\of\\a\\console\\table\\at\\all\\because\\it\\is\\long\\really\\long.oml"));
         Check("nested samples are shown, not counted", () =>
-            Human("""{"warnings":[{"id":"X","count":1,"samples":[{"owner":"Order_Save","message":"Unused"}]}]}""").Contains("Order_Save"));        Check("a long list is shown whole", () =>
+            Human("""{"warnings":[{"id":"X","count":1,"samples":[{"owner":"Order_Save","message":"Unused"}]}]}""").Contains("Order_Save")); Check("a long list is shown whole", () =>
         {
             var items = string.Join(",", Enumerable.Range(0, 400).Select(i => $"{{\"name\":\"item{i}\"}}"));
             var text = Human("{\"items\":[" + items + "]}");

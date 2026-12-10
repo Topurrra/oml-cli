@@ -71,9 +71,16 @@ static class FontAssets
         var font = Prepare(Read(bytes));
         var encoded = Encode(font);
         AssetFiles.Write(output, encoded, force);
-        return new { input, output, inputBytes = bytes.Length, outputBytes = encoded.Length,
-            ratio = AssetFiles.Ratio(encoded.Length, bytes.Length), normalization = "WOFF2 requires removing DSIG, setting head.flags bit 11, and recalculating checkSumAdjustment; all other table bytes are preserved",
-            tables = font.Tables.Select(t => new { tag = t.Tag, bytes = t.Data.Length }) };
+        return new
+        {
+            input,
+            output,
+            inputBytes = bytes.Length,
+            outputBytes = encoded.Length,
+            ratio = AssetFiles.Ratio(encoded.Length, bytes.Length),
+            normalization = "WOFF2 requires removing DSIG, setting head.flags bit 11, and recalculating checkSumAdjustment; all other table bytes are preserved",
+            tables = font.Tables.Select(t => new { tag = t.Tag, bytes = t.Data.Length })
+        };
     }
 
     // A table offset or length past what an int holds is a broken font, not an oml bug: InvalidDataException (exit 2).

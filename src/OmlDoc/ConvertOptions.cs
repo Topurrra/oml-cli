@@ -27,7 +27,7 @@ public sealed record ConvertOptions
     public bool EmitSpanMarkers { get; init; } = true;
 
     /// Include hidden sheets, rows, columns, and slides instead of omitting them.
-    public bool IncludeHidden { get; init; } = false;
+    public bool IncludeHidden { get; init; }
 
     /// Emit a one-line notice naming omitted hidden content and how to include it.
     public bool EmitHiddenNotice { get; init; } = true;
@@ -39,7 +39,7 @@ public sealed record ConvertOptions
     public bool IncludeHeadersAndFooters { get; init; } = true;
 
     /// Include raw formula expressions alongside cached spreadsheet values.
-    public bool IncludeFormulas { get; init; } = false;
+    public bool IncludeFormulas { get; init; }
 
     /// Emit a notice when deleted tracked changes (w:del / text:deletion) are omitted.
     public bool EmitDeletedChangeNotice { get; init; } = true;
@@ -54,16 +54,16 @@ public sealed record ConvertOptions
 
     /// Record Block.Source (part, page, bbox, range, index) on top-level blocks. Off by default;
     /// the Markdown is identical either way.
-    public bool Provenance { get; init; } = false;
+    public bool Provenance { get; init; }
 
     /// Opt-in complete chart extraction (all plot types, scatter, index-aligned cached points,
     /// XLSX chart parts). Off by default so default output stays byte-identical.
-    public bool Charts { get; init; } = false;
+    public bool Charts { get; init; }
 
     /// PDF only. Also drop a running header or footer that occurs on one page only: 1 to 3 rows at body size or smaller
     /// in the outer 9% of the page, set apart from the body by more than 1.9 line pitches. Position alone cannot tell
     /// such a block from content (a one-page document's title), so this is off by default and off in AnydocCompat.
-    public bool StripPageHeaders { get; init; } = false;
+    public bool StripPageHeaders { get; init; }
 
     /// PDF only. Table and column analysis of P6: borderless tables from whitespace rivers, rules stacked per table,
     /// contents lists, line-number margins and prose columns kept out of tables, columns found beside a few spanning
@@ -73,9 +73,9 @@ public sealed record ConvertOptions
     /// Write a table that has merged cells as an HTML table with colspan and rowspan (a pipe table cannot say it). For
     /// PDF, a merged cell of a ruled table is a missing internal rule, found only with this option. Off by default
     /// and in AnydocCompat: tables without merged cells stay pipe tables either way.
-    public bool HtmlTables { get; init; } = false;
+    public bool HtmlTables { get; init; }
 
     /// PDF only. A small trained model (gradient-boosted trees over the text layer; no image, no download) decides
     /// which lines of a table without rules carry on the cell above instead of starting a row. Needs PdfTables.
-    public bool TableModel { get; init; } = false;
+    public bool TableModel { get; init; }
 }

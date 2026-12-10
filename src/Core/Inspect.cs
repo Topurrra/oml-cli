@@ -1,6 +1,6 @@
-using OutSystems.Model;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Logic;
 using OutSystems.Model.Types;
@@ -38,7 +38,8 @@ static class Inspect
             function = Reflect.Get(a, "IsFunction") is true || Reflect.Get(a, "Function") is true ? true : (bool?)null,   // only when it is one
             inputs = a.InputParameters.Select(Param),
             outputs = a.OutputParameters.Select(Param),
-            lastModifiedBy = h.By(a), lastModifiedDate = h.On(a),
+            lastModifiedBy = h.By(a),
+            lastModifiedDate = h.On(a),
         };
         // A parameter entry; the description is there only when it is not empty.
         JsonObject Param(IParameterSignature p)
@@ -54,19 +55,37 @@ static class Inspect
             module = !want("module") ? null : One("module", () => ModuleSettings.Inspect(m)),
             kind = m.Kind.ToString(),
             ui = WebUi.UiType(m),
-            content =!want("content") ? null : One("content", () => Content.Inspect(m)),
+            content = !want("content") ? null : One("content", () => Content.Inspect(m)),
             defaultScreen = !want("defaultScreen") ? null : One("defaultScreen", () => m.DefaultScreen is { } landing ? Model.NameOf(landing) : null),
             // The spec's entity keys for its special attributes, when set (identifier only when it is not Id): a dropdown's options read them.
-            entities = !want("entities") ? null : Rows("entities", h.Keep(m.Entities), e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Select(Attr),
-                identifier = e.IdentifierAttribute?.Name is { } id && id != "Id" ? id : null, labelAttribute = e.LabelAttribute?.Name,
-                orderByAttribute = e.OrderByAttribute?.Name, isActiveAttribute = e.IsActiveAttribute?.Name, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
+            entities = !want("entities") ? null : Rows("entities", h.Keep(m.Entities), e => new
+            {
+                name = e.Name,
+                @public = e.Public,
+                attributes = e.Attributes.Select(Attr),
+                identifier = e.IdentifierAttribute?.Name is { } id && id != "Id" ? id : null,
+                labelAttribute = e.LabelAttribute?.Name,
+                orderByAttribute = e.OrderByAttribute?.Name,
+                isActiveAttribute = e.IsActiveAttribute?.Name,
+                lastModifiedBy = h.By(e),
+                lastModifiedDate = h.On(e)
+            }),
             staticEntities = !want("staticEntities") ? null : Rows("staticEntities", h.Keep(m.Entities).Where(e => Reflect.Get(e, "EntityKind")?.ToString() == "Static")
-                .Cast<OutSystems.Model.Data.IStaticEntity>(), e => new { name = e.Name, @public = e.Public,
+                .Cast<OutSystems.Model.Data.IStaticEntity>(), e => new
+                {
+                    name = e.Name,
+                    @public = e.Public,
                     // The model gives the records (and a record's values) in no fixed order, another on each load: records by
                     // identifier, values in the entity's attribute order, so the same module always prints the same JSON.
-                    records = e.Records.OrderBy(r => r.Identifier, StringComparer.Ordinal).Select(r => new { identifier = r.Identifier,
+                    records = e.Records.OrderBy(r => r.Identifier, StringComparer.Ordinal).Select(r => new
+                    {
+                        identifier = r.Identifier,
                         values = r.AttributeValues.OrderBy(v => e.Attributes.TakeWhile(a => a.Name != v.Attribute.Name).Count())
-                            .ToDictionary(v => v.Attribute.Name, v => v.Value?.Text) }), lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
+                            .ToDictionary(v => v.Attribute.Name, v => v.Value?.Text)
+                    }),
+                    lastModifiedBy = h.By(e),
+                    lastModifiedDate = h.On(e)
+                }),
             structures = !want("structures") ? null : Rows("structures", h.Keep(m.Structures), s => new { name = s.Name, @public = s.Public, attributes = s.Attributes.Select(Attr), lastModifiedBy = h.By(s), lastModifiedDate = h.On(s) }),
             serverActions = !want("serverActions") ? null : Rows("serverActions", h.Keep(m.ServerActions), Params),
             serviceActions = !want("serviceActions") ? null : Rows("serviceActions", h.Keep(m.ServiceActions), Params),
@@ -75,17 +94,54 @@ static class Inspect
             restServices = !want("restServices") ? null : One("restServices", () => RestModel.Inspect(m, service: true, h)),
             screens = !want("screens") ? null : Rows("screens", Screens(m).Where(s => !IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
             blocks = !want("blocks") ? null : Rows("blocks", Screens(m).Where(s => IsBlock(s.screen) && h.Pass(s.screen)), s => ScreenRow(s.flow, s.screen, h), s => s.screen),
-            timers = !want("timers") ? null : Rows("timers", h.Keep(m.Timers), t => new { name = Model.NameOf(t), action = t.Action is { } a ? Model.NameOf(a) : null, schedule = t.Schedule,
-                timeout = t.TimeoutInMinutes, priority = t.Priority.ToString(), description = t.Description, lastModifiedBy = h.By(t), lastModifiedDate = h.On(t) }),
-            processes = !want("processes") ? null : Rows("processes", h.Keep(m.Processes), p => new { name = Model.NameOf(p), launchOn = Reflect.Get(p.LaunchOn, "Entity") is { } e ? Model.NameOf(e) : null,
+            timers = !want("timers") ? null : Rows("timers", h.Keep(m.Timers), t => new
+            {
+                name = Model.NameOf(t),
+                action = t.Action is { } a ? Model.NameOf(a) : null,
+                schedule = t.Schedule,
+                timeout = t.TimeoutInMinutes,
+                priority = t.Priority.ToString(),
+                description = t.Description,
+                lastModifiedBy = h.By(t),
+                lastModifiedDate = h.On(t)
+            }),
+            processes = !want("processes") ? null : Rows("processes", h.Keep(m.Processes), p => new
+            {
+                name = Model.NameOf(p),
+                launchOn = Reflect.Get(p.LaunchOn, "Entity") is { } e ? Model.NameOf(e) : null,
                 inputs = p.InputParameters.Select(Param),
-                nodes = ElementPaths.Ordered(p.Nodes.OfType<IObjectSignature>()).Select(n => new { name = Model.NameOf(n), kind = ElementPaths.Kind(n) }), lastModifiedBy = h.By(p), lastModifiedDate = h.On(p) }),
-            sessionVariables = !want("sessionVariables") ? null : Rows("sessionVariables", h.Keep(Describe.List(m, "SessionVariables")), v => new { name = Model.NameOf(v), type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
-                @default = (Reflect.Get(v, "DefaultValue") as IExpression)?.Text, lastModifiedBy = h.By(v), lastModifiedDate = h.On(v) }, v => v),
-            roles = !want("roles") ? null : Rows("roles", h.Keep(m.Roles), r => new { name = Model.NameOf(r), @public = Reflect.Get(r, "Public") as bool?, description = r.Description, persistent = r.IsPersistent,
-                actions = new[] { r.CheckRoleAction, r.GrantRoleAction, r.RevokeRoleAction }.Where(a => a is not null).Select(a => Model.NameOf(a!)), lastModifiedBy = h.By(r), lastModifiedDate = h.On(r) }),
-            siteProperties = !want("siteProperties") ? null : Rows("siteProperties", h.Keep(m.SiteProperties), p => new { name = p.Name, type = Model.Describe(m, p.DataType),
-                @default = p.DefaultValue?.Text, multiTenant = p.IsMultiTenant.ToString(), description = p.Description, lastModifiedBy = h.By(p), lastModifiedDate = h.On(p) }),
+                nodes = ElementPaths.Ordered(p.Nodes.OfType<IObjectSignature>()).Select(n => new { name = Model.NameOf(n), kind = ElementPaths.Kind(n) }),
+                lastModifiedBy = h.By(p),
+                lastModifiedDate = h.On(p)
+            }),
+            sessionVariables = !want("sessionVariables") ? null : Rows("sessionVariables", h.Keep(Describe.List(m, "SessionVariables")), v => new
+            {
+                name = Model.NameOf(v),
+                type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
+                @default = (Reflect.Get(v, "DefaultValue") as IExpression)?.Text,
+                lastModifiedBy = h.By(v),
+                lastModifiedDate = h.On(v)
+            }, v => v),
+            roles = !want("roles") ? null : Rows("roles", h.Keep(m.Roles), r => new
+            {
+                name = Model.NameOf(r),
+                @public = Reflect.Get(r, "Public") as bool?,
+                description = r.Description,
+                persistent = r.IsPersistent,
+                actions = new[] { r.CheckRoleAction, r.GrantRoleAction, r.RevokeRoleAction }.Where(a => a is not null).Select(a => Model.NameOf(a!)),
+                lastModifiedBy = h.By(r),
+                lastModifiedDate = h.On(r)
+            }),
+            siteProperties = !want("siteProperties") ? null : Rows("siteProperties", h.Keep(m.SiteProperties), p => new
+            {
+                name = p.Name,
+                type = Model.Describe(m, p.DataType),
+                @default = p.DefaultValue?.Text,
+                multiTenant = p.IsMultiTenant.ToString(),
+                description = p.Description,
+                lastModifiedBy = h.By(p),
+                lastModifiedDate = h.On(p)
+            }),
             exceptions = !want("exceptions") ? null : Rows("exceptions", h.Keep(m.UserExceptions), e => new { name = e.Name, @public = Reflect.Get(e, "Public") as bool?, lastModifiedBy = h.By(e), lastModifiedDate = h.On(e) }),
             // Each UI flow and its OnException action (a property of the flow, not a node), so a migration knows which flows handle exceptions.
             uiFlows = !want("uiFlows") ? null : Rows("uiFlows", m.WebFlows.Cast<object>().Concat(m.MobileFlows), f => new { name = Model.NameOf(f), onException = Reflect.Get(f, "OnExceptionHandler") is { } x ? Model.NameOf(x) : null }),
@@ -213,8 +269,12 @@ static class Inspect
         var inputs = Describe.List(s, "InputParameters").ToArray();
         var row = new Dictionary<string, object?>
         {
-            ["flow"] = flow, ["name"] = Model.NameOf(s), ["public"] = Reflect.Get(s, "Public") as bool?,
-            ["inputs"] = inputs.Select(Model.NameOf).ToArray(), ["roles"] = Roles(s), ["anonymousAccess"] = Reflect.Get(s, "AnonymousAccess") as bool?,
+            ["flow"] = flow,
+            ["name"] = Model.NameOf(s),
+            ["public"] = Reflect.Get(s, "Public") as bool?,
+            ["inputs"] = inputs.Select(Model.NameOf).ToArray(),
+            ["roles"] = Roles(s),
+            ["anonymousAccess"] = Reflect.Get(s, "AnonymousAccess") as bool?,
         };
         var texts = new JsonObject();
         foreach (var i in inputs)
@@ -273,10 +333,15 @@ static class Inspect
             var groups = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
             {
                 ["actions"] = ["serverActions", "serviceActions", "clientActions"],
-                ["rest"] = ["restClients", "restServices"], ["static"] = ["staticEntities"],
+                ["rest"] = ["restClients", "restServices"],
+                ["static"] = ["staticEntities"],
                 // The output keys also work as filters, so the key a person reads is the key they can ask for.
-                ["serverActions"] = ["serverActions"], ["serviceActions"] = ["serviceActions"], ["clientActions"] = ["clientActions"],
-                ["restClients"] = ["restClients"], ["restServices"] = ["restServices"], ["staticEntities"] = ["staticEntities"],
+                ["serverActions"] = ["serverActions"],
+                ["serviceActions"] = ["serviceActions"],
+                ["clientActions"] = ["clientActions"],
+                ["restClients"] = ["restClients"],
+                ["restServices"] = ["restServices"],
+                ["staticEntities"] = ["staticEntities"],
             };
             keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var key in only.Split(',', StringSplitOptions.TrimEntries))

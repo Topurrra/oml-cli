@@ -34,25 +34,25 @@ static partial class SelfTest
         {
             var nodes = FlowLayout.Nodes(owner).Where(n => !FlowLayout.IsComment(n)).ToList();
             for (var i = 0; i < nodes.Count; i++)
-            for (var j = i + 1; j < nodes.Count; j++)
-                // Actual Studio default node bounds, independently measured with oml spec model-types NodeSizes.
-                Require(Math.Abs(nodes[i].HorizontalPosition - nodes[j].HorizontalPosition) >= 914
-                    || Math.Abs(nodes[i].VerticalPosition - nodes[j].VerticalPosition) >= 928,
-                    $"overlap in {Model.NameOf(owner)}: {Model.NameOf(nodes[i])}, {Model.NameOf(nodes[j])}");
+                for (var j = i + 1; j < nodes.Count; j++)
+                    // Actual Studio default node bounds, independently measured with oml spec model-types NodeSizes.
+                    Require(Math.Abs(nodes[i].HorizontalPosition - nodes[j].HorizontalPosition) >= 914
+                        || Math.Abs(nodes[i].VerticalPosition - nodes[j].VerticalPosition) >= 928,
+                        $"overlap in {Model.NameOf(owner)}: {Model.NameOf(nodes[i])}, {Model.NameOf(nodes[j])}");
             // Below, or right on the same row (a comb's Switch beside the Start, a comb row's End).
             static bool After(IFlowNode a, IFlowNode b) => a.VerticalPosition < b.VerticalPosition
                 || (a.VerticalPosition == b.VerticalPosition && a.HorizontalPosition < b.HorizontalPosition);
             foreach (var start in nodes.OfType<IStartNode>())
-            foreach (var (target, _) in FlowLayout.Edges(start))
-                Require(After(start, target), "Start is not above its successor");
+                foreach (var (target, _) in FlowLayout.Edges(start))
+                    Require(After(start, target), "Start is not above its successor");
             // An End beside its predecessor on its row may sit on either side (an End between two paths on one row).
             foreach (var from in nodes)
-            foreach (var (target, _) in FlowLayout.Edges(from).Where(e => e.target is IEndNode))
-                Require(After(from, target) || from.VerticalPosition == target.VerticalPosition, "End is not below its predecessor");
+                foreach (var (target, _) in FlowLayout.Edges(from).Where(e => e.target is IEndNode))
+                    Require(After(from, target) || from.VerticalPosition == target.VerticalPosition, "End is not below its predecessor");
             foreach (var note in FlowLayout.Nodes(owner).Where(FlowLayout.IsComment))
-            foreach (var node in nodes)
-                Require(Math.Abs(note.HorizontalPosition - node.HorizontalPosition) >= 914
-                    || Math.Abs(note.VerticalPosition - node.VerticalPosition) >= 928, "node overlaps fixed comment");
+                foreach (var node in nodes)
+                    Require(Math.Abs(note.HorizontalPosition - node.HorizontalPosition) >= 914
+                        || Math.Abs(note.VerticalPosition - node.VerticalPosition) >= 928, "node overlaps fixed comment");
         }
 
         // Every node but Start on whole grid steps from 0 (Start stays at Studio's y 800, half a step off).
@@ -278,8 +278,8 @@ static partial class SelfTest
             var cases = Enumerable.Range(1, 5).Select(i => (f["Pick"], f[$"Map{i}"])).ToList();
             var returns = Enumerable.Range(1, 5).Select(i => (f[$"Save{i}"], f["Loop"])).ToList();
             foreach (var (a, b) in cases)
-            foreach (var (c, d) in returns)
-                Require(!Cross(a, b, c, d), $"{when}: in the fan, {Model.NameOf(b)}'s case line crosses {Model.NameOf(c)}'s return");
+                foreach (var (c, d) in returns)
+                    Require(!Cross(a, b, c, d), $"{when}: in the fan, {Model.NameOf(b)}'s case line crosses {Model.NameOf(c)}'s return");
             var combNodes = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComb")).Where(n => !FlowLayout.IsComment(n)).ToList();
             var k = combNodes.Where(n => n is not IEndNode && Model.NameOf(n) is { Length: > 0 }).ToDictionary(n => Model.NameOf(n)!);
             foreach (var i in Enumerable.Range(1, 5))

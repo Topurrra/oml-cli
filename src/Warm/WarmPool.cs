@@ -346,13 +346,25 @@ internal static class WarmPool
                     var info = Ask(s, "status");
                     return new
                     {
-                        slot = s.Slot, pid = s.Pid, thisBuild = s.Key == current, since = s.Started.ToString("s"), serviceStudio = s.ServiceStudioBuild, oml = s.Source,
-                        ready = info?["ready"]?.GetValue<bool>(), busy = info?["busy"]?.GetValue<bool>(), commands = info?["commands"]?.GetValue<int>(), idleSeconds = info?["idleSeconds"]?.GetValue<long>(), memoryMb = info?["memoryMb"]?.GetValue<long>(),
+                        slot = s.Slot,
+                        pid = s.Pid,
+                        thisBuild = s.Key == current,
+                        since = s.Started.ToString("s"),
+                        serviceStudio = s.ServiceStudioBuild,
+                        oml = s.Source,
+                        ready = info?["ready"]?.GetValue<bool>(),
+                        busy = info?["busy"]?.GetValue<bool>(),
+                        commands = info?["commands"]?.GetValue<int>(),
+                        idleSeconds = info?["idleSeconds"]?.GetValue<long>(),
+                        memoryMb = info?["memoryMb"]?.GetValue<long>(),
                     };
                 }).ToArray();
                 TerminalOutput.PrintObject(new
                 {
-                    warm = settings.On, workers = settings.Workers, idleMinutes = settings.IdleMinutes, running = workers,
+                    warm = settings.On,
+                    workers = settings.Workers,
+                    idleMinutes = settings.IdleMinutes,
+                    running = workers,
                     note = settings.On ? "Model commands (inspect, describe, apply, check, ...) run in these workers; oml warm stop stops them." : "Warm workers are off here (performance.warm in .oml/oml-config.json): every command starts Service Studio itself.",
                 });
                 return 0;

@@ -1,0 +1,133 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.{csproj,props,targets,slnx,json,jsonc,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# Namespaces and types
+csharp_style_namespace_declarations = file_scoped:suggestion
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+
+# var: the code uses it everywhere
+csharp_style_var_for_built_in_types = true:silent
+csharp_style_var_when_type_is_apparent = true:silent
+csharp_style_var_elsewhere = true:silent
+
+# Braces: a one-line if, for or foreach without braces is the house style
+csharp_prefer_braces = false:silent
+
+# Null checks
+dotnet_style_prefer_is_null_check_over_reference_equality_method = true:suggestion
+csharp_style_prefer_pattern_matching = true:silent
+csharp_style_prefer_not_pattern = true:suggestion
+
+# this. qualification
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_qualification_for_event = false:suggestion
+
+# Predefined types: string, not String
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+dotnet_style_predefined_type_for_member_access = true:suggestion
+
+# Layout
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+csharp_indent_case_contents_when_block = false
+csharp_space_after_cast = false
+csharp_preserve_single_line_statements = true
+csharp_preserve_single_line_blocks = true
+
+# Analyzers. AnalysisMode=Recommended (Directory.Build.props) turns the rules on as warnings and the build treats a
+# warning as an error. A rule below is at suggestion only while its fix waits for the phase named; that phase moves it
+# back to warning (delete the line).
+
+# Phase 7: culture. Every call without an explicit culture or comparison.
+dotnet_diagnostic.CA1304.severity = suggestion
+dotnet_diagnostic.CA1305.severity = suggestion
+dotnet_diagnostic.CA1310.severity = suggestion
+dotnet_diagnostic.CA1862.severity = suggestion
+
+# Phase 6: modern C#, mechanical.
+dotnet_diagnostic.CA1051.severity = suggestion
+dotnet_diagnostic.CA1822.severity = suggestion
+dotnet_diagnostic.CA1825.severity = suggestion
+dotnet_diagnostic.CA1852.severity = suggestion
+dotnet_diagnostic.CA1859.severity = suggestion
+dotnet_diagnostic.CA1861.severity = suggestion
+# Phase 6: the Windows interop calls (cannot be exercised without a desktop); CA1512 changes an exception message.
+dotnet_diagnostic.CA1512.severity = suggestion
+dotnet_diagnostic.CA1838.severity = suggestion
+dotnet_diagnostic.CA2020.severity = suggestion
+dotnet_diagnostic.CA2101.severity = suggestion
+
+# Phase 5: names. Splitting the big files and the Core folders renames types and namespaces.
+dotnet_diagnostic.CA1707.severity = suggestion
+dotnet_diagnostic.CA1716.severity = suggestion
+dotnet_diagnostic.CA1720.severity = suggestion
+
+# Phase 4: error handling and async lifetimes.
+dotnet_diagnostic.CA2016.severity = suggestion
+dotnet_diagnostic.CA2027.severity = suggestion
+
+# Phase 3: every JSON write goes through JsonOutput, which owns the one shared set of options.
+dotnet_diagnostic.CA1869.severity = suggestion
+
+# Phase 2: the launcher reaches Core's Gate, Isolate and LauncherRun fields by name; the typed seam replaces that.
+dotnet_diagnostic.CA2211.severity = suggestion
+
+# Fixed in Phase 1 and kept as warnings.
+dotnet_diagnostic.CA1416.severity = warning
+dotnet_diagnostic.CA1715.severity = warning
+dotnet_diagnostic.CA1725.severity = warning
+dotnet_diagnostic.CA1805.severity = warning
+dotnet_diagnostic.CA1806.severity = warning
+dotnet_diagnostic.CA1826.severity = warning
+dotnet_diagnostic.CA1827.severity = warning
+dotnet_diagnostic.CA1829.severity = warning
+dotnet_diagnostic.CA1830.severity = warning
+dotnet_diagnostic.CA1834.severity = warning
+dotnet_diagnostic.CA1841.severity = warning
+dotnet_diagnostic.CA1845.severity = warning
+dotnet_diagnostic.CA1847.severity = warning
+dotnet_diagnostic.CA1854.severity = warning
+dotnet_diagnostic.CA1866.severity = warning
+dotnet_diagnostic.CA1875.severity = warning
+dotnet_diagnostic.CA2026.severity = warning
+
+# The crash tests throw NullReferenceException and ArgumentOutOfRangeException on purpose to check the crash guard.
+[src/Core/{CrashTest,PublishOrderSelfTest}.cs]
+dotnet_diagnostic.CA2201.severity = none
+dotnet_diagnostic.CA2208.severity = none
+
+[src/StudioWatchSelfTest.cs]
+dotnet_diagnostic.CA2201.severity = none
+
+# FakeOnException stands in for Service Studio's own type of that name.
+[studio/tests/fake-host/Fakes.cs]
+dotnet_diagnostic.CA1711.severity = none
+
+# The COM interface and member names are Windows' own.
+[src/Qa/UiaInterop.cs]
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1716.severity = none
+
+# The runtime looks for a type named StartupHook in the global namespace (DOTNET_STARTUP_HOOKS).
+[studio/src/Hook/StartupHook.cs]
+dotnet_diagnostic.CA1050.severity = none

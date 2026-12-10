@@ -163,10 +163,17 @@ static class ProjectConfig
     // through ResolveLegacy (the next write saves only the new keys); `oml config set <old key>` names the new key.
     internal static readonly Dictionary<string, string> Renamed = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["checks.qa"] = "testing.browser", ["checks.browser"] = "testing.browser", ["browser"] = "testing.browser",
-        ["checks.uiPreview"] = "testing.uiPreview", ["checks.testScenarios"] = "testing.scenarios", ["checks.testData"] = "testing.data",
-        ["checks.checkDiff"] = "testing.beforeInstall", ["checks.validate"] = "testing.beforeInstall",
-        ["ask.testing"] = "testing.ask", ["ask.testScenarios"] = "testing.ask", ["ask.devUrl"] = "testing.ask",
+        ["checks.qa"] = "testing.browser",
+        ["checks.browser"] = "testing.browser",
+        ["browser"] = "testing.browser",
+        ["checks.uiPreview"] = "testing.uiPreview",
+        ["checks.testScenarios"] = "testing.scenarios",
+        ["checks.testData"] = "testing.data",
+        ["checks.checkDiff"] = "testing.beforeInstall",
+        ["checks.validate"] = "testing.beforeInstall",
+        ["ask.testing"] = "testing.ask",
+        ["ask.testScenarios"] = "testing.ask",
+        ["ask.devUrl"] = "testing.ask",
         ["app.devUrl"] = "testing.devUrl",
     };
 
@@ -468,7 +475,9 @@ static class ProjectConfig
     // The answer of `oml config preset`: set, unchanged and locked are always there, empty or not.
     static JsonObject PresetReport(Preset preset, string file, Dictionary<string, string> changed, List<string> unchanged, List<string> locked, string? next) => new()
     {
-        ["preset"] = preset.Name, ["file"] = file, ["set"] = SetNode(changed),
+        ["preset"] = preset.Name,
+        ["file"] = file,
+        ["set"] = SetNode(changed),
         ["unchanged"] = new JsonArray(unchanged.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()),
         ["locked"] = new JsonArray(locked.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()),
         ["next"] = next,
@@ -646,7 +655,7 @@ static class ProjectConfig
         Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
         Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
         Set(InternalEnv.AllowPublic, v.On("apply.allowPublic") ? "1" : null);
-        Set(InternalEnv.StrictExpressions,v.On("apply.strictExpressions") ? "1" : null);
+        Set(InternalEnv.StrictExpressions, v.On("apply.strictExpressions") ? "1" : null);
         Set(InternalEnv.ChainOff, v.On("batch.chainInMemory") ? null : "1");
         Set(InternalEnv.StoreMaxKb, v.Get("performance.storeMaxKb"));
         Set(InternalEnv.OpenWaitSeconds, v.Get("outsystems.openWaitSeconds"));
@@ -838,15 +847,24 @@ static class ProjectConfig
         // Only the commands that do the check: browser start, stop and the bare browser only manage the browser session.
         var check = args[0] == "test" ? (args[1] == "data" ? "testing.data" : "testing.scenarios") : args.Length > 1 && args[1] is "page" or "run" or "record" or "look" or "sweep" or "diff" or "try" ? "testing.browser" : null;
         if (check is not null && c.Off(check) is { } off)
-            return (args, new { error = off.Error is not null ? Unreadable(off, $"oml {command} is not run")
-                : $"{check} is off {Where(off, check)}, so oml {command} is not run. Turn it on with {(check == "testing.browser" ? $"oml config set {check} oml" : TurnOnCommand(off, check))}, or add --no-profile to run it once when the user asked for it in this task." });
+            return (args, new
+            {
+                error = off.Error is not null ? Unreadable(off, $"oml {command} is not run")
+                : $"{check} is off {Where(off, check)}, so oml {command} is not run. Turn it on with {(check == "testing.browser" ? $"oml config set {check} oml" : TurnOnCommand(off, check))}, or add --no-profile to run it once when the user asked for it in this task."
+            });
         string? Value(string option) => System.Array.IndexOf(args, option) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         if (Value("--width") is { } w && int.TryParse(w, out var width) && c.NotSupporting("ui.targets", SizeOf(width)) is { } narrow)
-            return (args, new { error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
-                : $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", narrow.List("ui.targets"))} (ui.targets in {narrow.FileOf("ui.targets") ?? "the defaults"}). To test this size, add the target: oml config set ui.targets {string.Join(",", narrow.List("ui.targets").Append(SizeOf(width)))} (then run this command again). Or leave --width out." });
+            return (args, new
+            {
+                error = narrow.Error is not null ? Unreadable(narrow, $"--width {width} is not used")
+                : $"--width {width} is a {SizeOf(width)} size, and this project supports only {string.Join(", ", narrow.List("ui.targets"))} (ui.targets in {narrow.FileOf("ui.targets") ?? "the defaults"}). To test this size, add the target: oml config set ui.targets {string.Join(",", narrow.List("ui.targets").Append(SizeOf(width)))} (then run this command again). Or leave --width out."
+            });
         if (Value("--theme") is { } theme && theme is "light" or "dark" && c.NotSupporting("ui.themes", theme) is { } plain)
-            return (args, new { error = plain.Error is not null ? Unreadable(plain, $"--theme {theme} is not used")
-                : $"--theme {theme}: this project supports only the {string.Join(", ", plain.List("ui.themes"))} theme (ui.themes in {plain.FileOf("ui.themes") ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this theme in this task." });
+            return (args, new
+            {
+                error = plain.Error is not null ? Unreadable(plain, $"--theme {theme} is not used")
+                : $"--theme {theme}: this project supports only the {string.Join(", ", plain.List("ui.themes"))} theme (ui.themes in {plain.FileOf("ui.themes") ?? "the defaults"}). Leave it out, or add --no-profile when the user asked for this theme in this task."
+            });
         return (args, null);
     }
 
@@ -932,7 +950,11 @@ static class ProjectConfig
                 var summary = ProfileSteps.Summary(v.On).ToList();
                 TerminalOutput.PrintObject(new
                 {
-                    summary, profile = Profile(v), file = v.File, error = v.Error, problems = v.Problems.Count == 0 ? null : v.Problems,
+                    summary,
+                    profile = Profile(v),
+                    file = v.File,
+                    error = v.Error,
+                    problems = v.Problems.Count == 0 ? null : v.Problems,
                     oldGlobal = OldGlobalNote(v),
                     note = v.File is null ? "No .oml/oml-config.json here or above: these are the defaults. oml config init writes the file."
                         : Path.GetFileName(v.File) == LegacyFileName ? $"{v.File} is the older name: oml config init renames it to {FileName}, and oml config set writes the new name." : null,
@@ -942,14 +964,21 @@ static class ProjectConfig
                 var all = Load(start);
                 TerminalOutput.PrintObject(new
                 {
-                    file = all.File ?? targetFile + " (not there yet)", error = all.Error, problems = all.Problems.Count == 0 ? null : all.Problems,
-                    oldGlobal = OldGlobalNote(all), defaultsChanged = DefaultsChangedNote(all),
+                    file = all.File ?? targetFile + " (not there yet)",
+                    error = all.Error,
+                    problems = all.Problems.Count == 0 ? null : all.Problems,
+                    oldGlobal = OldGlobalNote(all),
+                    defaultsChanged = DefaultsChangedNote(all),
                     ignoredVariables = RemovedVariables.Lines() is { Count: > 0 } ignored ? ignored : null,
-                    settings =Settings.Select(s => new
+                    settings = Settings.Select(s => new
                     {
-                        key = s.Key, value = all.Get(s.Key), source = all.Origin(s.Key), @default = all.Get(s.Key) == s.Default ? null : s.Default,
+                        key = s.Key,
+                        value = all.Get(s.Key),
+                        source = all.Origin(s.Key),
+                        @default = all.Get(s.Key) == s.Default ? null : s.Default,
                         choices = s.Kind switch { "bool" => "on, off", "text" => null, "number" => $"a whole number from {s.Min} to {s.Max}", "url" or "url-local" => "an address, or \"\" to clear it", "paths" => "one or more folders (oml config set docs.folders <folder> [<folder> ...]); \"\" clears the list", _ => string.Join(", ", s.Choices!) + (s.Kind == "list" ? " (one or more, comma-separated)" : "") },
-                        locked = s.Locked ? true : (bool?)null, about = s.About,
+                        locked = s.Locked ? true : (bool?)null,
+                        about = s.About,
                     }),
                     next = "oml config set <key> <value> changes one; agents read the result with oml config.",
                 });

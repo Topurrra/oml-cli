@@ -115,8 +115,13 @@ static class Studio
         var status = result["status"]?.GetValue<string>() ?? "unknown";
         Cli.Emit(new
         {
-            module = name, application = appName, environment = env, status, message = result["message"]?.GetValue<string>(),
-            tabId = result["module"]?["tabId"]?.GetValue<string>(), inNewWindow = result["inNewWindow"]?.GetValue<bool>(),
+            module = name,
+            application = appName,
+            environment = env,
+            status,
+            message = result["message"]?.GetValue<string>(),
+            tabId = result["module"]?["tabId"]?.GetValue<string>(),
+            inNewWindow = result["inNewWindow"]?.GetValue<bool>(),
             next = status == "opening" ? $"Service Studio is still opening it; if it shows a dialog, answer it there, then run oml studio open {name} again." : null,
         });
         return status is "opened" or "alreadyOpen" ? 0 : 1;
@@ -233,7 +238,10 @@ static class Studio
         var hasErrors = Flag(result, "hasErrors", "omlRefreshReferences");
         Cli.Emit(new
         {
-            module = name, refreshed = true, result, manualStep = hasErrors ? ManualRefresh : null,
+            module = name,
+            refreshed = true,
+            result,
+            manualStep = hasErrors ? ManualRefresh : null,
             next = ProfileSteps.Publish(name) is { } publish ? "The refreshed module is open in Service Studio. " + publish : "The refreshed module is open in Service Studio; save or publish it there.",
         });
         return hasErrors ? 1 : 0;
@@ -305,7 +313,10 @@ static class Studio
         // copy can show errors the open module does not have. The comparison above tells which ones.
         Cli.Emit(new
         {
-            module = pulled, file = path, bytes = new FileInfo(path).Length, note,
+            module = pulled,
+            file = path,
+            bytes = new FileInfo(path).Length,
+            note,
             errors = grouped,
             attention = StudioCompare.Attention(pulled, errors.Length, studioCount, found, failure),
         });
@@ -452,7 +463,9 @@ static class Studio
     {
         var applied = Call("applyModelApiCode", new JsonObject
         {
-            ["eSpaceName"] = name, ["code"] = code, ["imports"] = new JsonArray(imports.Select(i => (JsonNode?)i).ToArray()),
+            ["eSpaceName"] = name,
+            ["code"] = code,
+            ["imports"] = new JsonArray(imports.Select(i => (JsonNode?)i).ToArray()),
         });
         if (applied["exceptionMessage"] is JsonValue ex && ex.TryGetValue<string>(out var message) && message.Length > 0)
             throw new CliError($"applyModelApiCode failed: {Shorten(message)}", 2);

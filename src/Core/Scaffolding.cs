@@ -54,10 +54,14 @@ static class Scaffolding
                     value = new { type = "Link", onClick = new { destination = detail.Name, args = new Dictionary<string, string> { [name + "Id"] = record + "." + id } }, children = new[] { value } };
                 return new { type = "RowCell", children = new[] { value } };
             }
-            generatedWidgets.Add(J(new { type = "If", condition = "not " + aggregate + ".List.Empty",
+            generatedWidgets.Add(J(new
+            {
+                type = "If",
+                condition = "not " + aggregate + ".List.Empty",
                 trueBranch = new[] { new { type = "TableRecords", name = name + "Table", source = aggregate + ".List", style = themed ? "\"table\"" : "\"\"",
                     headerRow = columns.Select(a => new { type = "HeaderCell", children = new[] { Text(a.Name) } }), row = columns.Select(Cell) } },
-                falseBranch = new[] { Text("No " + name + " records yet") } }));
+                falseBranch = new[] { Text("No " + name + " records yet") }
+            }));
         }
         else
         {
@@ -77,14 +81,29 @@ static class Scaffolding
                     // Dropdown Labels/Values resolve in the option record scope, unlike ordinary expressions.
                     var current = related.Name + ".";
                     lookups.Add(J(new { name = lookup, sources = new[] { related.Name } }));
-                    fields.Add(new { type = "Dropdown", name = a.Name + "Input", variable = record + "." + a.Name,
-                        list = lookup + ".List", labels = current + labelAttribute, values = current + relatedId, mandatory = a.IsMandatory });
+                    fields.Add(new
+                    {
+                        type = "Dropdown",
+                        name = a.Name + "Input",
+                        variable = record + "." + a.Name,
+                        list = lookup + ".List",
+                        labels = current + labelAttribute,
+                        values = current + relatedId,
+                        mandatory = a.IsMandatory
+                    });
                     continue;
                 }
                 fields.Add(a.DataType == m.BooleanType
                     ? new { type = "Checkbox", variable = record + "." + a.Name } as object
-                    : new { type = "Input", name = a.Name + "Input", variable = record + "." + a.Name, mandatory = a.IsMandatory,
-                        inputType = InputType(m, a.DataType), maxLength = a.Length });
+                    : new
+                    {
+                        type = "Input",
+                        name = a.Name + "Input",
+                        variable = record + "." + a.Name,
+                        mandatory = a.IsMandatory,
+                        inputType = InputType(m, a.DataType),
+                        maxLength = a.Length
+                    });
             }
             fields.Add(new { type = "Button", onClick = "Save", style = themed ? "\"btn btn-primary\"" : "\"\"", children = new[] { Text("Save") } });
             generatedWidgets.Add(J(new { type = "Form", name = name + "Form", style = themed ? "\"card\"" : "\"\"", children = fields }));
@@ -92,8 +111,14 @@ static class Scaffolding
             if (list is not null) flow.Add(J(new { kind = "destination", screen = list.Name }));
             generatedActions.Add(new("Save", Flow: flow));
         }
-        return s with { Title = s.Title ?? (s.Layout is null ? J("\"" + s.Name + "\"") : J(new[] { Text(s.Name) })), Inputs = s.Inputs ?? inputs,
-            Aggregates = s.Aggregates ?? new[] { fetch }.Concat(lookups).ToList(), Actions = s.Actions ?? generatedActions, Widgets = s.Widgets ?? generatedWidgets };
+        return s with
+        {
+            Title = s.Title ?? (s.Layout is null ? J("\"" + s.Name + "\"") : J(new[] { Text(s.Name) })),
+            Inputs = s.Inputs ?? inputs,
+            Aggregates = s.Aggregates ?? new[] { fetch }.Concat(lookups).ToList(),
+            Actions = s.Actions ?? generatedActions,
+            Widgets = s.Widgets ?? generatedWidgets
+        };
     }
 
     static string InputType(IESpace m, OutSystems.Model.Types.ITypeSignature? type)
@@ -104,7 +129,12 @@ static class Scaffolding
         return typeName switch
         {
             "Integer" or "Long Integer" or "Decimal" or "Currency" => "Number",
-            "Date" => "Date", "Time" => "Time", "Date Time" => "Datetime", "Email" => "Email", "Phone Number" => "Phone", _ => "Text"
+            "Date" => "Date",
+            "Time" => "Time",
+            "Date Time" => "Datetime",
+            "Email" => "Email",
+            "Phone Number" => "Phone",
+            _ => "Text"
         };
     }
 }

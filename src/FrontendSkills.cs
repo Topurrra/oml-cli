@@ -1,6 +1,6 @@
+using System.Text.RegularExpressions;
 using OmlSearch.Index;
 using OmlSearch.Models;
-using System.Text.RegularExpressions;
 
 namespace OmlCli;
 
@@ -78,8 +78,14 @@ static class FrontendSkills
                 .Where(h => h is not "Before you finish" and not "Reporting" and not "Report");
             yield return new SearchDoc
             {
-                Id = "frontend:" + skill, Kind = "skill", Title = skill, Open = $"oml doc {skill}", Names = [skill],
-                Keys = description, Body = string.Join(". ", headings), Shown = description,
+                Id = "frontend:" + skill,
+                Kind = "skill",
+                Title = skill,
+                Open = $"oml doc {skill}",
+                Names = [skill],
+                Keys = description,
+                Body = string.Join(". ", headings),
+                Shown = description,
             };
         }
     }

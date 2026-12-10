@@ -64,9 +64,12 @@ static class SpecShapes
     // Keys a node of this kind cannot be built without (spec.md, "Logic and flows").
     public static readonly Dictionary<string, string[]> NodeRequired = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["execute"] = new[] { "action" }, ["if"] = new[] { "condition", "true", "false" },
-        ["destination"] = new[] { "screen" }, ["raiseException"] = new[] { "exception" },
-        ["triggerEvent"] = new[] { "event" }, ["sendEmail"] = new[] { "email", "from", "to" },
+        ["execute"] = new[] { "action" },
+        ["if"] = new[] { "condition", "true", "false" },
+        ["destination"] = new[] { "screen" },
+        ["raiseException"] = new[] { "exception" },
+        ["triggerEvent"] = new[] { "event" },
+        ["sendEmail"] = new[] { "email", "from", "to" },
     };
 
     // Edit operations (spec.md, "Edits"; the switch in src/Core/Edits.cs). Typed: the rest of the keys follow that record.
@@ -98,11 +101,26 @@ static class SpecShapes
     // Value type of the non-string keys of an edit.
     public static readonly Dictionary<string, JsonValueKind> EditValueKinds = new()
     {
-        ["flow"] = JsonValueKind.Array, ["widgets"] = JsonValueKind.Array, ["properties"] = JsonValueKind.Object,
-        ["index"] = JsonValueKind.Number, ["first"] = JsonValueKind.True, ["last"] = JsonValueKind.True, ["allowDataLoss"] = JsonValueKind.True, ["ifMissing"] = JsonValueKind.True, ["node"] = JsonValueKind.Object, ["args"] = JsonValueKind.Object,
-        ["sources"] = JsonValueKind.Array, ["joins"] = JsonValueKind.Array, ["filters"] = JsonValueKind.Array, ["sorts"] = JsonValueKind.Array,
-        ["groupBy"] = JsonValueKind.Array, ["aggregates"] = JsonValueKind.Array, ["calculated"] = JsonValueKind.Array,
-        ["groupFilters"] = JsonValueKind.Array, ["groupSorts"] = JsonValueKind.Array, ["groupCalculated"] = JsonValueKind.Array,
+        ["flow"] = JsonValueKind.Array,
+        ["widgets"] = JsonValueKind.Array,
+        ["properties"] = JsonValueKind.Object,
+        ["index"] = JsonValueKind.Number,
+        ["first"] = JsonValueKind.True,
+        ["last"] = JsonValueKind.True,
+        ["allowDataLoss"] = JsonValueKind.True,
+        ["ifMissing"] = JsonValueKind.True,
+        ["node"] = JsonValueKind.Object,
+        ["args"] = JsonValueKind.Object,
+        ["sources"] = JsonValueKind.Array,
+        ["joins"] = JsonValueKind.Array,
+        ["filters"] = JsonValueKind.Array,
+        ["sorts"] = JsonValueKind.Array,
+        ["groupBy"] = JsonValueKind.Array,
+        ["aggregates"] = JsonValueKind.Array,
+        ["calculated"] = JsonValueKind.Array,
+        ["groupFilters"] = JsonValueKind.Array,
+        ["groupSorts"] = JsonValueKind.Array,
+        ["groupCalculated"] = JsonValueKind.Array,
     };
 }
 
@@ -117,8 +135,12 @@ sealed class SpecChecker
 
     static string Describe(JsonElement v) => v.ValueKind switch
     {
-        JsonValueKind.String => "a string", JsonValueKind.Number => "a number", JsonValueKind.True or JsonValueKind.False => "a boolean",
-        JsonValueKind.Array => "an array", JsonValueKind.Object => "an object", _ => "null",
+        JsonValueKind.String => "a string",
+        JsonValueKind.Number => "a number",
+        JsonValueKind.True or JsonValueKind.False => "a boolean",
+        JsonValueKind.Array => "an array",
+        JsonValueKind.Object => "an object",
+        _ => "null",
     };
 
     void Expect(string path, string what, JsonElement v) => Add(path, $"expected {what}, got {Describe(v)}");
@@ -148,7 +170,7 @@ sealed class SpecChecker
     {
         var best = candidates.Select(c => (c, d: SpecDocs.Distance(c.ToLowerInvariant(), wrong.ToLowerInvariant())))
             .OrderBy(x => x.d).FirstOrDefault();
-        return best.c is not null && best.d <= Math.Max(1, wrong.Length / 3) ?$"; did you mean '{best.c}'?" : "";
+        return best.c is not null && best.d <= Math.Max(1, wrong.Length / 3) ? $"; did you mean '{best.c}'?" : "";
     }
 
     public static IReadOnlyList<(string path, string message)> Check(string text)
@@ -667,8 +689,16 @@ static class SpecSchema
         type = SpecModel.Unwrap(type);
         // Code keys also take { "file": "relative/path" } (spec.md, "Code from files").
         if (type == typeof(string) && SpecFiles.Keys.Contains(member, StringComparer.OrdinalIgnoreCase))
-            return new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "string" }, new JsonObject { ["type"] = "object",
-                ["required"] = new JsonArray("file"), ["properties"] = new JsonObject { ["file"] = new JsonObject { ["type"] = "string" } }, ["additionalProperties"] = false }) };
+            return new JsonObject
+            {
+                ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "string" }, new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("file"),
+                    ["properties"] = new JsonObject { ["file"] = new JsonObject { ["type"] = "string" } },
+                    ["additionalProperties"] = false
+                })
+            };
         if (type == typeof(string)) return new JsonObject { ["type"] = "string" };
         if (type == typeof(bool)) return new JsonObject { ["type"] = "boolean" };
         if (type == typeof(int)) return new JsonObject { ["type"] = "integer" };
@@ -715,16 +745,20 @@ static class SpecSchema
     {
         defs["FlowNode"] = new JsonObject
         {
-            ["type"] = "object", ["required"] = new JsonArray("kind"),
+            ["type"] = "object",
+            ["required"] = new JsonArray("kind"),
             ["properties"] = new JsonObject { ["kind"] = Str(SpecShapes.NodeKinds), ["name"] = Str(), ["next"] = Str() },
         };
         defs["Named"] = new JsonObject
         {
-            ["type"] = "object", ["required"] = new JsonArray("name"), ["properties"] = new JsonObject { ["name"] = Str() },
+            ["type"] = "object",
+            ["required"] = new JsonArray("name"),
+            ["properties"] = new JsonObject { ["name"] = Str() },
         };
         defs["Process"] = new JsonObject
         {
-            ["type"] = "object", ["required"] = new JsonArray("name"),
+            ["type"] = "object",
+            ["required"] = new JsonArray("name"),
             ["properties"] = new JsonObject
             {
                 ["name"] = Str(),
@@ -733,7 +767,8 @@ static class SpecSchema
                     ["type"] = "array",
                     ["items"] = new JsonObject
                     {
-                        ["type"] = "object", ["required"] = new JsonArray("kind"),
+                        ["type"] = "object",
+                        ["required"] = new JsonArray("kind"),
                         ["properties"] = new JsonObject { ["kind"] = Str(SpecShapes.ProcessKinds.Concat(SpecShapes.NodeKinds).ToArray()), ["name"] = Str(), ["next"] = Str() },
                     },
                 },
@@ -741,7 +776,8 @@ static class SpecSchema
         };
         defs["Widget"] = new JsonObject
         {
-            ["type"] = "object", ["required"] = new JsonArray("type"),
+            ["type"] = "object",
+            ["required"] = new JsonArray("type"),
             ["properties"] = new JsonObject
             {
                 ["type"] = Str("Container", "Expression", "Input", "Button", "Link", "Text", "If", "Form", "TableRecords", "BlockInstance"),

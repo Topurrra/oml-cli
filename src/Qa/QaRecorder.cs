@@ -116,7 +116,7 @@ static class QaRecorder
     {
         var map = Inputs((await browser.Helper("summary")).GetProperty("inputs"));
         var frames = await browser.FrameInputs();
-        if (frames.Count > 0) foreach (var (k, v) in Inputs(JsonDocument.Parse(frames.ToJsonString()).RootElement)) map[k] = v;
+        if (frames.Count > 0) foreach (var (k, v) in Inputs(JsonElement.Parse(frames.ToJsonString()))) map[k] = v;
         return map;
     }
 

@@ -6,7 +6,8 @@ namespace OmlCli;
 
 static class TemplateCreation
 {
-    public static int Run(string output, string template, string? name, string? kind) => Packages.Guard(() => {
+    public static int Run(string output, string template, string? name, string? kind) => Packages.Guard(() =>
+    {
         Packages.Fresh(output);
         using var source = Model.Load(template);
         var s = Model.Services();

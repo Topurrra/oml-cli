@@ -924,7 +924,13 @@ internal static class OdfSheetFast
                     string ent = raw.Substring(i + 1, semi - (i + 1));
                     string? rep = ent switch
                     {
-                        "amp" => "&", "lt" => "<", "gt" => ">", "apos" => "'", "quot" => "\"", "nbsp" => "\u00a0", _ => null
+                        "amp" => "&",
+                        "lt" => "<",
+                        "gt" => ">",
+                        "apos" => "'",
+                        "quot" => "\"",
+                        "nbsp" => "\u00a0",
+                        _ => null
                     };
                     if (rep is not null) { sb.Append(rep); i = semi + 1; continue; }
                 }

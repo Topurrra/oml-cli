@@ -227,7 +227,10 @@ static class ModelCoverage
             Bump(tc, "types");
             types.Add(new JsonObject
             {
-                ["type"] = t.FullName, ["area"] = Area(t), ["assembly"] = t.Assembly.GetName().Name, ["element"] = isElement,
+                ["type"] = t.FullName,
+                ["area"] = Area(t),
+                ["assembly"] = t.Assembly.GetName().Name,
+                ["element"] = isElement,
                 ["members"] = list,
             });
         }
@@ -240,7 +243,8 @@ static class ModelCoverage
         }
         return new JsonObject
         {
-            ["build"] = Model.InstalledBuild(), ["generatedBy"] = "oml model-coverage --out tests/model-api",
+            ["build"] = Model.InstalledBuild(),
+            ["generatedBy"] = "oml model-coverage --out tests/model-api",
             ["statuses"] = new JsonObject
             {
                 ["covered"] = "a spec key changes it (keys); existingRule: refused, or held for the user's yes, on elements that existed before the spec",
@@ -249,7 +253,9 @@ static class ModelCoverage
                 ["not-covered"] = "changes the model, no spec key reaches it (reason)",
                 ["out-of-scope"] = "changes the model but is not a change a spec should make (reason)",
             },
-            ["areas"] = areas, ["total"] = Counts(total), ["types"] = types,
+            ["areas"] = areas,
+            ["total"] = Counts(total),
+            ["types"] = types,
         };
     }
 

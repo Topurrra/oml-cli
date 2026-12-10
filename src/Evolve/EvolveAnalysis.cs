@@ -88,7 +88,7 @@ sealed class EvolveAnalysis
     // The retries grouped by command, failure message and option change, when the change repeats.
     public List<(string Cmd, string Message, string? Change, List<Evidence.Retry> Items)> RetryGroups() =>
         Retries.Where(r => r.Last.Error is not null).GroupBy(r => (r.Last.Cmd, r.Last.Error!, Evidence.Change(r.Added, r.Removed)))
-            .Where(g => g.Count() >= MinRetries || g.Key.Item3 is not null && g.Count() >= 1 && Repeated.Any(f => f.Cmd == g.Key.Cmd && f.Message == g.Key.Item2))
+            .Where(g => g.Count() >= MinRetries || g.Key.Item3 is not null && g.Any() && Repeated.Any(f => f.Cmd == g.Key.Cmd && f.Message == g.Key.Item2))
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Cmd, StringComparer.Ordinal)
             .Select(g => (g.Key.Cmd, g.Key.Item2, g.Key.Item3, g.ToList())).ToList();
 
@@ -132,11 +132,18 @@ sealed class EvolveAnalysis
             ["commands"] = new JsonArray(commands),
             ["repeatedFailures"] = new JsonArray(Repeated.Select(f => (JsonNode)new JsonObject
             {
-                ["command"] = "oml " + f.Cmd, ["message"] = Safe(f.Message), ["count"] = f.Rows.Count, ["sessions"] = f.Sessions, ["evidence"] = Cites(f.Rows),
+                ["command"] = "oml " + f.Cmd,
+                ["message"] = Safe(f.Message),
+                ["count"] = f.Rows.Count,
+                ["sessions"] = f.Sessions,
+                ["evidence"] = Cites(f.Rows),
             }).ToArray()),
             ["retries"] = new JsonArray(RetryGroups().Select(g => (JsonNode)new JsonObject
             {
-                ["command"] = "oml " + g.Cmd, ["failed"] = Safe(g.Message), ["fix"] = g.Change ?? "the input changed (same options)", ["count"] = g.Items.Count,
+                ["command"] = "oml " + g.Cmd,
+                ["failed"] = Safe(g.Message),
+                ["fix"] = g.Change ?? "the input changed (same options)",
+                ["count"] = g.Items.Count,
                 ["medianAttempts"] = Evidence.Median(g.Items.Select(i => i.Attempts).ToList()),
                 ["evidence"] = Cites(g.Items.SelectMany(i => new[] { i.Last, i.Passed })),
             }).ToArray()),
@@ -147,10 +154,16 @@ sealed class EvolveAnalysis
             {
                 ["store"] = Store,
                 ["live"] = Live.Count,
-                ["traps"] = Live.Count(r => r.Kind == "trap"), ["decisions"] = Live.Count(r => r.Kind == "decision"), ["prefs"] = Live.Count(r => r.Kind == "pref"), ["answers"] = Live.Count(r => r.Kind == "answer"),
+                ["traps"] = Live.Count(r => r.Kind == "trap"),
+                ["decisions"] = Live.Count(r => r.Kind == "decision"),
+                ["prefs"] = Live.Count(r => r.Kind == "pref"),
+                ["answers"] = Live.Count(r => r.Kind == "answer"),
                 ["ignoredTraps"] = new JsonArray(IgnoredTraps.Select(t => (JsonNode)new JsonObject
                 {
-                    ["id"] = t.Trap.Seq, ["text"] = MemorySecrets.Mask(t.Trap.Text), ["hitsSince"] = t.Rows.Count, ["evidence"] = Cites(t.Rows),
+                    ["id"] = t.Trap.Seq,
+                    ["text"] = MemorySecrets.Mask(t.Trap.Text),
+                    ["hitsSince"] = t.Rows.Count,
+                    ["evidence"] = Cites(t.Rows),
                 }).ToArray()),
             },
             ["checks"] = new JsonArray(CheckRules.Select(c => (JsonNode)new JsonObject { ["rule"] = c.Rule, ["count"] = c.Count, ["files"] = new JsonArray(c.Files.Select(f => (JsonNode)JsonValue.Create(f)!).ToArray()) }).ToArray()),
@@ -180,8 +193,13 @@ sealed class EvolveAnalysis
             var id = a["id"]!.GetValue<string>();
             result.Add(new JsonObject
             {
-                ["id"] = id, ["title"] = a["title"]?.DeepClone(), ["acceptedAt"] = a["at"]!.DeepClone(), ["commands"] = new JsonArray(commands.Order().Select(c => (JsonNode)JsonValue.Create("oml " + c)!).ToArray()),
-                ["before"] = StatsJson(before), ["after"] = StatsJson(after), ["verdict"] = verdict,
+                ["id"] = id,
+                ["title"] = a["title"]?.DeepClone(),
+                ["acceptedAt"] = a["at"]!.DeepClone(),
+                ["commands"] = new JsonArray(commands.Order().Select(c => (JsonNode)JsonValue.Create("oml " + c)!).ToArray()),
+                ["before"] = StatsJson(before),
+                ["after"] = StatsJson(after),
+                ["verdict"] = verdict,
                 ["hint"] = verdict is "worse" or "no effect" ? $"The evidence does not show that it helps. Consider: oml learn undo {id}" : null,
             });
         }

@@ -48,7 +48,7 @@ static partial class SelfTest
         // find --text walks the module's own elements and gives each hit a path that describe and edits accept.
         var (docs, elements) = ModuleSearch.Read(m);
         using var index = OmlSearch.Index.SegmentSearchIndex.Build(docs, ModuleSearch.Options);
-        var hit = index.Ask("attachment", 1).Hits.FirstOrDefault();
+        var hit = index.Ask("attachment", 1).Hits is [var first, ..] ? first : null;
         if (hit is null || hit.Document.Title != "Attachment" || ElementPaths.PathTo(m, elements[hit.Document.Id]) != "Attachment")
             failures.Add($"readers: find --text 'attachment' on a new module gave {hit?.Document.Title ?? "nothing"} ({docs.Count} elements read)");
     }

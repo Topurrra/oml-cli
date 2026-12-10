@@ -81,7 +81,8 @@ static class Scenarios
         File.WriteAllText(mdFile, md.ToString());
         return Cli.Emit(new
         {
-            scenarios = mdFile, folder = outDir,
+            scenarios = mdFile,
+            folder = outDir,
             actions = actions.Select(a => new { name = a.name, status = a.status, scenarios = a.scenarios.Count }).ToArray(),
             screens = screens.Select(s => new { name = s.name, status = s.status, scenarios = s.scenarios.Count }).ToArray(),
             browser = qaFiles,
@@ -235,7 +236,8 @@ static class Scenarios
             var step = new JsonObject { ["click"] = target };
             if (expect.Count > 0) step["expect"] = expect;
             steps.Add(step);
-        }        foreach (var w in clickables.Where(w => Model.NameOf(w) is not { Length: > 0 }))
+        }
+        foreach (var w in clickables.Where(w => Model.NameOf(w) is not { Length: > 0 }))
             scenarios.Add(new Scenario($"Name the {ElementPaths.Kind(w)} so tests can find it", [$"a {ElementPaths.Kind(w)} on {name} has no Name"], ["an agent writes the browser script"], ["it gives the widget a Name (spec setProperty), so a qa step can click it"]));
         foreach (var agg in widgets.Where(w => w.GetType().Name.Contains("Aggregate") || ElementPaths.Kind(w).Contains("Aggregate")))
             scenarios.Add(new Scenario($"{Model.NameOf(agg)} returns nothing", [$"no record matches {Model.NameOf(agg)} (<FILL: how>)"], [$"they open {name}"], ["the screen shows its empty state: <FILL: text>"]));

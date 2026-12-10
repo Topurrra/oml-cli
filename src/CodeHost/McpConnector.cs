@@ -92,9 +92,14 @@ internal sealed class McpConnector : IConnector, IDisposable
         var parts = command.Select(c => Expand(c!.GetValue<string>(), $"connectors.{Namespace}.command")).ToList();
         var start = new ProcessStartInfo(Which(parts[0]))
         {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
         };
         foreach (var p in parts.Skip(1)) start.ArgumentList.Add(p);
         if (PyJson.Str(_spec["cwd"]) is { Length: > 0 } cwd) start.WorkingDirectory = cwd;
@@ -302,7 +307,9 @@ internal sealed class McpConnector : IConnector, IDisposable
         if (result["structuredContent"] is { } structured) return Value(structured);
         var others = content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) != "text").Select(b => (JsonNode?)new JsonObject
         {
-            ["type"] = b["type"]?.DeepClone(), ["mimeType"] = b["mimeType"]?.DeepClone(), ["chars"] = (PyJson.Str(b["data"]) ?? b["data"]?.ToJsonString() ?? "").Length,
+            ["type"] = b["type"]?.DeepClone(),
+            ["mimeType"] = b["mimeType"]?.DeepClone(),
+            ["chars"] = (PyJson.Str(b["data"]) ?? b["data"]?.ToJsonString() ?? "").Length,
         }).ToArray();
         if (others.Length > 0) return Value(new JsonObject { ["text"] = new JsonArray(texts.Select(t => (JsonNode?)t).ToArray()), ["other"] = new JsonArray(others) });
         if (texts.Count == 1) return TryJson(texts[0], out var parsed) ? Value(parsed) : Value(JsonValue.Create(texts[0]));

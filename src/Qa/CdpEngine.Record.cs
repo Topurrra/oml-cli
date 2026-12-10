@@ -45,7 +45,7 @@ sealed partial class CdpEngine
             try { await FramePaths(); } catch (Exception e) when (e is CdpException or QaFailure) { }
         }
         while (!cancel.IsCancellationRequested && Alive)
-            if (recorded.TryTake(out var payload, 150)) return JsonDocument.Parse(payload).RootElement.Clone();
+            if (recorded.TryTake(out var payload, 150)) return JsonElement.Parse(payload);
         return null;
     }
 

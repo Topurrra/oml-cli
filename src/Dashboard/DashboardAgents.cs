@@ -29,8 +29,13 @@ static partial class Dashboard
             var path = folder is null ? null : Path.Combine(folder, file);
             if (path is null || !File.Exists(path))
             {
-                list.Add(new JsonObject { ["id"] = id, ["file"] = file, ["missing"] = true,
-                    ["fix"] = $"prompts/{file} is not next to this oml. Unpack the whole release zip again, or run oml update." });
+                list.Add(new JsonObject
+                {
+                    ["id"] = id,
+                    ["file"] = file,
+                    ["missing"] = true,
+                    ["fix"] = $"prompts/{file} is not next to this oml. Unpack the whole release zip again, or run oml update."
+                });
                 continue;
             }
             var text = File.ReadAllText(path).Replace("\r\n", "\n");
@@ -40,8 +45,12 @@ static partial class Dashboard
             var intro = string.Join(" ", head.Split('\n').Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).Select(l => l.Trim()));
             list.Add(new JsonObject
             {
-                ["id"] = id, ["file"] = file, ["path"] = path, ["title"] = title.Length > 0 ? title : Path.GetFileNameWithoutExtension(file),
-                ["intro"] = intro, ["text"] = (cut < 0 ? text : text[(cut + 5)..]).Trim() + "\n",
+                ["id"] = id,
+                ["file"] = file,
+                ["path"] = path,
+                ["title"] = title.Length > 0 ? title : Path.GetFileNameWithoutExtension(file),
+                ["intro"] = intro,
+                ["text"] = (cut < 0 ? text : text[(cut + 5)..]).Trim() + "\n",
             });
         }
         return new Reply(200, new JsonObject { ["prompts"] = list, ["folder"] = folder });
@@ -95,11 +104,17 @@ static partial class Dashboard
             var replaced = state.Replaced.TryGetValue(r.Seq, out var by) ? (by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded") : null;
             list.Add(new JsonObject
             {
-                ["id"] = r.Seq, ["kind"] = r.Kind, ["text"] = MemorySecrets.Mask(r.Text), ["why"] = r.Why.Length == 0 ? null : MemorySecrets.Mask(r.Why),
-                ["date"] = MemStore.Date(r.Ts), ["scope"] = r.Module.Length == 0 ? null : MemorySecrets.Mask(r.Module),
+                ["id"] = r.Seq,
+                ["kind"] = r.Kind,
+                ["text"] = MemorySecrets.Mask(r.Text),
+                ["why"] = r.Why.Length == 0 ? null : MemorySecrets.Mask(r.Why),
+                ["date"] = MemStore.Date(r.Ts),
+                ["scope"] = r.Module.Length == 0 ? null : MemorySecrets.Mask(r.Module),
                 ["elements"] = r.Elements.Length == 0 ? null : string.Join(", ", r.Elements.Select(MemorySecrets.Mask)),
-                ["tags"] = r.Tags.Length == 0 ? null : string.Join(", ", r.Tags), ["src"] = r.Src.Length == 0 ? null : r.Src,
-                ["status"] = replaced, ["replacedBy"] = replaced is null ? null : by.By,
+                ["tags"] = r.Tags.Length == 0 ? null : string.Join(", ", r.Tags),
+                ["src"] = r.Src.Length == 0 ? null : r.Src,
+                ["status"] = replaced,
+                ["replacedBy"] = replaced is null ? null : by.By,
             });
         }
         body["records"] = list;
@@ -200,8 +215,11 @@ static partial class Dashboard
         var exe = Environment.ProcessPath ?? throw new BadInput("oml cannot find its own program file to build the map. Run oml map build in a terminal.");
         var start = new System.Diagnostics.ProcessStartInfo(exe)
         {
-            WorkingDirectory = NewWorkFolder("map"), UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = NewWorkFolder("map"),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         foreach (var a in args) start.ArgumentList.Add(a);
         using var process = System.Diagnostics.Process.Start(start) ?? throw new BadInput("The map build did not start. Run oml map build in a terminal.");

@@ -112,7 +112,10 @@ public static class ScreenshotSize
                 int a = i >= bpp ? row[i - bpp] : 0, b = previous[i], c = i >= bpp ? previous[i - bpp] : 0;
                 row[i] += filter switch
                 {
-                    0 => 0, 1 => (byte)a, 2 => (byte)b, 3 => (byte)((a + b) / 2),
+                    0 => 0,
+                    1 => (byte)a,
+                    2 => (byte)b,
+                    3 => (byte)((a + b) / 2),
                     4 => (byte)(Math.Abs(b - c) <= Math.Abs(a - c) && Math.Abs(b - c) <= Math.Abs(a + b - 2 * c) ? a : Math.Abs(a - c) <= Math.Abs(a + b - 2 * c) ? b : c),
                     _ => 0,
                 };

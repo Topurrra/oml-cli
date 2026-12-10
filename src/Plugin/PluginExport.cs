@@ -303,7 +303,7 @@ static class PluginExport
     static string HelperBody(Helper h)
     {
         var b = new StringBuilder();
-        b.Append("\n").Append(h.Intro).Append(" Run only the commands below, through the shell.\n\n## How\n\n");
+        b.Append('\n').Append(h.Intro).Append(" Run only the commands below, through the shell.\n\n## How\n\n");
         foreach (var r in h.Rules) b.Append("- ").Append(r).Append('\n');
         b.Append("\n## Commands\n\nThese are the usage lines of the installed oml (`oml <command> --help` has the same text):\n\n```\n");
         foreach (var form in h.Forms) foreach (var line in UsageLines(form)) b.Append(line).Append('\n');

@@ -79,7 +79,8 @@ static class TestAccounts
         var accounts = Load(null, out var problem);
         TerminalOutput.PrintObject(new
         {
-            file = PathFor(), error = problem,
+            file = PathFor(),
+            error = problem,
             accounts = accounts.Select(a => new { role = a.Role, username = a.Username.Length > 0 ? a.Username : null, ready = a.Username.Length > 0 && a.Password.Length > 0 }),
             next = accounts.Count == 0 ? "The user adds accounts to the file (role, username, password); agents never read or write it."
                 : "In a browser script: {\"login\": \"<role>\"} on the login page, or fill \"$account:<role>.username\" and \"$account:<role>.password\".",

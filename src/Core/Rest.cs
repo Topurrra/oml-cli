@@ -47,9 +47,11 @@ static class RestModel
 
     public static IEnumerable<object> Inspect(IESpace m, bool service, History.View h) => OmlCli.Inspect.ByName(h.Keep(Integrations(m, service))).Select(i => new
     {
-        name = Model.NameOf(i), baseUrl = Reflect.Get(i, "BaseURL"),
+        name = Model.NameOf(i),
+        baseUrl = Reflect.Get(i, "BaseURL"),
         methods = OmlCli.Inspect.ByName(Actions(i)).Select(a => new { name = Model.NameOf(a), method = Reflect.Get(a, "HTTPMethod")?.ToString(), url = Reflect.Get(a, "URLPath") }),
-        lastModifiedBy = h.By(i), lastModifiedDate = h.On(i),
+        lastModifiedBy = h.By(i),
+        lastModifiedDate = h.On(i),
     });
 }
 

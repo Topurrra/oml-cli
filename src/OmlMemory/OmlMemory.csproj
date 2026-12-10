@@ -1,11 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The user's memory engine (ForOmlCli\memory, commit 92945a5), vendored: see VENDORED.md. net10.0 only, the shared properties inlined. -->
+  <!-- The user's memory engine (ForOmlCli\memory, commit 92945a5), vendored: see VENDORED.md. net10.0 only. -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

@@ -181,7 +181,9 @@ static class Export
             if (Describe.List(root, "Events").Any())
                 Part("events", () => new JsonArray(Describe.List(root, "Events").OrderBy(Describe.Name, StringComparer.Ordinal).Select(e => (JsonNode?)new JsonObject
                 {
-                    ["name"] = Describe.Name(e), ["mandatory"] = Reflect.Get(e, "IsMandatory") is true, ["inputs"] = Variables(e, "InputParameters", withDefault: false),
+                    ["name"] = Describe.Name(e),
+                    ["mandatory"] = Reflect.Get(e, "IsMandatory") is true,
+                    ["inputs"] = Variables(e, "InputParameters", withDefault: false),
                 }).ToArray()));
             Part("widgets", () => Widgets(root, path));
             return o;
@@ -562,8 +564,10 @@ static class Export
                 if (Reflect.Get(j, "JoinType")?.ToString() is not ("Inner" or "Left" or "Full")) unsupported($"its join with {Describe.Name(Reflect.Get(j, "RightSource"))} has the type {Reflect.Get(j, "JoinType")}, which a spec does not take");
                 joins.Add(new JsonObject
                 {
-                    ["type"] = Describe.JoinWords(j), ["left"] = Describe.Name(Reflect.Get(j, "LeftSource")),
-                    ["right"] = Describe.Name(Reflect.Get(j, "RightSource")), ["condition"] = Describe.Expr(j, "Condition"),
+                    ["type"] = Describe.JoinWords(j),
+                    ["left"] = Describe.Name(Reflect.Get(j, "LeftSource")),
+                    ["right"] = Describe.Name(Reflect.Get(j, "RightSource")),
+                    ["condition"] = Describe.Expr(j, "Condition"),
                 });
             }
             if (joins.Count > 0) o["joins"] = joins;

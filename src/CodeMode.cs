@@ -107,7 +107,7 @@ internal static class CodeMode
         {
             to.Write(buffer, 0, read);
             to.Flush();
-            Interlocked.Add(ref UsageLog.ChildBytes, read);
+            UsageLog.AddChildBytes(read);
             var count = decoder.GetChars(buffer, 0, read, chars, 0);
             if (kept.Length < UsageLog.KeepText) kept.Append(chars, 0, Math.Min(count, UsageLog.KeepText - kept.Length));
         }
@@ -326,9 +326,17 @@ internal static class CodeMode
             // characters lost a Haiku agent its node lists and site properties). A number a person sets cuts there and the
             // runtime says so. require_terminal: an agent must not approve its own gated calls. Each comes from oml config
             // (code.*), and .oml/codemode.json wins over it for the limits; for approval it can only tighten (PinApproval; commands.md, Code mode).
-            ["limits"] = new JsonObject { ["timeout_s"] = 1800, ["call_timeout_s"] = 300, ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 }, ["startup_timeout_s"] = 60,
-                ["max_value_bytes"] = valueBytes, ["max_result_chars"] = resultChars, ["max_log_chars"] = resultChars,
-                ["max_guidance_chars"] = valueBytes }, // the project's own words for its agents are never cut (the runtime's default is 4,000)
+            ["limits"] = new JsonObject
+            {
+                ["timeout_s"] = 1800,
+                ["call_timeout_s"] = 300,
+                ["call_timeouts"] = new JsonObject { ["oml.gated"] = 1800 },
+                ["startup_timeout_s"] = 60,
+                ["max_value_bytes"] = valueBytes,
+                ["max_result_chars"] = resultChars,
+                ["max_log_chars"] = resultChars,
+                ["max_guidance_chars"] = valueBytes
+            }, // the project's own words for its agents are never cut (the runtime's default is 4,000)
             ["approval"] = new JsonObject { ["require_terminal"] = settings.AnyOn("code.requireTerminal") },
             // The daemon and `oml code serve` keep 3 started sandboxes, not 1: programs that arrive together do not wait
             // for a sandbox to start (3 at once in serve: 61 ms to 6 ms). compact_results stays off (the runtime's

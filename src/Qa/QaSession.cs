@@ -36,8 +36,13 @@ static class QaSession
 
     static object Describe(State s, bool started) => new
     {
-        session = started ? "started" : "running", engine = s.Engine, engineNote = s.Note, pid = s.Pid,
-        viewport = new { width = s.Width, height = s.Height }, since = s.Started.ToString("s"), attached = s.Attached,
+        session = started ? "started" : "running",
+        engine = s.Engine,
+        engineNote = s.Note,
+        pid = s.Pid,
+        viewport = new { width = s.Width, height = s.Height },
+        since = s.Started.ToString("s"),
+        attached = s.Attached,
         hint = s.Attached is null ? "browser run, page, look, sweep, diff and raw now use this browser. oml browser stop closes it."
             : "browser run, page, look, sweep, diff and raw now use a new tab in your browser, where oml acts as you. oml browser stop closes that tab only.",
     };
@@ -193,7 +198,8 @@ static class QaSession
                     {
                         while (await reader.ReadLineAsync(cancel) is { } line) if (line.Contains("enter", StringComparison.Ordinal)) return;
                         await Task.Delay(Timeout.Infinite, cancel);   // the caller went away: only the condition can end the wait
-                    } : null);
+                    }
+                : null);
                 (int Code, JsonObject Output) answer;
                 TestAccounts.FileOverride = request["accounts"]?.GetValue<string>();
                 try { answer = QaCommand.Execute(args, (browser, note), person).GetAwaiter().GetResult(); }

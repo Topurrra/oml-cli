@@ -56,7 +56,8 @@ partial class Builder
         widgets.Add(($"{label}.widgets", () =>
         {
             foreach (var w in e.Widgets ?? new()) Widget(email, w, label, new());
-        }));
+        }
+        ));
     }
 
     void CreateWebEmail(EmailSpec e, string label)
@@ -90,7 +91,8 @@ partial class Builder
         widgets.Add(($"{label}.widgets", () =>
         {
             foreach (var w in e.Widgets ?? new()) WebWidget(email, w, label, new());
-        }));
+        }
+        ));
     }
 
     // Refuses widgets an email cannot hold, at any depth, before anything is created.
@@ -201,7 +203,8 @@ partial class Builder
             Reflect.Call(node, "SetCC", "CC");
             Reflect.Call(node, "SetBCC", "BCC");
             Arguments(node, JsonSerializer.SerializeToElement(inputs.ToDictionary(i => Model.NameOf(i)!, i => Model.NameOf(i))));
-        }));
+        }
+        ));
         return action;
     }
 }

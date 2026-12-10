@@ -36,9 +36,11 @@ partial class Builder
                     var argument = Elements(Reflect.Get(node, "Arguments"))
                         .Single(a => ReferenceEquals(Reflect.Get(a, "Parameter"), parameter));
                     Reflect.Call(argument, "SetValue", value);
-                }));
+                }
+                ));
             }
-        }));
+        }
+        ));
         Defer(node, ($"{where}.statement", () =>
             Reflect.Property(node, "Statement", writable: true)!.SetValue(node, spec.GetProperty("sql").GetString())));
         if (spec.TryGetProperty("maxRecords", out var max))

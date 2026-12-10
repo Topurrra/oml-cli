@@ -130,7 +130,9 @@ static class TestDataCommand
 
         public JsonObject Json() => new()
         {
-            ["run"] = Run, ["started"] = Started, ["cleaned"] = Cleaned,
+            ["run"] = Run,
+            ["started"] = Started,
+            ["cleaned"] = Cleaned,
             ["records"] = new JsonArray(Records.Select(r => (JsonNode)new JsonObject { ["entity"] = r.Entity, ["id"] = r.Id }).ToArray()),
         };
 
@@ -139,7 +141,9 @@ static class TestDataCommand
             var o = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             return new RunFile
             {
-                Run = o["run"]!.GetValue<string>(), Started = o["started"]?.GetValue<string>() ?? "", Cleaned = o["cleaned"]?.GetValue<string>(),
+                Run = o["run"]!.GetValue<string>(),
+                Started = o["started"]?.GetValue<string>() ?? "",
+                Cleaned = o["cleaned"]?.GetValue<string>(),
                 Records = (o["records"] as JsonArray ?? []).OfType<JsonObject>().Select(r => (r["entity"]!.GetValue<string>(), r["id"]!.GetValue<long>())).ToList(),
             };
         }
@@ -254,7 +258,10 @@ static class TestDataCommand
         var ok = absent ? !found : found && mismatches.Count == 0;
         TerminalOutput.PrintObject(new
         {
-            ok, entity, id, found,
+            ok,
+            entity,
+            id,
+            found,
             values = found ? (expect is null ? record : new JsonObject(expect.Select(e => KeyValuePair.Create(e.Key, record!.FirstOrDefault(p => string.Equals(p.Key, e.Key, StringComparison.OrdinalIgnoreCase)).Value?.DeepClone())))) : null,
             mismatches = mismatches.Count == 0 ? null : mismatches,
             hint = ok ? null : absent ? "The record is still there." : !found ? "No record with that id." : "Values differ: see mismatches.",
@@ -298,7 +305,8 @@ static class TestDataCommand
             // A record deleted already (by the test itself) counts as cleaned; any other failure keeps it in the run file.
             if (!gone) ok = false;
             results.Add(new { entity, id, deleted = status < 300 ? true : (bool?)null, gone, problem = status >= 300 && !gone ? Problem(status, body, text) : null });
-        }        if (ok)
+        }
+        if (ok)
         {
             r.Cleaned = DateTime.UtcNow.ToString("O");
             Save(r);

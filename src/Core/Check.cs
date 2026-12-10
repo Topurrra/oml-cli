@@ -41,12 +41,25 @@ static class Check
         }
         summary["ignored"] = ignored;
         summary["skipped"] = skipped;
-        var document = new JsonObject {
-            ["schema"] = 1, ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"), ["omlVersion"] = typeof(Cli).Assembly.GetName().Version?.ToString(3),
-            ["input"] = new JsonObject { ["sources"] = Array(request.Sources), ["apps"] = Array(request.Apps), ["team"] = request.TeamLabel,
-                ["rules"] = request.RulesPath, ["baseline"] = request.BaselinePath, ["layers"] = request.Layers },
-            ["modules"] = timings, ["summary"] = summary, ["findings"] = new JsonArray(findings.ToArray<JsonNode?>()),
-            ["warnings"] = Array(architecture.warnings), ["elapsedSeconds"] = Math.Round(watch.Elapsed.TotalSeconds, 3),
+        var document = new JsonObject
+        {
+            ["schema"] = 1,
+            ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["omlVersion"] = typeof(Cli).Assembly.GetName().Version?.ToString(3),
+            ["input"] = new JsonObject
+            {
+                ["sources"] = Array(request.Sources),
+                ["apps"] = Array(request.Apps),
+                ["team"] = request.TeamLabel,
+                ["rules"] = request.RulesPath,
+                ["baseline"] = request.BaselinePath,
+                ["layers"] = request.Layers
+            },
+            ["modules"] = timings,
+            ["summary"] = summary,
+            ["findings"] = new JsonArray(findings.ToArray<JsonNode?>()),
+            ["warnings"] = Array(architecture.warnings),
+            ["elapsedSeconds"] = Math.Round(watch.Elapsed.TotalSeconds, 3),
         };
         try
         {
@@ -172,22 +185,36 @@ static class Check
         }
         var fixedFindings = Missing(before.Findings, after.Findings, out var unchanged);
         var introduced = Missing(after.Findings, before.Findings, out _);
-        JsonArray Shape(IEnumerable<JsonObject> list) => new(list.Select(f => (JsonNode?)new JsonObject {
-            ["rule"] = f["rule"]!.DeepClone(), ["severity"] = f["severity"]!.DeepClone(), ["module"] = f["module"]!.DeepClone(), ["element"] = f["element"]!.DeepClone(),
-            ["title"] = f["title"]!.DeepClone(), ["detail"] = f["detail"]?.DeepClone() }).ToArray());
+        JsonArray Shape(IEnumerable<JsonObject> list) => new(list.Select(f => (JsonNode?)new JsonObject
+        {
+            ["rule"] = f["rule"]!.DeepClone(),
+            ["severity"] = f["severity"]!.DeepClone(),
+            ["module"] = f["module"]!.DeepClone(),
+            ["element"] = f["element"]!.DeepClone(),
+            ["title"] = f["title"]!.DeepClone(),
+            ["detail"] = f["detail"]?.DeepClone()
+        }).ToArray());
         var rules = new JsonArray();
         foreach (var rule in CheckCatalog.All.Select(x => x.Id))
         {
             var (gone, added) = (fixedFindings.Where(f => Text(f, "rule") == rule).ToList(), introduced.Where(f => Text(f, "rule") == rule).ToList());
             if (gone.Count + added.Count == 0) continue;
-            rules.Add(new JsonObject { ["rule"] = rule, ["fixed"] = gone.Count, ["introduced"] = added.Count,
-                ["fixedFindings"] = Shape(gone), ["introducedFindings"] = Shape(added) });
+            rules.Add(new JsonObject
+            {
+                ["rule"] = rule,
+                ["fixed"] = gone.Count,
+                ["introduced"] = added.Count,
+                ["fixedFindings"] = Shape(gone),
+                ["introducedFindings"] = Shape(added)
+            });
         }
         var skipped = new JsonArray(before.Skipped.Concat(after.Skipped).Select(n => n!.DeepClone()).ToArray<JsonNode?>());
-        var document = new JsonObject {
+        var document = new JsonObject
+        {
             ["rules"] = rules,
             ["summary"] = new JsonObject { ["fixed"] = fixedFindings.Count, ["introduced"] = introduced.Count, ["unchanged"] = unchanged },
-            ["before"] = Path.GetFullPath(files[0]), ["after"] = Path.GetFullPath(files[1]),
+            ["before"] = Path.GetFullPath(files[0]),
+            ["after"] = Path.GetFullPath(files[1]),
         };
         if (skipped.Count > 0) document["skipped"] = skipped;
         if (!flat) CheckShape.DiffByRule(document);
@@ -205,11 +232,17 @@ static class Check
         {
             var rule = CheckCatalog.All.Single(x => x.Id == hit.Rule);
             if (settings.Ignores.Any(i => (i.Rule == "*" || i.Rule == hit.Rule) && (i.Match.IsMatch(hit.Element) || i.Match.IsMatch(hit.Module + "/" + hit.Element)))) { ignored++; continue; }
-            findings.Add(new JsonObject {
-                ["rule"] = rule.Id, ["severity"] = settings.Rules[rule.Id].Severity, ["category"] = rule.Category, ["title"] = rule.Title,
-                ["module"] = hit.Module, ["element"] = hit.Element,
+            findings.Add(new JsonObject
+            {
+                ["rule"] = rule.Id,
+                ["severity"] = settings.Rules[rule.Id].Severity,
+                ["category"] = rule.Category,
+                ["title"] = rule.Title,
+                ["module"] = hit.Module,
+                ["element"] = hit.Element,
                 ["detail"] = rule.SeveralModules ? hit.Note : hit.Note is null ? rule.Detail : hit.Note + " " + rule.Detail,
-                ["fix"] = rule.Fix, ["aiMentorName"] = hit.AiMentorName ?? rule.AiMentorName,
+                ["fix"] = rule.Fix,
+                ["aiMentorName"] = hit.AiMentorName ?? rule.AiMentorName,
             });
         }
         return findings.OrderBy(f => Rank(Text(f, "severity"))).ThenBy(f => Text(f, "rule"), StringComparer.Ordinal)
@@ -234,9 +267,14 @@ static class Check
 
     static int InitRules(string path)
     {
-        var rules = CheckCatalog.All.Select(x => new JsonObject {
-            ["id"] = x.Id, ["title"] = x.Title, ["category"] = x.Category, ["aiMentorName"] = x.AiMentorName,
-            ["enabled"] = x.Default, ["severity"] = x.Severity,
+        var rules = CheckCatalog.All.Select(x => new JsonObject
+        {
+            ["id"] = x.Id,
+            ["title"] = x.Title,
+            ["category"] = x.Category,
+            ["aiMentorName"] = x.AiMentorName,
+            ["enabled"] = x.Default,
+            ["severity"] = x.Severity,
             ["options"] = new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
         });
         // "allRules": true turns on every rule that is on in the catalog (the ones added after 2.2.2); a rule's own "enabled" still wins.

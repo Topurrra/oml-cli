@@ -134,7 +134,9 @@ internal static class McpServer
             {
                 ["args"] = new JsonObject
                 {
-                    ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["minItems"] = 1,
+                    ["type"] = "array",
+                    ["items"] = new JsonObject { ["type"] = "string" },
+                    ["minItems"] = 1,
                     ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"]. \"--out\", \"<file>\" (write tool) saves the whole answer to a file and returns a short summary; an answer over 32 KB (mcp.maxAnswerKb) is saved the same way under .oml/out, whole.",
                 },
             },
@@ -329,7 +331,8 @@ internal static class McpServer
                     answer(Envelope(exit, stdout, stderr));
                 }
                 finally { ReadDone(); }
-            }) { IsBackground = true, Name = "oml mcp read" }.Start();
+            })
+            { IsBackground = true, Name = "oml mcp read" }.Start();
         }
         catch (Exception e) when (e is OutOfMemoryException or ThreadStartException) { ReadDone(); return false; }   // no thread: run it here
         return true;
@@ -342,8 +345,11 @@ internal static class McpServer
         catch (Exception e)
         {
             var path = e is System.ComponentModel.Win32Exception || CliUsage.PathProblem(e);   // the child oml could not start: the environment
-            return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new { error = $"oml mcp could not run the command: {e.Message}",
-                hint = path ? "Check that oml.exe and the folder oml mcp started in are still there." : "This is a bug in oml. Report the command and this message." }), "");
+            return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new
+            {
+                error = $"oml mcp could not run the command: {e.Message}",
+                hint = path ? "Check that oml.exe and the folder oml mcp started in are still there." : "This is a bug in oml. Report the command and this message."
+            }), "");
         }
     }
 
@@ -465,9 +471,13 @@ internal static class McpServer
         {
             var info = new ProcessStartInfo(Environment.ProcessPath!)
             {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
             };
             foreach (var a in args) info.ArgumentList.Add(a);
             // The child prints JSON whatever output.format says: its output is read by this server.

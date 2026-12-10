@@ -4,10 +4,9 @@
        and for the add-on's self-test on stand-ins of Service Studio's types (FAKE_HOST_SELFTEST, SelfTest.cs and Fakes.cs; tests/studio-addin-check.ps1). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- net8.0 too: the smoke test checks that apps on older runtimes still start with the hook. -->
+    <!-- net8.0 too: the smoke test checks that apps on older runtimes still start with the hook. TargetFramework is cleared because the shared props set a single one. -->
     <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <TargetFramework />
     <AssemblyName>ServiceStudio</AssemblyName>
   </PropertyGroup>
 

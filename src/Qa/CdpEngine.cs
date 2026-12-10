@@ -68,7 +68,7 @@ sealed partial class CdpEngine : IQaEngine
         {
             var port = await DevToolsPort(profile, process);
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var targets = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/json/list")).RootElement;
+            var targets = JsonElement.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/json/list"));
             var page = targets.EnumerateArray().FirstOrDefault(t => t.GetProperty("type").GetString() == "page");
             if (page.ValueKind != JsonValueKind.Object) throw new QaUsage("The browser started but has no page to drive.");
             var cdp = await Cdp.Connect(new Uri(page.GetProperty("webSocketDebuggerUrl").GetString()!), 10_000);
@@ -103,7 +103,7 @@ sealed partial class CdpEngine : IQaEngine
         string product;
         try
         {
-            var version = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/json/version")).RootElement;
+            var version = JsonElement.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/json/version"));
             product = version.TryGetProperty("Browser", out var b) ? b.GetString() ?? "" : "";
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
@@ -113,7 +113,7 @@ sealed partial class CdpEngine : IQaEngine
         // Chrome 111 and later want PUT for a new tab.
         using var created = await http.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/json/new?about:blank"));
         if (!created.IsSuccessStatusCode) throw new QaUsage($"The browser on 127.0.0.1:{port} did not open a new tab (HTTP {(int)created.StatusCode}).");
-        var target = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
+        var target = JsonElement.Parse(await created.Content.ReadAsStringAsync());
         var id = target.GetProperty("id").GetString()!;
         try
         {
@@ -504,9 +504,16 @@ sealed partial class CdpEngine : IQaEngine
 
     static readonly Dictionary<string, (string Code, int Vk)> Keys = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Enter"] = ("Enter", 13), ["Tab"] = ("Tab", 9), ["Escape"] = ("Escape", 27), ["Backspace"] = ("Backspace", 8),
-        ["Delete"] = ("Delete", 46), ["ArrowDown"] = ("ArrowDown", 40), ["ArrowUp"] = ("ArrowUp", 38),
-        ["ArrowLeft"] = ("ArrowLeft", 37), ["ArrowRight"] = ("ArrowRight", 39), ["Space"] = ("Space", 32),
+        ["Enter"] = ("Enter", 13),
+        ["Tab"] = ("Tab", 9),
+        ["Escape"] = ("Escape", 27),
+        ["Backspace"] = ("Backspace", 8),
+        ["Delete"] = ("Delete", 46),
+        ["ArrowDown"] = ("ArrowDown", 40),
+        ["ArrowUp"] = ("ArrowUp", 38),
+        ["ArrowLeft"] = ("ArrowLeft", 37),
+        ["ArrowRight"] = ("ArrowRight", 39),
+        ["Space"] = ("Space", 32),
     };
 
     public async Task Press(string key)

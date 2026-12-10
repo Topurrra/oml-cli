@@ -93,7 +93,10 @@ static partial class MemoryCommand
         var dreamedToday = ParseUtc(mark.Last) is { } last && Day(last) == Day(Evidence.Now);
         Print(new
         {
-            lastDream = mark.Last, dreamedToday, records = total, newSinceDream = since,
+            lastDream = mark.Last,
+            dreamedToday,
+            records = total,
+            newSinceDream = since,
             log = new { commands = rows.Count, failures = rows.Count(r => r.Exit != 0) },
             hint = since > 0 && !dreamedToday ? "When the user finishes for the day, run: oml memory dream --prepare" : null,
         });
@@ -297,8 +300,14 @@ static partial class MemoryCommand
         var ops = Path.Combine(packetFolder, DreamOps);
         Print(new
         {
-            packet = packetFolder, files = new[] { DreamInstructions, DreamPacket }, lastDream = mark.Last,
-            newRecords = fresh.Count, missingElements = missing.Count, repeatedFailures = failures.Count, unhelpful = unhelpful.Count, pairs = pairs.Count,
+            packet = packetFolder,
+            files = new[] { DreamInstructions, DreamPacket },
+            lastDream = mark.Last,
+            newRecords = fresh.Count,
+            missingElements = missing.Count,
+            repeatedFailures = failures.Count,
+            unhelpful = unhelpful.Count,
+            pairs = pairs.Count,
             next = $"Read {DreamInstructions} and {DreamPacket} in {packetFolder}, write the operations to {ops}, then run: oml memory dream --import \"{ops}\"",
         });
         return 0;
@@ -495,9 +504,11 @@ static partial class MemoryCommand
         var result = Apply();
         var output = new Dictionary<string, object?>
         {
-            ["dream"] = dreamTime, ["records"] = store.Count,
+            ["dream"] = dreamTime,
+            ["records"] = store.Count,
             ["summary"] = new { submitted = ops.Count, accepted = accepted.Count, rejected = rejected.Count },
-            ["accepted"] = accepted, ["rejected"] = rejected,
+            ["accepted"] = accepted,
+            ["rejected"] = rejected,
         };
         if (result is not null) output["repaired"] = Repaired(result);
         if (rejected.Count > 0) output["next"] = "Fix the rejected operations and import only those again, or drop them. The accepted ones are written.";

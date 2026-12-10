@@ -77,14 +77,21 @@ static partial class Architecture
                 writer.Write(json);
             }
             var findings = result.document["findings"]!.AsArray();
-            return Cli.Emit(new {
+            return Cli.Emit(new
+            {
                 modules = result.document["modules"]!.AsArray().Count,
                 applications = result.document["applications"]!.AsArray().Count,
                 edges = result.document["edges"]!.AsArray().Count,
-                findings = new { high = findings.Count(f => f!["severity"]!.GetValue<string>() == "high"),
+                findings = new
+                {
+                    high = findings.Count(f => f!["severity"]!.GetValue<string>() == "high"),
                     medium = findings.Count(f => f!["severity"]!.GetValue<string>() == "medium"),
-                    low = findings.Count(f => f!["severity"]!.GetValue<string>() == "low") },
-                warnings = result.warnings, html, json = jsonPath, elapsedSeconds = Math.Round(watch.Elapsed.TotalSeconds, 3)
+                    low = findings.Count(f => f!["severity"]!.GetValue<string>() == "low")
+                },
+                warnings = result.warnings,
+                html,
+                json = jsonPath,
+                elapsedSeconds = Math.Round(watch.Elapsed.TotalSeconds, 3)
             });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -110,9 +117,11 @@ static partial class Architecture
             var (order, cycles) = PublishOrder.Compute(own,
                 result.document["edges"]!.AsArray().Select(e => (Text(e!.AsObject(), "from"), Text(e.AsObject(), "to"))), changed);
             // Printed as a built tree so that an empty cycles list stays in the output (Emit drops empty values).
-            TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(new {
+            TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(new
+            {
                 order = order.Select(o => new { module = o.module, file = files.GetValueOrDefault(o.module), level = o.level }).ToArray(),
-                cycles, warnings
+                cycles,
+                warnings
             })!);
             return 0;
         }
@@ -309,13 +318,17 @@ static partial class Architecture
             var findings = Analyze(snapshots, modules, allEdges);
             // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml architecture` never lists them.
             if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
-            var document = Obj(new {
-                schema = 1, generatedAt = DateTimeOffset.UtcNow.ToString("O"), omlVersion = typeof(Cli).Assembly.GetName().Version?.ToString(3),
+            var document = Obj(new
+            {
+                schema = 1,
+                generatedAt = DateTimeOffset.UtcNow.ToString("O"),
+                omlVersion = typeof(Cli).Assembly.GetName().Version?.ToString(3),
                 input = new { sources, apps, team },
                 applications = snapshots.Values.GroupBy(s => Text(s.data, "application"), StringComparer.OrdinalIgnoreCase)
                     .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g => new { name = g.Key, modules = g.Select(s => Text(s.data, "name")).Order(StringComparer.OrdinalIgnoreCase).ToArray() }),
                 modules = modules.Values.OrderBy(m => Text(m, "name"), StringComparer.OrdinalIgnoreCase).ToArray(),
-                edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(), findings
+                edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(),
+                findings
             });
             document["layout"] = ArchitectureLayout.Compute(document);
             return new(document, warnings, skipped);
@@ -370,14 +383,46 @@ static partial class Architecture
             .Concat(extension.Structures.Select(s => new Element("Structure", s.Name))).ToArray();
         var descriptions = extension.Actions.Select(a => a.Description).Concat(extension.Entities.Select(e => Reflect.Get(e, "Description") as string))
             .Concat(extension.Structures.Select(s => Reflect.Get(s, "Description") as string));
-        return new(Obj(new {
-            name = module.Name, application, external = false, kind = "Extension", layer = layer.layer, layerReason = layer.reason, description = module.Description ?? "",
-            counts = new { entities = extension.Entities.Count(), staticEntities = 0, structures = extension.Structures.Count(), serverActions = extension.Actions.Count(), serviceActions = 0,
-                clientActions = 0, screens = 0, blocks = 0, restExposed = 0, restConsumed = 0, timers = 0, processes = 0, siteProperties = 0, roles = 0 },
-            @public = new { entities = extension.Entities.Select(e => e.Name).ToArray(), actions = extension.Actions.Select(a => a.Name).ToArray(), blocks = Array.Empty<string>(),
-                structures = extension.Structures.Select(s => s.Name).ToArray(), staticEntities = Array.Empty<string>() },
+        return new(Obj(new
+        {
+            name = module.Name,
+            application,
+            external = false,
+            kind = "Extension",
+            layer = layer.layer,
+            layerReason = layer.reason,
+            description = module.Description ?? "",
+            counts = new
+            {
+                entities = extension.Entities.Count(),
+                staticEntities = 0,
+                structures = extension.Structures.Count(),
+                serverActions = extension.Actions.Count(),
+                serviceActions = 0,
+                clientActions = 0,
+                screens = 0,
+                blocks = 0,
+                restExposed = 0,
+                restConsumed = 0,
+                timers = 0,
+                processes = 0,
+                siteProperties = 0,
+                roles = 0
+            },
+            @public = new
+            {
+                entities = extension.Entities.Select(e => e.Name).ToArray(),
+                actions = extension.Actions.Select(a => a.Name).ToArray(),
+                blocks = Array.Empty<string>(),
+                structures = extension.Structures.Select(s => s.Name).ToArray(),
+                staticEntities = Array.Empty<string>()
+            },
             entities = extension.Entities.Select(e => new { name = e.Name, @public = true, attributes = e.Attributes.Count(), references = Array.Empty<string>() }).ToArray(),
-            screens = Array.Empty<string>(), restExposed = Array.Empty<object>(), restConsumed = Array.Empty<object>(), timers = Array.Empty<string>(), processes = Array.Empty<string>()
+            screens = Array.Empty<string>(),
+            restExposed = Array.Empty<object>(),
+            restConsumed = Array.Empty<object>(),
+            timers = Array.Empty<string>(),
+            processes = Array.Empty<string>()
         }), exports, descriptions.Count(string.IsNullOrWhiteSpace));
     }
 
@@ -385,8 +430,13 @@ static partial class Architecture
     {
         var name = Name(m);
         var rawKind = m.Kind.ToString();
-        var kind = rawKind.Contains("Library", StringComparison.OrdinalIgnoreCase) ? "Library" : rawKind switch {
-            "CrossDevice" => "Reactive", "Mobile" => "Mobile", "WebResponsive" or "Web" => "Traditional Web", "Service" => "Service", _ => "Unknown"
+        var kind = rawKind.Contains("Library", StringComparison.OrdinalIgnoreCase) ? "Library" : rawKind switch
+        {
+            "CrossDevice" => "Reactive",
+            "Mobile" => "Mobile",
+            "WebResponsive" or "Web" => "Traditional Web",
+            "Service" => "Service",
+            _ => "Unknown"
         };
         var nodes = m.MobileFlows.SelectMany(f => f.Nodes).Cast<IObjectSignature>().Concat(m.WebFlows.SelectMany(f => f.Nodes)).Distinct().ToArray();
         var screens = nodes.Where(s => s is IScreenSignature && !Inspect.IsBlock(s)).ToArray();
@@ -403,23 +453,48 @@ static partial class Architecture
             + m.ServerActions.Count(a => ModuleReferences.Descendants(a).Any(n => n.GetType().GetInterfaces().Any(i =>
                 i.Name is "IAggregateNode" or "IExecuteServerActionNode" || i.Name.Equals("ISqlNode", StringComparison.OrdinalIgnoreCase))));
         var layer = Layer(name, kind, screens.Length, entities.Length, businessLogic, overrides);
-        var data = Obj(new {
-            name, application, external = false, kind, layer = layer.layer, layerReason = layer.reason,
+        var data = Obj(new
+        {
+            name,
+            application,
+            external = false,
+            kind,
+            layer = layer.layer,
+            layerReason = layer.reason,
             description = Reflect.Get(m, "Description") as string ?? "",
-            counts = new { entities = entities.Length, staticEntities = statics.Length, structures = m.Structures.Count(),
-                serverActions = m.ServerActions.Count(), serviceActions = m.ServiceActions.Count(), clientActions = m.ClientActions.Count(),
-                screens = screens.Length, blocks = blocks.Length, restExposed = restExposed.Length, restConsumed = restConsumed.Length,
-                timers = m.Timers.Count(), processes = m.Processes.Count(), siteProperties = m.SiteProperties.Count(), roles = m.Roles.Count() },
+            counts = new
+            {
+                entities = entities.Length,
+                staticEntities = statics.Length,
+                structures = m.Structures.Count(),
+                serverActions = m.ServerActions.Count(),
+                serviceActions = m.ServiceActions.Count(),
+                clientActions = m.ClientActions.Count(),
+                screens = screens.Length,
+                blocks = blocks.Length,
+                restExposed = restExposed.Length,
+                restConsumed = restConsumed.Length,
+                timers = m.Timers.Count(),
+                processes = m.Processes.Count(),
+                siteProperties = m.SiteProperties.Count(),
+                roles = m.Roles.Count()
+            },
             @public = new { entities = Public("Entity"), actions = Public("ServerAction", "ServiceAction", "ClientAction"), blocks = Public("Block"), structures = Public("Structure"), staticEntities = Public("StaticEntity") },
             // Lists by name: the model's collections (entities, integrations, timers, processes) are not in the same order
             // from one run to the next, and the same module must give the same output.
-            entities = m.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.Ordinal).Select(e => new { name = e.Name, @public = e.Public, attributes = e.Attributes.Count(),
+            entities = m.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.Ordinal).Select(e => new
+            {
+                name = e.Name,
+                @public = e.Public,
+                attributes = e.Attributes.Count(),
                 references = e.Attributes.Where(a => !ReferenceEquals(a, e.IdentifierAttribute) && a.DataType is IIdentifierType id && id.Entity is not null)
-                    .Select(a => ((IIdentifierType)a.DataType).Entity!.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray() }).ToArray(),
+                    .Select(a => ((IIdentifierType)a.DataType).Entity!.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            }).ToArray(),
             screens = screens.Select(Name).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             restExposed = restExposed.OrderBy(i => Name(i), StringComparer.Ordinal).Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count() }).ToArray(),
             restConsumed = restConsumed.OrderBy(i => Name(i), StringComparer.Ordinal).Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count(), baseUrl = Reflect.Get(i, "BaseURL") as string ?? "" }).ToArray(),
-            timers = m.Timers.Select(Name).Order(StringComparer.Ordinal).ToArray(), processes = m.Processes.Select(Name).Order(StringComparer.Ordinal).ToArray()
+            timers = m.Timers.Select(Name).Order(StringComparer.Ordinal).ToArray(),
+            processes = m.Processes.Select(Name).Order(StringComparer.Ordinal).ToArray()
         });
         if (IsOrchestration(name, overrides)) data["orchestration"] = true;
         return new(data, publicElements, exports.Count(e => string.IsNullOrWhiteSpace(Reflect.Get(e, "Description") as string)));
@@ -442,7 +517,8 @@ static partial class Architecture
         // Use the shared name lookup plus the wider module inventory (themes/resources).
         // Generated entity/role helpers from Refs are not separate imported contracts.
         var refs = Refs.All(m).Where(r => r.owner != Name(m)).ToLookup(r => r.owner, r => r.element, StringComparer.OrdinalIgnoreCase);
-        return m.References.Select(r => {
+        return m.References.Select(r =>
+        {
             // Processes are read here only; apply's reference lookup does not list them.
             var topLevel = ModuleReferences.Elements(r).Concat(r.Processes).ToArray();
             var keys = topLevel.Select(e => e.GlobalKey).ToHashSet();
@@ -492,8 +568,8 @@ static partial class Architecture
         {
             index[v] = low[v] = index.Count; stack.Push(v); active.Add(v);
             foreach (var w in adjacency[v])
-                if (!index.ContainsKey(w)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
-                else if (active.Contains(w)) low[v] = Math.Min(low[v], index[w]);
+                if (!index.TryGetValue(w, out var value)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
+                else if (active.Contains(w)) low[v] = Math.Min(low[v], value);
             if (low[v] != index[v]) return;
             var component = new List<string>();
             string w2;

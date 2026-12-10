@@ -25,7 +25,7 @@ internal static class RankedRrf
     }
 
     /// <summary>Test switch: when set, searches take the exhaustive path (results are identical either way).</summary>
-    internal static volatile bool Disabled;
+    internal static bool Disabled { get; set; }
 
     private static long s_fallbacks;
     private static long s_pruned;

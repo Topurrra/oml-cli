@@ -54,7 +54,12 @@ public static class Expressions
 
     static readonly Dictionary<string, string> Keywords = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["or"] = "or", ["and"] = "and", ["like"] = "like", ["not"] = "not", ["true"] = "True", ["false"] = "False",
+        ["or"] = "or",
+        ["and"] = "and",
+        ["like"] = "like",
+        ["not"] = "not",
+        ["true"] = "True",
+        ["false"] = "False",
     };
 
     sealed class Lexer

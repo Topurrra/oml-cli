@@ -40,7 +40,7 @@ static class StudioPush
         foreach (var (kind, collection, property) in Texts)
             foreach (var now in Content.Items(file, collection))
             {
-                var name = Model.NameOf(now);
+                if (Model.NameOf(now) is not { } name) continue; // nothing to address an edit by
                 if (Content.Items(open, collection).FirstOrDefault(x => Model.NameOf(x) == name) is not { } was) continue; // an added one is in `other`
                 var text = Reflect.Get(now, property) as string ?? "";
                 if ((Reflect.Get(was, property) as string ?? "") != text) edits.Add(new(collection, kind, name, property, text));

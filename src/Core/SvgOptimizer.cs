@@ -31,9 +31,19 @@ static class SvgOptimizer
     // Inherited properties at their initial value: removable when no ancestor sets the property.
     static readonly Dictionary<string, string[]> InheritedDefaults = new()
     {
-        ["fill"] = ["#000", "black"], ["fill-opacity"] = ["1"], ["fill-rule"] = ["nonzero"], ["clip-rule"] = ["nonzero"], ["stroke"] = ["none"],
-        ["stroke-width"] = ["1"], ["stroke-opacity"] = ["1"], ["stroke-linecap"] = ["butt"], ["stroke-linejoin"] = ["miter"],
-        ["stroke-miterlimit"] = ["4"], ["stroke-dasharray"] = ["none"], ["stroke-dashoffset"] = ["0"], ["visibility"] = ["visible"],
+        ["fill"] = ["#000", "black"],
+        ["fill-opacity"] = ["1"],
+        ["fill-rule"] = ["nonzero"],
+        ["clip-rule"] = ["nonzero"],
+        ["stroke"] = ["none"],
+        ["stroke-width"] = ["1"],
+        ["stroke-opacity"] = ["1"],
+        ["stroke-linecap"] = ["butt"],
+        ["stroke-linejoin"] = ["miter"],
+        ["stroke-miterlimit"] = ["4"],
+        ["stroke-dasharray"] = ["none"],
+        ["stroke-dashoffset"] = ["0"],
+        ["visibility"] = ["visible"],
     };
     // Lengths take the decimals chosen from the viewBox size; ratios (0..1 and similar) always keep 3 decimals.
     static readonly HashSet<string> LengthAttributes = new("x y x1 y1 x2 y2 cx cy r rx ry fx fy width height dx dy points stroke-width stroke-dasharray stroke-dashoffset font-size letter-spacing word-spacing markerWidth markerHeight refX refY startOffset".Split(' '));
@@ -249,7 +259,9 @@ static class SvgOptimizer
         {
             var c = style[i];
             if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
-            if (c is '"' or '\'') quote = c; else if (c == '(') depth++; else if (c == ')') depth--;
+            if (c is '"' or '\'') quote = c;
+            else if (c == '(') depth++;
+            else if (c == ')') depth--;
             else if (c == ';' && depth == 0) { parts.Add(style[start..i]); start = i + 1; }
             else if (c == '/' && i + 1 < style.Length && style[i + 1] == '*') return null;
         }

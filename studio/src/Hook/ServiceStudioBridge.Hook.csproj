@@ -10,11 +10,9 @@
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
-    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>ServiceStudioBridge.Hook</AssemblyName>
     <RootNamespace>ServiceStudioBridge</RootNamespace>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
 </Project>

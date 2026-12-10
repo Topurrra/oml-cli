@@ -116,7 +116,9 @@ static class AgentFiles
             var retired = targets.SelectMany(h => Retired(dir, h)).ToList();
             TerminalOutput.PrintObject(new
             {
-                folder = dir, written = results.Count(r => Field(r, "result") is "written" or "replaced-edited"), files = results,
+                folder = dir,
+                written = results.Count(r => Field(r, "result") is "written" or "replaced-edited"),
+                files = results,
                 retired = retired.Count == 0 ? null : retired,
                 warnings = warnings.Count == 0 ? null : warnings,
                 notes = new[]
@@ -134,13 +136,20 @@ static class AgentFiles
         {
             var results = new List<object>();
             foreach (var h in targets) results.AddRange(Remove(dir, h, source, retiredOnly));
-            TerminalOutput.PrintObject(new { folder = dir, removed = results.Count(r => Field(r, "result") == "removed"), files = results,
-                next = results.Any(r => Field(r, "result") is "kept-edited" or "kept-unmarked") ? "Edited and unmarked files were kept: they are yours. Delete them by hand if you do not want them." : null });
+            TerminalOutput.PrintObject(new
+            {
+                folder = dir,
+                removed = results.Count(r => Field(r, "result") == "removed"),
+                files = results,
+                next = results.Any(r => Field(r, "result") is "kept-edited" or "kept-unmarked") ? "Edited and unmarked files were kept: they are yours. Delete them by hand if you do not want them." : null
+            });
             return 0;
         }
         var perHarness = targets.Select(h => new
         {
-            agent = h.Id, @for = h.For, hooks = h.HooksAgent is null ? (bool?)null : AgentHooks.HooksInstalled(dir, h.HooksAgent),
+            agent = h.Id,
+            @for = h.For,
+            hooks = h.HooksAgent is null ? (bool?)null : AgentHooks.HooksInstalled(dir, h.HooksAgent),
             roles = source.Roles.Select(r => State(dir, h, r, source, profile, models: null)).ToList(),
             retired = Retired(dir, h),
         }).ToList();
@@ -148,8 +157,11 @@ static class AgentFiles
         var anyRetired = perHarness.Any(p => p.retired.Count > 0);
         TerminalOutput.PrintObject(new
         {
-            folder = dir, version = CreateCommand.OmlVersion, agents = perHarness,
-            stale = states.Count(s => s == "stale"), edited = states.Count(s => s == "edited"),
+            folder = dir,
+            version = CreateCommand.OmlVersion,
+            agents = perHarness,
+            stale = states.Count(s => s == "stale"),
+            edited = states.Count(s => s == "edited"),
             next = anyRetired ? RetiredNext
                 : states.Any(s => s == "stale") ? "Stale agent files: run oml project refresh (it re-renders them)."
                 : states.Any(s => s == "edited") ? "Edited agent files are yours: oml agents install --force replaces them with oml's."
@@ -306,8 +318,14 @@ static class AgentFiles
         {
             var file = FileOfName(dir, h, name);
             if (!File.Exists(file) || ReadMarker(File.ReadAllText(file)) is not { } marker) continue;
-            list.Add(new { agent = h.Id, role = name, file = Shown(dir, file), state = marker.Intact ? "retired" : "retired-edited",
-                hint = marker.Intact ? "retired: oml agents remove --retired takes it out" : "retired and edited: delete it by hand" });
+            list.Add(new
+            {
+                agent = h.Id,
+                role = name,
+                file = Shown(dir, file),
+                state = marker.Intact ? "retired" : "retired-edited",
+                hint = marker.Intact ? "retired: oml agents remove --retired takes it out" : "retired and edited: delete it by hand"
+            });
         }
         return list;
     }

@@ -48,15 +48,15 @@ static class ScreenTranslator
         string? Layout,                                     // Reactive layout block to use, or null for none
         IReadOnlyList<string> LayoutPlaceholders,           // its placeholder names
         IReadOnlySet<string>? NotifyingBlocks = null,       // blocks of the old module that call Notify (they get a Notify event)
-        // Server actions a translated screen may call, as it calls them (a copied action "Name", a wrapper "Old.Order_Create"): output name -> type.
-        // Consecutive calls of these in a screen action are merged into one server action (one request).
+                                                            // Server actions a translated screen may call, as it calls them (a copied action "Name", a wrapper "Old.Order_Create"): output name -> type.
+                                                            // Consecutive calls of these in a screen action are merged into one server action (one request).
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? ServerOutputs = null,
         // Copied server actions that read a session variable through an input now (MigratePlan.ThreadSession): action -> (input, variable).
         // A screen's call passes Client.<variable>.
         IReadOnlyDictionary<string, List<(string input, string variable)>>? SessionInputs = null,
         IReadOnlyDictionary<string, string>? ClientTypes = null,          // client variable -> its type, for merged server calls that read one
-        // The old module's static entities and their records (identifier -> attribute -> value expression): Get<Entity>(...) in a screen is
-        // a server function, so its reads become literals or a generated client function (StaticReads).
+                                                                          // The old module's static entities and their records (identifier -> attribute -> value expression): Get<Entity>(...) in a screen is
+                                                                          // a server function, so its reads become literals or a generated client function (StaticReads).
         IReadOnlyDictionary<string, IReadOnlyList<(string Id, IReadOnlyDictionary<string, string> Values)>>? StaticRecords = null,
         // Session variables kept in the server store (MigratePlan.StoreSessions): name -> type. A screen reads them through its data action
         // SessionValues and writes them with SetSession_<Name>.
@@ -104,7 +104,11 @@ static class ScreenTranslator
         var flow = Run.S(export["uiFlow"]) ?? "MainFlow";
         var el = new JsonObject
         {
-            ["kind"] = "OnException", ["name"] = flow, ["flow"] = flow, ["moduleKind"] = export["moduleKind"]?.DeepClone(), ["error"] = export["error"]?.DeepClone(),
+            ["kind"] = "OnException",
+            ["name"] = flow,
+            ["flow"] = flow,
+            ["moduleKind"] = export["moduleKind"]?.DeepClone(),
+            ["error"] = export["error"]?.DeepClone(),
             ["actions"] = new JsonArray(new JsonObject { ["name"] = Run.S(export["name"]) ?? "OnException", ["locals"] = export["locals"]?.DeepClone(), ["flow"] = export["flow"]?.DeepClone() }),
         };
         return Translate(el, context);
@@ -487,13 +491,23 @@ static class ScreenTranslator
                 {
                     var type = values.All(x => Regex.IsMatch(x.Value!.Trim(), @"^-?\d+$")) ? "Integer" : values.All(x => Regex.IsMatch(x.Value!.Trim(), @"^-?\d+(\.\d+)?$")) ? "Decimal"
                         : values.All(x => x.Value!.Trim() is "True" or "False") ? "Boolean" : "Text";
-                    var flow = new JsonArray(new JsonObject { ["kind"] = "switch", ["name"] = "Which",
-                        ["cases"] = new JsonArray(values.Select(x => (JsonNode?)new JsonObject { ["condition"] = $"Id = Entities.{entity}.{x.Id}", ["next"] = "Is" + x.Id }).ToArray()), ["otherwise"] = "End" });
+                    var flow = new JsonArray(new JsonObject
+                    {
+                        ["kind"] = "switch",
+                        ["name"] = "Which",
+                        ["cases"] = new JsonArray(values.Select(x => (JsonNode?)new JsonObject { ["condition"] = $"Id = Entities.{entity}.{x.Id}", ["next"] = "Is" + x.Id }).ToArray()),
+                        ["otherwise"] = "End"
+                    });
                     foreach (var x in values) flow.Add(new JsonObject { ["kind"] = "assign", ["name"] = "Is" + x.Id, ["assign"] = new JsonObject { ["Value"] = x.Value }, ["next"] = "End" });
-                    clientFunctions.Add(new JsonObject { ["name"] = fn, ["function"] = true,
+                    clientFunctions.Add(new JsonObject
+                    {
+                        ["name"] = fn,
+                        ["function"] = true,
                         ["description"] = $"The {attr} of a {entity} record, read in the browser from the static records (oml migrate; Get{entity} is server only).",
                         ["inputs"] = new JsonArray(new JsonObject { ["name"] = "Id", ["type"] = entity + " Identifier" }),
-                        ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = type }), ["flow"] = flow });
+                        ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = type }),
+                        ["flow"] = flow
+                    });
                 }
                 return $"{fn}({arg})";
             });
@@ -602,7 +616,8 @@ static class ScreenTranslator
                 var p = paging[nt];
                 var o = new JsonObject
                 {
-                    ["type"] = "BlockInstance", ["sourceBlock"] = "OutSystemsUI.Pagination",
+                    ["type"] = "BlockInstance",
+                    ["sourceBlock"] = "OutSystemsUI.Pagination",
                     ["args"] = new JsonObject { ["StartIndex"] = p.Start, ["MaxRecords"] = p.Max, ["TotalCount"] = $"LongIntegerToInteger({p.Agg}.Count)" },
                     ["events"] = new JsonObject { ["OnNavigate"] = p.Handler },
                 };
@@ -670,8 +685,12 @@ static class ScreenTranslator
             {
                 var outputs = new JsonArray(storeUsed.Select(x => (JsonNode?)new JsonObject { ["name"] = x, ["type"] = cx.StoreVariables![x] }).ToArray());
                 var reads = new JsonObject(storeUsed.Select(x => KeyValuePair.Create(x, (JsonNode?)JsonValue.Create($"GetSession_{x}(SessionKey)"))));
-                spec["dataActions"] = new JsonArray(new JsonObject { ["name"] = SessionValues, ["outputs"] = outputs,
-                    ["flow"] = new JsonArray(new JsonObject { ["kind"] = "assign", ["name"] = "Read", ["assign"] = reads, ["next"] = "End" }) });
+                spec["dataActions"] = new JsonArray(new JsonObject
+                {
+                    ["name"] = SessionValues,
+                    ["outputs"] = outputs,
+                    ["flow"] = new JsonArray(new JsonObject { ["kind"] = "assign", ["name"] = "Read", ["assign"] = reads, ["next"] = "End" })
+                });
                 extraLocals["SessionKey"] = new JsonObject { ["name"] = "SessionKey", ["type"] = "Text" };
                 initFills.Insert(0, ("SessionKey", "Client.SessionKey"));
             }
@@ -692,8 +711,12 @@ static class ScreenTranslator
             if (clientFunctions.Count > 0) spec["_clientActions"] = new JsonArray(clientFunctions.Select(x => (JsonNode?)x.DeepClone()).ToArray());
             if (usedFunctions.Count > 0) spec["_serverFunctions"] = new JsonArray(usedFunctions.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
             if (block && notifies)
-                spec["events"] = new JsonArray(new JsonObject { ["name"] = "Notify", ["mandatory"] = false,
-                    ["inputs"] = new JsonArray(new JsonObject { ["name"] = "Message", ["type"] = "Text", ["mandatory"] = false }) });
+                spec["events"] = new JsonArray(new JsonObject
+                {
+                    ["name"] = "Notify",
+                    ["mandatory"] = false,
+                    ["inputs"] = new JsonArray(new JsonObject { ["name"] = "Message", ["type"] = "Text", ["mandatory"] = false })
+                });
             if (S(el["styleSheet"]) is { Length: > 0 } css) spec["styleSheet"] = css;
             // Its own JavaScript becomes a script of the new module that it requires (the plan writes scripts/<Name>Script.js). Reactive loads no jQuery
             // and has no osjs: code that uses them must be rewritten.
@@ -760,8 +783,13 @@ static class ScreenTranslator
                 ["name"] = ServerValuesName,
                 ["description"] = "Site properties, role checks and user attributes the screen reads, read on the server (oml migrate: Traditional screens read them there).",
                 ["outputs"] = new JsonArray(used.Select(kv => (JsonNode?)new JsonObject { ["name"] = kv.Key, ["type"] = kv.Value.Type }).ToArray()),
-                ["flow"] = new JsonArray(new JsonObject { ["kind"] = "assign", ["name"] = "Read",
-                    ["assign"] = new JsonObject(used.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value.Expr)))), ["next"] = "End" }),
+                ["flow"] = new JsonArray(new JsonObject
+                {
+                    ["kind"] = "assign",
+                    ["name"] = "Read",
+                    ["assign"] = new JsonObject(used.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value.Expr)))),
+                    ["next"] = "End"
+                }),
             });
             spec["dataActions"] = list;
         }
@@ -1168,8 +1196,13 @@ static class ScreenTranslator
             var an = UniqueAction("Preparation");
             var flow = new JsonArray();
             if (renames.Count > 0)
-                flow.Add(new JsonObject { ["kind"] = "assign", ["name"] = UniqueIn(taken, "Start" + "Values"),
-                    ["assign"] = new JsonObject(renames.Select(kv => KeyValuePair.Create(kv.Value, (JsonNode?)JsonValue.Create(kv.Key)))), ["next"] = entry == "End" && hasOutputs ? SetOutputs : entry });
+                flow.Add(new JsonObject
+                {
+                    ["kind"] = "assign",
+                    ["name"] = UniqueIn(taken, "Start" + "Values"),
+                    ["assign"] = new JsonObject(renames.Select(kv => KeyValuePair.Create(kv.Value, (JsonNode?)JsonValue.Create(kv.Key)))),
+                    ["next"] = entry == "End" && hasOutputs ? SetOutputs : entry
+                });
             daRenames = renames; serverSide = true; daProblem = null;
             try
             {
@@ -2409,12 +2442,14 @@ static class ScreenTranslator
                         else Todo($"{Label(w)} describes the input {target}, which is not a widget of this {kindWord.ToLowerInvariant()}; set its targetWidget");
                     }
                     break;
-                case "input": case "textarea":   // an Input of more than one line is a Text Area in Reactive
+                case "input":
+                case "textarea":   // an Input of more than one line is a Text Area in Reactive
                     var multi = Prop(w, used, "textLines") is { } tl && int.TryParse(tl.Trim(), out var lines) && lines > 1;
                     o = Input(w, used, kind == "textarea" || multi); break;
                 case "inputpassword":   // a Password Input of Traditional Web is an Input of type Password
                     o = Input(w, used, false); o["inputType"] = "Password"; used.Add("passwordtype"); break;
-                case "customplaceholder": case "placeholdercontent":   // the content area of a Form or a block instance: its widgets move up
+                case "customplaceholder":
+                case "placeholdercontent":   // the content area of a Form or a block instance: its widgets move up
                     Many(Objs(w["children"]), into);
                     return;
                 case "button": case "link": o = Click(w, used, kind == "button"); break;
@@ -2443,7 +2478,8 @@ static class ScreenTranslator
                     if (Prop(w, used, "icon") is { } icon) Carry(o, "icon", icon, $"{Label(w)} shows the icon {icon}, which the spec cannot set; choose it in Service Studio");
                     break;
                 case "placeholder": o = New("Placeholder", w, used); break;
-                case "upload": case "fileupload":
+                case "upload":
+                case "fileupload":
                     o = New("Upload", w, used); Visible(w, used, o);
                     if (Prop(w, used, "fileContent", "variable") is { } fc) o["fileContent"] = Rw(fc, Label(w));
                     if (Prop(w, used, "fileName", "filename") is { } fnm) o["fileName"] = Rw(fnm, Label(w));
@@ -2460,7 +2496,8 @@ static class ScreenTranslator
                     Prop(w, used, "variable"); Prop(w, used, "onChange"); Prop(w, used, "radioGroup", "groupName");
                     if (Prop(w, used, "value", "valueText") is { } rval) o["value"] = Rw(rval, Label(w));
                     break;
-                case "radiobutton": case "radiogroup":
+                case "radiobutton":
+                case "radiogroup":
                     o = TodoBox(w, $"is a Radio Button (variable {Prop(w, "variable") ?? "none"}, value {Prop(w, "value", "valueText") ?? "none"}); " + (SpecKeys["radioGroup"] is null
                         ? "the spec has no Radio Group widget, so build the group in Service Studio" : "it has no variable to group it by, so put it in a Radio Group by hand"), false);
                     used.UnionWith(["variable", "value", "valuetext", "style", "visible", "enabled", "display", "onchange", "mandatory"]);
@@ -2474,7 +2511,12 @@ static class ScreenTranslator
                 case "listbox": o = TodoBox(w, "is a List Box, which Reactive does not have; rebuild it as a list of Checkboxes"); break;
                 case "comment": return;
                 case "table": o = HtmlTable(w, used); break;   // a plain HTML table (layout): the same table as HTML elements
-                case "row": case "tablerow": case "cell": case "headercell": case "rowcell": case "tablecell":
+                case "row":
+                case "tablerow":
+                case "cell":
+                case "headercell":
+                case "rowcell":
+                case "tablecell":
                     Many(Objs(w["children"]), into);   // a Reactive Form has no rows and cells: the content moves up
                     return;
                 default:
@@ -2746,7 +2788,8 @@ static class ScreenTranslator
                 var list = Rw(source, at);
                 return new JsonObject
                 {
-                    ["type"] = "If", ["condition"] = $"{list}.Empty",
+                    ["type"] = "If",
+                    ["condition"] = $"{list}.Empty",
                     ["trueBranch"] = new JsonArray(new JsonObject { ["type"] = "Expression", ["value"] = Rw(empty, at) }),
                     ["falseBranch"] = new JsonArray(o),
                 };
@@ -2833,8 +2876,11 @@ static class ScreenTranslator
             foreach (var (evt, handler) in handlers.Where(h => notifyBlock && h.name.Equals("Notify", StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 var ev = (w["events"] as JsonObject)?["Notify"];
-                o["events"] = new JsonObject { ["Notify"] = ev is JsonObject ej && ej["args"] is JsonObject ea && ea.Count > 0
-                    ? new JsonObject { ["action"] = handler, ["args"] = RwTree(ea, at) } : JsonValue.Create(handler) };
+                o["events"] = new JsonObject
+                {
+                    ["Notify"] = ev is JsonObject ej && ej["args"] is JsonObject ea && ea.Count > 0
+                    ? new JsonObject { ["action"] = handler, ["args"] = RwTree(ea, at) } : JsonValue.Create(handler)
+                };
                 handlers.Remove((evt, handler));
             }
             foreach (var (evt, handler) in handlers)
@@ -3194,8 +3240,12 @@ static class ScreenTranslator
           "widgets": [ { "kind": "WebButton", "type": "Button", "name": "Go", "props": { "method": "Submit", "onClick": "Calc" }, "children": [ { "kind": "WebText", "type": "Text", "props": { "text": "Go" } } ] },
                        { "kind": "Input", "name": "TotalInput", "props": { "variable": "Total" } } ] }
         """);
-        var queryCx = plain with { ClientVariables = new HashSet<string> { "Max" }, ClientTypes = new Dictionary<string, string> { ["Max"] = "Integer" },
-            ServerOutputs = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["LoadLimit"] = new Dictionary<string, string> { ["Limit"] = "Integer" } } };
+        var queryCx = plain with
+        {
+            ClientVariables = new HashSet<string> { "Max" },
+            ClientTypes = new Dictionary<string, string> { ["Max"] = "Integer" },
+            ServerOutputs = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["LoadLimit"] = new Dictionary<string, string> { ["Limit"] = "Integer" } }
+        };
         var st = Translate(stub, queryCx);
         JsonObject? Act(string nm) => (At(st.Spec, "actions") as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => Text(x, "name") == nm);
         JsonObject? Srv(string nm) => (At(st.Spec, "_serverActions") as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => Text(x, "name") == nm);
@@ -3310,8 +3360,11 @@ static class ScreenTranslator
             "args": { "Title": "\"Hi\"", "Width": "3" }, "placeholders": { "Body": [ { "kind": "WebText", "type": "Text", "props": { "text": "b" } } ] } },
             { "kind": "WebText", "type": "Text", "props": { "text": "after" } } ] }
         """);
-        var sh = Translate(shared, plain with { ProducerBlocks = new Dictionary<string, ProducerBlock>(StringComparer.OrdinalIgnoreCase)
-            { ["SharedWeb.InfoCard"] = new("Shared.InfoCard", new HashSet<string>(["Title"], StringComparer.OrdinalIgnoreCase), new HashSet<string>(["Notify"], StringComparer.OrdinalIgnoreCase)) } });
+        var sh = Translate(shared, plain with
+        {
+            ProducerBlocks = new Dictionary<string, ProducerBlock>(StringComparer.OrdinalIgnoreCase)
+            { ["SharedWeb.InfoCard"] = new("Shared.InfoCard", new HashSet<string>(["Title"], StringComparer.OrdinalIgnoreCase), new HashSet<string>(["Notify"], StringComparer.OrdinalIgnoreCase)) }
+        });
         Check(Text(sh.Spec, "widgets", 0, "type") == "BlockInstance" && Text(sh.Spec, "widgets", 0, "sourceBlock") == "Shared.InfoCard" && Text(sh.Spec, "widgets", 0, "args", "Title") == "\"Hi\""
             && At(sh.Spec, "widgets", 0, "args", "Width") is null && Has(sh.Todo, "Card2", "Width", "Shared.InfoCard", "no input")
             && Text(sh.Spec, "widgets", 0, "placeholders", "Body", 0, "text") == "b" && Text(sh.Spec, "widgets", 0, "events", "Notify") == "Picked"
@@ -3380,8 +3433,11 @@ static class ScreenTranslator
             { "kind": "ComboBox", "type": "ComboBox", "name": "ListBox", "props": { "variable": "KindId", "source": "GetKinds.List", "sourceAttribute": "Kind.Name" } },
             { "kind": "ComboBox", "type": "ComboBox", "name": "OddBox", "props": { "variable": "KindId", "sourceEntity": "Odd" } } ] }
         """);
-        var comboCx = plain with { Entities = new Dictionary<string, EntityInfo> { ["Color"] = new(true, "Id", "Label", "Order", "Is_Active"), ["Kind"] = new(false, "Id", "Name", null, null) },
-            StaticRecords = new Dictionary<string, IReadOnlyList<(string Id, IReadOnlyDictionary<string, string> Values)>> { ["Color"] = [("Red", new Dictionary<string, string>()), ("Blue", new Dictionary<string, string>())] } };
+        var comboCx = plain with
+        {
+            Entities = new Dictionary<string, EntityInfo> { ["Color"] = new(true, "Id", "Label", "Order", "Is_Active"), ["Kind"] = new(false, "Id", "Name", null, null) },
+            StaticRecords = new Dictionary<string, IReadOnlyList<(string Id, IReadOnlyDictionary<string, string> Values)>> { ["Color"] = [("Red", new Dictionary<string, string>()), ("Blue", new Dictionary<string, string>())] }
+        };
         var cb = Translate(comboIn, comboCx);
         var cw = At(cb.Spec, "widgets") as JsonArray;
         var cAggs = (At(cb.Spec, "aggregates") as JsonArray ?? []).OfType<JsonObject>().ToDictionary(a => Text(a, "name")!);
@@ -3684,7 +3740,7 @@ static class ScreenTranslator
         Check(Text(ls, "aggregates", 0, "maxRecords") == "MaxRecords" && Text(ls, "aggregates", 0, "startIndex") == "StartIndex" && Text(ls, "aggregates", 0, "sorts", 0, "attribute") == "TableSort"
             && At(ls, "locals") is JsonArray locs && locs.OfType<JsonObject>().Any(l => Text(l, "name") == "MaxRecords" && Text(l, "default") == "20")
             && locs.OfType<JsonObject>().Any(l => Text(l, "name") == "TableSort" && Text(l, "default") == "\"Contact.Name\""),
-            $"List: the aggregate pages and sorts with the locals: {ls.ToJsonString()}");
+            $"List: the aggregate pages and sorts with the locals: {ls?.ToJsonString()}");
         var wrap = At(ls, "widgets", 0, "children") as JsonArray;
         Check(Text(wrap, 0, "type") == "If" && Text(wrap, 0, "condition") == "GetContacts.List.Empty" && Text(wrap, 0, "falseBranch", 0, "type") == "TableRecords"
             && At(wrap, 0, "falseBranch", 0, "headerRow", 0, "children", 1) is null
@@ -3745,8 +3801,11 @@ static class ScreenTranslator
             { "kind": "Image", "props": { "image": "Logo" } } ] }
         """);
         var stCx = new Context("Shop", new Dictionary<string, string>(), new HashSet<string>(), new HashSet<string>(), null, [],
-            StaticRecords: new Dictionary<string, IReadOnlyList<(string, IReadOnlyDictionary<string, string>)>> { ["State"] = [
-                ("Open", new Dictionary<string, string> { ["Label"] = "\"Open\"" }), ("Closed", new Dictionary<string, string> { ["Label"] = "\"Closed\"" })] },
+            StaticRecords: new Dictionary<string, IReadOnlyList<(string, IReadOnlyDictionary<string, string>)>>
+            {
+                ["State"] = [
+                ("Open", new Dictionary<string, string> { ["Label"] = "\"Open\"" }), ("Closed", new Dictionary<string, string> { ["Label"] = "\"Closed\"" })]
+            },
             StoreVariables: new Dictionary<string, string> { ["Cart"] = "CartState" });
         var sr = Translate(stIn, stCx);
         var sw = sr.Spec!["widgets"] as JsonArray;

@@ -236,13 +236,17 @@ static class Setup
         {
             TerminalOutput.PrintObject(new
             {
-                action, input, ok = outcome.Ok, output = outcome.Output,
+                action,
+                input,
+                ok = outcome.Ok,
+                output = outcome.Output,
                 open = outcome.OpenKind is null ? null : new { kind = outcome.OpenKind, path = outcome.OpenPath },
-                message = outcome.Message, log = LogFile,
+                message = outcome.Message,
+                log = LogFile,
             });
         }
         if (ui && outcome.Message is { } message)
-            MessageBoxW(IntPtr.Zero, outcome.Ok ? message : $"{message}\n\nLog: {LogFile}", "oml", outcome.Ok ? 0x40u | 0x10000u : 0x10u | 0x10000u);
+            _ = MessageBoxW(IntPtr.Zero, outcome.Ok ? message : $"{message}\n\nLog: {LogFile}", "oml", outcome.Ok ? 0x40u | 0x10000u : 0x10u | 0x10000u);
         return outcome.Ok ? 0 : 1;
     }
 

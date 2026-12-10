@@ -149,7 +149,8 @@ partial class Builder
                     var edges = Edges(insertOwner).ToList();
                     foreach (var end in FlowLayout.Nodes(insertOwner).OfType<IEndNode>().Where(e => !edges.Any(x => ReferenceEquals(x.to, e))).ToList())
                         ((IObjectSignature)end).Delete();
-                }));
+                }
+                ));
                 break;
             }
             case "replaceNode":
@@ -197,7 +198,7 @@ partial class Builder
                     {
                         // A Switch branch: the new node goes on that condition's connector.
                         var successor = outgoing[0].to;
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
+                        EditOne(JsonElement.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })), label);
                         Flow(owner, [node.Clone()], label, condition, "Target", successor);
                     }
                     else
@@ -205,7 +206,7 @@ partial class Builder
                         var connector = new[] { "next", "true", "false", "cycle", "otherwise" }.First(c => ConnectorProperty(c) == property);
                         var actionPath = ElementPaths.PathTo(m, owner) ?? throw new ModelError("the action holding the node has no exact path");
                         var fromPath = ElementPaths.PathTo(owner, from) ?? throw new ModelError("the node before it has no exact path; give it a unique name");
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
+                        EditOne(JsonElement.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })), label);
                         using var insert = JsonDocument.Parse($$"""{"op":"insertNodes","action":{{JsonSerializer.Serialize(actionPath)}},"after":{{JsonSerializer.Serialize(fromPath)}},"connector":"{{connector}}","flow":[{{node.GetRawText()}}]}""");
                         EditOne(insert.RootElement.Clone(), label);
                     }
@@ -430,8 +431,12 @@ partial class Builder
                 {
                     var value = edit.GetProperty("properties").EnumerateObject().Select(p => p.Value).FirstOrDefault();
                     var element = Required("element");
-                    var ready = new System.Text.Json.Nodes.JsonObject { ["op"] = "setArgs", ["element"] = element[..element.LastIndexOf('/')],
-                        ["args"] = new System.Text.Json.Nodes.JsonObject { [input] = value.ValueKind == JsonValueKind.Undefined ? "" : System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()) } };
+                    var ready = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["op"] = "setArgs",
+                        ["element"] = element[..element.LastIndexOf('/')],
+                        ["args"] = new System.Text.Json.Nodes.JsonObject { [input] = value.ValueKind == JsonValueKind.Undefined ? "" : System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()) }
+                    };
                     throw new ModelError($"'{element}' is the input {input} of {Model.NameOf(instance) ?? ElementPaths.Kind(instance)}; set a block input by its name with setArgs. This edit does it: {ready.ToJsonString()}");
                 }
                 CheckSetType(target, edit, Required("element"));
@@ -455,7 +460,7 @@ partial class Builder
                         if (count != 1)
                             throw new ModelError($"{p.Name}: find matches {count} times in its text (it must match once); give a longer find, or set the whole value");
                         var replaced = current.Replace(wanted, replaceWith.GetString() ?? "");
-                        var root = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [p.Name] = replaced })).RootElement.Clone();
+                        var root = JsonElement.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [p.Name] = replaced }));
                         p = root.EnumerateObject().First();
                     }
                     rules.Set(target, p.Name, p.Value);
@@ -680,7 +685,8 @@ partial class Builder
                     Reflect.Call(assignment, "SetVariable", a.Name);
                     Reflect.Call(assignment, "SetValue", a.Value.GetString());
                 }
-            }));
+            }
+            ));
         if (target is IExecuteServerActionNode or IExecuteClientActionNode && node.TryGetProperty("args", out var arguments))
             Defer(target, ($"{where}.args", () => Arguments(target, arguments)));
         if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
@@ -698,7 +704,8 @@ partial class Builder
             {
                 try { AjaxTarget(target, widgetName); }
                 catch (ModelError) { widgetMissing.Add(int.Parse(label[5..^1])); throw; }
-            }));
+            }
+            ));
         foreach (var p in node.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name) && !(ajax && p.Name == "widget"))) Queue(where, m, target, p.Name, p.Value);
         foreach (var (key, property) in new[] { ("next", "Target"), ("true", "TrueTarget"), ("false", "FalseTarget"), ("cycle", "CycleTarget") })
             if (node.TryGetProperty(key, out var to) && to.ValueKind == JsonValueKind.String)
@@ -730,7 +737,8 @@ partial class Builder
                     ? NearestEnd(owner, target) ?? throw new ModelError("this flow has no End node to connect to")
                     : NodeNamed(owner, wanted, label);
                 Connect(target, property, destination);
-            }));
+            }
+            ));
             Change($"node {ElementPaths.PathTo(m, target) ?? Model.NameOf(target)}: {key} goes to {wanted}");
         }
         return any;
@@ -891,7 +899,11 @@ partial class Builder
 
     static string ConnectorProperty(string connector) => connector.ToLowerInvariant() switch
     {
-        "true" => "TrueTarget", "false" => "FalseTarget", "cycle" => "CycleTarget", "next" or "sequence" => "Target", "otherwise" => "OtherwiseTarget",
+        "true" => "TrueTarget",
+        "false" => "FalseTarget",
+        "cycle" => "CycleTarget",
+        "next" or "sequence" => "Target",
+        "otherwise" => "OtherwiseTarget",
         _ => throw new ModelError($"unknown connector '{connector}'"),
     };
 

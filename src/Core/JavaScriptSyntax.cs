@@ -106,9 +106,13 @@ static class JavaScriptSyntax
         var input = new JsonArray(snippets.Select(s => (JsonNode)new JsonObject { ["code"] = s.Code, ["body"] = s.Body }).ToArray()).ToJsonString();
         var info = new ProcessStartInfo(node)
         {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
         };
         info.ArgumentList.Add("-e");
         info.ArgumentList.Add(Program);

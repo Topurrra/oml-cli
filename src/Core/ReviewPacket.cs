@@ -198,7 +198,8 @@ static class ReviewPacket
             var expressions = packet.Flows.Sum(f => f.Expressions.Count) + packet.Other.Count;
             output = new JsonObject
             {
-                ["module"] = packet.Module, ["packet"] = folder,
+                ["module"] = packet.Module,
+                ["packet"] = folder,
                 ["files"] = new JsonArray(InstructionsFile, ChangesFile),
                 ["flows"] = new JsonArray(packet.Flows.Select(f => (JsonNode?)new JsonObject { ["path"] = f.Path, ["kind"] = f.Kind, ["change"] = f.Change }).ToArray()),
                 ["expressions"] = expressions,
@@ -330,7 +331,13 @@ static class ReviewPacket
             if (title.Length == 0) { Reject("no title"); continue; }
             var finding = new JsonObject
             {
-                ["rule"] = Rule, ["severity"] = severity, ["category"] = "logic", ["title"] = title, ["element"] = path, ["detail"] = evidence, ["fix"] = fix.Length > 0 ? fix : null,
+                ["rule"] = Rule,
+                ["severity"] = severity,
+                ["category"] = "logic",
+                ["title"] = title,
+                ["element"] = path,
+                ["detail"] = evidence,
+                ["fix"] = fix.Length > 0 ? fix : null,
                 ["source"] = "reviewer",
             };
             // A finding on code the change did not touch is kept, and marked: the packet did not show that code.
@@ -387,13 +394,18 @@ static class ReviewPacket
         var submitted = imported.Accepted.Count + imported.Rejected.Count;
         var output = new JsonObject
         {
-            ["module"] = review["module"]!.DeepClone(), ["findingsFile"] = findingsPath,
+            ["module"] = review["module"]!.DeepClone(),
+            ["findingsFile"] = findingsPath,
             ["summary"] = new JsonObject
             {
-                ["submitted"] = submitted, ["accepted"] = imported.Accepted.Count, ["rejected"] = imported.Rejected.Count,
+                ["submitted"] = submitted,
+                ["accepted"] = imported.Accepted.Count,
+                ["rejected"] = imported.Rejected.Count,
                 ["score"] = submitted == 0 ? "no findings submitted" : $"{imported.Accepted.Count} of {submitted} accepted",
                 ["outsideChange"] = imported.Accepted.Count(f => f["outsideChange"] is not null),
-                ["omlFindings"] = own.Count, ["changes"] = review["summary"]!["changes"]!.DeepClone(), ["risks"] = review["summary"]!["risks"]!.DeepClone(),
+                ["omlFindings"] = own.Count,
+                ["changes"] = review["summary"]!["changes"]!.DeepClone(),
+                ["risks"] = review["summary"]!["risks"]!.DeepClone(),
             },
             ["findings"] = new JsonArray(all.Select(f => (JsonNode?)f).ToArray()),
             ["rejected"] = new JsonArray(imported.Rejected.Select(f => (JsonNode?)f).ToArray()),

@@ -30,7 +30,8 @@ static class PackageSelfTest
         var solutionPath = Path.Combine(dir, "solution.osp");
         using (var app = (IApplication)Reflect.Call(services, "LoadApplication", File.ReadAllBytes(package), null, null)!)
         using (var loose = (OutSystems.Model.Extensions.IExtension)Reflect.Call(services, "CreateExtension", "LooseExtension", "", services.NewKey())!)
-        using (var solution = (ISolution)Reflect.Call(services, "CreateSolution", "PackageSolution", services.NewKey(), "", "", "")!) {
+        using (var solution = (ISolution)Reflect.Call(services, "CreateSolution", "PackageSolution", services.NewKey(), "", "", "")!)
+        {
             Reflect.Call(solution, "Add", app);
             Reflect.Call(solution, "Add", loose);
             Reflect.Call(solution, "Save", solutionPath);

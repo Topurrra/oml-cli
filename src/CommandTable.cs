@@ -54,7 +54,7 @@ internal static class CommandTable
         new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
-        new("explorer-menu", (_, f) => Setup.Run(Rest(f)), _ => OperatingSystem.IsWindows(), NoTimings: true, Hidden: true),   // menu explorer
+        new("explorer-menu", (_, f) => OperatingSystem.IsWindows() ? Setup.Run(Rest(f)) : throw new PlatformNotSupportedException(), _ => OperatingSystem.IsWindows(), NoTimings: true, Hidden: true),   // menu explorer
         new("architecture", null, Mcp: "read", Warm: true), new("check", null, Mcp: "read", Warm: true), new("review", null, Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part inside Service
         // Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio reports it and Service

@@ -149,7 +149,10 @@ static class StudioUi
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(Script));
         var start = new ProcessStartInfo(shell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
         start.Environment[InternalEnv.UiRequest] = JsonSerializer.Serialize(request);
@@ -204,8 +207,12 @@ static class StudioUi
         var r = Run(new { action = "focus" });
         if (r["window"] is null) throw new CliError(StudioTabs.NoWindow(processes, 0, 0)!, 2);
         var focused = r["focused"]?.GetValue<bool>() == true;
-        Cli.Emit(new { focused, window = r["window"]?.GetValue<long>(),
-            note = focused ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button." });
+        Cli.Emit(new
+        {
+            focused,
+            window = r["window"]?.GetValue<long>(),
+            note = focused ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button."
+        });
         return focused ? 0 : 1;
     }
 

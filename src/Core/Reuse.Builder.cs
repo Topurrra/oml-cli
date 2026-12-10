@@ -243,8 +243,13 @@ partial class Builder
     // The element kind as spec keys name it: "siteProperty Limit", not the model's collection name.
     static string Kind(string collection) => collection switch
     {
-        "Roles" => "role", "SiteProperties" => "siteProperty", "Timers" => "timer", "Processes" => "process",
-        "ClientVariables" => "clientVariable", "SessionVariables" => "sessionVariable", _ => collection,
+        "Roles" => "role",
+        "SiteProperties" => "siteProperty",
+        "Timers" => "timer",
+        "Processes" => "process",
+        "ClientVariables" => "clientVariable",
+        "SessionVariables" => "sessionVariable",
+        _ => collection,
     };
 
     // The model widens access by itself: Anonymous includes Registered and every role, Registered every role.
@@ -278,8 +283,12 @@ partial class Builder
             if (p.Name.Equals("public", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False) { SetPublic(element, p.Value.GetBoolean()); continue; }
             var property = p.Name switch
             {
-                "persistent" => "IsPersistent", "timeout" => "TimeoutInMinutes", "multiTenant" => "IsMultiTenant",
-                "type" => "DataType", "default" => "DefaultValue", _ => char.ToUpperInvariant(p.Name[0]) + p.Name[1..],
+                "persistent" => "IsPersistent",
+                "timeout" => "TimeoutInMinutes",
+                "multiTenant" => "IsMultiTenant",
+                "type" => "DataType",
+                "default" => "DefaultValue",
+                _ => char.ToUpperInvariant(p.Name[0]) + p.Name[1..],
             };
             if (Reflect.Property(element, property) is null) continue;
             var now = Reflect.Get(element, property) switch
@@ -293,7 +302,9 @@ partial class Builder
             };
             var given = p.Value.ValueKind switch
             {
-                JsonValueKind.String => p.Value.GetString()!, JsonValueKind.True => "true", JsonValueKind.False => "false",
+                JsonValueKind.String => p.Value.GetString()!,
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
                 _ => p.Value.GetRawText(),
             };
             static string Flag(string v) => v.Equals("yes", StringComparison.OrdinalIgnoreCase) ? "true" : v.Equals("no", StringComparison.OrdinalIgnoreCase) ? "false" : v;

@@ -318,17 +318,17 @@ internal static partial class Studio
                 .ToList());
             var busy = StillBusy(tabs.Select(t => ProbeTab(t.Tab)).ToList());
             return tabs.Select((t, i) => (object)new
-                {
-                    t.Module,
-                    TabId = TabId(t.Tab),
-                    Busy = busy[i],
-                    t.Dialogs,
-                    Note = busy[i] is true && t.Dialogs.Count == 0
+            {
+                t.Module,
+                TabId = TabId(t.Tab),
+                Busy = busy[i],
+                t.Dialogs,
+                Note = busy[i] is true && t.Dialogs.Count == 0
                         ? "Busy with no dialog showing: Service Studio is most likely holding a prompt for this tab until it's in front. "
                             + "openModule on this module brings the tab forward (and closes the missing-dependencies prompt if that's what shows); "
                             + "or ask the user to select the tab."
                         : null,
-                })
+            })
                 .ToList();
         }
         catch (Exception ex)

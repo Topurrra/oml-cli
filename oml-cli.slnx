@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OmlCli.csproj" />
+    <Project Path="src/Core/OmlCli.Core.csproj" />
+    <Project Path="src/OmlDoc/OmlDoc.csproj" />
+    <Project Path="src/OmlSearch/OmlSearch.csproj" />
+    <Project Path="src/OmlSearch.Adapters.OutSystems/OmlSearch.Adapters.OutSystems.csproj" />
+    <Project Path="src/OmlMemory/OmlMemory.csproj" />
+    <Project Path="src/OmlMemory.Adapters.OutSystems/OmlMemory.Adapters.OutSystems.csproj" />
+    <Project Path="src/OmlCodeMode/OmlCodeMode.csproj" />
+  </Folder>
+  <Folder Name="/studio/">
+    <Project Path="studio/src/ServiceStudioBridge.csproj" />
+    <Project Path="studio/src/Hook/ServiceStudioBridge.Hook.csproj" />
+    <Project Path="studio/tests/fake-host/FakeHost.csproj" />
+    <Project Path="studio/tests/servicestudio-check/ServiceStudioCheck.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AssetsTests/AssetsTests.csproj" />
+    <Project Path="tests/CodeHostTests/CodeHostTests.csproj" />
+    <Project Path="tests/SelectTests/SelectTests.csproj" />
+    <Project Path="tests/ShotTests/ShotTests.csproj" />
+  </Folder>
+</Solution>

@@ -89,8 +89,11 @@ static class ModelTypes
 
     internal static string Describe(JsonElement v) => v.ValueKind switch
     {
-        JsonValueKind.String => $"the text \"{v.GetString()}\"", JsonValueKind.Number => $"the number {v.GetRawText()}",
-        JsonValueKind.True or JsonValueKind.False => v.GetRawText(), JsonValueKind.Object => "an object", JsonValueKind.Array => "a list",
+        JsonValueKind.String => $"the text \"{v.GetString()}\"",
+        JsonValueKind.Number => $"the number {v.GetRawText()}",
+        JsonValueKind.True or JsonValueKind.False => v.GetRawText(),
+        JsonValueKind.Object => "an object",
+        JsonValueKind.Array => "a list",
         _ => v.ValueKind.ToString().ToLowerInvariant(),
     };
 

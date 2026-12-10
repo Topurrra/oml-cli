@@ -25,9 +25,19 @@ static class UsageLog
     // Commands whose second word is a verb worth telling apart in the summary (`app list` vs `app pack`).
     static readonly Dictionary<string, string[]> Verbs = new()
     {
-        ["app"] = ["list", "extract", "pack"], ["extension"] = ["inspect", "new"], ["font"] = ["woff2", "batch"],
-        ["image"] = ["batch"], ["spec"] = ["check", "schema"], ["translations"] = ["export"], ["test"] = ["bdd", "data"], ["studio"] = ["open", "start", "setup", "pull"], ["outsystems-docs"] = ["fetch", "update"], ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
-        ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["skills"] = ["list", "add", "remove", "sync"], ["config"] = ["show", "init", "set"],
+        ["app"] = ["list", "extract", "pack"],
+        ["extension"] = ["inspect", "new"],
+        ["font"] = ["woff2", "batch"],
+        ["image"] = ["batch"],
+        ["spec"] = ["check", "schema"],
+        ["translations"] = ["export"],
+        ["test"] = ["bdd", "data"],
+        ["studio"] = ["open", "start", "setup", "pull"],
+        ["outsystems-docs"] = ["fetch", "update"],
+        ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
+        ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"],
+        ["skills"] = ["list", "add", "remove", "sync"],
+        ["config"] = ["show", "init", "set"],
     };
     // The agent's own session variables, read in this order; the value is hashed before it is written.
     internal static readonly string[] SessionVariables = ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
@@ -66,7 +76,8 @@ static class UsageLog
     // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher relays
     // it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
     internal static string ChildOut = "", ChildErr = "";
-    internal static long ChildBytes;
+    static long ChildBytes;
+    internal static void AddChildBytes(long count) => Interlocked.Add(ref ChildBytes, count);
 
     public static bool Enabled => FilePath is not null;
 
@@ -104,7 +115,10 @@ static class UsageLog
             var line = new JsonObject
             {
                 ["ts"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
-                ["cmd"] = CommandName(args), ["exit"] = exitCode, ["ms"] = ms, ["bytes"] = bytes,
+                ["cmd"] = CommandName(args),
+                ["exit"] = exitCode,
+                ["ms"] = ms,
+                ["bytes"] = bytes,
                 ["v"] = OmlVersion, // memory doctor ignores a failure of an older oml that a newer one passed since
             };
             if (ModuleName(args) is { } module) line["module"] = module;
@@ -301,7 +315,8 @@ static class UsageLog
             string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
             return new Row(n, ts, cmd, o["exit"]?.GetValue<int>() ?? 0, o["ms"]?.GetValue<long>() ?? 0, S("module"), S("error"), o["run"]?.GetValue<bool>() ?? false,
                 S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() ?? [],
-                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic")) { Proj = S("proj"), Version = S("v") };
+                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic"))
+            { Proj = S("proj"), Version = S("v") };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; } // a damaged line is skipped
     }
@@ -356,7 +371,10 @@ static class UsageLog
             var failed = g.Where(r => r.Exit != 0).ToList();
             return new
             {
-                command = g.Key, count = g.Count(), failures = failed.Count, medianMs = median,
+                command = g.Key,
+                count = g.Count(),
+                failures = failed.Count,
+                medianMs = median,
                 totalSeconds = hours is null ? (double?)null : Math.Round(g.Where(r => !r.InRun).Sum(r => r.Ms) / 1000.0, 1),
                 topFailures = failed.GroupBy(r => r.Error ?? "(no message)").OrderByDescending(f => f.Count()).ThenBy(f => f.Key, StringComparer.Ordinal)
                     .Select(f => new { message = f.Key, count = f.Count() }).ToArray(),
@@ -373,15 +391,21 @@ static class UsageLog
                 var oml = g.Sum(r => r.Ms) / 1000.0;
                 return new
                 {
-                    start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), end = last.ToLocalTime().ToString("HH:mm"),
-                    commands = g.Count(), omlSeconds = Math.Round(oml), wallSeconds = Math.Round(Math.Max(wall, oml)),
+                    start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                    end = last.ToLocalTime().ToString("HH:mm"),
+                    commands = g.Count,
+                    omlSeconds = Math.Round(oml),
+                    wallSeconds = Math.Round(Math.Max(wall, oml)),
                     betweenCommandsSeconds = Math.Round(Math.Max(0, wall - oml)),
                     slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms)).Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
                 };
             }).OrderBy(s => s.start, StringComparer.Ordinal).ToArray();
         TerminalOutput.PrintObject(new
         {
-            file, hours, lines = rows.Count, sessions,
+            file,
+            hours,
+            lines = rows.Count,
+            sessions,
             note = hours is null ? null : "omlSeconds: oml running commands. betweenCommandsSeconds: the rest of the session, which is the agent thinking (or you away). A gap of 30 minutes starts a new session.",
             commands = hours is null ? commands : commands.OrderByDescending(c => c.totalSeconds).ToArray(),
         });

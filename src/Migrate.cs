@@ -529,8 +529,14 @@ static partial class Migrate
 
         r.Plan = new JsonObject
         {
-            ["source"] = oldFile, ["sourceModule"] = r.OldName, ["target"] = newName, ["preparedModule"] = r.Prepare is null ? null : r.Prepared, ["migrateSource"] = r.Source is null ? null : r.MigrateSource,
-            ["elements"] = elements, ["wrappers"] = wrappers, ["references"] = references,
+            ["source"] = oldFile,
+            ["sourceModule"] = r.OldName,
+            ["target"] = newName,
+            ["preparedModule"] = r.Prepare is null ? null : r.Prepared,
+            ["migrateSource"] = r.Source is null ? null : r.MigrateSource,
+            ["elements"] = elements,
+            ["wrappers"] = wrappers,
+            ["references"] = references,
             ["otherContent"] = new JsonArray(r.Others.Select(o => (JsonNode?)new JsonObject { ["kind"] = o.Kind, ["name"] = o.Name, ["decision"] = o.Decision, ["why"] = o.Why }).ToArray()),
         };
         Notes(r, inspect);

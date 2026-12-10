@@ -126,7 +126,9 @@ internal static class UpskillPatterns
             var groups = failed.GroupBy(KeyOf).Where(g => g.Count() >= 2).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new JsonObject
                 {
-                    ["command"] = g.Key, ["count"] = g.Count(), ["sessions"] = g.Select(c => c.Harness + c.Session).Distinct().Count(),
+                    ["command"] = g.Key,
+                    ["count"] = g.Count(),
+                    ["sessions"] = g.Select(c => c.Harness + c.Session).Distinct().Count(),
                     ["lastError"] = UpskillRedact.Text(FirstLine(g.OrderBy(c => c.Ts).Last().Head)),
                 });
             obj["repeated"] = Top(groups, o);
@@ -254,8 +256,12 @@ internal static class UpskillPatterns
         {
             obj["groups"] = Top(groups.Select(g => new JsonObject
             {
-                ["times"] = g.Count(), ["days"] = g.Select(p => p.Ts.Date).Distinct().Count(), ["sessions"] = g.Select(p => p.Harness + p.Session).Distinct().Count(),
-                ["first"] = Day(g.Min(p => p.Ts)), ["last"] = Day(g.Max(p => p.Ts)), ["text"] = UpskillRedact.Text(g.First().Text),
+                ["times"] = g.Count(),
+                ["days"] = g.Select(p => p.Ts.Date).Distinct().Count(),
+                ["sessions"] = g.Select(p => p.Harness + p.Session).Distinct().Count(),
+                ["first"] = Day(g.Min(p => p.Ts)),
+                ["last"] = Day(g.Max(p => p.Ts)),
+                ["text"] = UpskillRedact.Text(g.First().Text),
             }), o);
         });
     }

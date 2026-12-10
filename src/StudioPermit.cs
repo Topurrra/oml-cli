@@ -100,11 +100,17 @@ static partial class StudioLaunch
         var now = DateTime.UtcNow;
         return new JsonObject
         {
-            ["permit"] = true, ["environment"] = p.Host,
-            ["until"] = p.UntilUtc.ToString("o", CultureInfo.InvariantCulture), ["untilLocal"] = Local(p.UntilUtc),
-            ["created"] = p.CreatedUtc.ToString("o", CultureInfo.InvariantCulture), ["createdLocal"] = Local(p.CreatedUtc),
-            ["minutesLeft"] = (int)Math.Ceiling((p.UntilUtc - now).TotalMinutes), ["launches"] = PermitLaunches(p),
-            ["user"] = p.User, ["machine"] = p.Machine, ["log"] = PermitLog,
+            ["permit"] = true,
+            ["environment"] = p.Host,
+            ["until"] = p.UntilUtc.ToString("o", CultureInfo.InvariantCulture),
+            ["untilLocal"] = Local(p.UntilUtc),
+            ["created"] = p.CreatedUtc.ToString("o", CultureInfo.InvariantCulture),
+            ["createdLocal"] = Local(p.CreatedUtc),
+            ["minutesLeft"] = (int)Math.Ceiling((p.UntilUtc - now).TotalMinutes),
+            ["launches"] = PermitLaunches(p),
+            ["user"] = p.User,
+            ["machine"] = p.Machine,
+            ["log"] = PermitLog,
         };
     }
 
@@ -173,9 +179,11 @@ static partial class StudioLaunch
             ["schema"] = 1,
             ["about"] = "The person's permit for their own agent to start Service Studio and open files in it on one environment until a set time (oml studio permit). Only oml studio permit, run by a person, writes it.",
             ["environment"] = host,
-            ["untilUtc"] = untilUtc.ToString("o", CultureInfo.InvariantCulture), ["untilLocal"] = Local(untilUtc),
+            ["untilUtc"] = untilUtc.ToString("o", CultureInfo.InvariantCulture),
+            ["untilLocal"] = Local(untilUtc),
             ["createdUtc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
-            ["user"] = Environment.UserName, ["machine"] = Environment.MachineName,
+            ["user"] = Environment.UserName,
+            ["machine"] = Environment.MachineName,
         };
         try
         {
@@ -300,8 +308,14 @@ static partial class StudioLaunch
                 var data = text.TrimStart().StartsWith('{') ? text : text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("data:"))?[5..].Trim() ?? "";
                 return JsonNode.Parse(data);
             }
-            Send(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject
-                { ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(), ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = "permit" } } }, true);
+            Send(new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 1,
+                ["method"] = "initialize",
+                ["params"] = new JsonObject
+                { ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(), ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = "permit" } }
+            }, true);
             try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, false); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
             var answer = Send(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 2, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = "status", ["arguments"] = new JsonObject() } }, true);
             var result = answer?["result"];

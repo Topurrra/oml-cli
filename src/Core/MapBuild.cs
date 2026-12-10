@@ -107,9 +107,19 @@ static class MapBuild
             foreach (var (input, reason) in result.skipped) failed.Add((input == file ? file : file + "!" + Path.GetFileName(input), reason));
             var doc = new JsonObject
             {
-                ["schema"] = Schema, ["file"] = file, ["sha256"] = hash, ["size"] = new FileInfo(file).Length, ["mtime"] = File.GetLastWriteTimeUtc(file).Ticks, ["apps"] = appFilter, ["appHint"] = appHint, ["readAt"] = DateTime.UtcNow.ToString("O"),
-                ["modules"] = result.document["modules"]!.DeepClone(), ["edges"] = result.document["edges"]!.DeepClone(),
-                ["applications"] = result.document["applications"]!.DeepClone(), ["facts"] = facts, ["partial"] = result.skipped.Count > 0 ? true : null,
+                ["schema"] = Schema,
+                ["file"] = file,
+                ["sha256"] = hash,
+                ["size"] = new FileInfo(file).Length,
+                ["mtime"] = File.GetLastWriteTimeUtc(file).Ticks,
+                ["apps"] = appFilter,
+                ["appHint"] = appHint,
+                ["readAt"] = DateTime.UtcNow.ToString("O"),
+                ["modules"] = result.document["modules"]!.DeepClone(),
+                ["edges"] = result.document["edges"]!.DeepClone(),
+                ["applications"] = result.document["applications"]!.DeepClone(),
+                ["facts"] = facts,
+                ["partial"] = result.skipped.Count > 0 ? true : null,
             };
             File.WriteAllText(target, doc.ToJsonString());
             read.Add(file);
@@ -121,9 +131,11 @@ static class MapBuild
         foreach (var f in removed) File.Delete(f);
         var info = new JsonObject
         {
-            ["project"] = project, ["inputs"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
+            ["project"] = project,
+            ["inputs"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             ["apps"] = new JsonArray(apps.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
-            ["builtAt"] = DateTime.UtcNow.ToString("O"), ["files"] = files.Count,
+            ["builtAt"] = DateTime.UtcNow.ToString("O"),
+            ["files"] = files.Count,
             // The inputs that could not be read and why (a module OutSystems protects, say): oml studio uses tells "not in the map"
             // from "its file could not be read", which a pull and a rebuild do not fix.
             ["failed"] = new JsonArray(failed.Select(f => (JsonNode)new JsonObject { ["file"] = f.file, ["module"] = Path.GetFileNameWithoutExtension(f.file.Split('!')[^1]), ["reason"] = f.reason }).ToArray()),
@@ -138,9 +150,15 @@ static class MapBuild
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add("Could not write .oml/map.json in this folder: give --project <name> to later map commands."); }
         return Cli.Emit(new
         {
-            project, map = folder, files = files.Count, read = read.Count, reused = reused.Count, removed = removed.Count,
+            project,
+            map = folder,
+            files = files.Count,
+            read = read.Count,
+            reused = reused.Count,
+            removed = removed.Count,
             failed = failed.Select(f => new { file = f.file, reason = f.reason }).ToArray(),
-            warnings, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
+            warnings,
+            seconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
             next = $"oml map overview --project {project}",
         });
     }
@@ -165,7 +183,9 @@ static class MapBuild
         var run = TimerAction(t);
         return new JsonObject
         {
-            ["name"] = Read(() => Name(t)) ?? "", ["action"] = run is null ? "" : Read(() => Name(run)) ?? "", ["actionModule"] = run is null ? null : Read(() => Owner(run!)),
+            ["name"] = Read(() => Name(t)) ?? "",
+            ["action"] = run is null ? "" : Read(() => Name(run)) ?? "",
+            ["actionModule"] = run is null ? null : Read(() => Owner(run!)),
             ["schedule"] = Read(() => Reflect.Get(t, "Schedule") as string),
         };
     }
@@ -197,10 +217,13 @@ static class MapBuild
                 restMethods[a] = (Name(integration), Name(a));
                 methods.Add(new JsonObject
                 {
-                    ["name"] = Name(a), ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(), ["url"] = Reflect.Get(a, "URLPath") as string,
+                    ["name"] = Name(a),
+                    ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(),
+                    ["url"] = Reflect.Get(a, "URLPath") as string,
                     ["inputs"] = Params(m, Reflect.Get(a, "InputParameters"), "InputPlacement", Reflect.Get(a, "URLPath") as string),
                     ["outputs"] = Params(m, Reflect.Get(a, "OutputParameters"), "OutputPlacement", null),
-                    ["sampleRequest"] = Clip(Reflect.Get(a, "SampleRequest") as string), ["sampleResponse"] = Clip(Reflect.Get(a, "SampleResponse") as string),
+                    ["sampleRequest"] = Clip(Reflect.Get(a, "SampleRequest") as string),
+                    ["sampleResponse"] = Clip(Reflect.Get(a, "SampleResponse") as string),
                 });
             }
             // The structures the API brought with it (CrmApiCustomerDto): what its requests and responses hold.
@@ -214,7 +237,9 @@ static class MapBuild
             ["name"] = Name(i),
             ["methods"] = Sorted(new JsonArray(RestModel.Actions(i).Select(a => (JsonNode)new JsonObject
             {
-                ["name"] = Name(a), ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(), ["url"] = Reflect.Get(a, "URLPath") as string,
+                ["name"] = Name(a),
+                ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(),
+                ["url"] = Reflect.Get(a, "URLPath") as string,
             }).ToArray()), "name"),
         }).ToArray());
 
@@ -244,7 +269,8 @@ static class MapBuild
                 ["launchAction"] = Name(Reflect.Get(p, "LaunchProcessAction")),
                 ["activities"] = Sorted(new JsonArray(p.Nodes.Select(n => (JsonNode)new JsonObject
                 {
-                    ["name"] = Name(n), ["kind"] = ElementPaths.Kind(n),
+                    ["name"] = Name(n),
+                    ["kind"] = ElementPaths.Kind(n),
                     ["startsOn"] = Reflect.Get(n, "StartOn") is ITrigger t && t.Entity is { } te ? Name(te) + " " + t.Action : null,
                     ["process"] = n is OutSystems.Model.Processes.Nodes.IExecuteProcessNode x ? Name(x.Process) : null,
                 }).ToArray()), "name"),
@@ -255,19 +281,26 @@ static class MapBuild
 
         return new JsonObject
         {
-            ["name"] = name, ["application"] = app,
+            ["name"] = name,
+            ["application"] = app,
             ["entities"] = Sorted(new JsonArray(m.Entities.Select(e => (JsonNode)new JsonObject
             {
-                ["name"] = e.Name, ["public"] = e.Public, ["static"] = Reflect.Get(e, "EntityKind")?.ToString() == "Static",
+                ["name"] = e.Name,
+                ["public"] = e.Public,
+                ["static"] = Reflect.Get(e, "EntityKind")?.ToString() == "Static",
                 ["attributes"] = Attributes(m, e.Attributes.Cast<IAttribute>(), e.IdentifierAttribute),
             }).ToArray()), "name"),
             ["structures"] = Sorted(new JsonArray(m.Structures.Select(s => (JsonNode)new JsonObject
             {
-                ["name"] = s.Name, ["public"] = Reflect.Get(s, "Public") is true,
+                ["name"] = s.Name,
+                ["public"] = Reflect.Get(s, "Public") is true,
                 ["attributes"] = Attributes(m, s.Attributes.Cast<IAttribute>(), null),
             }).ToArray()), "name"),
-            ["restConsumed"] = Sorted(consumed, "name"), ["restExposed"] = Sorted(exposed, "name"),
-            ["processes"] = Sorted(processes, "name"), ["timers"] = Sorted(timers, "name"), ["flows"] = Sorted(flows, "path"),
+            ["restConsumed"] = Sorted(consumed, "name"),
+            ["restExposed"] = Sorted(exposed, "name"),
+            ["processes"] = Sorted(processes, "name"),
+            ["timers"] = Sorted(timers, "name"),
+            ["flows"] = Sorted(flows, "path"),
             // The module's own actions: a query tells an action this copy of the module lacks (an older copy) from one
             // nothing uses, since an action with nothing in its flow has no flow here.
             ["actions"] = Sorted(new JsonArray(new[] { ("ServerActions", "ServerAction"), ("ClientActions", "ClientAction"), ("ServiceActions", "ServiceAction") }
@@ -429,7 +462,8 @@ static class MapBuild
         }
         return Sorted(new JsonArray(holders.Select(x => (JsonNode)new JsonObject
         {
-            ["path"] = x.Key, ["kind"] = x.Value.kind,
+            ["path"] = x.Key,
+            ["kind"] = x.Value.kind,
             ["calls"] = new JsonArray(x.Value.calls.OrderBy(c => c.ToJsonString(), StringComparer.Ordinal).Select(c => (JsonNode)c).ToArray()),
         }).ToArray()), "path");
     }
@@ -587,9 +621,14 @@ static class MapBuild
         static JsonArray Names(object? list) => new(((list as System.Collections.IEnumerable)?.Cast<object>() ?? []).Select(p => Name(p)).Where(n => n.Length > 0).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         return new JsonObject
         {
-            ["path"] = CheckRules.PathOf(owner), ["kind"] = kind, ["public"] = Reflect.Get(owner, "Public") is true ? true : null,
-            ["inputs"] = Names(Parameters(owner, "InputParameters")), ["outputs"] = Names(Parameters(owner, "OutputParameters")),
-            ["calls"] = calls, ["reads"] = reads, ["assigns"] = assigns,
+            ["path"] = CheckRules.PathOf(owner),
+            ["kind"] = kind,
+            ["public"] = Reflect.Get(owner, "Public") is true ? true : null,
+            ["inputs"] = Names(Parameters(owner, "InputParameters")),
+            ["outputs"] = Names(Parameters(owner, "OutputParameters")),
+            ["calls"] = calls,
+            ["reads"] = reads,
+            ["assigns"] = assigns,
         };
     }
 }

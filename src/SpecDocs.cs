@@ -136,7 +136,7 @@ static class SpecDocs
         }
         // 3. a backticked name mentioned in a section: the section that mentions it most.
         var mention = new Regex("`" + Regex.Escape(query) + "`", RegexOptions.IgnoreCase);
-        return Sections.Where(s => s.Title != "Spec keys").Select(s => (s, n: mention.Matches(string.Join("\n", s.Body)).Count)).Where(x => x.n > 0)
+        return Sections.Where(s => s.Title != "Spec keys").Select(s => (s, n: mention.Count(string.Join("\n", s.Body)))).Where(x => x.n > 0)
             .OrderByDescending(x => x.n).Select(x => x.s).ToList();
     }
 
@@ -156,7 +156,7 @@ static class SpecDocs
         }
         var main = found[0];
         var sb = new StringBuilder();
-        sb.Append(new string('#', main.Level)).Append(' ').AppendLine(main.Title);
+        sb.Append('#', main.Level).Append(' ').AppendLine(main.Title);
         if (main.Body.Count > 0) sb.AppendLine().AppendLine(string.Join("\n", main.Body));
         if (main.Children.Count > 0)
             sb.AppendLine().AppendLine("Subtopics: " + string.Join(", ", main.Children.Select(c => $"oml spec \"{c.Title}\"")));
