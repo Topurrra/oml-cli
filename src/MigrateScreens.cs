@@ -3684,7 +3684,7 @@ static class ScreenTranslator
         Check(Text(ls, "aggregates", 0, "maxRecords") == "MaxRecords" && Text(ls, "aggregates", 0, "startIndex") == "StartIndex" && Text(ls, "aggregates", 0, "sorts", 0, "attribute") == "TableSort"
             && At(ls, "locals") is JsonArray locs && locs.OfType<JsonObject>().Any(l => Text(l, "name") == "MaxRecords" && Text(l, "default") == "20")
             && locs.OfType<JsonObject>().Any(l => Text(l, "name") == "TableSort" && Text(l, "default") == "\"Contact.Name\""),
-            $"List: the aggregate pages and sorts with the locals: {ls.ToJsonString()}");
+            $"List: the aggregate pages and sorts with the locals: {ls?.ToJsonString()}");
         var wrap = At(ls, "widgets", 0, "children") as JsonArray;
         Check(Text(wrap, 0, "type") == "If" && Text(wrap, 0, "condition") == "GetContacts.List.Empty" && Text(wrap, 0, "falseBranch", 0, "type") == "TableRecords"
             && At(wrap, 0, "falseBranch", 0, "headerRow", 0, "children", 1) is null

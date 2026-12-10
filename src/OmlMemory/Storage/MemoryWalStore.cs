@@ -209,10 +209,6 @@ public sealed class MemoryWalStore
         return store;
     }
 
-    /// <summary>Test seam: called with a stage name while a WAL is installed; may throw to simulate a crash.</summary>
-    [ThreadStatic]
-    internal static Action<string>? InstallHook;
-
     /// <summary>
     /// Writes a complete hash-chained WAL for <paramref name="records"/> to a temp file in the same folder,
     /// flushes it to disk and moves it into place atomically, holding the WAL lock. Either no memory.wal
@@ -250,8 +246,6 @@ public sealed class MemoryWalStore
                     fs.Flush(true);
                 }
 
-                InstallHook?.Invoke("temp-written");
-
                 if (overwrite)
                 {
                     // Stale caches go first: a crash after this point leaves the old WAL with no cache, which is rebuilt.
@@ -261,8 +255,6 @@ public sealed class MemoryWalStore
                     var searchDir = Path.Combine(store.MemoryDir, "search");
                     if (Directory.Exists(searchDir)) Directory.Delete(searchDir, recursive: true);
                 }
-
-                InstallHook?.Invoke("before-move");
 
                 try
                 {

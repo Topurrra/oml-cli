@@ -1036,7 +1036,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
     }
 
     /// <summary>Tests and benchmarks: CountMatches fans out even when no source can match (before S17).</summary>
-    internal static bool LegacyCountFanOut;
+    internal static bool LegacyCountFanOut { get; set; }
 
     private static bool CannotMatchAll(SegmentEntry[] segments, SegmentSearchIndex? bufferIndex, string query)
     {
@@ -1376,13 +1376,13 @@ public sealed class IncrementalSearchStore : ISearchEngine
     }
 
     /// <summary>Tests: every segment picks its own typo corrections (before S12).</summary>
-    internal static bool LocalTypoChoice;
+    internal static bool LocalTypoChoice { get; set; }
 
     /// <summary>Tests and benchmarks: CountMatches builds store statistics even when they cannot change the count (before S15a).</summary>
-    internal static bool LegacyCountStats;
+    internal static bool LegacyCountStats { get; set; }
 
     /// <summary>Tests and benchmarks: lexical sources prune against the k-th best of perSegTop, not of the shown count (before S13).</summary>
-    internal static bool LegacyPerSegTopBound;
+    internal static bool LegacyPerSegTopBound { get; set; }
 
     /// <summary>
     /// A query word that no source knows is corrected by the best three candidates over all sources, ordered by edit
@@ -1481,7 +1481,7 @@ public sealed class IncrementalSearchStore : ISearchEngine
     private readonly record struct MergedEntry(int Src, int DocId, int Tier, double Score);
 
     /// <summary>Tests and benchmarks: store statistics in their own parallel pass before the collection (before S15a).</summary>
-    internal static bool SeparateStatsPass;
+    internal static bool SeparateStatsPass { get; set; }
 
     /// <summary>
     /// Store statistics built by the workers of the sources' parallel collection: a worker first expands its own source,

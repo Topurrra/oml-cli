@@ -361,9 +361,10 @@ static class EvolveCommand
                 var retracted = new List<int>();
                 foreach (var rid in (JsonArray)undo["records"]!)
                 {
-                    var (code, output) = Captured(() => MemoryCommand.Run(["retract", rid!.GetValue<int>().ToString(CultureInfo.InvariantCulture), "--why", $"undone with oml learn undo {id}", "--src", "evolve", "--dir", folder]));
+                    var recordId = rid!.GetValue<int>();
+                    var (code, output) = Captured(() => MemoryCommand.Run(["retract", recordId.ToString(CultureInfo.InvariantCulture), "--why", $"undone with oml learn undo {id}", "--src", "evolve", "--dir", folder]));
                     if (code != 0 && output?["error"]?.GetValue<string>() is { } error && !error.Contains("already", StringComparison.Ordinal)) throw new EvolveException("oml memory retract failed: " + error, 1);
-                    retracted.Add(rid.GetValue<int>());
+                    retracted.Add(recordId);
                 }
                 result = new { undone = id, retracted };
                 break;

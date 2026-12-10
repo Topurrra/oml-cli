@@ -76,7 +76,7 @@ internal static class BitPack
     }
 
     /// <summary>Tests: unpack without vectors (the fallback for hardware without 128-bit SIMD).</summary>
-    internal static bool ForceScalar;
+    internal static bool ForceScalar { get; set; }
 
     /// <summary>
     /// Unpacks 128 document-id deltas of width <paramref name="bits"/> and turns them into ids in place:

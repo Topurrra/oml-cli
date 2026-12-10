@@ -479,19 +479,19 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests and benchmarks: CountMatches walks every matching document (before S15a).</summary>
-    internal static bool LegacyCountWalk;
+    internal static bool LegacyCountWalk { get; set; }
 
     /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size (before S17).</summary>
-    internal static bool LegacyCapacity;
+    internal static bool LegacyCapacity { get; set; }
 
     /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a time (before S17).</summary>
-    internal static bool LegacyAdvance;
+    internal static bool LegacyAdvance { get; set; }
 
     /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position loop (before S17).</summary>
-    internal static bool LegacySkipPositions;
+    internal static bool LegacySkipPositions { get; set; }
 
     /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in v5.</summary>
-    internal static bool LegacyPositionTable;
+    internal static bool LegacyPositionTable { get; set; }
 
     /// <summary>Documents in both posting lists (both cursors at their start; the rarer one drives, the other skips).</summary>
     private static int CountCommon(TermCursor a, TermCursor b)
@@ -1478,7 +1478,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: the semantic scan of large segments with a priority queue per shard (the code before S11).</summary>
-    internal static bool LegacySemanticScan;
+    internal static bool LegacySemanticScan { get; set; }
 
     /// <summary>
     /// <see cref="SemKey"/> packed so that unsigned order is <see cref="SemKey"/> order: the cosine's bits mapped to an
@@ -1804,7 +1804,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: the ranked hybrid scan of a store's source on one thread (before S11).</summary>
-    internal static bool LegacyDenseScan;
+    internal static bool LegacyDenseScan { get; set; }
 
     /// <summary>
     /// The ranked hybrid scan (every accepted score into <paramref name="dense"/>, nothing pruned) over
@@ -1927,7 +1927,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: never remember id filter answers (every document asks the filter, as before S11).</summary>
-    internal static bool DisableIdMemo;
+    internal static bool DisableIdMemo { get; set; }
 
     /// <summary>
     /// The gate for the combined id filters (<paramref name="mask"/>, then the scope's). It remembers answers only when
@@ -2007,22 +2007,22 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: every pruning bound carries the full proximity bonus (before S13).</summary>
-    internal static bool LegacyProximitySlack;
+    internal static bool LegacyProximitySlack { get; set; }
 
     /// <summary>Tests: the pruned union scan walks WAND pivots as before S13 (no block-max MaxScore).</summary>
-    internal static bool LegacyUnionScan;
+    internal static bool LegacyUnionScan { get; set; }
 
     /// <summary>Tests: decode posting blocks through bounds-checked spans only (before S13).</summary>
-    internal static bool SafeDecode;
+    internal static bool SafeDecode { get; set; }
 
     /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a block (before S15a).</summary>
-    internal static bool StorePassedPositions;
+    internal static bool StorePassedPositions { get; set; }
 
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads (0 = off).</summary>
     internal static int PrefetchAhead = 6;
 
     /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan (before S13).</summary>
-    internal static bool LegacyWandScan;
+    internal static bool LegacyWandScan { get; set; }
 
     /// <summary>True when an upper bound (with a margin for float rounding of the stored maxima) cannot reach the threshold.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3294,7 +3294,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests: build every excluded-document set up front as before S12 (no skipping).</summary>
-    internal static bool EagerExclusion;
+    internal static bool EagerExclusion { get; set; }
 
     /// <summary>
     /// The documents a query's -terms and -"phrases" exclude. Phrases are expanded into a set as before; a -term is not:
@@ -3986,7 +3986,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     private const int TermIdMemoSize = 64;
 
     /// <summary>Tests and benchmarks: every term lookup searches the dictionary (before S15a).</summary>
-    internal static bool NoTermIdMemo;
+    internal static bool NoTermIdMemo { get; set; }
 
     private int LookupTermId(ReadOnlySpan<byte> span, string term)
     {
@@ -4264,7 +4264,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>Tests and benchmarks: hits carry their body decoded (before S15a).</summary>
-    internal static bool EagerBodies;
+    internal static bool EagerBodies { get; set; }
 
     internal string DecodeDocIdInternal(ReadOnlySpan<byte> span, int docId) => DecodeDocId(span, docId);
 

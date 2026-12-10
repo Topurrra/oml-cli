@@ -107,7 +107,7 @@ internal static class CodeMode
         {
             to.Write(buffer, 0, read);
             to.Flush();
-            Interlocked.Add(ref UsageLog.ChildBytes, read);
+            UsageLog.AddChildBytes(read);
             var count = decoder.GetChars(buffer, 0, read, chars, 0);
             if (kept.Length < UsageLog.KeepText) kept.Append(chars, 0, Math.Min(count, UsageLog.KeepText - kept.Length));
         }

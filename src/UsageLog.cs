@@ -66,7 +66,8 @@ static class UsageLog
     // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher relays
     // it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
     internal static string ChildOut = "", ChildErr = "";
-    internal static long ChildBytes;
+    static long ChildBytes;
+    internal static void AddChildBytes(long count) => Interlocked.Add(ref ChildBytes, count);
 
     public static bool Enabled => FilePath is not null;
 
@@ -374,7 +375,7 @@ static class UsageLog
                 return new
                 {
                     start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), end = last.ToLocalTime().ToString("HH:mm"),
-                    commands = g.Count(), omlSeconds = Math.Round(oml), wallSeconds = Math.Round(Math.Max(wall, oml)),
+                    commands = g.Count, omlSeconds = Math.Round(oml), wallSeconds = Math.Round(Math.Max(wall, oml)),
                     betweenCommandsSeconds = Math.Round(Math.Max(0, wall - oml)),
                     slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms)).Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
                 };

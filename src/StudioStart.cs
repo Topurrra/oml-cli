@@ -156,7 +156,7 @@ static partial class StudioBridge
             try
             {
                 Directory.CreateDirectory(menu);
-                var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell is not available.");
+                var shellType = (OperatingSystem.IsWindows() ? Type.GetTypeFromProgID("WScript.Shell") : null) ?? throw new InvalidOperationException("WScript.Shell is not available.");
                 var shell = Activator.CreateInstance(shellType)!;
                 var shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [link])!;
                 var t = shortcut.GetType();

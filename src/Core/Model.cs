@@ -405,10 +405,10 @@ static class Model
         foreach (var p in NameProperties.GetOrAdd(o.GetType(), type =>
                  {
                      var named = new[] { "Name", "Label" }.SelectMany(property => Reflect.Interfaces(o).Select(i => i.GetProperty(property)))
-                         .Where(p => p?.PropertyType == typeof(string)).ToArray()!;
+                         .OfType<PropertyInfo>().Where(p => p.PropertyType == typeof(string)).ToArray();
                      // A Service Studio object without a public model interface (a test case, an assert node): its own Name or Label.
                      return named.Length > 0 || !HiddenKinds.Any(k => type.FullName!.StartsWith(k, StringComparison.Ordinal)) ? named
-                         : new[] { "Name", "Label" }.Select(property => type.GetProperty(property)).Where(p => p?.PropertyType == typeof(string)).ToArray()!;
+                         : new[] { "Name", "Label" }.Select(property => type.GetProperty(property)).OfType<PropertyInfo>().Where(p => p.PropertyType == typeof(string)).ToArray();
                  }))
         {
             try { if (p.GetValue(o) is string { Length: > 0 } name) return name; }
