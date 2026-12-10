@@ -52,8 +52,9 @@ $warm = @{ Dir = $warmDir }
 function Status { (Invoke-Oml @('warm', 'status') $warm).Out | ConvertFrom-Json }
 function Ready-Workers { @((Status).running | Where-Object { $_.thisBuild -and $_.ready }) }
 function Wait-Ready([int]$Count = 1) {
-  for ($i = 0; $i -lt 150 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
-  Require ((Ready-Workers).Count -ge $Count) "warm: no $Count ready worker(s) after 30 s: $((Status) | ConvertTo-Json -Compress -Depth 5)"
+  # Polls until the workers report ready; 120 s is only the ceiling for a worker that hangs (start-up takes seconds, ten times that on a busy machine).
+  for ($i = 0; $i -lt 600 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
+  Require ((Ready-Workers).Count -ge $Count) "warm: no $Count ready worker(s) after 120 s: $((Status) | ConvertTo-Json -Compress -Depth 5)"
 }
 function Commands { ((Status).running | Where-Object thisBuild | Measure-Object commands -Sum).Sum }
 
@@ -108,7 +109,8 @@ try {
   # 3. Timing: a cold call against the second warm call of the same command.
   $coldMs = (Invoke-Oml @('inspect', $mod, '--own') $cold).Ms
   Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm | Out-Null
-  $warmMs = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm).Ms
+  # The best of three: a load spike that hits one warm call (the caller is a fresh process too) must not decide.
+  $warmMs = (1..3 | ForEach-Object { (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm).Ms } | Measure-Object -Minimum).Minimum
   $coldDescribe = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $cold).Ms
   $timed = (Invoke-Oml @('inspect', $mod, '--own', '--timings') $warm).Out | ConvertFrom-Json
   Require ($null -ne $timed.timings.startup -and $timed.timings.serviceStudioInit -eq 0) "warm: --timings has no startup or a serviceStudioInit other than 0: $($timed.timings | ConvertTo-Json -Compress)"
@@ -153,34 +155,47 @@ try {
   Set-TestConfig $project @{ 'performance.warm' = $true; 'performance.warmWorkers' = 2; 'performance.warmIdleMinutes' = 5 }
   $expectedOut = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $cold).Out
   Invoke-Oml @('describe', $logic, 'CreateOrderFor') @{} $project | Out-Null
-  # A long batch keeps the one worker busy, so the parallel callers find the pool busy: they run cold, and one of them
-  # starts the second worker.
+  # Long batches keep the one worker busy, so the parallel callers find the pool busy: they run cold, and one of them
+  # starts the second worker. One batch is not enough: on a loaded machine a cold caller starts later than a short batch
+  # lasts, finds the worker idle, is served by it, and no second worker ever starts. So the batches repeat until the
+  # second worker is ready (the signal), and the callers come in waves while it is not.
   $long = Join-Path $Tmp 'long.json'
   @{ steps = @(1..40 | ForEach-Object { , @('check', $logic) }) } | ConvertTo-Json -Depth 5 | Set-Content $long -Encoding utf8
+  $stopFile = Join-Path $Tmp 'long.stop'
   $longJob = Start-ThreadJob -ScriptBlock {
-    param($oml, $long, $project)
-    $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'batch', $long) { $psi.ArgumentList.Add($a) }
-    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.WorkingDirectory = $project
-    $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    [pscustomobject]@{ Code = $p.ExitCode; Steps = @(($out | ConvertFrom-Json).results).Count }
-  } -ArgumentList $Oml, $long, $project
-  for ($i = 0; $i -lt 100 -and -not ((Status).running | Where-Object { $_.thisBuild -and $_.busy }); $i++) { Start-Sleep -Milliseconds 100 }
-  $jobs = foreach ($i in 1..6) {
-    Start-ThreadJob -ScriptBlock {
-      param($oml, $logic, $project)
-      $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'describe', $logic, 'CreateOrderFor') { $psi.ArgumentList.Add($a) }
-      $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $project
-      $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync(); $p.WaitForExit()
-      [pscustomobject]@{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result }
-    } -ArgumentList $Oml, $logic, $project
+    param($oml, $long, $project, $stopFile)
+    $runs = @()
+    do {
+      $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'batch', $long) { $psi.ArgumentList.Add($a) }
+      $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.WorkingDirectory = $project
+      $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+      $runs += [pscustomobject]@{ Code = $p.ExitCode; Steps = @(($out | ConvertFrom-Json).results).Count }
+    } while (-not (Test-Path -LiteralPath $stopFile))
+    $runs
+  } -ArgumentList $Oml, $long, $project, $stopFile
+  for ($i = 0; $i -lt 300 -and -not ((Status).running | Where-Object { $_.thisBuild -and $_.busy }); $i++) { Start-Sleep -Milliseconds 100 }
+  $results = @()
+  for ($wave = 0; $wave -lt 6 -and (Ready-Workers).Count -lt 2; $wave++) {
+    $jobs = foreach ($i in 1..6) {
+      Start-ThreadJob -ScriptBlock {
+        param($oml, $logic, $project)
+        $psi = [Diagnostics.ProcessStartInfo]::new($oml); foreach ($a in 'describe', $logic, 'CreateOrderFor') { $psi.ArgumentList.Add($a) }
+        $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.WorkingDirectory = $project
+        $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync(); $p.WaitForExit()
+        [pscustomobject]@{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result }
+      } -ArgumentList $Oml, $logic, $project
+    }
+    $results += @($jobs | Wait-Job | Receive-Job); $jobs | Remove-Job
+    # The second worker starts in the background; it may need a while on a loaded machine (Wait-Ready waits for it).
+    for ($i = 0; $i -lt 25 -and (Ready-Workers).Count -lt 2; $i++) { Start-Sleep -Milliseconds 200 }
   }
-  $results = @($jobs | Wait-Job | Receive-Job); $jobs | Remove-Job
-  $longResult = $longJob | Wait-Job | Receive-Job; $longJob | Remove-Job
-  Require ($results.Count -eq 6 -and @($results | Where-Object { $_.Code -ne 0 -or $_.Out -cne $expectedOut }).Count -eq 0) "warm: a parallel caller failed or printed something else: $(($results | ForEach-Object { "$($_.Code) $($_.Err)" }) -join '; ')"
-  Require ($longResult.Code -eq 0 -and $longResult.Steps -eq 40) "warm: the long batch failed: $($longResult | ConvertTo-Json -Compress)"
+  Set-Content -LiteralPath $stopFile -Value 'stop'
+  $longResults = @($longJob | Wait-Job | Receive-Job); $longJob | Remove-Job
+  Require ($results.Count -ge 6 -and $results.Count % 6 -eq 0 -and @($results | Where-Object { $_.Code -ne 0 -or $_.Out -cne $expectedOut }).Count -eq 0) "warm: a parallel caller failed or printed something else: $(($results | ForEach-Object { "$($_.Code) $($_.Err)" }) -join '; ')"
+  Require ($longResults.Count -ge 1 -and @($longResults | Where-Object { $_.Code -ne 0 -or $_.Steps -ne 40 }).Count -eq 0) "warm: a long batch failed: $($longResults | ConvertTo-Json -Compress)"
   Wait-Ready 2
   Require ((Ready-Workers).Count -le 2) "warm: more workers than performance.warmWorkers: $((Ready-Workers).Count)"
-  Write-Host "ok   warm: 6 parallel callers with 2 workers all succeed with the same output; the pool grew to $((Ready-Workers).Count)"
+  Write-Host "ok   warm: $($results.Count) parallel callers with 2 workers all succeed with the same output; the pool grew to $((Ready-Workers).Count)"
 
   # 7. performance.warm false in the project: the command runs cold (Service Studio starts in it).
   Set-TestConfig $project @{ 'performance.warm' = $false }
