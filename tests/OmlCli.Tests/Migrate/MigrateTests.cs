@@ -634,7 +634,7 @@ public class MigrateTests
         Check(Strings(Rows(o.R.NewModule, "references")[0], "elements").Contains("Note_Update"), "3-new-module.json references it");
         var dec = o.R.SessionDecisions.ToDictionary(d => d.Name);
         Check(dec["ThemeName"].Decision == "client" && dec["LastSearch"].Decision == "client" && dec["ThemeName"].Default == "\"light\"" && !dec["ThemeName"].Why.Contains("not read") && dec["ThemeName"].Why.Contains("with its default") && dec["LastSearch"].Default is null && dec["LastSearch"].Why.Contains("default value is not read"), "session variables used only by screens, basic type, harmless name: client; with a default it is kept and the reason does not say it is unread, without one the reason says so");
-        Check(o.R.Notes.Any(n => n.Contains("default value of a session variable is not read") && n.Contains("by hand") && n.Split("not read by this oml inspect (")[^1].Split(')')[0] is var unread && unread.Contains("LastSearch") && unread.Contains("CurrentCustomerId") && !unread.Contains("ThemeName")), "note: only the client variables without a default are to be set by hand");        f.Done();
+        Check(o.R.Notes.Any(n => n.Contains("default value of a session variable is not read") && n.Contains("by hand") && n.Split("not read by this oml inspect (")[^1].Split(')')[0] is var unread && unread.Contains("LastSearch") && unread.Contains("CurrentCustomerId") && !unread.Contains("ThemeName")), "note: only the client variables without a default are to be set by hand"); f.Done();
     }
 
     // Read (not written) by copied server logic: a client variable that reaches SaveOrder as an input; ReadOnly calls SaveOrder, so it gets the input too and passes it on.
@@ -654,7 +654,7 @@ public class MigrateTests
             && o.Context.SessionInputs?["SaveOrder"].Contains(("CurrentCustomerId", "CurrentCustomerId")) == true,
             $"session variable read by copied server logic: a client variable passed as an input through the callers: {o.R.Source?.ToJsonString()}");
         var written = ThreadSession("Total", "Decimal", null, ["Sum"], new Dictionary<string, string> { ["Sum"] = "ServerAction Sum\n  set Session.Total = 1\n" }, [], [("ServerAction:Sum", "Sum")]);
-        Check(written.Why is not null && written.Why.Contains("writes"), "a session variable that server logic writes is not passed as an input");        f.Done();
+        Check(written.Why is not null && written.Why.Contains("writes"), "a session variable that server logic writes is not passed as an input"); f.Done();
     }
 
     // The server store: the entity, a box structure and the accessors per variable; the user gets the key and a local loaded after Start
