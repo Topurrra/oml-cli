@@ -31,19 +31,8 @@ internal sealed partial class Host
         var a = ProjectArgs.Parse(rest, ["--from", "--out", "--work-dir"], ["--force"]);
         if (a is null || a.Positional.Count != 0) return null;
         try { return InitProject(a, json, home); }
-        catch (HostError e) { return PrjFail(e, json); }
+        catch (HostError e) { return Error(e, json); }
         catch (Exception e) when (e is InitUnsupported or IOException or UnauthorizedAccessException or JsonException or DecoderFallbackException or InvalidOperationException) { return null; }
-    }
-
-    internal static int PrjFail(HostError e, bool json)
-    {
-        if (json) Out(PyJson.Dumps(new JsonObject { ["status"] = "error", ["error"] = e.ToJson() }));
-        else
-        {
-            Err("error: " + e.Message);
-            if (!string.IsNullOrEmpty(e.Hint)) Err("hint: " + e.Hint);
-        }
-        return e.Exit;
     }
 
     // str(Path(text)): backslashes on Windows; null when Path would also drop segments (a "." or an empty one).
@@ -68,16 +57,79 @@ internal sealed partial class Host
         var work = userWork ? workText! : ".oml/code";
         if ((File.Exists(target) || Directory.Exists(target)) && !force)
             throw new HostError("UsageError", $"{target} already exists", $"Check it with: {Cmd("doctor")}    To write it again from the server list, add --force.", 2);
-        string? found = null;
+        var notes = new List<string>();
+        var export = new List<string>();
+        var connectors = new JsonObject();
+        var found = ConnectorsFromList(root, sourceText, connectors, export, notes);
+
+        var raw = new JsonObject { ["connectors"] = connectors };
+        if (Directory.Exists(root + @"\codemode_helpers")) raw["helpers"] = "codemode_helpers";
+        var workDir = work.Trim().Replace('\\', '/').TrimEnd('/');
+        if (workDir.Length == 0 || workDir.Any(c => c < ' ')) throw new InitUnsupported();
+        if (userWork) raw["work_dir"] = workDir;
+
+        // Answers from the servers, side by side, before anything is written.
+        var answers = AskServers(connectors);
+        if (connectors.ContainsKey("repo") && PyJson.Str(connectors["repo"]!["type"]) == "commands")
+        {
+            raw["policy"] = new JsonObject
+            {
+                ["mode"] = "enforce",
+                ["default"] = "ask",
+                ["allow"] = PrjStrings("repo.status", "repo.log"),
+                ["deny"] = PrjStrings("*.delete_*"),
+            };
+            answers["repo"] = (2, 0.0, []);
+        }
+        else raw["policy"] = PrjStartingPolicy(connectors.Select(c => (c.Key, answers[c.Key].List)).ToList());
+        // Reordered to the key order project.py writes: connectors, policy, helpers, work_dir.
+        var ordered = new JsonObject();
+        foreach (var key in new[] { "connectors", "policy", "helpers", "work_dir" })
+            if (raw[key] is { } value) ordered[key] = value.DeepClone();
+        raw = ordered;
+
+        var (reportPolicy, dropOml) = DropOmlServer(raw, notes);
+        WriteConfig(target, PrjIndented(raw, 0) + "\n");
+
+        // From here on nothing returns null: the config is written.
+        var reportConnectors = ReportConnectors(connectors, dropOml, answers);
+        var report = new JsonObject
+        {
+            ["status"] = "completed",
+            ["config"] = target,
+            ["from"] = found,
+            ["connectors"] = reportConnectors,
+            ["policy"] = reportPolicy,
+            ["export"] = new JsonArray(export.Select(e => (JsonNode?)e).ToArray()),
+            ["notes"] = new JsonArray(notes.Select(n => (JsonNode?)n).ToArray()),
+            ["gitignore"] = UpdateGitignore(root, IgnoreEntriesFor(root, home, workDir)),
+        };
+        var next = NextSteps(target, export);
+        report["next"] = next;
+        if (json) { Out(PyJson.Dumps(report)); return 0; }
+        Out($"wrote {target}{(found is not null ? $"  (from {found})" : "")}");
+        foreach (var (name, info) in reportConnectors)
+            Out($"  [ok  ] {name} ({PyJson.Str(info!["type"])}): {info["tools"]!.ToJsonString()} tools, {ProjectArgs.Fixed1(Math.Round(answers[name].Seconds, 2))}s");
+        string Join(string key) => string.Join(", ", ((JsonArray)reportPolicy[key]!).Select(PyJson.Str));
+        Out($"policy: default ask; allowed without asking: {(Join("allow").Length > 0 ? Join("allow") : "nothing")}; never: {(Join("deny").Length > 0 ? Join("deny") : "nothing")}");
+        Out(".gitignore: " + report["gitignore"]!.GetValue<string>());
+        foreach (var note in notes) Out("note: " + note);
+        Out("next:");
+        foreach (var step in next) Out("  - " + step!.GetValue<string>());
+        return 0;
+    }
+
+    // The server list (--from, else the one found in the project) becomes the connectors; a project with none but a git
+    // repository starts with two read-only git commands as an example. Returns the list's path.
+    static string? ConnectorsFromList(string root, string? sourceText, JsonObject connectors, List<string> export, List<string> notes)
+    {
+        string? found;
         if (!string.IsNullOrEmpty(sourceText))
         {
             found = PrjPath(sourceText);
             if (!File.Exists(found)) throw new HostError("UsageError", $"the server list {found} does not exist", null, 2);
         }
         else found = PrjFindList(root);
-        var notes = new List<string>();
-        var export = new List<string>();
-        var connectors = new JsonObject();
         if (found is not null)
         {
             var text = PrjReadText(found);
@@ -105,14 +157,12 @@ internal sealed partial class Host
         else
             throw new HostError("UsageError", $"no MCP server list was found in {root}",
                 "Looked for .mcp.json, or mcp.json in a dot-folder of the project. Name one with --from FILE, or write codemode.json by hand: docs/ADOPTING.md shows a commands connector for a project with no MCP server.", 2);
+        return found;
+    }
 
-        var raw = new JsonObject { ["connectors"] = connectors };
-        if (Directory.Exists(root + @"\codemode_helpers")) raw["helpers"] = "codemode_helpers";
-        var workDir = work.Trim().Replace('\\', '/').TrimEnd('/');
-        if (workDir.Length == 0 || workDir.Any(c => c < ' ')) throw new InitUnsupported();
-        if (userWork) raw["work_dir"] = workDir;
-
-        // Answers from the servers, side by side, before anything is written.
+    // Starts every stdio server at once and asks it for its tools; anything this port cannot match to Python's answer is unsupported.
+    static Dictionary<string, (int Tools, double Seconds, List<JsonObject> List)> AskServers(JsonObject connectors)
+    {
         var answers = new Dictionary<string, (int Tools, double Seconds, List<JsonObject> List)>(StringComparer.Ordinal);
         var stdio = connectors.Where(c => PyJson.Str(c.Value!["type"]) == "mcp-stdio").ToList();
         if (stdio.Count != connectors.Count && !(connectors.Count == 1 && connectors.ContainsKey("repo") && PyJson.Str(connectors["repo"]!["type"]) == "commands")) throw new InitUnsupported();
@@ -142,26 +192,13 @@ internal sealed partial class Host
             }
         }
         finally { foreach (var (_, client) in clients) client.Dispose(); }
-        if (connectors.ContainsKey("repo") && PyJson.Str(connectors["repo"]!["type"]) == "commands")
-        {
-            raw["policy"] = new JsonObject
-            {
-                ["mode"] = "enforce",
-                ["default"] = "ask",
-                ["allow"] = PrjStrings("repo.status", "repo.log"),
-                ["deny"] = PrjStrings("*.delete_*"),
-            };
-            answers["repo"] = (2, 0.0, []);
-        }
-        else raw["policy"] = PrjStartingPolicy(connectors.Select(c => (c.Key, answers[c.Key].List)).ToList());
-        // Reordered to the key order project.py writes: connectors, policy, helpers, work_dir.
-        var ordered = new JsonObject();
-        foreach (var key in new[] { "connectors", "policy", "helpers", "work_dir" })
-            if (raw[key] is { } value) ordered[key] = value.DeepClone();
-        raw = ordered;
+        return answers;
+    }
 
-        // oml_code.py: a server called oml is left out, with the rules written for it.
-        var report = new JsonObject();
+    // oml_code.py: a server called oml is left out of the config, with the rules written for it. Returns the policy
+    // the report shows (it keeps nothing of oml's rules) and whether the server was dropped.
+    static (JsonObject ReportPolicy, bool DropOml) DropOmlServer(JsonObject raw, List<string> notes)
+    {
         var policy = (JsonObject)raw["policy"]!;
         var reportPolicy = new JsonObject
         {
@@ -176,23 +213,37 @@ internal sealed partial class Host
             ((JsonObject)raw["connectors"]!).Remove("oml");
             foreach (var key in new[] { "allow", "ask", "deny" })
             {
-                if (policy[key] is JsonArray list) Filter(list);
-                if (reportPolicy[key] is JsonArray shown) Filter(shown);
+                if (policy[key] is JsonArray list) RemoveOmlRules(list);
+                if (reportPolicy[key] is JsonArray shown) RemoveOmlRules(shown);
             }
             notes.Add("The server list names an oml MCP server; it is left out: oml code adds its own oml connector.");
         }
+        return (reportPolicy, dropOml);
+    }
 
-        var text2 = PrjIndented(raw, 0) + "\n";
+    static void RemoveOmlRules(JsonArray list)
+    {
+        for (var i = list.Count - 1; i >= 0; i--)
+        {
+            var tool = list[i] is JsonObject o ? PyJson.Str(o["tool"]) : PyJson.Str(list[i]);
+            if (tool is not null && tool.StartsWith("oml.", StringComparison.Ordinal)) list.RemoveAt(i);
+        }
+    }
+
+    static void WriteConfig(string target, string text)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-        try { File.WriteAllText(target, text2, new UTF8Encoding(false)); }
+        try { File.WriteAllText(target, text, new UTF8Encoding(false)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new HostError("UsageError", $"cannot write {target}: {e.Message}", "Name a file you can write with --out FILE.", 2);
         }
+    }
 
-        // From here on nothing returns null: the config is written.
+    static JsonObject ReportConnectors(JsonObject connectors, bool dropOml, Dictionary<string, (int Tools, double Seconds, List<JsonObject> List)> answers)
+    {
         var reportConnectors = new JsonObject();
-        foreach (var (name, spec) in (JsonObject)connectors)
+        foreach (var (name, spec) in connectors)
         {
             if (name == "oml" && dropOml) continue;
             reportConnectors[name] = new JsonObject
@@ -202,15 +253,11 @@ internal sealed partial class Host
                 ["seconds"] = JsonNode.Parse(PrjSeconds(answers[name].Seconds)),
             };
         }
-        var dataHome = home;
-        report["status"] = "completed";
-        report["config"] = target;
-        report["from"] = found;
-        report["connectors"] = reportConnectors;
-        report["policy"] = reportPolicy;
-        report["export"] = new JsonArray(export.Select(e => (JsonNode?)e).ToArray());
-        report["notes"] = new JsonArray(notes.Select(n => (JsonNode?)n).ToArray());
-        report["gitignore"] = UpdateGitignore(root, IgnoreEntriesFor(root, dataHome, workDir));
+        return reportConnectors;
+    }
+
+    static JsonArray NextSteps(string target, List<string> export)
+    {
         var next = new JsonArray
         {
             $"Read the policy in {Path.GetFileName(target)}: reads are allowed, everything else asks first. Allow the writes you are happy to leave to the agent.",
@@ -218,27 +265,7 @@ internal sealed partial class Host
             $"Give the agent its instructions: {Cmd("instructions")} prints a block for the project's instructions file (AGENTS.md or the like).",
         };
         if (export.Count > 0) next.Insert(0, $"Export these variables before running: {string.Join(", ", export)}");
-        report["next"] = next;
-        if (json) { Out(PyJson.Dumps(report)); return 0; }
-        Out($"wrote {target}{(found is not null ? $"  (from {found})" : "")}");
-        foreach (var (name, info) in reportConnectors)
-            Out($"  [ok  ] {name} ({PyJson.Str(info!["type"])}): {info["tools"]!.ToJsonString()} tools, {ProjectArgs.Fixed1(Math.Round(answers[name].Seconds, 2))}s");
-        string Join(string key) => string.Join(", ", ((JsonArray)reportPolicy[key]!).Select(PyJson.Str));
-        Out($"policy: default ask; allowed without asking: {(Join("allow").Length > 0 ? Join("allow") : "nothing")}; never: {(Join("deny").Length > 0 ? Join("deny") : "nothing")}");
-        Out(".gitignore: " + report["gitignore"]!.GetValue<string>());
-        foreach (var note in notes) Out("note: " + note);
-        Out("next:");
-        foreach (var step in next) Out("  - " + step!.GetValue<string>());
-        return 0;
-
-        static void Filter(JsonArray list)
-        {
-            for (var i = list.Count - 1; i >= 0; i--)
-            {
-                var tool = list[i] is JsonObject o ? PyJson.Str(o["tool"]) : PyJson.Str(list[i]);
-                if (tool is not null && tool.StartsWith("oml.", StringComparison.Ordinal)) list.RemoveAt(i);
-            }
-        }
+        return next;
     }
 
     static JsonArray PrjStrings(params string[] items) => new(items.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
@@ -336,7 +363,7 @@ internal sealed partial class Host
         return result;
     }
 
-    static string[] PyKeywords = ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
+    static readonly string[] PyKeywords = ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
         "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield"];
 
     static string ConnectorName(string name, IEnumerable<string> used)
@@ -457,9 +484,7 @@ internal sealed partial class Host
         return policy;
     }
 
-    // -- .gitignore (project.py ignore_entries, gitignore_lines, _update_gitignore) ----------------------------------
-
-    // The data folder and the folder agents write programs into, as paths below the project root; none for a folder outside it.
+    // project.py ignore_entries: the data folder and the folder agents write programs into, as paths below the project root; none for a folder outside it.
     internal static List<string> IgnoreEntriesFor(string root, string dataHome, string workDir)
     {
         var entries = new List<string>();
@@ -493,7 +518,7 @@ internal sealed partial class Host
             if (missing.Count == 0) return "already has " + string.Join(", ", entries);
             var newline = existing.Contains("\r\n") ? "\r\n" : "\n";
             var block = (existing.Length == 0 || existing.EndsWith('\n') || existing.EndsWith('\r') ? "" : newline)
-                + string.Join(newline, new[] { "# codemode: run records and working files" }.Concat(missing)) + newline;
+                + string.Join(newline, missing.Prepend("# codemode: run records and working files")) + newline;
             using var stream = new FileStream(path, FileMode.Append, FileAccess.Write);
             stream.Write(new UTF8Encoding(false).GetBytes(block));
             return "added " + string.Join(", ", missing);
