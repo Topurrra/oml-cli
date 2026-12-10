@@ -10,7 +10,8 @@ static class Templates
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutSystems"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OutSystems") };
         foreach (var root in roots.Where(Directory.Exists))
-            foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+            foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                         .Order(StringComparer.OrdinalIgnoreCase))
                 if (new[] { ".oml", ".oap", ".osp" }.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)
                     || Path.GetFileName(file) is "Templates.dat" or "TemplateService.dat") yield return file;
     }
@@ -40,8 +41,8 @@ static class Templates
                     kind = m.Kind.ToString(),
                     templateBundle = Reflect.Get(m, "IsTemplateBundle"),
                     theme = Reflect.Get(m, "DefaultMobileTheme") is { } theme ? Model.NameOf(theme) : null,
-                    references = m.References.Select(r => r.Name).ToArray(),
-                    blocks = m.MobileFlows.SelectMany(f => f.Nodes).Where(n => n is OutSystems.Model.UI.Mobile.IMobileBlockSignature).Select(Model.NameOf).ToArray()
+                    references = m.References.Select(r => r.Name).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal).ToArray(),
+                    blocks = m.MobileFlows.SelectMany(f => f.Nodes).Where(n => n is OutSystems.Model.UI.Mobile.IMobileBlockSignature).Select(Model.NameOf).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal).ToArray()
                 };
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or ModelError or NotSupportedException or NotImplementedException)

@@ -50,7 +50,8 @@ static class OpenApi
     internal sealed record Report(List<Written> files);
     internal static Report Write(IESpace module, string? name, string? output, IReadOnlyList<string> servers)
     {
-        var apis = module.Integrations.OfType<IRestService>().Where(a => ReferenceEquals(a.GetESpace(), module)).ToList();
+        // The module lists its integrations in a different order in every process: the files come in name order.
+        var apis = Inspect.ByName(module.Integrations.OfType<IRestService>().Where(a => ReferenceEquals(a.GetESpace(), module))).ToList();
         if (name is not null)
         {
             var selected = apis.Where(a => a.Name == name).ToList();

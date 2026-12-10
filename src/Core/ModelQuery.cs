@@ -72,6 +72,7 @@ static class ModelQuery
         }
         if (fields is not null) return EmitFields(module, fields, data, target, live);
 
+        StableOrder(data);
         var shaped = Shape(data, limit, maxChars);
         if (!shaped.Fits)
         {
@@ -222,6 +223,23 @@ static class ModelQuery
             implementations = implementations is { Count: > 0 } ? implementations : null,
         });
         return 0;
+    }
+
+    // The module's own collections (Entities, Structures, Integrations, SiteProperties ...) are sets: the query engine lists
+    // them in a different order in every process. They are put in name order (ignoring case, then exact, then by content).
+    // Lists below them (an entity's Attributes) have an order in the model and stay as the engine gives them.
+    static void StableOrder(JsonNode data)
+    {
+        if (data["Root"] is not JsonObject root) return;
+        foreach (var (key, value) in root.ToList())
+        {
+            if (value is not JsonArray { Count: > 1 } list || !list.All(i => i is JsonObject o && o["Name"] is JsonValue v && v.TryGetValue<string>(out _))) continue;
+            var sorted = list.Select(i => (Node: i!.DeepClone(), Name: (string)i["Name"]!, Text: i.ToJsonString()))
+                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Text, StringComparer.Ordinal)
+                .Select(p => p.Node).ToList();
+            list.Clear();
+            foreach (var item in sorted) list.Add(item);
+        }
     }
 
     public sealed record Cut(string Path, int Total);
