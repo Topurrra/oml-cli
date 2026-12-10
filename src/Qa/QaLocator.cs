@@ -59,8 +59,6 @@ static class QaLocator
     static QaUsage Bad(string target, string why) => new($"locator {RunnerQuote(target)}: {why}. Forms: {Grammar}.");
     static string RunnerQuote(string s) => JsonSerializer.Serialize(s);
 
-    // ---- the string form ----
-
     static JsonArray FromText(string text)
     {
         var steps = new JsonArray();
@@ -271,8 +269,6 @@ static class QaLocator
         pos = i;
         return raw;
     }
-
-    // ---- the JSON form ----
 
     static JsonArray FromJson(JsonElement o, string whole)
     {

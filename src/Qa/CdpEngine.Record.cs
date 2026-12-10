@@ -133,8 +133,6 @@ sealed partial class CdpEngine
         return list;
     }
 
-    // ---- the frames of the page and the locator of each ----
-
     bool framesChanged = true;
     Dictionary<(string Session, string Frame), string> framePaths = [];
     readonly SemaphoreSlim pathsGate = new(1, 1);

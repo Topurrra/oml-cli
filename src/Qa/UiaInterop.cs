@@ -231,7 +231,6 @@ static class Win32
         return found;
     }
 
-    // ---- a desktop of the browser's own ----
     // A window on a desktop that is not the one the user works on is never shown to them and takes none of their focus. UI
     // Automation reaches it from a thread on the user's desktop (measured, see UiaEngine), so the engine's calls stay as they are.
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
