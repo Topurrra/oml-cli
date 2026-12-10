@@ -22,7 +22,7 @@ static class PlatformApps
     // user's own is), every module of those applications but four is IsProtectedModule (none of the user's 23 is).
     // IsContentESpace and IsCloudComponent are not about ownership and never count.
     internal static readonly string[] ApplicationPredicates = ["IsSystemApplication", "IsReadonlyApplication", "IsHiddenCloudApplication", "IsOutSystemsComponentsDistributedViaForge"];
-    internal static readonly string[] ModulePredicates =["IsSystemESpace", "IsSystemComponent", "IsProtectedESpace", "IsProtectedModule", "IsProtectedExtension", "IsReadonlyESpace", "IsHiddenCloudModule", "IsOutSystemsNowComponents"];
+    internal static readonly string[] ModulePredicates = ["IsSystemESpace", "IsSystemComponent", "IsProtectedESpace", "IsProtectedModule", "IsProtectedExtension", "IsReadonlyESpace", "IsHiddenCloudModule", "IsOutSystemsNowComponents"];
 
 
     sealed record Lists(Dictionary<string, string> AppsByKey, HashSet<string> AppNames, Dictionary<string, (string name, string app)> ModulesByKey, Dictionary<string, string> AppOfModuleName);
