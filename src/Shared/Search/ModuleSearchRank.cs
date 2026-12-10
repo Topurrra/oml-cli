@@ -7,7 +7,7 @@ namespace OmlCli;
 // The model-free half of `oml find --text`: ranking a module's element documents and writing the answer. ModuleSearch
 // reads the documents and paths from a loaded module; ReadStore reads the same documents and paths from the module's
 // read store. Both give their documents to these functions, so the answer is written by one piece of code.
-// No model types: compiled into the launcher too (OmlCli.csproj), which answers from the read store without Core.
+// No model types: the launcher answers from the read store with it, without Core.
 static class ModuleSearchRank
 {
     // Always the words only (no Embedder): the semantic model made find --text about 70% slower on 15 modules (12,097 elements: the

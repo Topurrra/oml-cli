@@ -65,7 +65,7 @@ try {
     'Qa\QaShot.cs'            = 'browser.screenshotMaxWidth and browser.screenshotMaxHeight, the default size of a screenshot (no decision)'
   }
   $readers = [ordered]@{   # files that name the profile file without ProjectConfig, and why
-    'Terminal\TerminalColors.cs' = 'output.color, the colours of the human view, read before anything else loads (no decision)'
+    'Shared\Terminal\TerminalColors.cs' ='output.color, the colours of the human view, read before anything else loads (no decision)'
     'CodeMode.cs'                = 'finds the project root by the files there (no value read)'
     'Core\Commands.Read.cs'      ='finds the project root by the files there for find over the project (no value read; Core cannot reach ProjectConfig)'
     'Project\ConfigTest.cs'      = 'oml config-test reads back the files it wrote in a scratch folder (no decision)'

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/OmlCli.csproj" />
     <Project Path="src/Core/OmlCli.Core.csproj" />
+    <Project Path="src/Shared/OmlCli.Shared.csproj" />
     <Project Path="src/OmlDoc/OmlDoc.csproj" />
     <Project Path="src/OmlSearch/OmlSearch.csproj" />
     <Project Path="src/OmlSearch.Adapters.OutSystems/OmlSearch.Adapters.OutSystems.csproj" />

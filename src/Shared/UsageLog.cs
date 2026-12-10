@@ -16,7 +16,7 @@ namespace OmlCli;
 // (--module, never their values), the record ids a memory recall returned, the spec key of a failed spec, the id of
 // `oml doc warning <id>`, and the words of a doc or spec search that found nothing good (cut to 100 characters, secrets
 // masked). It never logs other arguments, spec contents, tokens, environment values or paths, and it sends nothing anywhere.
-// Linked into OmlCli.Core as well (see the Core csproj): the launcher logs whole commands, Core logs run steps.
+// The launcher logs whole commands, Core logs run steps.
 static class UsageLog
 {
     const int MaxMessage = 200, MaxQuery = 100;

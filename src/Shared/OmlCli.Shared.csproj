@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What the launcher (oml.dll) and Core (OmlCli.Core.dll) both use: output, locations, the usage log, the Service Studio
+       launch and permit, the usage text, the check catalog, the read store and the search helpers, and ICoreEntry, the one
+       typed way from the launcher into Core. No Service Studio types: the launcher loads it in the default load context,
+       and Core's load context hands it the same copy (ServiceStudioContext in Program.cs), so its state is one per process. -->
+  <PropertyGroup>
+    <AssemblyName>OmlCli.Shared</AssemblyName>
+    <RootNamespace>OmlCli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- An implementation part of oml, not an API: its types stay internal and only these two assemblies see them. -->
+    <InternalsVisibleTo Include="oml" />
+    <InternalsVisibleTo Include="OmlCli.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />
+    <ProjectReference Include="..\OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- PlatformApps reads its list; WarningTable reads the validation messages (the launcher embeds them again as `oml doc warnings`). -->
+    <EmbeddedResource Include="..\Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
+    <EmbeddedResource Include="..\..\skill\reference\warnings.md" LogicalName="OmlCli.doc.warnings.md" />
+  </ItemGroup>
+</Project>

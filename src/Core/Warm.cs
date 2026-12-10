@@ -38,15 +38,12 @@ public static partial class Cli
     }
 
     // Before each command. Returns why the worker must not run commands any more (a self-test past its limit may still
-    // hold the model), or null.
-    public static string? WarmBegin(string serviceStudioDir, bool stdoutRedirected, bool stderrRedirected, int width, bool unicode, bool colors, long callerStartupMs)
+    // hold the model), or null. The console and output state is the launcher's to set (WarmWorker): it is one copy in
+    // OmlCli.Shared.
+    public static string? WarmBegin(string serviceStudioDir, long callerStartupMs)
     {
         if (SelfTest.Abandoned is { } stopped) return stopped;
         Model.ServiceStudioDir = serviceStudioDir;
-        ConsoleFacts.Set(stdoutRedirected, stderrRedirected, width, unicode);
-        TerminalColors.Enabled = colors;
-        TerminalOutput.Reset(null);
-        JsonOutput.Pretty = false;
         Timings.Warm(callerStartupMs);
         Model.WarmBegin();
         Model.ShareModules = true;

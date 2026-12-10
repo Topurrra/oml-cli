@@ -68,7 +68,7 @@ static partial class SelfTest
         }
         """;
 
-    // Set by the launcher (Program.LoadCore): true makes every project-profile reader in the launcher (ProjectConfig) see
+    // From the launcher (CoreHost): true makes every project-profile reader in the launcher (ProjectConfig) see
     // no profile, so the commands.* gate and every setting read are the defaults; false gives it back.
     public static Action<bool>? Isolate => Cli.Isolate;
 
@@ -89,8 +89,8 @@ static partial class SelfTest
     static bool running;
 
     // A self-test that never ends (a Service Studio call that waits forever) must not hang the caller.
-    // LimitSeconds is set by the hidden test option --selftest-limit (Cli.Run, or the launcher through Program.LoadCore).
-    public static int LimitSeconds;
+    // LimitSeconds is set by the hidden test option --selftest-limit (Cli.Run, or the launcher through CoreHost).
+    internal static int LimitSeconds;
     static TimeSpan Limit => TimeSpan.FromSeconds(LimitSeconds > 0 ? LimitSeconds : 600);
 
     // Set by `oml dashboard` (Cli.Capture): a self-test past its limit must not end the server. EnsurePassed then fails

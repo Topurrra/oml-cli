@@ -39,7 +39,7 @@ public static class Program
         var real = Console.Out;
         var collected = new StringWriter();
         Console.SetOut(collected);
-        TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (Core has its own copy of this state: --json reaches it)
+        TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (--json says so to the command too)
         int code;
         try { code = Run([.. rest, "--json"]); }
         finally { Console.SetOut(real); }
@@ -109,7 +109,7 @@ public static class Program
     }
 
     // The last guard: whatever a command did not handle itself becomes one JSON error, never a .NET stack trace.
-    // Core is called by reflection, so the real exception sits inside a TargetInvocationException.
+    // A reflection call on the way (Core's into Service Studio's model) can put the real exception inside a TargetInvocationException.
     // ContextInject.Wrap adds context to the answer only where the user turned context.firstTouch or context.onError on.
     internal static int Dispatch(string[] args, string[] filtered) => Guard(() => ContextInject.Wrap(filtered, () => DispatchCommand(args, filtered)));
 
@@ -208,30 +208,25 @@ public static class Program
         }
 
         var core = LoadCore(ss);
-        if (filtered.FirstOrDefault() == "image")
-        {
-            var imageRun = core.GetType("OmlCli.ImageAssets", throwOnError: true)!.GetMethod("Run")!;
-            return (int)imageRun.Invoke(null, new object[] { filtered.Skip(1).Concat(JsonOutput.Pretty ? new[] { "--pretty" } : []).ToArray() })!;
-        }
-        var cli = core.GetType("OmlCli.Cli", throwOnError: true)!;
+        if (filtered.FirstOrDefault() == "image") return core.RunImage(filtered.Skip(1).Concat(JsonOutput.Pretty ? new[] { "--pretty" } : []).ToArray());
         // oml mcp: modules stay open between calls, output is JSON, and a self-test past its limit fails the call, not the server.
-        if (McpServer.Active && cli.GetMethod("Serve")!.Invoke(null, null) is string stopped)
+        if (McpServer.Active && core.Serve() is { } stopped)
         {
             TerminalOutput.PrintObject(new { error = stopped });
             return 2;
         }
-        // `oml batch` steps include `spec`, `doc` and `explain-warning`, which live here and need no Service Studio.
-        cli.GetField("LauncherRun")!.SetValue(null, (Func<string[], int>)(step => step[0] switch
-        {
-            "spec" => SpecCommand.Run(step[1..]),
-            "doc" => DocCommand.Run(step[1..]),
-            "memory" => MemoryCommand.Run(step[1..]),
-            "map" => MapCommand.Run(step[1..]),
-            _ => DocCommand.Warn(step[1..]),
-        }));
-        var run = cli.GetMethod("Run")!;
-        return (int)run.Invoke(null, new object[] { ss, args })!;
+        return core.Run(ss, args);
     }
+
+    // `oml batch` steps include `spec`, `doc` and `explain-warning`, which live here and need no Service Studio.
+    static int RunLauncherStep(string[] step) => step[0] switch
+    {
+        "spec" => SpecCommand.Run(step[1..]),
+        "doc" => DocCommand.Run(step[1..]),
+        "memory" => MemoryCommand.Run(step[1..]),
+        "map" => MapCommand.Run(step[1..]),
+        _ => DocCommand.Warn(step[1..]),
+    };
 
     // Why Core cannot load from this Service Studio folder, or null when it can.
     internal static string? CoreProblem(string ss)
@@ -243,20 +238,28 @@ public static class Program
     }
 
     // One load context per process: `oml dashboard` calls Core many times and must not load Service Studio again each time.
-    static Assembly? core;
-    internal static Assembly? LoadedCore => core;
-    internal static Assembly LoadCore(string ss)
+    static ICoreEntry? core;
+    internal static ICoreEntry? LoadedCore => core;
+    internal static ICoreEntry LoadCore(string ss)
     {
         if (core is not null) return core;
-        core = new ServiceStudioContext(ss, Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")).LoadFromAssemblyName(new AssemblyName("OmlCli.Core"));
+        var entry = EntryOf(new ServiceStudioContext(ss, Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")).LoadFromAssemblyName(new AssemblyName("OmlCli.Core")));
         // The commands.* gate inside Core: every Core command (a CLI call, an oml batch step, the dashboard, oml mcp, a
         // warm worker) asks it, whoever loaded Core.
-        core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Gate")!.SetValue(null, (Func<string[], string?>)(a => ProjectConfig.GateJson(a)));
-        core.GetType("OmlCli.Cli", throwOnError: true)!.GetField("Isolate")!.SetValue(null, (Action<bool>)(on => ProjectConfig.DefaultsOnly = on));
-        if (SelfTestLimit > 0) core.GetType("OmlCli.SelfTest", throwOnError: true)!.GetField("LimitSeconds")!.SetValue(null, SelfTestLimit);
-        if (TestRefuseLoad is not null) core.GetType("OmlCli.Model", throwOnError: true)!.GetField("RefuseLoadsContaining")!.SetValue(null, TestRefuseLoad);
-        return core;
+        entry.Connect(new CoreHost(
+            Gate: ProjectConfig.GateJson,
+            Isolate: on => ProjectConfig.DefaultsOnly = on,
+            LauncherRun: RunLauncherStep,
+            SelfTestLimitSeconds: SelfTestLimit,
+            RefuseLoadsContaining: TestRefuseLoad));
+        return core = entry;
     }
+
+    // The one reflection step into Core: the ICoreEntry its [assembly: CoreEntry] names. Everything after it is typed.
+    internal static ICoreEntry EntryOf(Assembly coreAssembly) =>
+        coreAssembly.GetCustomAttribute<CoreEntryAttribute>() is { } named
+            ? (ICoreEntry)Activator.CreateInstance(named.Type, nonPublic: true)!
+            : throw new InvalidOperationException($"{coreAssembly.Location} names no ICoreEntry. Rebuild oml: dotnet build src/OmlCli.csproj -c Release");
 
     internal static string RuntimeInstallHint(int major) => $"Install it: winget install Microsoft.DotNet.Runtime.{major}";
 
@@ -290,6 +293,9 @@ class ServiceStudioContext(string ss, string corePath) : AssemblyLoadContext("Se
     protected override Assembly? Load(AssemblyName name)
     {
         if (name.Name == "OmlCli.Core") return LoadFromAssemblyPath(corePath);
+        // The launcher's own copy: ICoreEntry must be one type on both sides, and the output, usage log and Service Studio
+        // launch state one copy per process.
+        if (name.Name == "OmlCli.Shared") return null;
         var local = dirs.Select(d => Path.Combine(d, name.Name + ".dll")).FirstOrDefault(File.Exists);
         if (local is null) return null;
         // Share the runtime's own copy unless Service Studio ships a newer one (e.g. its .NET 10 System.Text.Json).

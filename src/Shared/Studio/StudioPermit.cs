@@ -20,7 +20,7 @@ namespace OmlCli;
 //  - Every launch made under a permit is a line in %LOCALAPPDATA%\oml-cli\studio-permit-log.txt (time, command, environment,
 //    process id when oml started the process), and oml studio permit counts them.
 // The permit, like the guard, protects against well-behaved agents, not hostile code: see "What is not caught" in
-// StudioLaunch.cs. Linked into OmlCli.Core with StudioLaunch.
+// StudioLaunch.cs.
 static partial class StudioLaunch
 {
     public static readonly TimeSpan PermitMaximum = TimeSpan.FromHours(24);

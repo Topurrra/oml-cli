@@ -1,7 +1,7 @@
 namespace OmlCli;
 
 // oml's own parent-to-child plumbing. Never a user option and never documented: nothing here is a setting a person turns on
-// or off (settings are keys of the project configuration, `oml config set <key> <value>`). Linked into OmlCli.Core as well.
+// or off (settings are keys of the project configuration, `oml config set <key> <value>`).
 // Every other file refers to these names; no other file spells one.
 static class InternalEnv
 {

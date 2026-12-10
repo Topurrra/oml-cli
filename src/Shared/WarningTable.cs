@@ -4,8 +4,7 @@ namespace OmlCli;
 
 // The message rows of skill/reference/warnings.md: | `Id`, `Id2` | Title | Cause | Fix |. `oml doc warning` prints them,
 // and the apply and validate reports add the Fix cell as `hint` to a message id the file covers. The file is
-// embedded in both oml.exe and OmlCli.Core.dll (this source is compiled into both), so the hints and the doc
-// can never disagree.
+// embedded here and in oml.dll (`oml doc warnings`), both from that one file, so the hints and the doc can never disagree.
 static class WarningTable
 {
     internal sealed record Row(string Section, string[] Ids, string Title, string Cause, string Fix, string Line);

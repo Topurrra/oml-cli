@@ -4,7 +4,7 @@ The regress units use stand-ins (a fake launcher, a copy of ping.exe named Servi
 claims rest on Service Studio itself and are checked by hand, on the test account, before a release that touches them.
 Write the date, the Service Studio build and the result after each line.
 
-## Launch guard (src/StudioLaunch.cs)
+## Launch guard (src/Shared/Studio/StudioLaunch.cs)
 
 1. A .oml file opened while Service Studio already runs opens in that Service Studio, in no new window and no new
    ServiceStudio.exe process. Rule 3 counts nothing for such an open, so the guard rests on this claim. Check: start
@@ -26,7 +26,7 @@ Write the date, the Service Studio build and the result after each line.
    (%ProgramData%\oml-cli\oml-studio-launch.txt).
 
 Not live, by design: the project setting outsystems.openWaitSeconds shortens rule 2's hold and the hidden --open-with option picks the folder rule 3 looks
-in; release builds read both (see "What is not caught" in src/StudioLaunch.cs).
+in; release builds read both (see "What is not caught" in src/Shared/Studio/StudioLaunch.cs).
 
 ## Publish record and studio permit (2026-12-04, Service Studio 11.55.99.65464, o24-int 2deb63a, add-on with forgetKept)
 

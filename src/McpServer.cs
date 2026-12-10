@@ -463,7 +463,7 @@ internal static class McpServer
     static string[] Filter(string[] args) => TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask" or "--debug")).ToArray());
 
     // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
-    static string? Abandoned() => Program.LoadedCore?.GetType("OmlCli.Cli")?.GetMethod("SelfTestAbandoned")?.Invoke(null, null) as string;
+    static string? Abandoned() => Program.LoadedCore?.SelfTestAbandoned;
 
     static JsonObject Child(string[] args, bool approved)
     {

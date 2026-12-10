@@ -50,7 +50,7 @@ function Require-TestFile([string]$Path, [string]$What = 'fixture file') {
   }
 }
 
-# The launch record of a stand-in Service Studio (src/StudioLaunch.cs IsFakeHost: a test's fake ServiceStudio.exe or launcher).
+# The launch record of a stand-in Service Studio (src/Shared/Studio/StudioLaunch.cs IsFakeHost: a test's fake ServiceStudio.exe or launcher).
 # oml keeps it in %TEMP%\oml-cli, with a launch lock of its own, and never in the machine's record (%ProgramData%\oml-cli) that the
 # person's own launches count in: a test run once filled that one and the person's `oml studio start` was refused for 10 minutes.
 # regress gives every unit its own TEMP, so a unit's launches count only in its own record; a check that launches still saves and

@@ -1,6 +1,6 @@
 namespace OmlCli;
 
-// Linked into OmlCli.Core as well (see the Core csproj), so the launcher and the commands look in the same places.
+// The launcher and Core both use it, so they look in the same places.
 static class Locations
 {
     // The Program Files folders, from the standard process variables first (a test redirects them), the known folders second.

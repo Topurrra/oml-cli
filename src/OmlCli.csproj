@@ -9,9 +9,11 @@
     <!-- A command runs once and is short: dynamic PGO only adds JIT work. Measured 7 to 18 percent faster without it. -->
     <TieredPGO>false</TieredPGO>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;Shared\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <!-- What the launcher and Core both use, ICoreEntry among it; one copy per process (see Shared\OmlCli.Shared.csproj). -->
+    <ProjectReference Include="Shared\OmlCli.Shared.csproj" />
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
     <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
@@ -64,24 +66,6 @@
     <Copy SourceFiles="@(StudioAddin)" DestinationFolder="$(PublishDir)studio" SkipUnchangedFiles="true" />
   </Target>
   <ItemGroup>
-    <!-- No model types: the launcher uses it to check the input of a check with a team before it downloads anything. -->
-    <Compile Include="Core\CheckCatalog.cs" Link="CheckCatalog.cs" />
-    <!-- No model types: the two shapes of check output (by rule and flat), for the human view, afk, map and watch. -->
-    <Compile Include="Core\CheckShape.cs" Link="CheckShape.cs" />
-    <!-- No model types: the usage text, for the help of the commands the launcher runs itself. -->
-    <Compile Include="Core\CliUsage.cs" Link="CliUsage.cs" />
-    <!-- No model types: `oml spec check` resolves {"file": ...} spec values as apply does. -->
-    <Compile Include="Core\SpecFiles.cs" Link="SpecFiles.cs" />
-    <!-- No model types: the next steps that follow the project profile. -->
-    <Compile Include="Core\ProfileSteps.cs" Link="ProfileSteps.cs" />
-    <!-- No model types: oml studio check prints Service Studio's TrueChange messages as oml apply - -studio does. -->
-    <Compile Include="Core\StudioAddin.cs" Link="StudioAddin.cs" />
-    <Compile Include="Core\TrueChange.cs" Link="TrueChange.cs" />
-    <!-- No model types: the read store, served here before any warm worker or model (describe, find - -text). -->
-    <Compile Include="Core\ReadStore.cs" Link="ReadStore.cs" />
-    <Compile Include="Core\ModuleSearchRank.cs" Link="ModuleSearchRank.cs" />
-  </ItemGroup>
-  <ItemGroup>
     <!-- `oml browser`'s new locators: e2e's in-page reader (generated JavaScript, see Qa\E2e\VENDORED.md) and oml's resolver;
          recorder.js is the snippet `oml browser recorder` prints for an agent's own browser. -->
     <EmbeddedResource Include="Qa\E2e\read-semantics.js;Qa\E2e\locate.js;Qa\E2e\recorder.js" LogicalName="OmlCli.e2e.%(Filename)%(Extension)" />
@@ -111,7 +95,6 @@
     <EmbeddedResource Include="Core\Data\verify-message-ids.txt" LogicalName="OmlCli.verifymessageids.txt" />
     <!-- oml migrate: what each Traditional UI library element (OutSystemsUIWeb, RichWidgets, OutSystemsChartsWeb) becomes in Reactive. -->
     <EmbeddedResource Include="Data\ui-library-map.json" LogicalName="OmlCli.ui-library-map.json" />
-    <EmbeddedResource Include="Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
     <!-- The defaults of every oml version that changed one (ProjectConfig.Snapshots): which values of an older project file nobody chose. -->
     <EmbeddedResource Include="Project\config-defaults.json" LogicalName="OmlCli.config-defaults.json" />
     <!-- oml map impact with html output: the offline impact report for people (MapImpactReport.cs). -->

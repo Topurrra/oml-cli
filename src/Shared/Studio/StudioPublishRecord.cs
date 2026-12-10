@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// The modules oml published and when, in published.json in oml studio's data folder (Locations.StudioHome). Linked into
-// OmlCli.Core as well (see the Core csproj): the publish writes it (Studio.PublishOneGuarded, single and batch);
+// The modules oml published and when, in published.json in oml studio's data folder (Locations.StudioHome).
+// The publish writes it (Studio.PublishOneGuarded, single and batch);
 // oml studio reads it (StudioBridge.Client.Find). oml studio keeps the environment's lists for minutes
 // and cannot see a publish made through Service Studio's own server, so a list it kept can predate the publish: oml studio
 // drops what it fetched before the newest publish (forgetKept), and what it fetched since stays kept.

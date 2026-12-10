@@ -1,5 +1,5 @@
 param([string]$Oml, [string]$Tmp)
-# oml studio permit (src/StudioPermit.cs): the person lets their own agent start Service Studio and open files in it on one
+# oml studio permit (src/Shared/Studio/StudioPermit.cs): the person lets their own agent start Service Studio and open files in it on one
 # environment until a set time (at most 24 hours), and the launch guard (StudioLaunch) is unchanged without one. Never a real
 # Service Studio: the launcher for a file is a fake (the hidden option --open-with, a .cmd that writes the file it was given), the
 # "Service Studio" oml studio start launches is a copy of Windows' ping.exe named ServiceStudio.exe in a temp folder

@@ -9,7 +9,7 @@ namespace OmlCli;
 // recall). The engine itself is the user's OmlSearch (src\OmlSearch, vendored: BM25F, Block-Max WAND, proximity, SymSpell,
 // memory-mapped OML2 segments) with its OutSystems domain pack (synonyms, glossary, kind ranks); this file only keeps the
 // names the rest of oml uses for the normalization, so the words of a query and of a text are cut the same way everywhere.
-// Compiled into the launcher and into Core (module search).
+// The launcher (doc search) and Core (module search) both use it.
 // A document under construction: the corpus builders (doc sections, module elements, memory records) fill its fields one by
 // one, and ToDocument() gives the engine's immutable SearchDocument. Kind and Open are always set, as the engine's defaults
 // ("doc", "") would hide a forgotten one.
