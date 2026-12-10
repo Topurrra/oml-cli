@@ -177,7 +177,7 @@ Queries show named groups (`group by Year = Year(Order.PlacedOn)`), `having`, `[
 
 | Path form | Meaning |
 |---|---|
-| `a.b.c` | keys, one after the other (a leading `.` is allowed; `"a.b"` in double quotes is one key with a dot) |
+| `a.b.c` | keys, one after the other (a leading `.` is allowed; `"a.b"` in double quotes is one key with a dot). A key on a list goes through it: `entities.name` |
 | `[n]`, `[-n]` | item n of a list (0 first), or from the end (`[-1]` is the last) |
 | `[*]` | every item: the rest of the path runs on each item, and the result is a list |
 | `[?field=value]`, `[?field!=value]` | the items whose field, as text, is (or is not) value; case-sensitive, so `[?rule=0]`, `[?ok=true]` and `[?x=null]` work too. Quotes are optional; use `"..."` for a value with a dot or a bracket. A missing field is not equal to anything |
@@ -460,6 +460,7 @@ oml doc ui-reactive#forms        print one section of a topic
 oml doc best-practices           best practices to follow for new elements
 oml doc warning NoErrorHandlingInFlow   cause and fix of one validation message, by id
 oml doc warning security warning        or by words of its title
+oml doc recipes [send-email]     list the spec recipes (oml recipes is the same: name, what it builds, path; --json), or print one
 oml doc --search "confirm popup before delete"   the 3 most likely sections, spec keys, recipes, warnings or commands
 oml spec --search "load detail on click"   the same, spec only
 ```

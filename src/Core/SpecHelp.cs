@@ -196,6 +196,9 @@ static class SpecHelp
             {
                 if (props.TryGetValue(key, out var propertyType)) Walk(value, propertyType, $"{path}.{key}", problems);
                 else if (key.StartsWith('_') || key.StartsWith('$')) continue;
+                // OutSystems gives no length to an input, output or local (the Text limit is on an entity or structure attribute, and on the widget).
+                else if (type == typeof(VarSpec) && key.ToLowerInvariant() is "length" or "maxlength")
+                    problems.Add($"{path}.{key}: unknown key. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value.");
                 else problems.Add($"{path}.{key}: unknown key" + (Hint(key, names) is { Length: > 0 } hint ? hint
                     : names.Count <= 12 ? ". Known keys: " + string.Join(", ", names) + "." : ". See reference/spec.md for the keys."));
             }

@@ -233,6 +233,9 @@ internal static class SelectPath
     static State Step(State state, Segment seg, string path)
     {
         var before = path.Trim()[..Math.Min(seg.Start, path.Trim().Length)].TrimEnd('.');
+        // A name on an array goes through the array: a.b.c takes c of every b item, like a[*].b[*].c (length and keys stay the array's own).
+        if (state.Items is null && seg.Kind == Kind.Name && seg.Name is not ("length" or "keys") && state.Node is JsonArray top)
+            state = new State(null, [.. top], true);
         if (state.Items is null)
         {
             var (node, items) = One(state.Node, seg, before, path);
@@ -246,7 +249,7 @@ internal static class SelectPath
                 // [*] right after [*] or a filter is already there; it only goes one level down when every item is an array.
                 case Kind.All when !(list.Count > 0 && list.All(n => n is JsonArray)): return state;
                 case Kind.Index: return new State(IndexOf(new JsonArray(list.Select(n => n?.DeepClone()).ToArray()), seg.Index, before), null, false);
-                case Kind.Filter: return new State(null, Matching(list, seg), true);
+                case Kind.Filter: return new State(null, Matching(list, seg, before), true);
                 case Kind.Name when seg.Name == "length" && !list.Any(n => n is JsonObject o && o.ContainsKey("length")):
                     return new State(JsonValue.Create(list.Count), null, false);
             }
@@ -262,6 +265,12 @@ internal static class SelectPath
         for (var k = 0; k < list.Count; k++)
         {
             if (keyOnly && list[k] is JsonObject own && !own.ContainsKey(seg.Name)) { skipped++; continue; }
+            if (seg.Kind == Kind.Name && seg.Name is not ("length" or "keys") && list[k] is JsonArray inner)
+            {
+                MapName(inner, seg, before, path, mapped, ref skipped);
+                fresh = true;
+                continue;
+            }
             try
             {
                 var (node, items) = One(list[k], seg, before, path, lenient: true);
@@ -277,8 +286,30 @@ internal static class SelectPath
             foreach (var name in seg.Names!)
                 if (!union.Contains(name)) throw NoKey(name, union, before.Length == 0 ? "the top level" : $"'{before}'");
         }
-        if (skipped > 0 && mapped.Count == 0 && list.Count > 0) _ = One(list[0], seg, before, path, keys: UnionKeys(list));   // throws the error that names the fix
+        if (seg.Kind == Kind.Filter && list.Count > 0)
+            CheckFilterField(list.SelectMany(n => n is JsonArray a ? a : []).ToList(), seg, before);
+        if (skipped > 0 && mapped.Count == 0 && list.Count > 0)
+        {
+            var firstArray = list.FirstOrDefault(n => n is JsonArray { Count: > 0 }) as JsonArray;
+            if (seg.Kind == Kind.Name && firstArray is not null && firstArray.OfType<JsonObject>().Any())
+            {
+                var objects = firstArray.Where(n => n is JsonObject).ToList();
+                throw NoKey(seg.Name, UnionKeys(objects), before.Length == 0 ? "the top level" : $"'{before}'");
+            }
+            _ = One(list[0], seg, before, path, keys: UnionKeys(list));   // throws the error that names the fix
+        }
         return new State(null, mapped, fresh);
+    }
+
+    // A name through arrays: every object found at the bottom gives its value; those without the key are skipped.
+    static void MapName(JsonArray items, Segment seg, string before, string path, List<JsonNode?> into, ref int skipped)
+    {
+        foreach (var item in items)
+        {
+            if (item is JsonArray deeper) { MapName(deeper, seg, before, path, into, ref skipped); continue; }
+            try { into.Add(One(item, seg, before, path, lenient: true).Node); }
+            catch (Skip) { skipped++; }
+        }
     }
 
     sealed class Skip : Exception;
@@ -307,7 +338,7 @@ internal static class SelectPath
                 return (null, [.. all]);
             case Kind.Filter:
                 if (n is not JsonArray f) throw Wrong(n, "a filter [?...] needs an array", where, lenient);
-                return (null, Matching([.. f], seg));
+                return (null, Matching([.. f], seg, before, check: !lenient));
             default:
                 if (n is not JsonObject o) throw Wrong(n, "{...} picks fields of an object", where, lenient);
                 var picked = new JsonObject();
@@ -380,8 +411,19 @@ internal static class SelectPath
         return a[i >= 0 ? i : a.Count + i];
     }
 
-    static List<JsonNode?> Matching(List<JsonNode?> items, Segment seg)
+    // A filter on a key that no item has is a typo, not "no match": an error that lists the keys the items have. (A dotted
+    // field is checked at its first key only; a nested key that is missing just matches nothing.)
+    static void CheckFilterField(List<JsonNode?> items, Segment seg, string before)
     {
+        if (items.Count == 0 || items.Any(i => i is not JsonObject)) return;
+        var first = seg.Field![0];
+        if (items.Any(i => ((JsonObject)i!).ContainsKey(first))) return;
+        throw NoKey(first, UnionKeys(items), before.Length == 0 ? "the top level" : $"'{before}'");
+    }
+
+    static List<JsonNode?> Matching(List<JsonNode?> items, Segment seg, string before, bool check = true)
+    {
+        if (check) CheckFilterField(items, seg, before);
         var kept = new List<JsonNode?>();
         foreach (var item in items)
         {
