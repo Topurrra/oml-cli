@@ -17,7 +17,7 @@ Copy in an OutSystems module lives in widget texts, Expression values, Input pro
 
 1. Read the screens you change with `oml describe <module.oml> <Screen>`, and find a term across the module with `oml find <module.oml> --text "<word>"`.
 2. List the noun for each object and the verb for each action: "order" or "request", "Delete" or "Remove".
-3. Note the case used per element type, and any team rule (`oml team-rules`).
+3. Note the case used per element type, and any team rule (`oml skills`).
 
 New copy uses the terms on that list. A synonym is a finding only where one thing has two names.
 

@@ -136,7 +136,7 @@ static class DocSearch
         return 0;
     }
 
-    // Company skills (oml team-rules) override OutSystems best practices, so their hits come first: all of them when the
+    // Skills (oml skills) override OutSystems best practices, so their hits come first: all of them when the
     // company match is not weak, else only a company hit that scores at least as high as the best oml hit.
     static (List<SearchHit> Hits, bool Strong)? WithCompany(string query, int top, List<SearchHit> hits)
     {
@@ -362,7 +362,7 @@ static class DocSearch
         ["openapi"] = "openapi swagger contract generate file rest api service",
         ["app"] = "unpack extract list oap osp package application",
         ["menu explorer"] = "explorer right click context menu entries",
-        ["team-rules"] = "company coding rules standards conventions",
+        ["skills"] = "company team coding rules standards conventions skills",
         ["dashboard"] = "web dashboard developers browser",
         ["font"] = "font woff2 convert",
         ["image"] = "image resize convert optimize png jpeg webp svg ico favicon icon logo trace vector paths file size smaller compress",

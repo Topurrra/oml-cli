@@ -202,7 +202,7 @@ static class ConfigTest
         var rewritten = File.ReadAllText(ProjectConfig.PathIn(sparse));
         var after = ProjectConfig.Load(sparse);
         check(change.Problem is null && after.On("ui.rtl") && after.On("ui.translations") && ProjectConfig.Settings.All(s => after.IsSet(s.Key)), "a write makes the sparse file whole: " + change.Problem);
-        check(rewritten.Contains("\"mystery\": 5", StringComparison.Ordinal) && rewritten.Contains("\"foo.bar\": \"x\"", StringComparison.Ordinal) && rewritten.IndexOf("\"mystery\"", StringComparison.Ordinal) > rewritten.IndexOf("\"teamRules\"", StringComparison.Ordinal), "unknown keys are kept in a last section");
+        check(rewritten.Contains("\"mystery\": 5", StringComparison.Ordinal) && rewritten.Contains("\"foo.bar\": \"x\"", StringComparison.Ordinal) && rewritten.IndexOf("\"mystery\"", StringComparison.Ordinal) > rewritten.IndexOf("\"skills\"",StringComparison.Ordinal), "unknown keys are kept in a last section");
         check(after.OmlVersion == ProjectConfig.CurrentVersion, "a file without a stamp gets this oml's");
 
         // A write stamps the file with this oml's version, whatever it had.

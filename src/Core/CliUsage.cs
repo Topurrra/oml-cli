@@ -70,10 +70,10 @@ static class CliUsage
         oml validate <module.oml> [--warnings]
         oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)
         oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)
-        oml team-rules [list]   (your company skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
-        oml team-rules add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
-        oml team-rules remove <name>   (uninstall one company skill; the source file stays)
-        oml team-rules sync [<git-url|folder>] [--force] [--dry-run]   (pull the team's skills from a shared repository or folder; remembers the source, so no argument repeats it; never deletes a local skill)
+        oml skills [list]   (your skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
+        oml skills add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
+        oml skills remove <name>   (uninstall one skill; the source file stays)
+        oml skills sync [<git-url|folder>]... [--force] [--dry-run] [--apply [--agent claude|copilot|vscode]] [--dir <project>]   (pull skills from shared repositories or folders; hooks and MCP servers are listed, --apply writes them for one agent tool)
         Service Studio:
         oml pull [Module] [--out file.oml]  (save the module open in Service Studio to a file; needs 11.55.93+)
         oml install <staged.oml> <target.oml> [--allow-existing-errors]
@@ -181,7 +181,7 @@ static class CliUsage
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
-        Quality: check, validate, review, team-rules (rules and findings; validation; a change before and after; company rules)
+        Quality: check, validate, review, skills (rules and findings; validation; a change before and after; your own skills)
         Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
         Agents: code, mcp, plugin, memory, context, learn, upskill, afk (Python programs over many oml calls; an MCP server; oml as a Copilot and Claude Code plugin; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)
@@ -257,7 +257,7 @@ static class CliUsage
     static readonly Dictionary<string, string> Aliases = new()
     {
         ["census"] = "stats", ["meta"] = "header", ["expr"] = "expression", ["api"] = "model-types", ["widgets"] = "widget-types",
-        ["setup"] = "explorer-menu", ["run"] = "batch", ["evolve"] = "learn", ["skills"] = "team-rules", ["library"] = "outsystems-docs",
+        ["setup"] = "explorer-menu", ["run"] = "batch", ["evolve"] = "learn", ["library"] = "outsystems-docs",
         ["warn"] = "explain-warning", ["dif"] = "show-change", ["qa"] = "browser",
     };
 

@@ -254,12 +254,12 @@ static class AfkEvidence
         }
         else Source("memory", "missing", trapRun.Message.Length > 0 ? trapRun.Message : "No memory store here: oml memory init");
 
-        var rulesRun = Oml(root, "team-rules", "list");
+        var rulesRun = Oml(root, "skills", "list");
         var teamRules = new JsonArray();
         if (rulesRun.Code == 0 && rulesRun.Json is JsonObject rj)
         {
             foreach (var r in (rj["skills"] as JsonArray ?? []).OfType<JsonObject>()) teamRules.Add(new JsonObject { ["name"] = r["name"]?.DeepClone(), ["description"] = r["description"]?.DeepClone() });
-            Source("teamRules", "ok", teamRules.Count == 0 ? "No company skills are installed." : null, teamRules.Count);
+            Source("teamRules", "ok", teamRules.Count == 0 ? "No skills are installed." : null, teamRules.Count);
         }
         else Source("teamRules", "failed", rulesRun.Message);
 

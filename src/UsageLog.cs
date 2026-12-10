@@ -27,7 +27,7 @@ static class UsageLog
     {
         ["app"] = ["list", "extract", "pack"], ["extension"] = ["inspect", "new"], ["font"] = ["woff2", "batch"],
         ["image"] = ["batch"], ["spec"] = ["check", "schema"], ["translations"] = ["export"], ["test"] = ["bdd", "data"], ["studio"] = ["open", "start", "setup", "pull"], ["outsystems-docs"] = ["fetch", "update"], ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
-        ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["team-rules"] = ["list", "add", "remove"], ["config"] = ["show", "init", "set"],
+        ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"], ["skills"] = ["list", "add", "remove", "sync"], ["config"] = ["show", "init", "set"],
     };
     // The agent's own session variables, read in this order; the value is hashed before it is written.
     internal static readonly string[] SessionVariables = ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];

@@ -219,11 +219,12 @@ export const cookbook = [
     ['oml dashboard --change specs\\orders-export.md', 'Read the walkthrough an agent wrote: call stacks, element links, the review of the staged module. Comment and copy your notes back.'],
     ['oml dashboard --change specs\\orders-export.md --port 5050 --no-open', 'The same on port 5050, without opening the browser.'],
   ] },
-  { group: 'Company skills', items: [
-    ['oml team-rules add C:\\Team\\acme-naming.md', 'Install your team rules (Markdown with name and description frontmatter). They override OutSystems best practices, never the production rules.'],
-    ['oml team-rules sync https://git.example.com/team/oml-rules.git', 'Pull your team\'s rules from one shared repository or folder; next time a plain oml team-rules sync repeats it. Nothing local is deleted.'],
-    ['oml team-rules', 'List the installed company skills.'],
-    ['oml team-rules remove acme-naming', 'Uninstall one company skill. Your source file stays.'],
+  { group: 'Skills', items: [
+    ['oml skills add C:\\Team\\acme-naming.md', 'Install your team rules (Markdown with name and description frontmatter). They override OutSystems best practices, never the production rules.'],
+    ['oml skills sync https://git.example.com/team/oml-rules.git', 'Pull your team\'s skills from a shared repository or folder; add more sources the same way. Next time a plain oml skills sync repeats them all. Nothing local is deleted.'],
+    ['oml skills sync --apply --agent claude', 'Write the hooks and MCP servers the sources carry into Claude Code\'s config of this project (or copilot, vscode). The first sync only lists them.'],
+    ['oml skills', 'List the installed skills.'],
+    ['oml skills remove acme-naming', 'Uninstall one skill. Your source file stays.'],
   ] },
   { group: 'Diagnostics', items: [
     ['oml learn usage', 'Show which commands agents use and where they fail. The log is on unless usage.log is off.'],

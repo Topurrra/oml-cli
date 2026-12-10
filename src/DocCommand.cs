@@ -46,7 +46,7 @@ static class DocCommand
         if (company.Count > 0)
         {
             Console.WriteLine();
-            Console.WriteLine("Company skills (oml team-rules; they override OutSystems best practices, never rules):");
+            Console.WriteLine("Skills (oml skills; they override OutSystems best practices, never rules):");
             foreach (var (name, file) in company) Console.WriteLine($"{name}  -  {CompanySkills.Header(File.ReadAllText(file))!.Value.Description}");
         }
         Console.WriteLine();
@@ -74,7 +74,7 @@ static class DocCommand
         var (name, section) = hash < 0 ? (query, null) : (query[..hash], query[(hash + 1)..]);
         if (name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) name = name[..^3];
         if (name.Equals(Commands, StringComparison.OrdinalIgnoreCase)) return ShowCommands(section);
-        // A company skill (oml team-rules): its names never clash with a topic.
+        // A skill (oml skills): its names never clash with a topic.
         if (CompanySkills.Installed().TryGetValue(name, out var skill))
         {
             var body = CompanySkills.Text(skill);

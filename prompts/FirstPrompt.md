@@ -24,7 +24,7 @@ Save tokens:
 Steps:
 
 1. Check the setup and what this project asks of you, in one tool call:
-   `oml version`, `oml doctor`, `oml config`, `oml team-rules`, `oml memory list --top 20`
+   `oml version`, `oml doctor`, `oml config`, `oml skills`, `oml memory list --top 20`
    `oml config` is the project profile: follow it over the defaults. If something is missing, or modules/ is empty, stop
    and tell me (with Service Studio started by `oml studio start`, `oml studio pull --all --out modules` would fill it:
    offer it, do not run it). If memory or LEARNING.md already exist, build on them: update what changed, and do not save a fact twice.

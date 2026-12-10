@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterPlugin
 
 ## 5. Make your own plugin folder (team rules, extra skills and agents)
 
-The `plugin\` folder is what `oml plugin export` writes. To include your team rules (`oml team-rules`), a folder of extra skills and a folder of extra agents:
+The `plugin\` folder is what `oml plugin export` writes. To include your team rules (`oml skills`), a folder of extra skills and a folder of extra agents:
 
 ```powershell
 oml plugin export --out "$env:USERPROFILE\oml-plugin\oml" --marketplace "$env:USERPROFILE\oml-plugin" --skills <skills folder> --agents <agents folder>

@@ -35,7 +35,7 @@ Most ideas are fixes and polish. One may be unexpected: a new way to browse the 
 
 ## Match the module
 
-A change reads as if the team made it. Reuse the module's blocks and actions and the app's OutSystems UI patterns. Use the theme's tokens and take values from the nearest existing screen. Follow its naming and the team rules (`oml team-rules`), and write copy in the app's voice (`better-writing`). A new architecture, a new pattern library or a new module is an idea for the report, never something to build.
+A change reads as if the team made it. Reuse the module's blocks and actions and the app's OutSystems UI patterns. Use the theme's tokens and take values from the nearest existing screen. Follow its naming and the team rules (`oml skills`), and write copy in the app's voice (`better-writing`). A new architecture, a new pattern library or a new module is an idea for the report, never something to build.
 
 ## 1. Check the tools while the person is still there
 

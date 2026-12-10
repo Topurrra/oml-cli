@@ -47,7 +47,10 @@ internal static class CommandTable
         // oml test data: the module spec needs the producer module (Core); the rest calls the test-data API here.
         new("test", (_, f) => TestDataCommand.Run(Rest(f, 2)), f => f.Length > 1 && f[1] == "data" && !(f.Length > 2 && f[2] == "module"), Mcp: "read", Warm: true),
         new("outsystems-docs", (_, f) => Library.Run(Rest(f)), NoTimings: true, Hidden: true),   // doc library
-        new("team-rules", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
+        new("skills", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
+        // The names before oml skills: one line naming the new command, exit 2 (no alias, so an old script fails loudly once).
+        new("team-rules", (_, f) => CompanySkills.Moved(f[0]), NoTimings: true, OwnHelp: true, Hidden: true),
+        new("company-skills", (_, f) => CompanySkills.Moved(f[0]), NoTimings: true, OwnHelp: true, Hidden: true),
         new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
@@ -159,8 +162,8 @@ internal static class CommandTable
         if (cmd == "studio" && sub == "permit") return a.Length > 2 ? [] : ["read"];   // showing a permit reads; making or revoking one is the person's own act, no tool does it
         if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
         if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
-        if (cmd == "team-rules" && sub is "add" or "remove") return ["write"];   // installs or removes a company skill
-        if (cmd == "team-rules" && sub == "sync") return ["gated"];   // copies skills in; a git source is fetched over the network
+        if (cmd == "skills" && sub is "add" or "remove") return ["write"];   // installs or removes a skill
+        if (cmd == "skills" && sub == "sync") return ["gated"];   // copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over the network
         if (cmd == "outsystems-docs") return sub is "fetch" or "update" ? ["gated"] : ["read"];   // doc library: status reads; fetch and update download
         if (cmd == "test" && sub == "data" && a.Length > 2 && a[2] is "allow" or "create" or "update" or "cleanup") return ["gated"];   // changes data on a server
         var tools = All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];

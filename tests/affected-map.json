@@ -42,7 +42,7 @@
     { "id": "src-omldoc", "paths": ["src/OmlDoc/**"], "units": ["doc-read-check", "parsers-check", "search-check", "library-check", "selftest"] },
     { "id": "src-doctor", "paths": ["src/Doctor.cs"], "units": ["doctor-check", "selftest"] },
     { "id": "src-doctor-install", "paths": ["src/DoctorInstall.cs"], "units": ["doctor-install-check", "doctor-check"] },
-    { "id": "src-team-rules-sync", "paths": ["src/CompanySkillsSync.cs"], "units": ["team-rules-sync-check", "skills-check", "gate-check"] },
+    { "id": "src-skills-sync", "paths": ["src/CompanySkillsSync.cs", "src/CompanySkillsTools.cs"], "units": ["skills-sync-check", "skills-check", "gate-check"] },
     { "id": "src-doc-notes", "paths": ["src/DocNotes.cs"], "units": ["doc-read-check", "memory-check", "map-check", "gate-check"] },
     { "id": "src-plugin", "paths": ["src/Plugin/**", "tools/pack-test.ps1", "tools/install.ps1", "tools/README-install.md"], "units": ["plugin-check"], "why": "oml plugin export; the test package scripts (pack-test.ps1, install.ps1) run only with plugin-check.ps1 -Pack, by hand: the suite does not publish" },
     { "id": "src-library", "paths": ["src/Library.cs", "src/LibraryIndex.cs"], "units": ["library-check", "search-check"] },
