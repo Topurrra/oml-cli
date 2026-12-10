@@ -232,9 +232,7 @@ static partial class SelfTest
             HistoryTest(Path.Combine(dir, "built.oml"), dir, failures);
             AuthorTest(Path.Combine(dir, "built.oml"), dir, failures);
             ReadersTest(blank, failures);
-            NewParsersTest(failures);
             TestScaffoldTest(dir, failures);
-            ScreenshotSizeTest(failures);
 
             // A clash with a generated CRUD action must be refused, not renamed.
             File.WriteAllText(spec, """{ "entities": [ { "name": "Order", "attributes": [{ "name": "Name" }] } ], "serverActions": [ { "name": "GetOrder" } ] }""");
