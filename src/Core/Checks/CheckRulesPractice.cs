@@ -21,24 +21,29 @@ static partial class CheckRules
 
     static void PracticeRules(Scope s)
     {
-        var m = s.M;
-        string[] Texts(Flow f) => f.Nodes.SelectMany(n => ModuleReferences.Descendants(n).OfType<IExpression>().Select(Text)).Where(t => t.Length > 0).ToArray();
-        // The predecessors of each node of a flow, for the rules that look at what leads to a node.
-        Dictionary<IObjectSignature, List<IObjectSignature>> Predecessors(Flow f)
-        {
-            var p = f.Nodes.ToDictionary(n => n, _ => new List<IObjectSignature>());
-            foreach (var (node, targets) in f.Next) foreach (var t in targets) p[t.target].Add(node);
-            return p;
-        }
-        // The action of an entity action call and the entity it belongs to, when the action is called "<prefix><Entity>".
-        (IObjectSignature action, IObjectSignature entity)? Call(IObjectSignature node, string prefix, bool exact)
-        {
-            if (EntityActionCall(node) is not { } action || action.Parent is not { } entity) return null;
-            var name = Name(action);
-            return (exact ? name == prefix + Name(entity) : name.StartsWith(prefix, StringComparison.Ordinal) && name.Length > prefix.Length) ? (action, entity) : null;
-        }
+        DataPracticeRules(s);
+        LogicPracticeRules(s);
+        ScreenPracticeRules(s);
+    }
 
-        // Data.
+    // The predecessors of each node of a flow, for the rules that look at what leads to a node.
+    static Dictionary<IObjectSignature, List<IObjectSignature>> Predecessors(Flow f)
+    {
+        var p = f.Nodes.ToDictionary(n => n, _ => new List<IObjectSignature>());
+        foreach (var (node, targets) in f.Next) foreach (var t in targets) p[t.target].Add(node);
+        return p;
+    }
+
+    // The action of an entity action call and the entity it belongs to, when the action is called "<prefix><Entity>".
+    static (IObjectSignature action, IObjectSignature entity)? EntityCall(IObjectSignature node, string prefix, bool exact)
+    {
+        if (EntityActionCall(node) is not { } action || action.Parent is not { } entity) return null;
+        var name = Name(action);
+        return (exact ? name == prefix + Name(entity) : name.StartsWith(prefix, StringComparison.Ordinal) && name.Length > prefix.Length) ? (action, entity) : null;
+    }
+
+    static void DataPracticeRules(Scope s)
+    {
         s.Try("get-entity-few-attributes", () =>
         {
             var (max, minColumns) = (s.Option("get-entity-few-attributes", "maxAttributes"), s.Option("get-entity-few-attributes", "minEntityAttributes"));
@@ -47,7 +52,7 @@ static partial class CheckRules
                 List<string>? texts = null;
                 foreach (var n in f.Nodes)
                 {
-                    if (Call(n, "Get", true) is not { } call || call.entity is not IEntity entity || Name(n).Length == 0) continue;
+                    if (EntityCall(n, "Get", true) is not { } call || call.entity is not IEntity entity || Name(n).Length == 0) continue;
                     if (entity.Attributes.Count() < minColumns) continue;
                     texts ??= [.. Texts(f)];
                     // The output is read as <Node>.Record.<Entity>.<Attribute>; the record itself, or the entity without an attribute, is the whole row.
@@ -66,16 +71,16 @@ static partial class CheckRules
             {
                 // Deleting the old rows of a list in a loop and creating the new ones is a reload, not a replaced record: loops are left out.
                 var looped = InLoops(f).Select(x => x.node).ToHashSet();
-                foreach (var del in f.Nodes.Where(n => !looped.Contains(n) && Call(n, "Delete", true) is not null))
+                foreach (var del in f.Nodes.Where(n => !looped.Contains(n) && EntityCall(n, "Delete", true) is not null))
                 {
-                    var entity = Call(del, "Delete", true)!.Value.entity;
+                    var entity = EntityCall(del, "Delete", true)!.Value.entity;
                     var seen = new HashSet<IObjectSignature>();
                     var pending = new Stack<IObjectSignature>(f.Successors(del));
                     IObjectSignature? create = null;
                     while (create is null && pending.TryPop(out var n))
                         if (seen.Add(n))
                         {
-                            if (!ReferenceEquals(n, del) && !looped.Contains(n) && Call(n, "Create", false) is { } c && ReferenceEquals(c.entity, entity)) create = n;
+                            if (!ReferenceEquals(n, del) && !looped.Contains(n) && EntityCall(n, "Create", false) is { } c && ReferenceEquals(c.entity, entity)) create = n;
                             else foreach (var next in f.Successors(n)) pending.Push(next);
                         }
                     if (create is not null) s.Add("delete-then-create", del, $"{Name(del)} deletes a record and {Name(create)} creates one of {Name(entity)} afterwards.");
@@ -102,11 +107,13 @@ static partial class CheckRules
                         && !a.Name.EndsWith("Id", StringComparison.Ordinal) && !a.Name.EndsWith("By", StringComparison.Ordinal))
                         s.Add("reference-attribute-name", a, $"{Name(entity)}.{a.Name} references {((IIdentifierType)a.DataType).Entity!.Name} and its name does not end with Id.");
         });
+    }
 
-        // Logic.
+    static void LogicPracticeRules(Scope s)
+    {
         s.Try("timer-action-name", () =>
         {
-            foreach (var timer in m.Timers.OfType<IObjectSignature>())
+            foreach (var timer in s.M.Timers.OfType<IObjectSignature>())
                 if (Reflect.Get(timer, "Action") is IObjectSignature action && !Name(action).StartsWith("Timer_", StringComparison.Ordinal))
                     s.Add("timer-action-name", timer, $"The action of {Name(timer)} is {Name(action)}.");
         });
@@ -119,8 +126,11 @@ static partial class CheckRules
                     if (before[q] is [{ } branch] && (branch is IIfNode || branch is ISwitchNode)) s.Add("preparation-query-in-if", q, $"{Name(q)} runs only inside a branch of {Name(branch)} in the preparation of {Name(f.Screen ?? f.Owner)}.");
             }
         });
+    }
 
-        // Reactive and Mobile screens, and JavaScript.
+    // Reactive and Mobile screens, and JavaScript.
+    static void ScreenPracticeRules(Scope s)
+    {
         s.Try("screen-input-sensitive-name", () =>
         {
             foreach (var screen in s.All.OfType<IScreenSignature>().Where(x => !Inspect.IsBlock(x)))

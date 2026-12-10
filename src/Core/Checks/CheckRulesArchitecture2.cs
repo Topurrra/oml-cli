@@ -23,14 +23,20 @@ static partial class Architecture
 
     static string ClassOf(JsonObject m) => m["orchestration"]?.GetValue<bool>() == true ? Orchestration : Text(m, "layer");
 
+    static bool Services(Edge e) => e.elements.Any(x => x.kind != "Screen");
+
     internal static List<Finding> AnalyzeMore(Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> edges)
     {
         var result = new List<Finding>();
+        ModuleFindings(snapshots, modules, edges, result);
+        ApplicationFindings(snapshots, modules, edges, result);
+        return result;
+    }
+
+    static void ModuleFindings(Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> edges, List<Finding> result)
+    {
         void Add(string id, string severity, string title, string[] names, string detail, string fix) => result.Add(new(id, severity, title, names, detail, fix));
         bool Own(string name) => snapshots.ContainsKey(name);
-        bool Services(Edge e) => e.elements.Any(x => x.kind != "Screen");
-
-        // Modules.
         foreach (var group in edges.Where(e => Own(e.from) && Own(e.to) && !e.from.Equals(e.to, StringComparison.OrdinalIgnoreCase)
             && modules[e.to]["orchestration"]?.GetValue<bool>() == true && Text(modules[e.from], "layer") != "EndUser" && Services(e)).GroupBy(e => e.to, StringComparer.OrdinalIgnoreCase))
         {
@@ -54,11 +60,15 @@ static partial class Architecture
                     $"{e.from} (Core services, _CS) uses {e.to} ({Sub(e.to)}), a sublayer above it. The module that provides services to a lower sublayer cannot be reused below it.",
                     "Move what both need into the lower sublayer, or remove this dependency.");
         }
+    }
 
-        // Applications.
+    static void ApplicationFindings(Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> edges, List<Finding> result)
+    {
+        void Add(string id, string severity, string title, string[] names, string detail, string fix) => result.Add(new(id, severity, title, names, detail, fix));
+        bool Own(string name) => snapshots.ContainsKey(name);
         var apps = snapshots.Values.Select(s => s.data).Where(m => RealApp(Text(m, "application"))).GroupBy(m => Text(m, "application"), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.GroupBy(ClassOf).OrderByDescending(c => c.Count()).ThenBy(c => Array.IndexOf(Classes, c.Key)).First().Key, StringComparer.OrdinalIgnoreCase);
-        if (apps.Count < 2) return result;
+        if (apps.Count < 2) return;
         // One entry per pair of applications: the cross-application edges, with a representative element.
         var pairs = new Dictionary<(string from, string to), List<Edge>>();
         foreach (var e in edges.Where(e => Own(e.from) && Own(e.to)))
@@ -118,6 +128,5 @@ static partial class Architecture
                 "Move shared contracts into a lower application and remove one direction of the cycle.");
         }
         foreach (var name in apps.Keys.Order(StringComparer.OrdinalIgnoreCase)) if (!index.ContainsKey(name)) Visit(name);
-        return result;
     }
 }
