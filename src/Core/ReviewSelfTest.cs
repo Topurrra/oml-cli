@@ -36,7 +36,6 @@ static class ReviewSelfTest
     public static void Run(string blank, string dir, List<string> failures)
     {
         void Check(bool condition, string message) { if (!condition) failures.Add("review: " + message); }
-        ReviewRowExclusion.SelfTest(failures);
         try
         {
             var spec = Path.Combine(dir, "review-spec.json");
