@@ -60,39 +60,7 @@ static class ProjectCommand
         var newText = ProjectConfig.Render(profile);
         var configState = !hasConfig ? "created" : File.ReadAllText(profile.File!).Replace("\r\n", "\n") == newText.Replace("\r\n", "\n") && profile.File == configFile ? "unchanged" : "rewritten";
 
-        object? skill;
-        string agentsMd = "unchanged";
-        if (hasSkill)
-        {
-            if (CreateCommand.SkillFolder() is not { } source) return Fail("The skill folder was not found next to oml.", "Use an oml release, which has skill/ beside bin/.");
-            if (string.Equals(Path.GetFullPath(skillTarget), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
-                return Fail("That skill/ is oml's own copy, not a project's.");
-            var stamp = Path.Combine(skillTarget, CreateCommand.VersionFile);
-            var before = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
-            int updated = 0, added = 0;
-            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            {
-                var copy = Path.Combine(skillTarget, Path.GetRelativePath(source, file));
-                var exists = File.Exists(copy);
-                if (exists && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(file))) continue;
-                if (!dryRun)
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                    File.Copy(file, copy, overwrite: true);
-                }
-                if (exists) updated++; else added++;
-            }
-            var agents = Path.Combine(dir, "AGENTS.md");
-            var sourceAgents = Path.Combine(source, "AGENTS.md");
-            if (File.Exists(sourceAgents) && (!File.Exists(agents) || File.ReadAllText(agents) != File.ReadAllText(sourceAgents)))
-            {
-                agentsMd = dryRun ? "would update" : "updated";
-                if (!dryRun) File.Copy(sourceAgents, agents, overwrite: true);
-            }
-            if (!dryRun) File.WriteAllText(stamp, CreateCommand.OmlVersion + "\n");
-            skill = new { folder = skillTarget, from = before ?? "unknown", to = CreateCommand.OmlVersion, updated, added };
-        }
-        else skill = new { folder = skillTarget, skipped = "no skill/ copy (skill/SKILL.md): this project was made without one", hint = "oml create --help shows how a project gets one" };
+        if (RefreshSkill(dir, skillTarget, hasSkill, dryRun, out var skill, out var agentsMd) is { } failure) return failure;
 
         // The config is written after the skill and before the agent files, which read the profile.
         if (!dryRun && configState != "unchanged") ProjectConfig.Save(dir, profile);
@@ -114,6 +82,46 @@ static class ProjectCommand
                 : "Files only this project has in skill/ were kept, and so was every value in the config. Start a new agent session so it reads the new rules.",
         });
         return 0;
+    }
+
+    // Copies oml's skill files and AGENTS.md over the project's; files only the project has are kept. Returns the exit code to stop with.
+    static int? RefreshSkill(string dir, string skillTarget, bool hasSkill, bool dryRun, out object skill, out string agentsMd)
+    {
+        agentsMd = "unchanged";
+        if (!hasSkill)
+        {
+            skill = new { folder = skillTarget, skipped = "no skill/ copy (skill/SKILL.md): this project was made without one", hint = "oml create --help shows how a project gets one" };
+            return null;
+        }
+        skill = new { };
+        if (CreateCommand.SkillFolder() is not { } source) return Fail("The skill folder was not found next to oml.", "Use an oml release, which has skill/ beside bin/.");
+        if (string.Equals(Path.GetFullPath(skillTarget), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+            return Fail("That skill/ is oml's own copy, not a project's.");
+        var stamp = Path.Combine(skillTarget, CreateCommand.VersionFile);
+        var before = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
+        int updated = 0, added = 0;
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(skillTarget, Path.GetRelativePath(source, file));
+            var exists = File.Exists(copy);
+            if (exists && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(file))) continue;
+            if (!dryRun)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy, overwrite: true);
+            }
+            if (exists) updated++; else added++;
+        }
+        var agents = Path.Combine(dir, "AGENTS.md");
+        var sourceAgents = Path.Combine(source, "AGENTS.md");
+        if (File.Exists(sourceAgents) && (!File.Exists(agents) || File.ReadAllText(agents) != File.ReadAllText(sourceAgents)))
+        {
+            agentsMd = dryRun ? "would update" : "updated";
+            if (!dryRun) File.Copy(sourceAgents, agents, overwrite: true);
+        }
+        if (!dryRun) File.WriteAllText(stamp, CreateCommand.OmlVersion + "\n");
+        skill = new { folder = skillTarget, from = before ?? "unknown", to = CreateCommand.OmlVersion, updated, added };
+        return null;
     }
 
     // The command that takes the new default, for each changed default the file sets to something else (a key the file does
