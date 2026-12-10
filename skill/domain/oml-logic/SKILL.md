@@ -4,7 +4,7 @@ description: Load before you add or change server, client or service actions, RE
 ---
 # Logic
 
-The 11 rules and the Standard loop in SKILL.md apply (rule 7 for roles and public elements). Details: `oml doc logic-rules`, then `rest`, `security`, `processes-timers-email` as needed.
+Rule 7 covers roles and public elements. Details: `oml doc logic-rules`, then `rest`, `security`, `processes-timers-email` as needed.
 
 Spec keys: `serverActions`, `restClients`, `timers`, `roles`, `siteProperties`. Recipes: edit-existing-flow, rest-client, expose-rest-api, form-with-validation (server part), timer-role-site-property, role-protected-screen (server part), send-email, references-from-producer. Existing elements: `oml describe`, then edits. Doubtful expression: `oml spec expr`.
 

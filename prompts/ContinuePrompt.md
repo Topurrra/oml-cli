@@ -16,11 +16,9 @@ directly.
 2. Read the recent changes: `oml memory list --top 20` for the newest records, and the files changed since the last
    session (for example `git status` and `git log --oneline -10` when the folder is a git repository). If
    `oml doctor` names an older map, run `oml map build <project>` once.
-3. Re-read the skill: skill/SKILL.md and the reference pages your task needs (`oml doc <topic>`; never read the large
-   references whole). The skill may be newer than the last session.
-4. Check the working state before you change anything: staged files (`*.staged.oml`) next to the modules, and whether
-   they still validate (`oml validate <file> --warnings`). Do not redo work that is already staged.
-5. Tell me in five lines or fewer what you found: the last task, what is open, and what you will do next. Then continue.
+3. Check staged files (`*.staged.oml`) next to the modules: do they still validate (`oml validate <file> --warnings`)?
+   Do not redo work that is already staged.
+4. Tell me in five lines or fewer what you found: the last task, what is open, and what you will do next. Then continue.
 
 Ask me before anything gated (install, publish, references, pull) and before anything that changes a real module or
 an environment. At the end of the task, save 1-3 memory records: decisions with the reason, my answers, traps. Never

@@ -11,8 +11,7 @@ skill/rules.md for the whole session. Use oml for everything; never open or edit
 Goal of this session: learn this project and save what you learn. Do not change any module. Never run install, publish,
 references commands.
 
-modules/ holds the project's modules, grouped into one or more applications (typically one main application plus shared
-components). Do not assume names or counts; find them with the steps below.
+modules/ holds the project's modules, grouped into applications; find names and counts with the steps below.
 
 Save tokens:
 - A step with three or more oml calls is one `oml code` program: write it with your file tool in `.oml/code/<name>.py`
@@ -75,6 +74,4 @@ Steps:
    Keep it short and factual, citing element names. Delete architecture.json and architecture.html if you made them. Then show me
    `oml memory list --top 40`.
 
-Never put a credential, token or connection string in a memory record.
-
-Ask me when something is unclear instead of guessing.
+Never put a credential, token or connection string in a memory record. Ask me when something is unclear.

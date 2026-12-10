@@ -4,7 +4,7 @@ description: Load before you add or change Reactive screens, blocks, widgets, sc
 ---
 # UI
 
-The 11 rules, golden rule 1 (preview first) and the Standard loop in SKILL.md apply. Read `oml doc ui-checklist`, `ui-reactive` and `osui-patterns`. Large screen: `oml tree <m> <Screen> --depth 2`. Design reviews: `oml doc frontend`.
+Golden rule 1 (preview first) applies. Read `oml doc ui-checklist`, `ui-reactive` and `osui-patterns`. Large screen: `oml tree <m> <Screen> --depth 2`. Design reviews: `oml doc frontend`.
 
 Spec keys: `screens`, `blocks`, `themes`, `scripts`. Recipes: web-screen, list-detail-screens, list-search-paging, loading-empty-error-states, block-popup-event, dropdown-from-static, form-with-validation (client part). Touch Common and Layouts only when the user says so.
 

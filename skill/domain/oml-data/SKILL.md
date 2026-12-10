@@ -4,7 +4,7 @@ description: Load before you add or change entities, static entities, indexes, d
 ---
 # Data
 
-The 11 rules and the Standard loop in SKILL.md apply (rules 2, 3, 5, 6 and 7 touch data most). Details: `oml doc data-rules`, one section.
+Rules 2, 3, 5, 6 and 7 touch data most. Details: `oml doc data-rules`, one section.
 
 Spec keys: `entities` (attribute types by Service Studio name, such as Email or Boolean; a default is an expression), `staticEntities`, `serverActions`. Recipes: entity-with-crud, aggregate-join-groupby, aggregate-on-demand-detail, sql-query, attribute-position-reorder, dropdown-from-static. Existing elements: `oml describe`, then edits.
 
