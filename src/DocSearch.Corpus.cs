@@ -62,19 +62,7 @@ static partial class DocSearch
             if (rows || fence || !line.StartsWith('|')) body.Add(line);
             if (numbered && !fence && Regex.Match(line, @"^(\d+)\. (.+)$") is { Success: true } item)
             {
-                var rule = item.Groups[1].Value;
-                var lead = Regex.Match(item.Groups[2].Value, @"^\*\*(.+?)\*\*") is { Success: true } bold ? bold.Groups[1].Value : item.Groups[2].Value;
-                docs.Add(new SearchDoc
-                {
-                    Id = $"{current.Id}/rule-{rule}",
-                    Kind = kind,
-                    Title = $"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}",
-                    Open = current.Open,
-                    Parent = current.Id,
-                    Keys = topTitle,
-                    Names = [$"rule {rule}"],
-                    Body = Plain(item.Groups[2].Value),
-                });
+                docs.Add(RuleEntry(current, kind, topTitle, item.Groups[1].Value, item.Groups[2].Value));
                 continue;
             }
             if (!rows || fence || !line.StartsWith('|')) { if (!line.StartsWith('|')) header = null; continue; }
@@ -83,21 +71,39 @@ static partial class DocSearch
             if (Regex.IsMatch(line, @"^[\s|:-]+$")) continue; // the |---|---| line under the header
             var first = Plain(cells[0]);
             if (first.Length == 0) continue;
-            docs.Add(new SearchDoc
-            {
-                Id = $"{current.Id}/{Clip(SearchText.Norm(first), 40)}",
-                Kind = kind,
-                Title = first,
-                Open = current.Open,
-                Parent = current.Id,
-                Keys = current.Title + "\n" + topTitle,
-                Names = Regex.Matches(cells[0], "`([^`]+)`").Select(m => m.Groups[1].Value).Append(first).ToArray(),
-                Body = string.Join("; ", cells.Skip(1).Select(Plain).Where(c => c.Length > 0)),
-            });
+            docs.Add(RowEntry(current, kind, topTitle, cells, first));
         }
         Close();
         return docs;
     }
+
+    static SearchDoc RuleEntry(SearchDoc section, string kind, string topTitle, string rule, string text)
+    {
+        var lead = Regex.Match(text, @"^\*\*(.+?)\*\*") is { Success: true } bold ? bold.Groups[1].Value : text;
+        return new SearchDoc
+        {
+            Id = $"{section.Id}/rule-{rule}",
+            Kind = kind,
+            Title = $"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}",
+            Open = section.Open,
+            Parent = section.Id,
+            Keys = topTitle,
+            Names = [$"rule {rule}"],
+            Body = Plain(text),
+        };
+    }
+
+    static SearchDoc RowEntry(SearchDoc section, string kind, string topTitle, string[] cells, string first) => new()
+    {
+        Id = $"{section.Id}/{Clip(SearchText.Norm(first), 40)}",
+        Kind = kind,
+        Title = first,
+        Open = section.Open,
+        Parent = section.Id,
+        Keys = section.Title + "\n" + topTitle,
+        Names = Regex.Matches(cells[0], "`([^`]+)`").Select(m => m.Groups[1].Value).Append(first).ToArray(),
+        Body = string.Join("; ", cells.Skip(1).Select(Plain).Where(c => c.Length > 0)),
+    };
 
     static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 

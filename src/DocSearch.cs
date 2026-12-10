@@ -117,8 +117,15 @@ static partial class DocSearch
             noteHits = found2;
             if (noteHits.Count > 0) weak = weak && noteWeak;
         }
-        // Without folders: the hits exactly as before. With them: DocNotes.Merge (every hit has a source).
-        var hitsNode = noteHits is null
+        var hitsNode = HitsNode(hits, noteHits, top);
+        if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
+        TerminalOutput.PrintNode(Answer(query, hitsNode, notes, weak, specOnly, plainDocs: !library && folder is null));
+        return 0;
+    }
+
+    // Without folders: the hits exactly as before. With them: DocNotes.Merge (every hit has a source).
+    static JsonArray HitsNode(List<SearchHit> hits, List<DocNotes.Note>? noteHits, int top) =>
+        noteHits is null
             ? new JsonArray(hits.Select(h => (JsonNode)new JsonObject
             {
                 ["kind"] = h.Document.Kind,
@@ -128,19 +135,19 @@ static partial class DocSearch
                 ["score"] = h.Score,
             }).ToArray())
             : DocNotes.Merge(hits, noteHits, top);
+
+    static JsonObject Answer(string query, JsonArray hitsNode, List<string> notes, bool weak, bool specOnly, bool plainDocs)
+    {
         var result = new JsonObject { ["query"] = query, ["hits"] = hitsNode };
-        if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
         if (notes.Count > 0) result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         if (hitsNode.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
         else if (weak)
         {
             result["weak"] = true;
             result["hint"] = "Weak match: rephrase with OutSystems terms (entity, screen, aggregate, ...) or open the top hits; the docs may not cover this."
-                + (library || folder is not null ? "" : " A platform question (Service Center, servers, errors)? Add --library.");
+                + (plainDocs ? " A platform question (Service Center, servers, errors)? Add --library." : "");
         }
-
-        TerminalOutput.PrintNode(result);
-        return 0;
+        return result;
     }
 
     // Skills (oml skills) override OutSystems best practices, so their hits come first: all of them when the

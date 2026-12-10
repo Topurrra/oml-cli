@@ -78,7 +78,7 @@ static partial class DocSearch
         try
         {
             // The command as the launcher runs it: a merged form (`oml doc warning <id>`) becomes the command that runs it.
-            var args = new[] { "oml" }.Concat(CliUsage.Normalize(Args(d.Open)[1..])).ToArray();
+            string[] args = ["oml", .. CliUsage.Normalize(Args(d.Open)[1..])];
             code = args[1] switch
             {
                 "doc" => DocCommand.Run(args[2..]),
@@ -158,6 +158,41 @@ static partial class DocSearch
         { return Fail($"Search benchmark: {e.Message}"); }
     }
 
+    // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
+    // gated: the words-only engine first, hybridOptions (words and meaning) for a weak result. False after printing the reason.
+    static bool TryMode(string mode, ref SearchOptions options, ref SearchOptions? hybridOptions)
+    {
+        if (mode == "gated")
+        {
+            options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { ParseOperators = false };
+            hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion };
+            if (hybridOptions.Embedder is null) { Fail(SemanticModel.Note ?? "No model for --mode gated."); return false; }
+        }
+        else if (mode == "hybrid")
+        {
+            options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion, ParseOperators = false };
+            if (options.Embedder is null) { Fail(SemanticModel.Note ?? "No model for --mode hybrid."); return false; }
+        }
+        else options = SearchOptions.Mode(mode, OmlDomainPack.Instance) with { ParseOperators = false };
+        return true;
+    }
+
+    // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1). It does not pick a
+    // query set: the results name each query's set.
+    static bool TrySet(string arg, ref SearchOptions options)
+    {
+        var pair = arg.Split('=');
+        if (pair.Length != 2) { Fail($"--set takes <Option>=<number> (a SearchOptions field, such as TitleWeight=3), not '{arg}'. Each result already names its query set."); return false; }
+        var (key, value) = (pair[0], double.Parse(pair[1], System.Globalization.CultureInfo.InvariantCulture));
+        var property = typeof(SearchOptions).GetProperty(key) is { PropertyType: var type } p && (type == typeof(bool) || type == typeof(double) || type == typeof(int)) ? p
+            : throw new ArgumentException($"No search option {key}");
+        options = options with { }; // a copy: the options are immutable, the setter is the init accessor
+        property.SetValue(options, property.PropertyType == typeof(bool) ? value != 0 : property.PropertyType == typeof(int) ? (int)value : value);
+        return true;
+    }
+
+    static readonly string[] BenchSets = ["tune", "held", "blind2", "blind3", "blind4", "commands"];
+
     static int RunBench(string[] args)
     {
         if (args.Length == 0) return Fail("Usage: oml doc --search-bench <bench.json> [--mode full|synonyms|bm25f|bm25|grep|hybrid|gated] [--set <Option>=<number>]... [--misses]");
@@ -169,31 +204,11 @@ static partial class DocSearch
             // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
             if (args[i] == "--mode" && i + 1 < args.Length)
             {
-                var mode = args[++i];
-                if (mode == "gated")
-                {
-                    options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { ParseOperators = false };
-                    hybridOptions = options with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion };
-                    if (hybridOptions.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode gated.");
-                }
-                else if (mode == "hybrid")
-                {
-                    options = SearchOptions.Mode("full", OmlDomainPack.Instance) with { Embedder = SemanticModel.ForceEmbedder(), Fusion = SemanticModel.Fusion, ParseOperators = false };
-                    if (options.Embedder is null) return Fail(SemanticModel.Note ?? "No model for --mode hybrid.");
-                }
-                else options = SearchOptions.Mode(mode, OmlDomainPack.Instance) with { ParseOperators = false };
+                if (!TryMode(args[++i], ref options, ref hybridOptions)) return 2;
             }
             else if (args[i] == "--set" && i + 1 < args.Length)
             {
-                // Tuning: --set TitleWeight=3 (any public number of SearchOptions; for a switch, 0 or 1). It does not pick a
-                // query set: the results name each query's set.
-                var pair = args[++i].Split('=');
-                if (pair.Length != 2) return Fail($"--set takes <Option>=<number> (a SearchOptions field, such as TitleWeight=3), not '{args[i]}'. Each result already names its query set.");
-                var (key, value) = (pair[0], double.Parse(pair[1], System.Globalization.CultureInfo.InvariantCulture));
-                var property = typeof(SearchOptions).GetProperty(key) is { PropertyType: var type } p && (type == typeof(bool) || type == typeof(double) || type == typeof(int)) ? p
-                    : throw new ArgumentException($"No search option {key}");
-                options = options with { }; // a copy: the options are immutable, the setter is the init accessor
-                property.SetValue(options, property.PropertyType == typeof(bool) ? value != 0 : property.PropertyType == typeof(int) ? (int)value : value);
+                if (!TrySet(args[++i], ref options)) return 2;
             }
         }
         var bench = JsonNode.Parse(File.ReadAllText(args[0]), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })!;
@@ -208,7 +223,7 @@ static partial class DocSearch
         var results = new JsonArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // { "tune": [...], "held": [...], "blind2": [...], "blind3": [...], "blind4": [...], "commands": [...] }: tune is for tuning; held to blind4 were written blind; commands: plain requests a command answers.
-        foreach (var (set, q) in new[] { "tune", "held", "blind2", "blind3", "blind4", "commands" }.SelectMany(set => (bench[set]?.AsArray() ?? []).Select(q => (set, q))))
+        foreach (var (set, q) in BenchSets.SelectMany(set => (bench[set]?.AsArray() ?? []).Select(q => (set, q))))
         {
             var query = q!["q"]!.GetValue<string>();
             var expect = q["expect"]?.AsArray().Select(e => e!.GetValue<string>()).ToArray() ?? [];
