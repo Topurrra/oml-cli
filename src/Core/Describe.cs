@@ -494,7 +494,7 @@ static class Describe
             void Add(string key, string label, Func<object, string> render) { var values = List(db, key).Select(render).ToArray(); if (key.Contains("Attributes")) Array.Sort(values, StringComparer.Ordinal); if (values.Length > 0) text += " " + label + " " + string.Join(", ", values); }
             Add("Filters", "where", f => Expr(f, "Condition"));
             // A computed group shows its output name: group by Year = Year(Order.PlacedOn).
-            Add("GroupByAttributes", "group by", a => Expr(a, "Attribute") is var e && (e == Name(a) || e.EndsWith("." + Name(a))) ? e : Name(a) + " = " + e);
+            Add("GroupByAttributes", "group by", a => Expr(a, "Attribute") is var e && (e == Name(a) || e.EndsWith("." + Name(a), StringComparison.Ordinal)) ? e : Name(a) + " = " + e);
             Add("AggregateAttributes", "aggregate", a => Name(a) + " = " + Reflect.Get(a, "AggregationType") + "(" + Expr(a, "Attribute") + ")");
             Add("CalculatedAttributes", "calculate", a => Name(a) + " = " + Expr(a, "Value"));
             Add("FiltersInGroupBy", "having", f => Expr(f, "Condition"));

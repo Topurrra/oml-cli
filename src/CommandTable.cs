@@ -198,8 +198,8 @@ internal static class CommandTable
     internal static bool WritesFile(string[] a)
     {
         var cmd = a.FirstOrDefault() ?? "";
-        if (a.Skip(1).Any(x => WriteOptions.Any(o => x == o || x.StartsWith(o + "=")))) return true;
-        if (cmd is "check" or "architecture" && a.Select((x, i) => x == "--json" && i + 1 < a.Length && !a[i + 1].StartsWith("--")).Any(b => b)) return true;
+        if (a.Skip(1).Any(x => WriteOptions.Any(o => x == o || x.StartsWith(o + "=", StringComparison.Ordinal)))) return true;
+        if (cmd is "check" or "architecture" && a.Select((x, i) => x == "--json" && i + 1 < a.Length && !a[i + 1].StartsWith("--", StringComparison.Ordinal)).Any(b => b)) return true;
         return WritesByDefault.Any(w => w.Matches(a));
     }
 
@@ -209,7 +209,7 @@ internal static class CommandTable
 
     // Every command of the usage text once, in its order: the first word of each "oml <command> ..." line.
     static string[] UsageCommands() => CliUsage.Text.Split('\n').Select(l => l.Trim())
-        .Where(l => l.StartsWith("oml ")).Select(l => l[4..].Split(' ')[0]).Where(w => w.Length > 0 && char.IsLetter(w[0])).Distinct().ToArray();
+        .Where(l => l.StartsWith("oml ", StringComparison.Ordinal)).Select(l => l[4..].Split(' ')[0]).Where(w => w.Length > 0 && char.IsLetter(w[0])).Distinct().ToArray();
 
     // The overview names the areas of the usage text in its order, each with exactly the command words of its lines; a
     // command word is in one area only; each merged command's new form has a usage line.
@@ -218,15 +218,15 @@ internal static class CommandTable
         // An area line: "Read a module: inspect, describe, ... (what they do)".
         var lines = CliUsage.Overview.Split('\n').Select(l => l.TrimEnd('\r'))
             .Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^[A-Z][A-Za-z ]*: [a-z][a-z, -]*( \(|$)")).ToList();
-        var named = lines.Select(l => l[..l.IndexOf(": ")]).ToList();
+        var named = lines.Select(l => l[..l.IndexOf(": ", StringComparison.Ordinal)]).ToList();
         if (!named.SequenceEqual(CliUsage.Areas.Select(a => a.Area)))
             yield return $"The overview's areas ({string.Join(", ", named)}) are not the areas of the usage text in order ({string.Join(", ", CliUsage.Areas.Select(a => a.Area))}).";
         foreach (var (area, commands) in CliUsage.Areas)
         {
-            var line = lines.FirstOrDefault(l => l.StartsWith(area + ": "));
+            var line = lines.FirstOrDefault(l => l.StartsWith(area + ": ", StringComparison.Ordinal));
             if (line is null) continue;
             var words = line[(area.Length + 2)..].Split(" (")[0].Split(", ");
-            if (!words.Order().SequenceEqual(commands.Order())) yield return $"The overview lists {string.Join(", ", words)} under {area}; the usage text has {string.Join(", ", commands)}.";
+            if (!words.Order(StringComparer.Ordinal).SequenceEqual(commands.Order(StringComparer.Ordinal))) yield return $"The overview lists {string.Join(", ", words)} under {area}; the usage text has {string.Join(", ", commands)}.";
         }
         foreach (var dup in CliUsage.Areas.SelectMany(a => a.Commands).GroupBy(c => c).Where(g => g.Count() > 1)) yield return $"{dup.Key} is in two areas of the usage text.";
         foreach (var (form, _) in CliUsage.Merged)
@@ -237,7 +237,7 @@ internal static class CommandTable
     // read, and nothing that starts a server (or a person's terminal) runs through read or write.
     static IEnumerable<string> McpProblems()
     {
-        foreach (var line in CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ")))
+        foreach (var line in CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ", StringComparison.Ordinal)))
         {
             var words = line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeWhile(w => !w.StartsWith('(')).ToList();
             if (words.Count == 0) continue;

@@ -145,7 +145,7 @@ static class PluginExport
         foreach (var file in Directory.EnumerateFiles(skillFolder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             var rel = Path.GetRelativePath(skillFolder, file).Replace('\\', '/');
-            if (rel.StartsWith("agents/") || rel.StartsWith("frontend/") || rel.StartsWith("domain/") || rel == "AGENTS.md" || rel == CreateCommand.VersionFile) continue;
+            if (rel.StartsWith("agents/", StringComparison.Ordinal) || rel.StartsWith("frontend/", StringComparison.Ordinal) || rel.StartsWith("domain/", StringComparison.Ordinal) || rel == "AGENTS.md" || rel == CreateCommand.VersionFile) continue;
             files[$"skills/{ownName}/{rel}"] = File.ReadAllBytes(file);
         }
         var team = new List<string>();
@@ -214,7 +214,7 @@ static class PluginExport
         {
             marketRoot = Path.GetFullPath(marketplaceDir);
             var relative = Path.GetRelativePath(marketRoot, outDir).Replace('\\', '/');
-            if (relative.StartsWith("..") || Path.IsPathRooted(relative) || relative == ".")
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
                 return Fail("--marketplace <dir> must be a folder above --out (the plugin folder sits inside it).");
             marketName = name + "-local";
             var market = Pretty(new JsonObject

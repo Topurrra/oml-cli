@@ -30,7 +30,7 @@ static class CreateCommand
     public static int Run(string[] args)
     {
         // No name: a person is asked for one and for the rest; options typed after oml create still apply.
-        if ((args.Length == 0 || args[0].StartsWith("--") && args[0] is not ("--help" or "-h")) && Person())
+        if ((args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal) && args[0] is not ("--help" or "-h")) && Person())
         {
             if (Ask() is not { } asked) return Fail("Nothing was created.");
             args = [.. asked, .. args];
@@ -42,7 +42,7 @@ static class CreateCommand
             return args.Length == 0 ? 2 : 0;
         }
         // Options but no name (oml create --in X): the name is missing, not "--in".
-        if (args[0].StartsWith("--")) { Console.WriteLine(CliUsage.For("create")); Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value."); return 2; }
+        if (args[0].StartsWith("--", StringComparison.Ordinal)) { Console.WriteLine(CliUsage.For("create")); Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value."); return 2; }
         var name = args[0];
         string? parent = null, author = null, hooks = null;
         // A path: its last part is the name, the rest is the parent folder.

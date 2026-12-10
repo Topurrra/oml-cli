@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -167,9 +168,9 @@ sealed class UiaPage
         string how;
         List<Node> m;
         var hash = Regex.Match(t, @"^(.*)#(\d+)$");
-        if (hash.Success && !t.StartsWith("css:")) { t = hash.Groups[1].Value; nth ??= int.Parse(hash.Groups[2].Value); }
-        if (t.StartsWith("css:")) return J(new { found = 0, how = "css", error = "css: targets need the DevTools engine; use a widget Name or text: here" });
-        if (t.StartsWith("text:")) { how = "text"; m = ByText(t[5..]); }
+        if (hash.Success && !t.StartsWith("css:", StringComparison.Ordinal)) { t = hash.Groups[1].Value; nth ??= int.Parse(hash.Groups[2].Value, CultureInfo.InvariantCulture); }
+        if (t.StartsWith("css:", StringComparison.Ordinal)) return J(new { found = 0, how = "css", error = "css: targets need the DevTools engine; use a widget Name or text: here" });
+        if (t.StartsWith("text:", StringComparison.Ordinal)) { how = "text"; m = ByText(t[5..]); }
         else { how = "widget"; m = ByName(t); if (m.Count == 0) { how = "text"; m = ByText(t); } }
         if (wantField) m = m.Select(Field).OfType<Node>().ToList();
         var shown = m.Where(Vis).ToList();
@@ -260,7 +261,7 @@ sealed class UiaPage
     public JsonElement Summary(string title)
     {
         var actions = All.Where(n => Vis(n) && IsClickable(n)).Where(n => !All.Any(o => o != n && Contains(o, n) && o.Type is Uia.Button or Uia.Hyperlink))
-            .Select(n => new { target = Target(n), text = Txt(n) is { Length: > 0 } t ? t : null, href = n.Type == Uia.Hyperlink && n.ValueText.StartsWith("http") ? n.ValueText : null, disabled = n.Enabled ? (bool?)null : true })
+            .Select(n => new { target = Target(n), text = Txt(n) is { Length: > 0 } t ? t : null, href = n.Type == Uia.Hyperlink && n.ValueText.StartsWith("http", StringComparison.Ordinal) ? n.ValueText : null, disabled = n.Enabled ? (bool?)null : true })
             .Where(a => a.target is not null).ToList();
         var inputs = All.Where(n => Vis(n) && IsField(n)).Select(n => new
         {

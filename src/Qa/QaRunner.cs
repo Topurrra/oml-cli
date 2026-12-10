@@ -17,7 +17,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
     const int HandoffMs = 300_000;   // a handoff waits 5 minutes unless the step gives "timeout"
     // Words that make a click destructive. Such a click needs "allowDestructive": true in its step.
     // No word boundaries: widget names run words together (DeleteButton, BtnRemoveUser).
-    static readonly Regex Destructive = new("delete|remove|erase|destroy|purge|apagar|eliminar|excluir", RegexOptions.IgnoreCase);
+    static readonly Regex Destructive = new("delete|remove|erase|destroy|purge|apagar|eliminar|excluir", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public async Task<JsonObject> Step(int n, JsonElement step)
     {
@@ -126,7 +126,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
     async Task<int> Open(JsonElement value, int seq, JsonArray notes)
     {
         var text = value.GetString() ?? throw new QaUsage("open: give a screen name or URL.");
-        var url = Uri.TryCreate(text, UriKind.Absolute, out var abs) && abs.Scheme.StartsWith("http") ? abs
+        var url = Uri.TryCreate(text, UriKind.Absolute, out var abs) && abs.Scheme.StartsWith("http", StringComparison.Ordinal) ? abs
             : baseUrl is not null ? new Uri(baseUrl, text.TrimStart('/'))
             : throw new QaUsage($"open: \"{text}\" is not a full URL; give baseUrl in the file or --base-url.");
         if (baseUrl is not null && !url.Host.Equals(baseUrl.Host, StringComparison.OrdinalIgnoreCase))
@@ -660,7 +660,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
     static string Describe(string action, JsonElement value) => action switch
     {
         "fill" or "select" when value.ValueKind == JsonValueKind.Object =>
-            action + " " + string.Join(", ", value.EnumerateObject().Select(p => $"{p.Name}={(p.Value.ToString().StartsWith("$env:") || p.Value.ToString().StartsWith("$account:") ? p.Value.ToString() : Quote(p.Value.ToString()))}")),
+            action + " " + string.Join(", ", value.EnumerateObject().Select(p => $"{p.Name}={(p.Value.ToString().StartsWith("$env:", StringComparison.Ordinal) || p.Value.ToString().StartsWith("$account:", StringComparison.Ordinal) ? p.Value.ToString() : Quote(p.Value.ToString()))}")),
         "expect" => "expect " + JsonSerializer.Serialize(value), // one line, however the file indents it
         _ => action + " " + value,
     };

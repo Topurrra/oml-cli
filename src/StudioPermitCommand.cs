@@ -46,7 +46,7 @@ static partial class StudioBridge
         for (var i = 0; i < args.Length; i += 2)
         {
             if (args[i] is not ("--until" or "--environment")) return Problem($"Unknown option {args[i]}. oml studio permit takes {Forms}.");
-            if (i + 1 >= args.Length || args[i + 1].StartsWith("--") || string.IsNullOrWhiteSpace(args[i + 1])) return Problem($"{args[i]} needs a value. oml studio permit takes {Forms}.");
+            if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(args[i + 1])) return Problem($"{args[i]} needs a value. oml studio permit takes {Forms}.");
             ref var slot = ref (args[i] == "--until" ? ref until : ref environment);
             if (slot is not null) return Problem($"Repeated option {args[i]}: give it once.");
             slot = args[i + 1];

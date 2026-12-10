@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -26,7 +27,7 @@ internal static class WarmWorker
 
     public static int Serve(string[] rest)
     {
-        if (rest is not [var key, var slotText, var idleText, var ss, var source] || !int.TryParse(slotText, out var slot) || !int.TryParse(idleText, out idleMinutes))
+        if (rest is not [var key, var slotText, var idleText, var ss, var source] || !int.TryParse(slotText, CultureInfo.InvariantCulture, out var slot) || !int.TryParse(idleText, CultureInfo.InvariantCulture, out idleMinutes))
         {
             Console.Error.WriteLine("oml warm serve is started by oml itself.");
             return 2;

@@ -80,8 +80,8 @@ static class QaCache
     // in a query) reads as :id, so a recording follows the app to another record.
     static readonly Regex[] MintedSegment =
     [
-        new(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.IgnoreCase),
-        new(@"^[0-9a-f]{8,}$", RegexOptions.IgnoreCase),
+        new(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        new(@"^[0-9a-f]{8,}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
         new(@"^\d+$"),
         new(@"^(?=(?:[^\d]*\d){2})(?=.*[A-Za-z])[A-Za-z0-9_-]{12,}$"),
         new(@"^[A-Za-z]+-\d{2,}$"),
@@ -230,7 +230,7 @@ static class QaCache
     [
         new(@"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"),
         new(@"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{12,}\b"),
-        new(@"\b\d+\s*(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|weeks?|months?|years?)\s+ago\b", RegexOptions.IgnoreCase),
+        new(@"\b\d+\s*(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|weeks?|months?|years?)\s+ago\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
         new(@"\b\d{4}-\d{2}-\d{2}\b"),
         new(@"\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b"),
         new(@"\b\d{1,2}:\d{2}(?::\d{2})?\b"),
@@ -373,7 +373,7 @@ static class QaCache
             }
             pending["truncated"] = truncated;
             pending["source"] = "do";
-            pending["recorded"] = DateTime.Now.ToString("s");
+            pending["recorded"] = DateTime.Now.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
             Write(file, pending);
             result["recorded"] = new JsonObject
             {
@@ -497,7 +497,7 @@ static class QaCache
     static JsonObject Save(Dictionary<string, string?> o, string recordingFile)
     {
         var script = o.GetValueOrDefault("--script") ?? throw new QaUsage("browser cache save: give --script <file> and --step <n>.");
-        if (!int.TryParse(o.GetValueOrDefault("--step"), out var n) || n < 1) throw new QaUsage("browser cache save: --step is the agent step's number (1 is the first step).");
+        if (!int.TryParse(o.GetValueOrDefault("--step"), System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1) throw new QaUsage("browser cache save: --step is the agent step's number (1 is the first step).");
         var root = QaCommand.ReadQaFile(script);
         if (!root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array || steps.GetArrayLength() < n)
             throw new QaUsage($"{script} has no step {n}.");
@@ -550,7 +550,7 @@ static class QaCache
         pending["actions"] = actions;
         pending["truncated"] = truncated;
         pending["source"] = "recorder";
-        pending["recorded"] = DateTime.Now.ToString("s");
+        pending["recorded"] = DateTime.Now.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
         var file = context.PendingFile(pending["key"]!.GetValue<string>());
         Write(file, pending);
         return QaCommand.Prune(new JsonObject

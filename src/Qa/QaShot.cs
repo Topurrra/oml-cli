@@ -28,7 +28,7 @@ static class QaShot
     static int? Read(QaCommand.Settings o, string name)
     {
         if (o.Get(name) is not { } text) return null;
-        if (!int.TryParse(text, out var n) || n < 0) throw new QaUsage($"{name} takes a number of pixels; 0 means no limit.");
+        if (!int.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 0) throw new QaUsage($"{name} takes a number of pixels; 0 means no limit.");
         return n == 0 ? null : n;
     }
 

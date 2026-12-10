@@ -637,7 +637,7 @@ static class Studio
         }
         using var _ = response;
         var json = text.TrimStart().StartsWith('{') ? text
-            : string.Join("", text.Split('\n').Where(l => l.StartsWith("data:")).Select(l => l[5..].Trim()));
+            : string.Join("", text.Split('\n').Where(l => l.StartsWith("data:", StringComparison.Ordinal)).Select(l => l[5..].Trim()));
         if (!response.IsSuccessStatusCode && !json.TrimStart().StartsWith('{'))
             throw new CliError($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} from {Url}: {Shorten(text)}", 2);
         return json.Length == 0 ? null : JsonNode.Parse(json);

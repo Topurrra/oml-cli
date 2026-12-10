@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 
@@ -20,8 +21,8 @@ static partial class Dashboard
     // `oml dashboard --change <file.md> [--port N] [--no-open]`: the dashboard, opened on the Dif page for that file.
     public static int Dif(string[] args)
     {
-        var file = args.FirstOrDefault(a => !a.StartsWith("--") && !int.TryParse(a, out _));
-        if (file is null || args.Count(a => !a.StartsWith("--") && !int.TryParse(a, out _)) != 1)
+        var file = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal) && !int.TryParse(a, CultureInfo.InvariantCulture, out _));
+        if (file is null || args.Count(a => !a.StartsWith("--", StringComparison.Ordinal) && !int.TryParse(a, CultureInfo.InvariantCulture, out _)) != 1)
         {
             Console.Error.WriteLine($"Usage: {DifUsage}");
             return 2;
@@ -120,8 +121,8 @@ static partial class Dashboard
             && (m.Groups[1].Length > 0 || m.Groups[2].Length > 0))
         {
             var (a, b) = (m.Groups[1].Value, m.Groups[2].Value);
-            if (a.Length == 0) from = Math.Max(0, length - long.Parse(b));
-            else { from = long.Parse(a); if (b.Length > 0) to = Math.Min(to, long.Parse(b)); }
+            if (a.Length == 0) from = Math.Max(0, length - long.Parse(b, CultureInfo.InvariantCulture));
+            else { from = long.Parse(a, CultureInfo.InvariantCulture); if (b.Length > 0) to = Math.Min(to, long.Parse(b, CultureInfo.InvariantCulture)); }
             if (from > to || from >= length)
             {
                 response.StatusCode = 416;

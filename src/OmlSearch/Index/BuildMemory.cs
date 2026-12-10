@@ -166,7 +166,7 @@ public static class BuildMemory
                 if (line.StartsWith("MemAvailable:", StringComparison.Ordinal))
                 {
                     var digits = new string(line.Where(char.IsAsciiDigit).ToArray());
-                    return long.TryParse(digits, out var kb) ? kb * 1024 : 0;
+                    return long.TryParse(digits, System.Globalization.CultureInfo.InvariantCulture, out var kb) ? kb * 1024 : 0;
                 }
             }
         }

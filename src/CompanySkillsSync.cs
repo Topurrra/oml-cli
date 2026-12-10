@@ -47,7 +47,7 @@ static partial class CompanySkills
                 case "--apply": apply = true; break;
                 case "--agent" when i + 1 < args.Length: agent = args[++i].ToLowerInvariant(); break;
                 case "--dir" when i + 1 < args.Length: dirArg = args[++i]; break;
-                case var o when o.StartsWith("--"): return Fail($"Unknown or incomplete option {o}.\n{Usage}");
+                case var o when o.StartsWith("--", StringComparison.Ordinal): return Fail($"Unknown or incomplete option {o}.\n{Usage}");
                 default: positional.Add(args[i]); break;
             }
         }

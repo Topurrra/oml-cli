@@ -98,13 +98,13 @@ static class ReviewRowExclusion
     {
         var result = new List<(string, string)>();
         var text = Squash(statement);
-        if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase) != 1 || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase)) return result;
+        if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) != 1 || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return result;
         var entities = LeftJoin.Matches(text).Select(m => m.Groups["e"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (entities.Count == 0) return result;
-        var where = Regex.Matches(text, @"\bWHERE\b", RegexOptions.IgnoreCase);
+        var where = Regex.Matches(text, @"\bWHERE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (where.Count != 1) return result;
         var clause = text[(where[0].Index + 5)..];
-        if (Regex.Match(clause, @"\b(GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH|FOR)\b", RegexOptions.IgnoreCase) is { Success: true } end) clause = clause[..end.Index];
+        if (Regex.Match(clause, @"\b(GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH|FOR)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } end) clause = clause[..end.Index];
         foreach (var entity in entities)
         {
             var attribute = new Regex(@"^\{" + Regex.Escape(entity) + @"\}\.\[\w+\]$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

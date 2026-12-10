@@ -351,9 +351,9 @@ static class CheckInput
             // Flat (per finding) is the default shape; --by-rule groups the findings by rule. --flat is accepted and changes nothing.
             if (option == "--by-rule") { byRule = true; continue; }
             if (option == "--flat") { flat = true; continue; }
-            if (!option.StartsWith("--") && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
+            if (!option.StartsWith("--", StringComparison.Ordinal) && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase)) { sources.Add(option); continue; }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json" or "--fail-on" or "--team-label")
-                || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
+                || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CheckInputError("check accepts <module.oml>, repeated --in <folder|file.oml|file.oap> and --app <Name>, --rules <oml-rules.json>, --baseline <old-check.json>, --layers <layers.json>, --out <report.html>, --json <report.json>, --fail-on high|medium|low, --by-rule, --all-rules, or --init-rules [--out <oml-rules.json>].");
             var value = args[++i];
             if (option == "--in") sources.Add(value);

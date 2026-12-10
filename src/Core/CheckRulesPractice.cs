@@ -144,7 +144,7 @@ static partial class CheckRules
             foreach (var o in s.All.Where(o => HasProperty(o, "ExtendedProperties")))
                 foreach (var a in List(o, "ExtendedProperties"))
                     if (Reflect.Get(a, "Property") is string p && p.Equals("tabindex", StringComparison.OrdinalIgnoreCase)
-                        && int.TryParse(Text(Reflect.Get(a, "Value")).Trim().Trim('"'), out var index) && index > 0)
+                        && int.TryParse(Text(Reflect.Get(a, "Value")).Trim().Trim('"'), System.Globalization.CultureInfo.InvariantCulture, out var index) && index > 0)
                     { s.Add("positive-tabindex", o, $"{Name(o)} sets tabindex = {index}."); break; }
         });
         s.Try("js-dom-change", () =>

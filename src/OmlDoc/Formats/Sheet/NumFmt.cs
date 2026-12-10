@@ -558,9 +558,9 @@ internal sealed class NumberFormat
                 if (condition is not null) return false;
                 Op op;
                 string rest;
-                if (inner.StartsWith(">=")) { op = Op.Ge; rest = inner[2..]; }
-                else if (inner.StartsWith("<=")) { op = Op.Le; rest = inner[2..]; }
-                else if (inner.StartsWith("<>")) { op = Op.Ne; rest = inner[2..]; }
+                if (inner.StartsWith(">=", StringComparison.Ordinal)) { op = Op.Ge; rest = inner[2..]; }
+                else if (inner.StartsWith("<=", StringComparison.Ordinal)) { op = Op.Le; rest = inner[2..]; }
+                else if (inner.StartsWith("<>", StringComparison.Ordinal)) { op = Op.Ne; rest = inner[2..]; }
                 else if (inner.StartsWith('>')) { op = Op.Gt; rest = inner[1..]; }
                 else if (inner.StartsWith('<')) { op = Op.Lt; rest = inner[1..]; }
                 else { op = Op.Eq; rest = inner[1..]; }
@@ -597,7 +597,7 @@ internal sealed class NumberFormat
             {
                 string lower = inner.ToLowerInvariant();
                 bool isColor = Colors.Contains(lower);
-                if (!isColor && lower.StartsWith("color") &&
+                if (!isColor && lower.StartsWith("color", StringComparison.Ordinal) &&
                     uint.TryParse(lower[5..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture,
                         out uint n))
                     isColor = n is >= 1 and <= 56;

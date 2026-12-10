@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -27,17 +28,17 @@ static class QaJunit
             w.WriteStartElement("testsuites");
             w.WriteStartElement("testsuite");
             w.WriteAttributeString("name", Path.GetFileName(script));
-            w.WriteAttributeString("tests", tests.ToString());
-            w.WriteAttributeString("failures", failures.ToString());
+            w.WriteAttributeString("tests", tests.ToString(CultureInfo.InvariantCulture));
+            w.WriteAttributeString("failures", failures.ToString(CultureInfo.InvariantCulture));
             w.WriteAttributeString("errors", "0");
-            w.WriteAttributeString("skipped", skipped.ToString());
+            w.WriteAttributeString("skipped", skipped.ToString(CultureInfo.InvariantCulture));
             w.WriteAttributeString("time", Seconds(ms));
             w.WriteAttributeString("timestamp", DateTime.Now.ToString("s"));
             if (flaky || earlier.Count > 0)
             {
                 w.WriteStartElement("properties");
                 w.WriteStartElement("property"); w.WriteAttributeString("name", "flaky"); w.WriteAttributeString("value", flaky ? "true" : "false"); w.WriteEndElement();
-                w.WriteStartElement("property"); w.WriteAttributeString("name", "attempts"); w.WriteAttributeString("value", (earlier.Count + 1).ToString()); w.WriteEndElement();
+                w.WriteStartElement("property"); w.WriteAttributeString("name", "attempts"); w.WriteAttributeString("value", (earlier.Count + 1).ToString(CultureInfo.InvariantCulture)); w.WriteEndElement();
                 w.WriteEndElement();
             }
             foreach (var s in steps.OfType<JsonObject>())

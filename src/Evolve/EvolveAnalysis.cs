@@ -65,7 +65,7 @@ sealed class EvolveAnalysis
             }
         }
         a.CheckRules = counts.Where(c => c.Value.Count >= MinCheckRule && CheckCatalog.All.Any(r => r.Id == c.Key))
-            .OrderByDescending(c => c.Value.Count).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => (c.Key, c.Value.Count, c.Value.Files.Order().ToList())).ToList();
+            .OrderByDescending(c => c.Value.Count).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => (c.Key, c.Value.Count, c.Value.Files.Order(StringComparer.OrdinalIgnoreCase).ToList())).ToList();
         return a;
     }
 
@@ -196,7 +196,7 @@ sealed class EvolveAnalysis
                 ["id"] = id,
                 ["title"] = a["title"]?.DeepClone(),
                 ["acceptedAt"] = a["at"]!.DeepClone(),
-                ["commands"] = new JsonArray(commands.Order().Select(c => (JsonNode)JsonValue.Create("oml " + c)!).ToArray()),
+                ["commands"] = new JsonArray(commands.Order(StringComparer.Ordinal).Select(c => (JsonNode)JsonValue.Create("oml " + c)!).ToArray()),
                 ["before"] = StatsJson(before),
                 ["after"] = StatsJson(after),
                 ["verdict"] = verdict,
@@ -217,18 +217,18 @@ sealed class EvolveAnalysis
     {
         var md = new StringBuilder();
         md.Append("# What agents learned\n\n");
-        md.Append($"{report["lines"]} commands in {report["sessions"]} sessions");
-        if (report["from"] is not null) md.Append($", {report["from"]} to {report["to"]}");
+        md.Append(CultureInfo.InvariantCulture, $"{report["lines"]} commands in {report["sessions"]} sessions");
+        if (report["from"] is not null) md.Append(CultureInfo.InvariantCulture, $", {report["from"]} to {report["to"]}");
         md.Append(". Evidence: the local usage log").Append(report["memory"] is null ? "" : " and the project memory").Append(".\n\n");
         void Table(string title, string key, string[] heads, Func<JsonObject, string[]> cells)
         {
             if (report[key] is not JsonArray rows || rows.Count == 0) return;
-            md.Append($"## {title}\n\n| {string.Join(" | ", heads)} |\n|{string.Concat(heads.Select(_ => "---|"))}\n");
+            md.Append(CultureInfo.InvariantCulture, $"## {title}\n\n| {string.Join(" | ", heads)} |\n|{string.Concat(heads.Select(_ => "---|"))}\n");
             foreach (var row in rows.OfType<JsonObject>()) md.Append("| ").Append(string.Join(" | ", cells(row).Select(Cell))).Append(" |\n");
             md.Append('\n');
         }
         Table("Commands that fail", "commands", ["Command", "Runs", "Failures", "Failure rate", "Median turns"],
-            r => [Code(r["command"]), $"{r["count"]}", $"{r["failures"]}", $"{(double)r["failureRate"]!:P0}", $"{r["medianTurns"]}"]);
+            r => [Code(r["command"]), $"{r["count"]}", $"{r["failures"]}", ((double)r["failureRate"]!).ToString("P0", CultureInfo.InvariantCulture), $"{r["medianTurns"]}"]);
         Table("The same failure again and again", "repeatedFailures", ["Command", "Message", "Times", "Sessions"], r => [Code(r["command"]), $"{r["message"]}", $"{r["count"]}", $"{r["sessions"]}"]);
         Table("Retried until it passed", "retries", ["Command", "Failed with", "What changed", "Times"], r => [Code(r["command"]), $"{r["failed"]}", $"{r["fix"]}", $"{r["count"]}"]);
         Table("Spec keys that fail", "specKeys", ["Key", "Failures"], r => [Code(r["key"]), $"{r["failures"]}"]);
@@ -238,25 +238,25 @@ sealed class EvolveAnalysis
         if (report["memory"]?["ignoredTraps"] is JsonArray ignored && ignored.Count > 0)
         {
             md.Append("## Trap records agents still hit\n\n| Record | Text | Hits since |\n|---|---|---|\n");
-            foreach (var t in ignored.OfType<JsonObject>()) md.Append($"| #{t["id"]} | {Cell($"{t["text"]}")} | {t["hitsSince"]} |\n");
+            foreach (var t in ignored.OfType<JsonObject>()) md.Append(CultureInfo.InvariantCulture, $"| #{t["id"]} | {Cell($"{t["text"]}")} | {t["hitsSince"]} |\n");
             md.Append('\n');
         }
         Table("Did the accepted proposals help?", "accepted", ["Proposal", "Failure rate before", "After", "Verdict"],
-            r => [$"{r["id"]} {r["title"]}", $"{(double)r["before"]!["failureRate"]!:P0}", $"{(double)r["after"]!["failureRate"]!:P0}", $"{r["verdict"]}"]);
+            r => [$"{r["id"]} {r["title"]}", ((double)r["before"]!["failureRate"]!).ToString("P0", CultureInfo.InvariantCulture), ((double)r["after"]!["failureRate"]!).ToString("P0", CultureInfo.InvariantCulture), $"{r["verdict"]}"]);
         if (proposals is not null && proposals.Count > 0)
         {
             md.Append("## Proposals\n\nNothing is applied until a person runs `oml learn accept <id>`.\n\n");
             foreach (var p in proposals.OfType<JsonObject>())
             {
-                md.Append($"### {p["id"]}: {p["title"]}\n\n");
-                foreach (var line in p["lines"] as JsonArray ?? []) md.Append($"- {line!["text"]}\n");
-                md.Append($"\nAccept: `oml learn accept {p["id"]}`. Reject: `oml learn reject {p["id"]} --why \"<reason>\"`.\n\n");
+                md.Append(CultureInfo.InvariantCulture, $"### {p["id"]}: {p["title"]}\n\n");
+                foreach (var line in p["lines"] as JsonArray ?? []) md.Append(CultureInfo.InvariantCulture, $"- {line!["text"]}\n");
+                md.Append(CultureInfo.InvariantCulture, $"\nAccept: `oml learn accept {p["id"]}`. Reject: `oml learn reject {p["id"]} --why \"<reason>\"`.\n\n");
             }
         }
         if (flags is not null && flags.Count > 0)
         {
             md.Append("## For a person to decide\n\noml does not propose these itself.\n\n");
-            foreach (var f in flags.OfType<JsonObject>()) md.Append($"- {f["text"]}\n");
+            foreach (var f in flags.OfType<JsonObject>()) md.Append(CultureInfo.InvariantCulture, $"- {f["text"]}\n");
             md.Append('\n');
         }
         return md.ToString().Replace("\r\n", "\n");

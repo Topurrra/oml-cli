@@ -29,7 +29,7 @@ static partial class Dashboard
             if (!all) rows = rows.Where(r => r.Module is { } m && mine.names.Contains(m)).ToList();
             log["today"] = rows.Count;
             log["failed"] = rows.Count(r => r.Exit >= 2);
-            log["last"] = rows.Count > 0 ? rows[^1].Ts.ToString("o") : null;
+            log["last"] = rows.Count > 0 ? rows[^1].Ts.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null;
         }
         body["log"] = log;
 

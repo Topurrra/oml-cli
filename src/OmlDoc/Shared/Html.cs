@@ -397,7 +397,7 @@ public static class Html
                 case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
                 {
                     FlushParagraph();
-                    byte level = byte.TryParse(elem.Local[1..], out var parsed) ? parsed : (byte)1;
+                    byte level = byte.TryParse(elem.Local[1..], System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : (byte)1;
                     var content = InlineChildren(elem, delta);
                     Delta.RebaseEmphasis(content, delta.Resolve());
                     string? anchor = elem.AttrAny("id") is { } id ? _ctx.AnchorId(id) : null;

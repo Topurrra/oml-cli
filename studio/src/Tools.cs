@@ -480,7 +480,7 @@ internal static class Tools
     private static int? Number(JsonObject args, string name) => Text(args, name) switch
     {
         null => null,
-        var text when int.TryParse(text, out var number) => number,
+        var text when int.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var number) => number,
         _ => throw new ArgumentException($"{name} must be a whole number."),
     };
 

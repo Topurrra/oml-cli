@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -66,7 +67,7 @@ internal static partial class Studio
         // ListApplications leaves each application's module list empty: take them from the module list.
         var modulesByApplication = modules
             .GroupBy(m => Reflect.TryGet(m, "ApplicationName") as string ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Select(m => Reflect.TryGet(m, "Name") as string).Order().ToList(), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.Select(m => Reflect.TryGet(m, "Name") as string).Order(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
 
         return Scoped(connection, Page(filtered
             .Select(a =>
@@ -629,7 +630,7 @@ internal static partial class Studio
                 result = routine.Invoke(null, [tab, eSpace, requests]);
                 after = Referenced();
             }, wait: true);
-            outcome = result == null ? -1 : Convert.ToInt32(result);
+            outcome = result == null ? -1 : Convert.ToInt32(result, CultureInfo.InvariantCulture);
         }
 
         if (before == Holding.Ticked)
@@ -1181,7 +1182,7 @@ internal static partial class Studio
                 return (latest, latest.VersionId, versions);
 
             default:
-                if (!int.TryParse(choice, out var number))
+                if (!int.TryParse(choice, CultureInfo.InvariantCulture, out var number))
                 {
                     throw new ArgumentException("version must be \"published\", \"latest\" or a version number from getModuleVersions.");
                 }
@@ -1481,7 +1482,7 @@ internal static partial class Studio
     {
         try
         {
-            return value is IConvertible ? Convert.ToInt32(value) : 0;
+            return value is IConvertible ? Convert.ToInt32(value, CultureInfo.InvariantCulture) : 0;
         }
         catch
         {

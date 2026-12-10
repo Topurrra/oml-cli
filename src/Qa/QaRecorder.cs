@@ -12,7 +12,7 @@ static class QaRecorder
 {
     public static async Task<int> Run(string url, QaCommand.Settings o)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Scheme.StartsWith("http")) throw new QaUsage($"{url} is not an http(s) URL.");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Scheme.StartsWith("http", StringComparison.Ordinal)) throw new QaUsage($"{url} is not an http(s) URL.");
         var file = Path.GetFullPath(o.Get("--out") ?? "browser-recorded.jsonc");
         if (File.Exists(file)) throw new QaUsage($"{file} exists. Give a new --out file.");
         MouseHook.PerMonitorDpi();

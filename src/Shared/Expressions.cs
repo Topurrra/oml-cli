@@ -196,7 +196,7 @@ public static class Expressions
             {
                 return d.Length switch { _ => TimeOk(first) };
             }
-            if (d.Length != 3 || !int.TryParse(d[0], out var y) || !int.TryParse(d[1], out var mo) || !int.TryParse(d[2], out var day))
+            if (d.Length != 3 || !int.TryParse(d[0], CultureInfo.InvariantCulture, out var y) || !int.TryParse(d[1], CultureInfo.InvariantCulture, out var mo) || !int.TryParse(d[2], CultureInfo.InvariantCulture, out var day))
                 return false;
             if (y < 1 || mo < 1 || mo > 12 || day < 1 || day > 31) return false;
             if (parts.Length == 2) return TimeOk(parts[1]);
@@ -207,7 +207,7 @@ public static class Expressions
         {
             var parts = t.Split(':');
             if (parts.Length is < 1 or > 3) return false;
-            foreach (var p in parts) if (!int.TryParse(p, out _)) return false;
+            foreach (var p in parts) if (!int.TryParse(p, CultureInfo.InvariantCulture, out _)) return false;
             return true;
         }
 

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OmlDoc.Model;
 
 /// The marker family a list level uses in the source document.
@@ -23,7 +25,7 @@ public static class MarkerKindExtensions
     public static string Ordinal(this MarkerKind kind, ulong n) => kind switch
     {
         MarkerKind.Bullet => "-",
-        MarkerKind.Decimal => n.ToString(),
+        MarkerKind.Decimal => n.ToString(CultureInfo.InvariantCulture),
         MarkerKind.LowerAlpha => Alpha(n),
         MarkerKind.UpperAlpha => Alpha(n).ToUpperAscii(),
         MarkerKind.LowerRoman => Roman(n),
@@ -48,7 +50,7 @@ public static class MarkerKindExtensions
 
     private static string Roman(ulong n)
     {
-        if (n == 0 || n > 3999) return n.ToString();
+        if (n == 0 || n > 3999) return n.ToString(CultureInfo.InvariantCulture);
         (ulong Value, string Numeral)[] numerals =
         [
             (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"),

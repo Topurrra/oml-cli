@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using OmlDoc.Model;
 using OmlDoc.Shared;
@@ -159,7 +160,7 @@ internal static class InlineRenderer
                     break;
                 }
                 case Norm.NoteRef n:
-                    if (rc.Nums.TryGetValue(n.Id, out int num)) sb.Append($"[^{num}]");
+                    if (rc.Nums.TryGetValue(n.Id, out int num)) sb.Append(CultureInfo.InvariantCulture, $"[^{num}]");
                     break;
                 case Norm.Link l:
                     RenderLink(l.Content, l.Target, ctx, rc, sb);
@@ -168,7 +169,7 @@ internal static class InlineRenderer
                     RenderImage(i.Alt, i.Source, ctx, inLabel, sb);
                     break;
                 case Norm.Anchor a:
-                    if (rc.Anchors.HtmlId(a.Id) is string htmlId) sb.Append($"<a id=\"{htmlId}\"></a>");
+                    if (rc.Anchors.HtmlId(a.Id) is string htmlId) sb.Append(CultureInfo.InvariantCulture, $"<a id=\"{htmlId}\"></a>");
                     break;
                 case Norm.LineBreak:
                     sb.Append(ctx switch
@@ -221,11 +222,11 @@ internal static class InlineRenderer
         if (label.Trim().Length == 0)
         {
             if (target is LinkTarget.Anchor) return;
-            sb.Append($"[{Escaper.EscapeUrlAsText(url, ctx)}]({Escaper.FormatUrl(url)})");
+            sb.Append(CultureInfo.InvariantCulture, $"[{Escaper.EscapeUrlAsText(url, ctx)}]({Escaper.FormatUrl(url)})");
         }
         else
         {
-            sb.Append($"[{label}]({Escaper.FormatUrl(url)})");
+            sb.Append(CultureInfo.InvariantCulture, $"[{label}]({Escaper.FormatUrl(url)})");
         }
     }
 
@@ -236,7 +237,7 @@ internal static class InlineRenderer
             case ImageSource.External e:
             {
                 string a = Escaper.EscapeText(alt.Trim(), ctx, new EscapeOpts { InLabel = true });
-                sb.Append($"![{a}]({Escaper.FormatUrl(e.Url)})");
+                sb.Append(CultureInfo.InvariantCulture, $"![{a}]({Escaper.FormatUrl(e.Url)})");
                 break;
             }
             case ImageSource.Asset or ImageSource.Unavailable:

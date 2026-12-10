@@ -36,7 +36,7 @@ static class DocRead
             switch (args[i])
             {
                 case "--out" or "--assets" or "--format":
-                    if (i + 1 >= args.Length || args[i + 1].StartsWith("--")) return Fail($"{args[i]} needs a value. {Usage}");
+                    if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)) return Fail($"{args[i]} needs a value. {Usage}");
                     var value = args[++i];
                     if (args[i - 1] == "--out") output = value;
                     else if (args[i - 1] == "--assets") assets = value;
@@ -51,7 +51,7 @@ static class DocRead
                 case "--no-front-matter": noFront = true; break;
                 case "--help" or "-h": Console.WriteLine(Usage); return 0;
                 default:
-                    if (args[i].StartsWith("--")) return Fail(CliUsage.UnknownOption("doc read", args[i]));
+                    if (args[i].StartsWith("--", StringComparison.Ordinal)) return Fail(CliUsage.UnknownOption("doc read", args[i]));
                     if (file is not null) return Fail($"One file at a time. {Usage}");
                     file = args[i];
                     break;

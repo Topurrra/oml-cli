@@ -26,6 +26,7 @@
 // NOT in the export: the widgets an Ajax Refresh refreshes when `_targets` is absent, the click method when no property says it, a Link's own
 // Url (Export.cs 53 lists Url in FactSources, so only an Image's url is written), a node's reads (`_reads`), End nodes, a block's Reactive events.
 
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -361,7 +362,7 @@ static class ScreenTranslator
             }
             // Traditional-only built-ins: GetExceptionURL() and GetPersonalAreaName() have no Reactive counterpart and become "" with a Todo.
             // GetUser(GetUserId()).User.X calls an entity action, which runs on the server only: it becomes ServerValues.UserX.
-            if (Regex.IsMatch(id, "^(GetExceptionURL|GetPersonalAreaName)$", RegexOptions.IgnoreCase) && Regex.Match(text[after..], @"^\s*\(\s*\)") is { Success: true } none)
+            if (Regex.IsMatch(id, "^(GetExceptionURL|GetPersonalAreaName)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && Regex.Match(text[after..], @"^\s*\(\s*\)") is { Success: true } none)
             {
                 Todo($"{at} calls {id}(), which Reactive does not have ({(id.StartsWith("GetE", StringComparison.OrdinalIgnoreCase) ? "the address that raised the exception is not known" : "there are no personal areas")}); it is \"\" now, so check what the logic does with it");
                 replacement = "\"\""; end = after + none.Length; return true;
@@ -376,7 +377,7 @@ static class ScreenTranslator
                 return true;
             }
             if (!serverSide && id.Equals("GetUser", StringComparison.OrdinalIgnoreCase)
-                && Regex.Match(text[after..], @"^\s*\(\s*GetUserId\s*\(\s*\)\s*\)\s*\.\s*User\s*\.\s*(Name|Username|Email|MobilePhone|External_Id|Is_Active)(?!\w)", RegexOptions.IgnoreCase) is { Success: true } user)
+                && Regex.Match(text[after..], @"^\s*\(\s*GetUserId\s*\(\s*\)\s*\)\s*\.\s*User\s*\.\s*(Name|Username|Email|MobilePhone|External_Id|Is_Active)(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } user)
             {
                 var attr = user.Groups[1].Value;
                 ServerRead("User" + attr, $"GetUser(GetUserId()).User.{attr}", attr.Equals("Is_Active", StringComparison.OrdinalIgnoreCase) ? "Boolean" : "Text", at);
@@ -539,7 +540,7 @@ static class ScreenTranslator
                 var agg = source.Split('.')[0];
                 if (!prep.TryGetValue(agg, out var def) || !widgetByName.TryGetValue(table, out var w)) continue;
                 var lines = Prop(w, "lineCount");
-                if (lines is not null && int.TryParse(lines.Trim(), out var n) && n > 0
+                if (lines is not null && int.TryParse(lines.Trim(), CultureInfo.InvariantCulture, out var n) && n > 0
                     && ((Prop(w, "startIndex") ?? "").Contains("List_Navigation_GetStartIndex", StringComparison.Ordinal) || navTargets.Contains(table)))
                     paged.Add((table, agg, lines.Trim()));
                 foreach (var s in Objs(def["sorts"]))
@@ -775,7 +776,7 @@ static class ScreenTranslator
         {
             if (serverValues.Count == 0) return;
             var text = spec.ToJsonString();
-            var used = serverValues.Where(kv => Regex.IsMatch(text, @"(?<![\w.])" + ServerValuesName + @"\." + Regex.Escape(kv.Key) + @"(?!\w)", RegexOptions.IgnoreCase)).ToList();
+            var used = serverValues.Where(kv => Regex.IsMatch(text, @"(?<![\w.])" + ServerValuesName + @"\." + Regex.Escape(kv.Key) + @"(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToList();
             if (used.Count == 0) return;
             var list = spec["dataActions"] as JsonArray ?? new JsonArray();
             list.Add(new JsonObject
@@ -1021,7 +1022,7 @@ static class ScreenTranslator
             if (groupB.Count > 0)
             {
                 var read = ReadsOf(groupB, aggNames);
-                if (read.Count != 1) return $"the nodes after the first aggregate read {read.Count} aggregates ({string.Join(", ", read.Order())}) and a handler belongs to one";
+                if (read.Count != 1) return $"the nodes after the first aggregate read {read.Count} aggregates ({string.Join(", ", read.Order(StringComparer.OrdinalIgnoreCase))}) and a handler belongs to one";
                 target = read.First();
                 if (groupB.SelectMany(NodeExprs).SelectMany(Chains).Select(c => c.Split('.')[0]).FirstOrDefault(inA.Contains) is { } crossed) return $"the nodes after the first aggregate read the output of {crossed}, which runs earlier";
                 if (groupB.Any(n => Succ(n).Select(Resolve).Any(inA.Contains))) return "the flow goes back from the nodes that read an aggregate to the ones that do not";
@@ -1748,7 +1749,7 @@ static class ScreenTranslator
         // The name from -> to in an expression, outside its string literals ("Left: " + Left -> "Left: " + LeftValue) and not after a dot.
         static string RenameOutsideStrings(string text, string from, string to) =>
             string.Concat(Regex.Split(text, "(\"(?:[^\"]|\"\")*\")").Select(part => part.StartsWith('"') ? part
-                : Regex.Replace(part, @"(?<![\w.])" + Regex.Escape(from) + @"(?!\w)", to, RegexOptions.IgnoreCase)));
+                : Regex.Replace(part, @"(?<![\w.])" + Regex.Escape(from) + @"(?!\w)", to, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
 
         // The variable an assignment target writes: Total, or Order of Order.Total; null for anything else (an indexed list, a call).
         static string? AssignRoot(string target) => Regex.Match(target, @"^\s*(\w+)(?:\.\w+)*\s*$") is { Success: true } m ? m.Groups[1].Value : null;
@@ -1864,8 +1865,8 @@ static class ScreenTranslator
                 for (var i = 2; inputs.ContainsKey(o) || outputs.ContainsKey(o) || written.Any(x => x.Key != w && x.Value.output.Equals(o, StringComparison.OrdinalIgnoreCase)); i++) o = w + "Value" + i;
                 written[w] = (written[w].type, o);
             }
-            var serverName = UniqueServer($"{name}_{an}" + (index > 1 ? index.ToString() : ""));
-            var callName = an + "OnServer" + (index > 1 ? index.ToString() : "");
+            var serverName = UniqueServer($"{name}_{an}" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : ""));
+            var callName = an + "OnServer" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : "");
             string FreeName(string wanted, IEnumerable<string> taken) { var nm = wanted; for (var i = 2; taken.Contains(nm, StringComparer.OrdinalIgnoreCase); i++) nm = wanted + i; return nm; }
             // The server action: the access check, the written variables taken from the inputs, the nodes (their names and connectors kept; a
             // connector out of the run goes to the outputs), the outputs.
@@ -1888,7 +1889,7 @@ static class ScreenTranslator
                 }
                 foreach (var cv in clientInputs) ReplaceClient(c, cv);
                 foreach (var (node, output, input) in nodeInputs)
-                    ReplaceText(c, text => Regex.Replace(text, @"(?<![\w.])" + Regex.Escape(node) + @"\." + Regex.Escape(output) + @"(?!\w)", input, RegexOptions.IgnoreCase));
+                    ReplaceText(c, text => Regex.Replace(text, @"(?<![\w.])" + Regex.Escape(node) + @"\." + Regex.Escape(output) + @"(?!\w)", input, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
                 ReplaceServerValues(c);
                 switch (S(c["kind"]))
                 {
@@ -1946,7 +1947,7 @@ static class ScreenTranslator
                 {
                     var cur = record.Length > 0 ? @"(?<cur>\.Current\." + Regex.Escape(Leaf(record)) + @"(?!\w))?" : "";
                     text = Regex.Replace(text, @"(?<![\w.])" + Regex.Escape(q) + @"\.(?:List" + cur + @"|(?<count>Count))(?!\w)",
-                        m => m.Groups["count"].Success ? $"{call}.{q}_Count" : $"{call}.{q}_List" + (m.Groups["cur"].Success ? ".Current" : ""), RegexOptions.IgnoreCase);
+                        m => m.Groups["count"].Success ? $"{call}.{q}_Count" : $"{call}.{q}_List" + (m.Groups["cur"].Success ? ".Current" : ""), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
                 }
                 return text;
             });
@@ -2283,8 +2284,8 @@ static class ScreenTranslator
         static string? Css(string prop, string value)
         {
             var v = value.Trim();
-            if (Regex.Match(v, @"^(\d+)\s*char$", RegexOptions.IgnoreCase) is { Success: true } m) return prop == "width" ? $"{prop}: {m.Groups[1].Value}ch" : null;
-            if (Regex.IsMatch(v, @"^\d+(\.\d+)?(px|%)$", RegexOptions.IgnoreCase)) return prop == "height" && v.EndsWith('%') ? null : $"{prop}: {v}";
+            if (Regex.Match(v, @"^(\d+)\s*char$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } m) return prop == "width" ? $"{prop}: {m.Groups[1].Value}ch" : null;
+            if (Regex.IsMatch(v, @"^\d+(\.\d+)?(px|%)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return prop == "height" && v.EndsWith('%') ? null : $"{prop}: {v}";
             if (prop == "width" && Regex.IsMatch(v, @"^\d+$")) return $"{prop}: {v}px";
             return null;   // (fill parent), Null, an Input height in lines: nothing to carry
         }
@@ -2444,7 +2445,7 @@ static class ScreenTranslator
                     break;
                 case "input":
                 case "textarea":   // an Input of more than one line is a Text Area in Reactive
-                    var multi = Prop(w, used, "textLines") is { } tl && int.TryParse(tl.Trim(), out var lines) && lines > 1;
+                    var multi = Prop(w, used, "textLines") is { } tl && int.TryParse(tl.Trim(), CultureInfo.InvariantCulture, out var lines) && lines > 1;
                     o = Input(w, used, kind == "textarea" || multi); break;
                 case "inputpassword":   // a Password Input of Traditional Web is an Input of type Password
                     o = Input(w, used, false); o["inputType"] = "Password"; used.Add("passwordtype"); break;
@@ -2536,7 +2537,7 @@ static class ScreenTranslator
             if (Prop(w, used, "variable") is { } v) o["variable"] = Rw(v, at);
             if (Prop(w, used, "mandatory", "isMandatory") is { } m && !IsFalse(m)) o["mandatory"] = Rw(m, at);
             if (Prop(w, used, "prompt") is { } pr) Carry(o, "prompt", Rw(pr, at), $"{at} has the prompt {pr}, which the spec cannot set; set it in Service Studio");
-            if (Prop(w, used, "maxLength") is { } ml && int.TryParse(ml, out var len)) Carry(o, "maxLength", len, $"{at} has the maximum length {len}, which the spec cannot set; set it in Service Studio");
+            if (Prop(w, used, "maxLength") is { } ml && int.TryParse(ml, CultureInfo.InvariantCulture, out var len)) Carry(o, "maxLength", len, $"{at} has the maximum length {len}, which the spec cannot set; set it in Service Studio");
             if (ActionRef(w, used, "its On Change", "onChange") is { } oc) o["onChange"] = oc;
             if (area && Prop(w, used, "type", "inputType") is { } at2 && Norm(at2) is not ("text" or "")) Todo($"{at} has the input type {at2}, which a Text Area does not have");
             if (!area)
@@ -2641,8 +2642,8 @@ static class ScreenTranslator
                 var e = New("AdvancedHtml", x, u);
                 e["tag"] = tag;
                 foreach (var (span, attr) in new[] { ("colSpan", "colspan"), ("columnSpan", "colspan"), ("rowSpan", "rowspan") })
-                    if (Prop(x, u, span) is { } sv && int.TryParse(sv, out var n) && n > 1)
-                        (e["attributes"] as JsonObject ?? (JsonObject)(e["attributes"] = new JsonObject()))[attr] = Quote(n.ToString());
+                    if (Prop(x, u, span) is { } sv && int.TryParse(sv, CultureInfo.InvariantCulture, out var n) && n > 1)
+                        (e["attributes"] as JsonObject ?? (JsonObject)(e["attributes"] = new JsonObject()))[attr] = Quote(n.ToString(CultureInfo.InvariantCulture));
                 return e;
             }
             var table = Element(w, used, "table");
@@ -2802,7 +2803,7 @@ static class ScreenTranslator
             var result = new JsonArray();
             foreach (var w in Objs(widgets))
             {
-                if (WType(w).EndsWith("cell"))
+                if (WType(w).EndsWith("cell", StringComparison.Ordinal))
                 {
                     var used = new HashSet<string>();
                     var cell = new JsonObject { ["type"] = cellType };
@@ -2816,7 +2817,7 @@ static class ScreenTranslator
                     if (currentTable is not null && sorting.TryGetValue(currentTable, out var sb1) && sb1.Columns.Count > before && tables.TryGetValue(currentTable, out var tsrc))
                     {
                         cell["source"] = tsrc;
-                        cell["sortAttribute"] = Regex.Replace(sb1.Columns[^1], @"\s+DESC\s*$", "", RegexOptions.IgnoreCase);
+                        cell["sortAttribute"] = Regex.Replace(sb1.Columns[^1], @"\s+DESC\s*$", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
                     }
                     Unhandled(w, used);
                     result.Add(cell);
@@ -2840,7 +2841,7 @@ static class ScreenTranslator
             var dot = source.IndexOf('.');
             var local = dot > 0 && source[..dot].Equals(cx.OldModule, StringComparison.OrdinalIgnoreCase) ? source[(dot + 1)..] : source;
             var producer = cx.ProducerBlocks?.GetValueOrDefault(source);
-            if (Regex.IsMatch(Leaf(source), @"^Popup(_Editor|_Info|_Help)?$", RegexOptions.IgnoreCase) && dot > 0 && !cx.LocalBlocks.Contains(local) && producer is null)
+            if (Regex.IsMatch(Leaf(source), @"^Popup(_Editor|_Info|_Help)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && dot > 0 && !cx.LocalBlocks.Contains(local) && producer is null)
             {
                 var inner = new JsonArray();
                 if (w["placeholders"] is JsonObject ph) foreach (var (_, list) in ph) foreach (var c in Objs(list)) inner.Add(c.DeepClone());
@@ -3053,7 +3054,7 @@ static class ScreenTranslator
                 if (all.Count > 0) result.Add(("widgets", all));
                 return result;
             }
-            var main = cx.LayoutPlaceholders.FirstOrDefault(p => Regex.IsMatch(p, @"^(MainContent|Content|Main)$", RegexOptions.IgnoreCase)) ?? "MainContent";
+            var main = cx.LayoutPlaceholders.FirstOrDefault(p => Regex.IsMatch(p, @"^(MainContent|Content|Main)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) ?? "MainContent";
             var placeholders = new JsonObject();
             foreach (var (ph, ws) in groups)
             {
@@ -3067,7 +3068,7 @@ static class ScreenTranslator
                 if (target is null)
                 {
                     target = main;
-                    if (ph.Length > 0 && !Regex.IsMatch(ph, @"^(MainContent|Content|Main)$", RegexOptions.IgnoreCase))
+                    if (ph.Length > 0 && !Regex.IsMatch(ph, @"^(MainContent|Content|Main)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                         Todo($"the content of the layout placeholder {ph} has no placeholder of that name in the layout {cx.Layout} and was put into {main}; move it");
                 }
                 if (placeholders[target] is not JsonArray list) placeholders[target] = list = new JsonArray();

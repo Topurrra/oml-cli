@@ -37,7 +37,7 @@ static partial class Dashboard
                 folders.Add(new JsonObject { ["name"] = dir.Name, ["path"] = dir.FullName, ["link"] = dir.LinkTarget is not null ? true : null });
             if (kinds.Count > 0)
                 foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", options).Where(f => kinds.Contains(f.Extension.ToLowerInvariant())).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
-                    files.Add(new JsonObject { ["name"] = file.Name, ["path"] = file.FullName, ["bytes"] = file.Length, ["modified"] = file.LastWriteTimeUtc.ToString("o") });
+                    files.Add(new JsonObject { ["name"] = file.Name, ["path"] = file.FullName, ["bytes"] = file.Length, ["modified"] = file.LastWriteTimeUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture) });
         }
         catch (UnauthorizedAccessException) { throw new BadInput($"Windows does not let oml read {folder}. Pick another folder."); }
         catch (IOException e) { throw new BadInput($"{folder} cannot be read: {e.Message}"); }

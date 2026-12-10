@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -227,7 +228,7 @@ static class BrowserTools
     {
         var engine = Cdp(browser, "oml browser sweep");
         var widths = o.Get("--widths") is { } list
-            ? list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(w => int.TryParse(w, out var n) && n >= 200 && n <= 4000 ? n : throw new QaUsage($"--widths: {w} is not a width from 200 to 4000.")).Distinct().ToList()
+            ? list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(w => int.TryParse(w, CultureInfo.InvariantCulture, out var n) && n >= 200 && n <= 4000 ? n : throw new QaUsage($"--widths: {w} is not a width from 200 to 4000.")).Distinct().ToList()
             : ProjectConfig.ConcernOf([]).Common("ui.targets").Select(t => TargetWidth[t]).ToList();   // the sizes every concerned project supports
         if (widths.Count == 0) throw new QaUsage("No size to sweep: a project profile cannot be read, or the projects this line concerns have no size of ui.targets in common. Give --widths, or ask the user to fix the profile.");
         widths.Sort();
@@ -253,7 +254,7 @@ static class BrowserTools
             var pageWidth = boxes.GetProperty("scrollWidth").GetDouble();
             if (pageWidth > width + 1)
             {
-                if (!row["layout"]!.AsArray().Any(l => l!.GetValue<string>().StartsWith("overflow:")))
+                if (!row["layout"]!.AsArray().Any(l => l!.GetValue<string>().StartsWith("overflow:", StringComparison.Ordinal)))
                     row["layout"]!.AsArray().Insert(0, $"overflow: the page is {pageWidth:0} px wide at {width} px (horizontal scroll)");
                 row["overflowBy"] = JsonNode.Parse((await browser.Helper("overflowing", width)).GetRawText());
             }
@@ -283,7 +284,7 @@ static class BrowserTools
     {
         var snap = await browser.Helper("snapshot");
         var node = JsonNode.Parse(snap.GetRawText())!.AsObject();
-        node["taken"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        node["taken"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
         await File.WriteAllTextAsync(file, node.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         return Path.GetFullPath(file);

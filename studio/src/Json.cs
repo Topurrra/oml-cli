@@ -36,7 +36,7 @@ internal static partial class Json
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    [GeneratedRegex("secret|password|token|credential|cookie", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("secret|password|token|credential|cookie", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveName();
 
     /// <summary>Types oml studio builds its results from: its own (anonymous types included) and standard collections.</summary>
@@ -90,15 +90,15 @@ internal static partial class Json
             case long l:
                 return JsonValue.Create(l);
             case short or ushort or byte or sbyte or uint:
-                return JsonValue.Create(Convert.ToInt64(value));
+                return JsonValue.Create(Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
             case ulong ul:
                 return JsonValue.Create(ul);
             case decimal m:
                 return JsonValue.Create(m);
             case double d:
-                return double.IsFinite(d) ? JsonValue.Create(d) : JsonValue.Create(d.ToString());
+                return double.IsFinite(d) ? JsonValue.Create(d) : JsonValue.Create(d.ToString(System.Globalization.CultureInfo.InvariantCulture));
             case float f:
-                return float.IsFinite(f) ? JsonValue.Create(f) : JsonValue.Create(f.ToString());
+                return float.IsFinite(f) ? JsonValue.Create(f) : JsonValue.Create(f.ToString(System.Globalization.CultureInfo.InvariantCulture));
             case char c:
                 return JsonValue.Create(c.ToString());
             case DateTime dt:

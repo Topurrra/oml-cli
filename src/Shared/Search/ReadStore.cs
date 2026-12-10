@@ -96,7 +96,7 @@ static class ReadStore
             ["mtime"] = mtime,
             ["sha256"] = sha256,
             ["module"] = moduleName,
-            ["builtAt"] = DateTime.UtcNow.ToString("O"),
+            ["builtAt"] = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
             ["describe"] = new JsonObject { ["aliases"] = aliases, ["blobs"] = offsets },
             ["find"] = findAt,
         };
@@ -104,7 +104,7 @@ static class ReadStore
         var temp = target + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
         using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
         {
-            file.Write(Encoding.ASCII.GetBytes(Magic + "\n" + head.Length.ToString("D10") + "\n"));
+            file.Write(Encoding.ASCII.GetBytes(Magic + "\n" + head.Length.ToString("D10", System.Globalization.CultureInfo.InvariantCulture) + "\n"));
             file.Write(head);
             blobs.Position = 0;
             blobs.CopyTo(file);
@@ -118,7 +118,7 @@ static class ReadStore
     // (a module read again gets its store back on that read). Measured only when a store is written (one directory
     // listing, at most Keep files), so nothing runs while oml is idle. performance.storeMaxKb sets the size cap.
     internal const int Keep = 512;
-    internal static long MaxBytes => (long.TryParse(InternalEnv.Get(InternalEnv.StoreMaxKb), out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
+    internal static long MaxBytes => (long.TryParse(InternalEnv.Get(InternalEnv.StoreMaxKb), System.Globalization.CultureInfo.InvariantCulture, out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
     static void Trim(string folder, string written)
     {
         try
@@ -181,7 +181,7 @@ static class ReadStore
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 12);
             var start = new byte[Magic.Length + 12];
             if (stream.Read(start, 0, start.Length) != start.Length || Encoding.ASCII.GetString(start, 0, Magic.Length + 1) != Magic + "\n") return null;
-            if (!int.TryParse(Encoding.ASCII.GetString(start, Magic.Length + 1, 10), out var length) || length <= 0) return null;
+            if (!int.TryParse(Encoding.ASCII.GetString(start, Magic.Length + 1, 10), System.Globalization.CultureInfo.InvariantCulture, out var length) || length <= 0) return null;
             var head = new byte[length];
             stream.ReadExactly(head);
             if (JsonNode.Parse(head) is not JsonObject header) return null;
@@ -356,7 +356,7 @@ static class ReadStore
         for (var i = 2; i < args.Length; i++)
         {
             if (args[i] == "--depth" && i + 1 < args.Length && args[i + 1] == "1") { i++; continue; }
-            if (args[i].StartsWith("--")) return null;
+            if (args[i].StartsWith("--", StringComparison.Ordinal)) return null;
             names.Add(args[i]);
         }
         if (names.Count == 0 || !args[1].EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || Open(args[1], serviceStudioDir, DescribePart) is not { } store) return null;
@@ -377,7 +377,7 @@ static class ReadStore
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i] == "--text" && i + 1 < args.Length) query = args[++i];
-            else if (args[i] == "--top" && i + 1 < args.Length) { if (!int.TryParse(args[++i], out top) || top is < 1 or > 50) return null; }
+            else if (args[i] == "--top" && i + 1 < args.Length) { if (!int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out top) || top is < 1 or > 50) return null; }
             else if (args[i] == "--in" && i + 1 < args.Length)
             {
                 var place = args[++i];
@@ -386,7 +386,7 @@ static class ReadStore
                 else return null;
             }
             else if (args[i] == "--module" && i + 1 < args.Length) modules.Add(args[++i]);
-            else if (!args[i].StartsWith("--")) modules.Add(args[i]);
+            else if (!args[i].StartsWith("--", StringComparison.Ordinal)) modules.Add(args[i]);
             else return null;
         }
         if (string.IsNullOrWhiteSpace(query)) return null;

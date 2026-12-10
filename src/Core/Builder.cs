@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
@@ -182,7 +183,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         ?? throw new ModelError($"unknown node kind '{kind}' (see 'oml spec model-types \"OutSystems.Model.Logic.Nodes.I*Node\"'){SpecHelp.Hint(kind, NodeKinds())}");
 
     static IEnumerable<string> NodeKinds() => Reflect.Types(typeof(OutSystems.Model.Logic.Nodes.IActionNode).Assembly)
-        .Where(t => t.IsInterface && t.Namespace == "OutSystems.Model.Logic.Nodes" && t.Name.StartsWith('I') && t.Name.EndsWith("Node"))
+        .Where(t => t.IsInterface && t.Namespace == "OutSystems.Model.Logic.Nodes" && t.Name.StartsWith('I') && t.Name.EndsWith("Node", StringComparison.Ordinal))
         .Select(t => char.ToLowerInvariant(t.Name[1]) + t.Name[2..^4]).Where(k => k.Length > 0).Append("triggerEvent").Distinct();
 
     // A node of this action by its path (ForEach[1], or Action/ForEach[1]): how a node without a name of its own is linked.
@@ -419,7 +420,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                     bool Same(object o) => string.Equals(ElementPaths.Kind(o), match.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
                     var ours = built.Select(b => b.node).Where(o => o is not null && Same(o)).ToList();
                     var all = ElementPaths.Children((IObjectSignature)action).Count(c => Same(c));
-                    var index = int.Parse(match.Groups[2].Value);
+                    var index = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
                     return ours.Count == all && index < ours.Count ? ours[index] : null;
                 }
                 if (kind == "switch")

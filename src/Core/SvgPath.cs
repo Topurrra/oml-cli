@@ -101,7 +101,7 @@ static class SvgPath
         var r = Math.Round(v, decimals, MidpointRounding.AwayFromZero);
         if (r == 0) return "0";
         var s = r.ToString("0." + new string('#', Math.Max(1, decimals)), CultureInfo.InvariantCulture);
-        if (s.StartsWith("0.")) s = s[1..]; else if (s.StartsWith("-0.")) s = "-" + s[2..];
+        if (s.StartsWith("0.", StringComparison.Ordinal)) s = s[1..]; else if (s.StartsWith("-0.", StringComparison.Ordinal)) s = "-" + s[2..];
         return s;
     }
 

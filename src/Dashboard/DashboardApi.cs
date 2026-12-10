@@ -263,7 +263,7 @@ static partial class Dashboard
     {
         if (!fresh && doctorReply is { } cached) return cached;
         var run = Interlocked.Increment(ref doctorRuns); // tells a kept result from a new one
-        return doctorReply = Wrap(await Oml("doctor"), new JsonObject { ["checkedAt"] = DateTime.Now.ToString("HH:mm:ss"), ["run"] = run });
+        return doctorReply = Wrap(await Oml("doctor"), new JsonObject { ["checkedAt"] = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture), ["run"] = run });
     }
 
     static async Task<Reply> Pull(JsonObject body)
@@ -717,10 +717,10 @@ static partial class Dashboard
     static Reply Recipes()
     {
         var list = new JsonArray();
-        foreach (var resource in typeof(Dashboard).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("OmlCli.recipes.")).Order(StringComparer.Ordinal))
+        foreach (var resource in typeof(Dashboard).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("OmlCli.recipes.", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             var text = Resource(resource["OmlCli.".Length..]) ?? "";
-            var header = text.Split('\n').Select(l => l.Trim()).TakeWhile(l => l.StartsWith("//")).Select(l => l.TrimStart('/').Trim());
+            var header = text.Split('\n').Select(l => l.Trim()).TakeWhile(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l.TrimStart('/').Trim());
             list.Add(new JsonObject { ["file"] = resource["OmlCli.recipes.".Length..], ["description"] = string.Join("\n", header), ["text"] = text });
         }
         return new Reply(200, new JsonObject { ["recipes"] = list });
@@ -757,7 +757,7 @@ static partial class Dashboard
         if (key is null || key.Length > 60 || !ConfigKey.IsMatch(key)) throw new BadInput("Choose a setting, such as testing.browser.");
         var value = body["value"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new BadInput("Give the new value.");
         if (value.Length > 500 || value.Any(char.IsControl)) throw new BadInput("The value is longer than 500 characters or has a control character.");
-        if (value.StartsWith("--")) throw new BadInput("A value cannot start with --.");
+        if (value.StartsWith("--", StringComparison.Ordinal)) throw new BadInput("A value cannot start with --.");
         var args = new List<string> { "config", "set", key, value };
         var folder = ProjectDir(Str(body, "dir"));
         if (folder is not null) args.AddRange(["--dir", folder]);

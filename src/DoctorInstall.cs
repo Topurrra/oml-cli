@@ -124,7 +124,7 @@ static partial class Doctor
         if (!File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll")))
             return ("fail", $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}.", "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).");
         var version = ServiceStudioVersion(ss);
-        return version is not null && !version.StartsWith("11.")
+        return version is not null && !version.StartsWith("11.", StringComparison.Ordinal)
             ? ("warn", $"Service Studio {version} at {ss}, but oml is made for Service Studio 11.", "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).")
             : ("ok", $"Service Studio {version ?? "(version unknown)"} at {ss}", null);
     }

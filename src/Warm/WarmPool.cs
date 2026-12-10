@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
@@ -50,7 +51,7 @@ internal static class WarmPool
             {
                 var file = new FileInfo(Path.Combine(bin, name));
                 if (!file.Exists) return null;
-                text.Append($"|{name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
+                text.Append(CultureInfo.InvariantCulture, $"|{name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
             }
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];
             return new Build(key, ss, build, bin);
@@ -253,7 +254,7 @@ internal static class WarmPool
                 Ask(old, "stop");
             var exe = ShadowCopy(build);
             var info = new ProcessStartInfo(exe) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = StateDir };
-            foreach (var a in new[] { "warm", "serve", build.Key, slot.ToString(), idleMinutes.ToString(), build.ServiceStudio, build.BinDir }) info.ArgumentList.Add(a);
+            foreach (var a in new[] { "warm", "serve", build.Key, slot.ToString(CultureInfo.InvariantCulture), idleMinutes.ToString(CultureInfo.InvariantCulture), build.ServiceStudio, build.BinDir }) info.ArgumentList.Add(a);
             Process.Start(info)?.Dispose();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
@@ -341,7 +342,7 @@ internal static class WarmPool
         {
             case [] or ["status"]:
                 var settings = Read();
-                var workers = States().OrderBy(s => s.Key).ThenBy(s => s.Slot).Select(s =>
+                var workers = States().OrderBy(s => s.Key, StringComparer.Ordinal).ThenBy(s => s.Slot).Select(s =>
                 {
                     var info = Ask(s, "status");
                     return new

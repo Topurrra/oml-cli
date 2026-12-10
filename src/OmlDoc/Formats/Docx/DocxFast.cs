@@ -479,7 +479,7 @@ internal static class DocxFast
                 {
                     seenOutline = true;
                     if (!ReadAttrAndEnd(attrsStart, "w"u8, "val"u8, false, out var val, out bool sc)) return false;
-                    if (TryDecodeAttrString(val, out var raw) && byte.TryParse(raw, out var outline))
+                    if (TryDecodeAttrString(val, out var raw) && byte.TryParse(raw, CultureInfo.InvariantCulture, out var outline))
                     {
                         hasDirectOutline = true;
                         directOutlineVal = outline < 9 ? (byte)(outline + 1) : null;

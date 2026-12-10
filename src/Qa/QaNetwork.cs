@@ -42,7 +42,7 @@ sealed class QaNetwork
                 case "Network.requestWillBeSent":
                 {
                     var url = p.GetProperty("request").GetProperty("url").GetString()!;
-                    if (url.StartsWith("data:") || url.StartsWith("blob:")) return;
+                    if (url.StartsWith("data:", StringComparison.Ordinal) || url.StartsWith("blob:", StringComparison.Ordinal)) return;
                     var id = p.GetProperty("requestId").GetString()!;
                     var r = new Request { Id = id, Url = url, Method = p.GetProperty("request").GetProperty("method").GetString()!, StartedMs = clock.ElapsedMilliseconds, Seq = ++seq, Call = CallName(url) };
                     requests[id] = r; // a redirect reuses the id: the newest request replaces it

@@ -91,8 +91,8 @@ static class StudioAddin
             if (!response.IsSuccessStatusCode) throw new HttpRequestException($"oml studio answered HTTP {(int)response.StatusCode}");
             var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             // A JSON body, or server-sent events: the last "data:" line.
-            if (text.TrimStart().StartsWith("event:") || text.TrimStart().StartsWith("data:"))
-                text = text.Split('\n').Select(l => l.TrimEnd('\r')).LastOrDefault(l => l.StartsWith("data:"))?[5..].Trim() ?? "";
+            if (text.TrimStart().StartsWith("event:", StringComparison.Ordinal) || text.TrimStart().StartsWith("data:", StringComparison.Ordinal))
+                text = text.Split('\n').Select(l => l.TrimEnd('\r')).LastOrDefault(l => l.StartsWith("data:", StringComparison.Ordinal))?[5..].Trim() ?? "";
             var message = JsonNode.Parse(text);
             if (message?["error"] is JsonObject e) throw new InvalidOperationException(e["message"]?.ToString() ?? "refused");
             return message?["result"];

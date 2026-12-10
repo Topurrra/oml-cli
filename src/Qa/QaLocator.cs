@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -70,7 +71,7 @@ static class QaLocator
             steps.Add(Segment(text, ref pos));
             SkipSpace(text, ref pos);
             if (pos >= text.Length) break;
-            if (!(text[pos..].StartsWith(">>"))) throw Bad(text, $"unexpected text at \"{text[pos..]}\"");
+            if (!(text[pos..].StartsWith(">>", StringComparison.Ordinal))) throw Bad(text, $"unexpected text at \"{text[pos..]}\"");
             pos += 2;
         }
         return steps;
@@ -130,7 +131,7 @@ static class QaLocator
                     if (!n.Success) throw Bad(s, "nth: needs a number (from 0), first or last");
                     pos += n.Length;
                     step["k"] = "nth";
-                    step["n"] = int.TryParse(n.Value, out var i) ? JsonValue.Create(i) : JsonValue.Create(n.Value);
+                    step["n"] = int.TryParse(n.Value, CultureInfo.InvariantCulture, out var i) ? JsonValue.Create(i) : JsonValue.Create(n.Value);
                     break;
                 }
                 default:
@@ -147,7 +148,7 @@ static class QaLocator
             var kind = step["k"]!.GetValue<string>();
             if (kind == "role" && key == "name") step["name"] = value;
             else if (kind == "role" && States.Contains(key)) step[key] = has ? value : JsonValue.Create(true);
-            else if (kind == "role" && key == "level") step["level"] = value is JsonValue lv && lv.TryGetValue<string>(out var ls) && int.TryParse(ls, out var level) ? level : throw Bad(s, "[level=N] takes a number");
+            else if (kind == "role" && key == "level") step["level"] = value is JsonValue lv && lv.TryGetValue<string>(out var ls) && int.TryParse(ls, CultureInfo.InvariantCulture, out var level) ? level : throw Bad(s, "[level=N] takes a number");
             else if (kind == "testid" && key == "attr") step["attr"] = value is JsonValue av && av.TryGetValue<string>(out var attr) ? attr : throw Bad(s, "[attr=...] takes an attribute name");
             else throw Bad(s, kind == "role" ? $"unknown option [{key}] for role (name, {string.Join(", ", States)}, level)" : $"{kind} takes no option [{key}]" + (kind == "testid" ? " except [attr=...]" : ""));
         }

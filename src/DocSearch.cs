@@ -48,7 +48,7 @@ static class DocSearch
         {
             if (args[i] == "--top")
             {
-                if (i + 1 >= args.Length || !int.TryParse(args[++i], out top) || top < 1 || top > MaxTop) return Fail($"--top takes a number from 1 to {MaxTop}. {Usage}");
+                if (i + 1 >= args.Length || !int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out top) || top < 1 || top > MaxTop) return Fail($"--top takes a number from 1 to {MaxTop}. {Usage}");
             }
             else if (args[i] == "--library" && !specOnly) library = true;
             else if (args[i] == "--in" && !specOnly)
@@ -56,7 +56,7 @@ static class DocSearch
                 if (i + 1 >= args.Length) return Fail(Usage);
                 folder = args[++i];
             }
-            else if (args[i].StartsWith("--")) return Fail(CliUsage.UnknownOption("doc", args[i]));
+            else if (args[i].StartsWith("--", StringComparison.Ordinal)) return Fail(CliUsage.UnknownOption("doc", args[i]));
             else words.Add(args[i]);
         }
         var query = string.Join(" ", words).Trim();
@@ -217,7 +217,7 @@ static class DocSearch
         }
         foreach (var line in lines)
         {
-            if (line.TrimStart().StartsWith("```")) fence = !fence;
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal)) fence = !fence;
             var heading = fence ? Match.Empty : Regex.Match(line, @"^(#{1,6}) (.+?)\s*$");
             if (heading.Success)
             {
@@ -320,7 +320,7 @@ static class DocSearch
     static IEnumerable<SearchDoc> Recipes()
     {
         const string prefix = "OmlCli.recipes.";
-        foreach (var resource in typeof(DocSearch).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix) && n.EndsWith(".jsonc")).Order(StringComparer.Ordinal))
+        foreach (var resource in typeof(DocSearch).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             var name = resource[prefix.Length..^6];
             var text = SpecDocs.Resource(resource);
@@ -345,7 +345,7 @@ static class DocSearch
     // is shown. A usage title instead scored 0.008 MRR higher on tune but flagged 3 more answerable queries as weak.
     // The new form of a merged command is its own entry ("command:doc library", opened by `oml doc library --help`).
     static IEnumerable<SearchDoc> Commands() =>
-        CliUsage.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ")).Select(line =>
+        CliUsage.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ", StringComparison.Ordinal)).Select(line =>
         {
             var command = CliUsage.FormOf(line) ?? line.Split(' ')[1];
             var described = Regex.Match(line, @"^(.+?)\s+\(([^()]+)\)$");
@@ -403,7 +403,7 @@ static class DocSearch
 
     // The comment lines before the JSON starts, without the slashes.
     internal static string RecipeHeader(string text) =>
-        string.Join("\n", text.Replace("\r\n", "\n").Split('\n').TakeWhile(l => l.TrimStart().StartsWith("//")).Select(l => l.TrimStart()[2..].Trim()));
+        string.Join("\n", text.Replace("\r\n", "\n").Split('\n').TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Select(l => l.TrimStart()[2..].Trim()));
 
     // The library's saved index (LibraryIndex.cs), built from the fetched files when it is missing or stale.
     // meaning: the gated search's second step, the index of words and meaning (its own file).
@@ -486,7 +486,7 @@ static class DocSearch
             var fence = false;
             foreach (var line in DocCommand.Text(topic).Split('\n'))
             {
-                if (line.TrimStart().StartsWith("```")) fence = !fence;
+                if (line.TrimStart().StartsWith("```", StringComparison.Ordinal)) fence = !fence;
                 if (fence || Regex.Match(line, @"^#{2,6} (.+?)\s*$") is not { Success: true } m) continue;
                 var id = $"{topic}#{SpecDocs.Slug(m.Groups[1].Value)}";
                 if (!ids.Contains(id)) problems.Add($"heading '{m.Groups[1].Value}' of {topic} is not in the search index");
@@ -507,7 +507,7 @@ static class DocSearch
             if (d.Body.Split('\n').Count(l => l.Length > 0) < 2) problems.Add($"recipe {d.Title} has no header comment of at least 2 lines");
             else if (!Fresh.Ask(d.Body.Split('\n')[0], 3).Hits.Any(h => h.Document.Id == d.Id)) problems.Add($"recipe {d.Title} is not in the top 3 for its first header line");
         }
-        foreach (var d in Corpus.Where(d => (d.Kind is "warning" or "key" || d.Id.StartsWith("rules")) && !Glossary(d)))
+        foreach (var d in Corpus.Where(d => (d.Kind is "warning" or "key" || d.Id.StartsWith("rules", StringComparison.Ordinal)) && !Glossary(d)))
             if (!Opens(d)) problems.Add($"'{d.Open}' does not open {d.Id}");
         // Exact names win: every spec key and every warning id, searched alone, gives an entry of that name first.
         foreach (var d in Corpus.Where(d => d.Kind is "warning" or "key" && !Glossary(d)))
@@ -597,7 +597,7 @@ static class DocSearch
     // each (`stem: word count, word count`), for a person to review; tests/search-stems.txt holds the reviewed list.
     public static int Stems(string[] args)
     {
-        var min = args.Length > 0 && int.TryParse(args[0], out var n) ? n : 3;
+        var min = args.Length > 0 && int.TryParse(args[0], System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 3;
         foreach (var (term, words) in Vocabulary.Merges(min)) Console.WriteLine($"{term}: {string.Join(", ", words)}");
         return 0;
     }

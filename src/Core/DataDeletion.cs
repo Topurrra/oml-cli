@@ -85,7 +85,7 @@ partial class Builder
             foreach (var referer in Elements(Reflect.Get(item, "Referers")))
             {
                 if (referer is IObjectSignature { WasDeleted: true }) continue;
-                if (referer is IObjectSignature sample && sample.GetType().Name.StartsWith("SampleRecord")
+                if (referer is IObjectSignature sample && sample.GetType().Name.StartsWith("SampleRecord", StringComparison.Ordinal)
                     && (ReferenceEquals(sample.Parent, target) || ReferenceEquals(sample.Parent?.Parent, target)
                         || ReferenceEquals(sample.Parent?.Parent, target.Parent))) continue;
                 if (referer is IObjectSignature attribute && attribute.Parent is { } typeParent

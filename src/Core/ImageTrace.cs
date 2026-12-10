@@ -93,7 +93,7 @@ static class ImageTrace
                 if ((x == 0 || Even(y * w + x - 1)) && (x == w - 1 || Even(y * w + x + 1)) && (y == 0 || Even((y - 1) * w + x)) && (y == h - 1 || Even((y + 1) * w + x))) translucent++;
             }
         if (translucent > Math.Max(64, visible * 0.05))
-            notes.Add($"{100.0 * translucent / visible:0.#}% of the visible area is semi-transparent (a shadow or a see-through shape). Tracing makes such areas solid (alpha {T} or more) or leaves them out; --alpha-threshold moves the line.");
+            notes.Add(FormattableString.Invariant($"{100.0 * translucent / visible:0.#}% of the visible area is semi-transparent (a shadow or a see-through shape). Tracing makes such areas solid (alpha {T} or more) or leaves them out; --alpha-threshold moves the line."));
 
         // Each pixel: a palette colour (flat pixels), or a mix of two with weight t for the second.
         var k = palette.Count;
@@ -183,7 +183,7 @@ static class ImageTrace
         }
         if (paths == 0)
             throw new InvalidDataException(removedBackground is not null ? "Only the background was found; nothing is left without it."
-                : $"Every shape is smaller than --min-area ({minArea:0.##} square pixels), so nothing was traced. Lower --min-area.");
+                : FormattableString.Invariant($"Every shape is smaller than --min-area ({minArea:0.##} square pixels), so nothing was traced. Lower --min-area."));
         return new(new XDocument(root), k, paths, notes.Count == 0 ? null : string.Join(" ", notes), removedBackground);
     }
 

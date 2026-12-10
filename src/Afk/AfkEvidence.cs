@@ -282,7 +282,7 @@ static class AfkEvidence
             // An id an idea already points at (`from`) and the highest id any earlier plan handed out stay taken, even when their candidate dropped out of this plan.
             var ideasFile = AfkCommand.Load(Path.Combine(folder, "ideas.json"));
             foreach (var idea in (ideasFile?["ideas"] as JsonArray ?? []).OfType<JsonObject>()) if (S(idea["from"]) is { Length: > 0 } f) used.Add(f);
-            var next = used.Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), out var num) ? num : 0).DefaultIfEmpty(0).Max();
+            var next = used.Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max();
             if (previous?["idMax"] is JsonValue mv && mv.TryGetValue<int>(out var idMax)) next = Math.Max(next, idMax);
             foreach (var c in candidates.OfType<JsonObject>())
             {
@@ -292,9 +292,9 @@ static class AfkEvidence
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var c in candidates.OfType<JsonObject>()) if (!seen.Add(S(c["id"]))) c["id"] = "c" + (++next);
         }
-        var highId = candidates.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), out var num) ? num : 0).DefaultIfEmpty(0).Max();
+        var highId = candidates.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max();
         if (previous?["idMax"] is JsonValue pm && pm.TryGetValue<int>(out var pmv)) highId = Math.Max(highId, pmv);
-        if (previous?["candidates"] is JsonArray oldIds) highId = Math.Max(highId, oldIds.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), out var num) ? num : 0).DefaultIfEmpty(0).Max());
+        if (previous?["candidates"] is JsonArray oldIds) highId = Math.Max(highId, oldIds.OfType<JsonObject>().Select(c => S(c["id"])).Select(u => u.Length > 1 && int.TryParse(u.AsSpan(1), CultureInfo.InvariantCulture, out var num) ? num : 0).DefaultIfEmpty(0).Max());
         var coverage = Coverage(candidates, out var cluster);
         var doc = new JsonObject
         {
@@ -563,12 +563,12 @@ static class AfkEvidence
     internal static string NotesStart(JsonObject doc)
     {
         var sb = new StringBuilder();
-        sb.Append($"# afk {S(doc["date"])}\n\nStarted {S(doc["startedAt"])}. Window: {S(doc["window"]!["basis"])} (from {S(doc["window"]!["since"])}).\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"# afk {S(doc["date"])}\n\nStarted {S(doc["startedAt"])}. Window: {S(doc["window"]!["basis"])} (from {S(doc["window"]!["since"])}).\n\n");
         sb.Append("## Evidence (oml afk plan)\n\n");
-        foreach (var s in (doc["sources"] as JsonArray)!.OfType<JsonObject>()) sb.Append($"- {S(s["name"])}: {S(s["status"])}{(S(s["note"]).Length > 0 ? " - " + S(s["note"]) : "")}\n");
+        foreach (var s in (doc["sources"] as JsonArray)!.OfType<JsonObject>()) sb.Append(CultureInfo.InvariantCulture, $"- {S(s["name"])}: {S(s["status"])}{(S(s["note"]).Length > 0 ? " - " + S(s["note"]) : "")}\n");
         sb.Append("\n## Candidates\n\n");
         foreach (var c in (doc["candidates"] as JsonArray)!.OfType<JsonObject>())
-            sb.Append($"- {S(c["id"])} (score {S(c["score"])}) {S(c["area"])}: {S(c["title"])}\n");
+            sb.Append(CultureInfo.InvariantCulture, $"- {S(c["id"])} (score {S(c["score"])}) {S(c["area"])}: {S(c["title"])}\n");
         sb.Append("\n## Ideas (at least fifteen; person, evidence, size, risk)\n\n\n## Decisions made for the user\n\n");
         return sb.ToString();
     }

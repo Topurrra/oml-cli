@@ -128,7 +128,7 @@ static class ContextInject
             if (JsonNode.Parse(File.ReadAllText(MarkerPath(folder))) is not JsonObject marker) return [];
             var id = SessionId();
             var sameSession = id is not null ? marker["session"]?.GetValue<string>() == id
-                : marker["session"]?.GetValue<string>() == "" && DateTime.TryParse(marker["ts"]?.GetValue<string>(), null, System.Globalization.DateTimeStyles.RoundtripKind, out var ts) && DateTime.UtcNow - ts <= UsageLog.SessionGap;
+                : marker["session"]?.GetValue<string>() == "" && DateTime.TryParse(marker["ts"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var ts) && DateTime.UtcNow - ts <= UsageLog.SessionGap;
             return sameSession && marker["modules"] is JsonArray a ? a.Select(x => x?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList() : [];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException) { return []; }

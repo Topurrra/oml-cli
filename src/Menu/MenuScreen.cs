@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace OmlCli;
@@ -47,15 +48,15 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
     void Draw(IReadOnlyList<string> lines, int? caretRow = null, int caretCol = 0)
     {
         var sb = new StringBuilder();
-        if (up > 0) sb.Append($"\x1b[{up}A");
+        if (up > 0) sb.Append(CultureInfo.InvariantCulture, $"\x1b[{up}A");
         sb.Append('\r');
         foreach (var l in lines) sb.Append(l).Append("\x1b[K\n");
         sb.Append("\x1b[J");
         up = lines.Count;
         if (caretRow is { } row)
         {
-            sb.Append($"\x1b[{lines.Count - row}A\r");
-            if (caretCol > 0) sb.Append($"\x1b[{caretCol}C");
+            sb.Append(CultureInfo.InvariantCulture, $"\x1b[{lines.Count - row}A\r");
+            if (caretCol > 0) sb.Append(CultureInfo.InvariantCulture, $"\x1b[{caretCol}C");
             up = row;
         }
         w.Write(sb.ToString());
@@ -294,7 +295,7 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
                 st.Filter = "";
             }
             else if (line == "q") throw new QuitMenu();
-            else if (int.TryParse(line, out var n) && n >= 1 && n <= shown.Count) return new Picked(shown[n - 1], false);
+            else if (int.TryParse(line, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= shown.Count) return new Picked(shown[n - 1], false);
             else st.Filter = line;
             status = "";
         }
@@ -309,7 +310,7 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
             var line = ReadPlain("Type a number to tick or untick it (Enter keeps the choice, Esc leaves it): ", []);
             if (line is null) return null;
             if (line.Trim().Length == 0) return on;
-            if (int.TryParse(line.Trim(), out var n) && n >= 1 && n <= items.Count) on[n - 1] = !on[n - 1];
+            if (int.TryParse(line.Trim(), CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= items.Count) on[n - 1] = !on[n - 1];
         }
     }
 }

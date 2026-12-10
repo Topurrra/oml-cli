@@ -169,16 +169,16 @@ static partial class StudioBridge
                 Directory.CreateDirectory(menu);
                 var shellType = (OperatingSystem.IsWindows() ? Type.GetTypeFromProgID("WScript.Shell") : null) ?? throw new InvalidOperationException("WScript.Shell is not available.");
                 var shell = Activator.CreateInstance(shellType)!;
-                var shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [link])!;
+                var shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [link], System.Globalization.CultureInfo.InvariantCulture)!;
                 var t = shortcut.GetType();
-                void Set(string name, object value) => t.InvokeMember(name, BindingFlags.SetProperty, null, shortcut, [value]);
+                void Set(string name, object value) => t.InvokeMember(name, BindingFlags.SetProperty, null, shortcut, [value], System.Globalization.CultureInfo.InvariantCulture);
                 Set("TargetPath", oml);
                 Set("Arguments", "studio start");
                 Set("WorkingDirectory", Path.GetDirectoryName(oml)!);
                 Set("WindowStyle", 7);   // minimized: oml's console only flashes while it starts Service Studio
                 Set("Description", "Starts Service Studio with oml studio inside it (oml studio start).");
                 if (File.Exists(exe)) Set("IconLocation", exe + ",0");
-                t.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+                t.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null, System.Globalization.CultureInfo.InvariantCulture);
             }
             catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or TargetInvocationException or IOException or UnauthorizedAccessException)
             {

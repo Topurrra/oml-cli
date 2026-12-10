@@ -27,8 +27,8 @@ static class TestScaffold
         for (var i = 3; i < args.Count; i++)
         {
             var option = args[i];
-            if (!option.StartsWith("--")) { actions.Add(option); continue; }
-            if (option is not ("--out" or "--module-name" or "--bdd" or "--producer") || i + 1 >= args.Count || args[i + 1].StartsWith("--"))
+            if (!option.StartsWith("--", StringComparison.Ordinal)) { actions.Add(option); continue; }
+            if (option is not ("--out" or "--module-name" or "--bdd" or "--producer") || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CliError("test bdd accepts --out <spec.json>, --module-name <TestModule>, --bdd <BDDFramework.oml> and --producer <path>.", 2);
             var value = args[++i];
             ref var slot = ref option == "--out" ? ref output : ref option == "--module-name" ? ref moduleName : ref option == "--bdd" ? ref bdd : ref producerPath;
@@ -160,7 +160,7 @@ static class TestScaffold
                 : throw new CliError($"{module}.BDDStep has events {string.Join(", ", events.Select(Model.NameOf).DefaultIfEmpty("(none)"))}; oml test bdd needs one event, or one mandatory event, that runs the step's screen action.", 1);
 
             var assert = m.ClientActions.FirstOrDefault(a => a.Name == "AssertTrue" && a.Public)
-                ?? throw new CliError($"{module} has no public client action 'AssertTrue'. Public client actions named Assert*: {string.Join(", ", m.ClientActions.Where(a => a.Public && a.Name.StartsWith("Assert")).Select(a => a.Name).DefaultIfEmpty("(none)"))}.", 1);
+                ?? throw new CliError($"{module} has no public client action 'AssertTrue'. Public client actions named Assert*: {string.Join(", ", m.ClientActions.Where(a => a.Public && a.Name.StartsWith("Assert", StringComparison.Ordinal)).Select(a => a.Name).DefaultIfEmpty("(none)"))}.", 1);
             var assertInputs = List(assert, "InputParameters").Cast<IObjectSignature>().ToList();
             var condition = assertInputs.Where(p => ReferenceEquals(Reflect.Get(p, "DataType"), m.BooleanType)).Select(Model.NameOf).ToList() is [var c] ? c!
                 : throw new CliError($"{module}.AssertTrue needs exactly one Boolean input for the condition; it has {string.Join(", ", assertInputs.Select(Model.NameOf))}.", 1);
@@ -228,7 +228,7 @@ static class TestScaffold
             var record = type switch { IIdentifierType id => id.Entity as IObjectSignature, IListType { ElementType: IEntitySignature or IStructureSignature } list => (IObjectSignature)list.ElementType, IEntitySignature or IStructureSignature => (IObjectSignature)type, _ => null };
             var owned = record is not null && ReferenceEquals(record.GetESpace(), m) ? Model.NameOf(record) : null;
             var typeName = Model.Describe(m, type);
-            if (owned is not null) typeName = typeName.StartsWith("List of ") ? "List of " + ((IModule)m).Name + "." + typeName[8..] : ((IModule)m).Name + "." + typeName;
+            if (owned is not null) typeName = typeName.StartsWith("List of ", StringComparison.Ordinal) ? "List of " + ((IModule)m).Name + "." + typeName[8..] : ((IModule)m).Name + "." + typeName;
             var note = record is not null && owned is null ? $"type '{typeName}' of {name} comes from another module; the test module must reference it" : null;
             var nullId = type is IIdentifierType idType && (idType.Entity?.IdentifierAttribute?.DataType ?? type) is var key && (key == m.TextType || key == m.TextIdentifierType) ? "NullTextIdentifier()" : "NullIdentifier()";
             var (todo, empty, check) = type switch

@@ -245,7 +245,7 @@ static partial class Dashboard
         var name = Path.GetFileName(folder);
         var parent = Path.GetFileName(Path.GetDirectoryName(folder) ?? "");
         // Generic folder names say little: the folder above joins them (oml-cli-modules, not modules).
-        if (Regex.IsMatch(name, "^(modules?|src|oml|apps?|export|exports|pulled.*|uploaded.*|extracted.*)$", RegexOptions.IgnoreCase) && parent.Length > 0) name = parent + "-" + name;
+        if (Regex.IsMatch(name, "^(modules?|src|oml|apps?|export|exports|pulled.*|uploaded.*|extracted.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && parent.Length > 0) name = parent + "-" + name;
         var slug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         if (slug.Length == 0) slug = "dashboard";
         if (slug.Length > 40) slug = slug[..40].TrimEnd('-');

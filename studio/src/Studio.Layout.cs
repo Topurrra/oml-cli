@@ -398,7 +398,7 @@ internal static partial class Studio
         }
 
         var named = node.GetType().GetInterfaces()
-            .Where(i => i.Namespace == "OutSystems.Model.Logic.Nodes" && i.Name.Length > 5 && i.Name.StartsWith('I') && i.Name.EndsWith("Node") && i.Name != "IActionNode")
+            .Where(i => i.Namespace == "OutSystems.Model.Logic.Nodes" && i.Name.Length > 5 && i.Name.StartsWith('I') && i.Name.EndsWith("Node", StringComparison.Ordinal) && i.Name != "IActionNode")
             .Select(i => i.Name[1..^4])
             .FirstOrDefault();
         return named ?? "Other";

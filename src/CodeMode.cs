@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -182,12 +183,12 @@ internal static class CodeMode
 
     // Is there an `oml mcp` server in this oml? The command table or the usage text says so.
     internal static bool McpAvailable() =>
-        CommandTable.All.Any(c => c.Name == "mcp") || CliUsage.Text.Split('\n').Select(l => l.Trim()).Any(l => l == "oml mcp" || l.StartsWith("oml mcp "));
+        CommandTable.All.Any(c => c.Name == "mcp") || CliUsage.Text.Split('\n').Select(l => l.Trim()).Any(l => l == "oml mcp" || l.StartsWith("oml mcp ", StringComparison.Ordinal));
 
     static readonly string[] TopKeys = ["connectors", "policy", "approval", "limits", "executor", "llm", "agent", "helpers", "retention", "work_dir", "guidance", "compact_results"];
     static readonly string[] HostVariables = ["ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramFiles(x86)", "ProgramW6432", "ALLUSERSPROFILE",
         "PUBLIC", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"];
-    static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase);
+    static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal const int MaxValueBytes = 64 * 1024 * 1024;
     static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
 
@@ -300,7 +301,7 @@ internal static class CodeMode
             var name = (string)entry.Key;
             var upper = name.ToUpperInvariant();
             // The approval of a gated child is never handed on to a program's server.
-            var own = (upper.StartsWith("OML_") && upper != InternalEnv.Exe && upper != InternalEnv.GatedApproved) || upper.StartsWith("DOTNET_");
+            var own = (upper.StartsWith("OML_", StringComparison.Ordinal) && upper != InternalEnv.Exe && upper != InternalEnv.GatedApproved) || upper.StartsWith("DOTNET_", StringComparison.Ordinal);
             if (!own && !HostVariables.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
             env[Identifier.IsMatch(name) ? upper : name] = Identifier.IsMatch(name) ? "${" + upper + "}" : (string?)entry.Value;
             if (SecretName.IsMatch(name)) secrets.Add(upper);
@@ -313,8 +314,8 @@ internal static class CodeMode
         if (secrets.Count > 0) oml["secrets"] = secrets;
         oml["startup_timeout_s"] = 60;
         oml["max_concurrency"] = 4;
-        var valueBytes = long.Parse(settings.First.Get("code.maxValueBytes"));
-        var resultChars = int.Parse(settings.First.Get("code.maxResultChars")) is > 0 and var cap ? cap : valueBytes; // 0: the whole result
+        var valueBytes = long.Parse(settings.First.Get("code.maxValueBytes"), CultureInfo.InvariantCulture);
+        var resultChars = int.Parse(settings.First.Get("code.maxResultChars"), CultureInfo.InvariantCulture) is > 0 and var cap ? cap : valueBytes; // 0: the whole result
         return new JsonObject
         {
             ["connectors"] = new JsonObject { ["oml"] = oml },

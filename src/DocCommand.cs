@@ -14,7 +14,7 @@ static class DocCommand
 
     // The knowledge files, plus `rules`: skill/rules.md, embedded once as OmlCli.rules.md (the dashboard shows it too).
     internal static List<string> Topics() => typeof(DocCommand).Assembly.GetManifestResourceNames()
-        .Where(n => n.StartsWith(Prefix) && n.EndsWith(".md")).Select(n => n[Prefix.Length..^3]).Append("rules").Order(StringComparer.Ordinal).ToList();
+        .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".md", StringComparison.Ordinal)).Select(n => n[Prefix.Length..^3]).Append("rules").Order(StringComparer.Ordinal).ToList();
 
     internal static string Text(string topic) => SpecDocs.Resource(topic == "rules" ? "OmlCli.rules.md" : Prefix + topic + ".md");
 
@@ -90,7 +90,7 @@ static class DocCommand
         var topics = Topics();
         var q = SpecDocs.Norm(name);
         var matches = topics.Where(t => SpecDocs.Norm(t) == q).ToList();
-        if (matches.Count == 0 && q.Length >= 3) matches = topics.Where(t => SpecDocs.Norm(t).StartsWith(q)).ToList();
+        if (matches.Count == 0 && q.Length >= 3) matches = topics.Where(t => SpecDocs.Norm(t).StartsWith(q, StringComparison.Ordinal)).ToList();
         if (matches.Count != 1)
         {
             var close = matches.Count > 1 ? matches : Closest(topics.Concat(FrontendSkills.All()), q);
@@ -120,7 +120,7 @@ static class DocCommand
         var fence = false;
         for (var i = 0; i < lines.Length; i++)
         {
-            if (lines[i].TrimStart().StartsWith("```")) fence = !fence;
+            if (lines[i].TrimStart().StartsWith("```", StringComparison.Ordinal)) fence = !fence;
             if (!fence && Regex.Match(lines[i], @"^(#{2,6}) (.+?)\s*$") is { Success: true } m)
                 headings.Add((i, m.Groups[1].Length, m.Groups[2].Value));
         }
@@ -139,8 +139,8 @@ static class DocCommand
         var lines = text.Split('\n');
         var headings = Headings(lines);
         var q = SpecDocs.Norm(query);
-        var found = headings.Where(h => SpecDocs.Norm(h.Title) == q || SpecDocs.Slug(h.Title) == query.ToLowerInvariant()).ToList();
-        if (found.Count == 0 && q.Length >= 3) found = headings.Where(h => SpecDocs.Norm(h.Title).StartsWith(q)).ToList();
+        var found = headings.Where(h => SpecDocs.Norm(h.Title) == q || string.Equals(SpecDocs.Slug(h.Title), query, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (found.Count == 0 && q.Length >= 3) found = headings.Where(h => SpecDocs.Norm(h.Title).StartsWith(q, StringComparison.Ordinal)).ToList();
         if (found.Count == 0 && q.Length >= 3) found = headings.Where(h => SpecDocs.Norm(h.Title).Contains(q)).ToList();
         if (found.Count == 0)
             return Fail($"No section '{query}' in {topic}. Sections: {string.Join(", ", headings.Select(h => SpecDocs.Slug(h.Title)))}.");
@@ -166,7 +166,7 @@ static class DocCommand
             foreach (var id in real) Console.WriteLine(id);
             return 0;
         }
-        if (args is [var option, ..] && option.StartsWith("--")) return Fail(WarnUsage);
+        if (args is [var option, ..] && option.StartsWith("--", StringComparison.Ordinal)) return Fail(WarnUsage);
         var query = string.Join(" ", args).Trim().Trim('`');
         if (query.Length == 0) return Fail(WarnUsage);
         var rows = WarningTable.Rows;
@@ -174,7 +174,7 @@ static class DocCommand
         if (found.Count == 0)
         {
             var words = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            found = rows.Where(r => words.All(w => (r.Title + " " + string.Join(" ", r.Ids)).ToLowerInvariant().Contains(w))).ToList();
+            found = rows.Where(r => words.All(w => (r.Title + " " + string.Join(" ", r.Ids)).Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
         }
         if (found.Count == 0)
         {

@@ -89,7 +89,7 @@ static class SvgOptimizer
             if (same)
                 return bytes.Length < original.Length ? new(bytes, false, null, decimals, mismatch)
                     : new(original, true, bytes.Length == original.Length ? "Nothing to remove. Kept the original." : "The optimized SVG is not smaller. Kept the original.", decimals, mismatch);
-            reason = $"Optimizing with {decimals} decimals changes {mismatch:0.###}% of the pixels";
+            reason = FormattableString.Invariant($"Optimizing with {decimals} decimals changes {mismatch:0.###}% of the pixels");
         }
         return new(original, true, reason + (precision is null ? "" : "; try a higher --precision") + ". Kept the original.", null, mismatch);
     }
@@ -185,7 +185,7 @@ static class SvgOptimizer
         var scripted = doc.Descendants().Any(e => e.Name == Ns + "script" || Animation.Contains(e.Name.LocalName))
             || doc.Descendants().Attributes().Any(a => a.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase) && a.Name.Namespace == XNamespace.None);
         var structural = !scripted && !doc.Descendants(Ns + "style").Any();
-        var markers = doc.Descendants(Ns + "marker").Any() || doc.Descendants().Attributes().Any(a => a.Name.LocalName.StartsWith("marker"));
+        var markers = doc.Descendants(Ns + "marker").Any() || doc.Descendants().Attributes().Any(a => a.Name.LocalName.StartsWith("marker", StringComparison.Ordinal));
 
         // Content that a <use> shows inherits the <use>'s own properties, so an explicit initial value there matters.
         var shown = doc.Descendants(Ns + "use").Select(u => u.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value)
@@ -315,7 +315,7 @@ static class SvgOptimizer
         var v = value.Trim(); string? hex = null;
         if (Regex.IsMatch(v, "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")) hex = v.ToLowerInvariant();
         else if (Rgb.Match(v) is { Success: true } m && m.Groups.Values.Skip(1).All(g => int.Parse(g.Value, CultureInfo.InvariantCulture) <= 255))
-            hex = "#" + string.Concat(m.Groups.Values.Skip(1).Select(g => int.Parse(g.Value, CultureInfo.InvariantCulture).ToString("x2")));
+            hex = "#" + string.Concat(m.Groups.Values.Skip(1).Select(g => int.Parse(g.Value, CultureInfo.InvariantCulture).ToString("x2", CultureInfo.InvariantCulture)));
         else if (Names.NameToHex.TryGetValue(v, out var named)) hex = named;
         if (hex is null) return value;
         hex = ShortHex(hex);
@@ -528,7 +528,7 @@ static class SvgOptimizer
     static void ApplyTransform(XElement e, int decimals, bool shown)
     {
         if (Attr(e, "transform") is not { } transform || Attr(e, "d") is not { } d || e.Attribute("style") is not null || HasOrigin(e)) return;
-        if (e.Attributes().Any(a => a.Value.Contains("url(") || a.Name.LocalName is "clip-path" or "mask" or "filter" || a.Name.LocalName.StartsWith("marker"))) return;
+        if (e.Attributes().Any(a => a.Value.Contains("url(") || a.Name.LocalName is "clip-path" or "mask" or "filter" || a.Name.LocalName.StartsWith("marker", StringComparison.Ordinal))) return;
         if (e.Ancestors().Any(a => Prop(a, "fill")?.Contains("url(") == true || Prop(a, "stroke")?.Contains("url(") == true)) return;
         if (Matrix(transform) is not { } m || SvgPath.Parse(d) is not { } segs) return;
         var translateOnly = m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 1;
@@ -601,8 +601,8 @@ static class SvgOptimizer
         }
         static bool Same(XElement a, XElement b)
         {
-            var aa = a.Attributes().Where(x => x.Name.LocalName != "d").Select(x => (x.Name, x.Value)).OrderBy(x => x.Name.ToString()).ToList();
-            var bb = b.Attributes().Where(x => x.Name.LocalName != "d").Select(x => (x.Name, x.Value)).OrderBy(x => x.Name.ToString()).ToList();
+            var aa = a.Attributes().Where(x => x.Name.LocalName != "d").Select(x => (x.Name, x.Value)).OrderBy(x => x.Name.ToString(), StringComparer.Ordinal).ToList();
+            var bb = b.Attributes().Where(x => x.Name.LocalName != "d").Select(x => (x.Name, x.Value)).OrderBy(x => x.Name.ToString(), StringComparer.Ordinal).ToList();
             return aa.SequenceEqual(bb);
         }
     }

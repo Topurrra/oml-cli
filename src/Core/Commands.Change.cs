@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using OutSystems.Model.Enumerations;
 
@@ -11,7 +12,7 @@ public static partial class Cli
         if (args.Count < 2) return null;
         if (args.Contains("--from-template"))
         {
-            if (Opt(args, "--from-template") is not { } from || from.StartsWith("--") || args.Contains("--template"))
+            if (Opt(args, "--from-template") is not { } from || from.StartsWith("--", StringComparison.Ordinal) || args.Contains("--template"))
                 throw new CliError("--from-template requires a .oml path and cannot be combined with --template", 2);
             return TemplateCreation.Run(args[1], from, Opt(args, "--name"), Opt(args, "--kind"));
         }
@@ -35,8 +36,8 @@ public static partial class Cli
             if (args[i] == "--describe" && i + 1 < args.Count) describe.AddRange(args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             else if (args[i] == "--describe-created") describeCreated = true;
             else if (args[i] == "--user-approved") userApproved = true;
-            else if (args[i] == "--report" && i + 1 < args.Count && !args[i + 1].StartsWith("--")) report = args[++i];
-            else if (args[i].StartsWith("--")) throw new CliError($"apply accepts --describe <A,B,...>, --describe-created, --report <report.json> and --user-approved, not '{args[i]}'.", 2);
+            else if (args[i] == "--report" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) report = args[++i];
+            else if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CliError($"apply accepts --describe <A,B,...>, --describe-created, --report <report.json> and --user-approved, not '{args[i]}'.", 2);
             else positional.Add(args[i]);
         }
         // The last path is a spec (.json, .jsonc): no staged path, so apply changes the module itself (Apply.InPlaceAllowed).
@@ -188,7 +189,7 @@ public static partial class Cli
     {
         PlatformGuard.RefuseFile(target);   // every write over a module comes here: the last check
         // Two changes of one module in the same second (applies in place in one oml batch) each keep their own backup.
-        var stamp = $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}";
+        var stamp = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}");
         var backup = stamp + ".bak";
         for (var n = 1; File.Exists(backup); n++) backup = $"{stamp}-{n}.bak";
         var targetHash = Timings.Measure("backup", () =>

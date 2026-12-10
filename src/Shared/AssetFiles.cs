@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OmlCli;
 
 static class AssetFiles
@@ -9,7 +11,7 @@ static class AssetFiles
         public int Number(string key, int fallback, int min, int max)
         {
             if (Get(key) is not { } text) return fallback;
-            if (!int.TryParse(text, out var n) || n < min || n > max)
+            if (!int.TryParse(text, CultureInfo.InvariantCulture, out var n) || n < min || n > max)
                 throw new ArgumentException($"{key} must be between {min} and {max}.");
             return n;
         }
@@ -24,10 +26,10 @@ static class AssetFiles
             if (flags.Contains(arg)) { if (!result.Flags.Add(arg)) throw new ArgumentException($"Repeated {arg}."); }
             else if (values.Contains(arg))
             {
-                if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"{arg} needs a value.");
+                if (++i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException($"{arg} needs a value.");
                 if (!result.Values.TryAdd(arg, args[i])) throw new ArgumentException($"Repeated {arg}.");
             }
-            else if (arg.StartsWith("--")) throw new ArgumentException(CliUsage.UnknownOptionAmong([.. values, .. flags], arg));
+            else if (arg.StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException(CliUsage.UnknownOptionAmong([.. values, .. flags], arg));
             else result.Paths.Add(arg);
         }
         return result;

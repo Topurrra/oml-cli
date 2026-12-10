@@ -49,8 +49,8 @@ static partial class Dashboard
                 difFile = Path.GetFullPath(args[++i]);
                 if (DifProblem(difFile) is { } problem) { Console.Error.WriteLine(problem); return 2; }
             }
-            else if (args[i] == "--download-seconds" && i + 1 < args.Length && int.TryParse(args[++i], out var life) && life is >= 1 and <= 600) DownloadLife = TimeSpan.FromSeconds(life);
-            else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[++i], out var p) && p is >= 1024 and <= 65535) requested = p;
+            else if (args[i] == "--download-seconds" && i + 1 < args.Length && int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out var life) && life is >= 1 and <= 600) DownloadLife = TimeSpan.FromSeconds(life);
+            else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out var p) && p is >= 1024 and <= 65535) requested = p;
             else { Console.Error.WriteLine($"Usage: {Usage} (port 1024-65535)"); return 2; }
         }
 
@@ -137,7 +137,7 @@ static partial class Dashboard
                 return;
             }
             var path = request.Url!.AbsolutePath;
-            if (path.StartsWith("/api/"))
+            if (path.StartsWith("/api/", StringComparison.Ordinal))
             {
                 if (!KeyMatches(request.Headers["X-Oml-Key"]))
                 {
@@ -148,8 +148,8 @@ static partial class Dashboard
                 await Json(response, reply.Status, reply.Body);
                 return;
             }
-            if (path.StartsWith("/view/") && request.HttpMethod == "GET") { await View(response, path[6..]); return; }
-            if (path.StartsWith("/download/") && request.HttpMethod == "GET")
+            if (path.StartsWith("/view/", StringComparison.Ordinal) && request.HttpMethod == "GET") { await View(response, path[6..]); return; }
+            if (path.StartsWith("/download/", StringComparison.Ordinal) && request.HttpMethod == "GET")
             {
                 // A plain link cannot send a header, so the key comes in the query, as for the page itself.
                 if (!KeyMatches(request.QueryString["key"])) { await Text(response, 403, "Missing or wrong dashboard key."); return; }
@@ -506,7 +506,7 @@ static partial class Dashboard
 
     internal static string NewWorkFolder(string kind)
     {
-        var folder = Path.Combine(WorkRoot, kind, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant());
+        var folder = Path.Combine(WorkRoot, kind, DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant());
         Directory.CreateDirectory(folder);
         return folder;
     }

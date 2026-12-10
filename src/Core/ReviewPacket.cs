@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -248,17 +249,17 @@ static class ReviewPacket
         var md = new StringBuilder();
         var expressions = packet.Flows.Sum(f => f.Expressions.Count) + packet.Other.Count;
         md.Append("# Changes: ").Append(packet.Module).Append("\n\n");
-        md.Append($"{Count(packet.Flows.Count, "flow")} to review ({packet.Flows.Count(f => f.Change == "changed")} changed, {packet.Flows.Count(f => f.Change == "added")} added), {Count(expressions, "changed expression")}. ")
+        md.Append(CultureInfo.InvariantCulture, $"{Count(packet.Flows.Count, "flow")} to review ({packet.Flows.Count(f => f.Change == "changed")} changed, {packet.Flows.Count(f => f.Change == "added")} added), {Count(expressions, "changed expression")}. ")
           .Append("Text in `backticks` before a colon is an element path: use it as the path of a finding.\n");
         if (packet.Flows.Count == 0 && expressions == 0) md.Append("\nNo flow or expression changed.\n");
         foreach (var f in packet.Flows)
         {
-            md.Append($"\n## `{f.Path}` ({f.Kind}, {f.Change})\n\n");
+            md.Append(CultureInfo.InvariantCulture, $"\n## `{f.Path}` ({f.Kind}, {f.Change})\n\n");
             md.Append("```text\n").Append(f.Text.Length > 0 ? f.Text : "(no readable text)").Append("\n```\n");
             if (f.Steps.Count > 0)
             {
                 md.Append("\nSteps:\n");
-                foreach (var (path, what) in f.Steps) md.Append($"- `{path}`: {Cut(what)}\n");
+                foreach (var (path, what) in f.Steps) md.Append(CultureInfo.InvariantCulture, $"- `{path}`: {Cut(what)}\n");
             }
             if (f.Diff.Count > 0)
             {
@@ -278,7 +279,7 @@ static class ReviewPacket
         if (title.Length > 0) md.Append('\n').Append(title).Append('\n');
         else md.Append('\n');
         foreach (var e in list)
-            md.Append($"- `{e.Path}`: {e.Property}: {Code(e.Before)} -> {Code(e.After)}\n");
+            md.Append(CultureInfo.InvariantCulture, $"- `{e.Path}`: {e.Property}: {Code(e.Before)} -> {Code(e.After)}\n");
     }
 
     static string Code(string value) => value.Length == 0 ? "(none)" : "`" + Cut(Squash(value)).Replace("`", "'") + "`";

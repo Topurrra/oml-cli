@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
@@ -180,7 +181,7 @@ partial class Builder
                     // links. A node whose connectors change is never "already as in the spec".
                     var relinked = Relink(owner, target, node, label);
                     if (!relinked)
-                        replacements.Add((int.Parse(label[5..^1]), was, () => inPlaceName.Length == 0 ? [target] : Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == inPlaceName && !x.WasDeleted).ToList()));
+                        replacements.Add((int.Parse(label[5..^1], CultureInfo.InvariantCulture), was, () => inPlaceName.Length == 0 ? [target] : Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == inPlaceName && !x.WasDeleted).ToList()));
                     break;
                 }
                 var edges = Edges(owner).ToList();
@@ -215,7 +216,7 @@ partial class Builder
                 Change($"node {Required("element")}");
                 // Equal to the old node: apply runs again keeping the old one, and makes only its link changes (SkippedRelink).
                 if (name is not null)
-                    replacements.Add((int.Parse(label[5..^1]), before, () => Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == name && !x.WasDeleted).ToList()));
+                    replacements.Add((int.Parse(label[5..^1], CultureInfo.InvariantCulture), before, () => Elements(Reflect.Get(owner, "Nodes")).OfType<IObjectSignature>().Where(x => Model.NameOf(x) == name && !x.WasDeleted).ToList()));
                 break;
             }
             case "connect":
@@ -386,7 +387,7 @@ partial class Builder
                         : $"{r.name} was {Article(r.kind)} {r.kind} and no new widget has that name; used by {r.users}").ToList();
                 if (retyped.Count > 0)
                     throw new ModelError($"refused: replaceWidgets at '{Required("at")}' gives a used widget name to another kind of widget: {string.Join("; ", retyped)}. Keep the kind; if the new kind is intended, rename the widget or update the usages in the same spec.");
-                replacements.Add((int.Parse(label[5..^1]), fingerprint, () => made));
+                replacements.Add((int.Parse(label[5..^1], CultureInfo.InvariantCulture), fingerprint, () => made));
                 // One entry per element, however the spec writes its path (Home/Box, MainFlow/Home/Box).
                 if (replacedAt.Add(at)) Change($"widgets of {Required("at")}");
                 break;
@@ -703,7 +704,7 @@ partial class Builder
             Defer(target, ($"{where}.widget", () =>
             {
                 try { AjaxTarget(target, widgetName); }
-                catch (ModelError) { widgetMissing.Add(int.Parse(label[5..^1])); throw; }
+                catch (ModelError) { widgetMissing.Add(int.Parse(label[5..^1], CultureInfo.InvariantCulture)); throw; }
             }
             ));
         foreach (var p in node.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name) && !(ajax && p.Name == "widget"))) Queue(where, m, target, p.Name, p.Value);

@@ -70,7 +70,7 @@ internal static class MenuModel
 
     // ---------------------------------------------------------------- tasks and search
 
-    public static bool Offered(MenuTask t) => t.Needs is null || UsageLines().Any(l => l.StartsWith("oml " + t.Needs));
+    public static bool Offered(MenuTask t) => t.Needs is null || UsageLines().Any(l => l.StartsWith("oml " + t.Needs, StringComparison.Ordinal));
     public static IEnumerable<MenuTask> Tasks(MenuGroup g) => g.Tasks.Where(Offered);
     public static IEnumerable<(MenuGroup Group, MenuTask Task)> AllTasks() => Groups.SelectMany(g => Tasks(g).Select(t => (g, t)));
 
@@ -120,12 +120,12 @@ internal static class MenuModel
 
     // ---------------------------------------------------------------- the usage text
 
-    public static IEnumerable<string> UsageLines() => CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml "));
+    public static IEnumerable<string> UsageLines() => CliUsage.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ", StringComparison.Ordinal));
 
     // Every command word of the usage text with its usage lines, in the order of the text.
     public static List<(string Name, string[] Lines)> Commands() =>
         UsageLines().Select(l => l[4..].Split(' ')[0]).Where(w => w.Length > 0 && char.IsLetter(w[0])).Distinct()
-            .Select(n => (n, UsageLines().Where(l => l == "oml " + n || l.StartsWith("oml " + n + " ")).ToArray())).ToList();
+            .Select(n => (n, UsageLines().Where(l => l == "oml " + n || l.StartsWith("oml " + n + " ", StringComparison.Ordinal)).ToArray())).ToList();
 
     // ---------------------------------------------------------------- candidates for the file picker
 

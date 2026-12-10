@@ -201,8 +201,8 @@ static class AfkReport
         if (!File.Exists(path)) return "";
         var size = new FileInfo(path).Length;
         if (size > PreviewEmbedLimit)
-            return $"<p class=\"small muted\">Preview not embedded: the image is {size:N0} bytes and the report embeds images up to {PreviewEmbedLimit:N0} bytes to stay one file. Open it at <code>{E(S(f["path"]))}</code> (<a href=\"{E(new Uri(path).AbsoluteUri)}\">{E(path)}</a>).</p>";
-        var type = Path.GetExtension(path).ToLowerInvariant() == ".png" ? "image/png" : "image/jpeg";
+            return string.Create(CultureInfo.InvariantCulture, $"<p class=\"small muted\">Preview not embedded: the image is {size:N0} bytes and the report embeds images up to {PreviewEmbedLimit:N0} bytes to stay one file. Open it at <code>{E(S(f["path"]))}</code> (<a href=\"{E(new Uri(path).AbsoluteUri)}\">{E(path)}</a>).</p>");
+        var type = string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
         return $"<img alt=\"Preview of the change\" src=\"data:{type};base64,{Convert.ToBase64String(File.ReadAllBytes(path))}\">";
     }
 
@@ -211,7 +211,7 @@ static class AfkReport
     static string IdeaCard(JsonObject i, bool built)
     {
         var sb = new StringBuilder("<div class=\"card\"><div class=\"row\">");
-        sb.Append($"<h3>{E(S(i["title"]))}</h3>");
+        sb.Append(CultureInfo.InvariantCulture, $"<h3>{E(S(i["title"]))}</h3>");
         sb.Append(Badge(S(i["id"]))).Append(Badge(S(i["kind"]), "accent"));
         if (S(i["size"]).Length > 0) sb.Append(Badge(S(i["size"])));
         if (S(i["status"]) == "shrunk") sb.Append(Badge("shrunk", "warn"));
@@ -243,12 +243,12 @@ static class AfkReport
         var safety = (JsonObject)m["safety"]!;
         var sb = new StringBuilder();
         sb.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-        sb.Append($"<title>afk {E(S(m["date"]))}</title><style>{Css}</style></head><body><main>");
-        sb.Append($"<p class=\"eyebrow\">oml afk</p><h1>End of session: {E(S(m["date"]))}</h1><p class=\"muted small\">{E(root)}</p>");
-        sb.Append($"<div class=\"banner {(safety["clean"]!.GetValue<bool>() ? "ok" : safety["usageLog"]!.GetValue<bool>() ? "fail" : "warn")}\">{E(S(safety["text"]))}</div>");
+        sb.Append(CultureInfo.InvariantCulture, $"<title>afk {E(S(m["date"]))}</title><style>{Css}</style></head><body><main>");
+        sb.Append(CultureInfo.InvariantCulture, $"<p class=\"eyebrow\">oml afk</p><h1>End of session: {E(S(m["date"]))}</h1><p class=\"muted small\">{E(root)}</p>");
+        sb.Append(CultureInfo.InvariantCulture, $"<div class=\"banner {(safety["clean"]!.GetValue<bool>() ? "ok" : safety["usageLog"]!.GetValue<bool>() ? "fail" : "warn")}\">{E(S(safety["text"]))}</div>");
         sb.Append("<div class=\"tiles\">");
         foreach (var (label, key) in new[] { ("Built", "built"), ("Shrunk", "shrunk"), ("Dropped", "dropped"), ("Not built", "notBuilt") })
-            sb.Append($"<div class=\"tile\"><b>{summary[key]}</b>{label}</div>");
+            sb.Append(CultureInfo.InvariantCulture, $"<div class=\"tile\"><b>{summary[key]}</b>{label}</div>");
         sb.Append("</div>");
         var problems = m["problems"] as JsonArray ?? [];
         if (problems.Count > 0) sb.Append("<div class=\"banner warn\"><b>Before you rely on this</b><ul>" + string.Join("", problems.Select(p => $"<li>{E(S(p))}</li>")) + "</ul></div>");
@@ -267,13 +267,13 @@ static class AfkReport
 
         // 2. Built
         var built = (m["built"] as JsonArray ?? []).OfType<JsonObject>().ToList();
-        sb.Append($"<h2>2. What was built ({built.Count})</h2>");
+        sb.Append(CultureInfo.InvariantCulture, $"<h2>2. What was built ({built.Count})</h2>");
         foreach (var i in built) sb.Append(IdeaCard(i, true));
         if (built.Count == 0) sb.Append("<p class=\"muted\">No idea was built into a staged copy.</p>");
 
         // 3. Dropped
         var dropped = (m["dropped"] as JsonArray ?? []).OfType<JsonObject>().ToList();
-        sb.Append($"<h2>3. What was dropped ({dropped.Count})</h2>");
+        sb.Append(CultureInfo.InvariantCulture, $"<h2>3. What was dropped ({dropped.Count})</h2>");
         foreach (var i in dropped) sb.Append(IdeaCard(i, false));
         if (dropped.Count == 0) sb.Append("<p class=\"muted\">Nothing was built and then dropped.</p>");
 
@@ -301,20 +301,20 @@ static class AfkReport
         foreach (var d in decisions)
         {
             sb.Append("<div class=\"card\">");
-            if (S(d["title"]).Length > 0) sb.Append($"<h3>{E(S(d["title"]))}</h3>");
-            if (S(d["decision"]).Length > 0) sb.Append($"<p>{E(S(d["decision"]))}</p>");
-            if (S(d["installCommand"]).Length > 0) sb.Append($"<pre>{E(S(d["installCommand"]))}</pre>");
+            if (S(d["title"]).Length > 0) sb.Append(CultureInfo.InvariantCulture, $"<h3>{E(S(d["title"]))}</h3>");
+            if (S(d["decision"]).Length > 0) sb.Append(CultureInfo.InvariantCulture, $"<p>{E(S(d["decision"]))}</p>");
+            if (S(d["installCommand"]).Length > 0) sb.Append(CultureInfo.InvariantCulture, $"<pre>{E(S(d["installCommand"]))}</pre>");
             sb.Append("</div>");
         }
         if (decisions.Count == 0) sb.Append("<p class=\"muted\">Nothing to decide: nothing was built.</p>");
 
         // 7. Not built
         var left = (m["notBuilt"] as JsonArray ?? []).OfType<JsonObject>().ToList();
-        sb.Append($"<h2>7. Ideas not built ({left.Count})</h2>");
+        sb.Append(CultureInfo.InvariantCulture, $"<h2>7. Ideas not built ({left.Count})</h2>");
         foreach (var i in left) sb.Append(IdeaCard(i, false));
         if (left.Count == 0) sb.Append("<p class=\"muted\">No idea is waiting.</p>");
         if ((summary["candidatesLeftUnclaimed"]?.GetValue<int>() ?? 0) > 0)
-            sb.Append($"<p class=\"muted small\">{summary["candidatesLeftUnclaimed"]} ranked evidence item(s) did not become an idea: <code>{E(S(where["evidence"]))}</code> lists them.</p>");
+            sb.Append(CultureInfo.InvariantCulture, $"<p class=\"muted small\">{summary["candidatesLeftUnclaimed"]} ranked evidence item(s) did not become an idea: <code>{E(S(where["evidence"]))}</code> lists them.</p>");
         return sb.Append("</main></body></html>\n").ToString();
     }
 }

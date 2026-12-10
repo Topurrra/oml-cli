@@ -14,9 +14,9 @@ public static partial class Cli
         var patterns = new List<string>();
         for (var i = 1; i < args.Count; i++)
         {
-            if (args[i] == "--flows" && i + 1 < args.Count && !args[i + 1].StartsWith("--"))
+            if (args[i] == "--flows" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 patterns.AddRange(args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-            else if (args[i].StartsWith("--") || args[i] == "-h") return null;   // an unknown option, or --flows without a value: the usage line, exit 2
+            else if (args[i].StartsWith("--", StringComparison.Ordinal) || args[i] == "-h") return null;   // an unknown option, or --flows without a value: the usage line, exit 2
             else positional.Add(args[i]);
         }
         if (positional.Count is < 1 or > 2) return null;

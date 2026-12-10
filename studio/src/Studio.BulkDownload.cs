@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -470,7 +471,7 @@ internal static partial class Studio
         var skipped = rows.Count(r => r["Status"] as string == "skipped");
         var failed = rows.Count(r => r["Status"] as string == "failed");
         var seconds = (int)((job.Finished ?? DateTime.UtcNow) - job.Started).TotalSeconds;
-        var bytes = rows.Where(r => r["Status"] as string == "downloaded").Sum(r => Convert.ToInt64(r["Bytes"] ?? 0L));
+        var bytes = rows.Where(r => r["Status"] as string == "downloaded").Sum(r => Convert.ToInt64(r["Bytes"] ?? 0L, CultureInfo.InvariantCulture));
 
         return limit => new
         {
@@ -542,7 +543,7 @@ internal static partial class Studio
                 extra.Remove("key");
                 var published = extra["published"]?.GetValue<bool>() ?? false;
                 extra.Remove("published");
-                var pulledAt = extra["pulledAt"]?.GetValue<string>() is { } at && DateTime.TryParse(at, null, System.Globalization.DateTimeStyles.RoundtripKind, out var when) ? when : default;
+                var pulledAt = extra["pulledAt"]?.GetValue<string>() is { } at && DateTime.TryParse(at, CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var when) ? when : default;
                 extra.Remove("pulledAt");
                 var latestSeen = extra["latestSeen"] is { } seen ? (int?)seen.GetValue<long>() : null;
                 extra.Remove("latestSeen");

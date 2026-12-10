@@ -38,11 +38,11 @@ public static partial class Cli
     {
         if (args.Count < 2) return null;
         if (args.Contains("--text")) return FindText(args);
-        if (args[1].StartsWith("--")) return null;   // the name comes first
+        if (args[1].StartsWith("--", StringComparison.Ordinal)) return null;   // the name comes first
         // A module where the name goes: never searched as a name (it would find nothing and look like an empty module).
         if (args[1].EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
         {
-            if (args.Count >= 3 && !args[2].StartsWith("--") && !args[2].EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+            if (args.Count >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) && !args[2].EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
                 throw new CliError($"The name comes first: oml find {Quote(args[2])} {Quote(args[1])}{string.Concat(args.Skip(3).Select(a => " " + Quote(a)))}", 2);
             throw new CliError($"find takes the element name first, then the module: oml find <Name> {Quote(args[1])}. Every element of the module: oml inspect {Quote(args[1])}; words in it: oml find {Quote(args[1])} --text \"<words>\".", 2);
         }
@@ -51,7 +51,7 @@ public static partial class Cli
         for (var i = 2; i < args.Count; i++)
             if (args[i] == "--in" && i + 1 < args.Count) searchIn.Add(args[++i]);
             else if (args[i] == "--module" && i + 1 < args.Count) given.Add(args[++i]);   // the module, as --module names it elsewhere
-            else if (args[i].StartsWith("--")) throw new CliError(CliUsage.UnknownOption(args.ToArray(), args[i], form: l => !l.Contains("--text", StringComparison.Ordinal)), 2);
+            else if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CliError(CliUsage.UnknownOption(args.ToArray(), args[i], form: l => !l.Contains("--text", StringComparison.Ordinal)), 2);
             else given.Add(args[i]);
         // One module: its own and its referenced elements. Several: the own elements of each, as with --in.
         string? module = given.Count == 1 ? given[0] : null;
@@ -127,7 +127,7 @@ public static partial class Cli
         for (var i = 1; i < args.Count; i++)
         {
             if (args[i] == "--text" && i + 1 < args.Count) query = args[++i];
-            else if (args[i] == "--top" && i + 1 < args.Count && int.TryParse(args[i + 1], out top) && top is >= 1 and <= 50) i++;
+            else if (args[i] == "--top" && i + 1 < args.Count && int.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out top) && top is >= 1 and <= 50) i++;
             else if (args[i] == "--in" && i + 1 < args.Count)
             {
                 var place = args[++i];
@@ -140,7 +140,7 @@ public static partial class Cli
                 else throw new CliError($"--in: no folder or file {place}.", 2);
             }
             else if (args[i] == "--module" && i + 1 < args.Count) modules.Add(args[++i]);
-            else if (!args[i].StartsWith("--")) modules.Add(args[i]);
+            else if (!args[i].StartsWith("--", StringComparison.Ordinal)) modules.Add(args[i]);
             else throw new CliError($"find --text takes modules, --in <folder|file.oml>, --text and --top 1-50. {usage}", 2);
         }
         if (string.IsNullOrWhiteSpace(query)) throw new CliError(usage, 2);
@@ -278,14 +278,14 @@ public static partial class Cli
         for (var i = 2; i < args.Count; i++)
         {
             if (args[i] == "--js") { js = true; continue; }
-            if (args[i] == "--depth" && i + 1 < args.Count && int.TryParse(args[++i], out depth) && depth >= 0) { depthGiven = true; continue; }
+            if (args[i] == "--depth" && i + 1 < args.Count && int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out depth) && depth >= 0) { depthGiven = true; continue; }
             if (args[i] == "--in" && i + 1 < args.Count) { searchIn.Add(args[++i]); continue; }
             if (args[i] == "--history") { history = true; continue; }
             if (args[i] == "--css") { css = true; continue; }
             if (args[i] == "--all") { all = true; continue; }
             if (args[i] == "--sql") { sql = true; continue; }
             if (args[i] == "--out" && i + 1 < args.Count) { outFile = args[++i]; continue; }
-            if (args[i].StartsWith("--")) throw new CliError("describe requires --depth N (non-negative), --in <folder|file.oml>, --history, --css, --js or --sql [--out <file>].", 2);
+            if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CliError("describe requires --depth N (non-negative), --in <folder|file.oml>, --history, --css, --js or --sql [--out <file>].", 2);
             names.Add(args[i]);
         }
         // `describe <module> --css --all`: every style sheet (themes, screens, blocks).
@@ -373,7 +373,7 @@ public static partial class Cli
     {
         if (args.Count < 3) return null;
         var names = args.Skip(2).ToList();
-        if (names.FirstOrDefault(n => n.StartsWith("--")) is { } option)
+        if (names.FirstOrDefault(n => n.StartsWith("--", StringComparison.Ordinal)) is { } option)
             throw new CliError($"export takes a module and the names of screens, blocks or emails; it has no option {option}.", 2);
         using var open = Open(args[1]); var module = open.Module;
         var results = Timings.Measure("export", () => Export.Many(module, names));
@@ -386,7 +386,7 @@ public static partial class Cli
         if (args.Count is not (3 or 5)) return null;
         ModuleFirst(args);
         var depth = int.MaxValue;
-        if (args.Count == 5 && !(args[3] == "--depth" && int.TryParse(args[4], out depth) && depth >= 1))
+        if (args.Count == 5 && !(args[3] == "--depth" && int.TryParse(args[4], System.Globalization.CultureInfo.InvariantCulture, out depth) && depth >= 1))
             throw new CliError("tree takes --depth N (1 or more): the levels of parts printed under the element.", 2);
         using var open = Open(args[1]);
         return Emit(Inspect.Tree(open.Module, args[2], depth));
@@ -455,7 +455,7 @@ public static partial class Cli
                 ? Directory.EnumerateFiles(args[2]).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".oap" or ".osp").Order(StringComparer.OrdinalIgnoreCase).ToList()
                 : throw new CliError(args.Count == 3 ? $"Folder not found: {args[2]}" : "inspect --header --in takes one folder.", 2)
             : args.Skip(1).ToList();
-        if (files.FirstOrDefault(f => f.StartsWith("--")) is { } option) throw new CliError($"inspect --header does not take {option}; it takes module files, --in <folder>, or --diff <a> <b>.", 2);
+        if (files.FirstOrDefault(f => f.StartsWith("--", StringComparison.Ordinal)) is { } option) throw new CliError($"inspect --header does not take {option}; it takes module files, --in <folder>, or --diff <a> <b>.", 2);
         foreach (var file in files)
         {
             // A package is not a module: its zip would read as an "older ZIP module" with an empty header.

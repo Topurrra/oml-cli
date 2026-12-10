@@ -1,3 +1,4 @@
+using System.Globalization;
 using OmlDoc.Model;
 using OmlDoc.Package;
 using OmlDoc.Package.Xml;
@@ -90,7 +91,7 @@ public sealed class Numbering
             var def = new AbstractNum();
             foreach (var lvl in abs.FindAll(Ns.W, "lvl"))
             {
-                int ilvl = lvl.Attr(Ns.W, "ilvl") is { } v && uint.TryParse(v, out var n) ? (int)Math.Min(n, int.MaxValue) : 0;
+                int ilvl = lvl.Attr(Ns.W, "ilvl") is { } v && uint.TryParse(v, CultureInfo.InvariantCulture, out var n) ? (int)Math.Min(n, int.MaxValue) : 0;
                 if (ilvl >= Levels) continue;
                 def.Levels[ilvl] = ParseLevel(lvl);
                 def.Pstyles[ilvl] = LevelPstyle(lvl);
@@ -103,7 +104,7 @@ public sealed class Numbering
         var direct = new Dictionary<ulong, (string AbsId, XmlElement Num)>();
         foreach (var num in root.FindAll(Ns.W, "num"))
         {
-            if (num.Attr(Ns.W, "numId") is not { } raw || !ulong.TryParse(raw, out var numId)) continue;
+            if (num.Attr(Ns.W, "numId") is not { } raw || !ulong.TryParse(raw, CultureInfo.InvariantCulture, out var numId)) continue;
             if (num.Find(Ns.W, "abstractNumId")?.Attr(Ns.W, "val") is not { } absId) continue;
             direct[numId] = (absId, num);
         }
@@ -120,7 +121,7 @@ public sealed class Numbering
             var pstyles = (string?[])abs.Pstyles.Clone();
             foreach (var over in numElem.FindAll(Ns.W, "lvlOverride"))
             {
-                int ilvl = over.Attr(Ns.W, "ilvl") is { } v && uint.TryParse(v, out var n) ? (int)Math.Min(n, int.MaxValue) : 0;
+                int ilvl = over.Attr(Ns.W, "ilvl") is { } v && uint.TryParse(v, CultureInfo.InvariantCulture, out var n) ? (int)Math.Min(n, int.MaxValue) : 0;
                 if (ilvl >= Levels) continue;
                 // A nested w:lvl replaces the level wholesale; startOverride is
                 // applied last so it survives the replacement.
@@ -166,7 +167,7 @@ public sealed class Numbering
     /// ST_DecimalNumber is xsd:int; values are clamped to the non-negative
     /// range so untrusted starting values can never overflow counters.
     private static ulong? ParseStart(string? v) =>
-        v is not null && long.TryParse(v, out var n) ? (ulong)Math.Clamp(n, 0, int.MaxValue) : null;
+        v is not null && long.TryParse(v, CultureInfo.InvariantCulture, out var n) ? (ulong)Math.Clamp(n, 0, int.MaxValue) : null;
 
     private static LevelDef ParseLevel(XmlElement lvl)
     {
@@ -182,7 +183,7 @@ public sealed class Numbering
             _ => MarkerKind.Decimal,
         };
         var start = ParseStart(lvl.Find(Ns.W, "start")?.Attr(Ns.W, "val")) ?? 1;
-        uint? restart = lvl.Find(Ns.W, "lvlRestart")?.Attr(Ns.W, "val") is { } r && uint.TryParse(r, out var rn) ? rn : null;
+        uint? restart = lvl.Find(Ns.W, "lvlRestart")?.Attr(Ns.W, "val") is { } r && uint.TryParse(r, CultureInfo.InvariantCulture, out var rn) ? rn : null;
         // The number text pattern applies to ordered levels; bullet lvlText is
         // the glyph itself, not a pattern.
         List<NumberText> text = [];

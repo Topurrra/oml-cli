@@ -92,7 +92,7 @@ public static partial class Cli
         }
         var names = System.Text.RegularExpressions.Regex.Matches(CliUsage.Text, @"(?m)^oml ([a-z][a-z-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
         var typed = args[0].ToLowerInvariant();
-        var closest = names.Select(n => (n, d: Distance(typed, n))).Where(x => x.d <= Math.Max(2, typed.Length / 3) || x.n.StartsWith(typed) || typed.StartsWith(x.n))
+        var closest = names.Select(n => (n, d: Distance(typed, n))).Where(x => x.d <= Math.Max(2, typed.Length / 3) || x.n.StartsWith(typed, StringComparison.Ordinal) || typed.StartsWith(x.n, StringComparison.Ordinal))
             .OrderBy(x => x.d).Take(3).Select(x => x.n).ToList();
         Emit(new { error = $"Unknown command '{args[0]}'.", closest = closest.Count > 0 ? closest : null, next = closest.Count > 0 ? $"oml {closest[0]} --help shows its usage; oml --help lists every command." : "oml --help lists every command." });
         return 2;

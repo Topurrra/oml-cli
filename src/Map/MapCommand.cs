@@ -39,7 +39,7 @@ static partial class MapCommand
         {
             if (args[i] == "--project" && i + 1 < args.Length) project = args[++i].ToLowerInvariant();
             else if (args[i] == "--module" && i + 1 < args.Length) module = args[++i];
-            else if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
+            else if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CommandException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
             else words.Add(args[i]);
         }
         return (words, project, module);
@@ -327,7 +327,7 @@ static partial class MapCommand
     static string Here(string path)
     {
         var relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
-        return Quote((relative.StartsWith("..") || Path.IsPathRooted(relative) ? path : relative).Replace('\\', '/'));
+        return Quote((relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative).Replace('\\', '/'));
     }
 
     // The module file a module command opens, or <Module>.oml when the map read the module from a package only.
@@ -374,7 +374,7 @@ static partial class MapCommand
             (p["launchOn"] is JsonObject on ? $" (launched on {S(on["entity"])} {S(on["event"])})" : " (launched by a Launch call)"))).ToList();
         var processNames = facts.SelectMany(f => Each(f["processes"]).Select(p => S(f["name"]) + "/" + S(p["name"]))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Screen and block actions: Module/UIFlow/Screen/Action. The map does not tell a screen from a block.
-        var ui = flows.Where(f => f.Path.Split('/') is { Length: >= 3 } parts && !S(f.Flow["kind"]).StartsWith("RestService") && !processNames.Contains(f.Module + "/" + parts[0]))
+        var ui = flows.Where(f => f.Path.Split('/') is { Length: >= 3 } parts && !S(f.Flow["kind"]).StartsWith("RestService", StringComparison.Ordinal) && !processNames.Contains(f.Module + "/" + parts[0]))
             .GroupBy(f => f.Module + "/" + f.Path[..f.Path.LastIndexOf('/')], StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => $"{g.Key}: {Few(g.Select(f => Leaf(f.Path)))}").ToList();
@@ -484,8 +484,8 @@ static partial class MapCommand
         else if (only is not null) next.Add($"oml check {FileOf(map, S(facts[0]["name"]))}");
         var nextList = next.Distinct(StringComparer.Ordinal).ToList();
         // The check line stays even when the entry points fill the list.
-        var keep = nextList.Where(n => n.StartsWith("oml check")).ToList();
-        nextList = nextList.Where(n => !n.StartsWith("oml check")).Take(8 - keep.Count).Concat(keep).ToList();
+        var keep = nextList.Where(n => n.StartsWith("oml check", StringComparison.Ordinal)).ToList();
+        nextList = nextList.Where(n => !n.StartsWith("oml check", StringComparison.Ordinal)).Take(8 - keep.Count).Concat(keep).ToList();
 
         var body = new JsonObject
         {
@@ -817,25 +817,25 @@ static partial class MapCommand
         for (var pass = 0; pass < 4; pass++)
         {
             // Action ends by exact path: k.To for outputs read by callers, k.From prefixes for inputs passed on.
-            var byTo = all.Where(k => k.To.StartsWith("action:")).ToLookup(k => k.To, StringComparer.OrdinalIgnoreCase);
-            var byFromPrefix = all.Where(k => k.From.StartsWith("action:"))
+            var byTo = all.Where(k => k.To.StartsWith("action:", StringComparison.Ordinal)).ToLookup(k => k.To, StringComparer.OrdinalIgnoreCase);
+            var byFromPrefix = all.Where(k => k.From.StartsWith("action:", StringComparison.Ordinal))
                 .SelectMany(k => Prefixes(k.From).Select(p => (p, k))).ToLookup(x => x.p, x => x.k, StringComparer.OrdinalIgnoreCase);
             var fresh = new List<Link>();
             void Add(Link link) { if (seen.Add((link.From.ToLowerInvariant(), link.To.ToLowerInvariant()))) fresh.Add(link); }
             foreach (var l in all)
             {
-                if (l.From.StartsWith("action:") && l.From.Contains(".out:"))
+                if (l.From.StartsWith("action:", StringComparison.Ordinal) && l.From.Contains(".out:"))
                     foreach (var prefix in Prefixes(l.From))
                         foreach (var k in byTo[prefix])
                             Add(new Link(k.From + l.From[k.To.Length..], l.To, k.Via + " -> " + l.Via));
-                if (l.To.StartsWith("action:") && l.To.Contains(".in:"))
+                if (l.To.StartsWith("action:", StringComparison.Ordinal) && l.To.Contains(".in:"))
                     foreach (var k in byFromPrefix[l.To])
                         Add(new Link(l.From + k.From[l.To.Length..], k.To, l.Via + " -> " + k.Via));
             }
             if (fresh.Count == 0) break;
             all.AddRange(fresh);
         }
-        return all.Where(l => !l.From.StartsWith("action:") && !l.To.StartsWith("action:")).ToList();
+        return all.Where(l => !l.From.StartsWith("action:", StringComparison.Ordinal) && !l.To.StartsWith("action:", StringComparison.Ordinal)).ToList();
     }
 
     static List<Link> Links(Map map) => Links(map.Flows.Select(f => (f.Module, f.Flow)));
@@ -985,7 +985,7 @@ static partial class MapCommand
         {
             foreach (var l in links.Where(l => l.From.StartsWith(api + ".out:", StringComparison.OrdinalIgnoreCase)))
             {
-                if (l.To.StartsWith("api:"))
+                if (l.To.StartsWith("api:", StringComparison.Ordinal))
                 {
                     var next = l.To[..l.To.IndexOf(".in:", StringComparison.Ordinal)];
                     steps.Add(new JsonObject { ["from"] = l.From, ["to"] = l.To, ["via"] = l.Via });
@@ -997,7 +997,7 @@ static partial class MapCommand
                 var entity = entityAttr.Split('.')[0];
                 var launches = map.Facts.SelectMany(f => Each(f["processes"]).Where(p => Is(S(p["launchOn"]?["entity"]), entity)).Select(p => S(p["name"]) + " (on " + S(p["launchOn"]?["event"]) + ")")).ToArray();
                 steps.Add(new JsonObject { ["from"] = l.From, ["to"] = l.To, ["via"] = l.Via, ["launches"] = launches.Length == 0 ? null : new JsonArray(launches.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()) });
-                foreach (var read in links.Where(r => Is(r.From, l.To) && r.To.StartsWith("api:")))
+                foreach (var read in links.Where(r => Is(r.From, l.To) && r.To.StartsWith("api:", StringComparison.Ordinal)))
                 {
                     var next = read.To[..read.To.IndexOf(".in:", StringComparison.Ordinal)];
                     steps.Add(new JsonObject { ["from"] = read.From, ["to"] = read.To, ["via"] = read.Via });

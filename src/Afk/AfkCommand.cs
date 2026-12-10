@@ -159,7 +159,7 @@ static class AfkCommand
         var shown = (JsonObject)doc.DeepClone();
         if (o.Get("--top") is { } topText)
         {
-            if (!int.TryParse(topText, out var top) || top < 1) throw new CommandException("--top must be a whole number from 1.");
+            if (!int.TryParse(topText, CultureInfo.InvariantCulture, out var top) || top < 1) throw new CommandException("--top must be a whole number from 1.");
             var all = (JsonArray)shown["candidates"]!;
             if (all.Count > top)
             {

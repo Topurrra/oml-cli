@@ -22,7 +22,7 @@ static class Reflect
 
     internal static Type[] Interfaces(object o) => interfaces.GetOrAdd(o.GetType(), t =>
         t.GetInterfaces().Where(i => i.Namespace is { } ns &&
-            (ns.StartsWith("OutSystems.Model") || ns.StartsWith("ServiceStudio.Plugin"))).ToArray());
+            (ns.StartsWith("OutSystems.Model", StringComparison.Ordinal) || ns.StartsWith("ServiceStudio.Plugin", StringComparison.Ordinal))).ToArray());
 
     static MethodInfo[] Methods(object o) => methods.GetOrAdd(o.GetType(), _ =>
         Interfaces(o).SelectMany(i => i.GetMethods()).Concat(o.GetType().GetMethods()).ToArray());
@@ -89,7 +89,7 @@ static class Reflect
     // A Set*(string) method for `key`: exact Set{key}, else (fuzzy) a unique setter whose name ends or starts with it.
     static MethodInfo? Setter(object o, string key, Type argType, bool fuzzy)
     {
-        var candidates = Methods(o).Where(m => m.Name.StartsWith("Set") && !m.IsGenericMethodDefinition
+        var candidates = Methods(o).Where(m => m.Name.StartsWith("Set", StringComparison.Ordinal) && !m.IsGenericMethodDefinition
             && m.GetParameters() is [{ } p] && p.ParameterType == argType).ToList();
         var exact = candidates.FirstOrDefault(m => m.Name.Equals("Set" + key, StringComparison.OrdinalIgnoreCase));
         if (exact is not null || !fuzzy) return exact;
@@ -131,7 +131,7 @@ static class Reflect
                 return DateTime.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d
                     : throw new ModelError($"'{key}' takes a date-time as ISO 8601 text (\"2026-01-31T09:00:00\"), not '{value.GetString()}'");
             case JsonValueKind.String when target.IsEnum:
-                return Enum.TryParse(target, value.GetString()!, ignoreCase: true, out var named) && !int.TryParse(value.GetString(), out _) ? named
+                return Enum.TryParse(target, value.GetString()!, ignoreCase: true, out var named) && !int.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, out _) ? named
                     : throw new ModelError($"'{value.GetString()}' is not a {key} value{SpecHelp.Hint(value.GetString()!, Enum.GetNames(target))}; use one of: {string.Join(", ", Enum.GetNames(target))}");
             case JsonValueKind.String when typeof(ITypeSignature).IsAssignableFrom(target) && Model.Resolve(m, value.GetString()!) is { } resolved:
                 return resolved;

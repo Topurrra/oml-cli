@@ -216,7 +216,7 @@ static class Inspect
     // A kind is printed only where the section name does not already say it (a static entity listed under entities).
     static bool Implied(string section, string kind)
     {
-        var one = section.EndsWith("ies") ? section[..^3] + "y" : section.TrimEnd('s');
+        var one = section.EndsWith("ies", StringComparison.Ordinal) ? section[..^3] + "y" : section.TrimEnd('s');
         return section == "entities" ? kind == "ServerEntity" : kind.EndsWith(one, StringComparison.OrdinalIgnoreCase);
     }
 

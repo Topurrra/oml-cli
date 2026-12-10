@@ -307,8 +307,8 @@ internal static class TerminalRender
         {
             if (v.TryGetValue<string>(out var s)) return s.Length == 0 ? "-" : Lines(s);
             if (v.TryGetValue<bool>(out var b)) return b ? "true" : "false";
-            if (v.TryGetValue<long>(out var l)) return l.ToString();
-            if (v.TryGetValue<double>(out var d)) return d.ToString("0.############");
+            if (v.TryGetValue<long>(out var l)) return l.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (v.TryGetValue<double>(out var d)) return d.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture);
             return Flat(v.ToString());
         }
         return Flat(node.ToJsonString());

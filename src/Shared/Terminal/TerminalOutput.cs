@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace OmlCli;
@@ -53,7 +54,7 @@ internal static class TerminalOutput
     {
         seconds = 0;
         var i = Array.IndexOf(args, "--selftest-limit");
-        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out seconds) || seconds is < 1 or > 3600) { seconds = 0; return args; }
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out seconds) || seconds is < 1 or > 3600) { seconds = 0; return args; }
         return args.Where((_, k) => k != i && k != i + 1).ToArray();
     }
 
@@ -100,19 +101,19 @@ internal static class TerminalOutput
     // <file> as their own report path; only a standalone `--json` there is the flag.
     public static bool ForceJsonFlag(string[] args)
     {
-        var cmd = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "";
+        var cmd = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "";
         var takesValue = cmd is "check" or "architecture";
         for (var i = 0; i < args.Length; i++)
-            if (args[i] == "--json" && (!takesValue || i + 1 >= args.Length || args[i + 1].StartsWith("--"))) return true;
+            if (args[i] == "--json" && (!takesValue || i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))) return true;
         return false;
     }
 
     // Arguments without the force-JSON `--json` (kept for check/architecture when it has a value).
     public static string[] StripJson(string[] args)
     {
-        var cmd = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "";
+        var cmd = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "";
         var takesValue = cmd is "check" or "architecture";
-        return args.Where((a, i) => a != "--json" || (takesValue && i + 1 < args.Length && !args[i + 1].StartsWith("--"))).ToArray();
+        return args.Where((a, i) => a != "--json" || (takesValue && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))).ToArray();
     }
 }
 
