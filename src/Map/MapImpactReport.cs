@@ -18,7 +18,9 @@ static partial class MapCommand
 
     const string ImpactUsage = "Usage: oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]";
 
-    static int ImpactCommand(string[] args)
+    sealed record ImpactArgs(List<string> Words, string? Project, string? Change, string? Html, List<string> Versions, bool Force);
+
+    static ImpactArgs ParseImpactArgs(string[] args)
     {
         var words = new List<string>();
         string? project = null, change = null, html = null;
@@ -43,6 +45,12 @@ static partial class MapCommand
         }
         if (words.Count == 0 && change is null) throw new CommandException(ImpactUsage, 2);
         if (force && html is null) throw new CommandException("--force is for --html: it lets the report replace an existing file.", 2, ImpactUsage);
+        return new ImpactArgs(words, project, change, html, versions, force);
+    }
+
+    static int ImpactCommand(string[] args)
+    {
+        var (words, project, change, html, versions, force) = ParseImpactArgs(args);
         // One element and nothing else: the agents' answer, as before.
         if (words.Count == 1 && change is null && versions.Count == 0 && html is null) return Impact(Load(project), words[0]);
 
@@ -57,33 +65,11 @@ static partial class MapCommand
         }
         var versionDocs = versions.Select(ReadVersions).ToList();
         if (changed.Count == 0) throw new CommandException($"{change} names no element: nothing to report.", 1, "A review JSON lists changes; a check --diff JSON lists findings; a names file has one Module.Element per line.");
-        string? target = null;
-        if (html is not null)
-        {
-            target = Path.GetFullPath(html);
-            if (!target.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && !target.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
-                throw new CommandException($"--html takes an .html file: {target}", 2, ImpactUsage);
-            if (File.Exists(target) && !force) throw new CommandException($"{target} exists. Choose a new file, or add --force to replace it.", 2);
-            if (Path.GetDirectoryName(target) is { } dir && !Directory.Exists(dir)) throw new CommandException($"Folder not found: {dir}", 2);
-        }
+        var target = html is null ? null : CheckImpactTarget(html, force);
 
         var map = Load(project);
         var report = Freshness(map);
-        // A map older than its inputs, said plainly for people: when it was built and how long ago, how many files changed
-        // or are gone, how to rebuild.
-        // A file read by an older oml (map schema) counts as changed: the rebuild reads it again.
-        var changedFiles = map.Stale.Union(map.Old, StringComparer.OrdinalIgnoreCase).Count();
-        if (changedFiles + map.Missing.Count > 0)
-        {
-            var parts = new List<string>();
-            if (changedFiles > 0) parts.Add(ImpactText.N("stale.changed", changedFiles));
-            if (map.Missing.Count > 0) parts.Add(ImpactText.N("stale.gone", map.Missing.Count));
-            var builtAt = S(map.Info["builtAt"]);
-            var age = DateTimeOffset.TryParse(builtAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var built)
-                ? (DateTime.Now.Date - built.ToLocalTime().Date).Days : -1;
-            var ageText = age < 0 ? ImpactText.T("unknown") : age == 0 ? ImpactText.T("age.today") : ImpactText.N("age.days", age);
-            report["stale"] = ImpactText.T("stale", ImpactText.Date(builtAt), ageText, ImpactText.List(parts), map.Project);
-        }
+        AddStaleNote(map, report);
         foreach (var (k, v) in BuildReport(map, changed, versionDocs, source ?? ImpactText.N("source.named", changed.Count), source is not null)) report[k] = v?.DeepClone();
         if (target is null)
         {
@@ -91,6 +77,38 @@ static partial class MapCommand
             TerminalOutput.PrintNode(report);
             return 0;
         }
+        return WriteImpactPage(map, report, target, changed, versions, project);
+    }
+
+    static string CheckImpactTarget(string html, bool force)
+    {
+        var target = Path.GetFullPath(html);
+        if (!target.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && !target.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
+            throw new CommandException($"--html takes an .html file: {target}", 2, ImpactUsage);
+        if (File.Exists(target) && !force) throw new CommandException($"{target} exists. Choose a new file, or add --force to replace it.", 2);
+        if (Path.GetDirectoryName(target) is { } dir && !Directory.Exists(dir)) throw new CommandException($"Folder not found: {dir}", 2);
+        return target;
+    }
+
+    // A map older than its inputs, said plainly for people: when it was built and how long ago, how many files changed
+    // or are gone, how to rebuild.
+    static void AddStaleNote(Map map, JsonObject report)
+    {
+        // A file read by an older oml (map schema) counts as changed: the rebuild reads it again.
+        var changedFiles = map.Stale.Union(map.Old, StringComparer.OrdinalIgnoreCase).Count();
+        if (changedFiles + map.Missing.Count == 0) return;
+        var parts = new List<string>();
+        if (changedFiles > 0) parts.Add(ImpactText.N("stale.changed", changedFiles));
+        if (map.Missing.Count > 0) parts.Add(ImpactText.N("stale.gone", map.Missing.Count));
+        var builtAt = S(map.Info["builtAt"]);
+        var age = DateTimeOffset.TryParse(builtAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var built)
+            ? (DateTime.Now.Date - built.ToLocalTime().Date).Days : -1;
+        var ageText = age < 0 ? ImpactText.T("unknown") : age == 0 ? ImpactText.T("age.today") : ImpactText.N("age.days", age);
+        report["stale"] = ImpactText.T("stale", ImpactText.Date(builtAt), ageText, ImpactText.List(parts), map.Project);
+    }
+
+    static int WriteImpactPage(Map map, JsonObject report, string target, List<Changed> changed, List<string> versions, string? project)
+    {
         try { File.WriteAllText(target, RenderImpactPage(report)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CommandException($"Could not write {target}: {e.Message}", 1); }
         var counts = report["counts"]!;
