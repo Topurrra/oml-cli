@@ -103,10 +103,10 @@ static partial class Export
             return c.O;
         }
 
-        void Args(NodeCtx c, object owner) { if (ArgsOf(owner, c.Unsupported) is { Count: > 0 } args) c.O["args"] = args; }
+        static void Args(NodeCtx c, object owner) { if (ArgsOf(owner, c.Unsupported) is { Count: > 0 } args) c.O["args"] = args; }
 
         // Branches and assignments.
-        bool Control(NodeCtx c)
+        static bool Control(NodeCtx c)
         {
             var n = c.N;
             var o = c.O;
@@ -294,7 +294,7 @@ static partial class Export
         }
 
         // The arguments that have a value, by parameter name, as a spec's "args" takes them.
-        JsonObject ArgsOf(object owner, Action<string> unsupported)
+        static JsonObject ArgsOf(object owner, Action<string> unsupported)
         {
             var args = new JsonObject();
             foreach (var a in Describe.ArgItems(owner)) args[Describe.ArgName(a)] = Describe.Expr(a, "Value");

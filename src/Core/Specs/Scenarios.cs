@@ -150,8 +150,6 @@ static class Scenarios
     static string Text(object? expression) => expression is IExpression e ? (e.Text ?? "").Trim() : "";
     static string Kind(object o) => o.GetType().Name;
 
-    // ---- server logic ----
-
     static List<Scenario> ActionScenarios(IESpace m, IObjectSignature action)
     {
         var name = Model.NameOf(action)!;
@@ -200,8 +198,6 @@ static class Scenarios
             scenarios.Add(new Scenario($"{i.name} is empty", [i.type == "Text" ? $"{i.name} is \"\"" : $"{i.name} is NullIdentifier()"], [$"{name} runs"], ["<FILL: it refuses with a clear message, or what the user expects>"]));
         return scenarios;
     }
-
-    // ---- screens ----
 
     static (List<Scenario>, JsonObject) ScreenScenarios(IESpace m, IObjectSignature screen)
     {

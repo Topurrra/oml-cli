@@ -34,11 +34,12 @@ static class ModuleReferences
     static readonly string[] Collections = { "Entities", "Structures", "ServerActions", "ServiceActions",
         "ClientActions", "Roles", "UserExceptions", "MobileThemes", "WebThemes",
         "Images", "Scripts", "Resources" };
+    static readonly string[] FlowCollections = { "MobileFlows", "WebFlows" };
 
     internal static IEnumerable<IObjectSignature> Elements(object module)
     {
         var seen = new HashSet<IObjectSignature>();
-        foreach (var key in Collections.Concat(new[] { "MobileFlows", "WebFlows" }))
+        foreach (var key in Collections.Concat(FlowCollections))
             if (Reflect.Get(module, key) is System.Collections.IEnumerable items)
                 foreach (var item in items.Cast<IObjectSignature>())
                     if (key.EndsWith("Flows", StringComparison.Ordinal))

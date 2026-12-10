@@ -48,7 +48,7 @@ static partial class Apply
         readonly IValidationMessage[] baseline;
         readonly IValidationMessage[] baselineWarnings;
         readonly Dictionary<string, string> scriptsBefore;
-        readonly IDisposable? build;
+        readonly Timings.Running? build;
         readonly List<string> created = [];
         readonly List<string> existing = [];
         readonly List<string> problems = [];
