@@ -64,29 +64,11 @@ static partial class ScreenTranslator
             return (false, null);
         }
 
-        // ---------- the entry point ----------
-
         public Result Go()
         {
             var kind = S(el["kind"]) ?? "Screen";
-            if (el["error"] is not null) return Worklist(kind, $"{kind} {name}: the export failed ({S(el["error"])}); rebuild it by hand from oml describe.");
-            var moduleKind = S(el["moduleKind"]);
-            if (moduleKind is not null && !moduleKind.Equals("Traditional", StringComparison.OrdinalIgnoreCase))
-                return Worklist(kind, $"{kind} {name}: it comes from a {moduleKind} module, and oml migrate translates only Traditional Web screens, blocks and emails.");
-            if (kind.Equals("Email", StringComparison.OrdinalIgnoreCase)) return Email();
-            if (onException) return OnException();
-            if (!kind.Equals("Screen", StringComparison.OrdinalIgnoreCase) && !block)
-                return Worklist(kind, $"{kind} {name}: only screens, web blocks and emails can be translated.");
-
-            Collect(el["widgets"]);
-            foreach (var a in Objs(el["actions"])) if (S(a["name"]) is { } an) actionNames.Add(an);
-            foreach (var v in Objs(el["inputs"]).Concat(Objs(el["locals"]))) if (S(v["name"]) is { } vn) varTypes[vn] = S(v["type"]) ?? "Text";
-            ListPatterns();
-            foreach (var w in AllWidgets(el["widgets"]))
-                if (WType(w) == "blockinstance" && w["events"] is JsonObject evs && evs["Notify"] is { } h && Notifies(S(w["sourceBlock"]) ?? "")
-                    && S(h is JsonObject ho ? ho["action"] : h) is { } hn) notifyHandlers.Add(hn);
-            // The method of a click is decided in Click (a destination means Navigate, an action means Submit), which says so when it cannot: the note is not repeated.
-            foreach (var note in el["notes"] as JsonArray ?? []) if (S(note) is { Length: > 0 } text && !text.Contains("the method of its On Click")) Todo($"the export could read it only in part: {text}");
+            if ((Unsupported(kind) ?? SpecialKind(kind)) is { } early) return early;
+            ReadExport();
 
             var spec = new JsonObject { ["name"] = name, ["flow"] = S(el["flow"]) ?? (block ? "Common" : "MainFlow") };
             if (!block && S(el["title"]) is { Length: > 0 } title) spec["title"] = Rw(title, "the title");
@@ -101,7 +83,61 @@ static partial class ScreenTranslator
 
             var content = Content(spec);
             foreach (var a in optionAggs.Values) aggs.Add(a);   // the options of Combo Boxes with a Source Entity
-            if (storeUsed.Count > 0)   // the screen reads stored session variables: a data action, with the key from the client variable
+            AddSessionValues(spec);
+            if (prepAction is not null) { var das = spec["dataActions"] as JsonArray ?? new JsonArray(); das.Add(prepAction); spec["dataActions"] = das; }
+            if (prepHandler is not null) actions.Add(prepHandler);
+            foreach (var a in extraActions) actions.Add(a);   // list handlers and actions that widgets needed (after the widgets)
+            Lifecycle(aggs, actions, spec);
+            foreach (var l in extraLocals.Values) locals.Add(l);
+            if (locals.Count > 0) spec["locals"] = locals;
+            if (aggs.Count > 0) spec["aggregates"] = aggs;
+            if (actions.Count > 0) spec["actions"] = actions;
+            foreach (var (key, value) in content) spec[key] = value;
+            ServerValuesAction(spec);
+            AddCollected(spec);
+            AddScripts(spec);
+
+            return new Result(spec, kindWord, todo.Count == 0 ? "translated" : "partial", todo, entityActions, session);
+        }
+
+        // A kind or module that is not translated becomes a worklist entry; null when the element goes on.
+        Result? Unsupported(string kind)
+        {
+            if (el["error"] is not null) return Worklist(kind, $"{kind} {name}: the export failed ({S(el["error"])}); rebuild it by hand from oml describe.");
+            var moduleKind = S(el["moduleKind"]);
+            if (moduleKind is not null && !moduleKind.Equals("Traditional", StringComparison.OrdinalIgnoreCase))
+                return Worklist(kind, $"{kind} {name}: it comes from a {moduleKind} module, and oml migrate translates only Traditional Web screens, blocks and emails.");
+            return null;
+        }
+
+        // Emails and exception handlers have their own translation; a kind that is neither screen nor block is a worklist entry.
+        Result? SpecialKind(string kind)
+        {
+            if (kind.Equals("Email", StringComparison.OrdinalIgnoreCase)) return Email();
+            if (onException) return OnException();
+            if (!kind.Equals("Screen", StringComparison.OrdinalIgnoreCase) && !block)
+                return Worklist(kind, $"{kind} {name}: only screens, web blocks and emails can be translated.");
+            return null;
+        }
+
+        // Reads the names, types and handlers the translation looks up before any widget is translated.
+        void ReadExport()
+        {
+            Collect(el["widgets"]);
+            foreach (var a in Objs(el["actions"])) if (S(a["name"]) is { } an) actionNames.Add(an);
+            foreach (var v in Objs(el["inputs"]).Concat(Objs(el["locals"]))) if (S(v["name"]) is { } vn) varTypes[vn] = S(v["type"]) ?? "Text";
+            ListPatterns();
+            foreach (var w in AllWidgets(el["widgets"]))
+                if (WType(w) == "blockinstance" && w["events"] is JsonObject evs && evs["Notify"] is { } h && Notifies(S(w["sourceBlock"]) ?? "")
+                    && S(h is JsonObject ho ? ho["action"] : h) is { } hn) notifyHandlers.Add(hn);
+            // The method of a click is decided in Click (a destination means Navigate, an action means Submit), which says so when it cannot: the note is not repeated.
+            foreach (var note in el["notes"] as JsonArray ?? []) if (S(note) is { Length: > 0 } text && !text.Contains("the method of its On Click")) Todo($"the export could read it only in part: {text}");
+        }
+
+        // The screen reads stored session variables: a data action, with the key from the client variable.
+        void AddSessionValues(JsonObject spec)
+        {
+            if (storeUsed.Count > 0)
             {
                 var outputs = new JsonArray(storeUsed.Select(x => (JsonNode?)new JsonObject { ["name"] = x, ["type"] = cx.StoreVariables![x] }).ToArray());
                 var reads = new JsonObject(storeUsed.Select(x => KeyValuePair.Create(x, (JsonNode?)JsonValue.Create($"GetSession_{x}(SessionKey)"))));
@@ -114,16 +150,10 @@ static partial class ScreenTranslator
                 extraLocals["SessionKey"] = new JsonObject { ["name"] = "SessionKey", ["type"] = "Text" };
                 initFills.Insert(0, ("SessionKey", "Client.SessionKey"));
             }
-            if (prepAction is not null) { var das = spec["dataActions"] as JsonArray ?? new JsonArray(); das.Add(prepAction); spec["dataActions"] = das; }
-            if (prepHandler is not null) actions.Add(prepHandler);
-            foreach (var a in extraActions) actions.Add(a);   // list handlers and actions that widgets needed (after the widgets)
-            Lifecycle(aggs, actions, spec);
-            foreach (var l in extraLocals.Values) locals.Add(l);
-            if (locals.Count > 0) spec["locals"] = locals;
-            if (aggs.Count > 0) spec["aggregates"] = aggs;
-            if (actions.Count > 0) spec["actions"] = actions;
-            foreach (var (key, value) in content) spec[key] = value;
-            ServerValuesAction(spec);
+        }
+
+        void AddCollected(JsonObject spec)
+        {
             if (serverActions.Count > 0) spec["_serverActions"] = new JsonArray(serverActions.Select(x => (JsonNode?)x).ToArray());
             PlainSources(spec);
             if (images.Count > 0) spec["_images"] = new JsonArray(images.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
@@ -137,6 +167,10 @@ static partial class ScreenTranslator
                     ["mandatory"] = false,
                     ["inputs"] = new JsonArray(new JsonObject { ["name"] = "Message", ["type"] = "Text", ["mandatory"] = false })
                 });
+        }
+
+        void AddScripts(JsonObject spec)
+        {
             if (S(el["styleSheet"]) is { Length: > 0 } css) spec["styleSheet"] = css;
             // Its own JavaScript becomes a script of the new module that it requires (the plan writes scripts/<Name>Script.js). Reactive loads no jQuery
             // and has no osjs: code that uses them must be rewritten.
@@ -146,8 +180,6 @@ static partial class ScreenTranslator
                 if (Regex.IsMatch(js, @"\bjQuery\b|\bosjs\b|\$\s*\(|\$\.\w"))
                     Todo($"its JavaScript is now the script {name}Script, but it uses jQuery or osjs, which Reactive does not load; rewrite it with plain JavaScript (document.querySelector, addEventListener)");
             }
-
-            return new Result(spec, kindWord, todo.Count == 0 ? "translated" : "partial", todo, entityActions, session);
         }
 
         Result Worklist(string kind, string line) => new(null, kind, "worklist", [line], [], []);
@@ -387,110 +419,158 @@ static partial class ScreenTranslator
         // paths around the aggregates, a flow that cannot be cut cleanly in two) is not translated: a wrong order is worse than a Todo.
         string? Lift(List<JsonObject> calls, List<JsonObject> comments, List<JsonObject> logic)
         {
+            if (LiftShape(calls, logic) is { } shape) return shape;
+            var graph = new PrepGraph(calls);
+            if (LiftReach(graph, calls, logic, out var entry) is { } unreached) return unreached;
+            if (LiftOrder(calls, logic, out var writes) is { } clash) return clash;
+            if (LiftSplit(graph, calls, logic, entry, out var split) is { } uncut) return uncut;
+
+            // Proven: build the client actions. Every connector is made explicit (through the removed aggregates) and one that leaves the group says End.
+            if (split.A.Count > 0) { inInitialize = true; initAction = LiftFlow(graph, UniqueAction("OnInitialize"), split.A, entry, split.InA); inInitialize = false; }
+            if (split.B.Count > 0) afterFetch[split.Target!] = LiftFlow(graph, UniqueAction(split.Target + "OnAfterFetch"), split.B, split.BEntry!, split.InB);
+            // Comments of the Preparation go to the first handler, after its nodes.
+            if ((initAction ?? afterFetch.GetValueOrDefault(split.Target ?? "")) is { } home && home["flow"] is JsonArray hf)
+                foreach (var cm in comments) hf.Add(new JsonObject { ["kind"] = "comment", ["text"] = S(cm["text"]) ?? "" });
+            foreach (var w in writes) prepWrites.Add(w);
+            var calling = logic.Where(n => NodeKind(n) == "execute" && !Leaf(S(n["action"]) ?? S(n["_ref"]) ?? "").Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase)).Select(n => S(n["name"])).ToList();
+            if (calling.Count > 0)
+            {
+                var homes = new[] { initAction is null ? null : $"the client action {S(initAction["name"])} (onInitialize, runs once)", split.B.Count == 0 ? null : $"the client action {S(afterFetch[split.Target!]["name"])} (onAfterFetch of {split.Target}, runs after every fetch)" }.Where(x => x is not null);
+                Todo($"its Preparation logic became {string.Join(" and ", homes)} and calls server actions ({string.Join(", ", calling)}): each call costs a request, so these are candidates for a data action");
+            }
+            return null;
+        }
+
+        string? LiftShape(List<JsonObject> calls, List<JsonObject> logic)
+        {
             var bad = logic.Where(n => !LiftKinds.Contains(NodeKind(n))).ToList();
             if (bad.Count > 0) return $"{Summary(bad)} cannot be client logic here" + (bad.Any(n => NodeKind(n) == "sql") ? " (a SQL node needs a server action)" : "");
             var names = calls.Select(n => S(n["name"])).ToList();
             if (names.Any(Blank) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count) return "its nodes have no unique names";
             foreach (var d in logic.Where(n => NodeKind(n) == "destination"))
                 if (!External(d) && (S(d["screen"]) is not { Length: > 0 } scr || scr.Contains('.'))) return $"its Destination {S(d["name"])} does not name a screen of this module";   // an External URL is RedirectToURL
-            var byName = calls.ToDictionary(n => S(n["name"])!, StringComparer.OrdinalIgnoreCase);
-            var order = names.Select(x => x!).ToList();
+            return null;
+        }
 
-            string Implicit(JsonObject n) { var i = order.FindIndex(x => x.Equals(S(n["name"]), StringComparison.OrdinalIgnoreCase)); return i + 1 < order.Count ? order[i + 1] : "End"; }
-            List<string> Succ(JsonObject n) => NodeKind(n) switch
+        // The Preparation's nodes in export order, with the connectors that name no target resolved to the next node.
+        sealed class PrepGraph
+        {
+            readonly List<string> order;
+            readonly Dictionary<string, JsonObject> byName;
+
+            public PrepGraph(List<JsonObject> calls)
+            {
+                byName = calls.ToDictionary(n => S(n["name"])!, StringComparer.OrdinalIgnoreCase);
+                order = calls.Select(n => S(n["name"])!).ToList();
+            }
+
+            public string Start => order[0];
+            public JsonObject this[string name] => byName[name];
+            public bool Has(string name) => byName.ContainsKey(name);
+
+            public string Implicit(JsonObject n) { var i = order.FindIndex(x => x.Equals(S(n["name"]), StringComparison.OrdinalIgnoreCase)); return i + 1 < order.Count ? order[i + 1] : "End"; }
+
+            public List<string> Succ(JsonObject n) => NodeKind(n) switch
             {
                 "if" => [S(n["true"]) ?? "End", S(n["false"]) ?? "End"],
                 "switch" => Objs(n["cases"]).Select(c => S(c["next"]) ?? "End").Append(S(n["otherwise"]) ?? "End").ToList(),
                 "destination" or "raiseexception" => [],
                 _ => [S(n["next"]) ?? Implicit(n)],
             };
-            if (calls.SelectMany(Succ).Any(t => t != "End" && !byName.ContainsKey(t))) return "a connector names a node that is not in the Preparation";
-            string Resolve(string t) { for (var g = 0; g < 200 && t != "End" && NodeKind(byName[t]) == "aggregate"; g++) t = Succ(byName[t])[0]; return t; }
-            var entry = Resolve(order[0]);
+
+            public string Resolve(string t) { for (var g = 0; g < 200 && t != "End" && NodeKind(byName[t]) == "aggregate"; g++) t = Succ(byName[t])[0]; return t; }
+        }
+
+        // Every connector leads to a node, the first logic node exists, every logic node is reached, and every aggregate sits on every path.
+        static string? LiftReach(PrepGraph graph, List<JsonObject> calls, List<JsonObject> logic, out string entry)
+        {
+            entry = "End";
+            if (calls.SelectMany(graph.Succ).Any(t => t != "End" && !graph.Has(t))) return "a connector names a node that is not in the Preparation";
+            entry = graph.Resolve(graph.Start);
             if (entry == "End") return "no logic node is reached";
 
             var reach = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var todo = new Stack<string>(); todo.Push(entry);
-            while (todo.Count > 0) { var t = todo.Pop(); if (t == "End" || !reach.Add(t)) continue; foreach (var x in Succ(byName[t])) todo.Push(Resolve(x)); }
+            while (todo.Count > 0) { var t = todo.Pop(); if (t == "End" || !reach.Add(t)) continue; foreach (var x in graph.Succ(graph[t])) todo.Push(graph.Resolve(x)); }
             if (logic.FirstOrDefault(n => !reach.Contains(S(n["name"])!)) is { } lost) return $"the node {S(lost["name"])} is not reached";
 
             // An aggregate on only some paths would be fetched on all of them in Reactive.
             foreach (var g in calls.Where(n => NodeKind(n) == "aggregate"))
             {
-                var gn = S(g["name"])!; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { gn }; var stack = new Stack<string>(); stack.Push(order[0]); var end = false;
-                while (stack.Count > 0) { var t = stack.Pop(); if (t == "End") { end = true; break; } if (!seen.Add(t)) continue; foreach (var x in Succ(byName[t])) stack.Push(x); }
+                var gn = S(g["name"])!; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { gn }; var stack = new Stack<string>(); stack.Push(graph.Start); var end = false;
+                while (stack.Count > 0) { var t = stack.Pop(); if (t == "End") { end = true; break; } if (!seen.Add(t)) continue; foreach (var x in graph.Succ(graph[t])) stack.Push(x); }
                 if (end) return $"the aggregate {gn} is not on every path of the Preparation, and a Reactive aggregate always fetches";
             }
+            return null;
+        }
 
-            var aggNames = calls.Where(n => NodeKind(n) == "aggregate").Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // What the aggregates read must not change under them, nor come from a node of the logic. Gives the roots the logic assigns.
+        static string? LiftOrder(List<JsonObject> calls, List<JsonObject> logic, out HashSet<string> writes)
+        {
             var logicNames = logic.Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> ReadsOf(IEnumerable<JsonObject> group, HashSet<string> among) =>
-                group.SelectMany(NodeExprs).SelectMany(Chains).Select(c => c.Split('.')[0]).Where(among.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            // What the aggregates read must not change under them, nor come from a node of the logic.
             var filterRoots = calls.Where(n => NodeKind(n) == "aggregate").SelectMany(n => AggregateExprs(n)).SelectMany(Chains).Select(Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var writes = logic.Where(n => NodeKind(n) == "assign").SelectMany(n => (n["assign"] as JsonObject ?? []).Select(kv => Chains(kv.Key).FirstOrDefault())).Where(c => c is not null).Select(c => Root(c!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            writes = logic.Where(n => NodeKind(n) == "assign").SelectMany(n => (n["assign"] as JsonObject ?? []).Select(kv => Chains(kv.Key).FirstOrDefault())).Where(c => c is not null).Select(c => Root(c!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (writes.FirstOrDefault(filterRoots.Contains) is { } clash) return $"it assigns {clash}, which an aggregate reads in its filter or sort, so the order of the assignment and the fetch matters";
             if (logicNames.FirstOrDefault(x => filterRoots.Contains(x)) is { } fromNode) return $"an aggregate reads the output of the node {fromNode}";
+            return null;
+        }
 
+        static HashSet<string> ReadsOf(IEnumerable<JsonObject> group, HashSet<string> among) =>
+            group.SelectMany(NodeExprs).SelectMany(Chains).Select(c => c.Split('.')[0]).Where(among.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // The logic before the first node that reads an aggregate (A, onInitialize) and the rest (B, the onAfterFetch of the one aggregate it reads).
+        sealed record LiftGroups(List<JsonObject> A, List<JsonObject> B, HashSet<string> InA, HashSet<string> InB, string? BEntry, string? Target);
+
+        static string? LiftSplit(PrepGraph graph, List<JsonObject> calls, List<JsonObject> logic, string entry, out LiftGroups split)
+        {
+            var aggNames = calls.Where(n => NodeKind(n) == "aggregate").Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var first = logic.FindIndex(n => ReadsOf([n], aggNames).Count > 0);
             var groupA = first < 0 ? logic : logic.Take(first).ToList();
             var groupB = first < 0 ? [] : logic.Skip(first).ToList();
             var inA = groupA.Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var inB = groupB.Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             string? bEntry = null; string? target = null;
+            split = new LiftGroups(groupA, groupB, inA, inB, null, null);
             if (groupB.Count > 0)
             {
                 var read = ReadsOf(groupB, aggNames);
                 if (read.Count != 1) return $"the nodes after the first aggregate read {read.Count} aggregates ({string.Join(", ", read.Order(StringComparer.OrdinalIgnoreCase))}) and a handler belongs to one";
                 target = read.First();
                 if (groupB.SelectMany(NodeExprs).SelectMany(Chains).Select(c => c.Split('.')[0]).FirstOrDefault(inA.Contains) is { } crossed) return $"the nodes after the first aggregate read the output of {crossed}, which runs earlier";
-                if (groupB.Any(n => Succ(n).Select(Resolve).Any(inA.Contains))) return "the flow goes back from the nodes that read an aggregate to the ones that do not";
+                if (groupB.Any(n => graph.Succ(n).Select(graph.Resolve).Any(inA.Contains))) return "the flow goes back from the nodes that read an aggregate to the ones that do not";
                 if (groupA.Count > 0)
                 {
                     if (!inA.Contains(entry)) return "the Preparation starts with a node that reads an aggregate, after others that do not";
                     if (groupA.Any(n => NodeKind(n) is "destination" or "raiseexception")) return "a path of the nodes before the first aggregate ends in a Destination or Raise Exception, so the later nodes would not always run";
-                    var exits = groupA.SelectMany(n => Succ(n).Select(Resolve)).Where(t => !inA.Contains(t)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var exits = groupA.SelectMany(n => graph.Succ(n).Select(graph.Resolve)).Where(t => !inA.Contains(t)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     if (exits.Count != 1 || !inB.Contains(exits[0])) return "the nodes before the first aggregate do not all lead into the same node after it, so the flow cannot be cut in two";
                     bEntry = exits[0];
                 }
                 else bEntry = entry;
             }
             else if (!inA.Contains(entry)) return "no logic node is reached";
-
-            // Proven: build the client actions. Every connector is made explicit (through the removed aggregates) and one that leaves the group says End.
-            JsonObject Flow(string actionName, List<JsonObject> group, string groupEntry, HashSet<string> members)
-            {
-                string To(string t) { t = t == "End" ? t : Resolve(t); return t != "End" && members.Contains(t) ? S(byName[t]["name"])! : "End"; }
-                var flow = new JsonArray();
-                foreach (var n in group.OrderBy(n => S(n["name"])!.Equals(groupEntry, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
-                {
-                    var c = (JsonObject)n.DeepClone();
-                    switch (NodeKind(c))
-                    {
-                        case "if": c["true"] = To(S(c["true"]) ?? "End"); c["false"] = To(S(c["false"]) ?? "End"); break;
-                        case "switch":
-                            foreach (var cs in Objs(c["cases"])) cs["next"] = To(S(cs["next"]) ?? "End");
-                            c["otherwise"] = To(S(c["otherwise"]) ?? "End"); break;
-                        case "destination" or "raiseexception": break;
-                        default: c["next"] = To(S(c["next"]) ?? Implicit(n)); break;
-                    }
-                    flow.Add(Node(c, actionName));
-                }
-                return new JsonObject { ["name"] = actionName, ["flow"] = flow };
-            }
-            if (groupA.Count > 0) { inInitialize = true; initAction = Flow(UniqueAction("OnInitialize"), groupA, entry, inA); inInitialize = false; }
-            if (groupB.Count > 0) afterFetch[target!] = Flow(UniqueAction(target + "OnAfterFetch"), groupB, bEntry!, inB);
-            // Comments of the Preparation go to the first handler, after its nodes.
-            if ((initAction ?? afterFetch.GetValueOrDefault(target ?? "")) is { } home && home["flow"] is JsonArray hf)
-                foreach (var cm in comments) hf.Add(new JsonObject { ["kind"] = "comment", ["text"] = S(cm["text"]) ?? "" });
-            foreach (var w in writes) prepWrites.Add(w);
-            var calling = logic.Where(n => NodeKind(n) == "execute" && !Leaf(S(n["action"]) ?? S(n["_ref"]) ?? "").Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase)).Select(n => S(n["name"])).ToList();
-            if (calling.Count > 0)
-            {
-                var homes = new[] { initAction is null ? null : $"the client action {S(initAction["name"])} (onInitialize, runs once)", groupB.Count == 0 ? null : $"the client action {S(afterFetch[target!]["name"])} (onAfterFetch of {target}, runs after every fetch)" }.Where(x => x is not null);
-                Todo($"its Preparation logic became {string.Join(" and ", homes)} and calls server actions ({string.Join(", ", calling)}): each call costs a request, so these are candidates for a data action");
-            }
+            split = new LiftGroups(groupA, groupB, inA, inB, bEntry, target);
             return null;
+        }
+
+        JsonObject LiftFlow(PrepGraph graph, string actionName, List<JsonObject> group, string groupEntry, HashSet<string> members)
+        {
+            string To(string t) { t = t == "End" ? t : graph.Resolve(t); return t != "End" && members.Contains(t) ? S(graph[t]["name"])! : "End"; }
+            var flow = new JsonArray();
+            foreach (var n in group.OrderBy(n => S(n["name"])!.Equals(groupEntry, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            {
+                var c = (JsonObject)n.DeepClone();
+                switch (NodeKind(c))
+                {
+                    case "if": c["true"] = To(S(c["true"]) ?? "End"); c["false"] = To(S(c["false"]) ?? "End"); break;
+                    case "switch":
+                        foreach (var cs in Objs(c["cases"])) cs["next"] = To(S(cs["next"]) ?? "End");
+                        c["otherwise"] = To(S(c["otherwise"]) ?? "End"); break;
+                    case "destination" or "raiseexception": break;
+                    default: c["next"] = To(S(c["next"]) ?? graph.Implicit(n)); break;
+                }
+                flow.Add(Node(c, actionName));
+            }
+            return new JsonObject { ["name"] = actionName, ["flow"] = flow };
         }
 
         // Rule 1b. A Preparation whose logic works on the server (SQL, server calls) or cannot be lifted becomes one data action, Preparation: it
