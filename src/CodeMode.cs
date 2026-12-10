@@ -157,7 +157,7 @@ internal static class CodeMode
                 && known["exe"]?.GetValue<string>() is { } exe && File.Exists(exe) && known["stamp"]?.GetValue<string>() == Stamp(exe))
                 return exe;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { } // an unusable cache is only a cache miss: look for Python again
         var found = FindPython(out _);
         if (found is null) return null;
         try
@@ -167,7 +167,7 @@ internal static class CodeMode
             File.WriteAllText(temp, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
             File.Move(temp, file, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the cache is optional: the next run finds Python again
         return found;
     }
 
@@ -241,7 +241,7 @@ internal static class CodeMode
                 try { File.Move(temp, path, overwrite: true); break; }
                 catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 40)
                 {
-                    if (SameText(path, text) == true) { try { File.Delete(temp); } catch (Exception d) when (d is IOException or UnauthorizedAccessException) { } break; }
+                    if (SameText(path, text) == true) { try { File.Delete(temp); } catch (Exception d) when (d is IOException or UnauthorizedAccessException) { } /* a leftover temp file is harmless */ break; }
                     Thread.Sleep(25 * Math.Min(attempt, 8));
                 }
             }
