@@ -303,18 +303,24 @@ static partial class Architecture
             if (duplicates.Count > 0)
                 warnings.Add($"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");
             var modules = snapshots.ToDictionary(p => p.Key, p => p.Value.data, StringComparer.OrdinalIgnoreCase);
-            foreach (var producer in allEdges.Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase))
-                if (!modules.ContainsKey(producer))
-                {
-                    var layer = Layer(producer, producerKinds.GetValueOrDefault(producer, "Unknown"), 0, 0, 0, overrides);
-                    modules[producer] = Obj(new { name = producer, application = "(external)", external = true, layer = layer.layer, layerReason = layer.reason });
-                }
+            AddExternalProducers(modules, allEdges, producerKinds, overrides);
             var findings = Analyze(snapshots, modules, allEdges);
             // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml architecture` never lists them.
             if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
             return new(BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
+    // A module that others use but that no input holds (a library, an extension, a platform module) is listed as external.
+    static void AddExternalProducers(Dictionary<string, JsonObject> modules, List<Edge> allEdges, Dictionary<string, string> producerKinds, IReadOnlyDictionary<string, string> overrides)
+    {
+        foreach (var producer in allEdges.Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (!modules.ContainsKey(producer))
+            {
+                var layer = Layer(producer, producerKinds.GetValueOrDefault(producer, "Unknown"), 0, 0, 0, overrides);
+                modules[producer] = Obj(new { name = producer, application = "(external)", external = true, layer = layer.layer, layerReason = layer.reason });
+            }
     }
 
     // The .oml and .oap files under the sources; a source that cannot be read is skipped with its reason.
