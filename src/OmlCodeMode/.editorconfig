@@ -1,0 +1,2 @@
+root = true
+# The user's vendored runtime keeps its own analyzer and style settings: nothing from the repo-root .editorconfig applies here.

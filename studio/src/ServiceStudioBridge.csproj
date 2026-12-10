@@ -8,13 +8,9 @@
     tool fail with a message, never stop Service Studio from starting.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <DefaultItemExcludes>$(DefaultItemExcludes);Hook/**</DefaultItemExcludes>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ServiceStudioBridge</AssemblyName>
     <RootNamespace>ServiceStudioBridge</RootNamespace>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
 </Project>

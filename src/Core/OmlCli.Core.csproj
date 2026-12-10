@@ -1,12 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <!-- Service Studio's own assemblies disagree on library versions at compile time; at run time the
          launcher's load context resolves them, so the conflict warning is noise. -->
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
-    <SS Condition="'$(SS)' == ''">C:\Program Files\OutSystems\Service Studio 11\Service Studio</SS>
   </PropertyGroup>
   <ItemGroup>
     <!-- The search engine (vendored OmlSearch) and its OutSystems pack; resolved at run time from next to oml.exe. -->
