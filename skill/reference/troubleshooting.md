@@ -43,6 +43,10 @@ Symptoms of oml itself (apply, install, publish, fonts and images), then of the 
 | Publish refuses: several open modules with one name | Two environments; Service Studio names modules, not servers. | Close all copies but one. |
 | Flow canvas shows old labels after a merge | The open canvas does not redraw. | Open another element and come back. |
 | Publish status Blocked (`warning` names it) | Automatic merge and publish approval is missing. | Do not retry. Ask the user to enable automatic merge and publish in the MCP Server approval dialog, or to publish there. |
+| Error "Service Studio stopped `<tool>` after N s (its Read or Write timeout)" (`OML_TOOL_TIMEOUT`) | Service Studio 11.55.95+ stops an MCP tool call that runs longer than its own timeout. oml waits that timeout plus 30 s, taken from `Settings.xml` (default 120 s read, 300 s write). | Raise the timeout in Service Studio's AI agent configuration dialog (MCP Configuration), then run the same command again. `oml doctor` shows the two values. |
+| Error "Service Studio did not answer `<tool>` within N s" | Service Studio is stuck or waits in a dialog. | Answer any dialog in Service Studio, then run the same command again. |
+| Other `OML_TOOL_*` errors (`CODE_REJECTED`, `HOST_FAILURE`, `INTEGRITY_CHECK_FAILED`, `PROTOCOL_ERROR`, `UNAVAILABLE`, `VERB_FAILURE`) | Service Studio's OML tools failed. | Each oml message names the fix; the code is `OML_TOOL_<name>` in Service Studio's own text, which oml keeps in the message. |
+| `oml doctor` warns "set to port N, but oml uses port M" | `McpServerPort` in Service Studio differs from `outsystems.mcpServer`. | Run `oml config set outsystems.mcpServer http://127.0.0.1:N/mcp`. |
 | Save passes but publish fails | Compilation and runtime validation are separate. | Fix the typed model or dependency; test in the target environment. |
 
 ## Fonts and images

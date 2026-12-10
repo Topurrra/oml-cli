@@ -23,7 +23,7 @@ C:\Program Files\OutSystems\Service Studio 11\Service Studio
 ```
 
 Read the first token from `Version.txt`.
-Verified builds: `11.55.84.65120`, `11.55.85.65133` and `11.55.92.65269`, all model V12.
+Verified builds: `11.55.84.65120`, `11.55.85.65133`, `11.55.92.65269` and `11.55.100.65504`, all model V12.
 Report the build with results.
 Run a self-test for each unseen build.
 
@@ -115,9 +115,10 @@ For Reactive widgets also reference:
 Plugins\ServiceStudio\ServiceStudio.Plugin.NRWidgets.dll
 ```
 
-Service Studio 11.55.92 uses its own .NET 8.0 runtime with some .NET 10 libraries:
+Service Studio 11.55.92 used its own .NET 8.0 runtime with some .NET 10 libraries:
 `System.Diagnostics.DiagnosticSource`, `System.Text.Json`, and `System.Text.Encodings.Web`.
-A host using shared .NET 8 can fail with "FileLoadException ... DiagnosticSource, Version=10.0.0.0".
+Service Studio 11.55.100 ships .NET 10.0.15.
+A host on a shared .NET older than the one Service Studio ships can fail with "FileLoadException ... DiagnosticSource, Version=10.0.0.0".
 Do not bundle these libraries.
 Their versions can differ by build.
 

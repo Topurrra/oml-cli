@@ -365,6 +365,10 @@ try {
                         'runQuery' {
                             $open = @((OpenRows $mode) | Where-Object { $_.isOpen } | ForEach-Object { $_.name; $_.tabId; $_.key })
                             if ($input.eSpaceName -notin $open) { $result = ToolError "MODULE_NOT_LOADED: No open module matches '$($input.eSpaceName)'."; break }
+                            # studio-timeouts-check: a query with the comment "# OMLTOOL:<CODE>" fails as Service Studio's OML tools fail, with that
+                            # OML_TOOL_ code; "# OMLHANG" holds the answer back for 60 s (Service Studio stuck).
+                            if ("$($input.query)" -match 'OMLTOOL:(\w+)') { $result = ToolError "OML_TOOL_$($Matches[1]): simulated by the mock."; break }
+                            if ("$($input.query)" -match 'OMLHANG') { Start-Sleep -Seconds 60 }
                             if ($Scenario -eq 'traps' -and $input.eSpaceName -eq 'Orders' -and 1 -eq ($queried[$mode] = 1 + [int]$queried[$mode])) {
                                 $result = ToolError "OML not found: C:\Users\dev\AppData\Local\Temp\ServiceStudio.MCPServer\r$mode-in.oml"; break
                             }
@@ -373,6 +377,8 @@ try {
                         'omlPublish' {
                             $open = @((OpenRows $mode) | Where-Object { $_.isOpen } | ForEach-Object { $_.name })
                             if ($input.eSpaceName -notin $open) { $result = ToolError "MODULE_NOT_LOADED: No open module matches '$($input.eSpaceName)'."; break }
+                            # studio-timeouts-check: Service Studio's own write timeout fired on this module's publish.
+                            if ($input.eSpaceName -eq 'Customers') { $result = ToolError 'OML_TOOL_TIMEOUT'; break }
                             $result = if ($input.eSpaceName -eq 'Locked') {
                                 ToolResult @{ published = $false; status = 'blocked'; reason = 'Publishing requires a write permission the user has not granted. Ask the user to publish from Service Studio, or to allow automatic merge and publish in the MCP Server dialog.'; messages = @() } }
                             elseif ($input.eSpaceName -eq 'Copied') {

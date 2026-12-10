@@ -15,6 +15,7 @@ New-Item -ItemType Directory -Force (Join-Path $baseLocal 'oml-cli') | Out-Null
 function Assert($Condition, $Message) { if (!$Condition) { throw $Message } }
 function Set-Env([hashtable]$Values) {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $null) }
+    # A scratch LOCALAPPDATA: no Service Studio Settings.xml either, so the studioSettings line (tests/studio-timeouts-check.ps1) stays out.
     [Environment]::SetEnvironmentVariable('LOCALAPPDATA', $baseLocal)
     foreach ($key in $Values.Keys) { [Environment]::SetEnvironmentVariable($key, [string]$Values[$key]) }
 }

@@ -247,5 +247,5 @@ export const cookbook = [
 // Short help for the setup checks of `oml doctor`.
 export const checkNames = {
   serviceStudio: 'Service Studio', dotnet: '.NET runtime', model: 'Model API', selfTest: 'Self-test',
-  studioMcp: 'MCP server', studioCanary: 'Service Studio update', browser: 'Browser', path: 'PATH',
+  studioMcp: 'MCP server', studioSettings: 'MCP settings', studioCanary: 'Service Studio update', browser: 'Browser', path: 'PATH',
 };

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -86,6 +85,7 @@ static partial class Doctor
 
         // 5. studioMcp
         checks.Add(StudioMcp(version));
+        if (StudioSettingsCheck() is { } studioSettings) checks.Add(studioSettings);
 
         // 5b. studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
         // (oml studio status writes it; Service Studio is not asked here). Silent otherwise, and when commands.studio is off.
@@ -197,47 +197,57 @@ static partial class Doctor
         }
     }
 
-    // Only asks whether the server answers an MCP initialize. It does not create a session token, which would show a dialog.
+    // Only asks whether something listens on the MCP port: a bare TCP connect, no MCP message. Service Studio brings its
+    // window to the front whenever an MCP client connects (initialize), so doctor, which runs often, never sends one.
     static Check StudioMcp(string? version)
     {
         var url = Locations.StudioUrl;
         bool reachable;
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            using var request = new HttpRequestMessage(HttpMethod.Post, url)
-            {
-                Content = new StringContent(InitializeRequest, Encoding.UTF8, "application/json"),
-            };
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-            using var response = http.Send(request);
-            reachable = HasResult(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var uri = new Uri(url);
+            using var tcp = new System.Net.Sockets.TcpClient();
+            reachable = tcp.ConnectAsync(uri.Host, uri.Port).Wait(TimeSpan.FromSeconds(3)) && tcp.Connected;
         }
         catch (Exception)
         {
-            reachable = false; // refused, timed out or not an HTTP reply: the server is not there
+            reachable = false; // refused, timed out or not a usable address: the server is not there
         }
 
         if (!reachable)
-            return new Check("studioMcp", "warn", $"Service Studio's MCP server does not answer at {url}.",
+            return new Check("studioMcp", "warn", $"Service Studio's MCP server does not accept connections at {url}.",
                 "Optional, needed for publish and references: in Service Studio open Edit > MCP Server and select Start MCP server.");
         if (version is null)
-            return new Check("studioMcp", "warn", $"Service Studio's MCP server answers at {url}, but its version is unknown.",
+            return new Check("studioMcp", "warn", $"Something accepts connections at {url} (Service Studio's MCP server), but the Service Studio version is unknown.",
                 "Publish and references need Service Studio 11.55.91 or later. Update Service Studio 11.");
         if (!Version.TryParse(version, out var parsed) || parsed < McpWritesFrom)
-            return new Check("studioMcp", "warn", $"Service Studio {version} answers at {url}, but publish and references need 11.55.91 or later.",
+            return new Check("studioMcp", "warn", $"Service Studio {version} accepts connections at {url}, but publish and references need 11.55.91 or later.",
                 "Install Service Studio 11.55.91 or later for publish and references.");
-        return new Check("studioMcp", "ok", $"Service Studio {version} MCP server answers at {url}.");
+        return new Check("studioMcp", "ok", $"Service Studio {version} MCP server accepts connections at {url}.");
     }
 
-    // The reply is JSON, or server-sent events with "data:" lines.
-    static bool HasResult(string text)
+    // What Service Studio's AI agent configuration dialog holds (StudioSettings reads five elements of its Settings.xml).
+    // No line when the file has none of them (an older Service Studio, or none installed).
+    static Check? StudioSettingsCheck()
     {
-        var json = text.TrimStart().StartsWith('{') ? text
-            : string.Join("", text.Split('\n').Where(l => l.StartsWith("data:")).Select(l => l[5..].Trim()));
-        using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.TryGetProperty("result", out _);
+        var s = StudioSettings.Current;
+        if (!s.FromFile) return null;
+        var detail = $"Service Studio's MCP tool timeouts: Read {s.ReadSeconds} s, Write {s.WriteSeconds} s; oml waits {s.ReadSeconds + StudioSettings.GraceSeconds} s and {s.WriteSeconds + StudioSettings.GraceSeconds} s.";
+        var notes = new List<string>();
+        var fixes = new List<string>();
+        if (s.AutoMergeAndPublish == false)
+        {
+            notes.Add("Automatic merge and publish is not allowed, so oml publish will need your approval in Service Studio's AI agent configuration dialog (until then it answers status blocked).");
+            fixes.Add("To publish without asking each time, allow automatic merge and publish in Service Studio's AI agent configuration dialog (MCP Configuration).");
+        }
+        else if (s.AutoMergeAndPublish == true) notes.Add("Automatic merge and publish is allowed.");
+        var uri = Uri.TryCreate(Locations.StudioUrl, UriKind.Absolute, out var u) ? u : null;
+        if (s.McpPort is { } studioPort && uri is not null && studioPort != uri.Port)
+        {
+            notes.Add($"Service Studio's MCP server is set to port {studioPort}, but oml uses port {uri.Port} (outsystems.mcpServer).");
+            fixes.Add($"Run: oml config set outsystems.mcpServer http://127.0.0.1:{studioPort}/mcp   (or change the port in Service Studio's dialog)");
+        }
+        return new Check("studioSettings", fixes.Count == 0 ? "ok" : "warn", string.Join(" ", notes.Prepend(detail)), fixes.Count == 0 ? null : string.Join(" ", fixes));
     }
 
     static string Shorten(string text) => text; // whole: a detail is never cut
