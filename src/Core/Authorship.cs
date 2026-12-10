@@ -13,7 +13,7 @@ static class Authorship
     public static string? Name => InternalEnv.Get(InternalEnv.Author)?.Trim() is { Length: > 0 and <= 100 } name && !name.Any(char.IsControl) ? name : null;
 
     // The `next` text of a change made without an author.
-    public static string Ask => "No author name could be found (oml tries the author setting, then the Windows user name unless it is user, admin or administrator), so Service Studio will show Unknown for what this change created. Ask the user which name to use, then run: oml config set author \"<name>\". The next apply writes it; this change is saved and needs no second apply.";
+    public static string Ask => "No author name could be found (oml tries the author setting, then the Windows user name unless it is user, admin or administrator), so Service Studio will show Unknown for what this change created. Ask once which name to use, then run: oml config set author \"<name>\". With no answer, go on and do not ask again. The next apply writes it; this change is saved and needs no second apply.";
 
     // The report line when no element took the name.
     public const string NotWritable = "The author could not be written on this Service Studio build (its history fields are read-only), so Service Studio shows Unknown for what this change created.";

@@ -116,7 +116,7 @@ static partial class MemoryCommand
     }
 
     static MemStore OpenStore(string folder) =>
-        MemStore.Open(folder) ?? throw new MemoryException($"No memory store in {folder}.", 1, "Ask the user first. To start one, run 'oml memory init' in the project root folder.");
+        MemStore.Open(folder) ?? throw new MemoryException($"No memory store in {folder}.", 1, "To start one, run 'oml memory init' in the project root folder.");
 
     static int ParseId(string? text)
     {
@@ -430,11 +430,11 @@ static partial class MemoryCommand
         if (hits.Any(h => h.Overrides.Length > 0))
             result["overrides"] = $"A newer record contradicts an older one, so only the newer is shown. If the older is no longer true, retract it: oml memory retract {hits.First(h => h.Overrides.Length > 0).Overrides[0]} --why \"replaced by {hits.First(h => h.Overrides.Length > 0).Record.Seq}\"";
         if (hits.Count == 0) result["hint"] = stale > 0 ? $"Only records nobody recalled for {Evidence.StaleDays} days match. Add --include-stale to see them."
-            : searched == 0 ? "No live record" + (module is null ? "." : $" for {module}. Try without --module.") : "No record matches. Do not assume the project has no rule on this; ask the user.";
+            : searched == 0 ? "No live record" + (module is null ? "." : $" for {module}. Try without --module.") : "No record matches. Do not assume the project has no rule on this: go on with the safest option and say what you assumed.";
         else if (weak)
         {
             result["weak"] = true;
-            result["hint"] = "Weak match: do not rely on it. Rephrase with the module or element name, or ask the user.";
+            result["hint"] = "Weak match: do not rely on it. Rephrase with the module or element name.";
         }
         // The engine counted the records that failed their check when it opened (and says so in its result).
         // A store with no live record returns early without that count: only then is the file scanned, to keep the warning.
@@ -820,7 +820,7 @@ static partial class MemoryCommand
             result["cited"] = packed.CitedSeqs;
             result["tokens"] = new { packed = packed.CompressedEstimatedTokens, whole = packed.RawEstimatedTokens, saved = packed.CompressionRatio };
             result["names"] = new { kept = packed.EntityRetentionRate };
-            if (packed.IncludedHits == 0 && packed.IncludedTraps == 0) result["hint"] = "No record matches. Do not assume the project has no rule on this; ask the user.";
+            if (packed.IncludedHits == 0 && packed.IncludedTraps == 0) result["hint"] = "No record matches. Do not assume the project has no rule on this: go on with the safest option and say what you assumed.";
         }
         result["leftOut"] = PackLeftOut;
         if (TamperWarning(state) is { } warning) result["warning"] = warning;

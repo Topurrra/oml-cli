@@ -60,9 +60,9 @@ static class StudioCompare
     {
         var head = $"The pulled copy of '{module}' has {copyErrors} error(s).";
         if (studioErrors is null)
-            return $"{head} The comparison with Service Studio was not possible ({failure}). Ask the user whether Service Studio shows the same " +
-                   "errors for the open module (TrueChange). If yes, they are real errors in the module. If not, the pull copy is wrong: " +
-                   "ask the user to save the module by hand (File > Save As) and use that file instead.";
+            return $"{head} The comparison with Service Studio was not possible ({failure}). Run oml studio check {module} to see the errors Service Studio shows " +
+                   "for the open module (TrueChange). If it shows the same ones, they are real errors in the module. If not, the pull copy is wrong: " +
+                   "save the module by hand (File > Save As) and use that file instead. Say in your report that the comparison failed.";
         head += $" Service Studio lists {studioErrors}.";
         if (studioErrors == 0)
             return $"{head} Service Studio shows no such errors. Save the module by hand (File > Save As) and use that file.";
