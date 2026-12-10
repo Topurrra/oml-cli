@@ -15,7 +15,7 @@ public static class Program
         var ss = @"C:\Program Files\OutSystems\Service Studio 11\Service Studio";
         var context = new GraphicsContext(ss);
         var assembly = context.LoadFromAssemblyPath(typeof(Program).Assembly.Location);
-        try { assembly.GetType("AssetChecks")!.GetMethod("Run")!.Invoke(null, [args]); return 0; }
+        try { assembly.GetType("AssetsTests.AssetChecks")!.GetMethod("Run")!.Invoke(null, [args]); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e.InnerException ?? e); return 1; }
     }
 }
