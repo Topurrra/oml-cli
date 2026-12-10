@@ -462,6 +462,55 @@ try {
     Assert ($r.error -match "No application 'Nope'") "pull an unknown application: $($r.error)"
     Write-Host 'ok   studio-addin: a file oml did not write is not overwritten (exit 1); unknown application refused'
 
+    # 9b. The manifest is written rarely and survives a handle on it: 10 modules, few replaces; a reader that holds oml-studio.json
+    #     open (FileShare.Read) for a while is waited out; one that holds it for good fails the write only (exit 1, the reason named,
+    #     every file in place); a file in the way with the pulled bytes is adopted, with other bytes skipped; an old .tmp is removed.
+    $many = @(1..10 | ForEach-Object { [ordered]@{ Name = "Many$_"; Key = "k-many$_"; App = 'Many'; Version = 1; Published = 1; Fixture = '' } })
+    Set-State $many
+    $wf = Join-Path $Tmp 'write-count'; New-Item -ItemType Directory -Force $wf | Out-Null
+    $watcher = [IO.FileSystemWatcher]::new($wf, 'oml-studio.json'); $watcher.NotifyFilter = 'FileName'; $watcher.EnableRaisingEvents = $true
+    $sub = Register-ObjectEvent $watcher Renamed -SourceIdentifier 'manifest-renames'
+    $r = Studio @('pull', '--all', '--out', $wf)
+    Start-Sleep -Milliseconds 300
+    $renames = @(Get-Event -SourceIdentifier 'manifest-renames' -ErrorAction SilentlyContinue).Count
+    Unregister-Event 'manifest-renames'; $watcher.Dispose()
+    Write-Host "     studio-addin: manifest replaces for a 10-module pull: $renames"
+    Assert ($r.downloaded -eq 10 -and $renames -ge 1 -and $renames -le 2) "10 modules, manifest written $renames times: $($r | ConvertTo-Json -Depth 4 -Compress)"
+    $manyManifest = Join-Path $wf 'oml-studio.json'
+    # (a) a reader holds the manifest for 1.5 s while a pull of changed modules runs: waited out, every module recorded.
+    foreach ($m in $many) { $m.Version = 2; $m.Published = 2 }; Set-State $many
+    $holdReady = Join-Path $Tmp 'hold-ready'; Remove-Item -LiteralPath $holdReady -ErrorAction SilentlyContinue
+    $holder = Start-Job { param($file, $ready) $h = [IO.File]::Open($file, 'Open', 'Read', 'Read'); Set-Content $ready 'x'; Start-Sleep -Milliseconds 1500; $h.Dispose() } -ArgumentList $manyManifest, $holdReady
+    try {
+        for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath $holdReady); $i++) { Start-Sleep -Milliseconds 100 }
+        Assert (Test-Path -LiteralPath $holdReady) 'the reader job did not start'
+        $r = Studio @('pull', '--all', '--out', $wf)
+    } finally { Wait-Job $holder -Timeout 10 | Out-Null; Remove-Job $holder -Force }
+    $doc = Get-Content -LiteralPath $manyManifest -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($r.downloaded -eq 10 -and $doc.modules.Count -eq 10 -and $doc.modules['k-many3'].version -eq 2) "a reader held oml-studio.json open (released): $($r | ConvertTo-Json -Depth 4 -Compress)"
+    # (b) a handle held for the whole run: the files are in place, the manifest problem is reported, exit 1.
+    foreach ($m in $many) { $m.Version = 3; $m.Published = 3 }; Set-State $many
+    $hold = [IO.File]::Open($manyManifest, 'Open', 'Read', 'Read')
+    try { $r = Studio @('pull', '--all', '--out', $wf) 1 } finally { $hold.Dispose() }
+    Assert ($r.downloaded -eq 10 -and $r.manifestProblem -match 'Could not write' -and $r.manifestProblem -match 'oml-studio\.json' -and $r.manifestProblem -match 'Close the program that holds' -and $r.manifestProblem -match 'used by another process|being used|denied' -and $r.note -match 'continues where it stopped') "a handle held for the whole run: $($r | ConvertTo-Json -Depth 4 -Compress)"
+    Assert ((Get-Content -LiteralPath (Join-Path $wf 'Many/Many3.oml') -Raw) -match 'version 3' -and @(Get-ChildItem -LiteralPath $wf -Force | Where-Object Name -like 'oml-studio.json.tmp*').Count -eq 0) 'every downloaded file is in place and no temp file is left'
+    # The same pull again records them: the files hold the pulled bytes but the manifest says version 2 (the files are not the ones it knows), so they are adopted.
+    $r = Studio @('pull', '--all', '--out', $wf)
+    $doc = Get-Content -LiteralPath $manyManifest -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($doc.modules['k-many3'].version -eq 3 -and $r.manifestProblem -eq $null) "the manifest is written once the handle is gone: $($r | ConvertTo-Json -Depth 4 -Compress)"
+    # (c) adopt: the manifest is gone, a file with the pulled bytes is in the way (adopted), one with other bytes is kept (skipped).
+    $adopt = Join-Path $Tmp 'adopt'
+    $r = Studio @('pull', '--all', '--out', $adopt)
+    Remove-Item -LiteralPath (Join-Path $adopt 'oml-studio.json')
+    Set-Content -LiteralPath (Join-Path $adopt 'Many/Many2.oml') -Value 'my own edit'
+    Set-Content -LiteralPath (Join-Path $adopt 'oml-studio.json.tmp') -Value 'stale'   # (d) an old temp file
+    $r = Studio @('pull', '--all', '--out', $adopt) 1
+    $doc = Get-Content -LiteralPath (Join-Path $adopt 'oml-studio.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($r.downloaded -eq 0 -and $r.unchanged -eq 9 -and @($r.adopted).Count -eq 9 -and @($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Many2' -and $r.skipped[0].reason -match 'oml did not pull it' -and $doc.modules.Count -eq 9 -and -not $doc.modules.ContainsKey('k-many2') -and (Get-Content -LiteralPath (Join-Path $adopt 'Many/Many2.oml') -Raw).Trim() -eq 'my own edit') "adopt and skip: $($r | ConvertTo-Json -Depth 4 -Compress)"
+    Assert (-not (Test-Path -LiteralPath (Join-Path $adopt 'oml-studio.json.tmp'))) 'the stale oml-studio.json.tmp is removed'
+    Set-State $mods
+    Write-Host 'ok   studio-addin: the manifest is written once per pull and waits out a reader; a handle held for good fails only the manifest (exit 1, reason named, files kept); identical files are adopted, others skipped; a stale .tmp is removed'
+
     # 10. commands.studio off in the project profile: refused before any call.
     $project = Join-Path $Tmp 'project'
     Set-TestConfig $project @{ 'commands.studio' = $false }   # warm and the usage log off as in every test project

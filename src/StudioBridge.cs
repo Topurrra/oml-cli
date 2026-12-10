@@ -1155,6 +1155,7 @@ static partial class StudioBridge
         manifest.Host = host;
         var staging = Path.Combine(folder, ".oml-studio-download");
         var (downloaded, moved, skipped, failed) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray());
+        var adopted = new JsonArray();   // files in the way with the bytes oml would have pulled: recorded in the manifest, nothing replaced
         var nothingToPull = new JsonArray();   // what oml studio says has no OML (an extension, no published version): no problem
         var unchanged = 0;
         try
@@ -1183,6 +1184,13 @@ static partial class StudioBridge
                 }
                 if ((File.Exists(target) || Directory.Exists(target)) && !(ours && SamePath(oldRel!, rel)))
                 {
+                    // A file oml may have moved into place in an earlier run that stopped before the manifest recorded it: it is
+                    // downloaded to staging, and adopted if the bytes are the same (step 3); else skipped there, as here.
+                    if (File.Exists(target) && !ours)
+                    {
+                        needs.Add(new Wanted(name, key, app, latest, rel, target, entry, oldRel, ours, isProtected, Adopt: true));
+                        continue;
+                    }
                     skipped.Add(Row(("name", name), ("file", rel), ("reason", "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
                     continue;
                 }
@@ -1208,7 +1216,11 @@ static partial class StudioBridge
                 }
             }
 
-            // 3. Each file into place: unchanged (same version and bytes), moved, or the new version.
+            // 3. Each file into place: unchanged (same version and bytes), moved, or the new version. The manifest is written at
+            //    most every 2 seconds here and once after the loop (94 full rewrites in a few seconds made the replace collide
+            //    with antivirus and file watchers); a write that fails here is kept for the final write, never aborts the pull.
+            //    A crash loses at most 2 seconds of records; the files are adopted by the next pull (same bytes).
+            var sinceWrite = System.Diagnostics.Stopwatch.StartNew();
             foreach (var w in needs)
             {
                 var (file, why, nothing) = got.GetValueOrDefault(w);
@@ -1217,6 +1229,21 @@ static partial class StudioBridge
                     if (nothing is not null) { nothingToPull.Add(Row(("name", w.Name), ("application", w.App), ("reason", nothing))); continue; }
                     if (file is null) { failed.Add(Row(("name", w.Name), ("reason", why ?? "oml studio did not download it (no answer for this module)."))); continue; }
                     var entry = w.Entry;
+                    if (w.Adopt)
+                    {
+                        // A file is in the way and the manifest does not have it. The same bytes as the download: it is the file an
+                        // earlier pull put there, so it is recorded. Other bytes: it may be the user's edit, it is never replaced.
+                        if (Sha256(w.Target) == file.Sha256)
+                        {
+                            File.Delete(file.Path);
+                            manifest.Modules[w.Key] = NewEntry(w, file, wanted);
+                            adopted.Add(Row(("name", w.Name), ("application", w.App), ("file", w.Rel)));
+                            unchanged++;
+                            unchangedNames?.Add(w.Name);
+                        }
+                        else skipped.Add(Row(("name", w.Name), ("file", w.Rel), ("reason", "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                        continue;
+                    }
                     if (w.Ours && Int(entry!["version"]) == file.Version && entry["sha256"]?.GetValue<string>() == file.Sha256)
                     {
                         File.Delete(file.Path);
@@ -1246,22 +1273,31 @@ static partial class StudioBridge
                         DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, w.OldRel!))!, folder);
                         moved.Add(Row(("name", w.Name), ("from", w.OldRel), ("to", w.Rel), ("application", w.App)));
                     }
-                    manifest.Modules[w.Key] = new JsonObject
-                    {
-                        ["name"] = w.Name, ["key"] = w.Key, ["application"] = w.App, ["file"] = w.Rel, ["mode"] = wanted, ["version"] = file.Version,
-                        ["versionId"] = file.VersionId, ["latestSeen"] = w.Latest, ["published"] = file.Published, ["bytes"] = new FileInfo(w.Target).Length,
-                        ["sha256"] = file.Sha256, ["pulledAt"] = DateTime.UtcNow.ToString("o"), ["mtimeTicks"] = new FileInfo(w.Target).LastWriteTimeUtc.Ticks,
-                    };
-                    if (w.Protected) manifest.Modules[w.Key]!["protected"] = true;
+                    manifest.Modules[w.Key] = NewEntry(w, file, wanted);
                     downloaded.Add(Row(("name", w.Name), ("application", w.App), ("version", file.Version), ("file", w.Rel)));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed.Add(Row(("name", w.Name), ("reason", $"Could not put the file in place: {e.Message}"))); }
-                finally { manifest.Write(folder); }
+                finally
+                {
+                    if (sinceWrite.ElapsedMilliseconds >= 2000)
+                    {
+                        try { manifest.Write(folder); }
+                        catch (BridgeError) { }   // the final write tries again and reports
+                        sinceWrite.Restart();
+                    }
+                }
             }
         }
         finally { TryDeleteFolder(staging); }
-        manifest.Write(folder);
-        WriteApplications(folder, manifest);
+        string? manifestProblem = null;
+        try
+        {
+            manifest.Write(folder);
+            // The file an older oml left behind a failed write (the exact old name only).
+            try { File.Delete(Path.Combine(folder, ManifestName + ".tmp")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (BridgeError e) { manifestProblem = e.Message; }
+        WriteApplications(folder, manifest);   // derived from the manifest; a failure here still stops the command (oml watch relies on it)
         // Listed: also the protected modules --all left out, so a file an earlier --app pulled is not "notListed".
         var listed = new HashSet<string>(selected.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
         var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null || apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
@@ -1275,7 +1311,13 @@ static partial class StudioBridge
         };
         if (downloaded.Count > 0) o["files"] = downloaded;
         if (moved.Count > 0) o["moved"] = moved;
-        var problems = skipped.Count + failed.Count;   // the protected applications --all leaves out are no problem (exit 0)
+        if (adopted.Count > 0) o["adopted"] = adopted;
+        var problems = skipped.Count + failed.Count + (manifestProblem is null ? 0 : 1);
+        if (manifestProblem is not null)
+        {
+            o["manifestProblem"] = manifestProblem;
+            o["note"] = "The pulled files are in place. The manifest is not written; run the same pull again after the fix: it continues where it stopped (files with the pulled bytes are adopted).";
+        }   // the protected applications --all leaves out are no problem (exit 0)
         foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
         foreach (var row in nothingToPull) skipped.Add(row!.DeepClone());   // an extension or a module never published: no OML to pull, no problem
         if (skipped.Count > 0) o["skipped"] = skipped;
@@ -1285,6 +1327,19 @@ static partial class StudioBridge
         o["manifest"] = Path.Combine(folder, ManifestName);
         o["next"] = $"oml map build <project> --in \"{folder}\" (then oml map overview), or oml check --in and oml architecture --in that folder";
         return (o, problems > 0 ? 1 : 0);
+    }
+
+    static JsonObject NewEntry(Wanted w, Downloaded file, string wanted)
+    {
+        var info = new FileInfo(w.Target);
+        var entry = new JsonObject
+        {
+            ["name"] = w.Name, ["key"] = w.Key, ["application"] = w.App, ["file"] = w.Rel, ["mode"] = wanted, ["version"] = file.Version,
+            ["versionId"] = file.VersionId, ["latestSeen"] = w.Latest, ["published"] = file.Published, ["bytes"] = info.Length,
+            ["sha256"] = file.Sha256, ["pulledAt"] = DateTime.UtcNow.ToString("o"), ["mtimeTicks"] = info.LastWriteTimeUtc.Ticks,
+        };
+        if (w.Protected) entry["protected"] = true;
+        return entry;
     }
 
     // Is the file on disk the one the manifest entry describes? When the entry has the file's size and modified time (UTC ticks)
@@ -1394,7 +1449,7 @@ static partial class StudioBridge
     sealed record Downloaded(string Path, string? Module, int? Version, bool? Published, string? UploadedBy, string Sha256, int? VersionId = null);
 
     // A module pull --app or --all downloads: where it goes, and what the manifest had of it.
-    sealed record Wanted(string Name, string Key, string App, int? Latest, string Rel, string Target, JsonObject? Entry, string? OldRel, bool Ours, bool Protected);
+    sealed record Wanted(string Name, string Key, string App, int? Latest, string Rel, string Target, JsonObject? Entry, string? OldRel, bool Ours, bool Protected, bool Adopt = false);
 
     // downloadModules for every module that needs it, into the staging folder (oml studio's own layout there: a subfolder
     // per application; its manifest in staging goes with the folder, so the folder the user sees has one manifest, oml's).
@@ -1486,7 +1541,7 @@ static partial class StudioBridge
             try
             {
                 var path = Path.Combine(folder, ManifestName);
-                if (!File.Exists(path) || JsonNode.Parse(File.ReadAllText(path)) is not JsonObject o) return m;
+                if (!File.Exists(path) || JsonNode.Parse(ReadShared(path)) is not JsonObject o) return m;
                 m.Host = o["environment"]?.GetValue<string>();
                 if (o["applications"] is JsonObject apps)
                     foreach (var (app, dir) in apps) if (dir?.GetValue<string>() is { Length: > 0 } d) m.Folders[app] = d;
@@ -1520,15 +1575,40 @@ static partial class StudioBridge
         }
     }
 
+    // Reads a file the way a reader that must never block a writer does: FileShare.Delete lets the writer's replace (File.Move
+    // over the file) go through while this handle is open. File.ReadAllText opens with FileShare.Read only.
+    internal static string ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8, true);
+        return reader.ReadToEnd();
+    }
+
+    // Writes the file whole or not at all: a unique temp file in the same folder, then a replace. On Windows the replace fails
+    // (UnauthorizedAccessException or IOException) while another handle holds the destination without FILE_SHARE_DELETE (an
+    // antivirus or indexer scan, an editor's file watcher, another oml reading it), so it is retried with a short backoff:
+    // 50+100+200+400+800+1000 ms, about 2.5 s, longer than any scan of a small file and short enough that a handle that is
+    // held for good fails the command in a few seconds instead of hanging.
     static void WriteAtomic(string path, string text)
     {
+        var tmp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {
-            File.WriteAllText(path + ".tmp", text);
-            File.Move(path + ".tmp", path, overwrite: true);
+            try { File.WriteAllText(tmp, text); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { throw new BridgeError($"Could not write {path}: {e.Message} Check that the folder is writable."); }
+            int[] waits = [50, 100, 200, 400, 800, 1000];
+            for (var attempt = 0; ; attempt++)
+            {
+                try { File.Move(tmp, path, overwrite: true); return; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < waits.Length) { Thread.Sleep(waits[attempt]); continue; }
+                    throw new BridgeError($"Could not write {path}: {e.Message} Close the program that holds {Path.GetFileName(path)} open (an editor, a file watcher or antivirus), then run the same command again.");
+                }
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { throw new BridgeError($"Could not write {path}. Check that the folder is writable."); }
+        finally { try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 
     static void CreateFolder(string folder)
