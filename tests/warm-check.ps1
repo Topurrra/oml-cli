@@ -228,7 +228,13 @@ try {
   Invoke-Oml @('warm', 'stop') $warm | Out-Null
   $held = foreach ($slot in 0, 1) {
     $m = [Threading.Mutex]::new($false, "oml-warm-$($real.Key)-$slot")
-    try { Require ($m.WaitOne(10000)) "warm: could not take the name of slot $slot after oml warm stop" } catch [Threading.AbandonedMutexException] { }
+    # A worker that was spawned a moment ago writes its state file only when it has started, so one oml warm stop can miss it: stop again until the name is free.
+    $own = $false
+    for ($i = 0; $i -lt 60 -and -not $own; $i++) {
+      try { $own = $m.WaitOne(500) } catch [Threading.AbandonedMutexException] { $own = $true }
+      if (-not $own) { Invoke-Oml @('warm', 'stop') $warm | Out-Null }
+    }
+    Require $own "warm: could not take the name of slot $slot after oml warm stop"
     $m
   }
   foreach ($slot in 0, 1) {
