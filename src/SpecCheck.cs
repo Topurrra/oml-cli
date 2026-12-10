@@ -405,6 +405,14 @@ sealed class SpecChecker
         var found = (List<string>)SpecModel.Type("QueryShapes").GetMethod("Problems", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, new object[] { aggregate })!;
         foreach (var problem in found) Add(path, problem);
+        // A sort on a grouped attribute: apply stores it as a group sort and says so; the check names the direct form.
+        var grouped = SpecModel.Type("QueryShapes").GetMethod("GroupedSorts", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { aggregate })!;
+        var moves = (System.Collections.IDictionary)grouped.GetType().GetField("Item1")!.GetValue(grouped)!;
+        foreach (System.Collections.DictionaryEntry move in moves)
+        {
+            var (column, written) = ((string, string))move.Value!;
+            Add(path, $"sorts[{move.Key}]: '{written}' names the column {column} of this grouped aggregate, so it is stored as a group sort. Write \"groupSorts\": [{{ \"attribute\": \"{column}\" }}] instead of it in \"sorts\"");
+        }
         // Expressions inside an aggregate: filters and group filters are flat expression strings; joins carry a
         // condition; calculated aggregates carry an expression.
         foreach (var (i, f) in ArrayItems(aggregate, "filters")) Expression($"{path}.filters[{i}]", f);
