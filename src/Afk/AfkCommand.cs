@@ -211,46 +211,9 @@ static class AfkCommand
 
         var evidence = Load(Path.Combine(folder, "evidence.json"));
         var idea = existing ?? new JsonObject { ["id"] = id };
-        if (o.Get("--from") is { } from)
-        {
-            var candidate = (evidence?["candidates"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => c["id"]?.GetValue<string>() == from)
-                ?? throw new CommandException($"No candidate '{from}' in evidence.json of run {Path.GetFileName(folder)}.", 1, "oml afk show lists the candidates.");
-            idea["from"] = from;
-            if (idea["title"] is null && o.Get("--title") is null) idea["title"] = candidate["title"]!.DeepClone();
-            if (idea["evidence"] is null && o.Get("--evidence") is null) idea["evidence"] = AfkEvidence.CandidateText(candidate);
-            if (idea["module"] is null && o.Get("--module") is null && candidate["module"]?.GetValue<string>() is { Length: > 0 } cm) idea["module"] = cm;
-            if (idea["kind"] is null && o.Get("--kind") is null && candidate["kind"] is { } ck) idea["kind"] = ck.DeepClone();
-        }
-        foreach (var (option, field) in IdeaFields)
-            if (o.Get(option) is { } value) idea[field] = Flat(value, option);
-        if (o.Get("--status") is { } status)
-            idea["status"] = Statuses.Contains(status) ? status : throw new CommandException($"--status {status}: one of {string.Join(", ", Statuses)}.");
-        if (o.Get("--kind") is { } kind)
-            idea["kind"] = Kinds.Contains(kind) ? kind : throw new CommandException($"--kind {kind}: one of {string.Join(", ", Kinds)}.");
-        if (o.Get("--size") is { } size)
-            idea["size"] = Sizes.Contains(size) ? size : throw new CommandException($"--size {size}: one of {string.Join(", ", Sizes)}.");
-        if (o.Get("--module") is { } module)
-        {
-            var full = Abs(root, module);
-            if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new CommandException($"--module {module}: an existing .oml source module is needed.");
-            if (Inside(Path.Combine(root, ".afk"), full)) throw new CommandException($"--module {module} is inside .afk: the source of an idea is the module itself, never a staged copy.");
-            idea["module"] = Rel(root, full);
-        }
-        // Staged and review files: only inside the run folder, so nothing outside it is ever offered to the person as an install.
-        string? File_(string option, string field, string[]? extensions)
-        {
-            if (o.Get(option) is not { } value) return null;
-            var full = Abs(root, value);
-            if (!Inside(folder, full)) throw new CommandException($"{option} {value} is outside the run folder {Rel(root, folder)}. Staged files, reviews and previews live there.");
-            if (extensions is not null && !extensions.Contains(Path.GetExtension(full).ToLowerInvariant())) throw new CommandException($"{option} {value}: expected {string.Join(" or ", extensions)}.");
-            if (!File.Exists(full) && !Directory.Exists(full)) throw new CommandException($"{option} {value}: not found.", 1, option == "--staged" ? "Make it first: oml apply <Module>.oml <idea>.json .afk/<date>/<Module>.<n>-<idea>.oml" : null);
-            idea[field] = Rel(root, full);
-            return full;
-        }
-        var staged = File_("--staged", "staged", [".oml"]);
-        File_("--review", "review", [".md", ".html"]);
-        File_("--preview", "preview", [".png", ".jpg", ".jpeg"]);
-        File_("--scenarios", "scenarios", null);
+        if (o.Get("--from") is { } from) TakeFromCandidate(idea, o, evidence, folder, from);
+        ApplyIdeaOptions(root, idea, o);
+        var staged = ApplyIdeaFiles(root, folder, idea, o);
         if (staged is not null && idea["module"] is { } m && string.Equals(Abs(root, m.GetValue<string>()), staged, StringComparison.OrdinalIgnoreCase))
             throw new CommandException("--staged is the source module itself. An idea is always a new staged file.");
 
@@ -282,6 +245,57 @@ static class AfkCommand
         else if (statusNow == "candidate") next.Add($"build it: oml apply <Module>.oml <{id}>.json .afk/{Path.GetFileName(folder)}/<Module>.<n>-{id}.oml, then oml afk idea {id} --status built --module <Module>.oml --staged <that file>");
         TerminalOutput.PrintNode(new JsonObject { ["idea"] = idea.DeepClone(), ["summary"] = Counts(ideas), ["next"] = next });
         return 0;
+    }
+
+    static void TakeFromCandidate(JsonObject idea, ParsedOptions o, JsonObject? evidence, string folder, string from)
+    {
+        var candidate = (evidence?["candidates"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => c["id"]?.GetValue<string>() == from)
+            ?? throw new CommandException($"No candidate '{from}' in evidence.json of run {Path.GetFileName(folder)}.", 1, "oml afk show lists the candidates.");
+        idea["from"] = from;
+        if (idea["title"] is null && o.Get("--title") is null) idea["title"] = candidate["title"]!.DeepClone();
+        if (idea["evidence"] is null && o.Get("--evidence") is null) idea["evidence"] = AfkEvidence.CandidateText(candidate);
+        if (idea["module"] is null && o.Get("--module") is null && candidate["module"]?.GetValue<string>() is { Length: > 0 } cm) idea["module"] = cm;
+        if (idea["kind"] is null && o.Get("--kind") is null && candidate["kind"] is { } ck) idea["kind"] = ck.DeepClone();
+    }
+
+    static void ApplyIdeaOptions(string root, JsonObject idea, ParsedOptions o)
+    {
+        foreach (var (option, field) in IdeaFields)
+            if (o.Get(option) is { } value) idea[field] = Flat(value, option);
+        if (o.Get("--status") is { } status)
+            idea["status"] = Statuses.Contains(status) ? status : throw new CommandException($"--status {status}: one of {string.Join(", ", Statuses)}.");
+        if (o.Get("--kind") is { } kind)
+            idea["kind"] = Kinds.Contains(kind) ? kind : throw new CommandException($"--kind {kind}: one of {string.Join(", ", Kinds)}.");
+        if (o.Get("--size") is { } size)
+            idea["size"] = Sizes.Contains(size) ? size : throw new CommandException($"--size {size}: one of {string.Join(", ", Sizes)}.");
+        if (o.Get("--module") is { } module)
+        {
+            var full = Abs(root, module);
+            if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new CommandException($"--module {module}: an existing .oml source module is needed.");
+            if (Inside(Path.Combine(root, ".afk"), full)) throw new CommandException($"--module {module} is inside .afk: the source of an idea is the module itself, never a staged copy.");
+            idea["module"] = Rel(root, full);
+        }
+    }
+
+    // Staged and review files: only inside the run folder, so nothing outside it is ever offered to the person as an install.
+    // Returns the full path of the staged file, if one was given.
+    static string? ApplyIdeaFiles(string root, string folder, JsonObject idea, ParsedOptions o)
+    {
+        string? Take(string option, string field, string[]? extensions)
+        {
+            if (o.Get(option) is not { } value) return null;
+            var full = Abs(root, value);
+            if (!Inside(folder, full)) throw new CommandException($"{option} {value} is outside the run folder {Rel(root, folder)}. Staged files, reviews and previews live there.");
+            if (extensions is not null && !extensions.Contains(Path.GetExtension(full).ToLowerInvariant())) throw new CommandException($"{option} {value}: expected {string.Join(" or ", extensions)}.");
+            if (!File.Exists(full) && !Directory.Exists(full)) throw new CommandException($"{option} {value}: not found.", 1, option == "--staged" ? "Make it first: oml apply <Module>.oml <idea>.json .afk/<date>/<Module>.<n>-<idea>.oml" : null);
+            idea[field] = Rel(root, full);
+            return full;
+        }
+        var staged = Take("--staged", "staged", [".oml"]);
+        Take("--review", "review", [".md", ".html"]);
+        Take("--preview", "preview", [".png", ".jpg", ".jpeg"]);
+        Take("--scenarios", "scenarios", null);
+        return staged;
     }
 
     static string Flat(string value, string option)
