@@ -24,23 +24,23 @@ static partial class MapCommand
         var force = false;
         for (var i = 0; i < args.Length; i++)
         {
-            string Value() => i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : throw new MapException($"{args[i]} needs a value.", 2, ImpactUsage);
+            string Value() => i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : throw new CommandException($"{args[i]} needs a value.", 2, ImpactUsage);
             switch (args[i])
             {
                 case "--project": project = Value().ToLowerInvariant(); break;
-                case "--change": change = change is null ? Value() : throw new MapException("Give --change once.", 2, ImpactUsage); break;
+                case "--change": change = change is null ? Value() : throw new CommandException("Give --change once.", 2, ImpactUsage); break;
                 case "--versions": versions.Add(Value()); break;
-                case "--html": html = html is null ? Value() : throw new MapException("Give --html once.", 2, ImpactUsage); break;
+                case "--html": html = html is null ? Value() : throw new CommandException("Give --html once.", 2, ImpactUsage); break;
                 case "--force": force = true; break;
-                case "--module": throw new MapException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
+                case "--module": throw new CommandException("--module is for oml map brief only.", 2, "Run 'oml map brief --module <Name>'.");
                 default:
-                    if (args[i].StartsWith("--")) throw new MapException(CliUsage.UnknownOption("map impact", args[i]), 2, "Run 'oml map --help'.");
+                    if (args[i].StartsWith("--")) throw new CommandException(CliUsage.UnknownOption("map impact", args[i]), 2, "Run 'oml map --help'.");
                     words.Add(args[i]);
                     break;
             }
         }
-        if (words.Count == 0 && change is null) throw new MapException(ImpactUsage, 2);
-        if (force && html is null) throw new MapException("--force is for --html: it lets the report replace an existing file.", 2, ImpactUsage);
+        if (words.Count == 0 && change is null) throw new CommandException(ImpactUsage, 2);
+        if (force && html is null) throw new CommandException("--force is for --html: it lets the report replace an existing file.", 2, ImpactUsage);
         // One element and nothing else: the agents' answer, as before.
         if (words.Count == 1 && change is null && versions.Count == 0 && html is null) return Impact(Load(project), words[0]);
 
@@ -54,15 +54,15 @@ static partial class MapCommand
             source = ImpactText.T("source." + kind, Path.GetFileName(change));
         }
         var versionDocs = versions.Select(ReadVersions).ToList();
-        if (changed.Count == 0) throw new MapException($"{change} names no element: nothing to report.", 1, "A review JSON lists changes; a check --diff JSON lists findings; a names file has one Module.Element per line.");
+        if (changed.Count == 0) throw new CommandException($"{change} names no element: nothing to report.", 1, "A review JSON lists changes; a check --diff JSON lists findings; a names file has one Module.Element per line.");
         string? target = null;
         if (html is not null)
         {
             target = Path.GetFullPath(html);
             if (!target.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && !target.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
-                throw new MapException($"--html takes an .html file: {target}", 2, ImpactUsage);
-            if (File.Exists(target) && !force) throw new MapException($"{target} exists. Choose a new file, or add --force to replace it.", 2);
-            if (Path.GetDirectoryName(target) is { } dir && !Directory.Exists(dir)) throw new MapException($"Folder not found: {dir}", 2);
+                throw new CommandException($"--html takes an .html file: {target}", 2, ImpactUsage);
+            if (File.Exists(target) && !force) throw new CommandException($"{target} exists. Choose a new file, or add --force to replace it.", 2);
+            if (Path.GetDirectoryName(target) is { } dir && !Directory.Exists(dir)) throw new CommandException($"Folder not found: {dir}", 2);
         }
 
         var map = Load(project);
@@ -90,7 +90,7 @@ static partial class MapCommand
             return 0;
         }
         try { File.WriteAllText(target, RenderImpactPage(report)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new MapException($"Could not write {target}: {e.Message}", 1); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CommandException($"Could not write {target}: {e.Message}", 1); }
         var counts = report["counts"]!;
         TerminalOutput.PrintNode(new JsonObject
         {
@@ -121,12 +121,12 @@ static partial class MapCommand
     static (List<Changed> changed, string kind) ReadChange(string file)
     {
         var path = Path.GetFullPath(file);
-        if (!File.Exists(path)) throw new MapException($"File not found: {path}", 2, ImpactUsage);
+        if (!File.Exists(path)) throw new CommandException($"File not found: {path}", 2, ImpactUsage);
         var text = File.ReadAllText(path);
         JsonNode? doc = null;
         if (text.TrimStart().StartsWith('{') || text.TrimStart().StartsWith('['))
             try { doc = JsonNode.Parse(text); }
-            catch (JsonException e) { throw new MapException($"{path} is not valid JSON: {e.Message}", 2); }
+            catch (JsonException e) { throw new CommandException($"{path} is not valid JSON: {e.Message}", 2); }
         var list = new List<Changed>();
         switch (doc)
         {
@@ -171,7 +171,7 @@ static partial class MapCommand
                 { var (m, e) = Split(line); list.Add(Named(m, e, line, "named", null, [])); }
                 return (list, "list");
             default:
-                throw new MapException($"{path} is not a change oml reads.", 2, "Give the JSON of oml review (it has changes), of oml check --diff (it has rules), a JSON array of names, or a text file with one Module.Element per line.");
+                throw new CommandException($"{path} is not a change oml reads.", 2, "Give the JSON of oml review (it has changes), of oml check --diff (it has rules), a JSON array of names, or a text file with one Module.Element per line.");
         }
     }
 
@@ -180,13 +180,13 @@ static partial class MapCommand
     static List<JsonObject> ReadVersions(string file)
     {
         var path = Path.GetFullPath(file);
-        if (!File.Exists(path)) throw new MapException($"File not found: {path}", 2, ImpactUsage);
+        if (!File.Exists(path)) throw new CommandException($"File not found: {path}", 2, ImpactUsage);
         JsonNode? doc;
         try { doc = JsonNode.Parse(File.ReadAllText(path)); }
-        catch (JsonException e) { throw new MapException($"{path} is not valid JSON: {e.Message}", 2); }
+        catch (JsonException e) { throw new CommandException($"{path} is not valid JSON: {e.Message}", 2); }
         var docs = doc switch { JsonObject o => new List<JsonObject> { o }, JsonArray a => a.OfType<JsonObject>().ToList(), _ => new List<JsonObject>() };
         if (docs.Count == 0 || docs.Any(d => d["versions"] is not JsonArray || S(d["module"]).Length == 0))
-            throw new MapException($"{path} is not a versions list.", 2, "Save what oml studio versions <Module> prints: oml studio versions OrdersCore > orders-versions.json");
+            throw new CommandException($"{path} is not a versions list.", 2, "Save what oml studio versions <Module> prints: oml studio versions OrdersCore > orders-versions.json");
         return docs;
     }
 
@@ -548,7 +548,7 @@ static partial class MapCommand
     static string RenderImpactPage(JsonObject report)
     {
         // Text stays readable in the file (no \uXXXX for letters); <, > and & are escaped by hand below.
-        static string Safe(JsonNode node) => node.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("&", "\\u0026").Replace("<", "\\u003c").Replace(">", "\\u003e")
+        static string Safe(JsonNode node) => node.ToJsonString(JsonOutput.Relaxed).Replace("&", "\\u0026").Replace("<", "\\u003c").Replace(">", "\\u003e")
             .Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
         using var stream = typeof(MapCommand).Assembly.GetManifestResourceStream("OmlCli.impact.template.html")
             ?? throw new InvalidOperationException("The impact page template is missing from oml.");

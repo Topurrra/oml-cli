@@ -14,21 +14,14 @@ namespace OmlCli;
 // copy of what it created (.oml/testdata/runs/<run>.json), so a cleanup after a crash still knows what to remove.
 static class TestDataCommand
 {
-    sealed class TestDataException(string message, int code = 2, string? hint = null) : Exception(message)
-    {
-        public int Code { get; } = code;
-        public string? Hint { get; } = hint;
-    }
-
     static string Folder => Path.Combine(Environment.CurrentDirectory, ".oml");
     static string ConfigFile => Path.Combine(Folder, "testdata.json");
     static string RunsFolder => Path.Combine(Folder, "testdata", "runs");
     static string CurrentFile => Path.Combine(Folder, "testdata", "current");
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     public static int Run(string[] args)
     {
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h") { Console.WriteLine(CliUsage.For("test")); return args.Length == 0 ? 2 : 0; }
             var rest = args[1..];
@@ -40,19 +33,10 @@ static class TestDataCommand
                 "check" => Check(rest),
                 "cleanup" => Cleanup(rest),
                 "status" => Status(),
-                _ => throw new TestDataException($"Unknown test data command '{args[0]}'.", 2, "Use module, allow, create, update, check, cleanup or status."),
+                _ => throw new CommandException($"Unknown test data command '{args[0]}'.", 2, "Use module, allow, create, update, check, cleanup or status."),
             };
-        }
-        catch (TestDataException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.Code;
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
-        {
-            TerminalOutput.PrintObject(new { error = "The test-data API did not answer: " + e.Message, hint = "Check testing.dataUrl, the network, and that the module is published in that environment." });
-            return 1;
-        }
+        }, new CommandFailure(e => e is HttpRequestException or TaskCanceledException, "The test-data API did not answer: ",
+            "Check testing.dataUrl, the network, and that the module is published in that environment."));
     }
 
     // ---- configuration ----
@@ -75,14 +59,14 @@ static class TestDataCommand
 
     static int Allow(string[] args)
     {
-        if (args.Length != 1 || args[0].StartsWith("--")) throw new TestDataException("Usage: oml test data allow <dev host>", 2);
+        if (args.Length != 1 || args[0].StartsWith("--")) throw new CommandException("Usage: oml test data allow <dev host>", 2);
         var host = args[0].Trim().ToLowerInvariant();
         if (Uri.TryCreate(host, UriKind.Absolute, out var u)) host = u.Host.ToLowerInvariant();
-        if (!System.Text.RegularExpressions.Regex.IsMatch(host, @"^[a-z0-9.-]+$")) throw new TestDataException($"'{args[0]}' is not a host name.", 2);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(host, @"^[a-z0-9.-]+$")) throw new CommandException($"'{args[0]}' is not a host name.", 2);
         var hosts = FileHosts(Environment.CurrentDirectory);
         if (!hosts.Contains(host)) hosts.Add(host);
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(ConfigFile, new JsonObject { ["allowedHosts"] = new JsonArray(hosts.Select(h => (JsonNode)JsonValue.Create(h)!).ToArray()) }.ToJsonString(Indented) + "\n");
+        File.WriteAllText(ConfigFile, new JsonObject { ["allowedHosts"] = new JsonArray(hosts.Select(h => (JsonNode)JsonValue.Create(h)!).ToArray()) }.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new { allowed = hosts, file = ConfigFile, notice = "Only DEV environments. Test data is created and deleted there." });
         return 0;
     }
@@ -93,11 +77,11 @@ static class TestDataCommand
     {
         var url = ProjectConfig.Load(Environment.CurrentDirectory).Get("testing.dataUrl");
         if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri))
-            throw new TestDataException("Set testing.dataUrl to the test-data API, such as https://<dev>/<Module>TestData/rest/TestDataApi.", 2, "Build the module first: oml test data module <producer.oml> --entity ...; then oml config set testing.dataUrl <url>");
+            throw new CommandException("Set testing.dataUrl to the test-data API, such as https://<dev>/<Module>TestData/rest/TestDataApi.", 2, "Build the module first: oml test data module <producer.oml> --entity ...; then oml config set testing.dataUrl <url>");
         var local = baseUri.Host is "localhost" or "127.0.0.1" or "[::1]";
-        if (baseUri.Scheme != "https" && !local) throw new TestDataException("testing.dataUrl must use https (http only for localhost).", 2);
+        if (baseUri.Scheme != "https" && !local) throw new CommandException("testing.dataUrl must use https (http only for localhost).", 2);
         if (!AllowedHosts(Environment.CurrentDirectory).Contains(baseUri.Host.ToLowerInvariant()))
-            throw new TestDataException($"{baseUri.Host} is not an allowed test-data host for this project. The test-data API has no key: only a DEV host the user allowed protects it.", 2, $"If {baseUri.Host} is a DEV environment (ask the user only if that is unknown): oml config set testing.dataHosts {baseUri.Host} (once, for every DEV host), or oml test data allow {baseUri.Host}");
+            throw new CommandException($"{baseUri.Host} is not an allowed test-data host for this project. The test-data API has no key: only a DEV host the user allowed protects it.", 2, $"If {baseUri.Host} is a DEV environment (ask the user only if that is unknown): oml config set testing.dataHosts {baseUri.Host} (once, for every DEV host), or oml test data allow {baseUri.Host}");
         return baseUri;
     }
 
@@ -150,13 +134,13 @@ static class TestDataCommand
     }
 
     static string RunPath(string run) => Path.Combine(RunsFolder, run + ".json");
-    static void Save(RunFile r) { Directory.CreateDirectory(RunsFolder); File.WriteAllText(RunPath(r.Run), r.Json().ToJsonString(Indented) + "\n"); }
+    static void Save(RunFile r) { Directory.CreateDirectory(RunsFolder); File.WriteAllText(RunPath(r.Run), r.Json().ToJsonString(JsonOutput.EscapedIndented) + "\n"); }
 
     static string? Option(ref string[] args, string name)
     {
         var i = Array.IndexOf(args, name);
         if (i < 0) return null;
-        if (i + 1 >= args.Length) throw new TestDataException($"{name} needs a value.", 2);
+        if (i + 1 >= args.Length) throw new CommandException($"{name} needs a value.", 2);
         var value = args[i + 1];
         args = [.. args[..i], .. args[(i + 2)..]];
         return value;
@@ -167,12 +151,12 @@ static class TestDataCommand
     {
         if (asked is not null)
         {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(asked, "^[A-Za-z0-9-]{1,50}$")) throw new TestDataException("A run id is letters, digits and hyphens (at most 50).", 2);
-            return File.Exists(RunPath(asked)) ? RunFile.Read(RunPath(asked)) : create ? new RunFile { Run = asked, Started = DateTime.UtcNow.ToString("O") } : throw new TestDataException($"No run {asked} in this project.", 1, "List them: oml test data status");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(asked, "^[A-Za-z0-9-]{1,50}$")) throw new CommandException("A run id is letters, digits and hyphens (at most 50).", 2);
+            return File.Exists(RunPath(asked)) ? RunFile.Read(RunPath(asked)) : create ? new RunFile { Run = asked, Started = DateTime.UtcNow.ToString("O") } : throw new CommandException($"No run {asked} in this project.", 1, "List them: oml test data status");
         }
         if (File.Exists(CurrentFile) && File.ReadAllText(CurrentFile).Trim() is { Length: > 0 } current && File.Exists(RunPath(current)) && RunFile.Read(RunPath(current)) is { Cleaned: null } open)
             return open;
-        if (!create) throw new TestDataException("No open run.", 1, "oml test data status lists the runs.");
+        if (!create) throw new CommandException("No open run.", 1, "oml test data status lists the runs.");
         var run = new RunFile { Run = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..4], Started = DateTime.UtcNow.ToString("O") };
         Directory.CreateDirectory(Path.GetDirectoryName(CurrentFile)!);
         File.WriteAllText(CurrentFile, run.Run);
@@ -183,14 +167,14 @@ static class TestDataCommand
     {
         var text = Option(ref args, "--values");
         var file = Option(ref args, "--file");
-        if ((text is null) == (file is null)) throw new TestDataException("Give the record with --values '<json>' or --file <record.json>.", 2);
-        text ??= File.Exists(file!) ? File.ReadAllText(file!) : throw new TestDataException($"File not found: {file}", 2);
-        try { return JsonNode.Parse(text) as JsonObject ?? throw new TestDataException("The record must be a JSON object such as {\"Name\": \"Ana\"}.", 2); }
-        catch (JsonException e) { throw new TestDataException("The record is not valid JSON: " + e.Message, 2); }
+        if ((text is null) == (file is null)) throw new CommandException("Give the record with --values '<json>' or --file <record.json>.", 2);
+        text ??= File.Exists(file!) ? File.ReadAllText(file!) : throw new CommandException($"File not found: {file}", 2);
+        try { return JsonNode.Parse(text) as JsonObject ?? throw new CommandException("The record must be a JSON object such as {\"Name\": \"Ana\"}.", 2); }
+        catch (JsonException e) { throw new CommandException("The record is not valid JSON: " + e.Message, 2); }
     }
 
     static string Entity(string[] args, string usage) =>
-        args.Length >= 1 && System.Text.RegularExpressions.Regex.IsMatch(args[0], "^[A-Za-z_][A-Za-z0-9_]*$") ? args[0] : throw new TestDataException("Usage: " + usage, 2);
+        args.Length >= 1 && System.Text.RegularExpressions.Regex.IsMatch(args[0], "^[A-Za-z_][A-Za-z0-9_]*$") ? args[0] : throw new CommandException("Usage: " + usage, 2);
 
     // ---- create, check, cleanup, status ----
 
@@ -200,15 +184,15 @@ static class TestDataCommand
         var run = Option(ref args, "--run");
         var values = Values(ref args);
         var entity = Entity(args, usage);
-        if (args.Length != 1) throw new TestDataException("Usage: " + usage, 2);
-        if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new TestDataException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
+        if (args.Length != 1) throw new CommandException("Usage: " + usage, 2);
+        if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new CommandException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
         var api = Api();
         var r = CurrentRun(run, create: true);
-        if (r.Cleaned is not null) throw new TestDataException($"Run {r.Run} is cleaned up already. Start a new one: leave out --run.", 1);
+        if (r.Cleaned is not null) throw new CommandException($"Run {r.Run} is cleaned up already. Start a new one: leave out --run.", 1);
         var (status, body, text) = Call(HttpMethod.Post, new Uri(api, entity), values).GetAwaiter().GetResult();
-        if (status >= 300) throw new TestDataException($"create {entity} failed: " + Problem(status, body, text), 1);
+        if (status >= 300) throw new CommandException($"create {entity} failed: " + Problem(status, body, text), 1);
         long id = body is JsonValue v && v.TryGetValue<long>(out var n) ? n : body?["Id"] is JsonValue iv && iv.TryGetValue<long>(out var m) ? m : 0;
-        if (id <= 0) throw new TestDataException($"create {entity}: the API answered without an id ({text}).", 1);
+        if (id <= 0) throw new CommandException($"create {entity}: the API answered without an id ({text}).", 1);
         r.Records.Add((entity, id));
         Save(r);
         TerminalOutput.PrintObject(new { run = r.Run, entity, id, created = r.Records.Count, cleanup = $"oml test data cleanup --run {r.Run}" });
@@ -222,14 +206,14 @@ static class TestDataCommand
         const string usage = "oml test data update <Entity> <Id> --values '<json>' | --file <record.json>";
         var values = Values(ref args);
         var entity = Entity(args, usage);
-        if (args.Length != 2 || !long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id)) throw new TestDataException("Usage: " + usage, 2);
-        if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new TestDataException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
+        if (args.Length != 2 || !long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id)) throw new CommandException("Usage: " + usage, 2);
+        if (MemorySecrets.Find(values.ToJsonString()) is { } secret) throw new CommandException($"The record holds what looks like a {secret}. Test data is plain data: use made-up values.", 2);
         var ours = Directory.Exists(RunsFolder) && Directory.EnumerateFiles(RunsFolder, "*.json").Select(RunFile.Read).Any(r => r.Cleaned is null && r.Records.Contains((entity, id)));
-        if (!ours) throw new TestDataException($"{entity} {id} was not created by an open run of this project. oml test data changes only its own test records.", 2, "Create one with oml test data create, then update it.");
+        if (!ours) throw new CommandException($"{entity} {id} was not created by an open run of this project. oml test data changes only its own test records.", 2, "Create one with oml test data create, then update it.");
         var api = Api();
         var (status, body, text) = Call(HttpMethod.Put, new Uri(api, $"{entity}/{id}"), values).GetAwaiter().GetResult();
-        if (status == 404) throw new TestDataException($"The test-data module has no update for {entity}: build it with an Update or CreateOrUpdate wrapper.", 1);
-        if (status >= 300) throw new TestDataException($"update {entity} {id} failed: " + Problem(status, body, text), 1);
+        if (status == 404) throw new CommandException($"The test-data module has no update for {entity}: build it with an Update or CreateOrUpdate wrapper.", 1);
+        if (status >= 300) throw new CommandException($"update {entity} {id} failed: " + Problem(status, body, text), 1);
         TerminalOutput.PrintObject(new { entity, id, updated = true, check = $"oml test data check {entity} {id} --expect '<json>'" });
         return 0;
     }
@@ -241,11 +225,11 @@ static class TestDataCommand
         var absent = args.Contains("--absent");
         args = args.Where(a => a != "--absent").ToArray();
         var entity = Entity(args, usage);
-        if (args.Length != 2 || !long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id)) throw new TestDataException("Usage: " + usage, 2);
+        if (args.Length != 2 || !long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id)) throw new CommandException("Usage: " + usage, 2);
         JsonObject? expect = null;
         if (expectText is not null)
-            try { expect = JsonNode.Parse(expectText) as JsonObject ?? throw new TestDataException("--expect takes a JSON object.", 2); }
-            catch (JsonException e) { throw new TestDataException("--expect is not valid JSON: " + e.Message, 2); }
+            try { expect = JsonNode.Parse(expectText) as JsonObject ?? throw new CommandException("--expect takes a JSON object.", 2); }
+            catch (JsonException e) { throw new CommandException("--expect is not valid JSON: " + e.Message, 2); }
         var api = Api();
         var (found, record) = Read(api, entity, id);
         var mismatches = new List<object>();
@@ -282,7 +266,7 @@ static class TestDataCommand
     {
         var (status, body, text) = Call(HttpMethod.Get, new Uri(api, $"{entity}/{id}")).GetAwaiter().GetResult();
         if (status == 404) return (false, null);
-        if (status >= 300) throw new TestDataException($"read {entity} {id} failed: " + Problem(status, body, text), 1);
+        if (status >= 300) throw new CommandException($"read {entity} {id} failed: " + Problem(status, body, text), 1);
         var record = body as JsonObject;
         var found = record is not null && record.FirstOrDefault(p => string.Equals(p.Key, "Id", StringComparison.OrdinalIgnoreCase)).Value is JsonValue v && v.TryGetValue<long>(out var n) && n != 0;
         return (found, found ? record : null);
@@ -291,7 +275,7 @@ static class TestDataCommand
     static int Cleanup(string[] args)
     {
         var run = Option(ref args, "--run");
-        if (args.Length > 0) throw new TestDataException("Usage: oml test data cleanup [--run <id>]", 2);
+        if (args.Length > 0) throw new CommandException("Usage: oml test data cleanup [--run <id>]", 2);
         var r = CurrentRun(run, create: false);
         if (r.Cleaned is not null) { TerminalOutput.PrintObject(new { run = r.Run, cleaned = r.Cleaned, hint = "Cleaned up already." }); return 0; }
         var api = Api();

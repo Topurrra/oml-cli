@@ -37,7 +37,8 @@ static partial class Migrate
     }
 
     static readonly Regex ModuleName = new("^[A-Za-z][A-Za-z0-9_]{0,49}$", RegexOptions.CultureInvariant);
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    // MigrateSelfTest.cs uses this name.
+    static JsonSerializerOptions Indented => JsonOutput.RelaxedIndented;
 
     static int Plan(string[] a)
     {

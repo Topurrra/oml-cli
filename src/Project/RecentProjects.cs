@@ -35,7 +35,7 @@ static class RecentProjects
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 var json = new JsonObject { ["version"] = 1, ["projects"] = new JsonArray(list.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()) };
                 var temp = file + ".tmp";
-                File.WriteAllText(temp, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+                File.WriteAllText(temp, json.ToJsonString(JsonOutput.EscapedIndented) + "\n");
                 File.Move(temp, file, overwrite: true);
             }
         }

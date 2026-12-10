@@ -123,7 +123,7 @@ static partial class CompanySkills
         public void Save()
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            System.IO.File.WriteAllText(file, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            System.IO.File.WriteAllText(file, root.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         }
     }
 

@@ -140,7 +140,7 @@ static class MapBuild
             // from "its file could not be read", which a pull and a rebuild do not fix.
             ["failed"] = new JsonArray(failed.Select(f => (JsonNode)new JsonObject { ["file"] = f.file, ["module"] = Path.GetFileNameWithoutExtension(f.file.Split('!')[^1]), ["reason"] = f.reason }).ToArray()),
         };
-        File.WriteAllText(projectFile, info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(projectFile, info.ToJsonString(JsonOutput.EscapedIndented));
         // The current folder remembers its project, so later map commands here need no --project.
         try
         {

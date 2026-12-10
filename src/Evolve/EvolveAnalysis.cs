@@ -56,7 +56,7 @@ sealed class EvolveAnalysis
         {
             JsonNode? json;
             try { json = JsonNode.Parse(File.ReadAllText(file)); }
-            catch (JsonException) { throw new EvolveException($"{file} is not a JSON report. Give the --json file of oml check, or the JSON of oml review.", 2); }
+            catch (JsonException) { throw new CommandException($"{file} is not a JSON report. Give the --json file of oml check, or the JSON of oml review.", 2); }
             foreach (var rule in Rules(json))
             {
                 var c = counts.TryGetValue(rule, out var found) ? found : (Count: 0, Files: new HashSet<string>(StringComparer.OrdinalIgnoreCase));
@@ -266,8 +266,3 @@ sealed class EvolveAnalysis
     static string Cell(string s) => Regex.Replace(s, @"[|\r\n]", " ");
 }
 
-sealed class EvolveException(string message, int exitCode = 2, string? hint = null) : Exception(message)
-{
-    public int ExitCode { get; } = exitCode;
-    public string? Hint { get; } = hint;
-}

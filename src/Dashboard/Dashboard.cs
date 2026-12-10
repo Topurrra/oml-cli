@@ -223,7 +223,7 @@ static partial class Dashboard
 
     static async Task Json(HttpListenerResponse response, int status, JsonNode body)
     {
-        var text = body.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var text = body.ToJsonString(JsonOutput.Relaxed);
         response.StatusCode = status;
         response.ContentType = "application/json; charset=utf-8";
         await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(text));

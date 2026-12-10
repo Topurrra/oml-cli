@@ -79,11 +79,7 @@ static class OpenApi
             {
                 using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(document.ToJsonString(new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }).Replace("\r\n", "\n") + "\n");
+                writer.Write(document.ToJsonString(JsonOutput.RelaxedIndented).Replace("\r\n", "\n") + "\n");
             }
             catch (IOException) when (File.Exists(path))
             { throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2); }

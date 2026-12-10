@@ -39,10 +39,10 @@ static class MemoryBench
             if (args[i] == "--records" && i + 1 < args.Length && int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out records) && records > 0) continue;
             if (args[i] == "--runs" && i + 1 < args.Length && int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out runs) && runs > 0) continue;
             if (!args[i].StartsWith("--") && folder is null) { folder = Path.GetFullPath(args[i]); continue; }
-            throw new MemoryException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);
+            throw new CommandException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);
         }
-        if (folder is null) throw new MemoryException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);
-        if (MemStore.Open(folder) is not null) throw new MemoryException("That folder has a memory store already. The benchmark needs a new folder.", 2);
+        if (folder is null) throw new CommandException("Usage: oml memory bench <new folder> --records N [--runs R]", 2);
+        if (MemStore.Open(folder) is not null) throw new CommandException("That folder has a memory store already. The benchmark needs a new folder.", 2);
         Directory.CreateDirectory(folder);
         var store = MemStore.Create(folder);
         Generate(store, records);
@@ -139,13 +139,13 @@ static class MemoryBench
         var usage = "Usage: oml memory bench --quality <fixture.json> [--details]";
         var details = args.Contains("--details");
         var files = args.Where(a => a != "--details").ToArray();
-        if (files.Length != 1 || files[0].StartsWith("--", StringComparison.Ordinal)) throw new MemoryException(usage, 2);
+        if (files.Length != 1 || files[0].StartsWith("--", StringComparison.Ordinal)) throw new CommandException(usage, 2);
         var path = Path.GetFullPath(files[0]);
-        if (!File.Exists(path)) throw new MemoryException($"Fixture not found: {path}", 2);
+        if (!File.Exists(path)) throw new CommandException($"Fixture not found: {path}", 2);
         JsonNode? root;
         try { root = JsonNode.Parse(File.ReadAllText(path)); }
-        catch (JsonException e) { throw new MemoryException($"The fixture is not valid JSON: {e.Message}", 2); }
-        if (root?["records"] is not JsonArray recs || root["queries"] is not JsonArray queries) throw new MemoryException("The fixture needs \"records\" and \"queries\" arrays.", 2);
+        catch (JsonException e) { throw new CommandException($"The fixture is not valid JSON: {e.Message}", 2); }
+        if (root?["records"] is not JsonArray recs || root["queries"] is not JsonArray queries) throw new CommandException("The fixture needs \"records\" and \"queries\" arrays.", 2);
 
         string S(JsonNode? n, string key) => n?[key]?.GetValue<string>() ?? "";
         string[] L(JsonNode? n, string key) => S(n, key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -165,11 +165,11 @@ static class MemoryBench
                 Src = "bench",
                 Method = "add",
             };
-            if (!MemoryFormat.Kinds.Contains(r.Kind)) throw new MemoryException($"Fixture record {records.Count + 1} has the unknown kind '{r.Kind}'.", 2);
+            if (!MemoryFormat.Kinds.Contains(r.Kind)) throw new CommandException($"Fixture record {records.Count + 1} has the unknown kind '{r.Kind}'.", 2);
             if (r.Text.Length == 0 || MemoryFormat.Bytes(r.Text) > MemoryFormat.TextMax || MemoryFormat.Bytes(r.Why) > MemoryFormat.WhyMax)
-                throw new MemoryException($"Fixture record {records.Count + 1} has no text, or a text or why over the limits of `add` ({MemoryFormat.TextMax} and {MemoryFormat.WhyMax} bytes).", 2);
+                throw new CommandException($"Fixture record {records.Count + 1} has no text, or a text or why over the limits of `add` ({MemoryFormat.TextMax} and {MemoryFormat.WhyMax} bytes).", 2);
             foreach (var value in new[] { r.Text, r.Why, r.Module, string.Join(',', r.Elements), string.Join(',', r.Tags) })
-                if (MemorySecrets.Find(value) is { } secret) throw new MemoryException($"Fixture record {records.Count + 1} holds what looks like a secret ({secret}). A fixture must hold none.", 2);
+                if (MemorySecrets.Find(value) is { } secret) throw new CommandException($"Fixture record {records.Count + 1} holds what looks like a secret ({secret}). A fixture must hold none.", 2);
             records.Add(r);
         }
         // The records go into a store of their own in a temporary folder (one write, as an import does), so the engine ranks them

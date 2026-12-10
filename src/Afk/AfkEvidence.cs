@@ -111,7 +111,7 @@ static class AfkEvidence
 
     // ---- gather ----
 
-    internal static JsonObject Gather(string root, string folder, string date, AfkOpts o)
+    internal static JsonObject Gather(string root, string folder, string date, ParsedOptions o)
     {
         var now = Evidence.Now;
         var sources = new ConcurrentBag<JsonObject>();
@@ -130,12 +130,12 @@ static class AfkEvidence
         string basis;
         if (o.Get("--since") is { } sinceText)
         {
-            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new AfkException($"--since {sinceText} is not a date or a date and time.");
+            if (!DateTime.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out since)) throw new CommandException($"--since {sinceText} is not a date or a date and time.");
             basis = "--since " + sinceText;
         }
         else if (o.Get("--hours") is { } hoursText)
         {
-            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new AfkException($"--hours {hoursText} must be a number above 0.");
+            if (!double.TryParse(hoursText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hours) || hours <= 0) throw new CommandException($"--hours {hoursText} must be a number above 0.");
             since = now.AddHours(-hours);
             basis = "--hours " + hoursText;
         }
@@ -358,15 +358,15 @@ static class AfkEvidence
     const int ScanLimit = 50_000;
     static readonly HashSet<string> SkipFolders = new(StringComparer.OrdinalIgnoreCase) { ".git", ".afk", ".oml", "node_modules", "bin", "obj", ".codemode-work", ".vs", "staged" };
 
-    static List<string> ModuleFiles(string root, AfkOpts o)
+    static List<string> ModuleFiles(string root, ParsedOptions o)
     {
         var given = o.All("--module");
         if (given.Count > 0)
             return given.Select(g =>
             {
                 var full = AfkCommand.Abs(root, g);
-                if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new AfkException($"--module {g}: an existing .oml module is needed.");
-                if (AfkCommand.Inside(Path.Combine(root, ".afk"), full)) throw new AfkException($"--module {g} is a staged copy inside .afk. Ideas start from the source module.");
+                if (!full.EndsWith(".oml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) throw new CommandException($"--module {g}: an existing .oml module is needed.");
+                if (AfkCommand.Inside(Path.Combine(root, ".afk"), full)) throw new CommandException($"--module {g} is a staged copy inside .afk. Ideas start from the source module.");
                 return full;
             }).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var found = new List<string>();

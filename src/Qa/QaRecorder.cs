@@ -85,7 +85,7 @@ static class QaRecorder
 
         var qa = new JsonObject { ["baseUrl"] = baseUrl.AbsoluteUri, ["steps"] = steps };
         var header = $"// Recorded by oml browser record from {start} on {DateTime.Now:yyyy-MM-dd HH:mm}. Check the steps, add expectations, and run it with oml browser run.\n";
-        await File.WriteAllTextAsync(file, header + qa.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        await File.WriteAllTextAsync(file, header + qa.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new { file, steps = steps.Count, engine = browser.Mode, engineNote = note, notes });
         return 0;
     }

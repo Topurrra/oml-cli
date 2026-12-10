@@ -189,7 +189,7 @@ static partial class StudioLaunch
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var temp = file + ".tmp";
-            File.WriteAllText(temp, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            File.WriteAllText(temp, o.ToJsonString(JsonOutput.EscapedIndented), new UTF8Encoding(false));
             File.Move(temp, file, overwrite: true);
             return null;
         }

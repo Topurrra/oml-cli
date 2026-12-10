@@ -226,7 +226,7 @@ internal static class CodeMode
         if (connectors["oml"] is not null) DenyTurnedOff(policy, settings);
         Directory.CreateDirectory(home);
         var path = Path.Combine(home, "config.json");
-        var text = config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        var text = config.ToJsonString(JsonOutput.EscapedIndented) + "\n";
         if (SameText(path, text) != true)
         {
             var temp = path + "." + Environment.ProcessId + ".tmp";

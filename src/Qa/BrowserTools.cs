@@ -285,7 +285,7 @@ static class BrowserTools
         var node = JsonNode.Parse(snap.GetRawText())!.AsObject();
         node["taken"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        await File.WriteAllTextAsync(file, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        await File.WriteAllTextAsync(file, node.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         return Path.GetFullPath(file);
     }
 

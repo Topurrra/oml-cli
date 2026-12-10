@@ -70,6 +70,7 @@
     { "id": "src-terminal", "paths": ["src/Shared/Terminal/**"], "units": ["terminal-check", "selftest", "crash-check", "aliases-check"] },
     { "id": "src-testdata", "paths": ["src/TestData/**", "src/Core/TestDataModule.cs"], "units": ["testdata-check", "test-scaffold-check"] },
     { "id": "src-upskill", "paths": ["src/Upskill/**"], "units": ["upskill-check"] },
+    { "id": "command-plumbing", "paths": ["src/CommandRunner.cs", "src/OptionReader.cs"], "units": ["afk-check", "evolve-check", "memory-check", "upskill-check", "map-check", "testdata-check"], "why": "the exception, the error printer and the option reader of the afk, learn, memory, upskill, map and test data commands" },
     { "id": "src-warm", "paths": ["src/Warm/**", "src/Core/Warm.cs", "src/Core/Timings.cs"], "units": ["warm-check", "timings-check", "selftest"] },
     { "id": "shared-checks", "paths": ["src/Shared/Checks/**"], "sets": ["check"], "units": ["flowlayout-check", "paths-check", "afk-check", "map-check", "watch-check"], "why": "the check catalog and the two shapes of check output" },
     { "id": "shared-read-store", "paths": ["src/Shared/Search/ReadStore.cs", "src/Shared/Search/ModuleSearchRank.cs"], "sets": ["model"], "units": ["store-check"], "why": "describe and find --text from a module's read store, and the ranking of find --text" },

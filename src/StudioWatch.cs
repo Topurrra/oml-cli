@@ -284,7 +284,7 @@ static partial class StudioBridge
 
             var reportFile = Path.Combine(runFolder, "report.json");
             CreateFolder(runFolder);
-            var json = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            var json = report.ToJsonString(JsonOutput.EscapedIndented);
             var markdown = WatchMarkdown(report);
             WriteAtomic(reportFile, json);
             WriteAtomic(Path.Combine(runFolder, "report.md"), markdown);
@@ -363,7 +363,7 @@ static partial class StudioBridge
             // the dashboard and a later reader see latest.json, not this output. The first write above stays if this one fails.
             try
             {
-                var whole = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                var whole = report.ToJsonString(JsonOutput.EscapedIndented);
                 var wholeMarkdown = WatchMarkdown(report);
                 WriteAtomic(reportFile, whole);
                 WriteAtomic(Path.Combine(runFolder, "report.md"), wholeMarkdown);
@@ -495,7 +495,7 @@ static partial class StudioBridge
 
     static void WriteState(string path, string host, DateTime runAt, string reportFile, string? previousFolder) =>
         WriteAtomic(path, new JsonObject { ["schema"] = 1, ["environment"] = host, ["lastRun"] = runAt.ToString("o"), ["report"] = reportFile, ["previous"] = previousFolder }
-            .ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            .ToJsonString(JsonOutput.EscapedIndented));
 
     static JsonObject? ReadStateObject(string path)
     {
@@ -572,7 +572,7 @@ static partial class StudioBridge
         if (ReadStateObject(statePath) is { } state)
         {
             state["previous"] = previous;
-            WriteAtomic(statePath, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            WriteAtomic(statePath, state.ToJsonString(JsonOutput.EscapedIndented));
             if (Text(state, "report") is { Length: > 0 } report) notes.AddRange(RepointReviews(Path.GetDirectoryName(report), staging, previous));
         }
         return notes;
@@ -589,7 +589,7 @@ static partial class StudioBridge
             try
             {
                 if (JsonNode.Parse(File.ReadAllText(file)) is not { } doc || !Repoint(doc, from, to)) continue;
-                WriteAtomic(file, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                WriteAtomic(file, doc.ToJsonString(JsonOutput.EscapedIndented));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or BridgeError)
             { problems.Add($"{file} still names copies under {from}, which are in {to} now: it could not be rewritten ({e.Message}). Read {from} as {to} in it."); }
@@ -683,7 +683,7 @@ static partial class StudioBridge
             saved = new JsonObject { ["before"] = beforeFile, ["after"] = afterFile };
             foreach (var (key, value) in answer) if (key is not ("before" or "after")) saved[key] = value?.DeepClone();
         }
-        WriteAtomic(file, saved.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        WriteAtomic(file, saved.ToJsonString(JsonOutput.EscapedIndented));
         entry[beforeFile is null ? "check" : "review"] = file;
         entry["summary"] = Prop(answer, "summary")?.DeepClone();
         // oml check prints by rule: CheckShape gives each finding its title, detail and fix again (review's are whole).

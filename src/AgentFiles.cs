@@ -223,7 +223,7 @@ static class AgentFiles
 
     // ---------------------------------------------------------------- rendering
 
-    static string Quote(string s) => JsonSerializer.Serialize(s, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    static string Quote(string s) => JsonSerializer.Serialize(s, JsonOutput.Relaxed);
 
     // The model for a harness and tier: --model, then the profile key, then the verified default (DefaultModel); null: inherit.
     static string[]? ModelsFor(Harness h, string tier, ProjectConfig.Values profile, Dictionary<string, string>? cli)

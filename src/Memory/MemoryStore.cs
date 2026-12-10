@@ -8,13 +8,6 @@ using OmlMemory.Storage;
 
 namespace OmlCli;
 
-// A command error with its exit code and an optional next command for the reader.
-sealed class MemoryException(string message, int exitCode = 2, string? hint = null) : Exception(message)
-{
-    public int ExitCode { get; } = exitCode;
-    public string? Hint { get; } = hint;
-}
-
 // What a pass over memory.wal found. Live = records not replaced or retracted (their windows are checked at use).
 sealed class MemState
 {
@@ -145,7 +138,7 @@ sealed class MemStore : IDisposable
             catch (IOException e) when (e is not DirectoryNotFoundException && DateTime.UtcNow < until) { Thread.Sleep(10); } // held by another process
             catch (UnauthorizedAccessException) when (DateTime.UtcNow < until) { Thread.Sleep(10); }                         // Windows: a lock file being closed
             catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && e is not DirectoryNotFoundException)
-            { throw new MemoryException("Another oml memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again."); }
+            { throw new CommandException("Another oml memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again."); }
         }
     }
 
@@ -189,7 +182,7 @@ sealed class MemStore : IDisposable
     public static T Guard<T>(Func<T> body)
     {
         try { return body(); }
-        catch (OmlMemory.Models.MemoryException e) { throw new MemoryException(e.Message, e.ExitCode, e.Hint); }
+        catch (OmlMemory.Models.MemoryException e) { throw new CommandException(e.Message, e.ExitCode, e.Hint); }
     }
 
     public void Dispose()
@@ -210,7 +203,7 @@ sealed class MemStore : IDisposable
         {
             try { held = new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException e) when (e is not DirectoryNotFoundException && DateTime.UtcNow < until) { Thread.Sleep(15); } // a lock held by another process
-            catch (IOException e) when (e is not DirectoryNotFoundException) { throw new MemoryException("Another oml memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again."); }
+            catch (IOException e) when (e is not DirectoryNotFoundException) { throw new CommandException("Another oml memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again."); }
         }
         using (held) return body();
     }
@@ -256,7 +249,7 @@ sealed class MemStore : IDisposable
             if (f.Read(head, 0, 12) == 12 && System.Text.Encoding.ASCII.GetString(head, 0, 8) == "OMLMEMW1" && BitConverter.ToUInt32(head, 8) == 1) return;
         }
         catch (FileNotFoundException) { return; }
-        throw new MemoryException("memory.wal does not start as a memory file does, so it was edited outside oml. Nothing was written.", 1,
+        throw new CommandException("memory.wal does not start as a memory file does, so it was edited outside oml. Nothing was written.", 1,
             "Run 'oml memory doctor'. Restore memory.wal from a copy, or move it away and run 'oml memory init' again (a memory.log, if there is one, is read into the new file).");
     }
 

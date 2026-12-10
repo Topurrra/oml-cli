@@ -218,7 +218,7 @@ static class AgentHooks
         {
             ["additionalContext"] = text,
             ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "SessionStart", ["additionalContext"] = text },
-        }.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        }.ToJsonString(JsonOutput.Relaxed));
         return 0;
     }
 
@@ -377,7 +377,7 @@ static class AgentHooks
     internal static void Save(string settings, JsonObject root)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
-        File.WriteAllText(settings, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + Environment.NewLine);
+        File.WriteAllText(settings, root.ToJsonString(JsonOutput.RelaxedIndented) + Environment.NewLine);
     }
 
     // Hook files in a project whose oml command starts with a quoted path: PowerShell (GitHub Copilot on Windows) cannot

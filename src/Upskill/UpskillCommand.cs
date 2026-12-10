@@ -18,88 +18,50 @@ static class UpskillCommand
 
     static readonly string[] Valued = ["--dir", "--match", "--since", "--file", "--home", "--examples", "--top", "--example-chars", "--long-output", "--out"];
 
-    sealed class Opts
-    {
-        public List<string> Words = [], Files = [];
-        public Dictionary<string, string> Values = new(StringComparer.Ordinal);
-        public bool Write;
-        public string? Get(string name) => Values.GetValueOrDefault(name);
-    }
-
-    sealed class UpskillException(string message, int exitCode, string? hint = null) : Exception(message)
-    {
-        public int ExitCode { get; } = exitCode;
-        public string? Hint { get; } = hint;
-    }
-
     public static int Run(string[] args)
     {
         // The gate reads the profile of every folder the line could collect from (each --dir value, whatever option it follows,
         // past a literal --) and of the folder it runs from: any with commands.upskill off refuses (ProjectConfig.GateFolders).
         if (ProjectConfig.Refuse(["upskill", .. args]) is { } refused) return refused;
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help" || args.Contains("--help") || args.Contains("-h"))
             {
                 TerminalOutput.PrintHelp(CliUsage.For("upskill") + Environment.NewLine + "Guide: oml doc upskill/sources, oml doc commands#upskill", "upskill");
                 return args.Length == 0 ? 2 : 0;
             }
-            if (args[0] != "collect") throw new UpskillException($"Unknown upskill command '{args[0]}'.", 2, "Run 'oml upskill --help'.");
+            if (args[0] != "collect") throw new CommandException($"Unknown upskill command '{args[0]}'.", 2, "Run 'oml upskill --help'.");
             return Collect(Parse(args[1..]));
-        }
-        catch (UpskillException e)
-        {
-            TerminalOutput.PrintNode(new JsonObject { ["error"] = e.Message, ["hint"] = e.Hint });
-            return e.ExitCode;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            TerminalOutput.PrintNode(new JsonObject { ["error"] = "Cannot read or write the files upskill needs: " + e.Message });
-            return 1;
-        }
+        }, CommandFailure.Files("Cannot read or write the files upskill needs: "));
     }
 
-    static Opts Parse(string[] args)
+    static ParsedOptions Parse(string[] args)
     {
-        var o = new Opts();
-        for (var i = 0; i < args.Length; i++)
-        {
-            var a = args[i];
-            if (a == "--write") { o.Write = true; continue; }
-            if (Valued.Contains(a))
-            {
-                if (i + 1 >= args.Length) throw new UpskillException($"{a} needs a value.", 2, Usage);
-                var v = args[++i];
-                if (a == "--file") o.Files.Add(Path.GetFullPath(v)); else o.Values[a] = v;
-                continue;
-            }
-            if (a.StartsWith("--", StringComparison.Ordinal)) throw new UpskillException(CliUsage.UnknownOption("upskill", a), 2, Usage);
-            o.Words.Add(a);
-        }
-        if (o.Words.Count > 0) throw new UpskillException($"Unexpected '{o.Words[0]}'.", 2, Usage);
+        var o = OptionReader.Read(args, Valued, ["--write"], Usage, a => CliUsage.UnknownOption("upskill", a));
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, Usage);
         return o;
     }
 
-    static int Number(Opts o, string name, int fallback, bool zeroIsAll = false)
+    static int Number(ParsedOptions o, string name, int fallback, bool zeroIsAll = false)
     {
         if (o.Get(name) is not { } text) return fallback;
         if (text == "all") return int.MaxValue;
-        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) throw new UpskillException($"{name} takes a whole number{(zeroIsAll ? " or all" : "")}.", 2, Usage);
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) throw new CommandException($"{name} takes a whole number{(zeroIsAll ? " or all" : "")}.", 2, Usage);
         return zeroIsAll && n == 0 ? int.MaxValue : n;
     }
 
-    static DateTime? Since(Opts o) => o.Get("--since") is not { } s ? null
+    static DateTime? Since(ParsedOptions o) => o.Get("--since") is not { } s ? null
         : DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d
-        : throw new UpskillException("--since takes a date such as 2026-10-01.", 2);
+        : throw new CommandException("--since takes a date such as 2026-10-01.", 2);
 
     static string Day(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    static int Collect(Opts o)
+    static int Collect(ParsedOptions o)
     {
         var root = Path.GetFullPath(o.Get("--dir") ?? CodeMode.ProjectRoot(Environment.CurrentDirectory));
-        if (!Directory.Exists(root)) throw new UpskillException($"Folder not found: {root}", 2, "Give the project folder with --dir <folder>.");
+        if (!Directory.Exists(root)) throw new CommandException($"Folder not found: {root}", 2, "Give the project folder with --dir <folder>.");
         var name = Path.GetFileName(root.TrimEnd('\\', '/'));
-        if (name.Length == 0) throw new UpskillException($"{root} has no folder name to look for. Give the project folder with --dir <folder>.", 2);
+        if (name.Length == 0) throw new CommandException($"{root} has no folder name to look for. Give the project folder with --dir <folder>.", 2);
         var names = new[] { name }.Concat((o.Get("--match") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var home = Path.GetFullPath(o.Get("--home") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         var appData = o.Get("--home") is not null ? Path.Combine(home, "AppData", "Roaming")
@@ -153,27 +115,27 @@ static class UpskillCommand
         if (history.Prompts.Count == 0 && history.Calls.Count == 0)
             report["note"] = "No agent session history was found; the counts rest on oml's usage log only. The 'missing' list says where each harness was looked for.";
 
-        if (o.Write || o.Get("--out") is not null)
+        if (o.Has("--write") || o.Get("--out") is not null)
             report["written"] = WriteFiles(root, o.Get("--out") is { } outDir ? Path.GetFullPath(outDir) : Path.Combine(root, ".upskill"), history, report);
 
         report["next"] = new JsonArray(
             "Read the examples and the counts, then count what you quote yourself (the skill's step 5). Counts here are signals: an agent failing and a person changing their mind look alike.",
             "oml learn report --md .upskill/learn.md   (the oml side in detail: repeated failures, retries, failing spec keys, searches with no hit)",
             "oml memory traps   (traps agents still hit); oml skills list   (rules the team already has)",
-            o.Write || o.Get("--out") is not null ? "The redacted prompts are in the files named under 'written', oldest first: give each file to a reader (skill/frontend/upskill/sources.md)." : "oml upskill collect --write   (also write every redacted prompt, whole, to .upskill/ for the readers)");
+            o.Has("--write") || o.Get("--out") is not null ? "The redacted prompts are in the files named under 'written', oldest first: give each file to a reader (skill/frontend/upskill/sources.md)." : "oml upskill collect --write   (also write every redacted prompt, whole, to .upskill/ for the readers)");
         TerminalOutput.PrintNode(report);
         return 0;
     }
 
     // ---- oml's own record: the usage log, the data of oml learn ----
 
-    static JsonObject OmlRecord(Opts o, DateTime? since, UOptions options)
+    static JsonObject OmlRecord(ParsedOptions o, DateTime? since, UOptions options)
     {
         var files = new List<string>();
-        if (o.Files.Count > 0)
+        if (o.All("--file") is { Count: > 0 } given)
         {
-            foreach (var f in o.Files) if (!File.Exists(f)) throw new UpskillException($"No usage log at {f}.", 2);
-            files.AddRange(o.Files);
+            foreach (var f in given.Select(Path.GetFullPath)) if (!File.Exists(f)) throw new CommandException($"No usage log at {f}.", 2);
+            files.AddRange(given.Select(Path.GetFullPath));
         }
         else if (Evidence.DefaultFile() is { } file)
         {
@@ -259,7 +221,7 @@ static class UpskillCommand
         }
         Flush();
         var reportPath = Path.Combine(dir, "collect.json");
-        File.WriteAllText(reportPath, report.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n", new UTF8Encoding(false));
+        File.WriteAllText(reportPath, report.ToJsonString(JsonOutput.RelaxedIndented) + "\n", new UTF8Encoding(false));
         return new JsonObject
         {
             ["dir"] = dir,

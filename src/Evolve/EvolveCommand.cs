@@ -18,7 +18,7 @@ static class EvolveCommand
     public static int Run(string[] args)
     {
         args = Evidence.TakeNow(args);
-        try
+        return CommandRunner.Run(() =>
         {
             if (args.Length == 0 || args[0] is "--help" or "-h" or "help" || args.Contains("--help") || args.Contains("-h"))
             {
@@ -35,51 +35,24 @@ static class EvolveCommand
                 "reject" => Reject(o),
                 "history" => History(o),
                 "undo" => Undo(o),
-                _ => throw new EvolveException($"Unknown evolve command '{args[0]}'.", 2, "Run 'oml learn --help'."),
+                _ => throw new CommandException($"Unknown evolve command '{args[0]}'.", 2, "Run 'oml learn --help'."),
             };
-        }
-        catch (EvolveException e)
-        {
-            TerminalOutput.PrintObject(new { error = e.Message, hint = e.Hint });
-            return e.ExitCode;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            TerminalOutput.PrintObject(new { error = "Cannot read or write the evolve files: " + e.Message });
-            return 1;
-        }
+        }, CommandFailure.Files("Cannot read or write the evolve files: "));
     }
 
-    sealed class Opts
+    // The options of one learn command; --file, --check and --review are paths and become absolute.
+    sealed class Opts(ParsedOptions parsed)
     {
-        public List<string> Words = [];
-        public List<string> Files = [], Checks = [];
-        public Dictionary<string, string> Values = new(StringComparer.Ordinal);
-        public bool Maintainer;
-        public string? Get(string name) => Values.GetValueOrDefault(name);
+        public List<string> Words => parsed.Words;
+        public List<string> Files { get; } = [.. parsed.All("--file").Select(Path.GetFullPath)];
+        public List<string> Checks { get; } = [.. parsed.All("--check", "--review").Select(Path.GetFullPath)];
+        public bool Maintainer => parsed.Has("--maintainer");
+        public string? Get(string name) => parsed.Get(name);
         public string Folder => Path.GetFullPath(Get("--dir") ?? ".");
 
-        public static Opts Parse(string[] args)
-        {
-            var o = new Opts();
-            for (var i = 0; i < args.Length; i++)
-            {
-                var a = args[i];
-                if (a == "--maintainer") { o.Maintainer = true; continue; }
-                if (a is "--file" or "--check" or "--review" or "--dir" or "--since" or "--md" or "--repo" or "--why")
-                {
-                    if (i + 1 >= args.Length) throw new EvolveException($"{a} needs a value.", 2, "Run 'oml learn --help'.");
-                    var v = args[++i];
-                    if (a == "--file") o.Files.Add(Path.GetFullPath(v));
-                    else if (a is "--check" or "--review") o.Checks.Add(Path.GetFullPath(v));
-                    else o.Values[a] = v;
-                    continue;
-                }
-                if (a.StartsWith("--", StringComparison.Ordinal)) throw new EvolveException(CliUsage.UnknownOption("learn", a), 2, "Run 'oml learn --help'.");
-                o.Words.Add(a);
-            }
-            return o;
-        }
+        public static Opts Parse(string[] args) => new(OptionReader.Read(args,
+            ["--file", "--check", "--review", "--dir", "--since", "--md", "--repo", "--why"], ["--maintainer"],
+            "Run 'oml learn --help'.", a => CliUsage.UnknownOption("learn", a)));
     }
 
     // ---- state: .oml/evolve/state.json in the project folder ----
@@ -92,7 +65,7 @@ static class EvolveCommand
         var path = StatePath(folder);
         JsonObject state;
         try { state = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject() : new JsonObject(); }
-        catch (JsonException) { throw new EvolveException($"{path} is not valid JSON. It was changed outside oml; restore it, or move it away to start again.", 1); }
+        catch (JsonException) { throw new CommandException($"{path} is not valid JSON. It was changed outside oml; restore it, or move it away to start again.", 1); }
         state["proposals"] ??= new JsonObject();
         state["rejected"] ??= new JsonObject();
         state["accepted"] ??= new JsonArray();
@@ -104,7 +77,7 @@ static class EvolveCommand
         Directory.CreateDirectory(EvolveDir(folder));
         var path = StatePath(folder);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(temp, state.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         File.Move(temp, path, overwrite: true);
     }
 
@@ -113,8 +86,8 @@ static class EvolveCommand
 
     static JsonObject Find(JsonObject state, string? id)
     {
-        if (string.IsNullOrWhiteSpace(id)) throw new EvolveException("Give one proposal id, such as e3fa2c1.", 2, "List them with: oml learn show");
-        return Proposals(state)[id] as JsonObject ?? throw new EvolveException($"No proposal {id}.", 1, "List them with: oml learn show");
+        if (string.IsNullOrWhiteSpace(id)) throw new CommandException("Give one proposal id, such as e3fa2c1.", 2, "List them with: oml learn show");
+        return Proposals(state)[id] as JsonObject ?? throw new CommandException($"No proposal {id}.", 1, "List them with: oml learn show");
     }
 
     static string Now() => Evidence.Now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -123,26 +96,26 @@ static class EvolveCommand
 
     static List<string> LogFiles(Opts o)
     {
-        foreach (var f in o.Files) if (!File.Exists(f)) throw new EvolveException($"No usage log at {f}.", 2);
+        foreach (var f in o.Files) if (!File.Exists(f)) throw new CommandException($"No usage log at {f}.", 2);
         if (o.Files.Count > 0) return o.Files;
         return Evidence.DefaultFile() is { } file ? [file]
-            : throw new EvolveException("No usage log yet. oml adds one line per command (unless usage.log is off); use it for a while.", 1, "Or give a log file with --file <usage.jsonl>.");
+            : throw new CommandException("No usage log yet. oml adds one line per command (unless usage.log is off); use it for a while.", 1, "Or give a log file with --file <usage.jsonl>.");
     }
 
     static DateTime? Since(Opts o) => o.Get("--since") is not { } s ? null
         : DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d
-        : throw new EvolveException("--since takes a date such as 2026-10-01.", 2);
+        : throw new CommandException("--since takes a date such as 2026-10-01.", 2);
 
     static (EvolveAnalysis Analysis, JsonObject Report) Analyze(Opts o, JsonObject state)
     {
-        foreach (var c in o.Checks) if (!File.Exists(c)) throw new EvolveException($"Report not found: {c}", 2);
+        foreach (var c in o.Checks) if (!File.Exists(c)) throw new CommandException($"Report not found: {c}", 2);
         var a = EvolveAnalysis.Build(LogFiles(o), Since(o), o.Folder, o.Checks);
         return (a, a.Report(a.Effects(Accepted(state))));
     }
 
     static int Report(Opts o)
     {
-        if (o.Words.Count > 0) throw new EvolveException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml learn report [--since <date>] [--file <usage.jsonl>]");
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml learn report [--since <date>] [--file <usage.jsonl>]");
         var (_, report) = Analyze(o, LoadState(o.Folder));
         if (o.Get("--md") is { } md)
         {
@@ -165,7 +138,7 @@ static class EvolveCommand
 
     static int Propose(Opts o)
     {
-        if (o.Words.Count > 0) throw new EvolveException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml learn propose [--maintainer] [--since <date>] [--file <usage.jsonl>]...");
+        if (o.Words.Count > 0) throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml learn propose [--maintainer] [--since <date>] [--file <usage.jsonl>]...");
         var folder = o.Folder;
         var state = LoadState(folder);
         var (analysis, report) = Analyze(o, state);
@@ -196,8 +169,8 @@ static class EvolveCommand
             all[id] = p.DeepClone();
         }
         SaveState(folder, state);
-        File.WriteAllText(Path.Combine(runDir, "report.json"), report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-        File.WriteAllText(Path.Combine(runDir, "proposals.json"), new JsonObject { ["proposals"] = made.Proposals.DeepClone(), ["flags"] = made.Flags.DeepClone() }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(Path.Combine(runDir, "report.json"), report.ToJsonString(JsonOutput.EscapedIndented) + "\n");
+        File.WriteAllText(Path.Combine(runDir, "proposals.json"), new JsonObject { ["proposals"] = made.Proposals.DeepClone(), ["flags"] = made.Flags.DeepClone() }.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         File.WriteAllText(Path.Combine(runDir, "report.md"), EvolveAnalysis.Markdown(report, made.Proposals, made.Flags));
         TerminalOutput.PrintNode(new JsonObject
         {
@@ -231,7 +204,7 @@ static class EvolveCommand
             TerminalOutput.PrintNode(Find(state, o.Words[0]).DeepClone());
             return 0;
         }
-        if (o.Words.Count > 1) throw new EvolveException("Give at most one proposal id.", 2, "Usage: oml learn show [<id>]");
+        if (o.Words.Count > 1) throw new CommandException("Give at most one proposal id.", 2, "Usage: oml learn show [<id>]");
         var open = Proposals(state).Select(kv => kv.Value as JsonObject).Where(p => p?["status"]?.GetValue<string>() == "open").ToList();
         TerminalOutput.PrintNode(new JsonObject
         {
@@ -247,13 +220,13 @@ static class EvolveCommand
 
     static int Reject(Opts o)
     {
-        if (o.Words.Count != 1) throw new EvolveException("Give one proposal id.", 2, "Usage: oml learn reject <id> [--why <text>]");
+        if (o.Words.Count != 1) throw new CommandException("Give one proposal id.", 2, "Usage: oml learn reject <id> [--why <text>]");
         var folder = o.Folder;
         var state = LoadState(folder);
         var p = Find(state, o.Words[0]);
-        if (p["status"]?.GetValue<string>() is "accepted") throw new EvolveException($"Proposal {o.Words[0]} is accepted. Undo it first: oml learn undo {o.Words[0]}", 1);
+        if (p["status"]?.GetValue<string>() is "accepted") throw new CommandException($"Proposal {o.Words[0]} is accepted. Undo it first: oml learn undo {o.Words[0]}", 1);
         var why = MemoryFormat.Sanitize(o.Get("--why") ?? "");
-        if (MemorySecrets.Find(why) is { } secret) throw new EvolveException($"--why holds what looks like a {secret}. Nothing was written.", 2);
+        if (MemorySecrets.Find(why) is { } secret) throw new CommandException($"--why holds what looks like a {secret}. Nothing was written.", 2);
         var rejected = (JsonObject)state["rejected"]!;
         foreach (var key in (p["lines"] as JsonArray ?? []).Select(l => l!["key"]!.GetValue<string>()))
             rejected[key] = new JsonObject { ["id"] = o.Words[0], ["why"] = why.Length == 0 ? null : why, ["at"] = Now() };
@@ -267,13 +240,13 @@ static class EvolveCommand
 
     static int Accept(Opts o)
     {
-        if (o.Words.Count != 1) throw new EvolveException("Give one proposal id.", 2, "Usage: oml learn accept <id>");
+        if (o.Words.Count != 1) throw new CommandException("Give one proposal id.", 2, "Usage: oml learn accept <id>");
         var folder = o.Folder;
         var id = o.Words[0];
         var state = LoadState(folder);
         var p = Find(state, id);
         var status = p["status"]?.GetValue<string>();
-        if (status != "open") throw new EvolveException($"Proposal {id} is {status}; only an open proposal can be accepted.", 1, "Run 'oml learn propose' for current proposals.");
+        if (status != "open") throw new CommandException($"Proposal {id} is {status}; only an open proposal can be accepted.", 1, "Run 'oml learn propose' for current proposals.");
         var apply = (JsonObject)p["apply"]!;
         var undo = new JsonObject();
         object result;
@@ -287,7 +260,7 @@ static class EvolveCommand
                     var args = new List<string> { "add", r!["text"]!.GetValue<string>(), "--kind", r["kind"]!.GetValue<string>(), "--why", r["why"]!.GetValue<string>(), "--tags", "evolve", "--src", "evolve", "--dir", folder };
                     if (r["module"] is JsonValue m) args.AddRange(["--module", m.GetValue<string>()]);
                     var (code, output) = Captured(() => MemoryCommand.Run([.. args]));
-                    if (code != 0 || output?["id"] is not JsonValue rid) throw new EvolveException("oml memory add refused the record: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, output?["hint"]?.GetValue<string>());
+                    if (code != 0 || output?["id"] is not JsonValue rid) throw new CommandException("oml memory add refused the record: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, output?["hint"]?.GetValue<string>());
                     ids.Add(rid.GetValue<int>());
                 }
                 undo["records"] = ids;
@@ -298,7 +271,7 @@ static class EvolveCommand
             {
                 var name = apply["skill"]!.GetValue<string>();
                 var draft = apply["draft"]!.GetValue<string>();
-                if (!File.Exists(draft)) throw new EvolveException($"The draft {draft} is gone. Run 'oml learn propose' again.", 1);
+                if (!File.Exists(draft)) throw new CommandException($"The draft {draft} is gone. Run 'oml learn propose' again.", 1);
                 string? backup = null;
                 if (CompanySkills.Installed().TryGetValue(name, out var installed))
                 {
@@ -307,7 +280,7 @@ static class EvolveCommand
                     File.Copy(installed, backup, overwrite: true);
                 }
                 var (code, output) = Captured(() => CompanySkills.Run(["add", draft, "--force"]));
-                if (code != 0) throw new EvolveException("oml skills add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
+                if (code != 0) throw new CommandException("oml skills add refused the draft: " + (output?["error"]?.GetValue<string>() ?? "no output"), 1, "Fix the draft file, then accept again.");
                 undo["skill"] = name;
                 undo["backup"] = backup;
                 result = new { accepted = id, skill = name, file = output?["file"]?.GetValue<string>(), open = $"oml doc {name}" };
@@ -316,11 +289,11 @@ static class EvolveCommand
             case "patch":
             {
                 var file = apply["file"]!.GetValue<string>();
-                if (EvolveProposals.IsRules(file)) throw new EvolveException("A proposal never changes rules.md.", 2);
-                if (!File.Exists(file)) throw new EvolveException($"File not found: {file}", 1);
+                if (EvolveProposals.IsRules(file)) throw new CommandException("A proposal never changes rules.md.", 2);
+                if (!File.Exists(file)) throw new CommandException($"File not found: {file}", 1);
                 var before = File.ReadAllText(file);
                 var lines = ((JsonArray)apply["insert"]!).Select(x => x!.GetValue<string>()).ToList();
-                if (lines.All(l => before.Contains(l, StringComparison.Ordinal))) throw new EvolveException($"{Path.GetFileName(file)} has these lines already.", 1);
+                if (lines.All(l => before.Contains(l, StringComparison.Ordinal))) throw new CommandException($"{Path.GetFileName(file)} has these lines already.", 1);
                 var after = EvolveProposals.InsertUnder(before, apply["heading"]!.GetValue<string>(), lines);
                 if (before.Contains("\r\n")) after = after.Replace("\n", "\r\n");
                 var backup = Path.Combine(EvolveDir(folder), "backup", $"{id}-{Path.GetFileName(file)}");
@@ -334,7 +307,7 @@ static class EvolveCommand
                 result = new { accepted = id, file, lines = lines.Count };
                 break;
             }
-            default: throw new EvolveException($"Proposal {id} has an unknown kind.", 1);
+            default: throw new CommandException($"Proposal {id} has an unknown kind.", 1);
         }
         p["status"] = "accepted";
         p["acceptedAt"] = Now();
@@ -355,12 +328,12 @@ static class EvolveCommand
 
     static int Undo(Opts o)
     {
-        if (o.Words.Count != 1) throw new EvolveException("Give one proposal id.", 2, "Usage: oml learn undo <id>");
+        if (o.Words.Count != 1) throw new CommandException("Give one proposal id.", 2, "Usage: oml learn undo <id>");
         var folder = o.Folder;
         var id = o.Words[0];
         var state = LoadState(folder);
         var entry = Accepted(state).OfType<JsonObject>().LastOrDefault(a => a["id"]?.GetValue<string>() == id && a["undoneAt"] is null)
-            ?? throw new EvolveException($"Proposal {id} is not accepted, or was undone already.", 1, "See: oml learn history");
+            ?? throw new CommandException($"Proposal {id} is not accepted, or was undone already.", 1, "See: oml learn history");
         var undo = (JsonObject)entry["undo"]!;
         object result;
         switch (entry["kind"]!.GetValue<string>())
@@ -372,7 +345,7 @@ static class EvolveCommand
                 {
                     var recordId = rid!.GetValue<int>();
                     var (code, output) = Captured(() => MemoryCommand.Run(["retract", recordId.ToString(CultureInfo.InvariantCulture), "--why", $"undone with oml learn undo {id}", "--src", "evolve", "--dir", folder]));
-                    if (code != 0 && output?["error"]?.GetValue<string>() is { } error && !error.Contains("already", StringComparison.Ordinal)) throw new EvolveException("oml memory retract failed: " + error, 1);
+                    if (code != 0 && output?["error"]?.GetValue<string>() is { } error && !error.Contains("already", StringComparison.Ordinal)) throw new CommandException("oml memory retract failed: " + error, 1);
                     retracted.Add(recordId);
                 }
                 result = new { undone = id, retracted };
@@ -396,13 +369,13 @@ static class EvolveCommand
                     // The file changed since: take out only the inserted lines, when they are still there together.
                     var nl = now.Contains("\r\n") ? "\r\n" : "\n";
                     var block = string.Join(nl, ((JsonArray)undo["insert"]!).Select(x => x!.GetValue<string>())) + nl;
-                    if (!now.Contains(block, StringComparison.Ordinal)) throw new EvolveException($"{Path.GetFileName(file)} changed since the proposal was accepted, and the added lines are not there as they were. Remove them by hand.", 1);
+                    if (!now.Contains(block, StringComparison.Ordinal)) throw new CommandException($"{Path.GetFileName(file)} changed since the proposal was accepted, and the added lines are not there as they were. Remove them by hand.", 1);
                     File.WriteAllText(file, now.Replace(block, "", StringComparison.Ordinal));
                 }
                 result = new { undone = id, file };
                 break;
             }
-            default: throw new EvolveException($"Proposal {id} has an unknown kind.", 1);
+            default: throw new CommandException($"Proposal {id} has an unknown kind.", 1);
         }
         entry["undoneAt"] = Now();
         if (Proposals(state)[id] is JsonObject p) p["status"] = "undone";

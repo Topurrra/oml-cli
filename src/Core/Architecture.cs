@@ -66,7 +66,7 @@ static partial class Architecture
         {
             var overrides = ReadOverrides(singles.GetValueOrDefault("--layers"));
             var result = Read(sources, apps, singles.GetValueOrDefault("--team-label"), overrides);
-            var json = result.document.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            var json = result.document.ToJsonString(JsonOutput.EscapedIndented);
             var page = ArchitecturePage.Render(json);
             using (var stream = new FileStream(html, force ? FileMode.Create : FileMode.CreateNew))
             using (var writer = new StreamWriter(stream)) writer.Write(page);
