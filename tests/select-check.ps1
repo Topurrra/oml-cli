@@ -1,5 +1,5 @@
 # Checks --select <path>, the built-in way to take a few fields out of a command's JSON output (no jq, no pipe):
-# the unit tests of the parser and evaluator (tests/SelectTests, no oml.exe), then through oml.exe on a module built with
+# (the parser and evaluator have their unit tests in tests/OmlCli.Tests/Select), through oml.exe on a module built with
 # `oml new` + `apply`: a launcher command (spec check) and Core commands (inspect, find, describe), --select=<path>,
 # the path that does not exist (exit 2 and the keys there, never a stack trace), a path with no value, an error answer
 # that stays whole, the same bytes with and without --select (and, when OML_SELECT_BASELINE names another oml.exe, the
@@ -33,15 +33,6 @@ function Invoke-Oml([string[]]$Arguments) {
 }
 
 try {
-  # 1. The unit tests of the parser and the evaluator.
-  $unitProject = Join-Path $PSScriptRoot 'SelectTests\SelectTests.csproj'
-  $build = & dotnet build -c Release -v q -nologo $unitProject 2>&1 | Out-String
-  Require ($LASTEXITCODE -eq 0) "SelectTests did not build: $build"
-  $unitExe = Join-Path $PSScriptRoot 'SelectTests\bin\Release\net10.0\SelectTests.exe'
-  $unit = & $unitExe 2>&1 | Out-String
-  Require ($LASTEXITCODE -eq 0 -and $unit -match 'select unit tests: \d+ checks, 0 failed') "unit tests: $unit"
-  Write-Host "ok   select: unit tests ($([regex]::Match($unit, '\d+ checks').Value) of the parser and the evaluator)"
-
   # The fixture: a module with entities, built with oml new + apply.
   $module = Join-Path $work 'S.oml'
   & $Oml new (Join-Path $work 'M.oml') --kind CrossDevice --name M | Out-Null
