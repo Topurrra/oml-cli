@@ -77,7 +77,7 @@ Write-Host "ok   plugin: both layouts, every JSON parses, versions are oml's ($v
 # 3. Skills.
 $own = Join-Path $out 'skills/outsystems-oml'
 Require ((Frontmatter (Join-Path $own 'SKILL.md')).name -eq 'outsystems-oml') 'oml skill name'
-foreach ($rel in 'rules.md', 'reference/commands.md', 'recipes/README.md', 'architect.md') { Require (Test-Path -LiteralPath (Join-Path $own $rel)) "the oml skill lacks $rel" }
+foreach ($rel in 'rules.md', 'reference/commands.md', 'recipes/README.md') { Require (Test-Path -LiteralPath (Join-Path $own $rel)) "the oml skill lacks $rel" }
 foreach ($rel in 'agents', 'frontend', 'AGENTS.md') { Require (-not (Test-Path -LiteralPath (Join-Path $own $rel))) "the oml skill holds $rel" }
 foreach ($n in 'acme-naming', 'extra-one', 'extra-two') { Require ((Frontmatter (Join-Path $out "skills/$n/SKILL.md")).name -eq $n) "skill $n" }
 Write-Host 'ok   plugin: oml skill, team rule and --skills extras'

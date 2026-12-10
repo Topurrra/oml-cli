@@ -32,7 +32,7 @@ try {
   Require (-not (Test-Path (Join-Path $root '.claude')) -and -not (Test-Path (Join-Path $root '.codex')) -and -not (Test-Path (Join-Path $root '.gemini'))) 'no hooks by default'
   Require (@($r.optional | Where-Object { $_ -like 'oml hooks install*' }).Count -eq 1) "optional names oml hooks install: $($r.optional -join '; ')"
   Require ((Get-Content (Join-Path $root '.gitignore') -Raw) -match '(?m)^staged/') '.gitignore'
-  # Specialist agents: their sources travel with skill/, no agent file is installed, .oml/work/ (the conductor's scratch copies) stays out of git.
+  # Specialist agents: their sources travel with skill/, no agent file is installed, .oml/work/ (scratch copies) stays out of git.
   Require ((Get-Content (Join-Path $root '.gitignore') -Raw) -match '(?m)^\.oml/work/') '.gitignore has .oml/work/'
   foreach ($p in 'skill/agents/oml-review.md', 'skill/domain/oml-data/SKILL.md', 'skill/domain/oml-logic/SKILL.md', 'skill/domain/oml-ui/SKILL.md') { Require (Test-Path (Join-Path $root $p)) "missing $p" }
   Require (-not (Test-Path (Join-Path $root '.claude/agents')) -and -not (Test-Path (Join-Path $root '.github/agents')) -and -not (Test-Path (Join-Path $root '.codex/agents')) -and -not (Test-Path (Join-Path $root '.gemini/agents')) -and -not (Test-Path (Join-Path $root '.qwen')) -and -not (Test-Path (Join-Path $root '.cursor'))) 'create installed agent files'
