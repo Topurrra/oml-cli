@@ -66,7 +66,51 @@ static partial class MapCommand
     // The module file a module command opens, or <Module>.oml when the map read the module from a package only.
     static string FileOf(Map map, string module) => map.Files.TryGetValue(module, out var file) ? Here(file) : module + ".oml";
 
+    // Who writes and who reads each entity, keyed Module.Entity.
+    sealed record EntityUse(
+        List<(string module, string name, bool isStatic)> Shown,
+        Dictionary<string, Dictionary<string, SortedSet<string>>> Writes,   // Module.Entity -> flow -> ops
+        Dictionary<string, SortedSet<string>> Reads);
+
+    static string EntityKey(string module, string entity) => module + "." + entity;
+
     static int Brief(Map map, string? only)
+    {
+        var facts = BriefFacts(map, only);
+        var inScope = facts.Select(f => S(f["name"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var flows = map.Flows.Where(f => inScope.Contains(f.Module)).ToList();
+        var next = new List<string>();
+
+        var apps = BriefApplications(map, inScope);
+        var publicFlows = PublicFlowCallers(map, flows);
+        var entry = BriefEntryPoints(map, facts, flows, publicFlows, next);
+
+        var use = BriefEntityUse(map, inScope);
+        var data = BriefData(use);
+        var notice = BriefNotice(map, inScope, use, publicFlows, out var neverWritten, out var neverRead);
+        var consumed = BriefConsumed(map, facts, next);
+
+        BriefNext(map, only, facts, publicFlows, neverWritten, neverRead, use, next);
+        var nextList = next.Distinct(StringComparer.Ordinal).ToList();
+        // The check line stays even when the entry points fill the list.
+        var keep = nextList.Where(n => n.StartsWith("oml check", StringComparison.Ordinal)).ToList();
+        nextList = nextList.Where(n => !n.StartsWith("oml check", StringComparison.Ordinal)).Take(8 - keep.Count).Concat(keep).ToList();
+
+        var body = new JsonObject
+        {
+            ["scope"] = only is null ? "project" : "module " + S(facts[0]["name"]),
+            ["applications"] = new JsonArray(apps),
+            ["entryPoints"] = entry,
+            ["data"] = data,
+            ["notice"] = notice,
+            ["consumedApis"] = All(consumed),
+            ["next"] = new JsonArray(nextList.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+        };
+        AddBriefNotes(body, only, facts, apps);
+        return Print(map, body);
+    }
+
+    static List<JsonObject> BriefFacts(Map map, string? only)
     {
         var facts = map.Facts;
         if (only is not null)
@@ -75,19 +119,26 @@ static partial class MapCommand
             if (facts.Count == 0)
                 throw new CommandException($"No module named '{only}' in the map. Its modules: {Few(map.Facts.Select(f => S(f["name"])).Order(StringComparer.OrdinalIgnoreCase))}.", 1, "oml map brief (the whole project)");
         }
-        var inScope = facts.Select(f => S(f["name"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var flows = map.Flows.Where(f => inScope.Contains(f.Module)).ToList();
-        var next = new List<string>();
+        return facts;
+    }
 
-        // Applications and their modules.
-        var apps = map.Modules.Where(m => inScope.Contains(S(m["name"]))).GroupBy(m => S(m["application"]), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+    // Applications and their modules.
+    static JsonNode[] BriefApplications(Map map, HashSet<string> inScope) =>
+        map.Modules.Where(m => inScope.Contains(S(m["name"]))).GroupBy(m => S(m["application"]), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => (JsonNode)new JsonObject
             {
                 ["name"] = g.Key,
                 ["modules"] = new JsonArray(g.OrderBy(m => S(m["name"]), StringComparer.OrdinalIgnoreCase).Select(m => (JsonNode)ModuleLine(m)).ToArray()),
             }).ToArray();
 
-        // Entry points: exposed REST methods and the flow behind each, timers, processes, screens and blocks, public actions.
+    // Public actions and who calls them from other modules: call nodes, functions in expressions, JavaScript $actions.
+    static List<(FlowRef flow, List<string> callers)> PublicFlowCallers(Map map, List<FlowRef> flows) =>
+        flows.Where(f => f.Flow["public"]?.GetValue<bool>() == true && !f.Path.Contains('/'))
+            .Select(f => (flow: f, callers: CallersOf(map, f.Module, f.Path, exact: true).Where(c => RunsAction(c.call)).Select(c => c.flow.Module).ToList())).ToList();
+
+    // Entry points: exposed REST methods and the flow behind each, timers, processes, screens and blocks, public actions.
+    static JsonObject BriefEntryPoints(Map map, List<JsonObject> facts, List<FlowRef> flows, List<(FlowRef flow, List<string> callers)> publicFlows, List<string> next)
+    {
         var rest = new List<string>();
         foreach (var f in facts)
         {
@@ -111,13 +162,9 @@ static partial class MapCommand
             .GroupBy(f => f.Module + "/" + f.Path[..f.Path.LastIndexOf('/')], StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => $"{g.Key}: {Few(g.Select(f => Leaf(f.Path)))}").ToList();
-        // Public actions and who calls them from other modules: call nodes, functions in expressions, JavaScript $actions.
-        var publicFlows = flows.Where(f => f.Flow["public"]?.GetValue<bool>() == true && !f.Path.Contains('/'))
-            .Select(f => (flow: f, callers: CallersOf(map, f.Module, f.Path, exact: true).Where(c => RunsAction(c.call)).Select(c => c.flow.Module).ToList())).ToList();
         var calledPublic = publicFlows.Select(p => (p.flow, others: p.callers.Where(c => !Is(c, p.flow.Module)).ToList())).Where(p => p.others.Count > 0)
             .OrderByDescending(p => p.others.Count).ThenBy(p => p.flow.Id, StringComparer.OrdinalIgnoreCase)
             .Select(p => $"{p.flow.Module}.{p.flow.Path} <- {p.others.Count} call(s) from {Few(p.others.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}").ToList();
-        var unusedPublic = publicFlows.Where(p => p.callers.Count == 0).Select(p => $"{p.flow.Module}.{p.flow.Path}").Order(StringComparer.OrdinalIgnoreCase).ToList();
 
         var entry = new JsonObject();
         if (rest.Count > 0) entry["restExposed"] = All(rest);
@@ -126,14 +173,17 @@ static partial class MapCommand
         if (ui.Count > 0) entry["ui"] = All(ui);
         if (calledPublic.Count > 0) entry["publicActions"] = All(calledPublic);
         if (entry.Count == 0) entry["none"] = "No exposed REST method, timer, process, screen action or called public action in the map.";
+        return entry;
+    }
 
-        // Data: per entity, who writes and who reads it. A read names only the entity: it is the reading module's own
-        // entity when it has one, else every module's that defines it.
+    // Data: per entity, who writes and who reads it. A read names only the entity: it is the reading module's own
+    // entity when it has one, else every module's that defines it.
+    static EntityUse BriefEntityUse(Map map, HashSet<string> inScope)
+    {
         var defined = map.Facts.SelectMany(f => Each(f["entities"]).Select(e => (module: S(f["name"]), name: S(e["name"]), isStatic: e["static"]?.GetValue<bool>() == true))).ToList();
         var definers = defined.ToLookup(d => d.name, d => d.module, StringComparer.OrdinalIgnoreCase);
-        var writes = new Dictionary<string, Dictionary<string, SortedSet<string>>>(StringComparer.OrdinalIgnoreCase);   // Module.Entity -> flow -> ops
+        var writes = new Dictionary<string, Dictionary<string, SortedSet<string>>>(StringComparer.OrdinalIgnoreCase);
         var reads = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
-        string Key(string module, string entity) => module + "." + entity;
         IEnumerable<string> Owners(string flowModule, string entity) =>
             definers[entity].Any(d => Is(d, flowModule)) ? new[] { flowModule } : definers[entity];
         foreach (var f in map.Flows)
@@ -143,40 +193,52 @@ static partial class MapCommand
                 var entity = S(c["entity"]);
                 var owners = definers[entity].Any(d => Is(d, S(c["module"]))) ? new[] { S(c["module"]) } : Owners(f.Module, entity);
                 foreach (var o in owners)
-                    if (S(c["op"]) == "get") Add(reads, Key(o, entity), f.Id);
+                    if (S(c["op"]) == "get") AddReader(reads, EntityKey(o, entity), f.Id);
                     else
                     {
-                        if (!writes.TryGetValue(Key(o, entity), out var byFlow)) writes[Key(o, entity)] = byFlow = new(StringComparer.OrdinalIgnoreCase);
+                        if (!writes.TryGetValue(EntityKey(o, entity), out var byFlow)) writes[EntityKey(o, entity)] = byFlow = new(StringComparer.OrdinalIgnoreCase);
                         if (!byFlow.TryGetValue(f.Id, out var ops)) byFlow[f.Id] = ops = new(StringComparer.Ordinal);
                         ops.Add(S(c["op"]));
                     }
             }
             foreach (var entity in Each(f.Flow["reads"]).SelectMany(r => Strings(r["entities"])).Distinct(StringComparer.OrdinalIgnoreCase))
-                foreach (var o in Owners(f.Module, entity)) Add(reads, Key(o, entity), f.Id);
+                foreach (var o in Owners(f.Module, entity)) AddReader(reads, EntityKey(o, entity), f.Id);
         }
-        static void Add(Dictionary<string, SortedSet<string>> into, string key, string flow)
-        {
-            if (!into.TryGetValue(key, out var set)) into[key] = set = new(StringComparer.OrdinalIgnoreCase);
-            set.Add(flow);
-        }
-        var data = new JsonObject();
         var shown = defined.Where(d => inScope.Contains(d.module)).OrderBy(d => d.module, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.name, StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var d in shown)
+        return new EntityUse(shown, writes, reads);
+    }
+
+    static void AddReader(Dictionary<string, SortedSet<string>> into, string key, string flow)
+    {
+        if (!into.TryGetValue(key, out var set)) into[key] = set = new(StringComparer.OrdinalIgnoreCase);
+        set.Add(flow);
+    }
+
+    static JsonObject BriefData(EntityUse use)
+    {
+        var data = new JsonObject();
+        foreach (var d in use.Shown)
         {
-            var key = Key(d.module, d.name);
+            var key = EntityKey(d.module, d.name);
             var o = new JsonObject();
             if (d.isStatic) o["static"] = true;
-            var w = writes.GetValueOrDefault(key)?.Select(x => $"{x.Key} ({string.Join(", ", x.Value)})").ToList() ?? [];
-            var r = reads.GetValueOrDefault(key)?.ToList() ?? [];
+            var w = use.Writes.GetValueOrDefault(key)?.Select(x => $"{x.Key} ({string.Join(", ", x.Value)})").ToList() ?? [];
+            var r = use.Reads.GetValueOrDefault(key)?.ToList() ?? [];
             o["writtenBy"] = new JsonArray(w.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
             o["readBy"] = new JsonArray(r.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
             data[key] = o;
         }
+        return data;
+    }
 
-        // Notice: what a reader would want to know first.
-        var neverWritten = shown.Where(d => !d.isStatic && reads.ContainsKey(Key(d.module, d.name)) && !writes.ContainsKey(Key(d.module, d.name))).Select(d => Key(d.module, d.name)).ToList();
-        var neverRead = shown.Where(d => writes.ContainsKey(Key(d.module, d.name)) && !reads.ContainsKey(Key(d.module, d.name))).Select(d => Key(d.module, d.name)).ToList();
-        var unusedEntities = shown.Where(d => !d.isStatic && !writes.ContainsKey(Key(d.module, d.name)) && !reads.ContainsKey(Key(d.module, d.name))).Select(d => Key(d.module, d.name)).ToList();
+    // Notice: what a reader would want to know first.
+    static JsonObject BriefNotice(Map map, HashSet<string> inScope, EntityUse use, List<(FlowRef flow, List<string> callers)> publicFlows, out List<string> neverWritten, out List<string> neverRead)
+    {
+        var shown = use.Shown;
+        neverWritten = shown.Where(d => !d.isStatic && use.Reads.ContainsKey(EntityKey(d.module, d.name)) && !use.Writes.ContainsKey(EntityKey(d.module, d.name))).Select(d => EntityKey(d.module, d.name)).ToList();
+        neverRead = shown.Where(d => use.Writes.ContainsKey(EntityKey(d.module, d.name)) && !use.Reads.ContainsKey(EntityKey(d.module, d.name))).Select(d => EntityKey(d.module, d.name)).ToList();
+        var unusedEntities = shown.Where(d => !d.isStatic && !use.Writes.ContainsKey(EntityKey(d.module, d.name)) && !use.Reads.ContainsKey(EntityKey(d.module, d.name))).Select(d => EntityKey(d.module, d.name)).ToList();
+        var unusedPublic = publicFlows.Where(p => p.callers.Count == 0).Select(p => $"{p.flow.Module}.{p.flow.Path}").Order(StringComparer.OrdinalIgnoreCase).ToList();
         // A name defined in two or more modules: top-level actions, entities and structures.
         var names = map.Facts.SelectMany(f =>
             Each(f["entities"]).Select(e => (name: S(e["name"]), module: S(f["name"]), kind: "Entity"))
@@ -195,8 +257,12 @@ static partial class MapCommand
         if (unusedEntities.Count > 0) notice["neitherReadNorWritten"] = All(unusedEntities);
         if (unusedPublic.Count > 0) notice["unusedPublic"] = All(unusedPublic);
         notice["note"] = "Flows only: screen and block aggregates are not in the map, and writers outside the map (another application, a bootstrap, by hand) are unknown. Static entities are not listed in neverWritten.";
+        return notice;
+    }
 
-        // Consumed REST methods with their callers.
+    // Consumed REST methods with their callers.
+    static List<string> BriefConsumed(Map map, List<JsonObject> facts, List<string> next)
+    {
         var consumed = new List<string>();
         foreach (var f in facts)
             foreach (var api in Each(f["restConsumed"]))
@@ -207,34 +273,27 @@ static partial class MapCommand
                     consumed.Add($"{m}.{S(api["name"])}.{S(meth["name"])} {S(meth["verb"])} {S(meth["url"])} <- {(callers.Count == 0 ? "(no caller)" : Few(callers))}");
                     if (consumed.Count == 1) next.Add($"oml map api {S(api["name"])}.{S(meth["name"])}");
                 }
+        return consumed;
+    }
 
-        // Next: the entry points first, then the data worth a look, then the check.
+    // Next: the entry points first, then the data worth a look, then the check.
+    static void BriefNext(Map map, string? only, List<JsonObject> facts, List<(FlowRef flow, List<string> callers)> publicFlows,
+        List<string> neverWritten, List<string> neverRead, EntityUse use, List<string> next)
+    {
         if (publicFlows.Where(p => p.callers.Any(c => !Is(c, p.flow.Module))).OrderByDescending(p => p.callers.Count).FirstOrDefault() is { flow: not null } top)
             next.Add($"oml map impact {top.flow.Module}.{top.flow.Path}");
         if (neverWritten.Concat(neverRead).FirstOrDefault() is { } odd) next.Add($"oml map data {odd[(odd.IndexOf('.') + 1)..]}");
-        else if (shown.FirstOrDefault() is { name.Length: > 0 } first) next.Add($"oml map data {first.name}");
+        else if (use.Shown.FirstOrDefault() is { name.Length: > 0 } first) next.Add($"oml map data {first.name}");
         if (only is null && Strings(map.Info["inputs"]).FirstOrDefault() is { } input) next.Add($"oml check --in {Here(input)}");
         else if (only is not null) next.Add($"oml check {FileOf(map, S(facts[0]["name"]))}");
-        var nextList = next.Distinct(StringComparer.Ordinal).ToList();
-        // The check line stays even when the entry points fill the list.
-        var keep = nextList.Where(n => n.StartsWith("oml check", StringComparison.Ordinal)).ToList();
-        nextList = nextList.Where(n => !n.StartsWith("oml check", StringComparison.Ordinal)).Take(8 - keep.Count).Concat(keep).ToList();
+    }
 
-        var body = new JsonObject
-        {
-            ["scope"] = only is null ? "project" : "module " + S(facts[0]["name"]),
-            ["applications"] = new JsonArray(apps),
-            ["entryPoints"] = entry,
-            ["data"] = data,
-            ["notice"] = notice,
-            ["consumedApis"] = All(consumed),
-            ["next"] = new JsonArray(nextList.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
-        };
-        // docs.folders: the top 2 notes about this module (or about the applications) when the user set note folders; nothing otherwise.
+    // docs.folders: the top 2 notes about this module (or about the applications) when the user set note folders; nothing otherwise.
+    static void AddBriefNotes(JsonObject body, string? only, List<JsonObject> facts, JsonNode[] apps)
+    {
         var noteWarnings = new List<string>();
         var noteQuery = only is not null ? S(facts[0]["name"]) : string.Join(" ", apps.Select(a => ((JsonObject)a)["name"]!.GetValue<string>()).Take(3));
         if (DocNotes.Top(noteQuery, 2, noteWarnings) is { } noteHits) body["notes"] = noteHits;
         if (noteWarnings.Count > 0) body["notesWarning"] = new JsonArray(noteWarnings.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray());
-        return Print(map, body);
     }
 }
