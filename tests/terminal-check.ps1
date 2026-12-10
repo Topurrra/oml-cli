@@ -1,6 +1,6 @@
 # Terminal view regression. Redirected stdout must stay byte-identical JSON (compared with 1.8.0 goldens),
 # --json and output.format json (project config) force JSON, output.format human renders the human view, --json / --human
-# beat the config, a set OML_OUTPUT is ignored, and NO_COLOR gives no escape sequences. The renderer's unit-style self-tests (`oml terminal-test`) need no console.
+# beat the config, a set OML_OUTPUT is ignored, and NO_COLOR gives no escape sequences. The renderer's own cases are unit tests (tests/OmlCli.Tests/Terminal).
 param($Oml, $Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -10,11 +10,6 @@ Require-TestFile (Join-Path $Fixtures 'r0.oml') 'fixture module r0.oml'
 try {
 $tests = $PSScriptRoot
 $golden = Join-Path $tests 'terminal-golden'
-
-# --- 0. The renderer's own self-tests (no console, no Service Studio). ---
-$st = & $Oml terminal-test
-if ($LASTEXITCODE -ne 0 -or $st -ne 'ok') { throw "terminal renderer self-test failed:`n$st" }
-Write-Host 'ok   terminal renderer self-test'
 
 $reactive = Join-Path $Fixtures 'r0.oml'
 
