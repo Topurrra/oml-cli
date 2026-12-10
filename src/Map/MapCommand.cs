@@ -160,8 +160,11 @@ static partial class MapCommand
         }
         var map = new Map { Project = project, Info = JsonNode.Parse(File.ReadAllText(projectFile))!.AsObject() };
         var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json").Order(StringComparer.Ordinal)
-            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject()).ToList();
+        // Ordered by the input's path, not by the source file's name (a hash of that path): every answer then lists
+        // modules in the same order on every machine and folder.
+        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json")
+            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject())
+            .OrderBy(d => d["file"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase).ToList();
         // One module in two inputs (an .oap and the same module extracted or pulled next to it) counts once: the facts of
         // the newest input win, so the map neither repeats the module nor fails on it. A lone .oml knows no application;
         // the winner then keeps the application another input names. Only copies that differ are reported.

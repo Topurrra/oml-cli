@@ -124,7 +124,7 @@
       "args": ["map", "data", "Customer", "--project", "golden"],
       "exit": 0,
       "stdout": [
-        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"entity\":\"Customer\",\"definedIn\":[\"GoldSql\",\"GoldA\"],\"writtenBy\":[],\"readBy\":[],\"launches\":[],\"valuesFrom\":[],\"valuesTo\":[]}\r\n"
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"entity\":\"Customer\",\"definedIn\":[\"GoldA\",\"GoldSql\"],\"writtenBy\":[],\"readBy\":[],\"launches\":[],\"valuesFrom\":[],\"valuesTo\":[]}\r\n"
       ],
       "stderr": []
     },
