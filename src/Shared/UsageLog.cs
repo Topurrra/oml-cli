@@ -3,8 +3,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // Local usage log, on by default since 1.15 (oml learn and memory recall learn from it): it writes
 // %LOCALAPPDATA%\oml-cli\usage.jsonl (Locations.UsageLog); usage.log off in the project configuration turns it off. At 20 MB

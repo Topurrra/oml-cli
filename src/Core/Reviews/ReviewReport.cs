@@ -2,8 +2,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Checks;
 
-namespace OmlCli;
+namespace OmlCli.Core.Reviews;
 
 // The `oml review` reports made from its full JSON: Markdown for a pull request or an approval, short release notes
 // for testers, and one offline HTML page in the style of the check page.

@@ -1,3 +1,4 @@
+using OmlCli.Project;
 using OmlSearch.Models;
 using OmlSearch.Semantic;
 using OmlSearch.Semantic.Model2Vec;

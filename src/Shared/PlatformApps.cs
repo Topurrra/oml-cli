@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The OutSystems platform and system applications (System Components, Service Center, Users, LifeTime, ...) and the
 // OutSystems-owned ones Service Studio greys (OutSystems UI, Charts, Maps, Templates, Sample Data, ...), with their

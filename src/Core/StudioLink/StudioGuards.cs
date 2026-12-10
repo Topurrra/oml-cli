@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Pure decisions for install, publish and references. No Service Studio call and no model load happens here,
 // so the self-test can run them on fake data.

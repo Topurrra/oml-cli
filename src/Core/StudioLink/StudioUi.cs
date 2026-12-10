@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Service Studio's window through UI Automation: `oml studio tabs`, `close`, `focus` and `oml publish <file> --close`.
 // Service Studio's MCP server has no tool for this. The automation runs in Windows PowerShell, which is part of Windows,

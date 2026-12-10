@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Aggregates;
 using OutSystems.Model.Logic.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Reviews;
 
 // `oml review`: "possible row exclusion". An aggregate joins B to A "with or without" (a left join): A rows without a
 // match in B stay, with every B attribute empty. A filter that compares an attribute of B is false for those rows, so

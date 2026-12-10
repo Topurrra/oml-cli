@@ -1,8 +1,12 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Specs;
+using OmlCli.Core.Visuals;
+using OmlCli.Shared;
 
-[assembly: OmlCli.CoreEntry(typeof(OmlCli.CoreEntry))]
+[assembly: OmlCli.Shared.CoreEntry(typeof(OmlCli.Core.Commands.CoreEntry))]
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // Core's side of ICoreEntry: each member hands over to the command code that was the reflection target before.
 sealed class CoreEntry : ICoreEntry

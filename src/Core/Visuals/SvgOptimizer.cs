@@ -2,10 +2,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using OmlCli.Core.Inspection;
 using SkiaSharp;
 using Svg.Skia;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // Lossless-looking SVG optimization in the spirit of SVGO, written for oml (no SVGO code). Every result is drawn with
 // Svg.Skia at 1x and 4x and compared with the original; if the pixels differ, the original is kept.

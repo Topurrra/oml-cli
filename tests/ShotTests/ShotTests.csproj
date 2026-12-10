@@ -6,6 +6,10 @@
     <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
   <ItemGroup>
+    <!-- What src\GlobalUsings.cs gives the launcher files compiled in below. -->
+    <Using Include="OmlCli.Shared" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="..\..\src\Shared\ScreenshotSize.cs" Link="ScreenshotSize.cs" />
     <Compile Include="..\..\src\Qa\QaPng.cs" Link="QaPng.cs" />
     <Compile Include="..\..\src\Qa\QaPixelMatch.cs" Link="QaPixelMatch.cs" />

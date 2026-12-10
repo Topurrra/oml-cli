@@ -1,9 +1,13 @@
 using System.Collections;
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 record CopySpec(string From, List<string> Elements, string? Into = null);
 record ContentFileSpec(string Name, string File, bool? Public = null, Dictionary<string, string>? Localized = null);
@@ -345,22 +349,22 @@ static class Content
 
     public static object Inspect(IESpace m) => new
     {
-        images = OmlCli.Inspect.ByName(Items(m, "Images")).Select(x => new
+        images = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Images")).Select(x => new
         {
             name = Model.NameOf(x),
             format = Reflect.Get(x, "OriginalFormat")?.ToString(),
             bytes = (Reflect.Get(x, "ImageContent") as byte[])?.Length,
             localized = x is OutSystems.Model.UI.IImage { LocalizedImages: var l } && l.Any() ? l.Select(i => i.Locale?.Culture.ToString().Replace('_', '-')).Order(StringComparer.Ordinal).ToList() : null
         }),
-        scripts = OmlCli.Inspect.ByName(Items(m, "Scripts")).Select(x => new { name = Model.NameOf(x), javaScript = Reflect.Get(x, "JavaScript") }),
-        resources = OmlCli.Inspect.ByName(Items(m, "Resources")).Select(x => new { name = Model.NameOf(x), isPublic = Reflect.Get(x, "Public"), bytes = (Reflect.Get(x, "ResourceContent") as byte[])?.Length }),
-        themes = OmlCli.Inspect.ByName(Items(m, "MobileThemes").Concat(Items(m, "WebThemes"))).Select(x => new { name = Model.NameOf(x), styleSheet = Reflect.Get(x, "StyleSheet"), baseTheme = Reflect.Get(x, "BaseTheme") is { } b ? Model.NameOf(b) : null }),
+        scripts = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Scripts")).Select(x => new { name = Model.NameOf(x), javaScript = Reflect.Get(x, "JavaScript") }),
+        resources = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Resources")).Select(x => new { name = Model.NameOf(x), isPublic = Reflect.Get(x, "Public"), bytes = (Reflect.Get(x, "ResourceContent") as byte[])?.Length }),
+        themes = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "MobileThemes").Concat(Items(m, "WebThemes"))).Select(x => new { name = Model.NameOf(x), styleSheet = Reflect.Get(x, "StyleSheet"), baseTheme = Reflect.Get(x, "BaseTheme") is { } b ? Model.NameOf(b) : null }),
         locales = Items(m, "Locales").Select(x => Reflect.Get(x, "Culture")?.ToString()?.Replace('_', '-')).Order(StringComparer.Ordinal),
         translations = m.TextResources.OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => new
         {
             text = x.Id,
             values = x.Translations.Select(t => new { locale = t.Culture.ToString().Replace('_', '-'), translation = t.Value }).OrderBy(t => t.locale, StringComparer.Ordinal)
         }),
-        folders = OmlCli.Inspect.ByName(m.Folders).Select(f => new { name = Model.NameOf(f), area = Reflect.Get(f, "ParentFolder")?.ToString(), elements = OmlCli.Inspect.ByName(Items(f, "Entries")).Select(Model.NameOf) }),
+        folders = OmlCli.Core.Inspection.Inspect.ByName(m.Folders).Select(f => new { name = Model.NameOf(f), area = Reflect.Get(f, "ParentFolder")?.ToString(), elements = OmlCli.Core.Inspection.Inspect.ByName(Items(f, "Entries")).Select(Model.NameOf) }),
     };
 }

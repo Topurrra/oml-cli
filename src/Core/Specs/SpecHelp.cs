@@ -2,8 +2,9 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // Spec errors that teach: a misspelled key gets "did you mean", a wrong value gets a short correct example.
 // Examples live here and nowhere else. Keys are spec keys or flow node kinds; each fragment must stay valid

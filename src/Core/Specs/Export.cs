@@ -1,8 +1,11 @@
 using System.Text.Json.Nodes;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Reviews;
 using OutSystems.Model;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // `oml export <module.oml> <Element>...`: a screen, block, email, server action or OnException action as structured JSON, for code that transforms it (the
 // first is `oml migrate`). It reads the facts describe prints, with describe's readers, and writes flows as a spec `flow`

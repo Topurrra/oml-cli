@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // An existing element listed in a creation list. New parts are added under the same rules as addParts and
 // addVariables; a setting the spec gives that differs from the module is a problem naming the key and the op to use.

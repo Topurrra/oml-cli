@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Studio;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Service Studio 11.55.95+ names why one of its OML tools failed with an OML_TOOL_* code in the tool result. Each code
 // becomes one oml message that says the exact thing to do. Without a code, the caller keeps Service Studio's own text.

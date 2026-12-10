@@ -1,8 +1,10 @@
 using System.Collections;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Visuals;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // `oml flow <module.oml> <Element>`: one flow (an action, screen action, data action or preparation) as a graph:
 // its nodes with their Service Studio positions (model units, as FlowLayout reads them) and its connectors. The Dif

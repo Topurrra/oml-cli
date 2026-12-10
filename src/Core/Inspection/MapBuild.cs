@@ -2,6 +2,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic;
@@ -9,7 +13,7 @@ using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.Processes;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // `oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...`: an application map of every module of
 // a project, for agents to query without loading modules (`oml map overview|uses|impact|data|api`, in the launcher).

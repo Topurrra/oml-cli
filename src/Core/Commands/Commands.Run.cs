@@ -2,8 +2,11 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Visuals;
+using OmlCli.Shared;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // `oml batch <steps.json>`: several read/change commands in one process. Service Studio's model loads once, and a
 // module that a step only reads stays open for the next step (see Model.Borrow). Every step is the argument list

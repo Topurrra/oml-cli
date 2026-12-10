@@ -2,11 +2,16 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Visuals;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // `oml test scenarios <source.oml> <staged.oml> [--out <folder>]`: the scenarios a change needs, from the model, so a
 // person knows what to test and an agent knows what to automate. Two kinds:

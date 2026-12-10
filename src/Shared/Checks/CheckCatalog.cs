@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Checks;
 
 // The `oml check` rule catalog and its input checks (arguments, outputs, rules file, baseline). No model types:
 // the launcher compiles this file too.

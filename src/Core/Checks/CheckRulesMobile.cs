@@ -1,8 +1,9 @@
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // Mobile module rules: Code Quality's "Client and server-side Entities and logic aren't isolated" and "Monolithic mobile UI module", and the
 // heuristic behind "Non-optimized local storage". All are off by default (CheckCatalog.Classic). Thresholds are oml's own: Code Quality gives none.

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // Text-level work on OutSystems expressions that must not touch string literals ("..."), dates (#...#), comments or members of
 // another path. No model types: used by the rewrite edit and testable on its own.

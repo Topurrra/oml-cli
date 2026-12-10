@@ -1,11 +1,13 @@
 using System.Text.RegularExpressions;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // oml's own best-practice rules (skill/reference/best-practices.md): structure with a clear yes or no that neither Service Studio nor
 // Code Quality reports. All are off by default (CheckCatalog.Classic). A new rule: one entry in CheckCatalog.cs, one Try(...) below.

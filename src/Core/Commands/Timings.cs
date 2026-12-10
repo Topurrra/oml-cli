@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // `--timings`: milliseconds per phase of one command, added to its JSON report as "timings". A phase counts only
 // its own time: a load inside "reopen" counts as "reopen", and Service Studio's start-up inside the first load as

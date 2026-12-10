@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // What `--out <file>` asks for: the file, and whether --force allows replacing it.
 internal sealed record OutRequest(string Path, bool Force, string[] Command);

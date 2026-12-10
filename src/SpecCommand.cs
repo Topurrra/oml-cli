@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

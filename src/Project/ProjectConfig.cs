@@ -1,8 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Project;
 
 // `oml config`: the project configuration, `.oml/oml-config.json` in the project root. A person turns parts of the work
 // on or off there (phone and tablet, dark theme, browser checks, questions, which steps need a yes, which commands may run, apply's

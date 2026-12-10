@@ -3,7 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
 
-namespace OmlCli;
+namespace OmlCli.Core.Packaging;
 
 // The OAP/OSP "Schema 3" manifest, read directly from the package ZIP without loading the model. The reading is
 // tolerant: attributes are strings, missing optional nodes become empty lists. This is what makes `oml app list` and

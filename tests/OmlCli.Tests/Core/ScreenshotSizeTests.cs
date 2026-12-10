@@ -1,3 +1,4 @@
+using OmlCli.Shared;
 namespace OmlCli.Tests.Core;
 
 // oml browser --max-width/--max-height: the size math (aspect ratio kept, never enlarged, both limits), the token

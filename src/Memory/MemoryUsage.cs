@@ -2,8 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Evolve;
 
-namespace OmlCli;
+namespace OmlCli.Memory;
 
 // What the usage log says about the records, without reading the log whole on every `oml memory recall` / `list`.
 //

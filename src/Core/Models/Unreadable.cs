@@ -1,7 +1,7 @@
 using System.Reflection;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // Readers (describe, inspect, tree, find, census) print what they can read. While a collector is open, a part that throws
 // (a widget, node, property, reference) is recorded as {"part", "reason"} and skipped, instead of ending the command.

@@ -1,6 +1,6 @@
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // The text of a model property read by reflection: an expression's text, a plain string as it is, anything else empty.
 static class ModelText

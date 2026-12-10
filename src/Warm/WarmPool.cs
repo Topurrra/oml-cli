@@ -5,8 +5,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Warm;
 
 // Warm workers: a model command (CommandTable.Warms) goes to a background oml process that has Service Studio's model
 // loaded already, so it takes a fraction of a second instead of the 2 to 5 s that Service Studio's start-up costs every

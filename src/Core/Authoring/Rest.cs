@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 record RestSpec(string Name, string? BaseUrl = null, List<RestActionSpec>? Actions = null,
     string? Authentication = null, bool? InternalAccessOnly = null, RestCallbackSpec? OnAuthentication = null,
@@ -45,11 +46,11 @@ static class RestModel
         return hits.SingleOrDefault();
     }
 
-    public static IEnumerable<object> Inspect(IESpace m, bool service, History.View h) => OmlCli.Inspect.ByName(h.Keep(Integrations(m, service))).Select(i => new
+    public static IEnumerable<object> Inspect(IESpace m, bool service, History.View h) => OmlCli.Core.Inspection.Inspect.ByName(h.Keep(Integrations(m, service))).Select(i => new
     {
         name = Model.NameOf(i),
         baseUrl = Reflect.Get(i, "BaseURL"),
-        methods = OmlCli.Inspect.ByName(Actions(i)).Select(a => new { name = Model.NameOf(a), method = Reflect.Get(a, "HTTPMethod")?.ToString(), url = Reflect.Get(a, "URLPath") }),
+        methods = OmlCli.Core.Inspection.Inspect.ByName(Actions(i)).Select(a => new { name = Model.NameOf(a), method = Reflect.Get(a, "HTTPMethod")?.ToString(), url = Reflect.Get(a, "URLPath") }),
         lastModifiedBy = h.By(i),
         lastModifiedDate = h.On(i),
     });

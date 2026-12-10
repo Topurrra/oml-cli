@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // Per-field record mappings. When a record is passed to a parameter or assigned to a variable of another record type,
 // Service Studio keeps one mapping per target field (`LastId = Source.List.Current.Id`). The typed V1 model does not

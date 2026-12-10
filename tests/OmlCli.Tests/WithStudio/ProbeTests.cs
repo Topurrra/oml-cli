@@ -1,3 +1,6 @@
+using OmlCli.Core.Commands;
+using OmlCli.Core.Models;
+using OmlCli.Shared;
 namespace OmlCli.Tests.WithStudio;
 
 // The compatibility probe oml runs on a new Service Studio build (SelfTest.Run, also oml selftest and oml doctor --selftest):

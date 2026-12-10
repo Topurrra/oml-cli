@@ -1,6 +1,9 @@
+using OmlCli.Core.Checks;
+using OmlCli.Core.Reviews;
+using OmlCli.Shared;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // The author oml writes on what it creates or changes, so Service Studio shows a name instead of "Unknown".
 // The launcher passes it (the `author` setting of the project profile, else the detected name, see

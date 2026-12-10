@@ -1,7 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared;
+using OmlCli.Shared.Studio;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.Packaging;
 
 // `oml publish --in <folder> --order <order.json>`: publish many modules in the order of `oml architecture --publish-order`.
 // The loop takes the publisher as a parameter, so the self-test runs it with a fake and never touches Service Studio.

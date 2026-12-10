@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using OmlCli.Shared;
 
 namespace OmlCli.Tests.WithStudio;
 

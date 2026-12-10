@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Search;
 using OmlSearch.Index;
 using OmlSearch.Models;
 

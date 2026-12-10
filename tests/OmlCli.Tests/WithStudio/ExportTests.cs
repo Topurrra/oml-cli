@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 

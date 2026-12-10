@@ -1,9 +1,11 @@
+using OmlCli.Core.Reviews;
+using OmlCli.Shared.Search;
 using OmlSearch.Adapters.OutSystems;
 using OmlSearch.Index;
 using OmlSearch.Models;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // `oml find <module.oml> --text "<words>"`: this module's own elements ranked by the search engine of `oml doc --search`.
 // Three fields: the element's name (strongest), its description, and the text inside it (expressions, SQL, labels,

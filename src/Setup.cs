@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json.Nodes;
 using Microsoft.Win32;
+using OmlCli.Shared.Studio;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

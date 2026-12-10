@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // (System) server actions a module does not reference yet (ListAppend, ListClear, ListInsert, ListRemove, ListAppendAll,
 // ListDuplicate, LogMessage, CommitTransaction, AbortTransaction, ...). Service Studio adds them with Manage Dependencies,

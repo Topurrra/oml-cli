@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // Service Studio's own test cases (the module tree's Tests, shown once a module has one; run with Run Selected Test Case, which runs
 // them on the server). A test case is a flow of its own, with an optional Setup and TearDown flow, and assert nodes:

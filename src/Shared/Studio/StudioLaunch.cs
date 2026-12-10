@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // The one place where oml starts Service Studio or shell-opens a .oml file in it, so the launcher's `oml studio start` and
 // Core's publish/references follow the same three rules. Service

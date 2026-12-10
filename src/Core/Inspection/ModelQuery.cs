@@ -3,8 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Commands;
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // `oml query <module.oml> "<ModelQL>"`: read-only questions on a module's model graph, such as Root { Entities { Name } }.
 // ModelQL is GraphQL over the Model API (OutSystems.ModelQL). Offline it runs through Service Studio's oml-tool.exe

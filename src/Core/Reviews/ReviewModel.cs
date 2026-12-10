@@ -1,10 +1,13 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Reviews;
 
 // `oml review`: one module as a flat list of its own elements, keyed by the model's GlobalKey, so a renamed element is
 // still the same element. Each element keeps its readable properties as text. Parts that are not changes of their own

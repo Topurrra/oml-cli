@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace OmlCli;
+namespace OmlCli.Warm;
 
 // The messages between an oml process and a warm worker, on a named pipe: one byte for the kind, four for the length
 // (little-endian), then the text as UTF-16 code units, so any .NET string (even a lone surrogate) arrives unchanged.

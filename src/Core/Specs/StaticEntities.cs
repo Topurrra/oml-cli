@@ -1,10 +1,11 @@
 using System.Globalization;
+using OmlCli.Core.Checks;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Enumerations;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 record StaticEntitySpec(string Name, List<AttrSpec>? Attributes = null, List<StaticRecordSpec>? Records = null,
     bool? Public = null, string? Description = null);

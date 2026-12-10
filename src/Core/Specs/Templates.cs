@@ -1,6 +1,7 @@
+using OmlCli.Core.Commands;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 static class Templates
 {

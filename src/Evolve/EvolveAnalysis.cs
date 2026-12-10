@@ -3,8 +3,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Memory;
+using OmlCli.Shared.Checks;
 
-namespace OmlCli;
+namespace OmlCli.Evolve;
 
 // `oml learn report`: where agents lose turns, from local evidence only (the usage log, the project's memory store,
 // and check or review JSON reports the user names). Each finding keeps the log lines and record ids it rests on, so a

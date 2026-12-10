@@ -2,8 +2,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Plugin;
 
 // `oml plugin export --out <dir> [--name oml] [--skills <dir>] [--agents <dir>] [--helper-models a,b] [--claude-model <alias>]
 // [--marketplace <dir>] [--force]`: one folder that is a plugin for GitHub Copilot (Agent Plugins 1.0) and for Claude Code,

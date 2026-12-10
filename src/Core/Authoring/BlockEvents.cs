@@ -1,9 +1,10 @@
 using System.Text.Json;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 record EventSpec(string Name, bool Mandatory = true, List<VarSpec>? Inputs = null, string? Description = null);
 

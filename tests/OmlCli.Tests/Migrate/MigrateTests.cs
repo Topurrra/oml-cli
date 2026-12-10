@@ -1,5 +1,11 @@
 using System.Text.Json.Nodes;
 using OmlCli;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
+using OmlCli.Menu;
+using OmlCli.Shared.Search;
 using static OmlCli.Migrate;
 
 namespace OmlCli.Tests.Migrate;

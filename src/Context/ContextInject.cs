@@ -2,8 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Memory;
+using OmlCli.Project;
 
-namespace OmlCli;
+namespace OmlCli.Context;
 
 // Context that rides along in a command's own output, so it reaches every agent that runs oml, hooked or not. Two routes,
 // each behind its own switch, both OFF by default and absolute when off (the switch is read through ProjectConfig.Concern

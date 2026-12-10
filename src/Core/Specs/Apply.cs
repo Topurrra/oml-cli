@@ -1,12 +1,20 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Visuals;
+using OmlCli.Shared;
+using OmlCli.Shared.Checks;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Enumerations;
 using OutSystems.Model.Logic;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 record AttrSpec(string Name, string Type = "Text", int? Length = null, int? Decimals = null,
     bool Mandatory = false, string? Default = null, string? Description = null, string? DeleteRule = null,

@@ -2,10 +2,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 using OmlMemory.Models;
 using OmlMemory.Storage;
 
-namespace OmlCli;
+namespace OmlCli.Memory;
 
 // `oml memory bench <new folder> --records N [--runs R]`: a maintainer tool, not part of the user commands. It writes a
 // synthetic store of N records (a fixed seed, so the same file every time) into a folder that has no store yet, then times

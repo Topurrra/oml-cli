@@ -3,7 +3,7 @@ using System.Text.Json;
 using OutSystems.Model;
 using E = OutSystems.Model.Extensions;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 record ReferenceSpec(string Producer, JsonElement Elements, string? Extension = null, string? Module = null);
 

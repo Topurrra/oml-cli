@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // `oml publish <file>` while a module of the same name is open in Service Studio. Service Studio's MCP cannot load a
 // file into an open module (omlMerge takes only files of its own edit sessions, by hash). When the file differs from

@@ -1,6 +1,7 @@
 using System.Reflection;
+using OmlCli.Shared;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Service Studio's own ownership predicates: OutSystems.RuntimeCommon.Constants (ships with Service Studio) has static
 // bool(ObjectKey) methods that say which applications Studio hides or greys and which modules are protected. They live

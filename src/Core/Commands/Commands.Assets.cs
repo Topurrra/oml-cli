@@ -1,4 +1,6 @@
-namespace OmlCli;
+using OmlCli.Core.Packaging;
+using OmlCli.Core.Specs;
+namespace OmlCli.Core.Commands;
 
 // Commands for packages, extensions, templates and translations.
 public static partial class Cli

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // Change history the model keeps on most top-level elements (CreatedBy, LastModifiedBy, LastModifiedDate, LastMergedBy, LastMergedDate).
 // Read by reflection because no single interface declares them. An element without the properties has no history.

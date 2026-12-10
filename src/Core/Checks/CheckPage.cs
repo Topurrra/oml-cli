@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // The `oml check --out` page: one offline HTML file with the report embedded as JSON.
 static class CheckPage

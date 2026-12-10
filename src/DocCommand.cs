@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Search;
 
 namespace OmlCli;
 

@@ -3,7 +3,7 @@ using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Search;
 
 // The text helpers of oml's search (`oml doc --search`, `oml spec --search`, `oml doc warning`, `oml find --text`, memory
 // recall). The engine itself is the user's OmlSearch (src\OmlSearch, vendored: BM25F, Block-Max WAND, proximity, SymSpell,

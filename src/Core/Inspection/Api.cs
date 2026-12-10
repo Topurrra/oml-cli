@@ -1,8 +1,9 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using OmlCli.Core.Specs;
 using ServiceStudio.PluginAPI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // Read the installed build's API surface, so new builds can be explored without a decompiler.
 static class Api

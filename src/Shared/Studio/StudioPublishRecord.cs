@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // The modules oml published and when, in published.json in oml studio's data folder (Locations.StudioHome).
 // The publish writes it (Studio.PublishOneGuarded, single and batch);

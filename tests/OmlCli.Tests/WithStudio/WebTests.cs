@@ -1,4 +1,6 @@
 using System.Text.Json;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 

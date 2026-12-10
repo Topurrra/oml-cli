@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // The cross-module and cross-application rules of OutSystems Code Quality that the first seven architecture rules do not cover. All are
 // off by default (CheckCatalog.Classic). `oml check` asks for them (Read(extraRules: true)); `oml architecture` never lists them.

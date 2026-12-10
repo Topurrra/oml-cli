@@ -1,7 +1,7 @@
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // Rules that read Service Studio's warnings other than the ones in CheckRules.cs, and flow rules on the same walk.
 // A new rule: one entry in CheckCatalog.cs, one Try(...) or Read(...) below (and its id in StudioRuleIds when Studio has a warning for it).

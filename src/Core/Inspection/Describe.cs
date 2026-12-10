@@ -1,10 +1,12 @@
 using System.Collections;
 using System.Text;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // Read only summaries. Connector children are the persisted source of flow topology.
 static class Describe
@@ -396,8 +398,8 @@ static class Describe
             // Model defaults for a regular entity: Expose Read Only Yes, Update Behavior All Attributes.
             if (!e.ExposeReadOnly) Line(indent, "expose read only: no");
             if (e.UpdateBehavior == OutSystems.Model.Enumerations.UpdateEntityBehaviorType.Optimized) Line(indent, "update behavior: changed attributes");
-            foreach (var index in OmlCli.EntityOptions.Indexes(e).OrderBy(i => OmlCli.EntityOptions.IndexName(i), StringComparer.Ordinal))
-                Line(indent, "index " + OmlCli.EntityOptions.IndexName(index) + "(" + string.Join(", ", OmlCli.EntityOptions.Columns(index)) + ")" + (Reflect.Get(index, "Unique") is true ? " [unique]" : ""));
+            foreach (var index in OmlCli.Core.Specs.EntityOptions.Indexes(e).OrderBy(i => OmlCli.Core.Specs.EntityOptions.IndexName(i), StringComparer.Ordinal))
+                Line(indent, "index " + OmlCli.Core.Specs.EntityOptions.IndexName(index) + "(" + string.Join(", ", OmlCli.Core.Specs.EntityOptions.Columns(index)) + ")" + (Reflect.Get(index, "Unique") is true ? " [unique]" : ""));
         }
 
         void Flow(object? node, int indent, HashSet<object> visited)

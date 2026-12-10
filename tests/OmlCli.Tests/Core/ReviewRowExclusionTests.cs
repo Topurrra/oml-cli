@@ -1,3 +1,4 @@
+using OmlCli.Core.Reviews;
 namespace OmlCli.Tests.Core;
 
 // The row-exclusion rule of oml review on plain texts: a filter on the optional side of a left join, and the SQL form.

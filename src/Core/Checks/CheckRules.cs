@@ -2,6 +2,9 @@ using System.Collections;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic.Aggregates;
@@ -11,7 +14,7 @@ using OutSystems.Model.UI;
 using ServiceStudio.Plugin.RESTService;
 using ServiceStudio.Plugin.RESTService.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // The walk over one module that finds the `oml check` patterns (the catalog is in CheckCatalog.cs).
 // Where Service Studio has its own warning for a pattern, the rule reads that warning, so it matches what developers see.

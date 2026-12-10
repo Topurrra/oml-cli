@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // A UI flow's own nodes, besides screens, blocks, emails and External Sites: comments (any module kind) and, in Traditional Web,
 // entries (Service Studio: an Entry, a named way into the flow that goes to a screen; the default one is the module's start).

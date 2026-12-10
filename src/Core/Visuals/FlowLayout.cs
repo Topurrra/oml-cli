@@ -1,11 +1,13 @@
 using System.Collections;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Inspection;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.Processes.Nodes;
 using L = OutSystems.Model.Logic.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // Flow layout in the style the developers of real modules draw (measured on about 100 hand-drawn flows):
 // - the main path runs straight down, one row step per statement;

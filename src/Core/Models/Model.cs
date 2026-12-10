@@ -1,12 +1,16 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 using ServiceStudio.PluginAPI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 static class Model
 {

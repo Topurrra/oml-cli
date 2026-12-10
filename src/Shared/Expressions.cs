@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // A small, self-contained parser for the expression language. Its job is to validate expressions cheaply (before an
 // apply touches a module, or inside spec checks) and to produce a stable canonical text used by review so whitespace

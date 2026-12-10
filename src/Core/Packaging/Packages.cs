@@ -1,11 +1,13 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Xml.Linq;
+using OmlCli.Core.Commands;
+using OmlCli.Shared.Terminal;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Packaging;
 
 static class Packages
 {

@@ -1,8 +1,12 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 class AmbiguousPathError(string message, IReadOnlyList<string>? paths = null) : ModelError(message)
 {

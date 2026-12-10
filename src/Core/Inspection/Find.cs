@@ -1,7 +1,8 @@
 using System.Text.RegularExpressions;
+using OmlCli.Core.Reviews;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // "Which module has GetCustomer?": lists every match with its module, so the developer picks the right one
 // instead of the agent guessing between modules that use the same name.

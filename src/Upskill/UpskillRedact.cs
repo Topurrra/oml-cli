@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Upskill;
 
 // What `oml upskill collect` writes or prints of a person's history passes through here first: keys, tokens, passwords
 // and card numbers (the secret check of oml memory), then the other things a session log holds that should not travel

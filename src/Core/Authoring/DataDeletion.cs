@@ -3,7 +3,7 @@ using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 partial class Builder
 {

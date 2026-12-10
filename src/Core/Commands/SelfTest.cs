@@ -1,7 +1,10 @@
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // The compatibility probe: instead of a hardcoded list of known builds, every Service Studio build is checked once, on this
 // machine, by running the real apply path on a throwaway module (data model, flows with an aggregate, if, for each, generated

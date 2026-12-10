@@ -1,9 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // `oml test data module <producer.oml> --entity <Entity>:Create=<A>,Delete=<B>[,Get=<C>][,Update=<D>][,CreateOrUpdate=<E>]...
 // [--name <Module>] [--out <spec.json>]`: the spec of a separate test-data module for dev environments, so an agent can

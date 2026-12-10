@@ -1,6 +1,7 @@
 using System.Text.Json;
+using OmlCli.Core.Specs;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // `oml tidy <module.oml> [<staged.oml>] [--flows <pattern>[,<pattern>...]]`: apply with the spec {"tidyFlows": [patterns]}.
 // The same code path as apply (report, exit codes, staged and in-place rules); only the spec is made here, in a temp file

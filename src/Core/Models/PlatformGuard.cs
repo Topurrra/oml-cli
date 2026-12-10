@@ -1,4 +1,7 @@
-namespace OmlCli;
+using OmlCli.Core.Checks;
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared;
+namespace OmlCli.Core.Models;
 
 // oml never changes a module of an OutSystems application (PlatformApps): every command that writes over a module
 // file, or changes a module in Service Studio, asks here first and is refused with exit 2. A staged output of such a

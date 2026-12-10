@@ -1,4 +1,5 @@
-namespace OmlCli;
+using OmlCli.Shared.Terminal;
+namespace OmlCli.Project;
 
 // `oml project refresh [--dir <project>] [--dry-run]`: brings one project up to date with the installed oml, in one command:
 //   - skill/ and AGENTS.md: files of this oml's skill replace their copies; files only the project has stay;

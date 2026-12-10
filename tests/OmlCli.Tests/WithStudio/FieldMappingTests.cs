@@ -1,4 +1,8 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 
@@ -44,7 +48,7 @@ public sealed class FieldMappingTests(StudioFixture studio) : StudioTest(studio)
             {
                 var spec = Path.Combine(dir, "mapping-spec.json");
                 File.WriteAllText(spec, json);
-                var (code, result) = OmlCli.Apply.Execute(source, spec, output);
+                var (code, result) = OmlCli.Core.Specs.Apply.Execute(source, spec, output);
                 report = JsonSerializer.Serialize(result);
                 return code == 0 ? output : "";
             }

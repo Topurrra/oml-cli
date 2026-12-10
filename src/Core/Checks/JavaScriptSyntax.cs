@@ -2,9 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // JavaScript syntax check for `oml validate` and `oml apply`. Headless validation never checks JavaScript: Service Studio's
 // editor sets that error, so a module built by oml could hold JavaScript that breaks only in Studio or at publish.

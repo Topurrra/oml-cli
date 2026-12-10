@@ -2,7 +2,7 @@ using System.Text.Json;
 using OutSystems.Model;
 using OutSystems.Model.Processes.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // Process (BPT) flows: built by `processes`, changed by edits. A process node goes to the next one through a connector: most nodes
 // have one (Targets), a Decision one per outcome (Yes, No). Every change here moves connectors, so the flow stays connected:

@@ -1,9 +1,13 @@
 using System.Reflection;
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // The reflection contract (skill §6): read and write through the declaring model interfaces, fall back to the
 // concrete class, and match Set*(string) setters by name because their names drift between builds

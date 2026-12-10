@@ -1,9 +1,10 @@
 using System.Text.Json;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 record ModuleVariableSpec(string Name, string Type = "Text", string? Default = null, bool? IsSecure = null);
 record OnExceptionSpec(string Name = "OnException", string Flow = "MainFlow", List<JsonElement>? Nodes = null, List<VarSpec>? Locals = null);

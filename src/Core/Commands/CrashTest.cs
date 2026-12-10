@@ -1,7 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
+using OmlCli.Core.Packaging;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // oml crash-test [--handlers] (hidden maintainer command, tests/crash-check.ps1). Core side, so Service Studio's assemblies
 // are loaded: it makes a small module with `oml new` in a temporary folder, loads it, then throws an unhandled exception on

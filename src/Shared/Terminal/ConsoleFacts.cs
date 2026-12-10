@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // What oml knows about the console of the command's caller: whether stdout and stderr go to a console window, how wide
 // it is and whether it shows Unicode. A normal oml process reads its own console. A warm worker (WarmWorker) runs the

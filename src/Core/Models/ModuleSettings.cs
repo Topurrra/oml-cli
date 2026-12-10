@@ -1,7 +1,8 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 static class ModuleSettings
 {

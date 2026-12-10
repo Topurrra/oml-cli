@@ -1,12 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Logic;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 static class Inspect
 {

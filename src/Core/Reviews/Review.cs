@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Commands;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Terminal;
 using OutSystems.Model;
-using Item = OmlCli.ReviewModel.Item;
-using Snapshot = OmlCli.ReviewModel.Snapshot;
+using Item = OmlCli.Core.Reviews.ReviewModel.Item;
+using Snapshot = OmlCli.Core.Reviews.ReviewModel.Snapshot;
 
-namespace OmlCli;
+namespace OmlCli.Core.Reviews;
 
 // `oml review <before.oml> <after.oml>`: what changed between two versions of one module, in plain words, with the
 // production-rule risks of the change and the `oml check` findings that are new. It only reads: the inputs are never

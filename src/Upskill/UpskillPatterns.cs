@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Upskill;
 
 // The counting half of `oml upskill collect`: from the prompts and tool calls of UpskillSources, the counts per costly
 // pattern, each with a few redacted examples. A pattern is a way time is lost, not a verdict: whether a "correction" was the

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // Entity diagrams (Service Studio: Data > Entity Diagrams): a named picture of entities and the references between them.
 //   { "entityDiagrams": [{ "name": "Orders", "entities": ["Order", "OrderLine", "Customer"] }] }   ("entities": "*" for all of the module's)

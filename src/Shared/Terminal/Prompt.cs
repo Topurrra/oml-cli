@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // Questions for a person, for commands run without an argument they need (oml create, hooks install, config set,
 // team-rules add, studio open), only when the person asks for them: the global --ask (it asks also with redirected

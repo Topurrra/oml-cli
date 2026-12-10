@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using OmlCli.Menu;
+using OmlCli.Project;
 
 namespace OmlCli.Tests.Menu;
 

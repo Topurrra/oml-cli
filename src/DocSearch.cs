@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Project;
+using OmlCli.Shared.Search;
+using OmlCli.Shared.Terminal;
 using OmlSearch.Adapters.OutSystems;
 using OmlSearch.Index;
 using OmlSearch.Models;

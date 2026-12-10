@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // `oml apply --batch <index.json>` and `oml install --batch <index.json>`: many modules in one process.
 public static partial class Cli

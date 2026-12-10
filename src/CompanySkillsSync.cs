@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

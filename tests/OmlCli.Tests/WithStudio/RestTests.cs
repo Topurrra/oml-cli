@@ -1,4 +1,7 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic.Nodes;

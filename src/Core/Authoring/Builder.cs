@@ -1,10 +1,16 @@
 using System.Globalization;
 using System.Text.Json;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
+using OmlCli.Core.Visuals;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 using OutSystems.Model.UI.Mobile;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // Mandatory: null keeps the model default (mandatory, as in Service Studio); true or false sets it.
 record VarSpec(string Name, string Type = "Text", bool? Mandatory = null, string? Default = null, string? Description = null);
@@ -632,7 +638,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
 
     void ScreenParts(object screen, ScreenSpec s, string label)
     {
-        OmlCli.Content.RequireScripts(m, screen, s.RequiredScripts);
+        OmlCli.Core.Specs.Content.RequireScripts(m, screen, s.RequiredScripts);
         if (s.StyleSheet is not null) Queue(label, m, screen, "StyleSheet", JsonSerializer.SerializeToElement(s.StyleSheet));
         if (s.Description is not null && Reflect.Property(screen, "Description", writable: true) is { } description) description.SetValue(screen, s.Description);
         // Reactive and Mobile start at the module's DefaultScreen; Traditional Web starts at the default Entry of a UI flow,

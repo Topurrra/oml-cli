@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using OmlCli.Shared;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // What oml wrote as a staged output: output path, SHA-256 of its bytes, source module. Kept in oml's own folder, never beside
 // the module. apply replaces an existing output only when oml wrote it from the same source, nobody changed it since, and

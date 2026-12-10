@@ -2,6 +2,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Data;
@@ -9,7 +13,7 @@ using OutSystems.Model.Logic;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // `oml test bdd`: reads a module's public server actions and a BDDFramework module, and writes a spec that
 // builds BDD test screens in a separate Reactive test module. Read-only: it never saves either module.

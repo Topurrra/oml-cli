@@ -1,7 +1,7 @@
 using System.Xml.Linq;
 using SkiaSharp;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // Raster to vector tracing for logos and icons. Our own code (no Potrace or other GPL code):
 //  1. palette: colours of flat areas, added one by one until every pixel is a palette colour or a mix of two

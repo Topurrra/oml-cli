@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // Comments in stylesheets and scripts end up inside the module and cost tokens every time an agent reads them.
 // Remove them when a spec is read; keep "/*!" comments, the usual marker for license notices.

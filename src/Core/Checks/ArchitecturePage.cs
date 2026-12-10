@@ -1,8 +1,9 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 public static class ArchitecturePage
 {

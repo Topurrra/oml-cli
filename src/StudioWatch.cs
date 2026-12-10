@@ -3,6 +3,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Project;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // The Core side of oml's warm workers (the launcher's WarmWorker): Service Studio starts once per worker, and each
 // command then runs as in a fresh process, with the caller's console facts, and with the modules it only reads kept

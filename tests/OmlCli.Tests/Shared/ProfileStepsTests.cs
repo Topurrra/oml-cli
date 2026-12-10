@@ -1,3 +1,4 @@
+using OmlCli.Shared;
 namespace OmlCli.Tests.Shared;
 
 // Each sentence of ProfileSteps under each profile. The profile reaches ProfileSteps through the InternalEnv mirrors, which are

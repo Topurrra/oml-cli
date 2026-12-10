@@ -1,7 +1,7 @@
 using System.Reflection;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // "openapi" on a new consumed REST API: Service Studio's own Swagger import (IRestPluginService.CreateRestClientFromSwagger)
 // fills it with the methods, parameters and structures Studio's "Add all methods" would make. The plugin service itself

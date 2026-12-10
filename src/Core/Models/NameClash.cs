@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // Names the element that already holds a name, for every "name taken" message: its kind, owner and path.
 static class NameClash

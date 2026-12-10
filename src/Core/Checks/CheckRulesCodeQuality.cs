@@ -1,11 +1,13 @@
 using System.Text.RegularExpressions;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Aggregates;
 using OutSystems.Model.Logic.Nodes;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // The single-module patterns of OutSystems Code Quality (the former AI Mentor) that need no Studio warning: they read the
 // model itself. A new rule: one entry in CheckCatalog.cs, one Try(...) below. A rule that walks expressions uses the shared,

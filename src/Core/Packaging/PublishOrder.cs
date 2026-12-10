@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Core.Packaging;
 
 // Publish order: producers before consumers. Pure functions on names and edges, so the self-test needs no model.
 static class PublishOrder

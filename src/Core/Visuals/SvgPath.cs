@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // SVG path data as absolute segments: parse any valid `d`, then write it back as short as possible.
 // Our own code, written from the SVG 1.1 path grammar.

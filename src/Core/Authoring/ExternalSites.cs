@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // External Sites (Service Studio: a UI flow's External Site): a named URL outside the module, with input parameters that become its
 // query string. A screen goes there as it goes to a screen: a Link or Button onClick, or a destination node. Reactive and Traditional

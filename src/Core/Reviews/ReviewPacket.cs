@@ -3,11 +3,15 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Inspection;
+using OmlCli.Shared;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Terminal;
 using OutSystems.Model;
-using Item = OmlCli.ReviewModel.Item;
-using Snapshot = OmlCli.ReviewModel.Snapshot;
+using Item = OmlCli.Core.Reviews.ReviewModel.Item;
+using Snapshot = OmlCli.Core.Reviews.ReviewModel.Snapshot;
 
-namespace OmlCli;
+namespace OmlCli.Core.Reviews;
 
 // `oml review <before.oml> <after.oml> --prepare <folder>` and `--import <findings.json>`: a blind logic review. No
 // model runs inside oml. --prepare writes a packet for a reviewer agent: the changed and added flows as describe text,

@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Data;
@@ -9,7 +12,7 @@ using OutSystems.Model.Types;
 using ServiceStudio.Plugin.RESTService;
 using ServiceStudio.Plugin.RESTService.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Packaging;
 
 // Read-only: never saves the source module. JSON nodes avoid the compact report serializer's pruning.
 static class OpenApi

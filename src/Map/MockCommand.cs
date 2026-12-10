@@ -3,8 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Map;
 
 // `oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]`: mock
 // responses for consumed REST APIs, to paste into a mock server such as Castlemock. Built from the application map

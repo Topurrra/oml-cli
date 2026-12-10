@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Xml;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // What Service Studio 11.55.95+ keeps in its AI agent configuration dialog ("MCP Configuration"), read from its
 // Settings.xml under %LOCALAPPDATA%\OutSystems\ServiceStudio 11* (FromFile: at least one of them was found there). Only the five elements below are read: the file also

@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // The Condition of ListFilter, ListIndexOf, ListAny and ListAll, and the By of ListSort, is evaluated once per element of
 // the list argument: in Service Studio's model the parameter takes a lambda (its LambdaParameterType is set), and the

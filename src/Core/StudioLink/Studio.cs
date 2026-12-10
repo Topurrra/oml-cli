@@ -3,8 +3,13 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Packaging;
+using OmlCli.Shared;
+using OmlCli.Shared.Studio;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Client for the MCP server built into Service Studio 11.55.91+ (Edit > MCP Server > Start MCP server).
 // Publishing and refreshing references need the live Service Studio session, so these commands drive it there.

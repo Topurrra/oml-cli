@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // Core's short way to oml studio, oml's part inside Service Studio (studio/, the launcher's StudioBridge has the full
 // client): only its read tools getTrueChange and checkJavaScript, for Studio's own verdict next to oml's (apply,

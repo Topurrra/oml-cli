@@ -1,8 +1,11 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Packaging;
 using OutSystems.Model.Applications;
 using E = OutSystems.Model.Extensions;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 record ExtensionSpec(List<RecordSpec>? Structures = null, List<ActionSpec>? Actions = null);
 

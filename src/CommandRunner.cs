@@ -1,3 +1,4 @@
+using OmlCli.Shared.Terminal;
 namespace OmlCli;
 
 // A command refused or failed in a way the reader can fix: the message, the exit code and an optional next step.

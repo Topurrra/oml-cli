@@ -3,10 +3,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
+using OmlCli.Shared.Terminal;
 using SkiaSharp;
 using Svg.Skia;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // Asset-only entry point: deliberately does not initialize Model or register Service Studio plugins.
 public static class ImageAssets

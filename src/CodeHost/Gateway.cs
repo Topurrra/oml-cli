@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using OmlCli.Menu;
+using OmlCli.Shared.Search;
 using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 using OmlCodeMode.Sandbox;

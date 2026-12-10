@@ -3,6 +3,9 @@ using static OmlCli.ScreenTranslator;
 
 namespace OmlCli.Tests.Migrate;
 
+// Inside the namespace, so it wins over the namespace OmlCli.Context.
+using Context = OmlCli.ScreenTranslator.Context;
+
 // The rules of the screen translator (src/MigrateScreens.cs), one case per rule group, over hand-built samples in the form Export.cs writes
 // (the table at the top of that file): `kind` and `type` on every widget, no `_reads`, empty values left out, expressions as text, node names
 // made up where the original had none. Its own collection with MigrateTests: one case turns facts of the translator's static table on and off.

@@ -1,4 +1,7 @@
-namespace OmlCli;
+using OmlCli.Core.Packaging;
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared.Terminal;
+namespace OmlCli.Core.Commands;
 
 // Commands that talk to the running Service Studio (its MCP server): see Studio.cs.
 public static partial class Cli

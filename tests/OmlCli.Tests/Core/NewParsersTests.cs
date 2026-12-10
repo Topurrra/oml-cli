@@ -1,5 +1,8 @@
 using System.IO.Compression;
 using System.Text;
+using OmlCli.Core.Models;
+using OmlCli.Core.Packaging;
+using OmlCli.Shared;
 
 namespace OmlCli.Tests.Core;
 

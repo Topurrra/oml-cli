@@ -3,8 +3,9 @@ using System.Globalization;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Warm;
 
 // `oml warm serve <key> <slot> <idle minutes> <Service Studio folder> <oml folder>` (hidden; WarmPool starts it): one
 // warm worker. It loads Service Studio's model once, then runs the commands of other oml processes, one at a time, each

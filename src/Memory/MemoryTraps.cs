@@ -1,4 +1,5 @@
-namespace OmlCli;
+using OmlCli.Shared.Search;
+namespace OmlCli.Memory;
 
 // `oml memory traps --command "<command>"`: the live trap records that a shell command may run into, so a pre-command hook
 // or an agent can read them before it runs the command. Lexical, like the rest of oml memory: no pattern is stored, so the

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
+using OmlCli.Shared.Search;
 
 namespace OmlCli.Tests.ReadStoreTests;
 

@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Core.StudioLink;
 
 // Compares validation errors of a file with the errors Service Studio lists for the open module (its MCP tool
 // getValidationMessages). Pure functions: no Service Studio call happens here.

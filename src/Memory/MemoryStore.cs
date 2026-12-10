@@ -1,4 +1,5 @@
 using System.Globalization;
+using OmlCli.CodeHost;
 using OmlMemory.Adapters.OutSystems;
 using OmlMemory.Contradiction;
 using OmlMemory.Engine;
@@ -6,7 +7,7 @@ using OmlMemory.Models;
 using OmlMemory.Security;
 using OmlMemory.Storage;
 
-namespace OmlCli;
+namespace OmlCli.Memory;
 
 // What a pass over memory.wal found. Live = records not replaced or retracted (their windows are checked at use).
 sealed class MemState

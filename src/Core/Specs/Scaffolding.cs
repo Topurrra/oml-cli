@@ -1,9 +1,10 @@
 using System.Text.Json;
+using OmlCli.Core.Authoring;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // Expand to ordinary specs so scaffolds share construction order, overrides and validation with hand-built UI.
 static class Scaffolding

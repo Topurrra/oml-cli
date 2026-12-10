@@ -1,8 +1,9 @@
+using OmlCli.Core.Authoring;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 // Entity-only spec keys. Structures keep the plain RecordSpec shape.
 record IndexSpec(List<string> Attributes, string? Name = null, bool Unique = false);

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // The column list of a SQL query's first SELECT, for the check that SELECT columns follow the outputs' attribute order
 // (rule sql-column-order). No model types. Each column is its name (the alias, else the last identifier of a plain column

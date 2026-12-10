@@ -1,8 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // `oml check`: AI Mentor-like findings from module files, read with the same loader as `oml architecture`.
 // It only reads: inputs are never changed, and outputs are new files.

@@ -1,8 +1,12 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // Commands that create or change a module file: new, apply, install.
 public static partial class Cli

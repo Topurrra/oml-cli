@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // Layered layout of the module view: the same algorithm as Architecture/template.html, so the page and the JSON
 // agree on `layout.crossings`. Keep both in step: tests/architecture-page-check.ps1 compares the two numbers.

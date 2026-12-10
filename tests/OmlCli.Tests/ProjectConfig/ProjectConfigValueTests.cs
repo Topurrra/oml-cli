@@ -1,3 +1,4 @@
+using OmlCli.Project;
 namespace OmlCli.Tests.ProjectConfigTests;
 
 // The checks a setting's value goes through (ProjectConfig.Normalize) and the shape of the settings table: no file, no process state.

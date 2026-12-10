@@ -3,12 +3,19 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Packaging;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
+using OmlCli.Shared.Terminal;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Types;
 using OutSystems.Model.UI;
 
-namespace OmlCli;
+namespace OmlCli.Core.Checks;
 
 // Only snapshots leave ReadModule: no model objects survive the per-file using scope.
 static partial class Architecture

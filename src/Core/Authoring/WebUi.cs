@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 static class WebUi
 {

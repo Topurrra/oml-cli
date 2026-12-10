@@ -1,11 +1,13 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Logic;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 record EmailSpec(string Name, string Subject, string Flow = "Emails", List<VarSpec>? Inputs = null, List<VarSpec>? Locals = null,
     List<JsonElement>? Widgets = null, string? StyleSheet = null, string? Description = null, List<JsonElement>? Preparation = null);

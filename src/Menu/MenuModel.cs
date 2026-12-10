@@ -1,6 +1,7 @@
 using System.Text;
+using OmlCli.Project;
 
-namespace OmlCli;
+namespace OmlCli.Menu;
 
 // The menu as plain data and pure functions: groups, tasks, how a task turns answers into an argument array, the
 // filter and the settings rows. No console here, so the unit tests

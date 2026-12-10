@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 
-namespace OmlCli;
+namespace OmlCli.Core.Models;
 
 // A do-nothing implementation of any logger/tracer interface. Interface-typed results are further no-ops,
 // and DoWithContext runs the callback it wraps, so model code behaves as if telemetry were off.

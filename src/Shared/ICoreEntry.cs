@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The launcher's one way into Core. Core compiles against Service Studio's assemblies and runs in their load context
 // (ServiceStudioContext in Program.cs), so the launcher never names a Core type: it reads [assembly: CoreEntry] from the

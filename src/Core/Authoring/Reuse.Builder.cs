@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Specs;
+using OmlCli.Shared;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // Listed elements that already exist (see Reuse): actions, screens, blocks, platform elements, REST, emails, variables.
 // Rule 4 for inputs and outputs is found once, in ProductionRules.Validate, whatever path made the change (listed as breaking).
@@ -159,7 +161,7 @@ partial class Builder
             Change($"title of {label}");
         }
         if (s.RequiredScripts is { Count: > 0 })
-            Try($"{label}.requiredScripts", () => { if (OmlCli.Content.RequireScripts(m, screen, s.RequiredScripts) > 0) Change($"requiredScripts of {label}"); });
+            Try($"{label}.requiredScripts", () => { if (OmlCli.Core.Specs.Content.RequireScripts(m, screen, s.RequiredScripts) > 0) Change($"requiredScripts of {label}"); });
 
         ReuseVariables(screen, label, raw, ("inputs", "InputParameters", "CreateInputParameter", s.Inputs), ("locals", "LocalVariables", "CreateLocalVariable", s.Locals));
         var path = Model.NameOf(screen);

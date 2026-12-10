@@ -1,3 +1,4 @@
+using OmlCli.Shared.Search;
 using OmlSearch.Adapters.OutSystems;
 using OmlSearch.Index;
 using OmlSearch.Models;

@@ -1,8 +1,10 @@
+using OmlCli.Core.Commands;
+using OmlCli.Core.Packaging;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
 using OutSystems.Model.Enumerations;
 
-namespace OmlCli;
+namespace OmlCli.Core.Specs;
 
 static class TemplateCreation
 {

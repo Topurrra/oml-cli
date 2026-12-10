@@ -1,3 +1,5 @@
+using OmlCli.Core.Models;
+using OmlCli.Core.Reviews;
 namespace OmlCli.Tests.Core;
 
 // oml review counts the unreadable parts as it lists them: a part that fails in both copies is one part.

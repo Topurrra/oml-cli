@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Memory;
+using OmlCli.Project;
 
 namespace OmlCli;
 

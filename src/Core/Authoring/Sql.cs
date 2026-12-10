@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 partial class Builder
 {

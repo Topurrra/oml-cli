@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // The person's permit for their own agent (`oml studio permit --until <time> --environment <host>`): until a set time, at most
 // PermitMaximum ahead, an agent's `oml studio start` and its opening of a .oml file (publish, batch publish, references:

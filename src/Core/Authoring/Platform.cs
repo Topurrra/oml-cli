@@ -1,8 +1,9 @@
 using System.Text.Json;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Types;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 record AccessSpec(bool Anonymous = false, bool Registered = false, List<string>? Roles = null);
 

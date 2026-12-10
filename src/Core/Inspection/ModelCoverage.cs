@@ -4,8 +4,11 @@ using System.Reflection.Emit;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Checks;
+using OmlCli.Shared;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // `oml model-coverage [--out <folder>]` (hidden, for maintainers): how much of the installed Model API a spec can change.
 // Every public Model API interface reachable from IESpace (through property types, method return types, generic

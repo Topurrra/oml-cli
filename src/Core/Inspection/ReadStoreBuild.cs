@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Commands;
+using OmlCli.Shared;
+using OmlCli.Shared.Search;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Inspection;
 
 // Writes a module's read store (ReadStore) from the loaded module: the describe answer (depth 1) of every named element
 // and widget ModuleSearch.Read lists, and find --text's documents with every element's path. Each answer is made by the

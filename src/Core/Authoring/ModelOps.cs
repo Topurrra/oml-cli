@@ -1,8 +1,11 @@
 using System.Reflection;
 using System.Text.Json;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Authoring;
 
 // The Model API types a spec names in the generic operations (edits `add`, `set` with `type`), read by reflection
 // from the installed Service Studio, so a new build's types and members work without a change here.

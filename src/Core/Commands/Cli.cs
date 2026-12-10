@@ -1,6 +1,9 @@
+using OmlCli.Core.Inspection;
+using OmlCli.Shared;
+using OmlCli.Shared.Terminal;
 using OutSystems.Model;
 
-namespace OmlCli;
+namespace OmlCli.Core.Commands;
 
 // Usage text, argument helpers, Emit, error handling and the dispatch table. Each command group's handlers live in
 // Commands.Read.cs, Commands.Change.cs, Commands.Studio.cs and Commands.Assets.cs.

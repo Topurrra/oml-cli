@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Map;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Context;
 
 // What `oml context` reads of the stored application map, without Service Studio: the modules (layer, kind) and, per module,
 // who it references (the map's edges). The rest of the computed facts come from `oml map brief --module`, which this class

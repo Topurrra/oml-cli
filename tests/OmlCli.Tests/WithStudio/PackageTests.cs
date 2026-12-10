@@ -1,4 +1,8 @@
 using System.Text.Json;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Models;
+using OmlCli.Core.Packaging;
+using OmlCli.Core.Specs;
 using OutSystems.Model.Applications;
 
 namespace OmlCli.Tests.WithStudio;

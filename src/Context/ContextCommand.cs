@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Memory;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Context;
 
 // `oml context <Module> [--task "<words>"] [--budget N]`: what an agent should know before it touches one module, in one
 // answer and within a token budget (1 token = 4 characters, a guess marked as one). Two kinds of fact, never mixed up:

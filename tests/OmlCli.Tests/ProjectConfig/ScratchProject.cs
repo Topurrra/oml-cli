@@ -1,3 +1,4 @@
+using OmlCli.Project;
 namespace OmlCli.Tests.ProjectConfigTests;
 
 // A project folder in the temp folder with an optional .oml/oml-config.json, deleted on Dispose. Never the user's own folders.

@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
-namespace OmlCli;
+namespace OmlCli.Core.Visuals;
 
 // Windows icon files, read and written by oml itself (SkiaSharp 2.88 has no ICO encoder, and its decoder does not pick
 // the largest frame). Frames of 48 pixels and less are 32-bit BMP with an AND mask, which every icon reader accepts;
