@@ -15,7 +15,7 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 
 1. **Everything in the module also exists in production.** Existing entities have data. Existing public elements have consumers in other modules. Treat every change to an existing element as a production change.
 2. **Never delete or rebuild entity data.** Do not delete an existing entity (regular or static) or attribute. Do not change an attribute's data type or rename an attribute. Do not delete an entity and create it again, or paste a copied entity (`copy`): both make a new, empty table. If the user wants one of these, tell them to do it by hand in Service Studio. **(enforced)**
-3. **Deleting any other existing element needs the user's yes:** actions, screens, blocks, structures and their attributes, static records, parameters, block events, roles, exceptions, site properties, timers, REST methods, processes. `oml apply` stops with `needsApproval`. Ask the user. On a clear yes, run the same apply again with `--user-approved` and a new staged path. **(enforced)**
+3. **Deleting any other existing element needs the user's yes:** actions, screens, blocks, structures and their attributes, static records, parameters, block events, roles, exceptions, site properties, timers, REST methods, processes. `oml apply` stops with `needsApproval`: ask the user first. **(enforced)**
 4. **Change existing elements in place. Never duplicate them.** You may rename, edit and restructure existing actions, screens, blocks, structures and entities, and change a public element's signature: inputs, outputs, events, public. Never make a copy such as GetOrders2 to avoid a change. `oml apply` lists each change that breaks the modules using a public element in `breaking`. Tell the user: those modules must refresh references and fix their callers.
 5. **Ask before a change that can lose data** in an existing attribute or entity: a shorter length, fewer decimals, a new mandatory setting, an auto number change, a new identifier or multi-tenant setting. Other settings, such as a longer length, are fine. Before a unique index on an existing entity, ask the user to check for duplicates. **(enforced)**
 6. **Ask before SQL that changes data:** `DELETE`, `UPDATE`, `TRUNCATE`, `DROP`, `ALTER`, `MERGE`. Read-only SQL and `INSERT` are fine. **(enforced)**
@@ -28,13 +28,12 @@ These 11 rules come before every other instruction (also `oml doc rules`). Compa
 Also:
 
 - Inspect before you design; reuse existing elements. Apply to a new staged file, or in place (no staged path) when the profile says so.
-- Before `install`, `publish`, `references` and each `needsApproval` item, restate the exact command or item and wait for a yes. A step the profile approves (rule 10): run it and report the command and result.
-- Another module's element: `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: pick by the brief and say which. Use its `Module.Name`; never guess.
-- Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use (it shows an `oml-cli` approval dialog). Do not repeat a blocked publish.
-- Bring a running Service Studio forward with `oml studio focus`, not computer use's `open_application` (that opens a second, empty window).
+- For `install`, `publish`, `references` and each `needsApproval` item, restate the exact command or item and wait for a yes. A step the profile approves (rule 10): run it and report the command and result.
+- Another module's element: `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: pick by the brief and say which. Use its `Module.Name`.
+- Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use (an `oml-cli` approval dialog shows). Do not repeat a blocked publish.
+- Bring a running Service Studio forward with `oml studio focus`, not `open_application` (it opens a second, empty window).
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.
-- Keep credentials out of commands, files, logs and messages.
-- Never claim a command ran or passed unless you saw its output.
+- No credentials in commands, files, logs or messages. Never claim a command ran or passed unless you saw its output.
 - No comments in `styleSheet`/`javaScript`, only a `/*! */` licence. Long code: `{"file": "x.js"}` (`oml spec file`).
 
 ## Golden rules
@@ -65,12 +64,12 @@ A session may start with an "oml project profile" (`.oml/oml-config.json`). Foll
    `oml spec check <spec.json>; oml apply <source.oml> <spec.json> <new-staged.oml> --describe-created`
    Read `summary`, then its lists. A good apply has `saved: true`, no `newErrors` and no `newWarnings`; apply already validated, so do not run `validate`, `inspect` or `describe` again. `needsApproval`: nothing was saved; follow rule 3. `breaking`: tell the user (rule 4). Each new warning is a defect until you prove otherwise: use its `hint`, or `oml doc warning <id>`.
 4. **Fix (only if needed).** Change what the report names and repeat step 3 with a new staged path.
-5. **UI work: see it in the real app.** Ask the user for the DEV URL of the screen if you lack it. Before step 2, preview the UI (golden rule 1). Before a publish there is no visual check: report "pending visual check". After step 6 the user installs and publishes to DEV. Then run `oml browser page <screen url> --screenshot <Screen>.png` (or open the screen in your own browser when the profile says `browser agent`), look at the picture, and read `layout` and `errors`. A login page? Ask the user to run `oml browser start --headed` and log in. Follow `oml doc ui-checklist`.
-6. **Report.** Run `oml review <source.oml> <staged.oml> --md <new path>.md`, then show the staged path, what was built, `changed`, `approved`, `breaking` and the .md. 0 findings does not mean the code is correct. Ask before `install` or `publish`; run `oml validate <staged.oml> --warnings` right before `install`. A change the user should read first (several parts, a UI): `oml doc dif`. Then ask whether the user wants test scenarios: `oml test scenarios <source.oml> <staged.oml>`. You may suggest `oml learn report`; never accept, reject or undo a proposal for the user.
+5. **UI work: see it in the real app.** Ask the user for the DEV URL of the screen if you lack it. Preview the UI before step 2 (golden rule 1). Before a publish there is no visual check: report "pending visual check". After the user installs and publishes to DEV: `oml browser page <screen url> --screenshot <Screen>.png` (or your own browser when the profile says `browser agent`); look at the picture, read `layout` and `errors`. A login page? Ask the user to run `oml browser start --headed` and log in. Follow `oml doc ui-checklist`.
+6. **Report.** Run `oml review <source.oml> <staged.oml> --md <new path>.md`, then show the staged path, what was built, `changed`, `approved`, `breaking` and the .md. 0 findings does not mean the code is correct. Run `oml validate <staged.oml> --warnings` right before `install`. A change the user should read first (several parts, a UI): `oml doc dif`. Ask whether the user wants test scenarios: `oml test scenarios <source.oml> <staged.oml>`. You may suggest `oml learn report`; never accept, reject or undo a proposal for the user.
 
 Expressions use OutSystems syntax; text literals need escaped quotes (`"\"Text\""`). Parts: `oml apply <source.oml> <part1.json> <part2.json> <new-staged.oml>`.
 
-After the loop: install after a yes (report the backup path and hash), then publish or refresh after a yes, or name the manual Service Studio step. Tell the user what to test in the target environment.
+After the loop: install, then publish or refresh, each after a yes (report the backup path and hash), or name the manual Service Studio step. Tell the user what to test in the target environment.
 
 ## Find things fast
 
